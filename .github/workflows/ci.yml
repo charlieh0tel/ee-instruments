@@ -46,3 +46,12 @@ jobs:
           python-version: "3.11"
       - run: uv sync --locked
       - run: uv run mypy
+
+  # actionlint is not installed locally; CI is where the workflows are linted.
+  actionlint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: rhysd/actionlint@v1.7.12
