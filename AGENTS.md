@@ -105,6 +105,16 @@
   `https://htmlpreview.github.io/?` followed by its GitHub URL, so it
   renders.
 
+## Shell
+
+* Use Google shell style.
+* Run shellcheck.  Ask before muting a warning; sometimes an exception
+  is warranted.
+
+## CI
+
+* Run actionlint on the workflows.
+
 ## Working style
 
 - **Adversarial review**: when a new idea/direction lands, run an
