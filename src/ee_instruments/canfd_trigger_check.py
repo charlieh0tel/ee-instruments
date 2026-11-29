@@ -81,8 +81,7 @@ def setup_capture(
 ) -> None:
     """Channel, timebase, trigger and segmented acquisition. No *RST.
     window: (shortest, longest) BRS pulse in s, for the glitch trigger."""
-    assert scope.inst
-    w = scope.inst.write
+    w = scope.write
     ch = f"CHAN{args.channel}"
     w(":STOP")
     probe = scope.prepare_channel(
@@ -134,10 +133,9 @@ def acquire(scope: KeysightMSO, nseg: int, wait_s: float) -> int:
     Returns the number of segments captured: 0 if nothing triggered within
     wait_s (the scope is then stopped and nothing is fetched).
     """
-    assert scope.inst
-    q = scope.inst.query
+    q = scope.query
     q(":TER?")  # clear the trigger event latch
-    scope.inst.write(":SINGle")
+    scope.write(":SINGle")
     deadline = time.monotonic() + wait_s
     triggered = False
     while time.monotonic() < deadline:
@@ -146,7 +144,7 @@ def acquire(scope: KeysightMSO, nseg: int, wait_s: float) -> int:
         if triggered and not int(q(":OPERegister:CONDition?")) & RUN_BIT:
             break
     else:
-        scope.inst.write(":STOP")
+        scope.write(":STOP")
         time.sleep(0.5)
         return 0
     n = int(float(q(":WAVeform:SEGMented:COUNt?")))
@@ -159,8 +157,7 @@ def fetch(
     scope: KeysightMSO, channel: int, nseg: int
 ) -> tuple[FloatArray, FloatArray, FloatArray]:
     """(times, volts per segment, time tags) for the completed acquisition."""
-    assert scope.inst
-    q, w = scope.inst.query, scope.inst.write
+    q, w = scope.query, scope.write
     w(f":WAVeform:SOURce CHAN{channel}")
     w(":WAVeform:FORMat WORD")
     w(":WAVeform:BYTeorder LSBFirst")
@@ -182,7 +179,7 @@ def fetch(
         # hint says only Sequence.
         raw = cast(
             npt.NDArray[np.int16],
-            scope.inst.query_binary_values(
+            scope.message_based().query_binary_values(
                 ":WAVeform:DATA?", datatype="h", container=np.ndarray
             ),
         )
@@ -682,8 +679,7 @@ def segments(args: argparse.Namespace) -> int:
         args.dsp / 100,
     )
     with KeysightMSO(pyvisa.ResourceManager("@py"), args.scope) as scope:
-        assert scope.inst
-        if int(scope.inst.query(":MTESt:ENABle?")):
+        if int(scope.query(":MTESt:ENABle?")):
             print(
                 "mask test is on: turn it off on the front panel "
                 "(Analyze > Features: Mask) and run again",
@@ -698,7 +694,7 @@ def segments(args: argparse.Namespace) -> int:
                 return 2
             t, segs, tags = fetch(scope, args.channel, n)
         finally:
-            scope.inst.write(":ACQuire:MODE RTIMe")
+            scope.write(":ACQuire:MODE RTIMe")
     stamp = time.strftime("%y%m%d-%H%M%S")
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)

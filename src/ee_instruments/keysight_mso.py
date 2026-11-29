@@ -7,7 +7,10 @@ from typing import Self, cast
 import pyvisa
 from pyvisa.resources import MessageBasedResource
 
-from ee_instruments.scpi import ResourceOpener
+from ee_instruments.scpi import ScpiInstrument
+
+# Wait between attempts to open.
+OPEN_RETRY_S = 2
 
 
 class Measurement(StrEnum):
@@ -41,89 +44,58 @@ class CanFdBus:
 ProbeInfo = tuple[str, float, str]
 
 
-class KeysightMSO:
-    def __init__(self, resource_manager: ResourceOpener, resource_name: str) -> None:
-        self.resource_manager = resource_manager
-        self.resource_name = resource_name
-        self.inst: MessageBasedResource | None = None
-
-    def __enter__(self) -> Self:
-        return self.open()
-
-    def __exit__(self, *args: object) -> None:
-        self.close()
+class KeysightMSO(ScpiInstrument):
+    # pyvisa's 2 s default is tight for slow replies, and over USB a timed-out
+    # query leaves the scope's USB interface dead until it is rebooted.
+    TIMEOUT_S = 30.0
+    # No device clear on open: over USB the scope wedges easily (see
+    # stop_mask_test), and a clear has not been tried there.
+    CLEAR_ON_OPEN = False
 
     def open(self, attempts: int = 3) -> Self:
-        assert self.inst is None
-        # Raw SCPI (TCPIP::host::5025::SOCKET) needs explicit termination.
-        kwargs = {}
-        if self.resource_name.upper().endswith("::SOCKET"):
-            kwargs = {"read_termination": "\n", "write_termination": "\n"}
         # The 4054A's VXI-11 server now and then refuses connections, for
         # seconds at a time; raw SCPI on port 5025 has been reliable.
         for attempt in range(attempts):
             try:
-                opened = self.resource_manager.open_resource(
-                    self.resource_name, **kwargs
-                )
-                if not isinstance(opened, MessageBasedResource):
-                    raise TypeError(
-                        f"{self.resource_name}: not a message-based instrument"
-                    )
-                self.inst = opened
-                # pyvisa's 2 s default is tight for slow replies, and over
-                # USB a timed-out query leaves the scope's USB interface dead
-                # until it is rebooted.
-                self.inst.timeout = 30000
-                return self
+                return super().open()
             except pyvisa.errors.VisaIOError:
                 if attempt == attempts - 1:
                     raise
-                time.sleep(2)
+                time.sleep(OPEN_RETRY_S)
         raise ValueError(f"attempts must be positive, not {attempts}")
 
-    def close(self) -> None:
-        if self.inst:
-            self.inst.close()
-        self.inst = None
+    def message_based(self) -> MessageBasedResource:
+        """The resource, for pyvisa's binary-block calls."""
+        resource = self._resource()
+        if not isinstance(resource, MessageBasedResource):
+            raise TypeError(f"{self.resource_name}: no binary-block transfers")
+        return resource
 
     def get_png(self, timeout_ms: int = 20000) -> bytes:
-        assert self.inst
-        self.inst.write(":HARDcopy:INKSaver OFF")
+        self.write(":HARDcopy:INKSaver OFF")
         # Slower than pyvisa's 2 s default while a mask test is running.
         return self._query_block(":DISP:DATA? PNG,COL", timeout_ms)
 
     def _query_block(self, message: str, timeout_ms: float | None = None) -> bytes:
         """A query answered with a binary block, its data as bytes."""
-        assert self.inst
-        saved = self.inst.timeout
+        resource = self.message_based()
+        saved = resource.timeout
         if timeout_ms is not None:
-            self.inst.timeout = timeout_ms
+            resource.timeout = timeout_ms
         try:
-            data = self.inst.query_binary_values(message, datatype="B", container=bytes)
+            data = resource.query_binary_values(message, datatype="B", container=bytes)
         finally:
-            self.inst.timeout = saved
+            resource.timeout = saved
         # The container is what comes back; pyvisa's hint says only Sequence.
         return cast(bytes, data)
 
-    def errors(self) -> list[str]:
-        """Drain the error queue; returns the non-zero entries."""
-        assert self.inst
-        found: list[str] = []
-        while True:
-            err = self.inst.query(":SYSTem:ERRor?").strip()
-            if err.startswith("+0,"):
-                return found
-            found.append(err)
-
     def probe_info(self, channel: int) -> ProbeInfo:
         """(probe ID, attenuation, input impedance) as the scope reports them."""
-        assert self.inst
         assert 1 <= channel <= 4
         return (
-            self.inst.query(f":CHANnel{channel}:PROBe:ID?").strip(),
-            float(self.inst.query(f":CHANnel{channel}:PROBe?")),
-            self.inst.query(f":CHANnel{channel}:IMPedance?").strip(),
+            self.query(f":CHANnel{channel}:PROBe:ID?"),
+            float(self.query(f":CHANnel{channel}:PROBe?")),
+            self.query(f":CHANnel{channel}:IMPedance?"),
         )
 
     def stop_mask_test(self) -> None:
@@ -136,8 +108,7 @@ class KeysightMSO:
         and wedges the scope too, so there it raises instead: turn the test
         off on the front panel. Over the network it has worked.
         """
-        assert self.inst
-        if not int(self.inst.query(":MTESt:ENABle?")):
+        if not int(self.query(":MTESt:ENABle?")):
             return
         if self.resource_name.upper().startswith("USB"):
             raise RuntimeError(
@@ -145,23 +116,16 @@ class KeysightMSO:
                 "until power-cycled. Turn it off on the front panel (Analyze > "
                 "Features: Mask) and run again."
             )
-        self.inst.write(":MTESt:ENABle 0")
-        self.inst.query("*OPC?")
-
-    def reset(self) -> None:
-        """Default Setup (*RST): also clears measurements, decode and wavegen."""
-        assert self.inst
-        self.inst.write("*RST")
-        self.inst.query("*OPC?")
+        self.write(":MTESt:ENABle 0")
+        self.wait()
 
     def solo_channel(self, channel: int) -> None:
         """Display only this analog channel: others and the digital pods off."""
-        assert self.inst
         assert 1 <= channel <= 4
         for n in range(1, 5):
-            self.inst.write(f":CHANnel{n}:DISPlay {int(n == channel)}")
+            self.write(f":CHANnel{n}:DISPlay {int(n == channel)}")
         for pod in (1, 2):
-            self.inst.write(f":POD{pod}:DISPlay 0")
+            self.write(f":POD{pod}:DISPlay 0")
 
     def prepare_channel(
         self,
@@ -180,17 +144,16 @@ class KeysightMSO:
         for; pass it to check_probe() once set up, so an AutoProbe's own
         settings can't be silently undone.
         """
-        assert self.inst
         self.stop_mask_test()
         probe = self.probe_info(channel)
         if reset:
             self.reset()
         self.solo_channel(channel)
         if impedance is not None:
-            self.inst.write(f":CHANnel{channel}:IMPedance {impedance}")
+            self.write(f":CHANnel{channel}:IMPedance {impedance}")
             probe = (*probe[:2], impedance)
         if attenuation is not None:
-            self.inst.write(f":CHANnel{channel}:PROBe {attenuation:g}")
+            self.write(f":CHANnel{channel}:PROBe {attenuation:g}")
             probe = (probe[0], float(attenuation), probe[2])
         return probe
 
@@ -206,19 +169,18 @@ class KeysightMSO:
         trigger is a :SBUS1:CAN:TRIGger value, e.g. ALLerrors.
         """
         level = bus.level_v
-        assert self.inst
         assert 1 <= channel <= 4
         src = f"CHAN{channel}"
         self.errors()  # drop stale entries, e.g. from an earlier session
         # As the eye-test masks do: 600 mV/div, dominant level on screen.
         # *RST leaves 5 V/div, times the probe ratio: at 10:1 an ADC step is
         # ~1.6 V and the decoder sees nothing.
-        self.inst.write(f":CHANnel{channel}:SCALe 0.6")
-        self.inst.write(f":CHANnel{channel}:OFFSet {0.6 if level > 0 else -0.6}")
+        self.write(f":CHANnel{channel}:SCALe 0.6")
+        self.write(f":CHANnel{channel}:OFFSet {0.6 if level > 0 else -0.6}")
         # The decoder thresholds at the channel's trigger level.
-        self.inst.write(":TRIGger:MODE EDGE")
-        self.inst.write(f":TRIGger:EDGE:SOURce {src}")
-        self.inst.write(f":TRIGger:EDGE:LEVel {level}")
+        self.write(":TRIGger:MODE EDGE")
+        self.write(f":TRIGger:EDGE:SOURce {src}")
+        self.write(f":TRIGger:EDGE:LEVel {level}")
         for cmd in (
             ":SBUS1:MODE CAN",
             f":SBUS1:CAN:SOURce {src}",
@@ -235,7 +197,7 @@ class KeysightMSO:
             ":TRIGger:SWEep NORMal",
             ":RUN",
         ):
-            self.inst.write(cmd)
+            self.write(cmd)
         if errs := self.errors():
             raise RuntimeError(f"CAN FD decode setup failed: {errs}")
 
@@ -248,8 +210,7 @@ class KeysightMSO:
         bad CRC counted as both a frame and a spec error; one with a flipped
         data bit (bad CRC and stuff count) only as a spec error.
         """
-        assert self.inst
-        q = self.inst.query
+        q = self.query
         return {
             "frames": int(q(":SBUS1:CAN:COUNt:TOTal?")),
             "error_frames": int(q(":SBUS1:CAN:COUNt:ERRor?")),
@@ -259,8 +220,7 @@ class KeysightMSO:
         }
 
     def reset_can_counts(self) -> None:
-        assert self.inst
-        self.inst.write(":SBUS1:CAN:COUNt:RESet")
+        self.write(":SBUS1:CAN:COUNt:RESet")
 
     def get_lister(self, timeout_ms: int = 20000) -> str:
         """The decode lister for the current acquisition, as CSV text.
@@ -277,12 +237,13 @@ class KeysightMSO:
         Front-panel recall substitutes the source channel for %d in the setup
         section; over SCPI that is ours to do. Raises on any queued error.
         """
-        assert self.inst
         assert 1 <= channel <= 4
         body = mask_text.replace("\r\n", "\n").replace("%d", str(channel))
         self.errors()
-        self.inst.write_binary_values(":MTESt:DATA ", body.encode("ascii"), "B")
-        self.inst.query("*OPC?")
+        self.message_based().write_binary_values(
+            ":MTESt:DATA ", body.encode("ascii"), "B"
+        )
+        self.wait()
         if errs := self.errors():
             raise RuntimeError(f"mask load failed: {errs}")
 
@@ -292,16 +253,14 @@ class KeysightMSO:
 
     def mask_counts(self) -> tuple[int, int, float]:
         """(waveforms tested, waveforms failed, seconds tested) so far."""
-        assert self.inst
         return (
-            int(self.inst.query(":MTESt:COUNt:WAVeforms?")),
-            int(self.inst.query(":MTESt:COUNt:FWAVeforms?")),
-            float(self.inst.query(":MTESt:COUNt:TIME?")),
+            int(self.query(":MTESt:COUNt:WAVeforms?")),
+            int(self.query(":MTESt:COUNt:FWAVeforms?")),
+            float(self.query(":MTESt:COUNt:TIME?")),
         )
 
     def reset_mask_counts(self) -> None:
-        assert self.inst
-        self.inst.write(":MTESt:COUNt:RESet")
+        self.write(":MTESt:COUNt:RESet")
 
     def start_canfd_eye(self, data_bitrate: float) -> None:
         """Start the CAN FD eye-diagram test sequence on the loaded mask.
@@ -310,58 +269,51 @@ class KeysightMSO:
         mask's setup section it wedged the scope until power-cycled. Sent alone
         with no traffic it just tests nothing.
         """
-        assert self.inst
         # It does nothing with mask testing off, e.g. after stop_mask_test().
-        self.inst.write(":MTESt:ENABle 1")
+        self.write(":MTESt:ENABle 1")
         # Spelled as in Keysight's .msk files; the long form is undocumented.
-        self.inst.write(f":MTES:TSEQ:CAN:FD {int(data_bitrate)}")
+        self.write(f":MTES:TSEQ:CAN:FD {int(data_bitrate)}")
 
     def wgen_arb(
         self, values: Sequence[float], frequency: float, low: float, high: float
     ) -> None:
         """Play values (each -1..1, mapped onto low..high volts) on the built-in
         waveform generator, repeating at frequency, into a high-Z load."""
-        assert self.inst
         assert all(-1 <= v <= 1 for v in values)
-        self.inst.write(":WGEN:FUNCtion ARBitrary")
+        self.write(":WGEN:FUNCtion ARBitrary")
         # Ramp between points, not a staircase: a held step near a trigger
         # threshold chatters.
-        self.inst.write(":WGEN:ARBitrary:INTerpolate ON")
-        self.inst.write(":WGEN:ARBitrary:DATA " + ",".join(f"{v:g}" for v in values))
-        self.inst.query("*OPC?")
-        self.inst.write(f":WGEN:FREQuency {frequency:.6f}")
-        self.inst.write(":WGEN:OUTPut:LOAD ONEM")
-        self.inst.write(f":WGEN:VOLTage:HIGH {high}")
-        self.inst.write(f":WGEN:VOLTage:LOW {low}")
-        self.inst.write(":WGEN:OUTPut 1")
+        self.write(":WGEN:ARBitrary:INTerpolate ON")
+        self.write(":WGEN:ARBitrary:DATA " + ",".join(f"{v:g}" for v in values))
+        self.wait()
+        self.write(f":WGEN:FREQuency {frequency:.6f}")
+        self.write(":WGEN:OUTPut:LOAD ONEM")
+        self.write(f":WGEN:VOLTage:HIGH {high}")
+        self.write(f":WGEN:VOLTage:LOW {low}")
+        self.write(":WGEN:OUTPut 1")
         if errs := self.errors():
             raise RuntimeError(f"wavegen setup failed: {errs}")
 
     def wgen_off(self) -> None:
-        assert self.inst
-        self.inst.write(":WGEN:OUTPut 0")
+        self.write(":WGEN:OUTPut 0")
 
     def force_trigger(self) -> None:
-        assert self.inst
-        self.inst.write(":TRIG:FORC")
+        self.write(":TRIG:FORC")
 
     def single(self) -> None:
-        assert self.inst
-        self.inst.write(":SING")
+        self.write(":SING")
 
     def stop(self) -> None:
-        assert self.inst
-        self.inst.write(":STOP")
+        self.write(":STOP")
 
     def measure_channel(
         self, channel: int, measure: Measurement, *options: str
     ) -> float:
-        assert self.inst
         assert 1 <= channel <= 4
         options_string = ",".join([*options, f"CHAN{channel}"])
         query = f":MEAS:{measure}? {options_string}"
         # print(query)
-        v = float(self.inst.query(query))
+        v = float(self.query(query))
         if v <= -9.9e37:
             return float("-inf")
         elif v >= 9.9e37:

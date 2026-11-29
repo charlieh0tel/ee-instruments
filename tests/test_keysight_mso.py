@@ -1,38 +1,77 @@
-from typing import cast
+from typing import Any
 
-from pyvisa.resources import MessageBasedResource
+import pytest
+import pyvisa
+from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
+from pyvisa.constants import StatusCode
 
+from ee_instruments import keysight_mso
 from ee_instruments.keysight_mso import CanFdBus, KeysightMSO
-from ee_instruments.scpi import ResourceOpener
 
-NO_ERROR = '+0,"No error"'
-
-
-class FakeScope:
-    """A scope that records each write and answers every query: no error from
-    the error queue, else 1."""
-
-    def __init__(self) -> None:
-        # Every command written, in order.
-        self.written: list[str] = []
-
-    def write(self, message: str) -> int:
-        self.written.append(message)
-        return len(message)
-
-    def query(self, message: str) -> str:
-        return NO_ERROR if message == ":SYSTem:ERRor?" else "1"
+RESOURCE = "TCPIP::scope::5025::SOCKET"
 
 
-def opened() -> tuple[KeysightMSO, FakeScope]:
-    fake = FakeScope()
-    scope = KeysightMSO(cast(ResourceOpener, None), "TCPIP::scope::INSTR")
-    scope.inst = cast(MessageBasedResource, fake)
-    return scope, fake
+class RefusingManager(FakeManager):
+    """Refuses the first `refusals` opens, as the scope's VXI-11 server can."""
+
+    def __init__(self, resource: object, refusals: int) -> None:
+        super().__init__(resource)
+        self.refusals = refusals
+
+    def open_resource(self, resource_name: str, **kwargs: Any) -> object:
+        if self.refusals:
+            self.refusals -= 1
+            raise pyvisa.errors.VisaIOError(StatusCode.error_connection_lost)
+        return super().open_resource(resource_name, **kwargs)
+
+
+@pytest.fixture(autouse=True)
+def no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(keysight_mso, "OPEN_RETRY_S", 0)
+
+
+def opened() -> tuple[KeysightMSO, FakeResource]:
+    resource = FakeResource()
+    return KeysightMSO(FakeManager(resource), RESOURCE).open(), resource
+
+
+def test_open_neither_clears_nor_writes() -> None:
+    resource = FakeResource()
+    with KeysightMSO(FakeManager(resource), RESOURCE):
+        pass
+    assert resource.clears == 0
+    assert resource.written == []
+    assert resource.timeout == KeysightMSO.TIMEOUT_S * 1000
+    assert resource.closed
+
+
+def test_open_retries_a_refused_connection() -> None:
+    resource = FakeResource()
+    scope = KeysightMSO(RefusingManager(resource, refusals=2), RESOURCE).open()
+    assert scope.inst is resource
+
+
+def test_open_gives_up_after_its_attempts() -> None:
+    manager = RefusingManager(FakeResource(), refusals=3)
+    with pytest.raises(pyvisa.errors.VisaIOError):
+        KeysightMSO(manager, RESOURCE).open(attempts=3)
+
+
+def test_errors_drains_the_queue() -> None:
+    scope, resource = opened()
+    resource.errors.append(UNDEFINED_HEADER)
+    assert scope.errors() == [UNDEFINED_HEADER]
+    assert scope.errors() == []
+
+
+def test_binary_blocks_need_a_pyvisa_resource() -> None:
+    scope, _ = opened()
+    with pytest.raises(TypeError):
+        scope.get_mask()
 
 
 def test_canfd_decode_from_the_bus() -> None:
-    scope, fake = opened()
+    scope, resource = opened()
     bus = CanFdBus(500e3, 2e6, 80.0, 75.0, -0.7)
     scope.setup_canfd_decode(2, bus, "ALLerrors")
     for command in (
@@ -46,11 +85,18 @@ def test_canfd_decode_from_the_bus() -> None:
         ":SBUS1:CAN:FDSPoint 75.0",
         ":SBUS1:CAN:TRIGger ALLerrors",
     ):
-        assert command in fake.written
+        assert command in resource.written
 
 
 def test_canfd_decode_dominant_high() -> None:
-    scope, fake = opened()
+    scope, resource = opened()
     scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), "SOF")
-    assert ":SBUS1:CAN:SIGNal:DEFinition DIFH" in fake.written
-    assert ":CHANnel1:OFFSet 0.6" in fake.written
+    assert ":SBUS1:CAN:SIGNal:DEFinition DIFH" in resource.written
+    assert ":CHANnel1:OFFSet 0.6" in resource.written
+
+
+def test_canfd_decode_raises_on_a_queued_error() -> None:
+    scope, resource = opened()
+    resource.refused.add(":SBUS1:CAN:TRIGger")
+    with pytest.raises(RuntimeError, match="decode setup failed"):
+        scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), "BOGUS")
