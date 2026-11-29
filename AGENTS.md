@@ -113,7 +113,8 @@
 
 ## CI
 
-* Run actionlint on the workflows.
+* Run actionlint on the workflows.  CI runs it (the `actionlint` job);
+  it is not installed locally.
 
 ## Working style
 
