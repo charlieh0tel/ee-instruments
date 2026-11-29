@@ -1,5 +1,3 @@
-#!/usr/bin/env python
-
 import sys
 import time
 from enum import IntEnum
@@ -159,7 +157,9 @@ class HP436A:
             raise
 
 
-def main(argv):
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv
     resource_name = argv[1] if len(argv) >= 2 else "tcpip::e5810a::gpib0,13::instr"
 
     with HP436A(resource_name) as pm:

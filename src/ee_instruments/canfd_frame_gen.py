@@ -1,5 +1,3 @@
-#!/usr/bin/env python
-
 """Play an ISO CAN FD frame on a Keysight InfiniiVision's built-in wavegen.
 
 A stand-in bus for checking CAN FD masks (see canfd_eye_test) without a real
@@ -54,8 +52,8 @@ import sys
 
 import pyvisa
 
-from canfd_eye_test import parse_rate
-from keysight_mso import KeysightMSO
+from ee_instruments.canfd_eye_test import parse_rate
+from ee_instruments.keysight_mso import KeysightMSO
 
 CRC17_POLY = 0x1685B  # x^17+x^16+x^14+x^13+x^11+x^6+x^4+x^3+x+1, x^17 implicit
 GRAY = [0b000, 0b001, 0b011, 0b010, 0b110, 0b111, 0b101, 0b100]

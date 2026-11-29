@@ -8,12 +8,10 @@ Usage: scope_info.py RESOURCE
 
 import json
 import sys
-from pathlib import Path
 
 import pyvisa
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from keysight_mso import KeysightMSO  # noqa: E402
+from ee_instruments.keysight_mso import KeysightMSO
 
 
 def main(argv):

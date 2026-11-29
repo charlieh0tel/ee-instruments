@@ -1,5 +1,3 @@
-#!/usr/bin/env python
-
 import sys
 import time
 
@@ -118,7 +116,9 @@ class HP8663A(HP8662A):
             )
 
 
-def main(argv):
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv
     resource_name = argv[1] if len(argv) >= 2 else "tcpip::e5810a::gpib0,25::instr"
 
     with HP8662A(resource_name) as siggen:

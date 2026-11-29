@@ -20,7 +20,7 @@ low, the default), on CAN_H for `H-L`.
 R=TCPIP::a-mx4054a-10545.local::5025::SOCKET
 # or over USB (needs write access to the device, e.g. a udev rule for 0957):
 # R=USB0::0x0957::0x17B2::MY54310545::0::INSTR
-uv run ./canfd_monitor.py 1M 2M --sp 75 --dsp 75 --scope $R -o runs/
+uv run canfd_monitor 1M 2M --sp 75 --dsp 75 --scope $R -o runs/
 ```
 
 ```
@@ -81,13 +81,13 @@ With Gen Out cabled to channel 1 (see the eye-testing doc), play a frame and
 monitor it. `--no-reset` matters: a Default Setup would turn the wavegen off.
 
 ```sh
-uv run ./canfd_frame_gen.py 1M 2M --scope $R              # clean
-uv run ./canfd_monitor.py 1M 2M --scope $R --no-reset --impedance 1M --probe 1 \
+uv run canfd_frame_gen 1M 2M --scope $R              # clean
+uv run canfd_monitor 1M 2M --scope $R --no-reset --impedance 1M --probe 1 \
     --seconds 5
-uv run ./canfd_frame_gen.py 1M 2M --bad-crc --scope $R    # every frame bad
-uv run ./canfd_monitor.py 1M 2M --scope $R --no-reset --impedance 1M --probe 1 \
+uv run canfd_frame_gen 1M 2M --bad-crc --scope $R    # every frame bad
+uv run canfd_monitor 1M 2M --scope $R --no-reset --impedance 1M --probe 1 \
     --seconds 5
-uv run ./canfd_frame_gen.py 1M 2M --off --scope $R
+uv run canfd_frame_gen 1M 2M --off --scope $R
 ```
 
 Results on an MSO-X 4054A, firmware 07.60, 1M/2M at 75 %/75 %, H-L, 3 s each:

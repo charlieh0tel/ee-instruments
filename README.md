@@ -24,12 +24,18 @@ CI also type-checks with mypy (configured in `pyproject.toml`):
 uv run mypy
 ```
 
-Run any script through uv, which creates/updates `.venv` as needed:
+The modules are the `ee_instruments` package (`src/ee_instruments/`); each
+module with a `main` is also a command of the same name. Run commands and the
+root scripts through uv, which creates/updates `.venv` as needed:
 
 ```sh
-uv run ./hp_436a.py tcpip::e5810a::gpib0,13::instr
+uv run hp_436a tcpip::e5810a::gpib0,13::instr
 uv run ./cal_8482a_sn2652a12432.py
 ```
+
+As a library: `from ee_instruments.keysight_mso import KeysightMSO`. Extras
+beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
+(rf_sensor_measurements/).
 
 ## Instruments
 
@@ -53,7 +59,7 @@ uv run ./cal_8482a_sn2652a12432.py
   utilization with the scope's decoder, until Ctrl-C
 - **mso_grab_png** -- writes a screenshot to stdout, fetched from the scope's
   web interface (network only; takes a hostname, not a VISA resource):
-  `uv run ./mso_grab_png.py [host] > screen.png`
+  `uv run mso_grab_png [host] > screen.png`
 
 Pass the scope with `--scope RESOURCE`:
 

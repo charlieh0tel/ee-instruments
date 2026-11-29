@@ -1,7 +1,7 @@
 """classify_glitch on synthetic pulse lists: (level, start, end), level 1
 dominant, 0 recessive, times in seconds, trigger at t = 0."""
 
-from canfd_trigger_check import classify_glitch
+from ee_instruments.canfd_trigger_check import classify_glitch
 
 WINDOW = (807e-9, 913e-9)
 T_END = 6e-6

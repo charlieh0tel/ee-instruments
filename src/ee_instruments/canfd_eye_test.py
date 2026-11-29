@@ -1,5 +1,3 @@
-#!/usr/bin/env python
-
 """Run a CAN FD eye-diagram mask test on a Keysight InfiniiVision 3000T/4000X.
 
 Generates the mask for any bit rates and, with --scope, loads it and runs the
@@ -53,7 +51,7 @@ from pathlib import Path
 
 import pyvisa
 
-from keysight_mso import KeysightMSO
+from ee_instruments.keysight_mso import KeysightMSO
 
 GLITCH_LEVEL = 0.7  # default glitch trigger level magnitude, V (Keysight's)
 NUM_BITS = 10  # sequencer tests the first 10 data-phase bits

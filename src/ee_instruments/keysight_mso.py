@@ -1,5 +1,3 @@
-#!/usr/bin/env python
-
 import sys
 import time
 from enum import StrEnum, auto
@@ -332,7 +330,9 @@ class KeysightMSO:
             return v
 
 
-def main(argv):
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv
     rm = pyvisa.ResourceManager("@py")
     # resources = rm.list_resources()
     # print(resources)
