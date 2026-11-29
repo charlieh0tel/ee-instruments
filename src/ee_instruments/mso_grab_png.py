@@ -1,5 +1,3 @@
-#!/usr/bin/python3
-
 import sys
 
 import requests
@@ -16,7 +14,9 @@ def get_png(hostname):
     return requests.get(image_url).content
 
 
-def main(argv):
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv
     hostname = argv[1] if len(argv) >= 2 else "a-mx4054a-10545.local"
     png = get_png(hostname)
     sys.stdout.buffer.write(png)

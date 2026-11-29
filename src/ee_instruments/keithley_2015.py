@@ -1,5 +1,3 @@
-#!/usr/bin/env python
-
 import sys
 
 import pyvisa
@@ -41,7 +39,9 @@ class Keithley2015:
         return self.inst.query(*args, **kwargs)
 
 
-def main(argv):
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv
     rm = pyvisa.ResourceManager("@py")
 
     resource_name = argv[1] if len(argv) >= 2 else "TCPIP::e5810a::gpib0,22::INSTR"

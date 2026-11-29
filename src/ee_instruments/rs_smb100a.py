@@ -1,5 +1,3 @@
-#!/usr/bin/env python
-
 import math
 import sys
 import time
@@ -81,7 +79,9 @@ class RhodeSchwarzSMB100A:
         self.inst.write(f":POWER {power_dBm}")
 
 
-def main(argv):
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv
     rm = pyvisa.ResourceManager("@py")
     # resources = rm.list_resources()
     # print(resources)

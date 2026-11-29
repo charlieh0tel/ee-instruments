@@ -5,9 +5,7 @@ import time
 import pandas as pd
 import pyvisa
 
-import hp_436a
-import hp_8662a
-import rs_smb100a
+from ee_instruments import hp_436a, hp_8662a, rs_smb100a
 
 DEFAULT_RS_SMB100A_SIG_GEN_RESOURCE = "TCPIP::rssmb100a180609.local::INSTR"
 DEFAULT_HP_8663A_SIG_GEN_RESOURCE = "TCPIP::e5810a::gpib0,25::INSTR"

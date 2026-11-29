@@ -24,7 +24,7 @@ on CAN_H shows them high: `H-L`.
 
 ```sh
 R=TCPIP::a-mx4054a-10545.local::5025::SOCKET
-uv run ./canfd_eye_test.py 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
+uv run canfd_eye_test 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
     -o runs/ --scope $R --collect
 ```
 
@@ -90,11 +90,11 @@ sample points make it worse.
 Measure the bus and set the window from it, with the mask test off:
 
 ```sh
-uv run ./canfd_trigger_check.py segments 1M 2M --trigger sof --scope $R -o runs
-uv run ./canfd_trigger_check.py suggest runs/trig-sof-....npz --auto
-uv run ./canfd_trigger_check.py segments 1M 2M --trigger glitch \
+uv run canfd_trigger_check segments 1M 2M --trigger sof --scope $R -o runs
+uv run canfd_trigger_check suggest runs/trig-sof-....npz --auto
+uv run canfd_trigger_check segments 1M 2M --trigger glitch \
     --window LO-HI --level L --scope $R -o runs
-uv run ./canfd_eye_test.py 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
+uv run canfd_eye_test 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
     --window LO-HI --level L --scope $R --collect 60
 ```
 
@@ -132,11 +132,11 @@ cable.
 
 ```sh
 R=TCPIP::a-mx4054a-10545.local::5025::SOCKET
-uv run ./canfd_frame_gen.py 1M 2M --sp 75 --dsp 75 --polarity H-L --scope $R
-uv run ./canfd_eye_test.py 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
+uv run canfd_frame_gen 1M 2M --sp 75 --dsp 75 --polarity H-L --scope $R
+uv run canfd_eye_test 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
     --polarity H-L --scope $R --no-reset --impedance 1M --probe 1 \
     --collect 10
-uv run ./canfd_frame_gen.py 1M 2M --off --scope $R
+uv run canfd_frame_gen 1M 2M --off --scope $R
 ```
 
 Order matters: `canfd_eye_test`'s Default Setup would turn the wavegen off, so

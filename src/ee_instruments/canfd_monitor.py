@@ -1,5 +1,3 @@
-#!/usr/bin/env python
-
 """Monitor CAN FD traffic on a Keysight InfiniiVision and count errors.
 
 Sets up the scope's CAN FD decoder on the probed channel and prints its
@@ -30,8 +28,15 @@ from pathlib import Path
 
 import pyvisa
 
-from canfd_eye_test import IMPEDANCES, parse_rate, poll, rate_label, run_stem, save_run
-from keysight_mso import KeysightMSO
+from ee_instruments.canfd_eye_test import (
+    IMPEDANCES,
+    parse_rate,
+    poll,
+    rate_label,
+    run_stem,
+    save_run,
+)
+from ee_instruments.keysight_mso import KeysightMSO
 
 # :SBUS1:CAN:TRIGger values for faults, as accepted by a 4054A (fw 07.60).
 ERROR_TRIGGERS = [

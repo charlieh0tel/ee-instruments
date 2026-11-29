@@ -1,5 +1,3 @@
-#!/usr/bin/env python
-
 """Check that the CAN FD eye test's trigger catches the BRS bit, and only it.
 
 segments: capture N segments in segmented memory with the mask test off,
@@ -35,8 +33,13 @@ from pathlib import Path
 import numpy as np
 import pyvisa
 
-from canfd_eye_test import IMPEDANCES, brs_window, parse_rate, parse_window
-from keysight_mso import KeysightMSO
+from ee_instruments.canfd_eye_test import (
+    IMPEDANCES,
+    brs_window,
+    parse_rate,
+    parse_window,
+)
+from ee_instruments.keysight_mso import KeysightMSO
 
 THRESHOLD = 0.7  # differential volts, as the glitch trigger and decoder use
 # (default; --level changes it, and a capture's meta records the one used)

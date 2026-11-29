@@ -9,18 +9,26 @@ no I/O.
 
 import importlib
 import pathlib
+import pkgutil
 
 import pytest
 
+import ee_instruments
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-# The drivers live at the repo root; the plotting scripts live in
-# rf_sensor_measurements and import as top-level modules from inside it.
-# [tool.pytest.ini_options] pythonpath puts both on sys.path.
+# Scripts outside the package: the calibration scripts at the repo root, and
+# the plotting scripts, which import as top-level modules from inside
+# rf_sensor_measurements. [tool.pytest.ini_options] pythonpath puts both on
+# sys.path.
 SEARCH_DIRS = (ROOT, ROOT / "rf_sensor_measurements")
 
-# Module names, one per .py file in SEARCH_DIRS.
-MODULES = [path.stem for d in SEARCH_DIRS for path in sorted(d.glob("*.py"))]
+# Module names: every module of the package, then one per .py file in
+# SEARCH_DIRS.
+MODULES = [
+    f"{ee_instruments.__name__}.{module.name}"
+    for module in pkgutil.iter_modules(ee_instruments.__path__)
+] + [path.stem for d in SEARCH_DIRS for path in sorted(d.glob("*.py"))]
 
 
 @pytest.mark.parametrize("module", MODULES)
