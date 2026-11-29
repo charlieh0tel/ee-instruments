@@ -49,7 +49,7 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 - **hp_436a** -- HP 436A power meter
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (THD, THD+N, SINAD, with its filters); every setting read back
-- **keysight_mso** -- Keysight MSO oscilloscope
+- **keysight_mso** -- Keysight MSO oscilloscope (a `ScpiInstrument`)
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; every
   setting read back
 - **signal_generator** -- `SignalGenerator`, the interface every generator
