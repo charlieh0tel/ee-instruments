@@ -78,10 +78,13 @@ POLARITY = {
     },
 }
 
+# An unsigned decimal number, as one group: '5', '2.5', '5.', '.5'.
+NUMBER = r"([0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
+
 
 def parse_rate(text):
     """'500k', '1M', '2.5M', '2000000' -> bits/s."""
-    m = re.fullmatch(r"\s*([0-9.]+)\s*([kKmM]?)(?:bps)?\s*", text)
+    m = re.fullmatch(rf"\s*{NUMBER}\s*([kKmM]?)(?:bps)?\s*", text)
     if not m:
         raise argparse.ArgumentTypeError(f"bad bit rate: {text!r}")
     mult = {"": 1, "k": 1e3, "m": 1e6}[m.group(2).lower()]
@@ -90,7 +93,7 @@ def parse_rate(text):
 
 def parse_window(text):
     """'820-900' (ns) -> (820e-9, 900e-9) seconds."""
-    m = re.fullmatch(r"\s*([0-9.]+)\s*-\s*([0-9.]+)\s*(?:ns)?\s*", text)
+    m = re.fullmatch(rf"\s*{NUMBER}\s*-\s*{NUMBER}\s*(?:ns)?\s*", text)
     if not m:
         raise argparse.ArgumentTypeError(f"bad window, want LO-HI in ns: {text!r}")
     lo, hi = float(m.group(1)) * 1e-9, float(m.group(2)) * 1e-9
