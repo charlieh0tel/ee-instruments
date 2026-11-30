@@ -1,0 +1,68 @@
+Third-party material
+====================
+
+The documents in this directory are not part of this project, and the
+project's license does not apply to any of them.  Each document is the
+property of its copyright holder.  They are included for reference
+because they are the specification the drivers are written against.
+
+No license to any of this material is granted or implied by its
+presence here.
+
+HP
+--
+
+In `hp/`.
+
+  53131-90044.pdf            "HP 53131A/132A 225 MHz Universal Counter
+                             Programming Guide", manual part number
+                             53131-90044, November 1996, as hosted by
+                             xdevs.com (doc/HP_Agilent_Keysight/).  SCPI
+                             commands for hp_53132a.  Copied from
+                             github.com/charlieh0tel/smartclock's
+                             third_party/hp/.
+                             SHA-256 496ce552b7e66c3ebe6c3b55f0c354e094e65450f72e31d0f206eb90e2d30b66.
+  53131-90055.pdf            "HP 53131A/132A 225 MHz Universal Counter
+                             Operating Guide", manual part number
+                             53131-90055, May 1999, as hosted by
+                             xdevs.com (doc/HP_Agilent_Keysight/,
+                             "HP 53131A, 32A Operating.pdf").
+                             SHA-256 99527f95b90587c9d72a0e8ad811b351152774f453b9f05e03c54bd531a787f6.
+
+Keysight
+--------
+
+In `keysight/`.
+
+  53220-90001.pdf            "Keysight 53220A/53230A 350 MHz Universal
+                             Frequency Counter/Timer User's Guide",
+                             English and French, manual part number
+                             53220-90001, edition 4, April 2023, as
+                             keysight.com serves it (asset 9018-03351).
+                             SHA-256 6a341cb97552362867f9d79b8cc1a4b1f367371b9889aab0a11d46a1b6aefc14.
+  53220A-53230A-programmers-reference-2014.pdf
+                             "Keysight 53220A/53230A Frequency Universal
+                             Counter/Timer Programmer's Reference",
+                             copyright 2010-2014.  SCPI commands for
+                             keysight_53230a.
+                             SHA-256 5828e65f7b133c46d54fc56073b07cd260ec8677cc3fdb9c873a3466630b92d8.
+  53220-90010.pdf            "53200 Series Frequency Counters/Timers
+                             Assembly-Level Service Guide", manual part
+                             number 53220-90010, edition 10, October
+                             2023, as keysight.com serves it (asset
+                             9018-03423).
+                             SHA-256 8557caca2684b3ec0ac8d21a0995fef679152168e888d394ad6eacce32975173.
+  54709-97098.pdf            "Keysight InfiniiVision 4000 X-Series
+                             Oscilloscopes User's Guide", manual part
+                             number 54709-97098, twelfth edition, October
+                             2021, as hosted by tjr-lab.mit.edu
+                             (wp-content/uploads/2023/09/).
+                             SHA-256 564a9c25e8ffaca480d9962c00032833265870730ff9b154ee34899c2d4705d0.
+  4000-x-series-programmers-guide-2015.pdf
+                             "Keysight InfiniiVision 4000 X-Series
+                             Oscilloscopes Programmer's Guide", version
+                             04.05.0000, January 8, 2015, as keysight.com
+                             serves it (upload/cmc_upload/All/
+                             4k_X-Series_prog_guide.pdf).  SCPI commands
+                             for keysight_mso.
+                             SHA-256 da649259a68f82a234cd17bb91d1d7234edca996fe7cf4e0a1f0dad9dc2e0575.
