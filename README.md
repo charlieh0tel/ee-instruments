@@ -45,6 +45,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
 - **keysight_mso** -- Keysight MSO oscilloscope
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator
 
+Manuals are in [third_party/](third_party/); see its
+[NOTICE](third_party/NOTICE) for sources and licensing.
+
 ## Keysight MSO Tools
 
 - **canfd_eye_test** -- CAN FD eye-diagram mask test for any nominal/data bit
