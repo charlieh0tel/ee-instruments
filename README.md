@@ -91,6 +91,12 @@ trigger window is derived, what was verified on the scope) and
   `sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` and the run's settings
   (date, sensor, generator, meter, levels, POWER REF reading, notes) to a
   `.toml` of the same name.
+- **measure_power** -- measures a signal with the 436A and a sensor, corrected
+  by the sensor's cal factor at the signal's frequency (linear between the
+  label's points): `uv run measure_power --sensor sensors/<file>.toml --mhz F
+  [--readings N] [--zero]`.  Set CAL ADJ first, as the label says.  Warns when
+  the cal factor comes from a CF% not fully legible, or a reading is outside
+  the sensor's range.
 - **rf_sensor** -- loads a sensor file and corrects a 436A reading by its cal
   factor; no pandas needed
 - **sensors/** -- one TOML file per sensor (`<model>_SN<serial>.toml`): range,
