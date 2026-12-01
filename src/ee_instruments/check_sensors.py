@@ -28,10 +28,14 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from ee_instruments.rf_sensor import HZ_PER_MHZ, load_sensor, toml_text, toml_value
+from ee_instruments.rf_sensor import (
+    HZ_PER_MHZ,
+    RF_SENSORS,
+    load_sensor,
+    toml_text,
+    toml_value,
+)
 
-# Sensor and generator files, and the calibration runs.
-RF_SENSORS = Path(__file__).resolve().parents[2] / "rf_sensors"
 # At least this many sensors, the checked one included, on one generator at
 # one frequency, for a consensus.
 CONSENSUS_SENSORS = 3

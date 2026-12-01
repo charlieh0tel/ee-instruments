@@ -88,9 +88,9 @@ trigger window is derived, what was verified on the scope) and
   sensor's label says; a run starts by reading the 436A's POWER REF and warns
   if it is more than 0.05 dB from the expected value (0.1 dB through a pad: an
   11708A is 30 +/- 0.05 dB).  It writes the readings to
-  `sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` and the run's settings
-  (date, sensor, generator, meter, levels, POWER REF reading, notes) to a
-  `.toml` of the same name.
+  `rf_sensors/runs/sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` (or
+  `--out-dir`) and the run's settings (date, sensor, generator, meter,
+  levels, POWER REF reading, notes) to a `.toml` of the same name.
 - **measure_power** -- measures a signal with the 436A and a sensor, corrected
   by the sensor's cal factor at the signal's frequency (linear between the
   label's points): `uv run measure_power --sensor rf_sensors/sensors/<file>.toml --mhz F
