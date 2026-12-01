@@ -25,12 +25,12 @@ uv run mypy
 ```
 
 The modules are the `ee_instruments` package (`src/ee_instruments/`); each
-module with a `main` is also a command of the same name. Run commands and the
-root scripts through uv, which creates/updates `.venv` as needed:
+module with a `main` is also a command of the same name. Run commands through
+uv, which creates/updates `.venv` as needed:
 
 ```sh
 uv run hp_436a tcpip::e5810a::gpib0,13::instr
-uv run ./cal_8482a_sn2652a12432.py
+uv run cal_rf_sensor --sensor sensors/8482A_SN2652A12432.toml
 ```
 
 As a library: `from ee_instruments.keysight_mso import KeysightMSO`. Extras
@@ -82,15 +82,18 @@ trigger window is derived, what was verified on the scope) and
 
 ## RF Sensor Calibration
 
-- **cal_rf_sensor** -- RF power sensor calibration utilities.  Set CAL ADJ
-  first, as the sensor's label says; a run starts by reading the 436A's POWER
-  REF, records the reading (`reference_dBm`, beside `expected_reference_dBm`)
-  in every row, and warns if it is more than 0.05 dB from the expected value
-  (0.1 dB through a pad: an 11708A is 30 +/- 0.05 dB)
+- **cal_rf_sensor** -- calibrates a sensor on the 436A against a generator:
+  `uv run cal_rf_sensor --sensor sensors/<file>.toml [--siggen rssmb100a]
+  [--notes "sensor directly on the generator"]`.  Set CAL ADJ first, as the
+  sensor's label says; a run starts by reading the 436A's POWER REF and warns
+  if it is more than 0.05 dB from the expected value (0.1 dB through a pad: an
+  11708A is 30 +/- 0.05 dB).  It writes the readings to
+  `sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` and the run's settings
+  (date, sensor, generator, meter, levels, POWER REF reading, notes) to a
+  `.toml` of the same name.
 - **sensors/** -- one TOML file per sensor (`<model>_SN<serial>.toml`): range,
   the levels a run measures at, and the label's data (REF CF, pad, and each
-  point's MHz, CF% and Rho, with how legible the CF% was).  The `cal_*.py`
-  scripts load them.
+  point's MHz, CF% and Rho, with how legible the CF% was).
 - **rf_sensor_measurements/** -- Calibration data and plots
 
 ## License

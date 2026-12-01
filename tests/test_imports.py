@@ -17,11 +17,10 @@ import ee_instruments
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-# Scripts outside the package: the calibration scripts at the repo root, and
-# the plotting scripts, which import as top-level modules from inside
-# rf_sensor_measurements. [tool.pytest.ini_options] pythonpath puts both on
-# sys.path.
-SEARCH_DIRS = (ROOT, ROOT / "rf_sensor_measurements")
+# Scripts outside the package: the plotting scripts, which import as top-level
+# modules from inside rf_sensor_measurements. [tool.pytest.ini_options]
+# pythonpath puts it on sys.path.
+SEARCH_DIRS = (ROOT / "rf_sensor_measurements",)
 
 # Module names: every module of the package, then one per .py file in
 # SEARCH_DIRS.
