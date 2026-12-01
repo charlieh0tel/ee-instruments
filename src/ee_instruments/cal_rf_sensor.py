@@ -9,7 +9,6 @@ the run's settings beside it, in a .toml of the same name.
 
 import argparse
 import datetime
-import json
 import sys
 import time
 from pathlib import Path
@@ -26,6 +25,7 @@ from ee_instruments.rf_sensor import (
     load_sensor,
     reference_tolerance_dB,
     reference_warning,
+    toml_text,
 )
 
 DEFAULT_RS_SMB100A_SIG_GEN_RESOURCE = "TCPIP::rssmb100a180609.local::INSTR"
@@ -57,21 +57,6 @@ def read_reference(pm, sensor_info: SensorInfo) -> float:
         print(f"warning: {warning}", file=sys.stderr)
     input("POWER REF off, sensor on the generator; press Enter to measure.")
     return reading_dBm
-
-
-def toml_text(record: dict[str, object]) -> str:
-    """A flat table of strings, numbers and lists of numbers, as TOML."""
-    lines = []
-    for key, value in record.items():
-        if isinstance(value, list):
-            text = "[" + ", ".join(repr(v) for v in value) + "]"
-        elif isinstance(value, str):
-            # A JSON string of ASCII is a TOML basic string.
-            text = json.dumps(value)
-        else:
-            text = repr(value)
-        lines.append(f"{key} = {text}")
-    return "\n".join(lines) + "\n"
 
 
 def run_record(

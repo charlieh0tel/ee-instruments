@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 
 from ee_instruments import cal_rf_sensor
-from ee_instruments.cal_rf_sensor import run_record, toml_text
-from ee_instruments.rf_sensor import load_sensor
+from ee_instruments.cal_rf_sensor import run_record
+from ee_instruments.rf_sensor import load_sensor, toml_text
 
 SENSORS = Path(__file__).parent.parent / "sensors"
 

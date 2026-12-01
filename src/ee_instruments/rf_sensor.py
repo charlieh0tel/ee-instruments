@@ -6,6 +6,7 @@ the sensor, and the cal factor at each frequency, with how legible it was.
 """
 
 import dataclasses
+import json
 import math
 import tomllib
 from pathlib import Path
@@ -165,3 +166,18 @@ def reference_warning(
             " check CAL ADJ"
         )
     return None
+
+
+def toml_text(record: dict[str, object]) -> str:
+    """A flat table of strings, numbers and lists of numbers, as TOML."""
+    lines = []
+    for key, value in record.items():
+        if isinstance(value, list):
+            text = "[" + ", ".join(repr(v) for v in value) + "]"
+        elif isinstance(value, str):
+            # A JSON string of ASCII is a TOML basic string.
+            text = json.dumps(value)
+        else:
+            text = repr(value)
+        lines.append(f"{key} = {text}")
+    return "\n".join(lines) + "\n"
