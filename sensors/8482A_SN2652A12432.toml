@@ -1,0 +1,28 @@
+# HP 8482A thermocouple power sensor, 100 kHz to 4.2 GHz.
+
+model = "8482A"
+serial = "2652A12432"
+min_dBm = -30
+max_dBm = 20
+# The levels a run measures at.
+levels_dBm = [-20, -10, 0, 10]
+
+# From the sensor's label.
+[factory]
+ref_cf_percent = 98
+# cf_confidence: "read" (the default), "partial" (cf_legible holds the digits
+# read, ? for each one not) or "inferred".
+points = [
+    { mhz = 0.1, cf_percent = 97.8 },
+    { mhz = 0.3, cf_percent = 99.7 },
+    { mhz = 1, cf_percent = 99.4 },
+    { mhz = 3, cf_percent = 98.7 },
+    { mhz = 10, cf_percent = 98.7 },
+    { mhz = 30, cf_percent = 98.3 },
+    { mhz = 100, cf_percent = 97.9 },
+    { mhz = 300, cf_percent = 97.5 },
+    { mhz = 1000, cf_percent = 97.1 },
+    { mhz = 2000, cf_percent = 96 },
+    { mhz = 3000, cf_percent = 90.3 },
+    { mhz = 4200, cf_percent = 86.6 },
+]
