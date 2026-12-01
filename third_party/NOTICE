@@ -28,6 +28,23 @@ In `hp/`.
                              xdevs.com (doc/HP_Agilent_Keysight/,
                              "HP 53131A, 32A Operating.pdf").
                              SHA-256 99527f95b90587c9d72a0e8ad811b351152774f453b9f05e03c54bd531a787f6.
+  08662-90069.pdf            "8662A Synthesized Signal Generator
+                             Operating and Service Manual", volume 1,
+                             manual part number 08662-90069, October
+                             1994, as keysight.com serves it (asset
+                             9018-05863).  HP-IB programming for
+                             hp_8662a.  Volume 2 (service, part number
+                             08662-90062) is not included: 298 MB.
+                             SHA-256 509af6a2f29e18b9ee80fd433cac20535d7e97b06a81c590ab1ebaa65727cac8.
+  8662a-quick-reference-guide.pdf
+                             "HP 8662A Synthesized Signal Generator
+                             Quick Reference Guide", scanned.
+                             SHA-256 ebb2657add85a1576dd4eca28c68b48f0f5877f75c41ba7c14ca8c3ad9a364ec.
+  8662a-8663a-data-sheet.pdf "8662A/8663A Synthesized Signal
+                             Generators", Agilent catalog pages
+                             211-213, 2000, as reprinted by Advanced
+                             Test Equipment Rentals.
+                             SHA-256 46988a5a065d2d3ae755562c84e1bb006e18fd279988092468b69573775aa5f0.
 
 Keysight
 --------
