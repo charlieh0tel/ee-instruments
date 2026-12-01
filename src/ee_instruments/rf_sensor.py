@@ -12,6 +12,8 @@ import tomllib
 from pathlib import Path
 from typing import NamedTuple
 
+# Sensor and generator files, and the calibration runs.
+RF_SENSORS = Path(__file__).resolve().parents[2] / "rf_sensors"
 DEFAULT_POWER_METER_RESOURCE = "TCPIP::e5810a::gpib0,13::INSTR"
 PERCENT = 100.0
 # The 436A's POWER REF output: 1 mW at 50 MHz.

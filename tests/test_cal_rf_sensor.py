@@ -28,7 +28,8 @@ def test_main_runs_the_sensor_file(monkeypatch):
     path = SENSORS / "8482A_SN2652A12432.toml"
     argv = ["--sensor", str(path), "--siggen", "rssmb100a", "--notes", "direct"]
     assert cal_rf_sensor.main(argv) == 0
-    sensor, name, siggen, notes = calls[0]
+    sensor, name, siggen, notes, out_dir = calls[0]
+    assert out_dir.parts[-2:] == ("rf_sensors", "runs")
     assert (sensor.model, name, siggen, notes) == (
         "8482A",
         "8482A_SN2652A12432",

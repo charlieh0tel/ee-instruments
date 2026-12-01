@@ -3,8 +3,9 @@
   cal_rf_sensor --sensor rf_sensors/sensors/<model>_SN<serial>.toml [--siggen NAME]
       [--notes TEXT]
 
-Writes the readings to sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv and
-the run's settings beside it, in a .toml of the same name.
+Writes the readings to sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv in
+rf_sensors/runs (or --out-dir), and the run's settings beside it, in a .toml
+of the same name.
 """
 
 import argparse
@@ -19,6 +20,7 @@ import pyvisa
 from ee_instruments import hp_436a, hp_8662a, rs_smb100a
 from ee_instruments.rf_sensor import (
     DEFAULT_POWER_METER_RESOURCE,
+    RF_SENSORS,
     SensorInfo,
     corrected_dBm,
     expected_reference_dBm,
@@ -89,7 +91,13 @@ def open_siggen(name: str, rm):
     return hp_8662a.HP8663A(DEFAULT_HP_8663A_SIG_GEN_RESOURCE)
 
 
-def run(sensor_info: SensorInfo, sensor_name: str, siggy_name: str, notes: str) -> int:
+def run(
+    sensor_info: SensorInfo,
+    sensor_name: str,
+    siggy_name: str,
+    notes: str,
+    out_dir: Path,
+) -> int:
     rm = pyvisa.ResourceManager("@py")
     siggy = open_siggen(siggy_name, rm)
     power_levels_dBm = sensor_info.levels_dBm
@@ -159,12 +167,13 @@ def run(sensor_info: SensorInfo, sensor_name: str, siggy_name: str, notes: str) 
     print(df)
 
     yyyymmdd = datetime.datetime.now().astimezone().strftime("%Y%m%d")
-    output_basename = (
+    output = out_dir / (
         f"sensor_{sensor_info.model}_SN{sensor_info.serial}_{siggy_name}_{yyyymmdd}"
     )
-    df.to_csv(output_basename + ".csv", index=False)
+    df.to_csv(output.with_suffix(".csv"), index=False)
     record = run_record(sensor_info, sensor_name, siggy_name, reference_dBm, notes)
-    Path(output_basename + ".toml").write_text(toml_text(record))
+    output.with_suffix(".toml").write_text(toml_text(record))
+    print(f"wrote {output.with_suffix('.csv')} and its .toml")
 
     return 0
 
@@ -185,9 +194,15 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="kept with the run: how the sensor was connected, and the like",
     )
+    p.add_argument(
+        "--out-dir",
+        type=Path,
+        default=RF_SENSORS / "runs",
+        help="where the run's files go (default: rf_sensors/runs)",
+    )
     args = p.parse_args(argv)
     sensor_info = load_sensor(args.sensor)
-    return run(sensor_info, args.sensor.stem, args.siggen, args.notes)
+    return run(sensor_info, args.sensor.stem, args.siggen, args.notes, args.out_dir)
 
 
 if __name__ == "__main__":
