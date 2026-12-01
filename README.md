@@ -52,7 +52,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
 - **scpi** -- `ScpiInstrument`, the base for SCPI drivers: device clear,
   stale-output flush and error-queue drain on open; `settle()`, a device
   clear after a timed-out read, tried twice for an E5810A gateway; settings
-  as data, with `apply()` and `verify()` (a list of mismatches)
+  as data, with `apply()`, `verify()` (a list of mismatches) and
+  `set_and_verify()`
 
 Manuals are in [third_party/](third_party/); see its
 [NOTICE](third_party/NOTICE) for sources and licensing.

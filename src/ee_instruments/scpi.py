@@ -100,6 +100,24 @@ def starts_with(expected: str, actual: str) -> bool:
     return _text(actual).startswith(_text(expected))
 
 
+def _short_form(mnemonic: str) -> str:
+    """A SCPI mnemonic's short form: its leading capitals ("VOLTage" is
+    "VOLT"), or all of it when it is in one case ("SINAD")."""
+    short = "".join(c for c in mnemonic if not c.islower())
+    return mnemonic if short == mnemonic or not short else short
+
+
+def same_keyword(expected: str, actual: str) -> bool:
+    """`expected` in SCPI's mixed case ("VOLTage:DC"); the answer may give each
+    colon-separated mnemonic in its long or short form, in any case."""
+    mnemonics = expected.strip().strip("'\"").split(":")
+    answered = _text(actual).split(":")
+    return len(answered) == len(mnemonics) and all(
+        a in (m.upper(), _short_form(m).upper())
+        for m, a in zip(mnemonics, answered, strict=True)
+    )
+
+
 # SCPI boolean spellings, in a command or an answer.
 _BOOLEANS = {"0": False, "OFF": False, "1": True, "ON": True}
 
@@ -295,3 +313,10 @@ class ScpiInstrument:
             if not setting.compare(setting.expected, actual):
                 mismatches.append(Mismatch(setting.name, setting.expected, actual))
         return mismatches
+
+    def set_and_verify(self, settings: list[Setting]) -> None:
+        """apply() then verify(); raises ScpiError if any setting is refused
+        or reads back otherwise."""
+        self.apply(settings)
+        if mismatches := self.verify(settings):
+            raise ScpiError(self.resource_name, [str(m) for m in mismatches])
