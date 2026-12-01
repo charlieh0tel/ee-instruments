@@ -3,7 +3,10 @@
   check_sensors [--sensors DIR] [--generators DIR] [--runs DIR]
 
 For each run (rf_sensors/runs/*.toml, with its CSV) and frequency, the
-residual is the mean over levels of the corrected reading less the level set.
+residual is the mean over levels of the reading, corrected by the sensor
+file's cal factor there, less the level set.  The cal factor comes from the
+sensor file as it is now, not the run's CSV, so a corrected label value
+reaches the check.
 A factory point is:
 
   suspect    if a run's residual exceeds the generator's level error plus the
@@ -33,6 +36,8 @@ from pathlib import Path
 from ee_instruments.rf_sensor import (
     HZ_PER_MHZ,
     RF_SENSORS,
+    SensorInfo,
+    corrected_dBm,
     load_sensor,
     toml_text,
     toml_value,
@@ -104,14 +109,16 @@ def mismatch_dB(generator: Generator, rho: float) -> float:
     return 20 * math.log10(1 + generator.rho * rho)
 
 
-def run_residuals(record_path: Path) -> list[Residual]:
+def run_residuals(record_path: Path, sensors: dict[str, SensorInfo]) -> list[Residual]:
     with record_path.open("rb") as file:
         record = tomllib.load(file)
+    sensor = sensors[record["sensor"]]
     errors: dict[float, list[float]] = defaultdict(list)
     with record_path.with_suffix(".csv").open() as file:
         for row in csv.DictReader(file):
-            error = float(row["corrected_measured_dBm"]) - float(row["power_level_dBm"])
-            errors[float(row["hz"])].append(error)
+            hz = float(row["hz"])
+            reading = corrected_dBm(float(row["measured_dBm"]), sensor.cf_at(hz))
+            errors[hz].append(reading - float(row["power_level_dBm"]))
     return [
         Residual(
             record_path.stem,
@@ -136,7 +143,7 @@ def check(sensors, generators, residuals) -> dict[str, list[dict[str, object]]]:
     found = defaultdict(list)
     for residual in residuals:
         generator = generators[residual.generator]
-        own = mismatch_dB(generator, rhos[residual.sensor][residual.hz])
+        own = mismatch_dB(generator, rhos[residual.sensor].get(residual.hz, math.nan))
         limit = generator.level_error_dB(residual.hz) + own
         reasons = []
         if abs(residual.dB) > limit:
@@ -149,7 +156,7 @@ def check(sensors, generators, residuals) -> dict[str, list[dict[str, object]]]:
         if len({r.sensor for r in here}) >= CONSENSUS_SENSORS:
             apart = residual.dB - statistics.median(r.dB for r in here)
             theirs = max(
-                mismatch_dB(generator, rhos[r.sensor][r.hz])
+                mismatch_dB(generator, rhos[r.sensor].get(r.hz, math.nan))
                 for r in here
                 if r.sensor != residual.sensor
             )
@@ -226,7 +233,9 @@ def main(argv: list[str] | None = None) -> int:
         g.name: g for g in map(load_generator, sorted(args.generators.glob("*.toml")))
     }
     residuals = [
-        r for path in sorted(args.runs.glob("*.toml")) for r in run_residuals(path)
+        r
+        for path in sorted(args.runs.glob("*.toml"))
+        for r in run_residuals(path, sensors)
     ]
     checks_dir = args.sensors / "checks"
     checks_dir.mkdir(exist_ok=True)
