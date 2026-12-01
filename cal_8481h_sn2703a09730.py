@@ -5,7 +5,7 @@ import sys
 from ee_instruments import cal_rf_sensor
 
 SENSOR_INFO = cal_rf_sensor.SensorInfo(
-    model="84841H",
+    model="8481H",
     serial="2703A09730",
     min_dBm=-10.0,
     max_dBm=35.0,
