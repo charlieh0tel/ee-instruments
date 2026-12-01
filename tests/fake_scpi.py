@@ -1,0 +1,130 @@
+"""A fake SCPI instrument behind a fake pyvisa resource manager, for tests."""
+
+from collections import deque
+from collections.abc import Callable
+from typing import Any
+
+import pyvisa
+from pyvisa.constants import StatusCode
+
+NO_ERROR = '+0,"No error"'
+UNDEFINED_HEADER = '-113,"Undefined header"'
+
+
+def echo_value(header: str, value: str) -> str:
+    """The instrument answers a setting's query with the value as sent."""
+    return value
+
+
+def like_a_counter(header: str, value: str) -> str:
+    """How a counter answers: numbers in scientific form, OFF as 0."""
+    if value == "OFF":
+        return "0"
+    try:
+        return f"{float(value):+.11E}"
+    except ValueError:
+        return value
+
+
+class FakeResource:
+    """Answers queries from `answers`, which `HEADER VALUE` commands update.
+
+    `late` is output that arrives after a device clear, as a reply to a query
+    that timed out can.  Headers in `refused` queue an error instead.  Queries
+    in `silent` get no answer.  With `stalls`, the operation after a read that
+    timed out fails, as through an E5810A gateway: a write is delivered all
+    the same, a device clear is not.
+    """
+
+    def __init__(
+        self,
+        idn: str = "FAKE,MODEL,0,1.0",
+        echo: Callable[[str, str], str] = echo_value,
+        timeout_status: StatusCode = StatusCode.error_timeout,
+    ) -> None:
+        self.timeout = 2000.0
+        self.read_termination = ""
+        self.write_termination = ""
+        self.idn = idn
+        self.echo = echo
+        self.timeout_status = timeout_status
+        # Every command and query written, in order.
+        self.written: list[str] = []
+        # Replies waiting to be read.
+        self.output: deque[str] = deque()
+        # Query -> its answer.
+        self.answers: dict[str, str] = {}
+        self.errors: deque[str] = deque()
+        self.late: list[str] = []
+        self.refused: set[str] = set()
+        self.silent: set[str] = set()
+        self.stalls = False
+        # A read timed out and the next operation will fail.
+        self.stalled = False
+        self.clears = 0
+        self.closed = False
+
+    def _unstall(self, error: Exception) -> None:
+        """Raise `error` if a read timed out just before."""
+        if self.stalled:
+            self.stalled = False
+            raise error
+
+    def write(self, message: str) -> int:
+        self._write(message)
+        self._unstall(pyvisa.errors.VisaIOError(StatusCode.error_io))
+        return len(message)
+
+    def _write(self, message: str) -> None:
+        self.written.append(message)
+        if message in self.silent:
+            pass
+        elif message.split(" ", 1)[0].endswith("?"):
+            self.output.append(self._answer(message))
+        elif message == "*CLS":
+            self.errors.clear()
+        elif " " in message:
+            header, value = message.split(" ", 1)
+            if header in self.refused:
+                self.errors.append(UNDEFINED_HEADER)
+            else:
+                self.answers[f"{header}?"] = self.echo(header, value)
+
+    def _answer(self, query: str) -> str:
+        if query == "SYST:ERR?":
+            return self.errors.popleft() if self.errors else NO_ERROR
+        if query == "*OPC?":
+            return "1"
+        if query == "*IDN?":
+            return self.idn
+        return self.answers[query]
+
+    def read(self) -> str:
+        self._unstall(pyvisa.errors.VisaIOError(StatusCode.error_io))
+        if not self.output:
+            self.stalled = self.stalls
+            raise pyvisa.errors.VisaIOError(self.timeout_status)
+        return self.output.popleft() + "\n"
+
+    def clear(self) -> None:
+        self._unstall(TimeoutError("socket.timeout"))
+        self.clears += 1
+        self.output.clear()
+        self.output.extend(self.late)
+        self.late.clear()
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakeManager:
+    """Opens the one resource it was given."""
+
+    def __init__(self, resource: object) -> None:
+        self.resource = resource
+        # (resource name, keyword arguments) for each open_resource call.
+        self.opened: list[tuple[str, dict[str, Any]]] = []
+
+    def open_resource(self, resource_name: str, **kwargs: Any) -> object:
+        self.opened.append((resource_name, kwargs))
+        return self.resource
