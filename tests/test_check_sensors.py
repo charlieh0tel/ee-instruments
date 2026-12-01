@@ -131,3 +131,12 @@ def test_a_run_is_corrected_by_the_sensor_file_not_its_csv(tmp_path):
     [residual] = check_sensors.run_residuals(tmp_path / "run.toml", sensors)
     # The sensor file says 97%: -0.1 dBm read is -0.1 + 0.132 dBm.
     assert residual.dB == pytest.approx(-0.1 - 10 * math.log10(0.97), abs=1e-6)
+
+
+def test_a_sensor_marked_suspect_above_a_frequency():
+    sensors = {name: sensor(name) for name in "abc"}
+    sensors["a"].suspect_above_hz = 5 * GHZ
+    sensors["a"].suspect_why = "worn connector"
+    found = check(sensors, {"source": SOURCE}, residuals(dict.fromkeys("abc", -0.4)))
+    assert [p["verdict"] for p in found["a"]] == [TRUSTED, SUSPECT, SUSPECT]
+    assert "worn connector" in found["a"][2]["why"]

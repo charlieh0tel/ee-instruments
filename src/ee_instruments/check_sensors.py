@@ -19,6 +19,9 @@ A factory point is:
              value, but are too coarse to prove it;
   unchecked  if no run measured it.
 
+A sensor file's suspect_above_mhz marks every point above it suspect, with
+its suspect_why, whatever the runs say.
+
 Writes rf_sensors/sensors/checks/<sensor>.toml, read by measure_power, and prints the
 suspect points.
 """
@@ -172,10 +175,15 @@ def check(sensors, generators, residuals) -> dict[str, list[dict[str, object]]]:
         for point in sensor.cal_points:
             runs = found.get((name, point.hz), [])
             reasons = [reason for _, rs in runs for reason in rs]
-            if not runs:
-                verdict = UNCHECKED
-            elif reasons:
+            above = sensor.suspect_above_hz
+            if above is not None and point.hz > above:
+                reasons.append(
+                    f"above {above / HZ_PER_MHZ:g} MHz: {sensor.suspect_why}"
+                )
+            if reasons:
                 verdict = SUSPECT
+            elif not runs:
+                verdict = UNCHECKED
             elif point.cf_confidence != "read":
                 verdict = CONSISTENT
             else:
