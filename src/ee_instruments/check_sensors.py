@@ -12,6 +12,8 @@ A factory point is:
              frequency (a shared offset is the generator's; one sensor's alone
              is the sensor's);
   trusted    if every run of it is within both;
+  consistent if so, but its CF% was not fully legible: the runs agree with the
+             value, but are too coarse to prove it;
   unchecked  if no run measured it.
 
 Writes rf_sensors/sensors/checks/<sensor>.toml, read by measure_power, and prints the
@@ -46,7 +48,12 @@ REPEATABILITY_DB = 0.1
 # Assumed where a label gives no Rho: worse than any on these labels (up to
 # 0.123).
 UNKNOWN_RHO = 0.2
-SUSPECT, TRUSTED, UNCHECKED = "suspect", "trusted", "unchecked"
+SUSPECT, TRUSTED, CONSISTENT, UNCHECKED = (
+    "suspect",
+    "trusted",
+    "consistent",
+    "unchecked",
+)
 
 
 @dataclass(frozen=True)
@@ -158,7 +165,14 @@ def check(sensors, generators, residuals) -> dict[str, list[dict[str, object]]]:
         for point in sensor.cal_points:
             runs = found.get((name, point.hz), [])
             reasons = [reason for _, rs in runs for reason in rs]
-            verdict = UNCHECKED if not runs else SUSPECT if reasons else TRUSTED
+            if not runs:
+                verdict = UNCHECKED
+            elif reasons:
+                verdict = SUSPECT
+            elif point.cf_confidence != "read":
+                verdict = CONSISTENT
+            else:
+                verdict = TRUSTED
             entry: dict[str, object] = {
                 "mhz": point.hz / HZ_PER_MHZ,
                 "verdict": verdict,
