@@ -1,0 +1,11 @@
+# R&S SMB100A with the 20 GHz option (SMB-B120), level above -90 dBm, ALC on.
+# third_party/rohde-schwarz/3609.4761.22.pdf: "Level error" and "VSWR".  The
+# option without a step attenuator (SMB-B120L) is looser: 0.7 and 1.1 dB.
+
+name = "rssmb100a"
+vswr = 1.6
+# Level error limits, by frequency band, each up to max_mhz.
+level_error = [
+    { max_mhz = 3000, dB = 0.5 },
+    { max_mhz = 20000, dB = 0.9 },
+]

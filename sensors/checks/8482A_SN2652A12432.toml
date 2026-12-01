@@ -1,0 +1,16 @@
+# Written by check_sensors from the calibration runs; do not edit.
+sensor = "8482A_SN2652A12432"
+points = [
+    { mhz = 0.1, verdict = "trusted", residuals_dB = [-0.311, -0.217], runs = ["sensor_8482A_SN2652A12432_hp8663a_20250513", "sensor_8482A_SN2652A12432_rssmb100a_20250513"] },
+    { mhz = 0.3, verdict = "trusted", residuals_dB = [-0.262, -0.219], runs = ["sensor_8482A_SN2652A12432_hp8663a_20250513", "sensor_8482A_SN2652A12432_rssmb100a_20250513"] },
+    { mhz = 1.0, verdict = "trusted", residuals_dB = [-0.129, -0.164], runs = ["sensor_8482A_SN2652A12432_hp8663a_20250513", "sensor_8482A_SN2652A12432_rssmb100a_20250513"] },
+    { mhz = 3.0, verdict = "trusted", residuals_dB = [-0.086, -0.143], runs = ["sensor_8482A_SN2652A12432_hp8663a_20250513", "sensor_8482A_SN2652A12432_rssmb100a_20250513"] },
+    { mhz = 10.0, verdict = "trusted", residuals_dB = [-0.026, -0.116], runs = ["sensor_8482A_SN2652A12432_hp8663a_20250513", "sensor_8482A_SN2652A12432_rssmb100a_20250513"] },
+    { mhz = 30.0, verdict = "trusted", residuals_dB = [-0.011, -0.066], runs = ["sensor_8482A_SN2652A12432_hp8663a_20250513", "sensor_8482A_SN2652A12432_rssmb100a_20250513"] },
+    { mhz = 100.0, verdict = "trusted", residuals_dB = [0.015, -0.025], runs = ["sensor_8482A_SN2652A12432_hp8663a_20250513", "sensor_8482A_SN2652A12432_rssmb100a_20250513"] },
+    { mhz = 300.0, verdict = "trusted", residuals_dB = [0.01, -0.05], runs = ["sensor_8482A_SN2652A12432_hp8663a_20250513", "sensor_8482A_SN2652A12432_rssmb100a_20250513"] },
+    { mhz = 1000.0, verdict = "trusted", residuals_dB = [-0.022, -0.125], runs = ["sensor_8482A_SN2652A12432_hp8663a_20250513", "sensor_8482A_SN2652A12432_rssmb100a_20250513"] },
+    { mhz = 2000.0, verdict = "trusted", residuals_dB = [-0.128, -0.15], runs = ["sensor_8482A_SN2652A12432_hp8663a_20250513", "sensor_8482A_SN2652A12432_rssmb100a_20250513"] },
+    { mhz = 3000.0, verdict = "trusted", residuals_dB = [-0.134], runs = ["sensor_8482A_SN2652A12432_rssmb100a_20250513"] },
+    { mhz = 4200.0, verdict = "trusted", residuals_dB = [-0.105], runs = ["sensor_8482A_SN2652A12432_rssmb100a_20250513"] },
+]

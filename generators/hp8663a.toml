@@ -1,0 +1,9 @@
+# HP 8663A, +16 to -119.9 dBm, +15 to +45 C.  Its calibration lapsed long ago.
+# third_party/hp/8662a-8663a-data-sheet.pdf: "Absolute Level Accuracy" and "SWR".
+
+name = "hp8663a"
+vswr = 1.5
+# Level error limits, by frequency band, each up to max_mhz.
+level_error = [
+    { max_mhz = 2560, dB = 1.0 },
+]

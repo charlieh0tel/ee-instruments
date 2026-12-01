@@ -35,6 +35,7 @@ plot = ["matplotlib", "pandas", "pyarrow"]
 
 [project.scripts]
 cal_rf_sensor = "ee_instruments.cal_rf_sensor:main"
+check_sensors = "ee_instruments.check_sensors:main"
 canfd_eye_test = "ee_instruments.canfd_eye_test:main"
 canfd_frame_gen = "ee_instruments.canfd_frame_gen:main"
 canfd_monitor = "ee_instruments.canfd_monitor:main"

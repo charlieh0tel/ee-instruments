@@ -1,0 +1,106 @@
+import math
+from pathlib import Path
+
+import pytest
+
+from ee_instruments import check_sensors
+from ee_instruments.check_sensors import (
+    SUSPECT,
+    TRUSTED,
+    UNCHECKED,
+    Generator,
+    Residual,
+    check,
+    check_text,
+    load_checks,
+    load_generator,
+)
+from ee_instruments.rf_sensor import CalPoint, SensorInfo
+
+ROOT = Path(__file__).parent.parent
+GHZ = 1e9
+SOURCE = Generator("source", 1.6, [(3 * GHZ, 0.5), (20 * GHZ, 0.9)])
+
+
+def sensor(name, rho=0.01):
+    points = [CalPoint(f, 97.0, rho) for f in (1 * GHZ, 10 * GHZ, 18 * GHZ)]
+    return SensorInfo(name, "0", -10.0, 35.0, points)
+
+
+def residuals(at_10_ghz):
+    """Each sensor's residual at 1 and 10 GHz; none at 18 GHz."""
+    return [
+        Residual(f"run_{name}", name, "source", hz, dB)
+        for name, apart in at_10_ghz.items()
+        for hz, dB in ((1 * GHZ, 0.05), (10 * GHZ, apart))
+    ]
+
+
+def verdicts(at_10_ghz):
+    sensors = {name: sensor(name) for name in at_10_ghz}
+    found = check(sensors, {"source": SOURCE}, residuals(at_10_ghz))
+    return {name: [p["verdict"] for p in points] for name, points in found.items()}
+
+
+def test_points_within_the_spec_and_together_are_trusted():
+    found = verdicts({"a": -0.4, "b": -0.5, "c": -0.45})
+    assert found["a"] == [TRUSTED, TRUSTED, UNCHECKED]
+
+
+def test_a_shared_offset_within_the_spec_is_the_generators():
+    found = verdicts({"a": -0.8, "b": -0.85, "c": -0.8})
+    assert all(v[1] == TRUSTED for v in found.values())
+
+
+def test_one_sensor_apart_is_suspect_alone():
+    found = verdicts({"a": -0.3, "b": -0.35, "c": -0.85})
+    assert found["c"][1] == SUSPECT
+    assert found["a"][1] == found["b"][1] == TRUSTED
+
+
+def test_beyond_the_spec_is_suspect():
+    found = verdicts({"a": -1.2})
+    assert found["a"][1] == SUSPECT
+
+
+def test_the_spec_allows_for_mismatch():
+    assert check_sensors.mismatch_dB(SOURCE, 0.1) == pytest.approx(
+        20 * math.log10(1 + 0.6 / 2.6 * 0.1)
+    )
+    # A label without Rho is assumed poorly matched.
+    assert check_sensors.mismatch_dB(SOURCE, math.nan) > check_sensors.mismatch_dB(
+        SOURCE, 0.123
+    )
+
+
+def test_a_check_file_round_trips(tmp_path):
+    sensors = {"a": sensor("a")}
+    found = check(sensors, {"source": SOURCE}, residuals({"a": -1.2}))
+    path = tmp_path / "a.toml"
+    path.write_text(check_text("a", found["a"]))
+    assert load_checks(path) == {
+        1 * GHZ: TRUSTED,
+        10 * GHZ: SUSPECT,
+        18 * GHZ: UNCHECKED,
+    }
+
+
+def test_no_check_file_is_no_verdicts(tmp_path):
+    assert load_checks(tmp_path / "none.toml") == {}
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "generators").glob("*.toml")))
+def test_every_generator_file_loads(path):
+    generator = load_generator(path)
+    assert generator.name == path.stem
+    assert generator.level_error
+
+
+def test_the_check_files_are_current(tmp_path):
+    sensors = tmp_path / "sensors"
+    sensors.mkdir()
+    for path in (ROOT / "sensors").glob("*.toml"):
+        (sensors / path.name).write_text(path.read_text())
+    assert check_sensors.main(["--sensors", str(sensors)]) == 0
+    for path in sorted((sensors / "checks").glob("*.toml")):
+        assert path.read_text() == (ROOT / "sensors" / "checks" / path.name).read_text()
