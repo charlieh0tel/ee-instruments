@@ -6,8 +6,8 @@
 Set CAL ADJ first, as the sensor's label says.  The meter reads with its cal
 factor at 100% (its remote interface can set no other), and each reading is
 corrected by the cal factor at F, linear between the label's points.  Warns
-when that cal factor comes from a point whose CF% was not fully legible, or a
-reading is outside the sensor's range.
+when that cal factor comes from a point whose CF% was not fully legible or
+that check_sensors found suspect, or a reading is outside the sensor's range.
 """
 
 import argparse
@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from ee_instruments import hp_436a
+from ee_instruments.check_sensors import SUSPECT, load_checks
 from ee_instruments.rf_sensor import (
     DEFAULT_POWER_METER_RESOURCE,
     HZ_PER_MHZ,
@@ -23,12 +24,20 @@ from ee_instruments.rf_sensor import (
     load_sensor,
 )
 
+# A point's confidence and verdict, when they are not worth a note.
+NOT_NOTED = {"read", "trusted"}
 
-def describe(point: CalPoint) -> str:
+
+def describe(point: CalPoint, verdict: str | None) -> str:
     """A label point, as the report names it."""
     text = f"{point.hz / HZ_PER_MHZ:g} MHz {point.cf_percent:g}%"
-    if point.cf_confidence != "read":
-        text += f" ({point.cf_confidence})"
+    notes = [
+        note
+        for note in (point.cf_confidence, verdict)
+        if note is not None and note not in NOT_NOTED
+    ]
+    if notes:
+        text += f" ({', '.join(notes)})"
     return text
 
 
@@ -52,9 +61,13 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as error:
         p.error(str(error))
     cf = sensor.cf_at(hz)
-    print(f"CF {cf:.2f}% from {' and '.join(describe(point) for point in points)}")
+    checks = load_checks(args.sensor.parent / "checks" / args.sensor.name)
+    described = (describe(point, checks.get(point.hz)) for point in points)
+    print(f"CF {cf:.2f}% from {' and '.join(described)}")
     if any(point.cf_confidence != "read" for point in points):
         print("warning: the CF% is not fully legible on the label", file=sys.stderr)
+    if any(checks.get(point.hz) == SUSPECT for point in points):
+        print("warning: check_sensors found the CF% suspect", file=sys.stderr)
 
     with hp_436a.HP436A(args.meter) as pm:
         pm.set_range(pm.Range.Auto)
