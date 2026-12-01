@@ -17,6 +17,9 @@ PERCENT = 100.0
 POWER_REF_DBM = 0.0
 # A POWER REF reading further than this from the expected one is warned about.
 REFERENCE_TOLERANCE_DB = 0.05
+# An 11708A's attenuation is 30 +/- 0.05 dB at 50 MHz, whichever sensor it
+# came with (8480 Series Operating and Service Manual, table 1-2).
+PAD_TOLERANCE_DB = 0.05
 
 
 @dataclasses.dataclass
@@ -52,11 +55,20 @@ def expected_reference_dBm(sensor_info: SensorInfo) -> float | None:
     )
 
 
-def reference_warning(reading_dBm: float, expected_dBm: float | None) -> str | None:
+def reference_tolerance_dB(sensor_info: SensorInfo) -> float:
+    """How far the POWER REF reading may be from the expected one."""
+    if sensor_info.reference_pad_dB:
+        return REFERENCE_TOLERANCE_DB + PAD_TOLERANCE_DB
+    return REFERENCE_TOLERANCE_DB
+
+
+def reference_warning(
+    reading_dBm: float, expected_dBm: float | None, tolerance_dB: float
+) -> str | None:
     """Why the POWER REF reading suggests CAL ADJ is off, or None."""
     if expected_dBm is None:
         return "REF CF not known; POWER REF reading recorded but not checked"
-    if abs(reading_dBm - expected_dBm) > REFERENCE_TOLERANCE_DB:
+    if abs(reading_dBm - expected_dBm) > tolerance_dB:
         return (
             f"POWER REF read {reading_dBm:.2f} dBm, expected {expected_dBm:.2f} dBm:"
             " check CAL ADJ"
@@ -78,7 +90,8 @@ def read_reference(pm, sensor_info: SensorInfo) -> float:
     expected_dBm = expected_reference_dBm(sensor_info)
     expected = "unknown" if expected_dBm is None else f"{expected_dBm:.2f} dBm"
     print(f"POWER REF: {reading_dBm:.2f} dBm, expected {expected}")
-    if warning := reference_warning(reading_dBm, expected_dBm):
+    tolerance_dB = reference_tolerance_dB(sensor_info)
+    if warning := reference_warning(reading_dBm, expected_dBm, tolerance_dB):
         print(f"warning: {warning}", file=sys.stderr)
     input("POWER REF off, sensor on the generator; press Enter to measure.")
     return reading_dBm

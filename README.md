@@ -86,6 +86,7 @@ trigger window is derived, what was verified on the scope) and
   first, as the sensor's label says; a run starts by reading the 436A's POWER
   REF, records the reading (`reference_dBm`, beside `expected_reference_dBm`)
   in every row, and warns if it is more than 0.05 dB from the expected value
+  (0.1 dB through a pad: an 11708A is 30 +/- 0.05 dB)
 - **rf_sensor_measurements/** -- Calibration data and plots
 
 ## License
