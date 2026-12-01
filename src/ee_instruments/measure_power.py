@@ -1,0 +1,81 @@
+"""Measure RF power with a 436A, corrected by the sensor's cal factor.
+
+  measure_power --sensor sensors/<model>_SN<serial>.toml --mhz F
+      [--meter RESOURCE] [--readings N] [--zero]
+
+Set CAL ADJ first, as the sensor's label says.  The meter reads with its cal
+factor at 100% (its remote interface can set no other), and each reading is
+corrected by the cal factor at F, linear between the label's points.  Warns
+when that cal factor comes from a point whose CF% was not fully legible, or a
+reading is outside the sensor's range.
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+from ee_instruments import hp_436a
+from ee_instruments.rf_sensor import (
+    DEFAULT_POWER_METER_RESOURCE,
+    HZ_PER_MHZ,
+    CalPoint,
+    corrected_dBm,
+    load_sensor,
+)
+
+
+def describe(point: CalPoint) -> str:
+    """A label point, as the report names it."""
+    text = f"{point.hz / HZ_PER_MHZ:g} MHz {point.cf_percent:g}%"
+    if point.cf_confidence != "read":
+        text += f" ({point.cf_confidence})"
+    return text
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument(
+        "--sensor", type=Path, required=True, help="the sensor's file, in sensors/"
+    )
+    p.add_argument("--mhz", type=float, required=True, help="the signal's frequency")
+    p.add_argument("--meter", default=DEFAULT_POWER_METER_RESOURCE)
+    p.add_argument("--readings", type=int, default=1)
+    p.add_argument("--zero", action="store_true", help="zero first, with the RF off")
+    args = p.parse_args(argv)
+
+    sensor = load_sensor(args.sensor)
+    hz = args.mhz * HZ_PER_MHZ
+    try:
+        points = sorted(set(sensor.bracket(hz)))
+    except ValueError as error:
+        p.error(str(error))
+    cf = sensor.cf_at(hz)
+    print(f"CF {cf:.2f}% from {' and '.join(describe(point) for point in points)}")
+    if any(point.cf_confidence != "read" for point in points):
+        print("warning: the CF% is not fully legible on the label", file=sys.stderr)
+
+    with hp_436a.HP436A(args.meter) as pm:
+        pm.set_range(pm.Range.Auto)
+        pm.set_mode(pm.Mode.dBm)
+        pm.set_cal_factor(pm.CalFactor.Disable)
+        if args.zero:
+            input("RF off; press Enter to zero.")
+            pm.zero_meter()
+            input("RF on; press Enter to measure.")
+        for _ in range(args.readings):
+            measured_dBm = pm.read_with_settling_dBm()
+            power_dBm = corrected_dBm(measured_dBm, cf)
+            print(f"{args.mhz:g} MHz: {power_dBm:.2f} dBm (read {measured_dBm:.2f})")
+            if not sensor.min_dBm <= power_dBm <= sensor.max_dBm:
+                print(
+                    f"warning: outside the sensor's {sensor.min_dBm:g} to"
+                    f" {sensor.max_dBm:g} dBm",
+                    file=sys.stderr,
+                )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

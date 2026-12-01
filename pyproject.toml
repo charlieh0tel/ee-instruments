@@ -43,6 +43,7 @@ hp_436a = "ee_instruments.hp_436a:main"
 hp_8662a = "ee_instruments.hp_8662a:main"
 keithley_2015 = "ee_instruments.keithley_2015:main"
 keysight_mso = "ee_instruments.keysight_mso:main"
+measure_power = "ee_instruments.measure_power:main"
 mso_grab_png = "ee_instruments.mso_grab_png:main"
 rs_smb100a = "ee_instruments.rs_smb100a:main"
 
