@@ -3,10 +3,12 @@ import math
 import pytest
 
 from ee_instruments.cal_rf_sensor import (
+    PAD_TOLERANCE_DB,
     REFERENCE_TOLERANCE_DB,
     SensorInfo,
     corrected_dBm,
     expected_reference_dBm,
+    reference_tolerance_dB,
     reference_warning,
 )
 
@@ -44,12 +46,20 @@ def test_a_pad_lowers_the_reading():
 
 def test_an_unknown_ref_cf_has_no_expected_reading():
     assert expected_reference_dBm(sensor()) is None
-    assert "not known" in reference_warning(-0.04, None)
+    assert "not known" in reference_warning(-0.04, None, REFERENCE_TOLERANCE_DB)
 
 
 def test_a_reading_within_tolerance_passes():
-    assert reference_warning(-0.04 + REFERENCE_TOLERANCE_DB / 2, -0.04) is None
+    tolerance = REFERENCE_TOLERANCE_DB
+    assert reference_warning(-0.04 + tolerance / 2, -0.04, tolerance) is None
 
 
 def test_a_reading_outside_tolerance_warns():
-    assert "CAL ADJ" in reference_warning(0.10, -0.04)
+    assert "CAL ADJ" in reference_warning(0.10, -0.04, REFERENCE_TOLERANCE_DB)
+
+
+def test_a_pad_widens_the_tolerance_by_its_own():
+    assert reference_tolerance_dB(sensor(100.0)) == REFERENCE_TOLERANCE_DB
+    assert reference_tolerance_dB(sensor(97.0, 30.0)) == pytest.approx(
+        REFERENCE_TOLERANCE_DB + PAD_TOLERANCE_DB
+    )
