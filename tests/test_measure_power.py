@@ -85,3 +85,12 @@ def test_several_readings(meter, capsys):
 def test_a_frequency_off_the_label_is_refused(meter):
     with pytest.raises(SystemExit):
         measure("8481H_SN2703A13236", 50)
+
+
+def test_a_suspect_cf_is_warned_about(meter, capsys):
+    meter.readings = [0.0]
+    # check_sensors found 8481H 2703A13236's 17 GHz CF% suspect.
+    assert measure("8481H_SN2703A13236", 17000) == 0
+    captured = capsys.readouterr()
+    assert "17000 MHz 87.3% (suspect)" in captured.out
+    assert "suspect" in captured.err
