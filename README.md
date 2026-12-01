@@ -117,7 +117,8 @@ trigger window is derived, what was verified on the scope) and
 - **rf_sensors/generators/** -- each generator's level error by frequency and output
   VSWR, from its data sheet in `third_party/`.
 - **rf_sensors/runs/** -- calibration runs (CSV and settings), their plots and
-  the plotting scripts
+  the plotting scripts; [sensors_20250513.md](rf_sensors/runs/sensors_20250513.md)
+  shows the 2025-05-13 runs' plots
 
 ## License
 
