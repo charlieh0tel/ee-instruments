@@ -91,6 +91,8 @@ trigger window is derived, what was verified on the scope) and
   `sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` and the run's settings
   (date, sensor, generator, meter, levels, POWER REF reading, notes) to a
   `.toml` of the same name.
+- **rf_sensor** -- loads a sensor file and corrects a 436A reading by its cal
+  factor; no pandas needed
 - **sensors/** -- one TOML file per sensor (`<model>_SN<serial>.toml`): range,
   the levels a run measures at, and the label's data (REF CF, pad, and each
   point's MHz, CF% and Rho, with how legible the CF% was).
