@@ -6,6 +6,7 @@ import pytest
 from ee_instruments.rf_sensor import (
     PAD_TOLERANCE_DB,
     REFERENCE_TOLERANCE_DB,
+    CalPoint,
     SensorInfo,
     corrected_dBm,
     expected_reference_dBm,
@@ -102,14 +103,16 @@ def test_a_sensor_file():
     sensor = load_sensor(SENSORS / "8484A_SN2237A11252.toml")
     assert sensor.ref_cf_percent == 97
     assert sensor.reference_pad_dB == 30
-    hz, cf, rho = sensor.cal_points[0]
-    assert (hz, cf) == (50e6, 97.0)
+    point = sensor.cal_points[0]
+    assert (point.hz, point.cf_percent) == (50e6, 97.0)
     # The label gives no Rho.
-    assert math.isnan(rho)
+    assert math.isnan(point.rho)
 
 
 def test_a_point_in_mhz(tmp_path):
-    assert load_sensor(sensor_file(tmp_path)).cal_points == [(100e6, 99.3, 0.012)]
+    assert load_sensor(sensor_file(tmp_path)).cal_points == [
+        CalPoint(100e6, 99.3, 0.012, "read")
+    ]
 
 
 def test_a_partial_value_needs_the_digits_read(tmp_path):
@@ -117,7 +120,8 @@ def test_a_partial_value_needs_the_digits_read(tmp_path):
     with pytest.raises(ValueError, match="cf_legible"):
         load_sensor(sensor_file(tmp_path, point))
     point = point.replace(" }", ', cf_legible = "?4.9" }')
-    assert load_sensor(sensor_file(tmp_path, point)).cal_points[0][1] == 94.9
+    loaded = load_sensor(sensor_file(tmp_path, point)).cal_points[0]
+    assert (loaded.cf_percent, loaded.cf_confidence) == (94.9, "partial")
 
 
 def test_an_unknown_confidence_is_refused(tmp_path):
@@ -137,3 +141,28 @@ def test_an_unknown_confidence_is_refused(tmp_path):
 def test_a_misspelled_key_is_refused(tmp_path, where):
     with pytest.raises(ValueError, match="unknown keys|missing"):
         load_sensor(sensor_file(tmp_path, **where))
+
+
+LABEL = SensorInfo(
+    "8482A",
+    "0",
+    -30.0,
+    20.0,
+    [CalPoint(1000e6, 97.1, math.nan), CalPoint(2000e6, 96.0, math.nan, "partial")],
+)
+
+
+def test_the_cf_at_a_label_point_is_the_labels():
+    assert LABEL.cf_at(1000e6) == 97.1
+    assert LABEL.bracket(1000e6) == (LABEL.cal_points[0], LABEL.cal_points[0])
+
+
+def test_the_cf_between_points_is_linear():
+    assert LABEL.cf_at(1500e6) == pytest.approx(96.55)
+    assert LABEL.bracket(1250e6) == tuple(LABEL.cal_points)
+
+
+@pytest.mark.parametrize("hz", [999e6, 2001e6])
+def test_no_cf_outside_the_label(hz):
+    with pytest.raises(ValueError, match="outside the label"):
+        LABEL.cf_at(hz)

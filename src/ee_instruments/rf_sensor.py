@@ -9,6 +9,7 @@ import dataclasses
 import math
 import tomllib
 from pathlib import Path
+from typing import NamedTuple
 
 DEFAULT_POWER_METER_RESOURCE = "TCPIP::e5810a::gpib0,13::INSTR"
 PERCENT = 100.0
@@ -29,13 +30,23 @@ FACTORY_KEYS = {"ref_cf_percent", "reference_pad_dB", "points"}
 POINT_KEYS = {"mhz", "cf_percent", "rho", "cf_confidence", "cf_legible"}
 
 
+class CalPoint(NamedTuple):
+    """One point of the label: Hz, CF%, Rho (NaN if not given) and how
+    legible the CF% was."""
+
+    hz: float
+    cf_percent: float
+    rho: float
+    cf_confidence: str = "read"
+
+
 @dataclasses.dataclass
 class SensorInfo:
     model: str
     serial: str
     min_dBm: float
     max_dBm: float
-    cal_points: list[tuple[float, float, float]]  # Hz, CF%, Rho
+    cal_points: list[CalPoint]
     # The label's REF CF, the cal factor at 50 MHz; None if not known.
     ref_cf_percent: float | None = None
     # Attenuation between POWER REF and the sensor (an 11708A is 30 dB).
@@ -43,23 +54,49 @@ class SensorInfo:
     # The levels a run measures at.
     levels_dBm: list[float] = dataclasses.field(default_factory=list)
 
+    def bracket(self, hz: float) -> tuple[CalPoint, CalPoint]:
+        """The label points either side of `hz`, or the one at it twice;
+        raises ValueError outside the label's frequencies."""
+        points = sorted(self.cal_points)
+        if not points[0].hz <= hz <= points[-1].hz:
+            raise ValueError(
+                f"{hz / HZ_PER_MHZ:g} MHz is outside the label's"
+                f" {points[0].hz / HZ_PER_MHZ:g} to {points[-1].hz / HZ_PER_MHZ:g} MHz"
+            )
+        for point in points:
+            if point.hz == hz:
+                return point, point
+        for low, high in zip(points, points[1:], strict=False):
+            if low.hz < hz < high.hz:
+                return low, high
+        raise AssertionError("unreachable: hz is within the points")
+
+    def cf_at(self, hz: float) -> float:
+        """The cal factor at `hz`, % : linear between the label's points."""
+        low, high = self.bracket(hz)
+        if low == high:
+            return low.cf_percent
+        fraction = (hz - low.hz) / (high.hz - low.hz)
+        return low.cf_percent + fraction * (high.cf_percent - low.cf_percent)
+
 
 def _unknown_keys(where: str, table: dict, allowed: set[str]) -> None:
     if unknown := set(table) - allowed:
         raise ValueError(f"{where}: unknown keys {sorted(unknown)}")
 
 
-def _point(where: str, point: dict) -> tuple[float, float, float]:
+def _point(where: str, point: dict) -> CalPoint:
     _unknown_keys(where, point, POINT_KEYS)
     confidence = point.get("cf_confidence", "read")
     if confidence not in CONFIDENCES:
         raise ValueError(f"{where}: cf_confidence {confidence!r} not in {CONFIDENCES}")
     if confidence == "partial" and "cf_legible" not in point:
         raise ValueError(f"{where}: a partial cf_percent needs cf_legible")
-    return (
+    return CalPoint(
         float(point["mhz"]) * HZ_PER_MHZ,
         float(point["cf_percent"]),
         float(point.get("rho", math.nan)),
+        confidence,
     )
 
 
