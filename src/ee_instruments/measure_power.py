@@ -1,6 +1,6 @@
 """Measure RF power with a 436A, corrected by the sensor's cal factor.
 
-  measure_power --sensor sensors/<model>_SN<serial>.toml --mhz F
+  measure_power --sensor rf_sensors/sensors/<model>_SN<serial>.toml --mhz F
       [--meter RESOURCE] [--readings N] [--zero]
 
 Set CAL ADJ first, as the sensor's label says.  The meter reads with its cal
@@ -46,7 +46,10 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     p.add_argument(
-        "--sensor", type=Path, required=True, help="the sensor's file, in sensors/"
+        "--sensor",
+        type=Path,
+        required=True,
+        help="the sensor's file, in rf_sensors/sensors/",
     )
     p.add_argument("--mhz", type=float, required=True, help="the signal's frequency")
     p.add_argument("--meter", default=DEFAULT_POWER_METER_RESOURCE)

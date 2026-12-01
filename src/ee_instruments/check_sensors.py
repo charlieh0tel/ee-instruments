@@ -2,7 +2,7 @@
 
   check_sensors [--sensors DIR] [--generators DIR] [--runs DIR]
 
-For each run (rf_sensor_measurements/*.toml, with its CSV) and frequency, the
+For each run (rf_sensors/runs/*.toml, with its CSV) and frequency, the
 residual is the mean over levels of the corrected reading less the level set.
 A factory point is:
 
@@ -14,7 +14,7 @@ A factory point is:
   trusted    if every run of it is within both;
   unchecked  if no run measured it.
 
-Writes sensors/checks/<sensor>.toml, read by measure_power, and prints the
+Writes rf_sensors/sensors/checks/<sensor>.toml, read by measure_power, and prints the
 suspect points.
 """
 
@@ -30,7 +30,8 @@ from pathlib import Path
 
 from ee_instruments.rf_sensor import HZ_PER_MHZ, load_sensor, toml_text, toml_value
 
-ROOT = Path(__file__).resolve().parents[2]
+# Sensor and generator files, and the calibration runs.
+RF_SENSORS = Path(__file__).resolve().parents[2] / "rf_sensors"
 # At least this many sensors, the checked one included, on one generator at
 # one frequency, for a consensus.
 CONSENSUS_SENSORS = 3
@@ -196,9 +197,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    p.add_argument("--sensors", type=Path, default=ROOT / "sensors")
-    p.add_argument("--generators", type=Path, default=ROOT / "generators")
-    p.add_argument("--runs", type=Path, default=ROOT / "rf_sensor_measurements")
+    p.add_argument("--sensors", type=Path, default=RF_SENSORS / "sensors")
+    p.add_argument("--generators", type=Path, default=RF_SENSORS / "generators")
+    p.add_argument("--runs", type=Path, default=RF_SENSORS / "runs")
     args = p.parse_args(argv)
     sensors = {
         path.stem: load_sensor(path) for path in sorted(args.sensors.glob("*.toml"))

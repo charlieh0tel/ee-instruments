@@ -30,12 +30,12 @@ uv, which creates/updates `.venv` as needed:
 
 ```sh
 uv run hp_436a tcpip::e5810a::gpib0,13::instr
-uv run cal_rf_sensor --sensor sensors/8482A_SN2652A12432.toml
+uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml
 ```
 
 As a library: `from ee_instruments.keysight_mso import KeysightMSO`. Extras
 beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
-(rf_sensor_measurements/).
+(rf_sensors/runs/).
 
 ## Instruments
 
@@ -83,7 +83,7 @@ trigger window is derived, what was verified on the scope) and
 ## RF Sensor Calibration
 
 - **cal_rf_sensor** -- calibrates a sensor on the 436A against a generator:
-  `uv run cal_rf_sensor --sensor sensors/<file>.toml [--siggen rssmb100a]
+  `uv run cal_rf_sensor --sensor rf_sensors/sensors/<file>.toml [--siggen rssmb100a]
   [--notes "sensor directly on the generator"]`.  Set CAL ADJ first, as the
   sensor's label says; a run starts by reading the 436A's POWER REF and warns
   if it is more than 0.05 dB from the expected value (0.1 dB through a pad: an
@@ -93,26 +93,27 @@ trigger window is derived, what was verified on the scope) and
   `.toml` of the same name.
 - **measure_power** -- measures a signal with the 436A and a sensor, corrected
   by the sensor's cal factor at the signal's frequency (linear between the
-  label's points): `uv run measure_power --sensor sensors/<file>.toml --mhz F
+  label's points): `uv run measure_power --sensor rf_sensors/sensors/<file>.toml --mhz F
   [--readings N] [--zero]`.  Set CAL ADJ first, as the label says.  Warns when
   the cal factor comes from a CF% not fully legible or found suspect, or a
   reading is outside the sensor's range.
 - **rf_sensor** -- loads a sensor file and corrects a 436A reading by its cal
   factor; no pandas needed
-- **sensors/** -- one TOML file per sensor (`<model>_SN<serial>.toml`): range,
+- **rf_sensors/sensors/** -- one TOML file per sensor (`<model>_SN<serial>.toml`): range,
   the levels a run measures at, and the label's data (REF CF, pad, and each
   point's MHz, CF% and Rho, with how legible the CF% was), and a photo of the
-  label in `sensors/labels/` (EXIF stripped).
+  label in `labels/` (EXIF stripped).
 - **check_sensors** -- checks each sensor's factory cal factors against the
   calibration runs (`uv run check_sensors`): a point is suspect if a run's
   residual exceeds the generator's level error plus mismatch, or the sensor
   sits apart from the other sensors on the same generator and frequency;
   trusted if every run of it is within both; unchecked if none measured it.
-  Writes `sensors/checks/<sensor>.toml` (generated; do not edit) and prints
+  Writes `rf_sensors/sensors/checks/<sensor>.toml` (generated; do not edit) and prints
   the suspect points.
-- **generators/** -- each generator's level error by frequency and output
+- **rf_sensors/generators/** -- each generator's level error by frequency and output
   VSWR, from its data sheet in `third_party/`.
-- **rf_sensor_measurements/** -- Calibration data and plots
+- **rf_sensors/runs/** -- calibration runs (CSV and settings), their plots and
+  the plotting scripts
 
 ## License
 

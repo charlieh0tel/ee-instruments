@@ -1,6 +1,6 @@
 """Calibrate an RF power sensor on a 436A against a signal generator.
 
-  cal_rf_sensor --sensor sensors/<model>_SN<serial>.toml [--siggen NAME]
+  cal_rf_sensor --sensor rf_sensors/sensors/<model>_SN<serial>.toml [--siggen NAME]
       [--notes TEXT]
 
 Writes the readings to sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv and
@@ -174,7 +174,10 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     p.add_argument(
-        "--sensor", type=Path, required=True, help="the sensor's file, in sensors/"
+        "--sensor",
+        type=Path,
+        required=True,
+        help="the sensor's file, in rf_sensors/sensors/",
     )
     p.add_argument("--siggen", choices=SIGGENS, default=HP_8663A)
     p.add_argument(

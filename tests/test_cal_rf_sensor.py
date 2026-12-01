@@ -7,10 +7,10 @@ from ee_instruments import cal_rf_sensor
 from ee_instruments.cal_rf_sensor import run_record
 from ee_instruments.rf_sensor import load_sensor, toml_text
 
-SENSORS = Path(__file__).parent.parent / "sensors"
+SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
 
 
-MEASUREMENTS = Path(__file__).parent.parent / "rf_sensor_measurements"
+MEASUREMENTS = Path(__file__).parent.parent / "rf_sensors" / "runs"
 
 
 def test_a_run_record_is_toml():

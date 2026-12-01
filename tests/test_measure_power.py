@@ -5,7 +5,7 @@ import pytest
 from ee_instruments import measure_power
 from ee_instruments.hp_436a import HP436A
 
-SENSORS = Path(__file__).parent.parent / "sensors"
+SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
 
 
 class FakeMeter:

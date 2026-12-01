@@ -1,4 +1,4 @@
-"""An RF power sensor: its file in sensors/, and correcting a 436A reading.
+"""An RF power sensor: its file in rf_sensors/sensors/, and correcting a 436A reading.
 
 A sensor file holds the sensor's identity, range, the levels a calibration
 run measures at, and its label's data: REF CF, the pad between POWER REF and

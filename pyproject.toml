@@ -30,7 +30,7 @@ dependencies = [
 cal = ["pandas"]
 # mso_grab_png.
 grab = ["beautifulsoup4", "requests"]
-# rf_sensor_measurements/.
+# rf_sensors/runs/.
 plot = ["matplotlib", "pandas", "pyarrow"]
 
 [project.scripts]
@@ -64,9 +64,9 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# The plotting scripts in rf_sensor_measurements are top-level modules, not
+# The plotting scripts in rf_sensors/runs are top-level modules, not
 # part of the package.
-pythonpath = ["rf_sensor_measurements"]
+pythonpath = ["rf_sensors/runs"]
 testpaths = ["tests"]
 
 [tool.mypy]
