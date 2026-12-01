@@ -11,7 +11,6 @@ import pyvisa
 
 from ee_instruments.scpi import (
     Numeric,
-    ScpiError,
     ScpiInstrument,
     Setting,
     same_boolean,
@@ -30,13 +29,6 @@ class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
     # With the 20 GHz option, SMB-B120 (data sheet 3609.4761.22).
     FREQUENCY_RANGE_HZ = (100e3, 20e9)
     POWER_RANGE_DBM = (-145.0, 14.0)
-
-    def set_and_verify(self, settings: list[Setting]) -> None:
-        """Send the settings; raises ScpiError if any is refused or reads
-        back otherwise."""
-        self.apply(settings)
-        if mismatches := self.verify(settings):
-            raise ScpiError(self.resource_name, [str(m) for m in mismatches])
 
     def reset(self) -> None:
         self.write("*RST")

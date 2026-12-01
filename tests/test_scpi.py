@@ -14,6 +14,7 @@ from ee_instruments.scpi import (
     Setting,
     same_boolean,
     same_fields,
+    same_keyword,
     same_text,
     starts_with,
 )
@@ -198,3 +199,27 @@ def test_apply_raises_on_a_refused_setting():
 )
 def test_comparisons(compare, expected, actual, same):
     assert compare(expected, actual) == same
+
+
+@pytest.mark.parametrize(
+    "expected, actual, same",
+    [
+        ("VOLTage:DC", '"VOLT:DC"', True),
+        ("VOLTage:DC", "voltage:dc", True),
+        ("DISTortion", "DIST", True),
+        ("SINAD", "SINAD", True),
+        ("PERCent", "PERC", True),
+        ("VOLTage:DC", "VOLT:AC", False),
+        ("DISTortion", "DISTO", False),
+        ("THD", "THDN", False),
+    ],
+)
+def test_same_keyword(expected, actual, same):
+    assert same_keyword(expected, actual) is same
+
+
+def test_set_and_verify_raises_on_a_mismatch():
+    resource = FakeResource(echo=lambda header, value: "OFF")
+    instrument = ScpiInstrument(FakeManager(resource), SOCKET).open()
+    with pytest.raises(ScpiError, match="auto: expected ON, read OFF"):
+        instrument.set_and_verify([Setting.scpi("auto", "AUTO", "ON", same_text)])
