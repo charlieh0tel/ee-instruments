@@ -9,6 +9,7 @@ SENSOR_INFO = cal_rf_sensor.SensorInfo(
     serial="2703A13236",
     min_dBm=-10.0,
     max_dBm=35.0,
+    ref_cf_percent=99.0,
     cal_points=[
         # (Hz, Cf%, Rho)
         (0.1000e9, 99.4, 0.014),

@@ -9,6 +9,8 @@ SENSOR_INFO = cal_rf_sensor.SensorInfo(
     serial="2237A11252",
     min_dBm=-65.0,
     max_dBm=-20.0,
+    # REF CF not yet read off the label.
+    reference_pad_dB=30.0,  # 11708A
     cal_points=[
         # (Hz, Cf%, Rho)
         (0.050e9, 97.0, float("nan")),
