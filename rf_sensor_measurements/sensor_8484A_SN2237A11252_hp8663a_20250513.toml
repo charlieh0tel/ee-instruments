@@ -1,0 +1,6 @@
+date = "2025-05-13"
+sensor = "8484A_SN2237A11252"
+generator = "hp8663a"
+meter = "hp436a"
+levels_dBm = [-55.0, -45.0, -35.0, -25.0]
+notes = "Sensor directly on the generator. CAL ADJ set as the label says. POWER REF reading not recorded. CAL ADJ through an 11708A whose serial does not match the sensor's."
