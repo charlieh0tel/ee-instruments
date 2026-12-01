@@ -95,8 +95,8 @@ trigger window is derived, what was verified on the scope) and
   by the sensor's cal factor at the signal's frequency (linear between the
   label's points): `uv run measure_power --sensor rf_sensors/sensors/<file>.toml --mhz F
   [--readings N] [--zero]`.  Set CAL ADJ first, as the label says.  Warns when
-  the cal factor comes from a CF% not fully legible or found suspect, or a
-  reading is outside the sensor's range.
+  the cal factor comes from a CF% not fully legible or found suspect (refuses
+  it with `--strict`), or a reading is outside the sensor's range.
 - **rf_sensor** -- loads a sensor file and corrects a 436A reading by its cal
   factor; no pandas needed
 - **rf_sensors/sensors/** -- one TOML file per sensor (`<model>_SN<serial>.toml`): range,
@@ -107,7 +107,9 @@ trigger window is derived, what was verified on the scope) and
   calibration runs (`uv run check_sensors`): a point is suspect if a run's
   residual exceeds the generator's level error plus mismatch, or the sensor
   sits apart from the other sensors on the same generator and frequency;
-  trusted if every run of it is within both; unchecked if none measured it.
+  trusted if every run of it is within both (consistent, if its CF% was not
+  fully legible: the runs agree but cannot prove it); unchecked if none
+  measured it.
   Writes `rf_sensors/sensors/checks/<sensor>.toml` (generated; do not edit) and prints
   the suspect points.
 - **rf_sensors/generators/** -- each generator's level error by frequency and output

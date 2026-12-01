@@ -66,7 +66,7 @@ def test_a_cf_not_fully_legible_is_warned_about(meter, capsys):
     meter.readings = [0.0]
     assert measure("8481H_SN2703A09730", 15500) == 0
     captured = capsys.readouterr()
-    assert "(partial)" in captured.out
+    assert "94.9% (partial, consistent)" in captured.out
     assert "not fully legible" in captured.err
 
 
@@ -85,6 +85,17 @@ def test_several_readings(meter, capsys):
 def test_a_frequency_off_the_label_is_refused(meter):
     with pytest.raises(SystemExit):
         measure("8481H_SN2703A13236", 50)
+
+
+def test_strict_refuses_a_cf_not_fully_legible(meter):
+    meter.readings = [0.0]
+    with pytest.raises(SystemExit):
+        measure("8481H_SN2703A09730", 15500, "--strict")
+
+
+def test_strict_accepts_a_trusted_cf(meter):
+    meter.readings = [0.0]
+    assert measure("8481H_SN2703A13236", 1000, "--strict") == 0
 
 
 def test_a_suspect_cf_is_warned_about(meter, capsys):

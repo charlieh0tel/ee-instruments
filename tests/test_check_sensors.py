@@ -5,6 +5,7 @@ import pytest
 
 from ee_instruments import check_sensors
 from ee_instruments.check_sensors import (
+    CONSISTENT,
     SUSPECT,
     TRUSTED,
     UNCHECKED,
@@ -56,6 +57,14 @@ def test_one_sensor_apart_is_suspect_alone():
     found = verdicts({"a": -0.3, "b": -0.35, "c": -0.85})
     assert found["c"][1] == SUSPECT
     assert found["a"][1] == found["b"][1] == TRUSTED
+
+
+def test_a_partial_point_that_passes_is_consistent_not_trusted():
+    sensors = {name: sensor(name) for name in "abc"}
+    point = sensors["a"].cal_points[1]
+    sensors["a"].cal_points[1] = point._replace(cf_confidence="partial")
+    found = check(sensors, {"source": SOURCE}, residuals(dict.fromkeys("abc", -0.4)))
+    assert [p["verdict"] for p in found["a"]] == [TRUSTED, CONSISTENT, UNCHECKED]
 
 
 def test_beyond_the_spec_is_suspect():

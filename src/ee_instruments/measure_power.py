@@ -1,13 +1,14 @@
 """Measure RF power with a 436A, corrected by the sensor's cal factor.
 
   measure_power --sensor rf_sensors/sensors/<model>_SN<serial>.toml --mhz F
-      [--meter RESOURCE] [--readings N] [--zero]
+      [--meter RESOURCE] [--readings N] [--zero] [--strict]
 
 Set CAL ADJ first, as the sensor's label says.  The meter reads with its cal
 factor at 100% (its remote interface can set no other), and each reading is
 corrected by the cal factor at F, linear between the label's points.  Warns
 when that cal factor comes from a point whose CF% was not fully legible or
-that check_sensors found suspect, or a reading is outside the sensor's range.
+that check_sensors found suspect, or a reading is outside the sensor's range;
+with --strict, refuses such a cal factor.
 """
 
 import argparse
@@ -55,6 +56,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--meter", default=DEFAULT_POWER_METER_RESOURCE)
     p.add_argument("--readings", type=int, default=1)
     p.add_argument("--zero", action="store_true", help="zero first, with the RF off")
+    p.add_argument(
+        "--strict",
+        action="store_true",
+        help="refuse a cal factor not fully legible or found suspect",
+    )
     args = p.parse_args(argv)
 
     sensor = load_sensor(args.sensor)
@@ -67,10 +73,15 @@ def main(argv: list[str] | None = None) -> int:
     checks = load_checks(args.sensor.parent / "checks" / args.sensor.name)
     described = (describe(point, checks.get(point.hz)) for point in points)
     print(f"CF {cf:.2f}% from {' and '.join(described)}")
+    problems = []
     if any(point.cf_confidence != "read" for point in points):
-        print("warning: the CF% is not fully legible on the label", file=sys.stderr)
+        problems.append("the CF% is not fully legible on the label")
     if any(checks.get(point.hz) == SUSPECT for point in points):
-        print("warning: check_sensors found the CF% suspect", file=sys.stderr)
+        problems.append("check_sensors found the CF% suspect")
+    if problems and args.strict:
+        p.error("; ".join(problems))
+    for problem in problems:
+        print(f"warning: {problem}", file=sys.stderr)
 
     with hp_436a.HP436A(args.meter) as pm:
         pm.set_range(pm.Range.Auto)
