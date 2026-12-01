@@ -1,0 +1,99 @@
+import pytest
+from fake_scpi import FakeManager, FakeResource
+
+from ee_instruments.dmm import Dmm, Function
+from ee_instruments.keithley_2015 import Distortion, DistortionUnit, Keithley2015
+from ee_instruments.scpi import ScpiError
+
+RESOURCE = "TCPIP::gateway::gpib0,22::INSTR"
+
+
+def short_forms(header, value):
+    """How a SCPI meter answers: a function in its short form, quoted."""
+    if header == ":SENS:FUNC":
+        mnemonics = value.strip("'").split(":")
+        return (
+            '"'
+            + ":".join("".join(c for c in m if not c.islower()) for m in mnemonics)
+            + '"'
+        )
+    return value
+
+
+def meter(cls=Dmm, echo=short_forms):
+    resource = FakeResource(echo=echo)
+    return cls(FakeManager(resource), RESOURCE).open(), resource
+
+
+@pytest.mark.parametrize(
+    "function, header",
+    [
+        (Function.DC_VOLTS, "VOLT:DC"),
+        (Function.AC_CURRENT, "CURR:AC"),
+        (Function.FOUR_WIRE_RESISTANCE, "FRES"),
+    ],
+)
+def test_a_functions_header_is_its_short_form(function, header):
+    assert function.header == header
+
+
+def test_configure_sets_and_verifies_a_function_auto_ranged():
+    dmm, resource = meter()
+    dmm.configure(Function.DC_VOLTS, nplc=10)
+    assert ":SENS:FUNC 'VOLTage:DC'" in resource.written
+    assert ":SENS:VOLT:DC:RANG:AUTO ON" in resource.written
+    assert ":SENS:VOLT:DC:NPLC 10" in resource.written
+    assert resource.written[-3:] == [
+        ":SENS:FUNC?",
+        ":SENS:VOLT:DC:RANG:AUTO?",
+        ":SENS:VOLT:DC:NPLC?",
+    ]
+
+
+def test_a_given_range():
+    dmm, resource = meter()
+    dmm.configure(Function.RESISTANCE, range_=1e3)
+    assert ":SENS:RES:RANG 1000.0" in resource.written
+
+
+def test_frequency_has_no_range():
+    dmm, resource = meter()
+    dmm.configure(Function.FREQUENCY)
+    assert not any(":RANG" in w or ":NPLC" in w for w in resource.written)
+
+
+def test_a_function_that_did_not_take_raises():
+    dmm, _ = meter(echo=lambda header, value: '"VOLT:AC"')
+    with pytest.raises(ScpiError, match="function"):
+        dmm.configure(Function.DC_VOLTS)
+
+
+def test_a_reading():
+    dmm, resource = meter()
+    resource.answers[":READ?"] = "+1.23456E+00"
+    assert dmm.read_value() == pytest.approx(1.23456)
+
+
+def test_keithley_2015_distortion():
+    k, resource = meter(Keithley2015)
+    k.configure_distortion(Distortion.SINAD, high_cutoff_hz=8000.0)
+    for command in (
+        ":SENS:FUNC 'DISTortion'",
+        ":SENS:DIST:TYPE SINAD",
+        ":UNIT:DIST DB",
+        ":SENS:DIST:SFIL NONE",
+        ":SENS:DIST:LCO:STAT OFF",
+        ":SENS:DIST:HCO 8000.0",
+        ":SENS:DIST:HCO:STAT ON",
+    ):
+        assert command in resource.written
+    # With no frequency given, the fundamental is acquired once.
+    assert ":SENS:DIST:FREQ:ACQ" in resource.written
+
+
+def test_keithley_2015_at_a_given_frequency_in_percent():
+    k, resource = meter(Keithley2015)
+    k.configure_distortion(Distortion.THD, DistortionUnit.PERCENT, frequency_hz=1000.0)
+    assert ":SENS:DIST:FREQ 1000.0" in resource.written
+    assert ":UNIT:DIST PERCent" in resource.written
+    assert ":SENS:DIST:FREQ:ACQ" not in resource.written

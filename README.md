@@ -39,10 +39,13 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
 
 ## Instruments
 
+- **dmm** -- `Dmm`, a SCPI multimeter: a function, its range (or auto) and
+  integration time, set and verified, and readings
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back)
 - **hp_436a** -- HP 436A power meter
-- **keithley_2015** -- Keithley 2015 THD multimeter
+- **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
+  (THD, THD+N, SINAD, with its filters); every setting read back
 - **keysight_mso** -- Keysight MSO oscilloscope
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; every
   setting read back
