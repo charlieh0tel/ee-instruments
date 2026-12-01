@@ -138,7 +138,8 @@ def run(sensor_info: SensorInfo, sensor_name: str, siggy_name: str, notes: str) 
 
                     siggen.set_output(True)
 
-                    for hz, cf, _rho in sensor_info.cal_points:
+                    for point in sensor_info.cal_points:
+                        hz, cf = point.hz, point.cf_percent
                         print(f"frequency set to {hz} Hz")
                         try:
                             siggen.set_frequency(hz)
