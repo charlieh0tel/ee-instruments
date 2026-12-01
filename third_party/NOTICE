@@ -168,3 +168,9 @@ In `rohde-schwarz/`.
   1407.0812.62.pdf           "R&S SMB100A Quick Start Guide", document
                              number 1407.0812.62, version 20, 2022.
                              SHA-256 4036ae65b4b69058eeeb4f9d861d6157d3f8ce8ec7c1a4965cd37d9817d868b6.
+  3609.4761.22.pdf           "R&S SMB100A Microwave Signal Generator
+                             Specifications", document number
+                             3609.4761.22, version 03.00, November 2023,
+                             as rohde-schwarz.com serves it.  Level error
+                             and output VSWR by frequency option.
+                             SHA-256 975ac7447ec609c83fc8362465f99a3766def7baffcf03b43b0847cfa3a9cfdf.
