@@ -36,6 +36,26 @@ In `hp/`.
                              hp_8662a.  Volume 2 (service, part number
                              08662-90062) is not included: 298 MB.
                              SHA-256 509af6a2f29e18b9ee80fd433cac20535d7e97b06a81c590ab1ebaa65727cac8.
+  00436-90034.pdf            "HP 436A Power Meter Operating and Service
+                             Manual" (including options 003, 004 and
+                             022), manual part number 00436-90034, July
+                             1984, scanned.
+                             SHA-256 cb1748cf76d35e687bdab67074a51db6605c023b195ac001cd076aa902fdd81d.
+  00436-90053.pdf            "436A Power Meter Operating and Service
+                             Manual", manual part number 00436-90053,
+                             revised March 1, 1986, as Agilent served it
+                             (cp.literature.agilent.com/litweb/pdf/).
+                             HP-IB programming for hp_436a.
+                             SHA-256 3923a249f3e72eb83fd963f2056e1b8c6cdf40a00254af366aec5cfa302bfea6.
+  08481-90049.pdf            "HP 8481A, 8482A, 8483A Power Sensor
+                             Operating and Service Manual", manual part
+                             number 08481-90049, copyright 1975-1990,
+                             scanned.
+                             SHA-256 fe2e42c1f39e0581b042d06db3f2f742a5563f2e6d6a1c53db31bd86cc2416b7.
+  08484-90014.pdf            "8484A Power Sensor Operating and Service
+                             Manual", manual part number 08484-90014,
+                             September 1983, scanned.
+                             SHA-256 8e9e7f6968607bfbd00b39e7939b30484b298367bb96cacac066bea89c4ab21a.
   8662a-quick-reference-guide.pdf
                              "HP 8662A Synthesized Signal Generator
                              Quick Reference Guide", scanned.
@@ -51,6 +71,26 @@ Keysight
 
 In `keysight/`.
 
+  08481-90173.pdf            "Keysight 8480 Series Coaxial Power Sensors
+                             Operating and Service Manual", manual part
+                             number 08481-90173, edition 9, August 29,
+                             2025, as keysight.com serves it (asset
+                             9018-04931).
+                             SHA-256 2e30ab79ffaf90464e2202ef1f90770fb3a1b3ded8ad23cfa5c4ac43586b904d.
+  E5810-90001.pdf            "E5810A LAN/GPIB Gateway User's Guide",
+                             manual part number E5810-90001, edition 12,
+                             October 8, 2013, as keysight.com serves it
+                             (asset 9018-01534).
+                             SHA-256 c721e9cb2c6999f682990677520efd1dbf4a8f3ec5f9ff0bebb2c646ee22b69c.
+  E5810-90101.pdf            "E5810A Getting Started Guide", part number
+                             E5810-90101, September 24, 2012, as
+                             keysight.com serves it (asset 9018-05122).
+                             SHA-256 7f7381ba73087b5931700869abefda7022804909a7bbb6a95e2d0a5eced3e5e3.
+  E5810-99100.pdf            "E5810A Rack Mount Installation Note", part
+                             number E5810-99100, edition 4, January
+                             2015, as keysight.com serves it (asset
+                             9018-04869).
+                             SHA-256 69577eb3bf5413cb737202e7222b5d4df62f02502f502417c5f224158b5d2cfb.
   53220-90001.pdf            "Keysight 53220A/53230A 350 MHz Universal
                              Frequency Counter/Timer User's Guide",
                              English and French, manual part number
@@ -83,3 +123,28 @@ In `keysight/`.
                              4k_X-Series_prog_guide.pdf).  SCPI commands
                              for keysight_mso.
                              SHA-256 da649259a68f82a234cd17bb91d1d7234edca996fe7cf4e0a1f0dad9dc2e0575.
+
+Keithley
+--------
+
+In `keithley/`.
+
+  2015-900-01.pdf            "Model 2015/2015P THD Multimeter User's
+                             Manual", document number 2015-900-01,
+                             revision F, August 2003.  SCPI commands for
+                             keithley_2015.
+                             SHA-256 cd3352e88ca577c66858fb0b34c9830a16f8457f2820e2de0f272b4732c2db90.
+
+Rohde & Schwarz
+---------------
+
+In `rohde-schwarz/`.
+
+  1407.0806.32.pdf           "R&S SMB100A Operating Manual", document
+                             number 1407.0806.32, version 23, 2022, for
+                             firmware 5.00.116.xx and later.  Remote
+                             commands for rs_smb100a.
+                             SHA-256 e76aaa40784d8fd76be15b63aa348b172094bef64d1832189074b49d22d732f1.
+  1407.0812.62.pdf           "R&S SMB100A Quick Start Guide", document
+                             number 1407.0812.62, version 20, 2022.
+                             SHA-256 4036ae65b4b69058eeeb4f9d861d6157d3f8ce8ec7c1a4965cd37d9817d868b6.
