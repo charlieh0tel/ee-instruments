@@ -35,6 +35,8 @@ SENSOR_KEYS = {
     "min_dBm",
     "max_dBm",
     "levels_dBm",
+    "suspect_above_mhz",
+    "suspect_why",
     "factory",
 }
 FACTORY_KEYS = {"ref_cf_percent", "reference_pad_dB", "points"}
@@ -64,6 +66,10 @@ class SensorInfo:
     reference_pad_dB: float = 0.0
     # The levels a run measures at.
     levels_dBm: list[float] = dataclasses.field(default_factory=list)
+    # Above this the sensor is judged unreliable, whatever its runs say, and
+    # why; None if it is not.
+    suspect_above_hz: float | None = None
+    suspect_why: str = ""
 
     def bracket(self, hz: float) -> tuple[CalPoint, CalPoint]:
         """The label points either side of `hz`, or the one at it twice;
@@ -132,6 +138,12 @@ def load_sensor(path: Path) -> SensorInfo:
             ref_cf_percent=factory.get("ref_cf_percent"),
             reference_pad_dB=float(factory.get("reference_pad_dB", 0.0)),
             levels_dBm=[float(level) for level in data["levels_dBm"]],
+            suspect_above_hz=(
+                float(data["suspect_above_mhz"]) * HZ_PER_MHZ
+                if "suspect_above_mhz" in data
+                else None
+            ),
+            suspect_why=data.get("suspect_why", ""),
         )
     except KeyError as error:
         raise ValueError(f"{path}: missing {error}") from error

@@ -3,8 +3,15 @@
 model = "8481H"
 serial = "2703A13236"
 label_photo = "labels/8481H_SN2703A13236.jpg"
+# Asset tag on its barrel: Branson/IPC (a SmithKline company) CA0106-0673.
 min_dBm = -10
 max_dBm = 35
+# On the 2025-05-13 run, 0.3-1.45 dB from the other sensors above 14 GHz,
+# zigzagging with frequency at every level, and not where the label's own dips
+# are; its label Rho there (0.06-0.12) is already high.  Likely a poor input
+# match: check the connector, or measure its return loss.
+suspect_above_mhz = 14000
+suspect_why = "zigzags 0.3-1.45 dB from the other sensors; poor match?"
 # The levels a run measures at.
 levels_dBm = [-5, 0, 10, 15, 20, 25, 30]
 

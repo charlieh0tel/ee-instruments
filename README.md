@@ -110,7 +110,8 @@ trigger window is derived, what was verified on the scope) and
   sits apart from the other sensors on the same generator and frequency;
   trusted if every run of it is within both (consistent, if its CF% was not
   fully legible: the runs agree but cannot prove it); unchecked if none
-  measured it.
+  measured it.  A sensor file's `suspect_above_mhz` (with `suspect_why`)
+  marks every point above it suspect.
   Writes `rf_sensors/sensors/checks/<sensor>.toml` (generated; do not edit) and prints
   the suspect points.
 - **rf_sensors/generators/** -- each generator's level error by frequency and output
