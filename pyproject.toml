@@ -77,7 +77,11 @@ ignore_missing_imports = true
 # New modules are checked strictly: mypy's --strict flags that can be set per
 # module (`strict` itself applies to every module).
 [[tool.mypy.overrides]]
-module = ["ee_instruments.scpi", "fake_scpi"]
+module = [
+    "ee_instruments.scpi",
+    "ee_instruments.signal_generator",
+    "fake_scpi",
+]
 check_untyped_defs = true
 disallow_any_generics = true
 disallow_incomplete_defs = true

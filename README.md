@@ -39,11 +39,15 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
 
 ## Instruments
 
-- **hp_8662a** -- HP 8662A signal generator
+- **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
+  (nothing read back)
 - **hp_436a** -- HP 436A power meter
 - **keithley_2015** -- Keithley 2015 THD multimeter
 - **keysight_mso** -- Keysight MSO oscilloscope
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator
+- **signal_generator** -- `SignalGenerator`, the interface every generator
+  implements: frequency, power and output, each model's ranges checked
+  before anything is sent
 - **scpi** -- `ScpiInstrument`, the base for SCPI drivers: device clear,
   stale-output flush and error-queue drain on open; `settle()`, a device
   clear after a timed-out read, tried twice for an E5810A gateway; settings

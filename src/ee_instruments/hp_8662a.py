@@ -1,23 +1,29 @@
+"""HP 8662A and 8663A synthesized signal generators, by HP-IB program codes.
+
+Neither reads its settings back (the 8663A's status message aside), so
+nothing set here is verified.
+"""
+
 import sys
 import time
+from typing import Self
 
 import vxi11
 
+from ee_instruments.signal_generator import SignalGenerator
 
-class HP8662A:
+
+class HP8662A(SignalGenerator):
+    FREQUENCY_RANGE_HZ = (10e3, 1280e6)
+    POWER_RANGE_DBM = (-129.9, 19.9)
+
     def __init__(self, resource_name):
         self.resource_name = resource_name
         self.inst = None
         self.power_dBm = None
         self.first_ap_quirk = True
 
-    def __enter__(self, *args):
-        return self.open(*args)
-
-    def __exit__(self, *args):
-        self.close()
-
-    def open(self):
+    def open(self) -> Self:
         assert self.inst is None
         self.inst = vxi11.Instrument(self.resource_name)
         return self
@@ -43,14 +49,8 @@ class HP8662A:
         time.sleep(0.1)
         self._write_string("AO\n")
 
-    def _check_frequency(self, frequency_hz: float):
-        if 10e3 <= frequency_hz <= 1280e6:
-            return
-        raise ValueError(f"Frequency {frequency_hz} Hz out of range.")
-
-    def set_frequency(self, frequency_hz: float):
+    def _set_frequency(self, frequency_hz: float):
         assert self.inst
-        self._check_frequency(frequency_hz)
         self._write_string(f"FR{frequency_hz}HZ\n")
 
     def set_output(self, on: bool):
@@ -66,13 +66,8 @@ class HP8662A:
         else:
             self._write_string("AO\n")
 
-    def _check_power(self, power_dBm: float):
-        if -129.9 <= power_dBm <= 19.9:
-            return
-        raise ValueError(f"Power {power_dBm} dBm out of range.")
-
-    def set_power(self, power_dBm: float):
-        self._check_power(power_dBm)
+    def _set_power(self, power_dBm: float):
+        # Applied when the output turns on: AP sets the level and turns it on.
         self.power_dBm = power_dBm
 
 
@@ -81,10 +76,9 @@ class HP8663A(HP8662A):
     # "HP-IB Status Byte").
     STB_ENTRY_ERROR = 0x02
 
-    def _check_frequency(self, frequency_hz: float):
-        if 100e3 <= frequency_hz <= 2560e6:
-            return
-        raise ValueError(f"Frequency {frequency_hz} Hz out of range.")
+    FREQUENCY_RANGE_HZ = (100e3, 2560e6)
+    # Data sheet, "Absolute Level Accuracy": +16 to -119.9 dBm specified.
+    POWER_RANGE_DBM = (-129.9, 16.0)
 
     def status(self):
         """Returns the STATUS key message, "SS,HHH,M" (program code MS)."""
