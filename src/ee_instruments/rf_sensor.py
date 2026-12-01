@@ -169,15 +169,15 @@ def reference_warning(
 
 
 def toml_text(record: dict[str, object]) -> str:
-    """A flat table of strings, numbers and lists of numbers, as TOML."""
-    lines = []
-    for key, value in record.items():
-        if isinstance(value, list):
-            text = "[" + ", ".join(repr(v) for v in value) + "]"
-        elif isinstance(value, str):
-            # A JSON string of ASCII is a TOML basic string.
-            text = json.dumps(value)
-        else:
-            text = repr(value)
-        lines.append(f"{key} = {text}")
-    return "\n".join(lines) + "\n"
+    """A flat table of strings, numbers and lists of them, as TOML."""
+    return "".join(f"{key} = {toml_value(value)}\n" for key, value in record.items())
+
+
+def toml_value(value: object) -> str:
+    """A string, number or list of them, as a TOML value."""
+    if isinstance(value, list):
+        return "[" + ", ".join(toml_value(v) for v in value) + "]"
+    if isinstance(value, str):
+        # A JSON string of ASCII is a TOML basic string.
+        return json.dumps(value)
+    return repr(value)

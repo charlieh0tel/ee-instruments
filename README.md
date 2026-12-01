@@ -102,6 +102,15 @@ trigger window is derived, what was verified on the scope) and
 - **sensors/** -- one TOML file per sensor (`<model>_SN<serial>.toml`): range,
   the levels a run measures at, and the label's data (REF CF, pad, and each
   point's MHz, CF% and Rho, with how legible the CF% was).
+- **check_sensors** -- checks each sensor's factory cal factors against the
+  calibration runs (`uv run check_sensors`): a point is suspect if a run's
+  residual exceeds the generator's level error plus mismatch, or the sensor
+  sits apart from the other sensors on the same generator and frequency;
+  trusted if every run of it is within both; unchecked if none measured it.
+  Writes `sensors/checks/<sensor>.toml` (generated; do not edit) and prints
+  the suspect points.
+- **generators/** -- each generator's level error by frequency and output
+  VSWR, from its data sheet in `third_party/`.
 - **rf_sensor_measurements/** -- Calibration data and plots
 
 ## License

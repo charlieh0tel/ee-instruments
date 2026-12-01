@@ -1,0 +1,223 @@
+"""Check each sensor's factory cal factors against the calibration runs.
+
+  check_sensors [--sensors DIR] [--generators DIR] [--runs DIR]
+
+For each run (rf_sensor_measurements/*.toml, with its CSV) and frequency, the
+residual is the mean over levels of the corrected reading less the level set.
+A factory point is:
+
+  suspect    if a run's residual exceeds the generator's level error plus the
+             mismatch between generator and sensor, or the sensor sits apart
+             from the other sensors run on the same generator at the same
+             frequency (a shared offset is the generator's; one sensor's alone
+             is the sensor's);
+  trusted    if every run of it is within both;
+  unchecked  if no run measured it.
+
+Writes sensors/checks/<sensor>.toml, read by measure_power, and prints the
+suspect points.
+"""
+
+import argparse
+import csv
+import math
+import statistics
+import sys
+import tomllib
+from collections import defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+from ee_instruments.rf_sensor import HZ_PER_MHZ, load_sensor, toml_text, toml_value
+
+ROOT = Path(__file__).resolve().parents[2]
+# At least this many sensors, the checked one included, on one generator at
+# one frequency, for a consensus.
+CONSENSUS_SENSORS = 3
+# A point's residual varies about this much from level to level (0.1 dB in
+# the 2025-05-13 runs), so sensors are allowed this much apart beyond their
+# mismatch.
+REPEATABILITY_DB = 0.1
+# Assumed where a label gives no Rho: worse than any on these labels (up to
+# 0.123).
+UNKNOWN_RHO = 0.2
+SUSPECT, TRUSTED, UNCHECKED = "suspect", "trusted", "unchecked"
+
+
+@dataclass(frozen=True)
+class Generator:
+    name: str
+    vswr: float
+    # (max Hz, level error dB), by rising frequency.
+    level_error: list[tuple[float, float]]
+
+    @property
+    def rho(self) -> float:
+        return (self.vswr - 1) / (self.vswr + 1)
+
+    def level_error_dB(self, hz: float) -> float:
+        for max_hz, error_dB in self.level_error:
+            if hz <= max_hz:
+                return error_dB
+        raise ValueError(
+            f"{self.name}: no level error given at {hz / HZ_PER_MHZ:g} MHz"
+        )
+
+
+@dataclass(frozen=True)
+class Residual:
+    """One run's mean residual at one frequency."""
+
+    run: str
+    sensor: str
+    generator: str
+    hz: float
+    dB: float
+
+
+def load_generator(path: Path) -> Generator:
+    with path.open("rb") as file:
+        data = tomllib.load(file)
+    bands = sorted(
+        (band["max_mhz"] * HZ_PER_MHZ, float(band["dB"]))
+        for band in data["level_error"]
+    )
+    return Generator(data["name"], float(data["vswr"]), bands)
+
+
+def mismatch_dB(generator: Generator, rho: float) -> float:
+    """The mismatch limit between generator and sensor."""
+    if math.isnan(rho):
+        rho = UNKNOWN_RHO
+    return 20 * math.log10(1 + generator.rho * rho)
+
+
+def run_residuals(record_path: Path) -> list[Residual]:
+    with record_path.open("rb") as file:
+        record = tomllib.load(file)
+    errors: dict[float, list[float]] = defaultdict(list)
+    with record_path.with_suffix(".csv").open() as file:
+        for row in csv.DictReader(file):
+            error = float(row["corrected_measured_dBm"]) - float(row["power_level_dBm"])
+            errors[float(row["hz"])].append(error)
+    return [
+        Residual(
+            record_path.stem,
+            record["sensor"],
+            record["generator"],
+            hz,
+            statistics.fmean(values),
+        )
+        for hz, values in errors.items()
+    ]
+
+
+def check(sensors, generators, residuals) -> dict[str, list[dict[str, object]]]:
+    """Per sensor, each factory point's verdict and why."""
+    rhos = {
+        name: {point.hz: point.rho for point in sensor.cal_points}
+        for name, sensor in sensors.items()
+    }
+    by_place = defaultdict(list)
+    for residual in residuals:
+        by_place[residual.generator, residual.hz].append(residual)
+    found = defaultdict(list)
+    for residual in residuals:
+        generator = generators[residual.generator]
+        own = mismatch_dB(generator, rhos[residual.sensor][residual.hz])
+        limit = generator.level_error_dB(residual.hz) + own
+        reasons = []
+        if abs(residual.dB) > limit:
+            reasons.append(
+                f"{residual.dB:+.2f} dB beyond {generator.name}'s {limit:.2f}"
+            )
+        # The median of all the sensors there, this one included: with three,
+        # one sensor apart cannot drag it.
+        here = by_place[residual.generator, residual.hz]
+        if len({r.sensor for r in here}) >= CONSENSUS_SENSORS:
+            apart = residual.dB - statistics.median(r.dB for r in here)
+            theirs = max(
+                mismatch_dB(generator, rhos[r.sensor][r.hz])
+                for r in here
+                if r.sensor != residual.sensor
+            )
+            allowed = own + theirs + REPEATABILITY_DB
+            if abs(apart) > allowed:
+                reasons.append(
+                    f"{apart:+.2f} dB from the sensors' median, beyond {allowed:.2f}"
+                )
+        found[residual.sensor, residual.hz].append((residual, reasons))
+    checks = {}
+    for name, sensor in sensors.items():
+        points = []
+        for point in sensor.cal_points:
+            runs = found.get((name, point.hz), [])
+            reasons = [reason for _, rs in runs for reason in rs]
+            verdict = UNCHECKED if not runs else SUSPECT if reasons else TRUSTED
+            entry: dict[str, object] = {
+                "mhz": point.hz / HZ_PER_MHZ,
+                "verdict": verdict,
+            }
+            if runs:
+                entry["residuals_dB"] = [round(r.dB, 3) for r, _ in runs]
+                entry["runs"] = [r.run for r, _ in runs]
+            if reasons:
+                entry["why"] = "; ".join(reasons)
+            points.append(entry)
+        checks[name] = points
+    return checks
+
+
+def check_text(sensor: str, points: list[dict[str, object]]) -> str:
+    lines = [
+        "# Written by check_sensors from the calibration runs; do not edit.",
+        toml_text({"sensor": sensor}).rstrip(),
+        "points = [",
+    ]
+    for point in points:
+        fields = ", ".join(
+            f"{key} = {toml_value(value)}" for key, value in point.items()
+        )
+        lines.append(f"    {{ {fields} }},")
+    return "\n".join(lines) + "\n]\n"
+
+
+def load_checks(path: Path) -> dict[float, str]:
+    """A sensor's check file: each factory point's verdict, by Hz; empty if
+    it has not been checked."""
+    if not path.exists():
+        return {}
+    with path.open("rb") as file:
+        data = tomllib.load(file)
+    return {point["mhz"] * HZ_PER_MHZ: point["verdict"] for point in data["points"]}
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument("--sensors", type=Path, default=ROOT / "sensors")
+    p.add_argument("--generators", type=Path, default=ROOT / "generators")
+    p.add_argument("--runs", type=Path, default=ROOT / "rf_sensor_measurements")
+    args = p.parse_args(argv)
+    sensors = {
+        path.stem: load_sensor(path) for path in sorted(args.sensors.glob("*.toml"))
+    }
+    generators = {
+        g.name: g for g in map(load_generator, sorted(args.generators.glob("*.toml")))
+    }
+    residuals = [
+        r for path in sorted(args.runs.glob("*.toml")) for r in run_residuals(path)
+    ]
+    checks_dir = args.sensors / "checks"
+    checks_dir.mkdir(exist_ok=True)
+    for name, points in check(sensors, generators, residuals).items():
+        (checks_dir / f"{name}.toml").write_text(check_text(name, points))
+        for point in points:
+            if point["verdict"] == SUSPECT:
+                print(f"{name} {point['mhz']:g} MHz suspect: {point['why']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
