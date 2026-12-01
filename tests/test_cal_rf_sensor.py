@@ -2,7 +2,13 @@ import math
 
 import pytest
 
-from ee_instruments.cal_rf_sensor import corrected_dBm
+from ee_instruments.cal_rf_sensor import (
+    REFERENCE_TOLERANCE_DB,
+    SensorInfo,
+    corrected_dBm,
+    expected_reference_dBm,
+    reference_warning,
+)
 
 
 def test_a_100_percent_cal_factor_changes_nothing():
@@ -18,3 +24,32 @@ def test_the_correction_is_the_same_offset_at_every_level(measured_dBm):
 def test_a_low_cal_factor_reads_higher():
     # 2 GHz, 8481H 2703A13236: the meter read 14.99 dBm at +15 dBm set.
     assert corrected_dBm(14.99, 97.3) == pytest.approx(15.109, abs=0.001)
+
+
+def sensor(ref_cf_percent=None, reference_pad_dB=0.0):
+    return SensorInfo("8481H", "0", -10.0, 35.0, [], ref_cf_percent, reference_pad_dB)
+
+
+def test_a_100_percent_ref_cf_reads_0_dbm():
+    assert expected_reference_dBm(sensor(100.0)) == 0.0
+
+
+def test_a_99_percent_ref_cf_reads_low():
+    assert expected_reference_dBm(sensor(99.0)) == pytest.approx(-0.0436, abs=1e-4)
+
+
+def test_a_pad_lowers_the_reading():
+    assert expected_reference_dBm(sensor(100.0, 30.0)) == -30.0
+
+
+def test_an_unknown_ref_cf_has_no_expected_reading():
+    assert expected_reference_dBm(sensor()) is None
+    assert "not known" in reference_warning(-0.04, None)
+
+
+def test_a_reading_within_tolerance_passes():
+    assert reference_warning(-0.04 + REFERENCE_TOLERANCE_DB / 2, -0.04) is None
+
+
+def test_a_reading_outside_tolerance_warns():
+    assert "CAL ADJ" in reference_warning(0.10, -0.04)

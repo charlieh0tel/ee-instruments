@@ -82,7 +82,10 @@ trigger window is derived, what was verified on the scope) and
 
 ## RF Sensor Calibration
 
-- **cal_rf_sensor** -- RF power sensor calibration utilities
+- **cal_rf_sensor** -- RF power sensor calibration utilities.  Set CAL ADJ
+  first, as the sensor's label says; a run starts by reading the 436A's POWER
+  REF, records the reading (`reference_dBm`, beside `expected_reference_dBm`)
+  in every row, and warns if it is more than 0.05 dB from the expected value
 - **rf_sensor_measurements/** -- Calibration data and plots
 
 ## License

@@ -1,6 +1,7 @@
 import dataclasses
 import datetime
 import math
+import sys
 import time
 
 import pandas as pd
@@ -12,6 +13,10 @@ DEFAULT_RS_SMB100A_SIG_GEN_RESOURCE = "TCPIP::rssmb100a180609.local::INSTR"
 DEFAULT_HP_8663A_SIG_GEN_RESOURCE = "TCPIP::e5810a::gpib0,25::INSTR"
 DEFAULT_POWER_METER_RESOURCE = "TCPIP::e5810a::gpib0,13::INSTR"
 PERCENT = 100.0
+# The 436A's POWER REF output: 1 mW at 50 MHz.
+POWER_REF_DBM = 0.0
+# A POWER REF reading further than this from the expected one is warned about.
+REFERENCE_TOLERANCE_DB = 0.05
 
 
 @dataclasses.dataclass
@@ -21,6 +26,10 @@ class SensorInfo:
     min_dBm: float
     max_dBm: float
     cal_points: list[tuple[float, float, float]]  # Hz, CF%, Rho
+    # The label's REF CF, the cal factor at 50 MHz; None if not known.
+    ref_cf_percent: float | None = None
+    # Attenuation between POWER REF and the sensor (an 11708A is 30 dB).
+    reference_pad_dB: float = 0.0
 
 
 def corrected_dBm(measured_dBm: float, cf_percent: float) -> float:
@@ -28,6 +37,51 @@ def corrected_dBm(measured_dBm: float, cf_percent: float) -> float:
     delivers `cf_percent` of the incident power: a ratio of powers, so an
     offset in dB."""
     return measured_dBm - 10 * math.log10(cf_percent / PERCENT)
+
+
+def expected_reference_dBm(sensor_info: SensorInfo) -> float | None:
+    """What the meter reads on POWER REF, with its cal factor at 100%, after
+    CAL ADJ was set with the dial at the label's REF CF; None if the REF CF
+    is not known."""
+    if sensor_info.ref_cf_percent is None:
+        return None
+    return (
+        POWER_REF_DBM
+        - sensor_info.reference_pad_dB
+        + 10 * math.log10(sensor_info.ref_cf_percent / PERCENT)
+    )
+
+
+def reference_warning(reading_dBm: float, expected_dBm: float | None) -> str | None:
+    """Why the POWER REF reading suggests CAL ADJ is off, or None."""
+    if expected_dBm is None:
+        return "REF CF not known; POWER REF reading recorded but not checked"
+    if abs(reading_dBm - expected_dBm) > REFERENCE_TOLERANCE_DB:
+        return (
+            f"POWER REF read {reading_dBm:.2f} dBm, expected {expected_dBm:.2f} dBm:"
+            " check CAL ADJ"
+        )
+    return None
+
+
+def read_reference(pm, sensor_info: SensorInfo) -> float:
+    """Read POWER REF once, to record how CAL ADJ was left."""
+    pad = (
+        f" through the {sensor_info.reference_pad_dB:g} dB pad"
+        if sensor_info.reference_pad_dB
+        else ""
+    )
+    input(f"Sensor on POWER REF{pad}, POWER REF off; press Enter to zero.")
+    pm.zero_meter()
+    input("POWER REF on; press Enter to read it.")
+    reading_dBm = pm.read_with_settling_dBm()
+    expected_dBm = expected_reference_dBm(sensor_info)
+    expected = "unknown" if expected_dBm is None else f"{expected_dBm:.2f} dBm"
+    print(f"POWER REF: {reading_dBm:.2f} dBm, expected {expected}")
+    if warning := reference_warning(reading_dBm, expected_dBm):
+        print(f"warning: {warning}", file=sys.stderr)
+    input("POWER REF off, sensor on the generator; press Enter to measure.")
+    return reading_dBm
 
 
 def run(argv, sensor_info, power_levels_dBm):
@@ -56,6 +110,7 @@ def run(argv, sensor_info, power_levels_dBm):
                 pm.set_range(pm.Range.Auto)
                 pm.set_mode(pm.Mode.dBm)
                 pm.set_cal_factor(pm.CalFactor.Disable)
+                reference_dBm = read_reference(pm, sensor_info)
 
                 for power_level_dBm in power_levels_dBm:
                     assert sensor_info.min_dBm <= power_level_dBm <= sensor_info.max_dBm
@@ -97,6 +152,10 @@ def run(argv, sensor_info, power_levels_dBm):
                                 "power_level_dBm": power_level_dBm,
                                 "measured_dBm": measured_dBm,
                                 "corrected_measured_dBm": corrected_measured_dBm,
+                                "reference_dBm": reference_dBm,
+                                "expected_reference_dBm": expected_reference_dBm(
+                                    sensor_info
+                                ),
                             }
                         )
         finally:
