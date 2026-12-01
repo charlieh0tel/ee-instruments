@@ -1,0 +1,39 @@
+# HP 8484A diode power sensor, 10 MHz to 18 GHz.
+
+model = "8484A"
+serial = "2237A11252"
+min_dBm = -65
+max_dBm = -20
+# The levels a run measures at.
+levels_dBm = [-55, -45, -35, -25]
+
+# From the sensor's label.
+[factory]
+ref_cf_percent = 97
+# Between POWER REF and the sensor: an 11708A.
+reference_pad_dB = 30
+# cf_confidence: "read" (the default), "partial" (cf_legible holds the digits
+# read, ? for each one not) or "inferred".
+points = [
+    { mhz = 50, cf_percent = 97 },
+    { mhz = 100, cf_percent = 95 },
+    { mhz = 500, cf_percent = 94.5 },
+    { mhz = 1000, cf_percent = 94 },
+    { mhz = 2000, cf_percent = 93.5 },
+    { mhz = 3000, cf_percent = 93 },
+    { mhz = 4000, cf_percent = 92.5 },
+    { mhz = 5000, cf_percent = 92 },
+    { mhz = 6000, cf_percent = 91.5 },
+    { mhz = 7000, cf_percent = 91 },
+    { mhz = 8000, cf_percent = 91 },
+    { mhz = 9000, cf_percent = 91 },
+    { mhz = 10000, cf_percent = 91 },
+    { mhz = 11000, cf_percent = 91 },
+    { mhz = 12000, cf_percent = 91.5 },
+    { mhz = 13000, cf_percent = 92 },
+    { mhz = 14000, cf_percent = 92 },
+    { mhz = 15000, cf_percent = 93.5 },
+    { mhz = 16000, cf_percent = 96 },
+    { mhz = 17000, cf_percent = 96 },
+    { mhz = 18000, cf_percent = 98.5 },
+]

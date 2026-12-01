@@ -1,0 +1,34 @@
+# HP 8481H thermocouple power sensor, 10 MHz to 18 GHz.
+
+model = "8481H"
+serial = "2703A09730"
+min_dBm = -10
+max_dBm = 35
+# The levels a run measures at.
+levels_dBm = [-5, 0, 10, 15, 20, 25, 30]
+
+# From the sensor's label.
+[factory]
+ref_cf_percent = 100
+# cf_confidence: "read" (the default), "partial" (cf_legible holds the digits
+# read, ? for each one not) or "inferred".
+points = [
+    { mhz = 100, cf_percent = 99.3, rho = 0.012 },
+    { mhz = 2000, cf_percent = 98.6, rho = 0.011 },
+    { mhz = 3000, cf_percent = 97.4, rho = 0.015 },
+    { mhz = 4000, cf_percent = 96.7, rho = 0.01 },
+    { mhz = 5000, cf_percent = 96.8, rho = 0.01 },
+    { mhz = 6000, cf_percent = 96.9, rho = 0.017 },
+    { mhz = 7000, cf_percent = 97.4, rho = 0.019 },
+    { mhz = 8000, cf_percent = 97.7, rho = 0.013 },
+    { mhz = 9000, cf_percent = 98, rho = 0.005 },
+    { mhz = 10000, cf_percent = 97.3, rho = 0.011 },
+    { mhz = 11000, cf_percent = 96.9, rho = 0.008 },
+    { mhz = 12000, cf_percent = 97.6, rho = 0.011 },
+    { mhz = 13000, cf_percent = 97.5, rho = 0.019 },
+    { mhz = 14000, cf_percent = 95.8, rho = 0.023 },
+    { mhz = 15000, cf_percent = 94.9, rho = 0.016, cf_confidence = "partial", cf_legible = "?4.9" },
+    { mhz = 16000, cf_percent = 95.6, rho = 0.024, cf_confidence = "partial", cf_legible = "??.6" },
+    { mhz = 17000, cf_percent = 94.4, rho = 0.034, cf_confidence = "partial", cf_legible = "??.4" },
+    { mhz = 18000, cf_percent = 94.6, rho = 0.037, cf_confidence = "partial", cf_legible = "??.6" },
+]

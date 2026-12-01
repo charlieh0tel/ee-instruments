@@ -1,4 +1,5 @@
 import math
+from pathlib import Path
 
 import pytest
 
@@ -8,6 +9,7 @@ from ee_instruments.cal_rf_sensor import (
     SensorInfo,
     corrected_dBm,
     expected_reference_dBm,
+    load_sensor,
     reference_tolerance_dB,
     reference_warning,
 )
@@ -63,3 +65,73 @@ def test_a_pad_widens_the_tolerance_by_its_own():
     assert reference_tolerance_dB(sensor(97.0, 30.0)) == pytest.approx(
         REFERENCE_TOLERANCE_DB + PAD_TOLERANCE_DB
     )
+
+
+SENSORS = Path(__file__).parent.parent / "sensors"
+POINT = "{ mhz = 100, cf_percent = 99.3, rho = 0.012 }"
+
+
+def sensor_file(tmp_path, point=POINT, top="", factory=""):
+    path = tmp_path / "sensor.toml"
+    path.write_text(
+        f"""model = "8481H"
+serial = "0"
+min_dBm = -10
+max_dBm = 35
+levels_dBm = [0, 10]
+{top}
+[factory]
+ref_cf_percent = 99
+{factory}
+points = [ {point} ]
+"""
+    )
+    return path
+
+
+@pytest.mark.parametrize("path", sorted(SENSORS.glob("*.toml")), ids=lambda p: p.stem)
+def test_every_sensor_file_loads(path):
+    sensor = load_sensor(path)
+    assert path.stem == f"{sensor.model}_SN{sensor.serial}"
+    assert sensor.cal_points and sensor.levels_dBm
+
+
+def test_a_sensor_file():
+    sensor = load_sensor(SENSORS / "8484A_SN2237A11252.toml")
+    assert sensor.ref_cf_percent == 97
+    assert sensor.reference_pad_dB == 30
+    hz, cf, rho = sensor.cal_points[0]
+    assert (hz, cf) == (50e6, 97.0)
+    # The label gives no Rho.
+    assert math.isnan(rho)
+
+
+def test_a_point_in_mhz(tmp_path):
+    assert load_sensor(sensor_file(tmp_path)).cal_points == [(100e6, 99.3, 0.012)]
+
+
+def test_a_partial_value_needs_the_digits_read(tmp_path):
+    point = '{ mhz = 100, cf_percent = 94.9, cf_confidence = "partial" }'
+    with pytest.raises(ValueError, match="cf_legible"):
+        load_sensor(sensor_file(tmp_path, point))
+    point = point.replace(" }", ', cf_legible = "?4.9" }')
+    assert load_sensor(sensor_file(tmp_path, point)).cal_points[0][1] == 94.9
+
+
+def test_an_unknown_confidence_is_refused(tmp_path):
+    point = '{ mhz = 100, cf_percent = 94.9, cf_confidence = "guess" }'
+    with pytest.raises(ValueError, match="cf_confidence"):
+        load_sensor(sensor_file(tmp_path, point))
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        {"top": "modle = 1"},
+        {"factory": "ref_cf = 99"},
+        {"point": "{ mhz = 100, cf = 99.3 }"},
+    ],
+)
+def test_a_misspelled_key_is_refused(tmp_path, where):
+    with pytest.raises(ValueError, match="unknown keys|missing"):
+        load_sensor(sensor_file(tmp_path, **where))

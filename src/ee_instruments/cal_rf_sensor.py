@@ -3,6 +3,8 @@ import datetime
 import math
 import sys
 import time
+import tomllib
+from pathlib import Path
 
 import pandas as pd
 import pyvisa
@@ -20,6 +22,14 @@ REFERENCE_TOLERANCE_DB = 0.05
 # An 11708A's attenuation is 30 +/- 0.05 dB at 50 MHz, whichever sensor it
 # came with (8480 Series Operating and Service Manual, table 1-2).
 PAD_TOLERANCE_DB = 0.05
+HZ_PER_MHZ = 1e6
+# How sure a factory value is: legible on the label; partly legible
+# (cf_legible holds the digits read); or estimated.
+CONFIDENCES = ("read", "partial", "inferred")
+# The keys a sensor file may hold, at the top, in [factory] and in a point.
+SENSOR_KEYS = {"model", "serial", "min_dBm", "max_dBm", "levels_dBm", "factory"}
+FACTORY_KEYS = {"ref_cf_percent", "reference_pad_dB", "points"}
+POINT_KEYS = {"mhz", "cf_percent", "rho", "cf_confidence", "cf_legible"}
 
 
 @dataclasses.dataclass
@@ -33,6 +43,53 @@ class SensorInfo:
     ref_cf_percent: float | None = None
     # Attenuation between POWER REF and the sensor (an 11708A is 30 dB).
     reference_pad_dB: float = 0.0
+    # The levels a run measures at.
+    levels_dBm: list[float] = dataclasses.field(default_factory=list)
+
+
+def _unknown_keys(where: str, table: dict, allowed: set[str]) -> None:
+    if unknown := set(table) - allowed:
+        raise ValueError(f"{where}: unknown keys {sorted(unknown)}")
+
+
+def _point(where: str, point: dict) -> tuple[float, float, float]:
+    _unknown_keys(where, point, POINT_KEYS)
+    confidence = point.get("cf_confidence", "read")
+    if confidence not in CONFIDENCES:
+        raise ValueError(f"{where}: cf_confidence {confidence!r} not in {CONFIDENCES}")
+    if confidence == "partial" and "cf_legible" not in point:
+        raise ValueError(f"{where}: a partial cf_percent needs cf_legible")
+    return (
+        float(point["mhz"]) * HZ_PER_MHZ,
+        float(point["cf_percent"]),
+        float(point.get("rho", math.nan)),
+    )
+
+
+def load_sensor(path: Path) -> SensorInfo:
+    """A sensor file: identity, range, run levels and the label's data."""
+    with path.open("rb") as file:
+        data = tomllib.load(file)
+    try:
+        _unknown_keys(str(path), data, SENSOR_KEYS)
+        factory = data["factory"]
+        _unknown_keys(f"{path} [factory]", factory, FACTORY_KEYS)
+        points = [
+            _point(f"{path} point {i}", point)
+            for i, point in enumerate(factory["points"], 1)
+        ]
+        return SensorInfo(
+            model=data["model"],
+            serial=data["serial"],
+            min_dBm=float(data["min_dBm"]),
+            max_dBm=float(data["max_dBm"]),
+            cal_points=points,
+            ref_cf_percent=factory.get("ref_cf_percent"),
+            reference_pad_dB=float(factory.get("reference_pad_dB", 0.0)),
+            levels_dBm=[float(level) for level in data["levels_dBm"]],
+        )
+    except KeyError as error:
+        raise ValueError(f"{path}: missing {error}") from error
 
 
 def corrected_dBm(measured_dBm: float, cf_percent: float) -> float:

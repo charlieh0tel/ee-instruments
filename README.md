@@ -87,6 +87,10 @@ trigger window is derived, what was verified on the scope) and
   REF, records the reading (`reference_dBm`, beside `expected_reference_dBm`)
   in every row, and warns if it is more than 0.05 dB from the expected value
   (0.1 dB through a pad: an 11708A is 30 +/- 0.05 dB)
+- **sensors/** -- one TOML file per sensor (`<model>_SN<serial>.toml`): range,
+  the levels a run measures at, and the label's data (REF CF, pad, and each
+  point's MHz, CF% and Rho, with how legible the CF% was).  The `cal_*.py`
+  scripts load them.
 - **rf_sensor_measurements/** -- Calibration data and plots
 
 ## License
