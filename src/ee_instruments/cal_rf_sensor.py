@@ -1,5 +1,6 @@
 import dataclasses
 import datetime
+import math
 import time
 
 import pandas as pd
@@ -10,6 +11,7 @@ from ee_instruments import hp_436a, hp_8662a, rs_smb100a
 DEFAULT_RS_SMB100A_SIG_GEN_RESOURCE = "TCPIP::rssmb100a180609.local::INSTR"
 DEFAULT_HP_8663A_SIG_GEN_RESOURCE = "TCPIP::e5810a::gpib0,25::INSTR"
 DEFAULT_POWER_METER_RESOURCE = "TCPIP::e5810a::gpib0,13::INSTR"
+PERCENT = 100.0
 
 
 @dataclasses.dataclass
@@ -19,6 +21,13 @@ class SensorInfo:
     min_dBm: float
     max_dBm: float
     cal_points: list[tuple[float, float, float]]  # Hz, CF%, Rho
+
+
+def corrected_dBm(measured_dBm: float, cf_percent: float) -> float:
+    """A reading taken at a 100% cal factor, corrected for a sensor that
+    delivers `cf_percent` of the incident power: a ratio of powers, so an
+    offset in dB."""
+    return measured_dBm - 10 * math.log10(cf_percent / PERCENT)
 
 
 def run(argv, sensor_info, power_levels_dBm):
@@ -76,7 +85,7 @@ def run(argv, sensor_info, power_levels_dBm):
                         except TimeoutError:
                             print("timeout!")
                             continue
-                        corrected_measured_dBm = measured_dBm * (cf / 100.0)
+                        corrected_measured_dBm = corrected_dBm(measured_dBm, cf)
                         print(f"power_level: {power_level_dBm} dBm, ", end="")
                         print(f"corrected: {corrected_measured_dBm:6.2f} dBm, ", end="")
                         abs_err_dB = abs(corrected_measured_dBm - power_level_dBm)
