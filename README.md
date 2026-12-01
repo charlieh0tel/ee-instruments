@@ -44,6 +44,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
 - **keithley_2015** -- Keithley 2015 THD multimeter
 - **keysight_mso** -- Keysight MSO oscilloscope
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator
+- **scpi** -- `ScpiInstrument`, the base for SCPI drivers: device clear,
+  stale-output flush and error-queue drain on open; `settle()`, a device
+  clear after a timed-out read, tried twice for an E5810A gateway; settings
+  as data, with `apply()` and `verify()` (a list of mismatches)
 
 Manuals are in [third_party/](third_party/); see its
 [NOTICE](third_party/NOTICE) for sources and licensing.
