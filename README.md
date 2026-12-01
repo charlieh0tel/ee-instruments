@@ -44,7 +44,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
 - **hp_436a** -- HP 436A power meter
 - **keithley_2015** -- Keithley 2015 THD multimeter
 - **keysight_mso** -- Keysight MSO oscilloscope
-- **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator
+- **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; every
+  setting read back
 - **signal_generator** -- `SignalGenerator`, the interface every generator
   implements: frequency, power and output, each model's ranges checked
   before anything is sent

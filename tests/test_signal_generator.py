@@ -1,7 +1,10 @@
 import pytest
+from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
 
 from ee_instruments import hp_8662a
 from ee_instruments.hp_8662a import HP8662A, HP8663A
+from ee_instruments.rs_smb100a import RhodeSchwarzSMB100A
+from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::gateway::gpib0,25::INSTR"
 
@@ -64,3 +67,45 @@ def test_out_of_range_is_refused_before_sending(hp, cls, hz, dBm):
         with pytest.raises(ValueError, match="Power"):
             siggen.set_power(dBm)
         assert siggen.inst.written == []
+
+
+def smb(resource=None):
+    resource = resource or FakeResource()
+    return RhodeSchwarzSMB100A(FakeManager(resource), RESOURCE).open(), resource
+
+
+def test_smb100a_sets_and_reads_back(monkeypatch):
+    siggen, resource = smb()
+    siggen.set_frequency(1e9)
+    siggen.set_power(-10.0)
+    siggen.set_output(True)
+    for command, query in (
+        (":FREQ 1000000000.0", ":FREQ?"),
+        (":POW -10.0", ":POW?"),
+        (":OUTP 1", ":OUTP?"),
+    ):
+        assert resource.written.index(command) < resource.written.index(query)
+
+
+def test_smb100a_setting_that_reads_back_otherwise_raises():
+    def clipped(header, value):
+        return "+1.0E+00" if header == ":FM:DEV" else value
+
+    siggen, _ = smb(FakeResource(echo=clipped))
+    with pytest.raises(ScpiError, match="FM deviation"):
+        siggen.set_fm(1e3, 50e3)
+
+
+def test_smb100a_refused_command_raises():
+    resource = FakeResource()
+    resource.refused.add(":POW")
+    siggen, _ = smb(resource)
+    with pytest.raises(ScpiError, match=UNDEFINED_HEADER.split(",")[1].strip('"')):
+        siggen.set_power(-10.0)
+
+
+def test_smb100a_range_is_the_20_ghz_option():
+    siggen, resource = smb()
+    with pytest.raises(ValueError):
+        siggen.set_frequency(20.1e9)
+    assert not any(w.startswith(":FREQ") for w in resource.written)

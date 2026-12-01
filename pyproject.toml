@@ -78,6 +78,7 @@ ignore_missing_imports = true
 # module (`strict` itself applies to every module).
 [[tool.mypy.overrides]]
 module = [
+    "ee_instruments.rs_smb100a",
     "ee_instruments.scpi",
     "ee_instruments.signal_generator",
     "fake_scpi",
