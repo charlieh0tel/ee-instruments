@@ -56,6 +56,18 @@ In `hp/`.
                              Manual", manual part number 08484-90014,
                              September 1983, scanned.
                              SHA-256 8e9e7f6968607bfbd00b39e7939b30484b298367bb96cacac066bea89c4ab21a.
+  08663-90069.pdf            "8663A Synthesized Signal Generator
+                             Operation and Calibration Manual", manual
+                             part number 08663-90069, second edition,
+                             revised August 1, 1991, as keysight.com
+                             serves it (asset 9018-05372).  HP-IB
+                             programming for the 8663A.
+                             SHA-256 7756a9c18610e1fa225d9e11e33a34e4518c82674c5e91d37dfc2c0677d51ae7.
+  08663-90071.pdf            "8663A Synthesized Signal Generator Service
+                             Manual", volumes 1-4, manual part number
+                             08663-90071, November 1982, as keysight.com
+                             serves it (asset 9018-05864).
+                             SHA-256 86f5272494bff228f9d07ca63a3b56076c59ed643e79a93b09f7e256ff52c633.
   8662a-quick-reference-guide.pdf
                              "HP 8662A Synthesized Signal Generator
                              Quick Reference Guide", scanned.
@@ -115,14 +127,22 @@ In `keysight/`.
                              2021, as hosted by tjr-lab.mit.edu
                              (wp-content/uploads/2023/09/).
                              SHA-256 564a9c25e8ffaca480d9962c00032833265870730ff9b154ee34899c2d4705d0.
-  4000-x-series-programmers-guide-2015.pdf
-                             "Keysight InfiniiVision 4000 X-Series
-                             Oscilloscopes Programmer's Guide", version
-                             04.05.0000, January 8, 2015, as keysight.com
-                             serves it (upload/cmc_upload/All/
-                             4k_X-Series_prog_guide.pdf).  SCPI commands
-                             for keysight_mso.
-                             SHA-256 da649259a68f82a234cd17bb91d1d7234edca996fe7cf4e0a1f0dad9dc2e0575.
+  4000-x-series-programmers-guide-2025.pdf
+                             "Programmer's Guide for InfiniiVision 4000
+                             X-Series Oscilloscopes", version
+                             07.66.0000, October 31, 2025, as
+                             keysight.com serves it (asset 9018-06976).
+                             SCPI commands for keysight_mso.
+                             SHA-256 d9a436f83f901274d2359756343bd2520de348577048d0ed93a481306b6b5327.
+  5991-1103EN.pdf            "InfiniiVision 4000 X-Series Oscilloscopes"
+                             data sheet, 5991-1103EN, January 7, 2025.
+                             SHA-256 262c7f1dd90c02656ea70f90a5f443e79586fbdc8fc91e25d6a245088ba9d988.
+  8481h-drawing.pdf          "8481H Power Sensor 2D Drawing", 2022, as
+                             keysight.com serves it (asset 9018-07269).
+                             SHA-256 1ca241c357f06c8b9928e558e524f99513ff497efe0942cc95c832c95ed83e7f.
+  8481h-step.zip             The 8481H power sensor's 3D model,
+                             8481H.stp (STEP), 2014.
+                             SHA-256 d985a13817b0a91567465152c66c37e1bc7eed94f5ec15a0aac2208f14fa8579.
 
 Keithley
 --------
