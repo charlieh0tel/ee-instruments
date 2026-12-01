@@ -2,6 +2,8 @@
 
 model = "8484A"
 serial = "2237A11252"
+# The serial side; the CF% table side is not photographed.
+label_photo = "labels/8484A_SN2237A11252.jpg"
 min_dBm = -65
 max_dBm = -20
 # The levels a run measures at.

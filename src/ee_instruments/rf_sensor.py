@@ -26,7 +26,15 @@ HZ_PER_MHZ = 1e6
 # (cf_legible holds the digits read); or estimated.
 CONFIDENCES = ("read", "partial", "inferred")
 # The keys a sensor file may hold, at the top, in [factory] and in a point.
-SENSOR_KEYS = {"model", "serial", "min_dBm", "max_dBm", "levels_dBm", "factory"}
+SENSOR_KEYS = {
+    "model",
+    "serial",
+    "label_photo",
+    "min_dBm",
+    "max_dBm",
+    "levels_dBm",
+    "factory",
+}
 FACTORY_KEYS = {"ref_cf_percent", "reference_pad_dB", "points"}
 POINT_KEYS = {"mhz", "cf_percent", "rho", "cf_confidence", "cf_legible"}
 

@@ -2,6 +2,7 @@
 
 model = "8482A"
 serial = "2652A12432"
+label_photo = "labels/8482A_SN2652A12432.jpg"
 min_dBm = -30
 max_dBm = 20
 # The levels a run measures at.

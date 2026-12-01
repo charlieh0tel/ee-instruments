@@ -1,4 +1,5 @@
 import math
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -166,3 +167,10 @@ def test_the_cf_between_points_is_linear():
 def test_no_cf_outside_the_label(hz):
     with pytest.raises(ValueError, match="outside the label"):
         LABEL.cf_at(hz)
+
+
+@pytest.mark.parametrize("path", sorted(SENSORS.glob("*.toml")), ids=lambda p: p.stem)
+def test_every_sensor_file_has_its_label_photo(path):
+    with path.open("rb") as file:
+        photo = tomllib.load(file)["label_photo"]
+    assert (path.parent / photo).is_file()

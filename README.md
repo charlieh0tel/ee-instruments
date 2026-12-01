@@ -101,7 +101,9 @@ trigger window is derived, what was verified on the scope) and
   factor; no pandas needed
 - **sensors/** -- one TOML file per sensor (`<model>_SN<serial>.toml`): range,
   the levels a run measures at, and the label's data (REF CF, pad, and each
-  point's MHz, CF% and Rho, with how legible the CF% was).
+  point's MHz, CF% and Rho, with how legible the CF% was), and a photo of the
+  label in `sensors/labels/` (EXIF stripped).  `HP436A_power_ref.jpg` is the
+  meter's POWER REF panel.
 - **check_sensors** -- checks each sensor's factory cal factors against the
   calibration runs (`uv run check_sensors`): a point is suspect if a run's
   residual exceeds the generator's level error plus mismatch, or the sensor
