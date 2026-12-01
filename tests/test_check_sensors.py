@@ -118,3 +118,16 @@ def test_the_check_files_are_current(tmp_path):
             path.read_text()
             == (ROOT / "rf_sensors" / "sensors" / "checks" / path.name).read_text()
         )
+
+
+def test_a_run_is_corrected_by_the_sensor_file_not_its_csv(tmp_path):
+    (tmp_path / "run.toml").write_text('sensor = "a"\ngenerator = "source"\n')
+    # The CSV's cf and corrected columns are stale: 90%, as if from an old label.
+    (tmp_path / "run.csv").write_text(
+        "hz,cf,power_level_dBm,measured_dBm,corrected_measured_dBm\n"
+        "1000000000.0,90.0,0.0,-0.1,0.358\n"
+    )
+    sensors = {"a": sensor("a")}
+    [residual] = check_sensors.run_residuals(tmp_path / "run.toml", sensors)
+    # The sensor file says 97%: -0.1 dBm read is -0.1 + 0.132 dBm.
+    assert residual.dB == pytest.approx(-0.1 - 10 * math.log10(0.97), abs=1e-6)

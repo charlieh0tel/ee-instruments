@@ -104,8 +104,9 @@ trigger window is derived, what was verified on the scope) and
   point's MHz, CF% and Rho, with how legible the CF% was), and a photo of the
   label in `labels/` (EXIF stripped).
 - **check_sensors** -- checks each sensor's factory cal factors against the
-  calibration runs (`uv run check_sensors`): a point is suspect if a run's
-  residual exceeds the generator's level error plus mismatch, or the sensor
+  calibration runs (`uv run check_sensors`), each run's raw readings corrected
+  by the sensor file's cal factors as they are now: a point is suspect if a
+  run's residual exceeds the generator's level error plus mismatch, or the sensor
   sits apart from the other sensors on the same generator and frequency;
   trusted if every run of it is within both (consistent, if its CF% was not
   fully legible: the runs agree but cannot prove it); unchecked if none
