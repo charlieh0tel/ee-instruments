@@ -89,7 +89,9 @@ def test_no_check_file_is_no_verdicts(tmp_path):
     assert load_checks(tmp_path / "none.toml") == {}
 
 
-@pytest.mark.parametrize("path", sorted((ROOT / "generators").glob("*.toml")))
+@pytest.mark.parametrize(
+    "path", sorted((ROOT / "rf_sensors" / "generators").glob("*.toml"))
+)
 def test_every_generator_file_loads(path):
     generator = load_generator(path)
     assert generator.name == path.stem
@@ -99,8 +101,11 @@ def test_every_generator_file_loads(path):
 def test_the_check_files_are_current(tmp_path):
     sensors = tmp_path / "sensors"
     sensors.mkdir()
-    for path in (ROOT / "sensors").glob("*.toml"):
+    for path in (ROOT / "rf_sensors" / "sensors").glob("*.toml"):
         (sensors / path.name).write_text(path.read_text())
     assert check_sensors.main(["--sensors", str(sensors)]) == 0
     for path in sorted((sensors / "checks").glob("*.toml")):
-        assert path.read_text() == (ROOT / "sensors" / "checks" / path.name).read_text()
+        assert (
+            path.read_text()
+            == (ROOT / "rf_sensors" / "sensors" / "checks" / path.name).read_text()
+        )

@@ -2,7 +2,7 @@
 
 The dependency list in pyproject.toml is derived from what the code imports,
 so importing everything is what verifies it; in particular the two modules
-under rf_sensor_measurements are the only consumers of matplotlib and
+under rf_sensors/runs are the only consumers of matplotlib and
 pyarrow. Every module here is __main__-guarded, so importing them performs
 no I/O.
 """
@@ -18,9 +18,9 @@ import ee_instruments
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # Scripts outside the package: the plotting scripts, which import as top-level
-# modules from inside rf_sensor_measurements. [tool.pytest.ini_options]
+# modules from inside rf_sensors/runs. [tool.pytest.ini_options]
 # pythonpath puts it on sys.path.
-SEARCH_DIRS = (ROOT / "rf_sensor_measurements",)
+SEARCH_DIRS = (ROOT / "rf_sensors" / "runs",)
 
 # Module names: every module of the package, then one per .py file in
 # SEARCH_DIRS.

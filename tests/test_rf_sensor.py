@@ -69,7 +69,7 @@ def test_a_pad_widens_the_tolerance_by_its_own():
     )
 
 
-SENSORS = Path(__file__).parent.parent / "sensors"
+SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
 
 
 POINT = "{ mhz = 100, cf_percent = 99.3, rho = 0.012 }"
