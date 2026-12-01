@@ -1,5 +1,16 @@
+"""Calibrate an RF power sensor on a 436A against a signal generator.
+
+  cal_rf_sensor --sensor sensors/<model>_SN<serial>.toml [--siggen NAME]
+      [--notes TEXT]
+
+Writes the readings to sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv and
+the run's settings beside it, in a .toml of the same name.
+"""
+
+import argparse
 import dataclasses
 import datetime
+import json
 import math
 import sys
 import time
@@ -15,6 +26,12 @@ DEFAULT_RS_SMB100A_SIG_GEN_RESOURCE = "TCPIP::rssmb100a180609.local::INSTR"
 DEFAULT_HP_8663A_SIG_GEN_RESOURCE = "TCPIP::e5810a::gpib0,25::INSTR"
 DEFAULT_POWER_METER_RESOURCE = "TCPIP::e5810a::gpib0,13::INSTR"
 PERCENT = 100.0
+# --siggen names, as the run files name them.
+HP_8663A = "hp8663a"
+RS_SMB100A = "rssmb100a"
+SIGGENS = (HP_8663A, RS_SMB100A)
+# The power meter, as a run's settings name it.
+METER = "hp436a"
 # The 436A's POWER REF output: 1 mW at 50 MHz.
 POWER_REF_DBM = 0.0
 # A POWER REF reading further than this from the expected one is warned about.
@@ -154,18 +171,55 @@ def read_reference(pm, sensor_info: SensorInfo) -> float:
     return reading_dBm
 
 
-def run(argv, sensor_info, power_levels_dBm):
+def toml_text(record: dict[str, object]) -> str:
+    """A flat table of strings, numbers and lists of numbers, as TOML."""
+    lines = []
+    for key, value in record.items():
+        if isinstance(value, list):
+            text = "[" + ", ".join(repr(v) for v in value) + "]"
+        elif isinstance(value, str):
+            # A JSON string of ASCII is a TOML basic string.
+            text = json.dumps(value)
+        else:
+            text = repr(value)
+        lines.append(f"{key} = {text}")
+    return "\n".join(lines) + "\n"
+
+
+def run_record(
+    sensor_info: SensorInfo,
+    sensor_name: str,
+    siggen_name: str,
+    reference_dBm: float,
+    notes: str,
+) -> dict[str, object]:
+    """A run's settings, for the file beside its readings."""
+    record: dict[str, object] = {
+        "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "sensor": sensor_name,
+        "generator": siggen_name,
+        "meter": METER,
+        "levels_dBm": sensor_info.levels_dBm,
+        "reference_dBm": reference_dBm,
+    }
+    if (expected := expected_reference_dBm(sensor_info)) is not None:
+        record["expected_reference_dBm"] = expected
+    if sensor_info.reference_pad_dB:
+        record["reference_pad_dB"] = sensor_info.reference_pad_dB
+    record["notes"] = notes
+    return record
+
+
+def open_siggen(name: str, rm):
+    if name == RS_SMB100A:
+        return rs_smb100a.RhodeSchwarzSMB100A(rm, DEFAULT_RS_SMB100A_SIG_GEN_RESOURCE)
+    return hp_8662a.HP8663A(DEFAULT_HP_8663A_SIG_GEN_RESOURCE)
+
+
+def run(sensor_info: SensorInfo, sensor_name: str, siggy_name: str, notes: str) -> int:
     rm = pyvisa.ResourceManager("@py")
-
-    # TODO: a better way than this
-    if len(argv) >= 2 and "rs" in argv[1]:
-        siggy = rs_smb100a.RhodeSchwarzSMB100A(rm, DEFAULT_RS_SMB100A_SIG_GEN_RESOURCE)
-        siggy_name = "rssmb100a"
-    else:
-        siggy = hp_8662a.HP8663A(DEFAULT_HP_8663A_SIG_GEN_RESOURCE)
-        siggy_name = "hp8663a"
-
-    print(siggy_name)
+    siggy = open_siggen(siggy_name, rm)
+    power_levels_dBm = sensor_info.levels_dBm
 
     power_meter_resource = DEFAULT_POWER_METER_RESOURCE
 
@@ -222,10 +276,6 @@ def run(argv, sensor_info, power_levels_dBm):
                                 "power_level_dBm": power_level_dBm,
                                 "measured_dBm": measured_dBm,
                                 "corrected_measured_dBm": corrected_measured_dBm,
-                                "reference_dBm": reference_dBm,
-                                "expected_reference_dBm": expected_reference_dBm(
-                                    sensor_info
-                                ),
                             }
                         )
         finally:
@@ -239,5 +289,29 @@ def run(argv, sensor_info, power_levels_dBm):
         f"sensor_{sensor_info.model}_SN{sensor_info.serial}_{siggy_name}_{yyyymmdd}"
     )
     df.to_csv(output_basename + ".csv", index=False)
+    record = run_record(sensor_info, sensor_name, siggy_name, reference_dBm, notes)
+    Path(output_basename + ".toml").write_text(toml_text(record))
 
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument(
+        "--sensor", type=Path, required=True, help="the sensor's file, in sensors/"
+    )
+    p.add_argument("--siggen", choices=SIGGENS, default=HP_8663A)
+    p.add_argument(
+        "--notes",
+        default="",
+        help="kept with the run: how the sensor was connected, and the like",
+    )
+    args = p.parse_args(argv)
+    sensor_info = load_sensor(args.sensor)
+    return run(sensor_info, args.sensor.stem, args.siggen, args.notes)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

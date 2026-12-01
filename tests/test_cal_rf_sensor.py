@@ -1,8 +1,10 @@
 import math
+import tomllib
 from pathlib import Path
 
 import pytest
 
+from ee_instruments import cal_rf_sensor
 from ee_instruments.cal_rf_sensor import (
     PAD_TOLERANCE_DB,
     REFERENCE_TOLERANCE_DB,
@@ -12,6 +14,8 @@ from ee_instruments.cal_rf_sensor import (
     load_sensor,
     reference_tolerance_dB,
     reference_warning,
+    run_record,
+    toml_text,
 )
 
 
@@ -68,6 +72,7 @@ def test_a_pad_widens_the_tolerance_by_its_own():
 
 
 SENSORS = Path(__file__).parent.parent / "sensors"
+MEASUREMENTS = Path(__file__).parent.parent / "rf_sensor_measurements"
 POINT = "{ mhz = 100, cf_percent = 99.3, rho = 0.012 }"
 
 
@@ -135,3 +140,37 @@ def test_an_unknown_confidence_is_refused(tmp_path):
 def test_a_misspelled_key_is_refused(tmp_path, where):
     with pytest.raises(ValueError, match="unknown keys|missing"):
         load_sensor(sensor_file(tmp_path, **where))
+
+
+def test_a_run_record_is_toml():
+    sensor = load_sensor(SENSORS / "8484A_SN2237A11252.toml")
+    record = run_record(sensor, "8484A_SN2237A11252", "rssmb100a", -30.15, 'a "note"')
+    parsed = tomllib.loads(toml_text(record))
+    assert parsed == record
+    assert parsed["expected_reference_dBm"] == pytest.approx(-30.132, abs=1e-3)
+    assert parsed["reference_pad_dB"] == 30
+
+
+def test_main_runs_the_sensor_file(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cal_rf_sensor, "run", lambda *args: calls.append(args) or 0)
+    path = SENSORS / "8482A_SN2652A12432.toml"
+    argv = ["--sensor", str(path), "--siggen", "rssmb100a", "--notes", "direct"]
+    assert cal_rf_sensor.main(argv) == 0
+    sensor, name, siggen, notes = calls[0]
+    assert (sensor.model, name, siggen, notes) == (
+        "8482A",
+        "8482A_SN2652A12432",
+        "rssmb100a",
+        "direct",
+    )
+
+
+@pytest.mark.parametrize(
+    "path", sorted(MEASUREMENTS.glob("*.toml")), ids=lambda p: p.stem
+)
+def test_every_run_record_names_a_sensor_file(path):
+    with path.open("rb") as file:
+        record = tomllib.load(file)
+    assert (SENSORS / f"{record['sensor']}.toml").exists()
+    assert path.with_suffix(".csv").exists()

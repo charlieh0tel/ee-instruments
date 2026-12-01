@@ -34,6 +34,7 @@ grab = ["beautifulsoup4", "requests"]
 plot = ["matplotlib", "pandas", "pyarrow"]
 
 [project.scripts]
+cal_rf_sensor = "ee_instruments.cal_rf_sensor:main"
 canfd_eye_test = "ee_instruments.canfd_eye_test:main"
 canfd_frame_gen = "ee_instruments.canfd_frame_gen:main"
 canfd_monitor = "ee_instruments.canfd_monitor:main"
@@ -61,12 +62,12 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# The root calibration scripts and the plotting scripts in
-# rf_sensor_measurements are top-level modules, not part of the package.
-pythonpath = [".", "rf_sensor_measurements"]
+# The plotting scripts in rf_sensor_measurements are top-level modules, not
+# part of the package.
+pythonpath = ["rf_sensor_measurements"]
 testpaths = ["tests"]
 
 [tool.mypy]
-files = ["src", "*.py", "tests", ".claude/skills"]
+files = ["src", "tests", ".claude/skills"]
 # pyvisa-py, python-vxi11 and others ship no type hints.
 ignore_missing_imports = true
