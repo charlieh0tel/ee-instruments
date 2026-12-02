@@ -57,8 +57,9 @@ class HP53132A(TimeIntervalCounter):
         percent = MOST_HYSTERESIS_PCT if on else LEAST_HYSTERESIS_PCT
         if self._inverted_hysteresis:
             percent = MOST_HYSTERESIS_PCT - percent
+        event = self.EVENT_HEADER.format(c=c)
         return Setting.scpi(
-            f"CH{c} noise rejection", f"EVEN{c}:HYST:REL", percent, EXACT
+            f"CH{c} noise rejection", f"{event}:HYST:REL", percent, EXACT
         )
 
     def trigger_settings(self, arm: Arm) -> list[Setting]:
