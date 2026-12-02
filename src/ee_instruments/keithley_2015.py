@@ -33,6 +33,15 @@ class DistortionUnit(StrEnum):
     PERCENT = "PERCent"
 
 
+class Fundamental(StrEnum):
+    """How the fundamental's frequency is found, when not set."""
+
+    # Acquired once, when configured.
+    ACQUIRE = "ACQUIRE"
+    # Acquired before every reading: slower, but follows the signal.
+    AUTO = "AUTO"
+
+
 class Keithley2015(Dmm):
     TIMEOUT_S = TIMEOUT_S
 
@@ -40,15 +49,15 @@ class Keithley2015(Dmm):
         self,
         kind: Distortion,
         unit: DistortionUnit = DistortionUnit.DB,
-        frequency_hz: float | None = None,
+        fundamental: float | Fundamental = Fundamental.ACQUIRE,
         shaping: str = "NONE",
         low_cutoff_hz: float | None = None,
         high_cutoff_hz: float | None = None,
     ) -> list[Setting]:
         """Distortion of the given kind and unit, auto ranged, with a shaping
         filter and optional band-pass cutoffs (None turns one off).  The
-        fundamental's frequency is set if given, else acquired once by
-        configure_distortion()."""
+        fundamental is a frequency in Hz, or how to find it (acquired once
+        by configure_distortion(), or before every reading)."""
         rounded = Numeric(rel_tol=REL_TOLERANCE)
         settings = [
             Setting(
@@ -64,9 +73,13 @@ class Keithley2015(Dmm):
             Setting.scpi("shaping filter", ":SENS:DIST:SFIL", shaping, same_keyword),
             Setting.scpi("auto range", ":SENS:DIST:RANG:AUTO", "ON", same_boolean),
         ]
-        if frequency_hz is not None:
+        auto = "ON" if fundamental is Fundamental.AUTO else "OFF"
+        settings.append(
+            Setting.scpi("auto frequency", ":SENS:DIST:FREQ:AUTO", auto, same_boolean)
+        )
+        if not isinstance(fundamental, Fundamental):
             settings.append(
-                Setting.scpi("frequency", ":SENS:DIST:FREQ", frequency_hz, rounded)
+                Setting.scpi("frequency", ":SENS:DIST:FREQ", fundamental, rounded)
             )
         for name, header, cutoff in (
             ("low cutoff", ":SENS:DIST:LCO", low_cutoff_hz),
@@ -84,16 +97,16 @@ class Keithley2015(Dmm):
         self,
         kind: Distortion,
         unit: DistortionUnit = DistortionUnit.DB,
-        frequency_hz: float | None = None,
+        fundamental: float | Fundamental = Fundamental.ACQUIRE,
         shaping: str = "NONE",
         low_cutoff_hz: float | None = None,
         high_cutoff_hz: float | None = None,
     ) -> None:
         settings = self.distortion_settings(
-            kind, unit, frequency_hz, shaping, low_cutoff_hz, high_cutoff_hz
+            kind, unit, fundamental, shaping, low_cutoff_hz, high_cutoff_hz
         )
         self.set_and_verify(settings)
-        if frequency_hz is None:
+        if fundamental is Fundamental.ACQUIRE:
             self.write(":SENS:DIST:FREQ:ACQ")
             self.wait()
 
