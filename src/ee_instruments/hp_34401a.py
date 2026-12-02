@@ -5,9 +5,10 @@ Commands are from the 34401A user's guide, 34401-90004; the 34461A's are in
 the Truevolt operating and service guide, 34460-90901, and its differences
 from the 34401A in application note 5991-2367EN.
 
-Tried on a 34461A (firmware A.03.03): every Function but PERIOD, auto and
-fixed range, set and read back.  Not tried: setting PERIOD, an aperture,
-triggering, autozero, input impedance or statistics.  terminals() read on it.
+Tried on a 34461A (firmware A.03.03): every Function at auto and fixed range,
+each aperture, triggering (immediate, bus and external sources, delays,
+several readings by READ? and by INIT, *TRG and FETCh?), autozero, input
+impedance, terminals() and statistics.
 """
 
 from dataclasses import dataclass
