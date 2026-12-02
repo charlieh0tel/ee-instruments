@@ -1,4 +1,5 @@
-"""HP 34401A (or 34461A): ten DC volts readings, auto ranged, at 10 NPLC.
+"""HP 34401A (or 34461A): the input terminals, then ten DC volts readings,
+auto ranged, at 10 NPLC, taken by one READ?, and their statistics.
 
 uv run python bench/hp_34401a.py [RESOURCE]
 """
@@ -22,10 +23,14 @@ def main(argv: list[str] | None = None) -> int:
 
     with HP34401A(rm, resource_name) as meter:
         print(meter.identity())
+        print(f"terminals: {meter.terminals()}")
         meter.reset()
         meter.configure(Function.DC_VOLTS, nplc=NPLC)
-        for _ in range(READINGS):
-            print(f"{meter.read_value():.7g} V")
+        meter.configure_trigger(samples=READINGS)
+        meter.start_statistics()
+        for value in meter.read_values():
+            print(f"{value:.7g} V")
+        print(meter.statistics())
 
     return 0
 
