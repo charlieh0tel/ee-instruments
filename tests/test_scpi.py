@@ -151,6 +151,26 @@ def test_an_endless_error_queue_raises() -> None:
         instrument.errors()
 
 
+def test_check_errors_raises_with_its_context() -> None:
+    resource = FakeResource()
+    instrument = opened(resource)
+    resource.errors.append(UNDEFINED_HEADER)
+    with pytest.raises(ScpiError, match="setup failed: -113") as raised:
+        instrument.check_errors("setup failed")
+    assert raised.value.errors == [UNDEFINED_HEADER]
+    instrument.check_errors("setup failed")
+
+
+def test_clear_errors_logs_what_it_drops(caplog: pytest.LogCaptureFixture) -> None:
+    resource = FakeResource()
+    instrument = opened(resource)
+    resource.errors.append(UNDEFINED_HEADER)
+    with caplog.at_level(logging.INFO):
+        instrument.clear_errors()
+    assert UNDEFINED_HEADER in caplog.text
+    assert not resource.errors
+
+
 SETTINGS = [
     Setting.scpi("impedance", "INP1:IMP", "1e6", Numeric()),
     Setting.scpi("coupling", "INP1:COUP", "DC", same_text),

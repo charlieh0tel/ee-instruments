@@ -79,7 +79,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   waited for); `settle()`, a device
   clear after a timed-out read, tried twice for an E5810A gateway; settings
   as data, with `apply()`, `verify()` (a list of mismatches) and
-  `set_and_verify()`
+  `set_and_verify()`; `check_errors()` raises on queued errors,
+  `clear_errors()` logs and drops them
 - **tic** -- `TimeIntervalCounter`, the base for time-interval counters:
   `configure(start, stop)` checks the model, resets and sets every setting
   of a channel 1 to channel 2 time interval; `set_channel(c, channel)` sets

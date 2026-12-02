@@ -122,8 +122,7 @@ def setup_capture(
     w(":ACQuire:TYPE NORMal")
     w(":ACQuire:MODE SEGMented")
     w(f":ACQuire:SEGMented:COUNt {args.segments}")
-    if errs := scope.errors():
-        raise RuntimeError(f"capture setup failed: {errs}")
+    scope.check_errors("capture setup failed")
     scope.check_probe(args.channel, probe)
 
 

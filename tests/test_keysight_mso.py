@@ -6,7 +6,7 @@ from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
 from pyvisa.constants import StatusCode
 
 from ee_instruments import keysight_mso
-from ee_instruments.keysight_mso import CanFdBus, Edge, KeysightMSO
+from ee_instruments.keysight_mso import CanFdBus, Edge, KeysightMSO, Measurement
 from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::scope::5025::SOCKET"
@@ -81,6 +81,23 @@ def test_no_mask_raises_without_asking_for_it(title: str) -> None:
     assert ":MTESt:DATA?" not in resource.written
 
 
+@pytest.mark.parametrize("channel", [0, 5])
+def test_no_such_channel_raises_before_sending(channel: int) -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match="no analog channel"):
+        scope.solo_channel(channel)
+    with pytest.raises(ValueError, match="no analog channel"):
+        scope.measure_channel(channel, Measurement.VPP)
+    assert resource.written == []
+
+
+def test_wgen_values_out_of_range_raise_before_sending() -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match="-1..1"):
+        scope.wgen_arb([0.0, 1.5], 1e3, 0.0, 1.0)
+    assert resource.written == []
+
+
 def test_canfd_decode_from_the_bus() -> None:
     scope, resource = opened()
     bus = CanFdBus(500e3, 2e6, 80.0, 75.0, -0.7)
@@ -109,7 +126,7 @@ def test_canfd_decode_dominant_high() -> None:
 def test_canfd_decode_raises_on_a_queued_error() -> None:
     scope, resource = opened()
     resource.refused.add(":SBUS1:CAN:TRIGger")
-    with pytest.raises(RuntimeError, match="decode setup failed"):
+    with pytest.raises(ScpiError, match="decode setup failed"):
         scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), "BOGUS")
 
 

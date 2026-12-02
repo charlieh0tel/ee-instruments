@@ -204,8 +204,7 @@ class ScpiInstrument:
                 logger.warning("%s: dropped stale output %r", self.resource_name, stale)
             # Info, not warning: on GPIB the flush's own read queues a query
             # error (-420) when there was nothing to read.
-            for error in self.errors():
-                logger.info("%s: cleared queued error %s", self.resource_name, error)
+            self.clear_errors()
             self.write("*CLS")
         return self
 
@@ -290,6 +289,17 @@ class ScpiInstrument:
             found.append(error)
         raise ScpiError("error queue never emptied", found)
 
+    def clear_errors(self) -> None:
+        """Drain the error queue, logging what it held."""
+        for error in self.errors():
+            logger.info("%s: cleared queued error %s", self.resource_name, error)
+
+    def check_errors(self, context: str) -> None:
+        """Drain the error queue; raises ScpiError, with context, if it held
+        any."""
+        if errors := self.errors():
+            raise ScpiError(f"{self.resource_name}: {context}", errors)
+
     def identity(self) -> str:
         return self.query("*IDN?")
 
@@ -307,8 +317,7 @@ class ScpiInstrument:
         for setting in settings:
             self.write(setting.command)
         self.wait()
-        if errors := self.errors():
-            raise ScpiError(f"{self.resource_name}: settings refused", errors)
+        self.check_errors("settings refused")
 
     def verify(self, settings: Iterable[Setting]) -> list[Mismatch]:
         """Read each setting back; returns those that differ."""
