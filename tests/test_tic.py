@@ -54,8 +54,9 @@ def counter(
 @pytest.mark.parametrize("cls", COUNTERS)
 def test_configure_resets_sets_and_verifies(cls: type[TimeIntervalCounter]) -> None:
     instrument, resource = counter(cls)
-    instrument.configure(INTERNAL)
-    settings = instrument.settings(INTERNAL)
+    measurement = Measurement(START, STOP)
+    instrument.configure(measurement)
+    settings = instrument.settings(measurement)
     commands = [s.command for s in settings]
     first = resource.written.index("ABOR")
     assert resource.written[first : first + 3] == ["ABOR", "*RST", "*CLS"]
@@ -262,9 +263,11 @@ def test_configure_checks_an_external_reference_last(
     instrument, resource = counter(cls)
     instrument.configure(MEASUREMENT)
     check = resource.written.index("ROSC:EXT:CHEC ONCE")
-    assert check > max(
-        resource.written.index(s.query) for s in instrument.settings(MEASUREMENT)
-    )
+    settings = [
+        *instrument.settings(MEASUREMENT),
+        *instrument.reference_settings(Reference.EXTERNAL),
+    ]
+    assert check > max(resource.written.index(s.query) for s in settings)
     assert resource.written[check + 1 : check + 3] == ["*OPC?", "SYST:ERR?"]
     assert instrument.reference() is Reference.EXTERNAL
 
