@@ -6,12 +6,11 @@ from fake_scpi import FakeManager, FakeResource, like_a_counter
 
 from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keysight_53230a import Keysight53230A
-from ee_instruments.scpi import ScpiError
+from ee_instruments.scpi import ScpiError, SettingsMismatch
 from ee_instruments.tic import (
     MEASUREMENT_TIMEOUT_S,
     Channel,
     Coupling,
-    SettingsMismatch,
     Slope,
     TimeIntervalCounter,
 )

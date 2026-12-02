@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar
 
-from ee_instruments.scpi import ScpiError, ScpiInstrument, Setting
+from ee_instruments.scpi import ScpiInstrument, Setting, SettingsMismatch
 
 logger = logging.getLogger(__name__)
 
@@ -45,10 +45,6 @@ class Channel:
     slope: Slope
     coupling: Coupling
     impedance_ohm: float
-
-
-class SettingsMismatch(ScpiError):
-    """Settings read back differently from how they were set."""
 
 
 class TimeIntervalCounter(ScpiInstrument, ABC):
@@ -90,7 +86,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         for command in self.prepare():
             self.write(command)
         self.wait()
-        self._set(self.settings(start, stop))
+        self.set_and_verify(self.settings(start, stop))
 
     def set_channel(self, c: int, channel: Channel) -> None:
         """Set and verify input `c` alone: no abort or reset, so the rest of
@@ -99,20 +95,12 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         if c not in CHANNELS:
             raise ValueError(f"channel {c}: not one of {CHANNELS}")
         self._check_model()
-        self._set(self.channel_settings(c, channel))
+        self.set_and_verify(self.channel_settings(c, channel))
 
     def _check_model(self) -> None:
         if self.MODEL not in (identity := self.identity()):
             raise SettingsMismatch(
                 f"{self.resource_name}: not a {self.MODEL}", [identity]
-            )
-
-    def _set(self, settings: list[Setting]) -> None:
-        self.apply(settings)
-        if mismatches := self.verify(settings):
-            raise SettingsMismatch(
-                f"{self.resource_name}: settings differ",
-                [str(m) for m in mismatches],
             )
 
     def read_ti(self) -> float | None:

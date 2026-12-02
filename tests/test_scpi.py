@@ -13,6 +13,7 @@ from ee_instruments.scpi import (
     ScpiError,
     ScpiInstrument,
     Setting,
+    SettingsMismatch,
     same_boolean,
     same_fields,
     same_keyword,
@@ -255,5 +256,5 @@ def test_same_keyword(expected: str, actual: str, same: bool) -> None:
 def test_set_and_verify_raises_on_a_mismatch() -> None:
     resource = FakeResource(echo=lambda header, value: "OFF")
     instrument = ScpiInstrument(FakeManager(resource), SOCKET).open()
-    with pytest.raises(ScpiError, match="auto: expected ON, read OFF"):
+    with pytest.raises(SettingsMismatch, match="auto: expected ON, read OFF"):
         instrument.set_and_verify([Setting.scpi("auto", "AUTO", "ON", same_text)])
