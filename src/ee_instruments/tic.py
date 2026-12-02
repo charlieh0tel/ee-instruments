@@ -5,10 +5,11 @@ configure() sets every setting the measurement depends on, after a reset,
 and verifies each one.  set_channel() and set_reference() set and verify one
 input's settings or the timebase and nothing else, leaving the rest as it is.
 
-The timebase source is set explicitly, never left to automatic selection:
-an external reference that fails would otherwise go unnoticed.  The 53230A
-keeps it in non-volatile memory through *RST; the 53132A's *RST turns
-automatic selection on.
+A measurement's timebase, when given, is set explicitly with automatic
+selection off: an external reference that fails would otherwise go unnoticed.
+Without one, the counter's timebase settings are left exactly as they are.
+The 53230A keeps them in non-volatile memory through *RST; the 53132A's *RST
+turns automatic selection on.
 """
 
 import logging
@@ -124,13 +125,13 @@ class Arm:
 @dataclass(frozen=True)
 class Measurement:
     """A time interval from `start` on channel 1 to `stop` on channel 2, on
-    the `reference` timebase, armed by `arm`; a reading not done within
-    `timeout_s` is no measurement.  Raises ValueError for a timeout out of
-    range."""
+    the `reference` timebase (None: as the counter has it), armed by `arm`;
+    a reading not done within `timeout_s` is no measurement.  Raises
+    ValueError for a timeout out of range."""
 
     start: Channel
     stop: Channel
-    reference: Reference
+    reference: Reference | None = None
     arm: Arm = Arm()
     timeout_s: float = MEASUREMENT_TIMEOUT_S
 
@@ -230,7 +231,11 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         """Every setting of the measurement."""
         return [
             *self.function_settings(measurement),
-            *self.reference_settings(measurement.reference),
+            *(
+                []
+                if measurement.reference is None
+                else self.reference_settings(measurement.reference)
+            ),
             *(
                 s
                 for c, channel in measurement.channels().items()
