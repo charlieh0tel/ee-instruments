@@ -53,7 +53,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   answers its commands the same: a `Dmm` that refuses an integration time or
   aperture it lacks, or an integration time on a function without one (only
   DC volts, DC current and resistance take one); `initiate()` stores up to
-  512 readings
+  512 readings; `set_high_impedance()` sets DC volts' input resistance to
+  >10 Gohm on the 100 mV to 10 V ranges, or 10 Mohm
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back)
 - **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`)

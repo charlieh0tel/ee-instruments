@@ -383,3 +383,13 @@ def test_keithley_2015_refuses_a_setting_outside_its_limits(
     with pytest.raises(ValueError, match=match):
         k.configure(function, **settings)
     assert len(resource.written) == sent
+
+
+@pytest.mark.parametrize("on, state", [(True, "ON"), (False, "OFF")])
+def test_hp_34401a_input_impedance(on: bool, state: str) -> None:
+    dmm, resource = opened(
+        HP34401A, echo=lambda header, value: "1" if value == "ON" else "0"
+    )
+    dmm.set_high_impedance(on)
+    assert f":INP:IMP:AUTO {state}" in resource.written
+    assert resource.written[-1] == ":INP:IMP:AUTO?"
