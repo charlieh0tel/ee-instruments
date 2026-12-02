@@ -34,6 +34,8 @@ from ee_instruments.scpi import (
 OPEN_RETRY_S = 2
 # The analog channels' numbers.
 CHANNELS = range(1, 5)
+# The digital pods' numbers: D0-D7 and D8-D15.
+PODS = (1, 2)
 # Between status polls while waiting for an acquisition.
 POLL_S = 0.25
 # After stopping an acquisition that never triggered, before anything else.
@@ -501,42 +503,59 @@ class KeysightMSO(ScpiInstrument):
         self.set_and_verify(trigger.settings(scale_v))
 
     def solo_channel(self, channel: int) -> None:
-        """Display only this analog channel: others and the digital pods off."""
+        """Display only this analog channel, the others and the digital pods
+        off, and read each back."""
         _check_channel(channel)
-        for n in CHANNELS:
-            self.write(f":CHANnel{n}:DISPlay {int(n == channel)}")
-        for pod in (1, 2):
-            self.write(f":POD{pod}:DISPlay 0")
+        self.set_and_verify(
+            [
+                *(
+                    _display_setting(f"CHAN{n}", f":CHANnel{n}", n == channel)
+                    for n in CHANNELS
+                ),
+                *(_display_setting(f"POD{pod}", f":POD{pod}", False) for pod in PODS),
+            ]
+        )
 
     def prepare_channel(
         self,
         channel: int,
         reset: bool = True,
-        impedance: str | None = None,
+        impedance: Impedance | None = None,
         attenuation: float | None = None,
     ) -> ProbeInfo:
         """Get to a known state with only this channel on, as Keysight's CAN FD
         app note starts: mask test off (exiting any eye test, so *RST can't
         wedge the scope), Default Setup unless reset is False, channel solo,
-        then input impedance ("FIFT" or "ONEM") and probe attenuation if
-        given, for a probe the scope can't identify: *RST leaves 1 MOhm, 1:1.
+        then input impedance and probe attenuation if given, for a probe the
+        scope can't identify: *RST leaves 1 MOhm, 1:1.  Each is read back;
+        raises ScpiError if any is refused or reads back otherwise.
 
         Returns probe_info() from before the reset, with the settings asked
-        for; pass it to check_probe() once set up, so an AutoProbe's own
-        settings can't be silently undone.
+        for as the scope reads them back; pass it to check_probe() once set
+        up, so an AutoProbe's own settings can't be silently undone.
         """
         self.stop_mask_test()
-        probe = self.probe_info(channel)
+        before = self.probe_info(channel)
         if reset:
             self.reset()
         self.solo_channel(channel)
+        settings = []
         if impedance is not None:
-            self.write(f":CHANnel{channel}:IMPedance {impedance}")
-            probe = (*probe[:2], impedance)
+            settings.append(_impedance_setting(channel, impedance))
         if attenuation is not None:
-            self.write(f":CHANnel{channel}:PROBe {attenuation:g}")
-            probe = (probe[0], float(attenuation), probe[2])
-        return probe
+            ratio = _probe_setting(channel, attenuation)
+            # Not sent when it is the ratio already: the scope refuses to
+            # change the one an AutoProbe sensed.
+            if not ratio.compare(ratio.expected, self.query(ratio.query)):
+                settings.append(ratio)
+        if settings:
+            self.set_and_verify(settings)
+        after = self.probe_info(channel)
+        return (
+            before[0],
+            before[1] if attenuation is None else after[1],
+            before[2] if impedance is None else after[2],
+        )
 
     def check_probe(self, channel: int, before: ProbeInfo) -> None:
         if (after := self.probe_info(channel)) != before:
