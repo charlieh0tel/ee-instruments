@@ -36,7 +36,7 @@ from ee_instruments.canfd_eye_test import (
     run_stem,
     save_run,
 )
-from ee_instruments.keysight_mso import KeysightMSO
+from ee_instruments.keysight_mso import CanFdBus, KeysightMSO
 
 # :SBUS1:CAN:TRIGger values for faults, as accepted by a 4054A (fw 07.60).
 ERROR_TRIGGERS = [
@@ -139,15 +139,8 @@ def main() -> int:
         probe = scope.prepare_channel(
             args.channel, args.reset, IMPEDANCES[args.impedance], args.probe
         )
-        scope.setup_canfd_decode(
-            args.channel,
-            args.nominal,
-            args.data,
-            args.sp,
-            args.dsp,
-            level,
-            args.trigger,
-        )
+        bus = CanFdBus(args.nominal, args.data, args.sp, args.dsp, level)
+        scope.setup_canfd_decode(args.channel, bus, args.trigger)
         print("probe {}, {:g}:1, {}".format(*probe))
         scope.check_probe(args.channel, probe)
         print(

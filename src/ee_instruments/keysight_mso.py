@@ -1,5 +1,6 @@
 import time
 from collections.abc import Sequence
+from dataclasses import dataclass
 from enum import StrEnum, auto
 from typing import Self, cast
 
@@ -20,6 +21,20 @@ class Measurement(StrEnum):
     VPP = auto()
     VRMS = auto()
     VTOP = auto()
+
+
+@dataclass(frozen=True)
+class CanFdBus:
+    """A CAN FD bus, as the decoder needs it."""
+
+    nominal_bps: float
+    data_bps: float
+    # Sample points, percent of a bit: arbitration phase, data phase.
+    sample_point_pct: float
+    data_sample_point_pct: float
+    # Decode threshold, V: its sign picks dominant-high (DIFH) or dominant-low
+    # (DIFL) probing.
+    level_v: float
 
 
 # (probe ID, attenuation, input impedance) as the scope reports them.
@@ -185,22 +200,12 @@ class KeysightMSO:
                 f"CHAN{channel} probe settings changed: {before} -> {after}"
             )
 
-    def setup_canfd_decode(
-        self,
-        channel: int,
-        nominal: float,
-        data: float,
-        sp: float,
-        dsp: float,
-        level: float,
-        trigger: str,
-    ) -> None:
+    def setup_canfd_decode(self, channel: int, bus: CanFdBus, trigger: str) -> None:
         """CAN FD (ISO) decode on serial bus 1, differential probe on channel.
 
-        sp/dsp are sample points in percent. level is the decode threshold in
-        volts: its sign picks dominant-high (DIFH) or dominant-low (DIFL)
-        probing. trigger is a :SBUS1:CAN:TRIGger value, e.g. ALLerrors.
+        trigger is a :SBUS1:CAN:TRIGger value, e.g. ALLerrors.
         """
+        level = bus.level_v
         assert self.inst
         assert 1 <= channel <= 4
         src = f"CHAN{channel}"
@@ -218,10 +223,10 @@ class KeysightMSO:
             ":SBUS1:MODE CAN",
             f":SBUS1:CAN:SOURce {src}",
             f":SBUS1:CAN:SIGNal:DEFinition {'DIFH' if level > 0 else 'DIFL'}",
-            f":SBUS1:CAN:SIGNal:BAUDrate {int(nominal)}",
-            f":SBUS1:CAN:SIGNal:FDBaudrate {int(data)}",
-            f":SBUS1:CAN:SAMPlepoint {sp}",
-            f":SBUS1:CAN:FDSPoint {dsp}",
+            f":SBUS1:CAN:SIGNal:BAUDrate {int(bus.nominal_bps)}",
+            f":SBUS1:CAN:SIGNal:FDBaudrate {int(bus.data_bps)}",
+            f":SBUS1:CAN:SAMPlepoint {bus.sample_point_pct}",
+            f":SBUS1:CAN:FDSPoint {bus.data_sample_point_pct}",
             ":SBUS1:CAN:FDSTandard ISO",
             ":SBUS1:DISPlay 1",
             ":LISTer:DISPlay SBUS1",
