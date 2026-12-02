@@ -9,6 +9,11 @@ Tried on a 34461A (firmware A.03.03): every Function at auto and fixed range,
 each aperture, triggering (immediate, bus and external sources, delays,
 several readings by READ? and by INIT, *TRG and FETCh?), autozero, input
 impedance, terminals() and statistics.
+
+A 34401A stores up to 512 readings after INITiate; with more configured (the
+trigger count times the sample count) INITiate is a memory error (user's
+guide, "Triggering Commands").  READ? has no such limit, and a 34461A stores
+10,000.
 """
 
 from dataclasses import dataclass

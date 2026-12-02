@@ -6,7 +6,10 @@ Tried on a 2015 (firmware B15): terminals(), autozero, trigger delays (read
 back to 1 ms), several readings by READ? and by INIT and FETCh?, bus and
 external trigger sources, and each frequency and period aperture.
 
-With a trigger count above 1, FETCh? returns the last trigger's samples only.
+With a trigger count above 1, FETCh? returned the last trigger's samples
+only; the manual calls its answer "the latest reading".  READ? with a sample
+count above 1, repeated, worked, though the manual warns of error -225 while
+the buffer holds readings.
 A *TRG sent while the samples of the one before are still being taken is
 ignored (error -211), and the meter goes on waiting for it.
 """
