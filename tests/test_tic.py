@@ -250,7 +250,8 @@ def test_configure_selects_the_timebase_with_auto_off(
         resource.written.index("ROSC:SOUR:AUTO OFF"),
         resource.written.index("ROSC:SOUR EXT"),
     )
-    assert resource.written.index("*RST") < auto < source
+    # The source first: turning auto off first goes to the last selection.
+    assert resource.written.index("*RST") < source < auto
     assert "ROSC:SOUR?" in resource.written
     assert "ROSC:SOUR:AUTO?" in resource.written
     assert instrument.reference() is Reference.EXTERNAL
@@ -288,6 +289,28 @@ def test_no_reference_leaves_the_timebase_alone(
     instrument.configure(dataclasses.replace(MEASUREMENT, reference=None))
     assert not any(w.startswith("ROSC") for w in resource.written)
     assert Measurement(START, STOP).reference is None
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_a_refused_external_source_is_no_external_reference(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    instrument, resource = counter(cls)
+    resource.refused.add("ROSC:SOUR")
+    with pytest.raises(NoExternalReference, match="no valid external reference"):
+        instrument.set_reference(Reference.EXTERNAL)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_a_refused_internal_source_is_not_no_external_reference(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    instrument, resource = counter(cls)
+    resource.answers["ROSC:SOUR?"] = "EXT"
+    resource.refused.add("ROSC:SOUR")
+    with pytest.raises(ScpiError) as raised:
+        instrument.set_reference(Reference.INTERNAL)
+    assert not isinstance(raised.value, NoExternalReference)
 
 
 @pytest.mark.parametrize("cls", COUNTERS)

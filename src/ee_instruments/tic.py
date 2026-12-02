@@ -41,6 +41,8 @@ MEASUREMENT_TIMEOUT_S = 5.0
 # The measurement timeouts there are: the 53230A's SYST:TIM range.
 MIN_TIMEOUT_S = 0.01
 MAX_TIMEOUT_S = 2000.0
+# What NoExternalReference says.
+NO_REFERENCE = "no valid external reference"
 # The inputs: start, then stop.
 CHANNELS = (1, 2)
 # Allows for the counter rounding a level to a 5 mV step, at x1 attenuation.
@@ -178,10 +180,13 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         return timeout_s
 
     def reference_settings(self, reference: Reference) -> list[Setting]:
-        """The timebase source, with automatic selection off."""
+        """The timebase source, with automatic selection off.  The source
+        first: selecting one turns automatic selection off, while turning it
+        off first goes to the source last selected, which a 53132A without
+        an external reference answers with an error."""
         return [
-            Setting.scpi("reference auto", "ROSC:SOUR:AUTO", "OFF", same_boolean),
             Setting.scpi("reference", "ROSC:SOUR", reference, same_text),
+            Setting.scpi("reference auto", "ROSC:SOUR:AUTO", "OFF", same_boolean),
         ]
 
     @abstractmethod
@@ -261,16 +266,29 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
 
     def set_reference(self, reference: Reference) -> None:
         """Set and verify the timebase alone, with no abort or reset, then
-        check an external reference; raises as configure() does."""
+        check an external reference; raises as configure() does.  After
+        NoExternalReference the counter is still on the external timebase,
+        and measures nothing until a signal is there."""
         self._check_model()
         self._set_reference(reference)
 
     def _set_reference(self, reference: Reference) -> None:
         settings = self.reference_settings(reference)
-        if self.NONVOLATILE_REFERENCE:
-            self.set_changed_and_verify(settings)
-        else:
-            self.set_and_verify(settings)
+        try:
+            if self.NONVOLATILE_REFERENCE:
+                self.set_changed_and_verify(settings)
+            else:
+                self.set_and_verify(settings)
+        except SettingsMismatch:
+            raise
+        except ScpiError as error:
+            # A 53132A refuses the external source itself when no signal is
+            # there (+2009), and stays on it.
+            if reference is Reference.EXTERNAL:
+                raise NoExternalReference(
+                    f"{self.resource_name}: {NO_REFERENCE}", error.errors
+                ) from error
+            raise
         if reference is Reference.EXTERNAL:
             self.check_reference()
 
@@ -283,7 +301,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         which must be selected; raises NoExternalReference if there is none."""
         self.write("ROSC:EXT:CHEC ONCE")
         self.wait()
-        self.check_errors("no valid external reference", NoExternalReference)
+        self.check_errors(NO_REFERENCE, NoExternalReference)
 
     def set_channel(self, c: int, channel: Channel) -> None:
         """Set and verify input `c` alone: no abort or reset, so the rest of
