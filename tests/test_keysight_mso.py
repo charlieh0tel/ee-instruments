@@ -83,6 +83,13 @@ def commands(resource: FakeResource) -> list[str]:
     return [c for c in resource.written if not c.endswith("?")]
 
 
+def scope_answering(header: str, answer: str) -> tuple[KeysightMSO, FakeResource]:
+    """A scope that reads `header` back as `answer`, whatever was set."""
+    scope, resource = opened()
+    resource.echo = lambda h, value: answer if h == header else like_a_scope(h, value)
+    return scope, resource
+
+
 def test_open_neither_clears_nor_writes() -> None:
     resource = FakeResource()
     with KeysightMSO(FakeManager(resource), RESOURCE):
@@ -142,7 +149,68 @@ def test_wgen_values_out_of_range_raise_before_sending() -> None:
     scope, resource = opened()
     with pytest.raises(ValueError, match="-1..1"):
         scope.wgen_arb([0.0, 1.5], 1e3, 0.0, 1.0)
+    with pytest.raises(ValueError, match="not below high"):
+        scope.wgen_arb([0.0, 1.0], 1e3, 1.0, 1.0)
     assert resource.written == []
+
+
+# How many points the fake wavegen holds.
+POINTS_QUERY = ":WGEN:ARBitrary:DATA:ATTRibute:POINts?"
+
+
+def test_wgen_arb_sets_and_reads_back_each_setting() -> None:
+    scope, resource = opened()
+    resource.answers[POINTS_QUERY] = "+3"
+    scope.wgen_arb([0.0, 1.0, -0.5], 2083.3333333, -2.0, 0.0)
+    assert commands(resource) == [
+        ":WGEN:FUNCtion ARBitrary",
+        ":WGEN:ARBitrary:INTerpolate 1",
+        ":WGEN:ARBitrary:DATA 0,1,-0.5",
+        ":WGEN:FREQuency 2083.333333",
+        ":WGEN:OUTPut:LOAD ONEMeg",
+        ":WGEN:VOLTage:HIGH 0.0",
+        ":WGEN:VOLTage:LOW -2.0",
+        ":WGEN:OUTPut 1",
+    ]
+    # The points are counted before the frequency is sent.
+    written = resource.written
+    assert written.index(POINTS_QUERY) < written.index(":WGEN:FREQuency 2083.333333")
+    assert resource.answers[":WGEN:FREQuency?"] == "+2.08E+03"
+
+
+def test_wgen_arb_raises_on_another_number_of_points() -> None:
+    scope, resource = opened()
+    resource.answers[POINTS_QUERY] = "+2"
+    with pytest.raises(ScpiError, match="wavegen points: expected 3, read \\+2"):
+        scope.wgen_arb([0.0, 1.0, -0.5], 1e3, 0.0, 2.0)
+    assert not any(c.startswith(":WGEN:FREQ") for c in resource.written)
+
+
+def test_wgen_arb_raises_on_a_clamped_level() -> None:
+    scope, resource = scope_answering(":WGEN:VOLTage:HIGH", "+5.00E+00")
+    resource.answers[POINTS_QUERY] = "+2"
+    with pytest.raises(ScpiError, match="wavegen high: expected 8.0"):
+        scope.wgen_arb([0.0, 1.0], 1e3, 0.0, 8.0)
+
+
+def test_wgen_arb_raises_on_refused_points() -> None:
+    scope, resource = opened()
+    resource.refused.add(":WGEN:ARBitrary:DATA")
+    with pytest.raises(ScpiError, match="settings refused"):
+        scope.wgen_arb([0.0, 1.0], 1e3, 0.0, 2.0)
+
+
+def test_wgen_off_sets_and_reads_back() -> None:
+    scope, resource = opened()
+    scope.wgen_off()
+    assert commands(resource) == [":WGEN:OUTPut 0"]
+    assert resource.written[-1] == ":WGEN:OUTPut?"
+
+
+def test_wgen_left_on_raises() -> None:
+    scope, _ = scope_answering(":WGEN:OUTPut", "1")
+    with pytest.raises(ScpiError, match="wavegen output: expected 0, read 1"):
+        scope.wgen_off()
 
 
 def test_canfd_decode_sets_and_reads_back_each_setting() -> None:
@@ -191,13 +259,6 @@ def test_canfd_decode_raises_on_a_refused_setting() -> None:
     with pytest.raises(ScpiError, match="settings refused"):
         scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), CanTrigger.SOF)
     assert ":RUN" not in resource.written
-
-
-def scope_answering(header: str, answer: str) -> tuple[KeysightMSO, FakeResource]:
-    """A scope that reads `header` back as `answer`, whatever was set."""
-    scope, resource = opened()
-    resource.echo = lambda h, value: answer if h == header else like_a_scope(h, value)
-    return scope, resource
 
 
 @pytest.mark.parametrize(
