@@ -46,9 +46,12 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   lacks
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back)
+- **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`)
 - **hp_436a** -- HP 436A power meter
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (THD, THD+N, SINAD, with its filters); every setting read back
+- **keysight_53230a** -- Keysight 53230A counter as a time-interval counter
+  (`tic`)
 - **keysight_mso** -- Keysight MSO oscilloscope (a `ScpiInstrument`)
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; every
   setting read back
@@ -61,6 +64,12 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   clear after a timed-out read, tried twice for an E5810A gateway; settings
   as data, with `apply()`, `verify()` (a list of mismatches) and
   `set_and_verify()`
+- **tic** -- `TimeIntervalCounter`, the base for time-interval counters:
+  `configure(start, stop)` checks the model, resets and sets every setting
+  of a channel 1 to channel 2 time interval; `set_channel(c, channel)` sets
+  one input alone, with no abort or reset; both raise on any setting that
+  reads back differently.  `read_ti()` is one interval in seconds, or `None`
+  when no pulse came within the 5 s measurement timeout
 
 [bench/](bench/) has a script per instrument that exercises it on the bench
 (`uv run python bench/hp_436a.py [RESOURCE]`); the drivers' tests use fakes.
