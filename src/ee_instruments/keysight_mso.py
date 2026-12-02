@@ -8,7 +8,7 @@ from typing import Self, cast
 import pyvisa
 from pyvisa.resources import MessageBasedResource
 
-from ee_instruments.scpi import ScpiInstrument, Setting, same_fields
+from ee_instruments.scpi import ScpiInstrument, Setting, same_fields, same_text
 
 # Wait between attempts to open.
 OPEN_RETRY_S = 2
@@ -274,7 +274,15 @@ class KeysightMSO(ScpiInstrument):
             raise RuntimeError(f"mask load failed: {errs}")
 
     def get_mask(self) -> str:
-        """Currently loaded mask, as .msk file text."""
+        """Currently loaded mask, as .msk file text, as the scope rewrites it:
+        comments dropped, the setup section as its own settings.
+
+        Raises RuntimeError when the mask title is empty, as it is with no
+        mask loaded: then the data query never answers, and over USB a
+        timed-out query wedges the scope.
+        """
+        if same_text("", self.query(":MTESt:TITLe?")):
+            raise RuntimeError(f"{self.resource_name}: no mask loaded")
         return self._query_block(":MTESt:DATA?").decode("ascii")
 
     def mask_counts(self) -> tuple[int, int, float]:

@@ -66,9 +66,19 @@ def test_errors_drains_the_queue() -> None:
 
 
 def test_binary_blocks_need_a_pyvisa_resource() -> None:
-    scope, _ = opened()
+    scope, resource = opened()
+    resource.answers[":MTESt:TITLe?"] = '"CAN-FD(H-L) 1M-2Mbps"'
     with pytest.raises(TypeError):
         scope.get_mask()
+
+
+@pytest.mark.parametrize("title", ["", '""'])
+def test_no_mask_raises_without_asking_for_it(title: str) -> None:
+    scope, resource = opened()
+    resource.answers[":MTESt:TITLe?"] = title
+    with pytest.raises(RuntimeError, match="no mask loaded"):
+        scope.get_mask()
+    assert ":MTESt:DATA?" not in resource.written
 
 
 def test_canfd_decode_from_the_bus() -> None:
