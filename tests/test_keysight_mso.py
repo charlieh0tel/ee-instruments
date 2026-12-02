@@ -14,6 +14,8 @@ from ee_instruments.keysight_mso import (
     Impedance,
     KeysightMSO,
     Measurement,
+    Timebase,
+    TimeReference,
 )
 from ee_instruments.scpi import ScpiError
 
@@ -253,4 +255,32 @@ def test_set_channel_checks_before_sending(
     scope, resource = opened()
     with pytest.raises(ValueError, match=match):
         scope.set_channel(channel, setup)
+    assert resource.written == []
+
+
+def test_set_timebase_sets_and_reads_back_each_setting() -> None:
+    scope, resource = opened()
+    scope.set_timebase(Timebase(200e-9, -810e-9, TimeReference.LEFT))
+    commands = [c for c in resource.written if not c.endswith("?")]
+    assert commands == [
+        ":TIMebase:REFerence LEFT",
+        ":TIMebase:SCALe 2e-07",
+        ":TIMebase:POSition -8.1e-07",
+    ]
+    assert ":TIMebase:POSition?" in resource.written
+
+
+def test_a_clamped_time_position_raises() -> None:
+    scope, resource = opened()
+    resource.echo = lambda header, value: (
+        "+0.0E+00" if header == ":TIMebase:POSition" else like_a_scope(header, value)
+    )
+    with pytest.raises(ScpiError, match="time position: expected 0.001"):
+        scope.set_timebase(Timebase(1e-6, position_s=1e-3))
+
+
+def test_a_nonpositive_time_scale_raises_before_sending() -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match="time scale must be positive"):
+        scope.set_timebase(Timebase(0.0))
     assert resource.written == []
