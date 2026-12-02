@@ -28,7 +28,7 @@ dependencies = [
 [project.optional-dependencies]
 # cal_rf_sensor.
 cal = ["pandas"]
-# mso_grab_png.
+# keysight_mso_grab.
 grab = ["beautifulsoup4", "requests"]
 # rf_sensors/runs/.
 plot = ["matplotlib", "pandas", "pyarrow"]
@@ -40,8 +40,8 @@ canfd_eye_test = "ee_instruments.canfd_eye_test:main"
 canfd_frame_gen = "ee_instruments.canfd_frame_gen:main"
 canfd_monitor = "ee_instruments.canfd_monitor:main"
 canfd_trigger_check = "ee_instruments.canfd_trigger_check:main"
+keysight_mso_grab = "ee_instruments.keysight_mso_grab:main"
 measure_power = "ee_instruments.measure_power:main"
-mso_grab_png = "ee_instruments.mso_grab_png:main"
 
 [build-system]
 requires = ["uv_build>=0.13.2,<0.14"]

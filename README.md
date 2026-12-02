@@ -34,7 +34,7 @@ uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml
 
 As a library: `from ee_instruments.keysight_mso import KeysightMSO`.  The
 package is typed (`py.typed`) and checked with `mypy --strict`.  Extras
-beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
+beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plot`
 (rf_sensors/runs/).
 
 ## Instruments
@@ -80,9 +80,9 @@ Manuals are in [third_party/](third_party/); see its
   test's trigger window, and checks that every trigger lands on a BRS bit
 - **canfd_monitor** -- counts CAN FD frames, error frames, spec errors and bus
   utilization with the scope's decoder, until Ctrl-C
-- **mso_grab_png** -- writes a screenshot to stdout, fetched from the scope's
+- **keysight_mso_grab** -- writes a screenshot to stdout, fetched from the scope's
   web interface (network only; takes a hostname, not a VISA resource):
-  `uv run mso_grab_png [host] > screen.png`
+  `uv run keysight_mso_grab [host] > screen.png`
 
 Pass the scope with `--scope RESOURCE`:
 
