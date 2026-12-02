@@ -51,7 +51,7 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; every
   setting read back
 - **signal_generator** -- `SignalGenerator`, the interface every generator
-  implements: frequency, power and output, each model's ranges checked
+  implements: frequency, power, output and internal FM, each model's ranges checked
   before anything is sent
 - **scpi** -- `ScpiInstrument`, the base for SCPI drivers: device clear,
   stale-output flush and error-queue drain on open; `reset()` (`*RST`,

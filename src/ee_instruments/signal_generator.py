@@ -40,6 +40,11 @@ class SignalGenerator(ABC):
     def set_output(self, on: bool) -> None: ...
 
     @abstractmethod
+    def set_fm(self, rate_hz: float, deviation_hz: float) -> None:
+        """FM from the internal modulation source.  Raises ValueError for a
+        rate the model's source cannot make."""
+
+    @abstractmethod
     def _set_frequency(self, frequency_hz: float) -> None: ...
 
     @abstractmethod
