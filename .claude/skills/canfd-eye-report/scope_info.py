@@ -17,7 +17,7 @@ from ee_instruments.keysight_mso import KeysightMSO
 def main(argv: list[str]) -> int:
     with KeysightMSO(pyvisa.ResourceManager("@py"), argv[1]) as scope:
         idn = scope.identity()
-        mask_on = bool(int(scope.query(":MTESt:ENABle?")))
+        mask_on = scope.mask_test_on()
     make, model, serial, firmware = (idn.split(",") + [""] * 4)[:4]
     info = {
         "resource": argv[1],

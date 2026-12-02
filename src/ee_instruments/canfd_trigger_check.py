@@ -658,7 +658,7 @@ def segments(args: argparse.Namespace) -> int:
         args.dsp / 100,
     )
     with KeysightMSO(pyvisa.ResourceManager("@py"), args.scope) as scope:
-        if int(scope.query(":MTESt:ENABle?")):
+        if scope.mask_test_on():
             print(
                 "mask test is on: turn it off on the front panel "
                 "(Analyze > Features: Mask) and run again",

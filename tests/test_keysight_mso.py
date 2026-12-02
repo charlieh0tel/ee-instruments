@@ -213,6 +213,85 @@ def test_wgen_left_on_raises() -> None:
         scope.wgen_off()
 
 
+@pytest.mark.parametrize(("answer", "on"), [("0", False), ("1", True)])
+def test_mask_test_on(answer: str, on: bool) -> None:
+    scope, resource = opened()
+    resource.answers[":MTESt:ENABle?"] = answer
+    assert scope.mask_test_on() is on
+
+
+def test_stop_mask_test_reads_back_that_it_is_off() -> None:
+    scope, resource = opened()
+    resource.answers[":MTESt:ENABle?"] = "1"
+    scope.stop_mask_test()
+    assert commands(resource) == [":MTESt:ENABle 0"]
+    assert resource.written[-1] == ":MTESt:ENABle?"
+
+
+def test_stop_mask_test_sends_nothing_with_the_test_off() -> None:
+    scope, resource = opened()
+    resource.answers[":MTESt:ENABle?"] = "0"
+    scope.stop_mask_test()
+    assert commands(resource) == []
+
+
+def test_a_mask_test_left_on_raises() -> None:
+    scope, resource = scope_answering(":MTESt:ENABle", "1")
+    resource.answers[":MTESt:ENABle?"] = "1"
+    with pytest.raises(ScpiError, match="mask test: expected 0, read 1"):
+        scope.stop_mask_test()
+
+
+def test_stop_mask_test_over_usb_raises_without_sending() -> None:
+    resource = FakeResource()
+    resource.answers[":MTESt:ENABle?"] = "1"
+    scope = KeysightMSO(FakeManager(resource), "USB0::0x0957::0x17B2::X::0::INSTR")
+    with pytest.raises(RuntimeError, match="front panel"):
+        scope.open().stop_mask_test()
+    assert resource.written == [":MTESt:ENABle?"]
+
+
+def test_start_canfd_eye_reads_back_the_mask_test_then_starts() -> None:
+    scope, resource = opened()
+    scope.start_canfd_eye(2e6)
+    assert commands(resource) == [":MTESt:ENABle 1", ":MTES:TSEQ:CAN:FD 2000000"]
+    written = resource.written
+    assert written.index(":MTESt:ENABle?") < written.index(":MTES:TSEQ:CAN:FD 2000000")
+    assert written[-1] == "SYST:ERR?"
+
+
+def test_start_canfd_eye_does_not_start_with_the_mask_test_off() -> None:
+    scope, resource = scope_answering(":MTESt:ENABle", "0")
+    with pytest.raises(ScpiError, match="mask test: expected 1, read 0"):
+        scope.start_canfd_eye(2e6)
+    assert not any(c.startswith(":MTES:TSEQ") for c in resource.written)
+
+
+def test_start_canfd_eye_raises_on_a_refused_rate() -> None:
+    scope, resource = opened()
+    resource.refused.add(":MTES:TSEQ:CAN:FD")
+    with pytest.raises(ScpiError, match="eye test not started"):
+        scope.start_canfd_eye(1.0)
+
+
+@pytest.mark.parametrize(
+    ("reset", "command", "match"),
+    [
+        ("reset_mask_counts", ":MTESt:COUNt:RESet", "mask count reset failed"),
+        ("reset_can_counts", ":SBUS1:CAN:COUNt:RESet", "CAN count reset failed"),
+    ],
+)
+def test_a_count_reset_checks_the_error_queue(
+    reset: str, command: str, match: str
+) -> None:
+    scope, resource = opened()
+    getattr(scope, reset)()
+    assert resource.written == [command, "SYST:ERR?"]
+    resource.errors.append(UNDEFINED_HEADER)
+    with pytest.raises(ScpiError, match=match):
+        getattr(scope, reset)()
+
+
 def test_canfd_decode_sets_and_reads_back_each_setting() -> None:
     scope, resource = opened()
     bus = CanFdBus(500e3, 2e6, 80.0, 75.0, -0.7)
