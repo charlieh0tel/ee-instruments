@@ -15,6 +15,12 @@ turns the setting OFF, so check_reference() turns it back on.
 Noise rejection is EVEN:HYST:REL, a percentage of the hysteresis there is:
 100 is the most.  Firmware revisions 3317, 3335 and 3402 invert it, so 0 is
 the most there; the revision is the last field of *IDN?.
+
+Tried on a 53132A (firmware 4613) with no external reference connected:
+configure(), read_ti(), each timebase, x10 attenuation and a level at it, the
+low-pass filter, noise rejection, external arming on each slope and the
+timeouts.  It refused ROSC:SOUR EXT itself with +2009 and stayed on external.
+Not tried: a valid external reference.
 """
 
 from ee_instruments.scpi import EXACT, Setting, same_boolean, same_text, starts_with
