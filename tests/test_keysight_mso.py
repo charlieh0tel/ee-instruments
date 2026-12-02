@@ -211,7 +211,7 @@ def test_set_channel_sets_and_reads_back_each_setting() -> None:
     setup = ChannelSetup(
         scale_v=0.123456,
         offset_v=-0.25,
-        coupling=Coupling.AC,
+        coupling=Coupling.DC,
         impedance=Impedance.FIFTY,
         bandwidth_limit=True,
         probe=10.0,
@@ -222,7 +222,7 @@ def test_set_channel_sets_and_reads_back_each_setting() -> None:
     assert commands == [
         ":CHANnel3:IMPedance FIFTy",
         ":CHANnel3:PROBe 10.0",
-        ":CHANnel3:COUPling AC",
+        ":CHANnel3:COUPling DC",
         ":CHANnel3:BWLimit 1",
         ":CHANnel3:SCALe 0.123456",
         ":CHANnel3:OFFSet -0.25",
@@ -258,6 +258,11 @@ def test_an_autoprobe_refusing_its_ratio_raises() -> None:
         (1, ChannelSetup(scale_v=0.0), "scale must be positive"),
         (1, ChannelSetup(scale_v=1.0, probe=0.0001), "probe ratio"),
         (1, ChannelSetup(scale_v=1.0, probe=20000.0), "probe ratio"),
+        (
+            1,
+            ChannelSetup(1.0, coupling=Coupling.AC, impedance=Impedance.FIFTY),
+            "no AC coupling at 50 ohm",
+        ),
     ],
 )
 def test_set_channel_checks_before_sending(

@@ -3,6 +3,9 @@ SCPI over a raw socket.
 
 Commands are from the Keysight InfiniiVision 4000 X-Series Oscilloscopes
 Programmer's Guide (2025), third_party/keysight/.
+
+Tried on an MSO-X 4054A (firmware 07.60): every method but the CAN FD eye
+test against real traffic.  The scope reads a scale back to three digits.
 """
 
 import math
@@ -168,6 +171,9 @@ class ChannelSetup:
         low, high = PROBE_RANGE
         if self.probe is not None and not low <= self.probe <= high:
             raise ValueError(f"probe ratio {self.probe} not in {low}..{high}")
+        # Given both, the scope takes the coupling and goes back to 1 Mohm.
+        if self.coupling == Coupling.AC and self.impedance == Impedance.FIFTY:
+            raise ValueError("no AC coupling at 50 ohm")
         header = f":CHANnel{channel}"
         name = f"CHAN{channel}"
         rounded = Numeric(rel_tol=READBACK_REL_TOL)
