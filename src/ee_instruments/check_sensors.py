@@ -134,7 +134,11 @@ def run_residuals(record_path: Path, sensors: dict[str, SensorInfo]) -> list[Res
     ]
 
 
-def check(sensors, generators, residuals) -> dict[str, list[dict[str, object]]]:
+def check(
+    sensors: dict[str, SensorInfo],
+    generators: dict[str, Generator],
+    residuals: list[Residual],
+) -> dict[str, list[dict[str, object]]]:
     """Per sensor, each factory point's verdict and why."""
     rhos = {
         name: {point.hz: point.rho for point in sensor.cal_points}

@@ -29,6 +29,7 @@ from ee_instruments.rf_sensor import (
     reference_warning,
     toml_text,
 )
+from ee_instruments.signal_generator import SignalGenerator
 
 DEFAULT_RS_SMB100A_SIG_GEN_RESOURCE = "TCPIP::rssmb100a180609.local::INSTR"
 DEFAULT_HP_8663A_SIG_GEN_RESOURCE = "TCPIP::e5810a::gpib0,25::INSTR"
@@ -40,7 +41,7 @@ SIGGENS = (HP_8663A, RS_SMB100A)
 METER = "hp436a"
 
 
-def read_reference(pm, sensor_info: SensorInfo) -> float:
+def read_reference(pm: hp_436a.HP436A, sensor_info: SensorInfo) -> float:
     """Read POWER REF once, to record how CAL ADJ was left."""
     pad = (
         f" through the {sensor_info.reference_pad_dB:g} dB pad"
@@ -85,7 +86,7 @@ def run_record(
     return record
 
 
-def open_siggen(name: str, rm):
+def open_siggen(name: str, rm: pyvisa.ResourceManager) -> SignalGenerator:
     if name == RS_SMB100A:
         return rs_smb100a.RhodeSchwarzSMB100A(rm, DEFAULT_RS_SMB100A_SIG_GEN_RESOURCE)
     return hp_8662a.HP8663A(DEFAULT_HP_8663A_SIG_GEN_RESOURCE)
@@ -104,7 +105,8 @@ def run(
 
     power_meter_resource = DEFAULT_POWER_METER_RESOURCE
 
-    readings = []
+    # One row per reading, for the run's CSV.
+    readings: list[dict[str, float]] = []
     with siggy as siggen:
         siggen.reset()
         siggen.system_preset()
