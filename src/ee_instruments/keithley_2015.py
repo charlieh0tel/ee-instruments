@@ -6,7 +6,7 @@ Commands are from the user's manual, 2015-900-01.
 from enum import StrEnum
 from typing import ClassVar
 
-from ee_instruments.dmm import ROUNDED, Dmm, Function, function_setting
+from ee_instruments.dmm import ROUNDED, Dmm, Function, TriggerSource, function_setting
 from ee_instruments.scpi import Setting, same_boolean, same_keyword
 
 # The resource's timeout covers a distortion reading.
@@ -37,6 +37,9 @@ class Fundamental(StrEnum):
 
 class Keithley2015(Dmm):
     TIMEOUT_S = TIMEOUT_S
+    MAX_TRIGGER_COUNT = 9999
+    MAX_SAMPLE_COUNT = 1024
+    MAX_TRIGGER_DELAY_S = 999999.999
     # The integration times it takes, in power-line cycles: (least, most).
     NPLC_LIMITS: ClassVar[tuple[float, float]] = (0.01, 10.0)
     # The apertures (gate times) it takes, in seconds: (least, most).
@@ -58,6 +61,20 @@ class Keithley2015(Dmm):
             if value is not None and not least <= value <= most:
                 raise ValueError(f"{name} {value} not from {least} to {most}.")
         return super().function_settings(function, range_, nplc, aperture_s)
+
+    def trigger_settings(
+        self,
+        source: TriggerSource = TriggerSource.IMMEDIATE,
+        delay_s: float | None = None,
+        count: int = 1,
+        samples: int = 1,
+    ) -> list[Setting]:
+        """As Dmm's, with continuous initiation off, as READ? and initiate()
+        need."""
+        return [
+            Setting.scpi("continuous initiation", ":INIT:CONT", "OFF", same_boolean),
+            *super().trigger_settings(source, delay_s, count, samples),
+        ]
 
     def distortion_settings(
         self,
