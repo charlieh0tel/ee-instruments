@@ -306,7 +306,9 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         built."""
 
     def read_ti(self) -> float | None:
-        """One time interval in seconds; None for no measurement in time."""
+        """One time interval in seconds; None for no measurement in time.
+
+        It does not check for a lost external reference."""
         started = time.monotonic()
         try:
             value = float(self.query("READ?"))
