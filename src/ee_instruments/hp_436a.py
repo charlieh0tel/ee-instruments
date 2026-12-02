@@ -169,25 +169,3 @@ Reading = tuple[
     float,
     float,
 ]
-
-
-def main(argv: list[str] | None = None) -> int:
-    if argv is None:
-        argv = sys.argv
-    resource_name = argv[1] if len(argv) >= 2 else "tcpip::e5810a::gpib0,13::instr"
-
-    with HP436A(resource_name) as pm:
-        input("turn off power and hit return -> ")
-        pm.zero_meter()
-        input("turn on power and hit return -> ")
-        pm.set_range(pm.Range.Auto)
-        pm.set_mode(pm.Mode.dBm)
-        for _ in range(10):
-            dBm = pm.read_with_settling_dBm()
-            print(dBm)
-
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv))

@@ -40,13 +40,8 @@ canfd_eye_test = "ee_instruments.canfd_eye_test:main"
 canfd_frame_gen = "ee_instruments.canfd_frame_gen:main"
 canfd_monitor = "ee_instruments.canfd_monitor:main"
 canfd_trigger_check = "ee_instruments.canfd_trigger_check:main"
-hp_436a = "ee_instruments.hp_436a:main"
-hp_8662a = "ee_instruments.hp_8662a:main"
-keithley_2015 = "ee_instruments.keithley_2015:main"
-keysight_mso = "ee_instruments.keysight_mso:main"
 measure_power = "ee_instruments.measure_power:main"
 mso_grab_png = "ee_instruments.mso_grab_png:main"
-rs_smb100a = "ee_instruments.rs_smb100a:main"
 
 [build-system]
 requires = ["uv_build>=0.13.2,<0.14"]
@@ -66,11 +61,11 @@ dev = [
 [tool.pytest.ini_options]
 # The plotting scripts in rf_sensors/runs are top-level modules, not
 # part of the package.
-pythonpath = ["rf_sensors/runs"]
+pythonpath = ["rf_sensors/runs", "bench"]
 testpaths = ["tests"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", ".claude/skills"]
+files = ["src", "tests", "bench", ".claude/skills"]
 # pyvisa-py, python-vxi11 and others ship no type hints.
 ignore_missing_imports = true

@@ -29,7 +29,6 @@ module with a `main` is also a command of the same name. Run commands through
 uv, which creates/updates `.venv` as needed:
 
 ```sh
-uv run hp_436a tcpip::e5810a::gpib0,13::instr
 uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml
 ```
 
@@ -62,6 +61,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
   clear after a timed-out read, tried twice for an E5810A gateway; settings
   as data, with `apply()`, `verify()` (a list of mismatches) and
   `set_and_verify()`
+
+[bench/](bench/) has a script per instrument that exercises it on the bench
+(`uv run python bench/hp_436a.py [RESOURCE]`); the drivers' tests use fakes.
 
 Manuals are in [third_party/](third_party/); see its
 [NOTICE](third_party/NOTICE) for sources and licensing.
