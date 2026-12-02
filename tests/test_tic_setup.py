@@ -57,6 +57,11 @@ def test_impedances_are_one_per_channel() -> None:
         tic_setup.parse_impedances("50")
 
 
+def test_impedances_are_ones_the_counters_have() -> None:
+    with pytest.raises(argparse.ArgumentTypeError, match="not one of 50, 1e"):
+        tic_setup.parse_impedances("50,75")
+
+
 def test_scope_channels_are_one_per_channel_and_on_the_scope() -> None:
     assert tic_setup.parse_scope_channels("1,3") == {1: 1, 2: 3}
     for text in ("1", "0,1", "1,5", "a,b"):
@@ -72,7 +77,8 @@ def test_report_on_one_channel_has_no_time_interval() -> None:
 
 def test_levels_are_one_per_channel() -> None:
     assert tic_setup.parse_levels("1.25,1.5") == {1: 1.25, 2: 1.5}
-    for text in ("1.25", "1,2,3", "a,b"):
+    assert tic_setup.parse_levels("-5.125,5.125") == {1: -5.125, 2: 5.125}
+    for text in ("1.25", "1,2,3", "a,b", "1,5.2", "-5.2,1"):
         with pytest.raises(argparse.ArgumentTypeError):
             tic_setup.parse_levels(text)
 

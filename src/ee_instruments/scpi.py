@@ -122,6 +122,11 @@ def same_keyword(expected: str, actual: str) -> bool:
 _BOOLEANS = {"0": False, "OFF": False, "1": True, "ON": True}
 
 
+def on_off(on: bool) -> str:
+    """A boolean as a SCPI command spells it."""
+    return "ON" if on else "OFF"
+
+
 def same_boolean(expected: str, actual: str) -> bool:
     """OFF matches 0 and ON matches 1."""
     want, got = _BOOLEANS.get(_text(expected)), _BOOLEANS.get(_text(actual))

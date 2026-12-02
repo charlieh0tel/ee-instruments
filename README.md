@@ -97,7 +97,11 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `configure(measurement)` checks the model, resets and sets every setting
   of a `Measurement`, a channel 1 to channel 2 time interval on an internal
   or external timebase (automatic selection off), then checks an external
-  reference (`NoExternalReference`); `set_channel(c, channel)` and
+  reference (`NoExternalReference`).  Each input's `Channel` is its level,
+  slope, coupling, impedance (50 ohm or 1 Mohm), attenuation (x1 or x10;
+  the 53230A's 5 V or 50 V range), 100 kHz low-pass filter and noise
+  rejection (the 53132A's most hysteresis); an impedance or level outside
+  the counters' range raises `ValueError`.  `set_channel(c, channel)` and
   `set_reference(reference)` set one input or the timebase alone, with no
   abort or reset; all raise on any setting that reads back differently.
   `reference()` is the timebase in use.  `read_ti()` is one interval in

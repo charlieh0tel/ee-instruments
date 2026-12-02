@@ -11,13 +11,27 @@ ROSC:EXT:CHEC ONCE queues an error when the external reference is not valid;
 with EXT selected and no valid reference, a measurement queues +2009.
 """
 
-from ee_instruments.scpi import EXACT, Setting, same_boolean, same_text, starts_with
-from ee_instruments.tic import MEASUREMENT_TIMEOUT_S, Reference, TimeIntervalCounter
+from ee_instruments.scpi import (
+    EXACT,
+    Setting,
+    on_off,
+    same_boolean,
+    same_text,
+    starts_with,
+)
+from ee_instruments.tic import (
+    MEASUREMENT_TIMEOUT_S,
+    Attenuation,
+    Reference,
+    TimeIntervalCounter,
+)
 
 # How much longer the resource waits than the counter's own timeout.
 TIMEOUT_MARGIN_S = 2.0
-# Input range, volts: the 5 V range, which covers logic-level pulses.
+# Input range, volts, at x1 attenuation: 5 V, and 50 V at x10.
 RANGE_V = 5
+# Probe factor: none, so a level is at the input.
+PROBE = 1
 # The external reference's frequency; it also takes 1 and 5 MHz.
 EXTERNAL_REFERENCE_HZ = 10e6
 
@@ -42,10 +56,18 @@ class Keysight53230A(TimeIntervalCounter):
         return [*external, *super().reference_settings(reference)]
 
     def input_settings(self, c: int) -> list[Setting]:
-        return [
-            Setting.scpi(f"CH{c} range", f"INP{c}:RANG", RANGE_V, EXACT),
-            Setting.scpi(f"CH{c} noise rejection", f"INP{c}:NREJ", "OFF", same_boolean),
-        ]
+        """The probe factor, which sets the ranges there are."""
+        return [Setting.scpi(f"CH{c} probe", f"INP{c}:PROB", PROBE, EXACT)]
+
+    def attenuation_setting(self, c: int, attenuation: Attenuation) -> Setting:
+        return Setting.scpi(
+            f"CH{c} range", f"INP{c}:RANG", RANGE_V * attenuation, EXACT
+        )
+
+    def noise_rejection_setting(self, c: int, on: bool) -> Setting:
+        return Setting.scpi(
+            f"CH{c} noise rejection", f"INP{c}:NREJ", on_off(on), same_boolean
+        )
 
     def trigger_settings(self) -> list[Setting]:
         return [
