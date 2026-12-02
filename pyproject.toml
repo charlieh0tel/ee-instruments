@@ -70,30 +70,7 @@ pythonpath = ["rf_sensors/runs"]
 testpaths = ["tests"]
 
 [tool.mypy]
+strict = true
 files = ["src", "tests", ".claude/skills"]
 # pyvisa-py, python-vxi11 and others ship no type hints.
 ignore_missing_imports = true
-
-# New modules are checked strictly: mypy's --strict flags that can be set per
-# module (`strict` itself applies to every module).
-[[tool.mypy.overrides]]
-module = [
-    "ee_instruments.dmm",
-    "ee_instruments.hp_8662a",
-    "ee_instruments.keysight_mso",
-    "ee_instruments.keithley_2015",
-    "ee_instruments.rs_smb100a",
-    "ee_instruments.scpi",
-    "ee_instruments.signal_generator",
-    "fake_scpi",
-]
-check_untyped_defs = true
-disallow_any_generics = true
-disallow_incomplete_defs = true
-disallow_untyped_calls = true
-disallow_untyped_decorators = true
-disallow_untyped_defs = true
-no_implicit_reexport = true
-strict_equality = true
-warn_return_any = true
-warn_unused_ignores = true

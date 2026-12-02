@@ -39,6 +39,7 @@
   anything skipped to stderr.
 - Add deterministic tests for behavior changes and regressions,
   including edge cases.
+- Annotate everything: mypy runs with `strict = true`.
 - Before commits: `uv run ruff format`, `uv run ruff check`,
   `uv run mypy`, `uv run pytest`.
 - Be Pythonic; prefer the stdlib to a hand-rolled helper.
