@@ -2,7 +2,7 @@ import dataclasses
 from collections.abc import Callable
 
 import pytest
-from fake_scpi import FakeManager, FakeResource, like_a_counter
+from fake_scpi import FACTORY_TIMEBASE, FakeManager, FakeResource, like_a_counter
 
 from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keysight_53230a import Keysight53230A
@@ -48,6 +48,7 @@ def counter(
     resource = FakeResource(idn=IDN[cls], echo=echo)
     # The 53230A's CONF? describes the measurement CONF:TINT set up.
     resource.answers["CONF?"] = '"TINT (@1),(@2)"'
+    resource.answers.update(FACTORY_TIMEBASE)
     return cls(FakeManager(resource), RESOURCE).open(), resource
 
 
@@ -244,14 +245,21 @@ def test_configure_selects_the_timebase_with_auto_off(
     cls: type[TimeIntervalCounter],
 ) -> None:
     instrument, resource = counter(cls)
-    instrument.configure(INTERNAL)
+    instrument.configure(MEASUREMENT)
     auto, source = (
         resource.written.index("ROSC:SOUR:AUTO OFF"),
-        resource.written.index("ROSC:SOUR INT"),
+        resource.written.index("ROSC:SOUR EXT"),
     )
     assert resource.written.index("*RST") < auto < source
     assert "ROSC:SOUR?" in resource.written
     assert "ROSC:SOUR:AUTO?" in resource.written
+    assert instrument.reference() is Reference.EXTERNAL
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_an_internal_reference_is_not_checked(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    instrument.configure(INTERNAL)
     assert "ROSC:EXT:CHEC ONCE" not in resource.written
     assert instrument.reference() is Reference.INTERNAL
 
@@ -313,6 +321,7 @@ def test_the_53132a_checks_the_reference_at_each_measurement_again() -> None:
 
 def test_the_53230a_sets_the_external_reference_frequency() -> None:
     instrument, resource = counter(Keysight53230A)
+    resource.answers["ROSC:EXT:FREQ?"] = "+5.00000000E+006"
     instrument.configure(MEASUREMENT)
     assert "ROSC:EXT:FREQ 10000000.0" in resource.written
     instrument, resource = counter(Keysight53230A)
@@ -329,7 +338,8 @@ def test_set_reference_sets_the_timebase_alone(
     first = len(resource.written)
     instrument.set_reference(reference)
     written = resource.written[first:]
-    assert f"ROSC:SOUR {reference}" in written
+    assert "ROSC:SOUR?" in written
+    assert instrument.reference() is reference
     assert ("ROSC:EXT:CHEC ONCE" in written) is (reference is Reference.EXTERNAL)
     assert not {"ABOR", "*RST"} & set(written)
     assert not any(w.startswith(("INP", "EVEN")) for w in written)
@@ -475,3 +485,31 @@ def test_the_53230a_times_out_on_its_own_first_at_any_timeout() -> None:
 def test_a_measurement_refuses_a_timeout_out_of_range(seconds: float) -> None:
     with pytest.raises(ValueError, match="timeout"):
         dataclasses.replace(INTERNAL, timeout_s=seconds)
+
+
+def test_the_53230a_writes_no_timebase_setting_it_already_has() -> None:
+    instrument, resource = counter(Keysight53230A)
+    resource.answers.update({"ROSC:SOUR:AUTO?": "0", "ROSC:SOUR?": "EXT"})
+    instrument.configure(MEASUREMENT)
+    timebase = [w for w in resource.written if w.startswith("ROSC:")]
+    assert [w for w in timebase if not w.endswith("?")] == ["ROSC:EXT:CHEC ONCE"]
+    for query in FACTORY_TIMEBASE:
+        assert resource.written.count(query) == 2
+
+
+def test_the_53230a_writes_only_the_timebase_setting_that_differs() -> None:
+    instrument, resource = counter(Keysight53230A)
+    resource.answers["ROSC:SOUR:AUTO?"] = "0"
+    instrument.configure(MEASUREMENT)
+    commands = [
+        w for w in resource.written if w.startswith("ROSC:") and not w.endswith("?")
+    ]
+    assert commands == ["ROSC:SOUR EXT", "ROSC:EXT:CHEC ONCE"]
+
+
+def test_the_53132a_writes_every_timebase_setting() -> None:
+    instrument, resource = counter(HP53132A)
+    resource.answers.update({"ROSC:SOUR:AUTO?": "0", "ROSC:SOUR?": "EXT"})
+    instrument.configure(MEASUREMENT)
+    assert "ROSC:SOUR:AUTO OFF" in resource.written
+    assert "ROSC:SOUR EXT" in resource.written

@@ -90,7 +90,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   waited for); `settle()`, a device
   clear after a timed-out read, tried twice for an E5810A gateway; settings
   as data, with `apply()`, `verify()` (a list of mismatches) and
-  `set_and_verify()` (raises `SettingsMismatch` on a difference);
+  `set_and_verify()` (raises `SettingsMismatch` on a difference), and
+  `set_changed_and_verify()`, which reads each setting first and sends only
+  those that differ, for non-volatile settings;
   `check_errors()` raises on queued errors (`ScpiError`, or a subclass
   given), `clear_errors()` logs and drops them
 - **tic** -- `TimeIntervalCounter`, the base for time-interval counters:
@@ -99,8 +101,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   or by an external edge (`Arm`), with a measurement timeout (5 s by
   default, 0.01-2000 s), and sets the resource's timeout to suit.  Given a
   timebase (`reference`, internal or external) it sets it with automatic
-  selection off and checks an external reference (`NoExternalReference`);
-  without one it leaves the timebase as it is.  Each input's `Channel` is
+  selection off (on the 53230A, where they are non-volatile, writing only
+  the timebase settings that differ) and checks an external reference
+  (`NoExternalReference`); without one it leaves the timebase as it is.  Each input's `Channel` is
   its level, slope, coupling, impedance (50 ohm or 1 Mohm), attenuation (x1 or x10;
   the 53230A's 5 V or 50 V range), 100 kHz low-pass filter and noise
   rejection (the 53132A's most hysteresis); an impedance or level outside

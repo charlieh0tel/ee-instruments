@@ -11,6 +11,13 @@ from pyvisa.constants import StatusCode
 
 NO_ERROR = '+0,"No error"'
 UNDEFINED_HEADER = '-113,"Undefined header"'
+# A counter's timebase as it leaves the factory: automatic selection on, the
+# internal oscillator, a 10 MHz external reference.
+FACTORY_TIMEBASE = {
+    "ROSC:SOUR:AUTO?": "1",
+    "ROSC:SOUR?": "INT",
+    "ROSC:EXT:FREQ?": "+1.00000000E+007",
+}
 
 
 def echo_value(header: str, value: str) -> str:
