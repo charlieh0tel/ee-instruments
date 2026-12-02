@@ -1,6 +1,10 @@
 """HP 34401A digital multimeter, and the Keysight 34461A, which answers the
 34401A's SCPI commands the same way.
 
+Commands are from the 34401A user's guide, 34401-90004; the 34461A's are in
+the Truevolt operating and service guide, 34460-90901, and its differences
+from the 34401A in application note 5991-2367EN.
+
 Tried on a 34461A (firmware A.03.03): every Function, auto and fixed range,
 set and read back.
 """
