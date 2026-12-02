@@ -150,8 +150,3 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         self.stop()
         # A timed-out query leaves an error (e.g. -410 query interrupted).
         self.clear_errors()
-
-    def clear_errors(self) -> None:
-        """Drain the error queue, logging what it held."""
-        for error in self.errors():
-            logger.info("%s: cleared queued error %s", self.resource_name, error)

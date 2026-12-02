@@ -1,3 +1,10 @@
+"""Keysight InfiniiVision 4000 X-Series oscilloscope (an MSO-X 4054A), by
+SCPI over a raw socket.
+
+Commands are from the Keysight InfiniiVision 4000 X-Series Oscilloscopes
+Programmer's Guide (2025), third_party/keysight/.
+"""
+
 import math
 import time
 from collections.abc import Sequence
@@ -12,6 +19,8 @@ from ee_instruments.scpi import ScpiInstrument, Setting, same_fields, same_text
 
 # Wait between attempts to open.
 OPEN_RETRY_S = 2
+# The analog channels' numbers.
+CHANNELS = range(1, 5)
 
 
 class Measurement(StrEnum):
@@ -70,6 +79,14 @@ class Edge:
 ProbeInfo = tuple[str, float, str]
 
 
+def _check_channel(channel: int) -> None:
+    """Raises ValueError unless channel is an analog channel's number."""
+    if channel not in CHANNELS:
+        raise ValueError(
+            f"no analog channel {channel}: {CHANNELS[0]} to {CHANNELS[-1]}"
+        )
+
+
 class KeysightMSO(ScpiInstrument):
     # pyvisa's 2 s default is tight for slow replies, and over USB a timed-out
     # query leaves the scope's USB interface dead until it is rebooted.
@@ -117,7 +134,7 @@ class KeysightMSO(ScpiInstrument):
 
     def probe_info(self, channel: int) -> ProbeInfo:
         """(probe ID, attenuation, input impedance) as the scope reports them."""
-        assert 1 <= channel <= 4
+        _check_channel(channel)
         return (
             self.query(f":CHANnel{channel}:PROBe:ID?"),
             float(self.query(f":CHANnel{channel}:PROBe?")),
@@ -147,8 +164,8 @@ class KeysightMSO(ScpiInstrument):
 
     def solo_channel(self, channel: int) -> None:
         """Display only this analog channel: others and the digital pods off."""
-        assert 1 <= channel <= 4
-        for n in range(1, 5):
+        _check_channel(channel)
+        for n in CHANNELS:
             self.write(f":CHANnel{n}:DISPlay {int(n == channel)}")
         for pod in (1, 2):
             self.write(f":POD{pod}:DISPlay 0")
@@ -194,10 +211,10 @@ class KeysightMSO(ScpiInstrument):
 
         trigger is a :SBUS1:CAN:TRIGger value, e.g. ALLerrors.
         """
+        _check_channel(channel)
         level = bus.level_v
-        assert 1 <= channel <= 4
         src = f"CHAN{channel}"
-        self.errors()  # drop stale entries, e.g. from an earlier session
+        self.clear_errors()  # stale entries, e.g. from an earlier session
         # As the eye-test masks do: 600 mV/div, dominant level on screen.
         # *RST leaves 5 V/div, times the probe ratio: at 10:1 an ADC step is
         # ~1.6 V and the decoder sees nothing.
@@ -224,8 +241,7 @@ class KeysightMSO(ScpiInstrument):
             ":RUN",
         ):
             self.write(cmd)
-        if errs := self.errors():
-            raise RuntimeError(f"CAN FD decode setup failed: {errs}")
+        self.check_errors("CAN FD decode setup failed")
 
     def can_counts(self) -> dict[str, float]:
         """Serial bus 1 CAN totals since the last reset_can_counts().
@@ -263,15 +279,14 @@ class KeysightMSO(ScpiInstrument):
         Front-panel recall substitutes the source channel for %d in the setup
         section; over SCPI that is ours to do. Raises on any queued error.
         """
-        assert 1 <= channel <= 4
+        _check_channel(channel)
         body = mask_text.replace("\r\n", "\n").replace("%d", str(channel))
-        self.errors()
+        self.clear_errors()
         self.message_based().write_binary_values(
             ":MTESt:DATA ", body.encode("ascii"), "B"
         )
         self.wait()
-        if errs := self.errors():
-            raise RuntimeError(f"mask load failed: {errs}")
+        self.check_errors("mask load failed")
 
     def get_mask(self) -> str:
         """Currently loaded mask, as .msk file text, as the scope rewrites it:
@@ -313,7 +328,8 @@ class KeysightMSO(ScpiInstrument):
     ) -> None:
         """Play values (each -1..1, mapped onto low..high volts) on the built-in
         waveform generator, repeating at frequency, into a high-Z load."""
-        assert all(-1 <= v <= 1 for v in values)
+        if not all(-1 <= v <= 1 for v in values):
+            raise ValueError("arbitrary waveform values must be in -1..1")
         self.write(":WGEN:FUNCtion ARBitrary")
         # Ramp between points, not a staircase: a held step near a trigger
         # threshold chatters.
@@ -325,8 +341,7 @@ class KeysightMSO(ScpiInstrument):
         self.write(f":WGEN:VOLTage:HIGH {high}")
         self.write(f":WGEN:VOLTage:LOW {low}")
         self.write(":WGEN:OUTPut 1")
-        if errs := self.errors():
-            raise RuntimeError(f"wavegen setup failed: {errs}")
+        self.check_errors("wavegen setup failed")
 
     def wgen_off(self) -> None:
         self.write(":WGEN:OUTPut 0")
@@ -343,11 +358,9 @@ class KeysightMSO(ScpiInstrument):
     def measure_channel(
         self, channel: int, measure: Measurement, *options: str
     ) -> float:
-        assert 1 <= channel <= 4
+        _check_channel(channel)
         options_string = ",".join([*options, f"CHAN{channel}"])
-        query = f":MEAS:{measure}? {options_string}"
-        # print(query)
-        v = float(self.query(query))
+        v = float(self.query(f":MEAS:{measure}? {options_string}"))
         if v <= -9.9e37:
             return float("-inf")
         elif v >= 9.9e37:
