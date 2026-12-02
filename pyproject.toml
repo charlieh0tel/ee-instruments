@@ -42,6 +42,7 @@ canfd_monitor = "ee_instruments.canfd_monitor:main"
 canfd_trigger_check = "ee_instruments.canfd_trigger_check:main"
 keysight_mso_grab = "ee_instruments.keysight_mso_grab:main"
 measure_power = "ee_instruments.measure_power:main"
+tic_setup = "ee_instruments.tic_setup:main"
 
 [build-system]
 requires = ["uv_build>=0.13.2,<0.14"]

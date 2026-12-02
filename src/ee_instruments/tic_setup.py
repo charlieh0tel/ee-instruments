@@ -1,0 +1,234 @@
+"""Set a time-interval counter up for 1 PPS from what the scope sees of each edge.
+
+  tic_setup --scope RESOURCE --counter RESOURCE [--model 53230A|53132A]
+      [--scope-channels 1,2] [--fraction 0.5] --impedance Z1,Z2
+      [--readings 3] [--dry-run]
+  tic_setup --levels V1,V2 --counter RESOURCE [--model ...] --impedance Z1,Z2
+  tic_setup --channel 1|2 --scope RESOURCE --counter RESOURCE [...]
+
+An option with a value per counter channel takes channel 1's, then 2's.
+
+Reads each counter channel's top, base and 10-90% rise time from the Keysight
+InfiniiVision scope channel showing the same line (--scope-channels), and
+reports them and the level a fraction of the way up
+each edge: its midpoint by default (ITU-T G.703, section 19).  A fixed
+threshold is crossed early on a slow edge and late on a fast one, so a time
+interval between a fast and a slow edge depends on it; the report shows by how
+much at one fixed threshold.  The scope gives edge shapes only: its leads to
+the counters are not matched, so it says nothing of the offsets between them.
+
+Then, unless --dry-run, configures the counter for a time interval from
+channel 1 to channel 2 at those levels, rising edges, DC coupling and each
+channel's input impedance, verifies every setting, prints each channel's
+settings, and takes a few readings.  The impedances have no default: each
+depends on how the line is cabled and terminated, so every run states them.
+--levels gives the levels instead, for lines the scope does not see.
+
+--channel C measures and sets counter channel C alone: its settings only, no
+abort or reset, so the other channel and a running measurement stay as they
+are; it reports what the counter reads back of them, and takes no readings.
+"""
+
+import argparse
+import logging
+import sys
+from collections.abc import Callable
+from typing import TypeVar
+
+import pyvisa
+
+from ee_instruments.hp_53132a import HP53132A
+from ee_instruments.keysight_53230a import Keysight53230A
+from ee_instruments.keysight_mso import Edge, KeysightMSO
+from ee_instruments.tic import (
+    CHANNELS,
+    Channel,
+    Coupling,
+    Slope,
+    TimeIntervalCounter,
+)
+
+# The 10-90% rise time covers this much of the swing.
+RISE_FRACTION = 0.8
+NS_PER_S = 1e9
+# The single level for both channels that the report compares against.
+FIXED_THRESHOLD_V = 1.0
+MIDPOINT = 0.5
+DEFAULT_READINGS = 3
+# The scope's analog channels.
+SCOPE_CHANNELS = range(1, 5)
+# A per-channel option's value type.
+T = TypeVar("T")
+# --model -> driver.
+COUNTERS: dict[str, type[TimeIntervalCounter]] = {
+    cls.MODEL: cls for cls in (Keysight53230A, HP53132A)
+}
+
+
+def lead_s(edge: Edge, threshold: float, fraction: float) -> float:
+    """How long before its `fraction` point the edge crosses `threshold`,
+    taken as a straight line through its 10% and 90% points; negative when
+    it crosses after."""
+    full_swing_s = edge.rise_s / RISE_FRACTION
+    return (edge.level(fraction) - threshold) / (edge.top - edge.base) * full_swing_s
+
+
+def ti_error_s(edges: dict[int, Edge], threshold: float, fraction: float) -> float:
+    """A channel 1 to channel 2 time interval at one `threshold` less the
+    interval between the edges' `fraction` points: each edge is caught its
+    lead early."""
+    return lead_s(edges[1], threshold, fraction) - lead_s(edges[2], threshold, fraction)
+
+
+def report(
+    edges: dict[int, Edge], scope_channels: dict[int, int], fraction: float
+) -> list[str]:
+    """Each counter channel's edge as its scope channel shows it, its level at
+    `fraction`, and the fixed threshold's error."""
+    fixed = FIXED_THRESHOLD_V
+    header = (
+        f"counter  scope  base V  top V  rise ns  level V ({fraction:.0%})"
+        f"  {fixed} V crossed"
+    )
+    lines = [header]
+    for c, e in edges.items():
+        lead_ns = lead_s(e, fixed, fraction) * NS_PER_S
+        lines.append(
+            f"CH{c}      CH{scope_channels[c]}    {e.base:+.2f}   {e.top:+.2f}"
+            f"   {e.rise_s * NS_PER_S:5.1f}    {e.level(fraction):.3f}"
+            f"            {lead_ns:+.2f} ns early"
+        )
+    if edges.keys() != set(CHANNELS):
+        return lines
+    error_ns = ti_error_s(edges, fixed, fraction) * NS_PER_S
+    lines.append(
+        f"at {fixed} V on both, the time interval reads {error_ns:+.2f} ns"
+        f" against the {fraction:.0%} points"
+    )
+    return lines
+
+
+def per_channel(
+    what: str, convert: Callable[[str], T]
+) -> Callable[[str], dict[int, T]]:
+    """An argparse type for `X1,X2`: a value for each counter channel."""
+
+    def parse(text: str) -> dict[int, T]:
+        try:
+            values = [convert(v) for v in text.split(",")]
+        except ValueError as error:
+            raise argparse.ArgumentTypeError(f"{what} {text!r}: {error}") from error
+        if len(values) != len(CHANNELS):
+            raise argparse.ArgumentTypeError(f"{what} {text!r}: one per channel")
+        return dict(zip(CHANNELS, values, strict=True))
+
+    return parse
+
+
+def scope_channel(text: str) -> int:
+    """A scope channel number, 1-4."""
+    if (number := int(text)) not in SCOPE_CHANNELS:
+        raise ValueError(f"no scope channel {number}")
+    return number
+
+
+parse_levels = per_channel("levels", float)
+parse_impedances = per_channel("impedances", float)
+parse_scope_channels = per_channel("scope channels", scope_channel)
+
+
+def parse_fraction(text: str) -> float:
+    try:
+        fraction = float(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"fraction {text!r}: {error}") from error
+    if not 0 < fraction < 1:
+        raise argparse.ArgumentTypeError(f"fraction {text!r}: need 0 < F < 1")
+    return fraction
+
+
+def channel(level_v: float, impedance_ohm: float) -> Channel:
+    return Channel(level_v, Slope.POSITIVE, Coupling.DC, impedance_ohm)
+
+
+def set_channel(counter: TimeIntervalCounter, c: int, wanted: Channel) -> None:
+    """Set and verify counter channel `c` alone, and print what it reads back."""
+    counter.set_channel(c, wanted)
+    print(f"{counter.MODEL}: CH{c} every setting verified")
+    for setting in counter.channel_settings(c, wanted):
+        print(f"{setting.name}: {counter.query(setting.query)}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--scope", help="VISA resource of the scope seeing both lines")
+    source.add_argument(
+        "--levels", type=parse_levels, help="channel 1's and 2's levels, V1,V2"
+    )
+    p.add_argument(
+        "--scope-channels",
+        type=parse_scope_channels,
+        default=dict(zip(CHANNELS, CHANNELS, strict=True)),
+        help="the scope channels showing counter channels 1 and 2, S1,S2",
+    )
+    p.add_argument("--counter", required=True, help="VISA resource of the counter")
+    p.add_argument("--model", choices=sorted(COUNTERS), default=Keysight53230A.MODEL)
+    p.add_argument(
+        "--fraction",
+        type=parse_fraction,
+        default=MIDPOINT,
+        help="where on each edge to trigger, 0-1",
+    )
+    p.add_argument(
+        "--impedance",
+        type=parse_impedances,
+        required=True,
+        help="counter input impedances, ohms, Z1,Z2: as the lines are terminated",
+    )
+    p.add_argument(
+        "--channel",
+        type=int,
+        choices=CHANNELS,
+        help="set this counter channel alone: no abort, reset or readings",
+    )
+    p.add_argument("--readings", type=int, default=DEFAULT_READINGS)
+    p.add_argument(
+        "--dry-run", action="store_true", help="report only; leave the counter"
+    )
+    args = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+    resource_manager = pyvisa.ResourceManager("@py")
+    selected = CHANNELS if args.channel is None else (args.channel,)
+    levels = args.levels
+    if levels is None:
+        with KeysightMSO(resource_manager, args.scope) as scope:
+            edges = {c: scope.edge(args.scope_channels[c]) for c in selected}
+        print("\n".join(report(edges, args.scope_channels, args.fraction)))
+        levels = {c: e.level(args.fraction) for c, e in edges.items()}
+    if args.dry_run:
+        return 0
+    with COUNTERS[args.model](resource_manager, args.counter) as counter:
+        if args.channel is not None:
+            c = args.channel
+            set_channel(counter, c, channel(levels[c], args.impedance[c]))
+            return 0
+        start, stop = (channel(levels[c], args.impedance[c]) for c in CHANNELS)
+        counter.configure(start, stop)
+        print(f"{args.model}: every setting verified")
+        for c, wanted in zip(CHANNELS, (start, stop), strict=True):
+            print(
+                f"CH{c} {wanted.level_v:.3f} V, {wanted.impedance_ohm:g} ohm,"
+                f" {wanted.slope.name.lower()} edge, {wanted.coupling} coupled"
+            )
+        for _ in range(args.readings):
+            ti = counter.read_ti()
+            print("no measurement" if ti is None else f"TI {ti:.12e} s")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
