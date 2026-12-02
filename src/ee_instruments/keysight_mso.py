@@ -1,3 +1,4 @@
+import math
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -7,7 +8,7 @@ from typing import Self, cast
 import pyvisa
 from pyvisa.resources import MessageBasedResource
 
-from ee_instruments.scpi import ScpiInstrument
+from ee_instruments.scpi import ScpiInstrument, Setting, same_fields
 
 # Wait between attempts to open.
 OPEN_RETRY_S = 2
@@ -16,6 +17,7 @@ OPEN_RETRY_S = 2
 class Measurement(StrEnum):
     DUTYCYCLE = auto()
     FREQUENCY = auto()
+    RISETIME = auto()
     VAMPLITUDE = auto()
     VAVERAGE = auto()
     VBASE = auto()
@@ -38,6 +40,30 @@ class CanFdBus:
     # Decode threshold, V: its sign picks dominant-high (DIFH) or dominant-low
     # (DIFL) probing.
     level_v: float
+
+
+# Rise times from 10% to 90% of the swing: the scope's standard thresholds,
+# which the query spells out as upper, middle and lower percentages.
+THRESHOLDS = Setting(
+    "measurement thresholds",
+    ":MEAS:DEF THR,STAN",
+    ":MEAS:DEF? THR",
+    "THR,PERC,90,50,10",
+    same_fields,
+)
+
+
+@dataclass(frozen=True)
+class Edge:
+    """A rising edge as the scope measures it: volts, and seconds 10-90%."""
+
+    top: float
+    base: float
+    rise_s: float
+
+    def level(self, fraction: float) -> float:
+        """The voltage `fraction` of the way from base to top."""
+        return self.base + fraction * (self.top - self.base)
 
 
 # (probe ID, attenuation, input impedance) as the scope reports them.
@@ -320,3 +346,15 @@ class KeysightMSO(ScpiInstrument):
             return float("+inf")
         else:
             return v
+
+    def edge(self, channel: int) -> Edge:
+        """Top, base and 10-90% rise time of the channel's edge on screen."""
+        self.set_and_verify([THRESHOLDS])
+        edge = Edge(
+            top=self.measure_channel(channel, Measurement.VTOP),
+            base=self.measure_channel(channel, Measurement.VBASE),
+            rise_s=self.measure_channel(channel, Measurement.RISETIME),
+        )
+        if not all(map(math.isfinite, (edge.top, edge.base, edge.rise_s))):
+            raise ValueError(f"CHAN{channel}: no edge measured: {edge}")
+        return edge
