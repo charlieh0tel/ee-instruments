@@ -2,8 +2,13 @@
 channel, one reading per pulse pair, for a 1 PPS logger.
 
 configure() sets every setting the measurement depends on, after a reset,
-and verifies each one.  set_channel() sets and verifies one input's settings
-and nothing else, leaving the rest as it is.
+and verifies each one.  set_channel() and set_reference() set and verify one
+input's settings or the timebase and nothing else, leaving the rest as it is.
+
+The timebase source is set explicitly, never left to automatic selection:
+an external reference that fails would otherwise go unnoticed.  The 53230A
+keeps it in non-volatile memory through *RST; the 53132A's *RST turns
+automatic selection on.
 """
 
 import logging
@@ -16,6 +21,7 @@ from typing import ClassVar
 from ee_instruments.scpi import (
     EXACT,
     Numeric,
+    ScpiError,
     ScpiInstrument,
     Setting,
     SettingsMismatch,
@@ -42,6 +48,13 @@ class Slope(StrEnum):
     NEGATIVE = "NEG"
 
 
+class Reference(StrEnum):
+    """The timebase: the internal oscillator or the external reference input."""
+
+    INTERNAL = "INT"
+    EXTERNAL = "EXT"
+
+
 class Coupling(StrEnum):
     AC = "AC"
     DC = "DC"
@@ -63,10 +76,15 @@ class Measurement:
 
     start: Channel
     stop: Channel
+    reference: Reference
 
     def channels(self) -> dict[int, Channel]:
         """Each input's settings, by channel number."""
         return dict(zip(CHANNELS, (self.start, self.stop), strict=True))
+
+
+class NoExternalReference(ScpiError):
+    """The counter found no valid signal at its external reference input."""
 
 
 class TimeIntervalCounter(ScpiInstrument, ABC):
@@ -87,6 +105,13 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
     @abstractmethod
     def function_settings(self) -> list[Setting]:
         """The measurement function, first: setting it may reset the inputs."""
+
+    def reference_settings(self, reference: Reference) -> list[Setting]:
+        """The timebase source, with automatic selection off."""
+        return [
+            Setting.scpi("reference auto", "ROSC:SOUR:AUTO", "OFF", same_boolean),
+            Setting.scpi("reference", "ROSC:SOUR", reference, same_text),
+        ]
 
     @abstractmethod
     def input_settings(self, c: int) -> list[Setting]:
@@ -126,6 +151,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         """Every setting of the measurement."""
         return [
             *self.function_settings(),
+            *self.reference_settings(measurement.reference),
             *(
                 s
                 for c, channel in measurement.channels().items()
@@ -135,12 +161,38 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         ]
 
     def configure(self, measurement: Measurement) -> None:
-        """Reset, set and verify; raises SettingsMismatch on any difference."""
+        """Reset, set and verify, then check an external reference; raises
+        SettingsMismatch on any difference, NoExternalReference if the
+        external reference is not valid."""
         self._check_model()
         for command in self.prepare():
             self.write(command)
         self.wait()
         self.set_and_verify(self.settings(measurement))
+        if measurement.reference is Reference.EXTERNAL:
+            self.check_reference()
+
+    def set_reference(self, reference: Reference) -> None:
+        """Set and verify the timebase alone, with no abort or reset, then
+        check an external reference; raises as configure() does."""
+        self._check_model()
+        self.set_and_verify(self.reference_settings(reference))
+        if reference is Reference.EXTERNAL:
+            self.check_reference()
+
+    def reference(self) -> Reference:
+        """The timebase in use."""
+        return Reference(self.query("ROSC:SOUR?").strip('"').upper())
+
+    def check_reference(self) -> None:
+        """Check, once, for a valid signal at the external reference input,
+        which must be selected; raises NoExternalReference if there is none."""
+        self.write("ROSC:EXT:CHEC ONCE")
+        self.wait()
+        if errors := self.errors():
+            raise NoExternalReference(
+                f"{self.resource_name}: no valid external reference", errors
+            )
 
     def set_channel(self, c: int, channel: Channel) -> None:
         """Set and verify input `c` alone: no abort or reset, so the rest of

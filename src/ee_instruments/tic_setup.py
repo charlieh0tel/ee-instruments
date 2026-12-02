@@ -2,8 +2,9 @@
 
   tic_setup --scope RESOURCE --counter RESOURCE [--model 53230A|53132A]
       [--scope-channels 1,2] [--fraction 0.5] --impedance Z1,Z2
-      [--readings 3] [--dry-run]
+      --reference internal|external [--readings 3] [--dry-run]
   tic_setup --levels V1,V2 --counter RESOURCE [--model ...] --impedance Z1,Z2
+      --reference internal|external
   tic_setup --channel 1|2 --scope RESOURCE --counter RESOURCE [...]
 
 An option with a value per counter channel takes channel 1's, then 2's.
@@ -19,9 +20,11 @@ the counters are not matched, so it says nothing of the offsets between them.
 
 Then, unless --dry-run, configures the counter for a time interval from
 channel 1 to channel 2 at those levels, rising edges, DC coupling and each
-channel's input impedance, verifies every setting, prints each channel's
-settings, and takes a few readings.  The impedances have no default: each
-depends on how the line is cabled and terminated, so every run states them.
+channel's input impedance, on the given timebase, verifies every setting and
+checks an external reference, prints each channel's settings, and takes a few
+readings.  The impedances and the timebase have no default: they depend on
+how the lines are cabled and terminated and on what reference the bench has,
+so every run states them.
 --levels gives the levels instead, for lines the scope does not see.
 
 --channel C measures and sets counter channel C alone: its settings only, no
@@ -45,6 +48,7 @@ from ee_instruments.tic import (
     Channel,
     Coupling,
     Measurement,
+    Reference,
     Slope,
     TimeIntervalCounter,
 )
@@ -58,6 +62,8 @@ MIDPOINT = 0.5
 DEFAULT_READINGS = 3
 # The scope's analog channels.
 SCOPE_CHANNELS = range(1, 5)
+# --reference -> timebase.
+REFERENCES = {r.name.lower(): r for r in Reference}
 # A per-channel option's value type.
 T = TypeVar("T")
 # --model -> driver.
@@ -190,6 +196,11 @@ def main(argv: list[str] | None = None) -> int:
         help="counter input impedances, ohms, Z1,Z2: as the lines are terminated",
     )
     p.add_argument(
+        "--reference",
+        choices=sorted(REFERENCES),
+        help="the counter's timebase; required but with --channel",
+    )
+    p.add_argument(
         "--channel",
         type=int,
         choices=CHANNELS,
@@ -200,6 +211,8 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run", action="store_true", help="report only; leave the counter"
     )
     args = p.parse_args(argv)
+    if args.reference is None and args.channel is None:
+        p.error("--reference is required but with --channel")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     resource_manager = pyvisa.ResourceManager("@py")
@@ -217,11 +230,11 @@ def main(argv: list[str] | None = None) -> int:
             c = args.channel
             set_channel(counter, c, channel(levels[c], args.impedance[c]))
             return 0
-        measurement = Measurement(
-            *(channel(levels[c], args.impedance[c]) for c in CHANNELS)
-        )
+        start, stop = (channel(levels[c], args.impedance[c]) for c in CHANNELS)
+        measurement = Measurement(start, stop, REFERENCES[args.reference])
         counter.configure(measurement)
         print(f"{args.model}: every setting verified")
+        print(f"timebase {measurement.reference.name.lower()}")
         for c, wanted in measurement.channels().items():
             print(
                 f"CH{c} {wanted.level_v:.3f} V, {wanted.impedance_ohm:g} ohm,"

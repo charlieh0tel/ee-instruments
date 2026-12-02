@@ -12,6 +12,8 @@ from ee_instruments.tic import (
     Channel,
     Coupling,
     Measurement,
+    NoExternalReference,
+    Reference,
     Slope,
     TimeIntervalCounter,
 )
@@ -21,7 +23,8 @@ HIGH_IMPEDANCE_OHM = 1e6
 FIFTY_OHM = 50.0
 START = Channel(1.285, Slope.POSITIVE, Coupling.DC, HIGH_IMPEDANCE_OHM)
 STOP = Channel(1.435, Slope.NEGATIVE, Coupling.AC, FIFTY_OHM)
-MEASUREMENT = Measurement(START, STOP)
+MEASUREMENT = Measurement(START, STOP, Reference.EXTERNAL)
+INTERNAL = dataclasses.replace(MEASUREMENT, reference=Reference.INTERNAL)
 IDN = {
     Keysight53230A: "Agilent Technologies,53230A,MY00000000,02.05-1519.666-1.19",
     HP53132A: "HEWLETT-PACKARD,53132A,0,4613",
@@ -48,8 +51,8 @@ def counter(
 @pytest.mark.parametrize("cls", COUNTERS)
 def test_configure_resets_sets_and_verifies(cls: type[TimeIntervalCounter]) -> None:
     instrument, resource = counter(cls)
-    instrument.configure(MEASUREMENT)
-    settings = instrument.settings(MEASUREMENT)
+    instrument.configure(INTERNAL)
+    settings = instrument.settings(INTERNAL)
     commands = [s.command for s in settings]
     first = resource.written.index("ABOR")
     assert resource.written[first : first + 3] == ["ABOR", "*RST", "*CLS"]
@@ -230,3 +233,94 @@ def test_set_channel_refuses_a_channel_the_counter_has_not(c: int) -> None:
     with pytest.raises(ValueError, match=f"channel {c}"):
         instrument.set_channel(c, START)
     assert resource.written[first:] == []
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_configure_selects_the_timebase_with_auto_off(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    instrument, resource = counter(cls)
+    instrument.configure(INTERNAL)
+    auto, source = (
+        resource.written.index("ROSC:SOUR:AUTO OFF"),
+        resource.written.index("ROSC:SOUR INT"),
+    )
+    assert resource.written.index("*RST") < auto < source
+    assert "ROSC:SOUR?" in resource.written
+    assert "ROSC:SOUR:AUTO?" in resource.written
+    assert "ROSC:EXT:CHEC ONCE" not in resource.written
+    assert instrument.reference() is Reference.INTERNAL
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_configure_checks_an_external_reference_last(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    instrument, resource = counter(cls)
+    instrument.configure(MEASUREMENT)
+    check = resource.written.index("ROSC:EXT:CHEC ONCE")
+    assert check > max(
+        resource.written.index(s.query) for s in instrument.settings(MEASUREMENT)
+    )
+    assert resource.written[check + 1 : check + 3] == ["*OPC?", "SYST:ERR?"]
+    assert instrument.reference() is Reference.EXTERNAL
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_an_invalid_external_reference_raises(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    # Stands in for +2009, no valid external timebase.
+    resource.refused.add("ROSC:EXT:CHEC")
+    with pytest.raises(NoExternalReference, match="no valid external reference"):
+        instrument.configure(MEASUREMENT)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_automatic_selection_left_on_is_a_mismatch(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    def stuck(header: str, value: str) -> str:
+        return "1" if header == "ROSC:SOUR:AUTO" else like_these_counters(header, value)
+
+    instrument, _ = counter(cls, echo=stuck)
+    with pytest.raises(SettingsMismatch, match="reference auto"):
+        instrument.configure(MEASUREMENT)
+
+
+def test_the_53132a_checks_the_reference_at_each_measurement_again() -> None:
+    instrument, resource = counter(HP53132A)
+    instrument.configure(MEASUREMENT)
+    check = resource.written.index("ROSC:EXT:CHEC ONCE")
+    assert resource.written.index("ROSC:EXT:CHEC ON") > check
+    assert resource.written[-1] == "ROSC:EXT:CHEC?"
+
+
+def test_the_53230a_sets_the_external_reference_frequency() -> None:
+    instrument, resource = counter(Keysight53230A)
+    instrument.configure(MEASUREMENT)
+    assert "ROSC:EXT:FREQ 10000000.0" in resource.written
+    instrument, resource = counter(Keysight53230A)
+    instrument.configure(INTERNAL)
+    assert not any(w.startswith("ROSC:EXT:FREQ") for w in resource.written)
+
+
+@pytest.mark.parametrize("reference", list(Reference))
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_set_reference_sets_the_timebase_alone(
+    cls: type[TimeIntervalCounter], reference: Reference
+) -> None:
+    instrument, resource = counter(cls)
+    first = len(resource.written)
+    instrument.set_reference(reference)
+    written = resource.written[first:]
+    assert f"ROSC:SOUR {reference}" in written
+    assert ("ROSC:EXT:CHEC ONCE" in written) is (reference is Reference.EXTERNAL)
+    assert not {"ABOR", "*RST"} & set(written)
+    assert not any(w.startswith(("INP", "EVEN")) for w in written)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_reference_reads_a_quoted_answer(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    resource.answers["ROSC:SOUR?"] = '"ext"'
+    assert instrument.reference() is Reference.EXTERNAL
