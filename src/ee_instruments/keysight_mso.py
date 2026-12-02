@@ -511,6 +511,13 @@ def _decode_display_settings(bus: bool, lister: bool) -> list[Setting]:
     return settings if lister else settings[::-1]
 
 
+# The waveform generator's output, on and off.
+_WGEN_ON, _WGEN_OFF = (
+    Setting.scpi("wavegen output", ":WGEN:OUTPut", int(on), same_boolean)
+    for on in (True, False)
+)
+
+
 class KeysightMSO(ScpiInstrument):
     # pyvisa's 2 s default is tight for slow replies, and over USB a timed-out
     # query leaves the scope's USB interface dead until it is rebooted.
@@ -780,24 +787,57 @@ class KeysightMSO(ScpiInstrument):
         self, values: Sequence[float], frequency: float, low: float, high: float
     ) -> None:
         """Play values (each -1..1, mapped onto low..high volts) on the built-in
-        waveform generator, repeating at frequency, into a high-Z load."""
+        waveform generator, repeating at frequency, into a high-Z load.  Each
+        setting is read back, the waveform as its number of points; raises
+        ScpiError if any is refused or reads back otherwise."""
         if not all(-1 <= v <= 1 for v in values):
             raise ValueError("arbitrary waveform values must be in -1..1")
-        self.write(":WGEN:FUNCtion ARBitrary")
-        # Ramp between points, not a staircase: a held step near a trigger
-        # threshold chatters.
-        self.write(":WGEN:ARBitrary:INTerpolate ON")
-        self.write(":WGEN:ARBitrary:DATA " + ",".join(f"{v:g}" for v in values))
-        self.wait()
-        self.write(f":WGEN:FREQuency {frequency:.6f}")
-        self.write(":WGEN:OUTPut:LOAD ONEM")
-        self.write(f":WGEN:VOLTage:HIGH {high}")
-        self.write(f":WGEN:VOLTage:LOW {low}")
-        self.write(":WGEN:OUTPut 1")
-        self.check_errors("wavegen setup failed")
+        if not low < high:
+            raise ValueError(f"low {low} V is not below high {high} V")
+        self.set_and_verify(
+            [
+                Setting.scpi(
+                    "wavegen function", ":WGEN:FUNCtion", "ARBitrary", same_keyword
+                ),
+                # Ramp between points, not a staircase: a held step near a
+                # trigger threshold chatters.
+                Setting.scpi(
+                    "wavegen interpolation",
+                    ":WGEN:ARBitrary:INTerpolate",
+                    1,
+                    same_boolean,
+                ),
+                # The points themselves have no query, only their number.
+                Setting(
+                    "wavegen points",
+                    ":WGEN:ARBitrary:DATA " + ",".join(f"{v:g}" for v in values),
+                    ":WGEN:ARBitrary:DATA:ATTRibute:POINts?",
+                    str(len(values)),
+                    EXACT,
+                ),
+            ]
+        )
+        level = Numeric(abs_tol=(high - low) * READBACK_REL_TOL)
+        self.set_and_verify(
+            [
+                Setting.scpi(
+                    "wavegen frequency",
+                    ":WGEN:FREQuency",
+                    f"{frequency:.6f}",
+                    Numeric(rel_tol=READBACK_REL_TOL),
+                ),
+                Setting.scpi(
+                    "wavegen load", ":WGEN:OUTPut:LOAD", "ONEMeg", same_keyword
+                ),
+                Setting.scpi("wavegen high", ":WGEN:VOLTage:HIGH", high, level),
+                Setting.scpi("wavegen low", ":WGEN:VOLTage:LOW", low, level),
+                _WGEN_ON,
+            ]
+        )
 
     def wgen_off(self) -> None:
-        self.write(":WGEN:OUTPut 0")
+        """Turn the waveform generator's output off, and read that back."""
+        self.set_and_verify([_WGEN_OFF])
 
     def set_acquire_type(
         self, acquire_type: AcquireType, averages: int | None = None

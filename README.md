@@ -87,7 +87,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `solo_channel()` (one analog channel displayed, the pods off) and
   `prepare_channel()` (mask test off, `*RST`, the channel solo, its input
   impedance and probe ratio); `setup_canfd_decode()` (`CanFdBus`: bit
-  rates, sample points, threshold; a `CanTrigger`); `run_state()`;
+  rates, sample points, threshold; a `CanTrigger`); `wgen_arb()` (an
+  arbitrary waveform on the built-in generator, its point count read back)
+  and `wgen_off()`; `run_state()`;
   `acquire_single()` waits for a single acquisition by polling status
   queries that answer at once; `waveform()` fetches a channel's record as
   times and volts, scaled by its `Preamble`, and refuses a zoomed timebase;
