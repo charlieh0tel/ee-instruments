@@ -7,8 +7,14 @@ It has a measurement timeout of its own (SYST:TIM), after which a reading is
 9.91e37, no measurement; the resource's timeout is set longer, so that comes
 first.
 
-ROSC:EXT:CHEC ONCE queues an error when the external reference is not valid;
-with EXT selected and no valid reference, a measurement queues +2009.
+ROSC:EXT:CHEC ONCE queues an error when the external reference is not valid:
++580, "No valid external timebase", on firmware 03.02, though the reference
+gives +2009 for a measurement started without one.
+
+Tried on a 53230A (firmware 03.02) with no external reference connected:
+configure(), read_ti(), each timebase, the 50 V range and a level in it, the
+low-pass filter, noise rejection, external arming on each slope and the
+timeouts.  Not tried: a valid external reference.
 """
 
 from ee_instruments.scpi import (
