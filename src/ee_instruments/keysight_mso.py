@@ -10,8 +10,10 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum, auto
-from typing import Self, cast
+from typing import Any, Self, cast
 
+import numpy as np
+import numpy.typing as npt
 import pyvisa
 from pyvisa.resources import MessageBasedResource
 
@@ -35,6 +37,8 @@ POLL_S = 0.25
 STOP_SETTLE_S = 0.5
 # :OPERegister:CONDition? bit 3, set while the scope is acquiring.
 RUN_BIT = 1 << 3
+# :WAVeform:PREamble? fields.
+PREAMBLE_FIELDS = 10
 # Averages per acquisition :ACQuire:COUNt accepts.
 AVERAGES_RANGE = range(2, 65537)
 # Probe attenuation ratios the scope accepts.
@@ -101,6 +105,10 @@ class Edge:
 
 # (probe ID, attenuation, input impedance) as the scope reports them.
 ProbeInfo = tuple[str, float, str]
+# Sample times or voltages.
+FloatArray = npt.NDArray[np.floating[Any]]
+# Samples as :WAVeform:DATA? sends them in WORD format, signed.
+WordArray = npt.NDArray[np.int16]
 
 
 def _check_channel(channel: int) -> None:
@@ -234,6 +242,68 @@ class RunState(StrEnum):
     RUN = "RUN"
     STOP = "STOP"
     SINGLE = "SING"
+
+
+@dataclass(frozen=True)
+class Preamble:
+    """:WAVeform:PREamble?: the record's format and scaling.  Sample i is at
+    (i - x_reference) * x_increment + x_origin seconds; a value v is
+    (v - y_reference) * y_increment + y_origin volts."""
+
+    # 0 BYTE, 1 WORD, 4 ASCii.
+    format: int
+    # 0 NORMal, 1 PEAK, 2 AVERage, 3 HRESolution.
+    type: int
+    points: int
+    # Averages, or 1.
+    count: int
+    x_increment: float
+    x_origin: float
+    x_reference: int
+    y_increment: float
+    y_origin: float
+    y_reference: int
+
+    @classmethod
+    def parse(cls, text: str) -> Self:
+        fields = text.split(",")
+        if len(fields) != PREAMBLE_FIELDS:
+            raise ValueError(f"not a waveform preamble: {text!r}")
+        ints = [int(float(f)) for f in fields]
+        floats = [float(f) for f in fields]
+        return cls(
+            format=ints[0],
+            type=ints[1],
+            points=ints[2],
+            count=ints[3],
+            x_increment=floats[4],
+            x_origin=floats[5],
+            x_reference=ints[6],
+            y_increment=floats[7],
+            y_origin=floats[8],
+            y_reference=ints[9],
+        )
+
+    def times(self) -> FloatArray:
+        """Each sample's time, s, from the trigger."""
+        return (np.arange(self.points) - self.x_reference) * self.x_increment + (
+            self.x_origin
+        )
+
+    def volts(self, data: WordArray) -> FloatArray:
+        """The record's samples in volts; raises RuntimeError if it is not as
+        long as the preamble says."""
+        if len(data) != self.points:
+            raise RuntimeError(f"{len(data)} points, preamble {self.points}")
+        return (data - self.y_reference) * self.y_increment + self.y_origin
+
+
+@dataclass(frozen=True, eq=False)
+class Waveform:
+    """An analog channel's record: each sample's time, s, and voltage."""
+
+    times: FloatArray
+    volts: FloatArray
 
 
 class Slope(StrEnum):
@@ -604,6 +674,59 @@ class KeysightMSO(ScpiInstrument):
         self.stop()
         time.sleep(STOP_SETTLE_S)
         return False
+
+    def setup_waveform(self, channel: int) -> None:
+        """Waveform transfers from an analog channel: signed 16-bit words,
+        least significant byte first, as many points as there are.  The full
+        record needs the scope stopped, :TIMebase:MODE MAIN and no peak
+        detection; otherwise the transfer is the 62,500-point measurement
+        record at most."""
+        _check_channel(channel)
+        self.set_and_verify(
+            [
+                Setting.scpi(
+                    "waveform source",
+                    ":WAVeform:SOURce",
+                    f"CHANnel{channel}",
+                    same_keyword,
+                ),
+                Setting.scpi("waveform format", ":WAVeform:FORMat", "WORD", same_text),
+                Setting.scpi(
+                    "waveform byte order",
+                    ":WAVeform:BYTeorder",
+                    "LSBFirst",
+                    same_keyword,
+                ),
+                Setting.scpi(
+                    "waveform unsigned", ":WAVeform:UNSigned", 0, same_boolean
+                ),
+                Setting.scpi(
+                    "waveform points mode", ":WAVeform:POINts:MODE", "RAW", same_text
+                ),
+            ]
+        )
+        self.write(":WAVeform:POINts MAXimum")
+        self.check_errors("waveform points refused")
+
+    def waveform_preamble(self) -> Preamble:
+        return Preamble.parse(self.query(":WAVeform:PREamble?"))
+
+    def waveform_data(self) -> WordArray:
+        """The record :WAVeform:DATA? sends, as setup_waveform() asks for it."""
+        # An ndarray container gets numpy's frombuffer; pyvisa's hint says
+        # only Sequence.
+        return cast(
+            WordArray,
+            self.message_based().query_binary_values(
+                ":WAVeform:DATA?", datatype="h", container=np.ndarray
+            ),
+        )
+
+    def waveform(self, channel: int) -> Waveform:
+        """The channel's record from the last acquisition, scaled."""
+        self.setup_waveform(channel)
+        preamble = self.waveform_preamble()
+        return Waveform(preamble.times(), preamble.volts(self.waveform_data()))
 
     def force_trigger(self) -> None:
         self.write(":TRIG:FORC")

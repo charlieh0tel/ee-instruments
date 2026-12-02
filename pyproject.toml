@@ -7,7 +7,8 @@ license = "MIT"
 # Floor is 3.11 for enum.StrEnum (keysight_mso).
 requires-python = ">=3.11"
 dependencies = [
-    # canfd_trigger_check imports numpy; it used to arrive only through pandas.
+    # keysight_mso and canfd_trigger_check import numpy; it used to arrive only
+    # through pandas.
     "numpy",
     "pyvisa",
     # [serial] pulls in pyserial, which nothing imports directly -- it is what

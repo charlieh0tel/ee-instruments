@@ -1,9 +1,10 @@
 from collections import deque
 from typing import Any
 
+import numpy as np
 import pytest
 import pyvisa
-from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
+from fake_scpi import UNDEFINED_HEADER, FakeBlocks, FakeManager, FakeResource
 from pyvisa.constants import StatusCode
 
 from ee_instruments import keysight_mso
@@ -17,6 +18,7 @@ from ee_instruments.keysight_mso import (
     Impedance,
     KeysightMSO,
     Measurement,
+    Preamble,
     RunState,
     Slope,
     Sweep,
@@ -387,3 +389,77 @@ def test_acquire_single_stops_when_nothing_triggers() -> None:
     assert not scope.acquire_single(wait_s=0.01)
     assert resource.written[-1] == ":STOP"
     assert ":OPERegister:CONDition?" not in resource.written
+
+
+# As a 4054A answered, in ASCii format.
+PREAMBLE = (
+    "+4,+0,+640,+1,+3.12500000E-010,+9.25937500E-007,+0,"
+    "+1.30753100E-004,-1.25000000E-002,+32768"
+)
+
+
+def test_preamble_parse() -> None:
+    assert Preamble.parse(PREAMBLE) == Preamble(
+        format=4,
+        type=0,
+        points=640,
+        count=1,
+        x_increment=312.5e-12,
+        x_origin=925.9375e-9,
+        x_reference=0,
+        y_increment=130.7531e-6,
+        y_origin=-12.5e-3,
+        y_reference=32768,
+    )
+
+
+def test_a_short_preamble_raises() -> None:
+    with pytest.raises(ValueError, match="not a waveform preamble"):
+        Preamble.parse("+1,+0,+640")
+
+
+def word_preamble(points: int, x_origin: float = -1e-6) -> Preamble:
+    """WORD, signed: 1 ns and 1 mV a step, 0 V at value 0."""
+    return Preamble(1, 0, points, 1, 1e-9, x_origin, 0, 1e-3, 0.0, 0)
+
+
+def test_preamble_scales_times_and_volts() -> None:
+    preamble = Preamble(1, 0, 3, 1, 2e-9, 16e-9, 1, 0.5e-3, 0.1, 100)
+    assert preamble.times() == pytest.approx([14e-9, 16e-9, 18e-9])
+    volts = preamble.volts(np.array([100, 300, -100], dtype=np.int16))
+    assert volts == pytest.approx([0.1, 0.2, 0.0])
+
+
+def test_a_record_shorter_than_its_preamble_raises() -> None:
+    with pytest.raises(RuntimeError, match="2 points, preamble 3"):
+        word_preamble(3).volts(np.array([1, 2], dtype=np.int16))
+
+
+def test_waveform_sets_up_fetches_and_scales(monkeypatch: pytest.MonkeyPatch) -> None:
+    scope, resource = opened()
+    blocks = FakeBlocks([-1000, 0, 2000])
+    monkeypatch.setattr(scope, "message_based", lambda: blocks)
+    resource.answers[":WAVeform:PREamble?"] = (
+        "+1,+0,+3,+1,+1.0E-09,-1.0E-09,+0,+1.0E-03,+0.0E+00,+0"
+    )
+    waveform = scope.waveform(4)
+    assert waveform.times == pytest.approx([-1e-9, 0.0, 1e-9])
+    assert waveform.volts == pytest.approx([-1.0, 0.0, 2.0])
+    assert blocks.queries == [":WAVeform:DATA?"]
+    commands = [c for c in resource.written if not c.endswith("?")]
+    assert commands == [
+        ":WAVeform:SOURce CHANnel4",
+        ":WAVeform:FORMat WORD",
+        ":WAVeform:BYTeorder LSBFirst",
+        ":WAVeform:UNSigned 0",
+        ":WAVeform:POINts:MODE RAW",
+        ":WAVeform:POINts MAXimum",
+    ]
+    assert resource.answers[":WAVeform:BYTeorder?"] == "LSBF"
+
+
+def test_waveform_from_no_channel_raises_before_sending() -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match="no analog channel"):
+        scope.waveform(0)
+    assert resource.written == []

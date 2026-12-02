@@ -30,10 +30,9 @@ import sys
 import time
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
-import numpy.typing as npt
 import pyvisa
 
 from ee_instruments.canfd_eye_test import (
@@ -44,7 +43,7 @@ from ee_instruments.canfd_eye_test import (
     parse_window,
     us,
 )
-from ee_instruments.keysight_mso import CanFdBus, KeysightMSO
+from ee_instruments.keysight_mso import CanFdBus, FloatArray, KeysightMSO, Preamble
 
 THRESHOLD = 0.7  # differential volts, as the glitch trigger and decoder use
 # (default; --level changes it, and a capture's meta records the one used)
@@ -64,8 +63,6 @@ AUTO_LEVELS = (
     1.5,
 )
 
-# Samples, times or time tags of a capture.
-FloatArray = npt.NDArray[np.floating[Any]]
 # (level, start, end): level 1 dominant, 0 recessive; times in s.
 Pulse = tuple[int, float, float]
 # A decoded frame header: decode_header() lists the keys.
@@ -143,41 +140,31 @@ def fetch(
     scope: KeysightMSO, channel: int, nseg: int
 ) -> tuple[FloatArray, FloatArray, FloatArray]:
     """(times, volts per segment, time tags) for the completed acquisition."""
-    q, w = scope.query, scope.write
-    w(f":WAVeform:SOURce CHAN{channel}")
-    w(":WAVeform:FORMat WORD")
-    w(":WAVeform:BYTeorder LSBFirst")
-    w(":WAVeform:UNSigned 0")
-    w(":WAVeform:POINts:MODE RAW")
-    w(":WAVeform:POINts MAXimum")
+    scope.setup_waveform(channel)
     segs: list[FloatArray] = []
     tags: list[float] = []
-    pre: list[float] | None = None
+    first: Preamble | None = None
     for i in range(1, nseg + 1):
-        w(f":ACQuire:SEGMented:INDex {i}")
-        p = [float(x) for x in q(":WAVeform:PREamble?").split(",")]
-        if pre is None:
-            pre = p
-        elif p[2] != pre[2] or p[4:7] != pre[4:7]:
-            raise RuntimeError(f"segment {i} preamble differs: {p} vs {pre}")
-        tags.append(float(q(":WAVeform:SEGMented:TTAG?")))
-        # An ndarray container gets numpy's frombuffer, int16 here; pyvisa's
-        # hint says only Sequence.
-        raw = cast(
-            npt.NDArray[np.int16],
-            scope.message_based().query_binary_values(
-                ":WAVeform:DATA?", datatype="h", container=np.ndarray
-            ),
-        )
-        if len(raw) != int(p[2]):
-            raise RuntimeError(f"segment {i}: {len(raw)} points, preamble {p[2]}")
-        yinc, yorg, yref = p[7], p[8], p[9]
-        segs.append((raw - yref) * yinc + yorg)
-    if pre is None:
+        scope.write(f":ACQuire:SEGMented:INDex {i}")
+        p = scope.waveform_preamble()
+        timing = (p.points, p.x_increment, p.x_origin, p.x_reference)
+        if first is None:
+            first = p
+        elif timing != (
+            first.points,
+            first.x_increment,
+            first.x_origin,
+            first.x_reference,
+        ):
+            raise RuntimeError(f"segment {i} preamble differs: {p} vs {first}")
+        tags.append(float(scope.query(":WAVeform:SEGMented:TTAG?")))
+        try:
+            segs.append(p.volts(scope.waveform_data()))
+        except RuntimeError as error:
+            raise RuntimeError(f"segment {i}: {error}") from error
+    if first is None:
         raise ValueError("no segments to fetch")
-    npts, xinc, xorg, xref = int(pre[2]), pre[4], pre[5], pre[6]
-    t = (np.arange(npts) - xref) * xinc + xorg
-    return t, np.array(segs), np.array(tags)
+    return first.times(), np.array(segs), np.array(tags)
 
 
 def pulses(
