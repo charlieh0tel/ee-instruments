@@ -5,6 +5,7 @@ import pytest
 from fake_scpi import FakeManager, FakeResource
 
 from ee_instruments.dmm import Dmm, Function, same_function
+from ee_instruments.hp_34401a import HP34401A
 from ee_instruments.keithley_2015 import (
     Distortion,
     DistortionUnit,
@@ -140,3 +141,17 @@ def test_keithley_2015_acquires_the_fundamental_before_every_reading() -> None:
     assert ":SENS:DIST:FREQ:AUTO ON" in resource.written
     assert ":SENS:DIST:FREQ:ACQ" not in resource.written
     assert not any(c.startswith(":SENS:DIST:FREQ ") for c in resource.written)
+
+
+def test_hp_34401a_takes_its_integration_times() -> None:
+    dmm, resource = opened(HP34401A)
+    dmm.configure(Function.DC_VOLTS, nplc=10.0)
+    assert ":SENS:VOLT:DC:NPLC 10.0" in resource.written
+
+
+def test_hp_34401a_refuses_an_integration_time_it_lacks() -> None:
+    dmm, resource = opened(HP34401A)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="NPLC"):
+        dmm.configure(Function.DC_VOLTS, nplc=5.0)
+    assert len(resource.written) == sent

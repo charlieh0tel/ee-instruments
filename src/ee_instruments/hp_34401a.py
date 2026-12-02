@@ -1,0 +1,29 @@
+"""HP 34401A digital multimeter, and the Keysight 34461A, which answers the
+34401A's SCPI commands the same way.
+
+Tried on a 34461A (firmware A.03.03): every Function, auto and fixed range,
+set and read back.
+"""
+
+from typing import ClassVar
+
+from ee_instruments.dmm import Dmm, Function
+from ee_instruments.scpi import Setting
+
+DEFAULT_RESOURCE = "TCPIP::a-34461a-09553.local::INSTR"
+
+
+class HP34401A(Dmm):
+    # The integration times it takes, in power-line cycles.
+    NPLC_CHOICES: ClassVar[tuple[float, ...]] = (0.02, 0.2, 1.0, 10.0, 100.0)
+
+    def function_settings(
+        self,
+        function: Function,
+        range_: float | None = None,
+        nplc: float | None = None,
+    ) -> list[Setting]:
+        """As Dmm's; raises ValueError for an integration time it lacks."""
+        if nplc is not None and nplc not in self.NPLC_CHOICES:
+            raise ValueError(f"NPLC {nplc} not one of {self.NPLC_CHOICES}.")
+        return super().function_settings(function, range_, nplc)

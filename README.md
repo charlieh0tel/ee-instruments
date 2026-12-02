@@ -42,6 +42,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
 
 - **dmm** -- `Dmm`, a SCPI multimeter: a function, its range (or auto) and
   integration time, set and verified, and readings
+- **hp_34401a** -- HP 34401A multimeter, and the Keysight 34461A, which
+  answers its commands the same: a `Dmm` that refuses an integration time it
+  lacks
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back)
 - **hp_436a** -- HP 436A power meter
