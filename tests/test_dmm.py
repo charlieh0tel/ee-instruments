@@ -245,6 +245,30 @@ def test_keithley_2015_turns_continuous_initiation_off_first() -> None:
     assert ":INIT:CONT?" in resource.written
 
 
+@pytest.mark.parametrize(
+    "cls, header",
+    [
+        (Dmm, ":SENS:ZERO:AUTO"),
+        (HP34401A, ":SENS:ZERO:AUTO"),
+        (Keithley2015, ":SYST:AZER:STAT"),
+    ],
+)
+@pytest.mark.parametrize("on, state", [(True, "ON"), (False, "OFF")])
+def test_autozero(cls: type[Dmm], header: str, on: bool, state: str) -> None:
+    dmm, resource = opened(
+        cls, echo=lambda header, value: "1" if value == "ON" else "0"
+    )
+    dmm.set_autozero(on)
+    assert f"{header} {state}" in resource.written
+    assert resource.written[-1] == f"{header}?"
+
+
+def test_autozero_that_did_not_take_raises() -> None:
+    dmm, _ = meter(echo=lambda header, value: "1")
+    with pytest.raises(ScpiError, match="autozero"):
+        dmm.set_autozero(False)
+
+
 def test_several_readings() -> None:
     dmm, resource = meter()
     resource.answers[":READ?"] = "+1.0E+00,-2.5E-03,+3.0E+01"

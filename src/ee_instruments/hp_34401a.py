@@ -6,8 +6,8 @@ the Truevolt operating and service guide, 34460-90901, and its differences
 from the 34401A in application note 5991-2367EN.
 
 Tried on a 34461A (firmware A.03.03): every Function but PERIOD, auto and
-fixed range, set and read back.  Not tried: setting PERIOD, an aperture or
-triggering.
+fixed range, set and read back.  Not tried: setting PERIOD, an aperture,
+triggering or autozero.
 """
 
 from typing import ClassVar
