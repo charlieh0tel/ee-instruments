@@ -3,7 +3,7 @@ import vxi11
 from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
 
 from ee_instruments.hp_8662a import HP8662A, HP8663A
-from ee_instruments.rs_smb100a import RhodeSchwarzSMB100A
+from ee_instruments.rs_smb100a import Fm, FmSource, RhodeSchwarzSMB100A
 from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::gateway::gpib0,25::INSTR"
@@ -81,26 +81,42 @@ def smb(
     return RhodeSchwarzSMB100A(FakeManager(resource), RESOURCE).open(), resource
 
 
-def test_smb100a_sets_and_reads_back(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_smb100a_sets_and_reads_nothing_back() -> None:
     siggen, resource = smb()
+    sent = len(resource.written)
     siggen.set_frequency(1e9)
     siggen.set_power(-10.0)
     siggen.set_output(True)
-    for command, query in (
-        (":FREQ 1000000000.0", ":FREQ?"),
-        (":POW -10.0", ":POW?"),
-        (":OUTP 1", ":OUTP?"),
-    ):
-        assert resource.written.index(command) < resource.written.index(query)
+    checked = ["*OPC?", "SYST:ERR?"]
+    assert resource.written[sent:] == [
+        ":FREQ 1000000000.0",
+        *checked,
+        ":POW -10.0",
+        *checked,
+        ":OUTP ON",
+        *checked,
+    ]
 
 
-def test_smb100a_setting_that_reads_back_otherwise_raises() -> None:
+def test_smb100a_getters_read_what_it_has() -> None:
+    siggen, resource = smb()
+    resource.answers.update({":FREQ?": "1000000000", ":POW?": "-10.00", ":OUTP?": "1"})
+    assert siggen.frequency_hz() == 1e9
+    assert siggen.power_dBm() == -10.0
+    assert siggen.output() is True
+
+
+def test_smb100a_fm_reads_a_clipped_deviation() -> None:
     def clipped(header: str, value: str) -> str:
-        return "+1.0E+00" if header == ":FM:DEV" else value
+        return "1000" if header == ":FM:DEV" else value
 
-    siggen, _ = smb(FakeResource(echo=clipped))
-    with pytest.raises(ScpiError, match="FM deviation"):
-        siggen.set_fm(rate_hz=1e3, deviation_hz=50e3)
+    siggen, resource = smb(FakeResource(echo=clipped))
+    siggen.set_fm(rate_hz=1e3, deviation_hz=50e3)
+    assert ":FM:SOUR INTernal" in resource.written
+    resource.answers.update({":FM:SOUR?": "INT", ":FM:STAT?": "1"})
+    assert siggen.fm() == Fm(
+        on=True, source=FmSource.INTERNAL, rate_hz=1e3, deviation_hz=1e3
+    )
 
 
 def test_smb100a_refused_command_raises() -> None:

@@ -80,8 +80,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   times and volts, scaled by its `Preamble`, and refuses a zoomed timebase;
   `measure_channel()` makes a
   `Measurement`, infinite when the scope cannot measure it
-- **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; every
-  setting read back
+- **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; a
+  setter raises if the generator queues an error and reads nothing back;
+  `output()`, `frequency_hz()`, `power_dBm()` and `fm()` read what it has
 - **signal_generator** -- `SignalGenerator`, the interface every generator
   implements: frequency, power, output and internal FM, each model's ranges checked
   before anything is sent
