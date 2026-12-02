@@ -1,8 +1,13 @@
 import sys
 import time
+from collections.abc import Sequence
 from enum import StrEnum, auto
+from typing import Self, cast
 
 import pyvisa
+from pyvisa.resources import MessageBasedResource
+
+from ee_instruments.scpi import ResourceOpener
 
 
 class Measurement(StrEnum):
@@ -18,19 +23,23 @@ class Measurement(StrEnum):
     VTOP = auto()
 
 
+# (probe ID, attenuation, input impedance) as the scope reports them.
+ProbeInfo = tuple[str, float, str]
+
+
 class KeysightMSO:
-    def __init__(self, resource_manager, resource_name):
+    def __init__(self, resource_manager: ResourceOpener, resource_name: str) -> None:
         self.resource_manager = resource_manager
         self.resource_name = resource_name
-        self.inst = None
+        self.inst: MessageBasedResource | None = None
 
-    def __enter__(self, *args):
-        return self.open(*args)
+    def __enter__(self) -> Self:
+        return self.open()
 
-    def __exit__(self, *args):
+    def __exit__(self, *args: object) -> None:
         self.close()
 
-    def open(self, attempts=3):
+    def open(self, attempts: int = 3) -> Self:
         assert self.inst is None
         # Raw SCPI (TCPIP::host::5025::SOCKET) needs explicit termination.
         kwargs = {}
@@ -40,9 +49,14 @@ class KeysightMSO:
         # seconds at a time; raw SCPI on port 5025 has been reliable.
         for attempt in range(attempts):
             try:
-                self.inst = self.resource_manager.open_resource(
+                opened = self.resource_manager.open_resource(
                     self.resource_name, **kwargs
                 )
+                if not isinstance(opened, MessageBasedResource):
+                    raise TypeError(
+                        f"{self.resource_name}: not a message-based instrument"
+                    )
+                self.inst = opened
                 # pyvisa's 2 s default is tight for slow replies, and over
                 # USB a timed-out query leaves the scope's USB interface dead
                 # until it is rebooted.
@@ -52,34 +66,43 @@ class KeysightMSO:
                 if attempt == attempts - 1:
                     raise
                 time.sleep(2)
+        raise ValueError(f"attempts must be positive, not {attempts}")
 
-    def close(self):
+    def close(self) -> None:
         if self.inst:
             self.inst.close()
         self.inst = None
 
-    def get_png(self, timeout_ms=20000):
+    def get_png(self, timeout_ms: int = 20000) -> bytes:
         assert self.inst
         self.inst.write(":HARDcopy:INKSaver OFF")
         # Slower than pyvisa's 2 s default while a mask test is running.
-        saved, self.inst.timeout = self.inst.timeout, timeout_ms
+        return self._query_block(":DISP:DATA? PNG,COL", timeout_ms)
+
+    def _query_block(self, message: str, timeout_ms: float | None = None) -> bytes:
+        """A query answered with a binary block, its data as bytes."""
+        assert self.inst
+        saved = self.inst.timeout
+        if timeout_ms is not None:
+            self.inst.timeout = timeout_ms
         try:
-            image = self.inst.query_binary_values(":DISP:DATA? PNG,COL", datatype="B")
+            data = self.inst.query_binary_values(message, datatype="B", container=bytes)
         finally:
             self.inst.timeout = saved
-        return bytes(image)
+        # The container is what comes back; pyvisa's hint says only Sequence.
+        return cast(bytes, data)
 
-    def errors(self):
+    def errors(self) -> list[str]:
         """Drain the error queue; returns the non-zero entries."""
         assert self.inst
-        found = []
+        found: list[str] = []
         while True:
             err = self.inst.query(":SYSTem:ERRor?").strip()
             if err.startswith("+0,"):
                 return found
             found.append(err)
 
-    def probe_info(self, channel):
+    def probe_info(self, channel: int) -> ProbeInfo:
         """(probe ID, attenuation, input impedance) as the scope reports them."""
         assert self.inst
         assert 1 <= channel <= 4
@@ -89,7 +112,7 @@ class KeysightMSO:
             self.inst.query(f":CHANnel{channel}:IMPedance?").strip(),
         )
 
-    def stop_mask_test(self):
+    def stop_mask_test(self) -> None:
         """Turn mask testing off, which also exits a CAN FD eye test sequence.
 
         Do this before *RST or before stopping the traffic: *RST sent while a
@@ -111,13 +134,13 @@ class KeysightMSO:
         self.inst.write(":MTESt:ENABle 0")
         self.inst.query("*OPC?")
 
-    def reset(self):
+    def reset(self) -> None:
         """Default Setup (*RST): also clears measurements, decode and wavegen."""
         assert self.inst
         self.inst.write("*RST")
         self.inst.query("*OPC?")
 
-    def solo_channel(self, channel):
+    def solo_channel(self, channel: int) -> None:
         """Display only this analog channel: others and the digital pods off."""
         assert self.inst
         assert 1 <= channel <= 4
@@ -126,7 +149,13 @@ class KeysightMSO:
         for pod in (1, 2):
             self.inst.write(f":POD{pod}:DISPlay 0")
 
-    def prepare_channel(self, channel, reset=True, impedance=None, attenuation=None):
+    def prepare_channel(
+        self,
+        channel: int,
+        reset: bool = True,
+        impedance: str | None = None,
+        attenuation: float | None = None,
+    ) -> ProbeInfo:
         """Get to a known state with only this channel on, as Keysight's CAN FD
         app note starts: mask test off (exiting any eye test, so *RST can't
         wedge the scope), Default Setup unless reset is False, channel solo,
@@ -137,6 +166,7 @@ class KeysightMSO:
         for; pass it to check_probe() once set up, so an AutoProbe's own
         settings can't be silently undone.
         """
+        assert self.inst
         self.stop_mask_test()
         probe = self.probe_info(channel)
         if reset:
@@ -150,13 +180,22 @@ class KeysightMSO:
             probe = (probe[0], float(attenuation), probe[2])
         return probe
 
-    def check_probe(self, channel, before):
+    def check_probe(self, channel: int, before: ProbeInfo) -> None:
         if (after := self.probe_info(channel)) != before:
             raise RuntimeError(
                 f"CHAN{channel} probe settings changed: {before} -> {after}"
             )
 
-    def setup_canfd_decode(self, channel, nominal, data, sp, dsp, level, trigger):
+    def setup_canfd_decode(
+        self,
+        channel: int,
+        nominal: float,
+        data: float,
+        sp: float,
+        dsp: float,
+        level: float,
+        trigger: str,
+    ) -> None:
         """CAN FD (ISO) decode on serial bus 1, differential probe on channel.
 
         sp/dsp are sample points in percent. level is the decode threshold in
@@ -196,7 +235,7 @@ class KeysightMSO:
         if errs := self.errors():
             raise RuntimeError(f"CAN FD decode setup failed: {errs}")
 
-    def can_counts(self):
+    def can_counts(self) -> dict[str, float]:
         """Serial bus 1 CAN totals since the last reset_can_counts().
 
         Counted in hardware, so they cover all traffic, not just what was
@@ -215,25 +254,20 @@ class KeysightMSO:
             "utilization": float(q(":SBUS1:CAN:COUNt:UTILization?")),
         }
 
-    def reset_can_counts(self):
+    def reset_can_counts(self) -> None:
         assert self.inst
         self.inst.write(":SBUS1:CAN:COUNt:RESet")
 
-    def get_lister(self, timeout_ms=20000):
+    def get_lister(self, timeout_ms: int = 20000) -> str:
         """The decode lister for the current acquisition, as CSV text.
 
         Only ask after something has triggered: with no acquisition the query
         never answers.
         """
-        assert self.inst
-        saved, self.inst.timeout = self.inst.timeout, timeout_ms
-        try:
-            data = self.inst.query_binary_values(":LISTer:DATA?", datatype="B")
-        finally:
-            self.inst.timeout = saved
-        return bytes(data).decode("ascii", errors="replace")
+        lister = self._query_block(":LISTer:DATA?", timeout_ms)
+        return lister.decode("ascii", errors="replace")
 
-    def load_mask(self, mask_text, channel=1):
+    def load_mask(self, mask_text: str, channel: int = 1) -> None:
         """Load .msk file contents over SCPI, as recalling it from USB would.
 
         Front-panel recall substitutes the source channel for %d in the setup
@@ -248,13 +282,11 @@ class KeysightMSO:
         if errs := self.errors():
             raise RuntimeError(f"mask load failed: {errs}")
 
-    def get_mask(self):
+    def get_mask(self) -> str:
         """Currently loaded mask, as .msk file text."""
-        assert self.inst
-        data = self.inst.query_binary_values(":MTESt:DATA?", datatype="B")
-        return bytes(data).decode("ascii")
+        return self._query_block(":MTESt:DATA?").decode("ascii")
 
-    def mask_counts(self):
+    def mask_counts(self) -> tuple[int, int, float]:
         """(waveforms tested, waveforms failed, seconds tested) so far."""
         assert self.inst
         return (
@@ -263,11 +295,11 @@ class KeysightMSO:
             float(self.inst.query(":MTESt:COUNt:TIME?")),
         )
 
-    def reset_mask_counts(self):
+    def reset_mask_counts(self) -> None:
         assert self.inst
         self.inst.write(":MTESt:COUNt:RESet")
 
-    def start_canfd_eye(self, data_bitrate):
+    def start_canfd_eye(self, data_bitrate: float) -> None:
         """Start the CAN FD eye-diagram test sequence on the loaded mask.
 
         Send it on its own, never inside the :MTESt:DATA block: as part of the
@@ -280,7 +312,9 @@ class KeysightMSO:
         # Spelled as in Keysight's .msk files; the long form is undocumented.
         self.inst.write(f":MTES:TSEQ:CAN:FD {int(data_bitrate)}")
 
-    def wgen_arb(self, values, frequency, low, high):
+    def wgen_arb(
+        self, values: Sequence[float], frequency: float, low: float, high: float
+    ) -> None:
         """Play values (each -1..1, mapped onto low..high volts) on the built-in
         waveform generator, repeating at frequency, into a high-Z load."""
         assert self.inst
@@ -299,23 +333,25 @@ class KeysightMSO:
         if errs := self.errors():
             raise RuntimeError(f"wavegen setup failed: {errs}")
 
-    def wgen_off(self):
+    def wgen_off(self) -> None:
         assert self.inst
         self.inst.write(":WGEN:OUTPut 0")
 
-    def force_trigger(self):
+    def force_trigger(self) -> None:
         assert self.inst
         self.inst.write(":TRIG:FORC")
 
-    def single(self):
+    def single(self) -> None:
         assert self.inst
         self.inst.write(":SING")
 
-    def stop(self):
+    def stop(self) -> None:
         assert self.inst
         self.inst.write(":STOP")
 
-    def measure_channel(self, channel, measure: Measurement, *options):
+    def measure_channel(
+        self, channel: int, measure: Measurement, *options: str
+    ) -> float:
         assert self.inst
         assert 1 <= channel <= 4
         options_string = ",".join([*options, f"CHAN{channel}"])
@@ -330,7 +366,7 @@ class KeysightMSO:
             return v
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
     rm = pyvisa.ResourceManager("@py")
