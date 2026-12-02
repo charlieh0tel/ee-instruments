@@ -512,3 +512,97 @@ def test_waveform_refuses_a_zoomed_timebase() -> None:
     with pytest.raises(RuntimeError, match="timebase is WIND"):
         scope.setup_waveform(1)
     assert not any(w.startswith(":WAVeform") for w in resource.written)
+
+
+def commands(resource: FakeResource) -> list[str]:
+    """What was written other than queries."""
+    return [c for c in resource.written if not c.endswith("?")]
+
+
+def test_solo_channel_sets_and_reads_back_each_display() -> None:
+    scope, resource = opened()
+    scope.solo_channel(3)
+    assert commands(resource) == [
+        ":CHANnel1:DISPlay 0",
+        ":CHANnel2:DISPlay 0",
+        ":CHANnel3:DISPlay 1",
+        ":CHANnel4:DISPlay 0",
+        ":POD1:DISPlay 0",
+        ":POD2:DISPlay 0",
+    ]
+    assert ":POD2:DISPlay?" in resource.written
+
+
+def test_a_channel_left_on_raises() -> None:
+    scope, resource = opened()
+    resource.echo = lambda header, value: (
+        "1" if header == ":CHANnel2:DISPlay" else like_a_scope(header, value)
+    )
+    with pytest.raises(ScpiError, match="CHAN2 display: expected 0, read 1"):
+        scope.solo_channel(1)
+
+
+def unidentified_probe(channel: int) -> tuple[KeysightMSO, FakeResource]:
+    """A scope with the mask test off and, on the channel, a probe it cannot
+    identify, as *RST leaves it: 1:1 into 1 Mohm."""
+    scope, resource = opened()
+    resource.answers |= {
+        ":MTESt:ENABle?": "0",
+        f":CHANnel{channel}:PROBe:ID?": "NONE",
+        f":CHANnel{channel}:PROBe?": "+1.00E+00",
+        f":CHANnel{channel}:IMPedance?": "ONEM",
+    }
+    return scope, resource
+
+
+def test_prepare_channel_sets_and_reads_back_the_input() -> None:
+    scope, resource = unidentified_probe(2)
+    probe = scope.prepare_channel(2, impedance=Impedance.FIFTY, attenuation=10.0)
+    assert probe == ("NONE", 10.0, "FIFT")
+    written = commands(resource)
+    assert written[0] == "*RST"
+    assert written[-2:] == [":CHANnel2:IMPedance FIFTy", ":CHANnel2:PROBe 10.0"]
+    assert ":CHANnel2:DISPlay 1" in written
+    scope.check_probe(2, probe)
+
+
+def test_prepare_channel_without_a_reset_or_an_input() -> None:
+    scope, resource = unidentified_probe(1)
+    assert scope.prepare_channel(1, reset=False) == ("NONE", 1.0, "ONEM")
+    assert not any(
+        c.startswith(("*RST", ":CHANnel1:IMP", ":CHANnel1:PROB"))
+        for c in commands(resource)
+    )
+
+
+def test_prepare_channel_leaves_a_ratio_that_is_already_so() -> None:
+    scope, resource = unidentified_probe(1)
+    resource.answers[":CHANnel1:PROBe?"] = "+10.0E+00"
+    resource.refused.add(":CHANnel1:PROBe")
+    probe = scope.prepare_channel(1, impedance=Impedance.FIFTY, attenuation=10.0)
+    assert probe == ("NONE", 10.0, "FIFT")
+    assert ":CHANnel1:PROBe 10.0" not in resource.written
+
+
+def test_prepare_channel_raises_on_a_refused_ratio() -> None:
+    scope, resource = unidentified_probe(1)
+    resource.refused.add(":CHANnel1:PROBe")
+    with pytest.raises(ScpiError, match="settings refused"):
+        scope.prepare_channel(1, attenuation=10.0)
+
+
+def test_prepare_channel_raises_on_an_impedance_not_taken() -> None:
+    scope, resource = unidentified_probe(1)
+    resource.echo = lambda header, value: (
+        "ONEM" if header == ":CHANnel1:IMPedance" else like_a_scope(header, value)
+    )
+    with pytest.raises(ScpiError, match="CHAN1 impedance: expected FIFTy, read ONEM"):
+        scope.prepare_channel(1, impedance=Impedance.FIFTY)
+
+
+def test_check_probe_raises_on_a_change() -> None:
+    scope, resource = unidentified_probe(1)
+    probe = scope.prepare_channel(1, reset=False)
+    resource.answers[":CHANnel1:PROBe?"] = "+10.0E+00"
+    with pytest.raises(RuntimeError, match="probe settings changed"):
+        scope.check_probe(1, probe)
