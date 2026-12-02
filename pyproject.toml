@@ -79,6 +79,7 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = [
     "ee_instruments.dmm",
+    "ee_instruments.hp_8662a",
     "ee_instruments.keithley_2015",
     "ee_instruments.rs_smb100a",
     "ee_instruments.scpi",

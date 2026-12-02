@@ -6,7 +6,7 @@ nothing set here is verified.
 
 import sys
 import time
-from typing import Self
+from typing import Any, Self
 
 import vxi11
 
@@ -17,10 +17,12 @@ class HP8662A(SignalGenerator):
     FREQUENCY_RANGE_HZ = (10e3, 1280e6)
     POWER_RANGE_DBM = (-129.9, 19.9)
 
-    def __init__(self, resource_name):
+    def __init__(self, resource_name: str) -> None:
         self.resource_name = resource_name
-        self.inst = None
-        self.power_dBm = None
+        # vxi11.Instrument, untyped; None until open.
+        self.inst: Any = None
+        # The level AP sends when the output turns on.
+        self.power_dBm: float | None = None
         self.first_ap_quirk = True
 
     def open(self) -> Self:
@@ -28,32 +30,32 @@ class HP8662A(SignalGenerator):
         self.inst = vxi11.Instrument(self.resource_name)
         return self
 
-    def close(self):
+    def close(self) -> None:
         if self.inst:
             self.inst.local()
             self.inst.close()
         self.inst = None
 
-    def _write_string(self, s):
+    def _write_string(self, s: str) -> None:
         assert self.inst
         # print(s)
         self.inst.write_raw(s.encode("ascii"))
 
-    def reset(self):
+    def reset(self) -> None:
         assert self.inst
         self.inst.clear()
 
-    def system_preset(self):
+    def system_preset(self) -> None:
         assert self.inst
         self._write_string("SP00\n")
         time.sleep(0.1)
         self._write_string("AO\n")
 
-    def _set_frequency(self, frequency_hz: float):
+    def _set_frequency(self, frequency_hz: float) -> None:
         assert self.inst
         self._write_string(f"FR{frequency_hz}HZ\n")
 
-    def set_output(self, on: bool):
+    def set_output(self, on: bool) -> None:
         assert self.inst
         if on:
             assert self.power_dBm is not None
@@ -66,7 +68,7 @@ class HP8662A(SignalGenerator):
         else:
             self._write_string("AO\n")
 
-    def _set_power(self, power_dBm: float):
+    def _set_power(self, power_dBm: float) -> None:
         # Applied when the output turns on: AP sets the level and turns it on.
         self.power_dBm = power_dBm
 
@@ -80,13 +82,14 @@ class HP8663A(HP8662A):
     # Data sheet, "Absolute Level Accuracy": +16 to -119.9 dBm specified.
     POWER_RANGE_DBM = (-129.9, 16.0)
 
-    def status(self):
+    def status(self) -> str:
         """Returns the STATUS key message, "SS,HHH,M" (program code MS)."""
         assert self.inst
         self._write_string("MS\n")
-        return self.inst.read().strip()
+        message: str = self.inst.read().strip()
+        return message
 
-    def set_fm(self, rate_hz: float, deviation_hz: float):
+    def set_fm(self, rate_hz: float, deviation_hz: float) -> None:
         """
         Frequency modulates from the internal modulation oscillator.
 
@@ -110,7 +113,7 @@ class HP8663A(HP8662A):
             )
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
     resource_name = argv[1] if len(argv) >= 2 else "tcpip::e5810a::gpib0,25::instr"
