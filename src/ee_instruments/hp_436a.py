@@ -1,6 +1,7 @@
 import sys
 import time
 from enum import IntEnum
+from typing import Any, Self
 
 import vxi11
 
@@ -55,40 +56,42 @@ class HP436A:
         dbRef = ord("C")
         dBm = ord("D")
 
-    def __init__(self, resource_name):
+    def __init__(self, resource_name: str) -> None:
         self.resource_name = resource_name
-        self.inst = None
+        # vxi11.Instrument, untyped; None until open.
+        self.inst: Any = None
 
-    def __enter__(self, *args):
-        return self.open(*args)
+    def __enter__(self) -> Self:
+        return self.open()
 
-    def __exit__(self, *args):
+    def __exit__(self, *args: object) -> None:
         self.close()
 
-    def open(self):
+    def open(self) -> Self:
         assert self.inst is None
         self.inst = vxi11.Instrument(self.resource_name)
         self.inst.clear()
         return self
 
-    def close(self):
+    def close(self) -> None:
         if self.inst:
             self.inst.local()
             self.inst.close()
         self.inst = None
 
-    def _write_bytes(self, b):
+    def _write_bytes(self, b: bytes) -> None:
         assert self.inst
         self.inst.write_raw(b)
 
-    def _write_byte(self, b):
+    def _write_byte(self, b: int) -> None:
         self._write_bytes(bytes([b]))
 
-    def _read(self):
+    def _read(self) -> bytes:
         assert self.inst
-        return self.inst.read_raw(num=14)
+        message: bytes = self.inst.read_raw(num=14)
+        return message
 
-    def zero_meter(self, timeout_seconds=20.0):
+    def zero_meter(self, timeout_seconds: float = 20.0) -> None:
         timeout_at = time.time() + timeout_seconds
         # Following Figure 3-8 of 436A Power Meter Operating and Service Manual.
         while True:
@@ -106,7 +109,7 @@ class HP436A:
             if status < self.StatusOutput.AutoZeroNormalRange1:
                 break
 
-    def read_with_settling_dBm(self, timeout_seconds=100.0):
+    def read_with_settling_dBm(self, timeout_seconds: float = 100.0) -> float:
         timeout_at = time.time() + timeout_seconds
         # Following Figure 3-8 of 436A Power Meter Operating and Service Manual.
         self._write_bytes(b"9D+V")
@@ -122,23 +125,23 @@ class HP436A:
             if abs(last_mantissa - mantissa) <= 1:
                 return value
 
-    def set_range(self, range: Range):
+    def set_range(self, range: Range) -> None:
         self._write_byte(range.value)
 
-    def set_mode(self, mode: Mode):
+    def set_mode(self, mode: Mode) -> None:
         self._write_byte(mode.value)
 
-    def set_cal_factor(self, cal_factor: CalFactor):
+    def set_cal_factor(self, cal_factor: CalFactor) -> None:
         self._write_byte(cal_factor.value)
 
-    def set_rate(self, rate: Rate):
+    def set_rate(self, rate: Rate) -> None:
         self._write_byte(rate.value)
 
-    def read(self):
+    def read(self) -> "Reading":
         return self.ParseMessage(self._read())
 
     @classmethod
-    def ParseMessage(cls, b: bytes):
+    def ParseMessage(cls, b: bytes) -> "Reading":
         try:
             assert len(b) == 14
             status = cls.StatusOutput(b[0])
@@ -157,7 +160,18 @@ class HP436A:
             raise
 
 
-def main(argv=None):
+# A parsed output message: (value, status, range, mode, mantissa, exponent).
+Reading = tuple[
+    float,
+    HP436A.StatusOutput,
+    HP436A.RangeOutput,
+    HP436A.ModeOutput,
+    float,
+    float,
+]
+
+
+def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
     resource_name = argv[1] if len(argv) >= 2 else "tcpip::e5810a::gpib0,13::instr"
