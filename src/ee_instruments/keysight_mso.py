@@ -21,6 +21,7 @@ import pyvisa
 from pyvisa.resources import MessageBasedResource
 
 from ee_instruments.scpi import (
+    EXACT,
     Numeric,
     ScpiInstrument,
     Setting,
@@ -57,6 +58,17 @@ READBACK_REL_TOL = 0.005
 # An offset, a position or a trigger level reads back within this much of a
 # division, unless the scope clamped it to its range.
 TOLERANCE_DIV = 0.01
+# The serial bus the CAN decoder runs on, of two.
+CAN_BUS = "SBUS1"
+# A CAN channel's volts per division, and the magnitude of its offset, as the
+# eye-test masks set them: the dominant level on screen.  *RST leaves 5 V/div
+# times the probe ratio: at 10:1 an ADC step is ~1.6 V and the decoder sees
+# nothing.
+CAN_SCALE_V = 0.6
+# How far, in percent of a bit, a CAN sample point may read back from the one
+# set.  The data phase's is wider: the guide gives it as even percentages.
+SAMPLE_POINT_TOL_PCT = 0.05
+FD_SAMPLE_POINT_TOL_PCT = 1.0
 
 
 class Measurement(StrEnum):
@@ -80,20 +92,6 @@ class Measurement(StrEnum):
     VPP = auto()
     VRMS = auto()
     VTOP = auto()
-
-
-@dataclass(frozen=True)
-class CanFdBus:
-    """A CAN FD bus, as the decoder needs it."""
-
-    nominal_bps: float
-    data_bps: float
-    # Sample points, percent of a bit: arbitration phase, data phase.
-    sample_point_pct: float
-    data_sample_point_pct: float
-    # Decode threshold, V: its sign picks dominant-high (DIFH) or dominant-low
-    # (DIFL) probing.
-    level_v: float
 
 
 # Rise times from 10% to 90% of the swing: the scope's standard thresholds,
@@ -407,6 +405,112 @@ class EdgeTrigger:
         ]
 
 
+class CanTrigger(StrEnum):
+    """What the CAN decoder triggers on, as :SBUS<n>:CAN:TRIGger spells it."""
+
+    SOF = "SOF"
+    EOF = "EOF"
+    ID_DATA = "IDData"
+    DATA = "DATA"
+    FD_DATA = "FDData"
+    ID_REMOTE = "IDRemote"
+    ID_EITHER = "IDEither"
+    ERROR_FRAME = "ERRor"
+    ACK_ERROR = "ACKerror"
+    FORM_ERROR = "FORMerror"
+    STUFF_ERROR = "STUFferror"
+    CRC_ERROR = "CRCerror"
+    # An ACK, form, stuff or CRC error.
+    SPEC_ERROR = "SPECerror"
+    # A spec error or an error frame.
+    ALL_ERRORS = "ALLerrors"
+    BRS_BIT = "BRSBit"
+    CRC_DELIMITER = "CRCDbit"
+    ESI_ACTIVE = "EBActive"
+    ESI_PASSIVE = "EBPassive"
+    OVERLOAD = "OVERload"
+
+
+@dataclass(frozen=True)
+class CanFdBus:
+    """A CAN FD bus, as the decoder needs it."""
+
+    nominal_bps: float
+    data_bps: float
+    # Sample points, percent of a bit: arbitration phase, data phase.
+    sample_point_pct: float
+    data_sample_point_pct: float
+    # Decode threshold, V: its sign picks dominant-high (DIFH) or dominant-low
+    # (DIFL) probing.
+    level_v: float
+
+    @property
+    def dominant_high(self) -> bool:
+        return self.level_v > 0
+
+    def vertical_settings(self, channel: int) -> list[Setting]:
+        """The channel's scale and offset: the dominant level on screen."""
+        offset_v = CAN_SCALE_V if self.dominant_high else -CAN_SCALE_V
+        return _vertical_settings(channel, CAN_SCALE_V, offset_v)
+
+    def settings(self, channel: int) -> list[Setting]:
+        """ISO CAN FD decode of a differential probe on the channel."""
+        _check_channel(channel)
+        header = f":{CAN_BUS}:CAN"
+        return [
+            Setting.scpi("bus mode", f":{CAN_BUS}:MODE", "CAN", same_text),
+            Setting.scpi(
+                "CAN source", f"{header}:SOURce", f"CHANnel{channel}", same_keyword
+            ),
+            Setting.scpi(
+                "CAN signal",
+                f"{header}:SIGNal:DEFinition",
+                "DIFH" if self.dominant_high else "DIFL",
+                same_text,
+            ),
+            Setting.scpi(
+                "CAN bit rate",
+                f"{header}:SIGNal:BAUDrate",
+                int(self.nominal_bps),
+                EXACT,
+            ),
+            Setting.scpi(
+                "CAN FD bit rate",
+                f"{header}:SIGNal:FDBaudrate",
+                int(self.data_bps),
+                EXACT,
+            ),
+            Setting.scpi(
+                "CAN sample point",
+                f"{header}:SAMPlepoint",
+                self.sample_point_pct,
+                Numeric(abs_tol=SAMPLE_POINT_TOL_PCT),
+            ),
+            Setting.scpi(
+                "CAN FD sample point",
+                f"{header}:FDSPoint",
+                self.data_sample_point_pct,
+                Numeric(abs_tol=FD_SAMPLE_POINT_TOL_PCT),
+            ),
+            Setting.scpi("CAN FD standard", f"{header}:FDSTandard", "ISO", same_text),
+        ]
+
+
+def _decode_display_settings(bus: bool, lister: bool) -> list[Setting]:
+    """The CAN bus's decode on screen, and in the lister, which shows only a
+    displayed bus: so the bus first to turn on, the lister first to turn
+    off."""
+    if lister and not bus:
+        raise ValueError("the lister shows only a displayed bus")
+    settings = [
+        _display_setting(CAN_BUS, f":{CAN_BUS}", bus),
+        Setting.scpi(
+            "lister", ":LISTer:DISPlay", CAN_BUS if lister else "OFF", same_text
+        ),
+    ]
+    return settings if lister else settings[::-1]
+
+
 class KeysightMSO(ScpiInstrument):
     # pyvisa's 2 s default is tight for slow replies, and over USB a timed-out
     # query leaves the scope's USB interface dead until it is rebooted.
@@ -563,41 +667,33 @@ class KeysightMSO(ScpiInstrument):
                 f"CHAN{channel} probe settings changed: {before} -> {after}"
             )
 
-    def setup_canfd_decode(self, channel: int, bus: CanFdBus, trigger: str) -> None:
-        """CAN FD (ISO) decode on serial bus 1, differential probe on channel.
-
-        trigger is a :SBUS1:CAN:TRIGger value, e.g. ALLerrors.
+    def setup_canfd_decode(
+        self, channel: int, bus: CanFdBus, trigger: CanTrigger
+    ) -> None:
+        """CAN FD (ISO) decode on serial bus 1, differential probe on channel,
+        shown on screen and in the lister, triggering on `trigger`, running.
+        Each setting is read back; raises ScpiError if any is refused or
+        reads back otherwise.
         """
-        _check_channel(channel)
-        level = bus.level_v
-        src = f"CHAN{channel}"
         self.clear_errors()  # stale entries, e.g. from an earlier session
-        # As the eye-test masks do: 600 mV/div, dominant level on screen.
-        # *RST leaves 5 V/div, times the probe ratio: at 10:1 an ADC step is
-        # ~1.6 V and the decoder sees nothing.
-        self.write(f":CHANnel{channel}:SCALe 0.6")
-        self.write(f":CHANnel{channel}:OFFSet {0.6 if level > 0 else -0.6}")
-        # The decoder thresholds at the channel's trigger level.
-        self.write(":TRIGger:MODE EDGE")
-        self.write(f":TRIGger:EDGE:SOURce {src}")
-        self.write(f":TRIGger:EDGE:LEVel {level}")
-        for cmd in (
-            ":SBUS1:MODE CAN",
-            f":SBUS1:CAN:SOURce {src}",
-            f":SBUS1:CAN:SIGNal:DEFinition {'DIFH' if level > 0 else 'DIFL'}",
-            f":SBUS1:CAN:SIGNal:BAUDrate {int(bus.nominal_bps)}",
-            f":SBUS1:CAN:SIGNal:FDBaudrate {int(bus.data_bps)}",
-            f":SBUS1:CAN:SAMPlepoint {bus.sample_point_pct}",
-            f":SBUS1:CAN:FDSPoint {bus.data_sample_point_pct}",
-            ":SBUS1:CAN:FDSTandard ISO",
-            ":SBUS1:DISPlay 1",
-            ":LISTer:DISPlay SBUS1",
-            ":TRIGger:MODE SBUS1",
-            f":SBUS1:CAN:TRIGger {trigger}",
-            ":TRIGger:SWEep NORMal",
-            ":RUN",
-        ):
-            self.write(cmd)
+        # The decoder thresholds at the channel's trigger level, so that is
+        # set, as an edge trigger's, before the trigger goes to the bus.
+        edge = EdgeTrigger(channel, bus.level_v, sweep=Sweep.NORMAL)
+        self.set_and_verify(
+            [*bus.vertical_settings(channel), *edge.settings(CAN_SCALE_V)]
+        )
+        self.set_and_verify(
+            [
+                *bus.settings(channel),
+                *_decode_display_settings(bus=True, lister=True),
+                Setting.scpi("trigger mode", ":TRIGger:MODE", CAN_BUS, same_text),
+                Setting.scpi(
+                    "CAN trigger", f":{CAN_BUS}:CAN:TRIGger", trigger, same_keyword
+                ),
+            ]
+        )
+        # :RUN has no query.
+        self.run()
         self.check_errors("CAN FD decode setup failed")
 
     def can_counts(self) -> dict[str, float]:

@@ -75,6 +75,10 @@ the self-test loopback nothing is listening, so only spec errors appear there.
   any eye test, does a Default Setup unless `--no-reset`, turns the other
   channels off, and stops if the probe's reported settings changed.
 
+Every decoder setting is read back after it is set; one the scope refused or
+changed stops the run with an error naming it. The data sample point may read
+back up to 1 % off: the programmer's guide gives it as even percentages.
+
 ## Self-test without a bus
 
 With Gen Out cabled to channel 1 (see the eye-testing doc), play a frame and

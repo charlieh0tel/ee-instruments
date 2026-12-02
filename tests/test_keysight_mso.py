@@ -12,6 +12,7 @@ from ee_instruments import keysight_mso
 from ee_instruments.keysight_mso import (
     AcquireType,
     CanFdBus,
+    CanTrigger,
     ChannelSetup,
     Coupling,
     Edge,
@@ -77,6 +78,11 @@ def opened() -> tuple[KeysightMSO, FakeResource]:
     return KeysightMSO(FakeManager(resource), RESOURCE).open(), resource
 
 
+def commands(resource: FakeResource) -> list[str]:
+    """What was written other than queries."""
+    return [c for c in resource.written if not c.endswith("?")]
+
+
 def test_open_neither_clears_nor_writes() -> None:
     resource = FakeResource()
     with KeysightMSO(FakeManager(resource), RESOURCE):
@@ -139,36 +145,99 @@ def test_wgen_values_out_of_range_raise_before_sending() -> None:
     assert resource.written == []
 
 
-def test_canfd_decode_from_the_bus() -> None:
+def test_canfd_decode_sets_and_reads_back_each_setting() -> None:
     scope, resource = opened()
     bus = CanFdBus(500e3, 2e6, 80.0, 75.0, -0.7)
-    scope.setup_canfd_decode(2, bus, "ALLerrors")
-    for command in (
+    scope.setup_canfd_decode(2, bus, CanTrigger.ALL_ERRORS)
+    assert commands(resource) == [
+        ":CHANnel2:SCALe 0.6",
         ":CHANnel2:OFFSet -0.6",
+        ":TRIGger:MODE EDGE",
+        ":TRIGger:EDGE:SOURce CHANnel2",
+        ":TRIGger:EDGE:SLOPe POSitive",
         ":TRIGger:EDGE:LEVel -0.7",
-        ":SBUS1:CAN:SOURce CHAN2",
+        ":TRIGger:SWEep NORMal",
+        ":SBUS1:MODE CAN",
+        ":SBUS1:CAN:SOURce CHANnel2",
         ":SBUS1:CAN:SIGNal:DEFinition DIFL",
         ":SBUS1:CAN:SIGNal:BAUDrate 500000",
         ":SBUS1:CAN:SIGNal:FDBaudrate 2000000",
         ":SBUS1:CAN:SAMPlepoint 80.0",
         ":SBUS1:CAN:FDSPoint 75.0",
+        ":SBUS1:CAN:FDSTandard ISO",
+        ":SBUS1:DISPlay 1",
+        ":LISTer:DISPlay SBUS1",
+        ":TRIGger:MODE SBUS1",
         ":SBUS1:CAN:TRIGger ALLerrors",
-    ):
-        assert command in resource.written
+        ":RUN",
+    ]
+    # The level is read back while the trigger is still the edge's.
+    written = resource.written
+    assert written.index(":TRIGger:EDGE:LEVel?") < written.index(":SBUS1:MODE CAN")
+    assert resource.answers[":SBUS1:CAN:TRIGger?"] == "ALL"
+    assert written[-1] == "SYST:ERR?"
 
 
 def test_canfd_decode_dominant_high() -> None:
     scope, resource = opened()
-    scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), "SOF")
+    scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), CanTrigger.SOF)
     assert ":SBUS1:CAN:SIGNal:DEFinition DIFH" in resource.written
     assert ":CHANnel1:OFFSet 0.6" in resource.written
 
 
-def test_canfd_decode_raises_on_a_queued_error() -> None:
+def test_canfd_decode_raises_on_a_refused_setting() -> None:
     scope, resource = opened()
     resource.refused.add(":SBUS1:CAN:TRIGger")
+    with pytest.raises(ScpiError, match="settings refused"):
+        scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), CanTrigger.SOF)
+    assert ":RUN" not in resource.written
+
+
+def scope_answering(header: str, answer: str) -> tuple[KeysightMSO, FakeResource]:
+    """A scope that reads `header` back as `answer`, whatever was set."""
+    scope, resource = opened()
+    resource.echo = lambda h, value: answer if h == header else like_a_scope(h, value)
+    return scope, resource
+
+
+@pytest.mark.parametrize(
+    ("header", "answer", "match"),
+    [
+        (":SBUS1:CAN:SIGNal:BAUDrate", "+1000100", "CAN bit rate: expected 1000000"),
+        (":SBUS1:CAN:SAMPlepoint", "+7.45E+01", "CAN sample point: expected 75.0"),
+        (":SBUS1:CAN:FDSPoint", "+6.80E+01", "CAN FD sample point: expected 70.0"),
+        (":SBUS1:CAN:SIGNal:DEFinition", "DIFL", "CAN signal: expected DIFH"),
+        (":LISTer:DISPlay", "OFF", "lister: expected SBUS1, read OFF"),
+        (":TRIGger:MODE", "EDGE", "trigger mode: expected SBUS1, read EDGE"),
+    ],
+)
+def test_canfd_decode_raises_on_a_setting_read_back_otherwise(
+    header: str, answer: str, match: str
+) -> None:
+    scope, _ = scope_answering(header, answer)
+    with pytest.raises(ScpiError, match=match):
+        scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), CanTrigger.SOF)
+
+
+def test_canfd_decode_takes_an_fd_sample_point_a_percent_off() -> None:
+    scope, _ = scope_answering(":SBUS1:CAN:FDSPoint", "+7.60E+01")
+    scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 75.0, 0.7), CanTrigger.SOF)
+
+
+def test_canfd_decode_raises_on_an_error_queued_by_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope, resource = opened()
+    monkeypatch.setattr(scope, "run", lambda: resource.errors.append(UNDEFINED_HEADER))
     with pytest.raises(ScpiError, match="decode setup failed"):
-        scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), "BOGUS")
+        scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), CanTrigger.SOF)
+
+
+@pytest.mark.parametrize("trigger", list(CanTrigger))
+def test_a_can_trigger_reads_back_in_its_short_form(trigger: CanTrigger) -> None:
+    scope, resource = opened()
+    scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), trigger)
+    assert f":SBUS1:CAN:TRIGger {trigger}" in resource.written
 
 
 def scope_measuring(
@@ -512,11 +581,6 @@ def test_waveform_refuses_a_zoomed_timebase() -> None:
     with pytest.raises(RuntimeError, match="timebase is WIND"):
         scope.setup_waveform(1)
     assert not any(w.startswith(":WAVeform") for w in resource.written)
-
-
-def commands(resource: FakeResource) -> list[str]:
-    """What was written other than queries."""
-    return [c for c in resource.written if not c.endswith("?")]
 
 
 def test_solo_channel_sets_and_reads_back_each_display() -> None:
