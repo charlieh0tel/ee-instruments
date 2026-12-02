@@ -44,6 +44,7 @@ from ee_instruments.tic import (
     CHANNELS,
     Channel,
     Coupling,
+    Measurement,
     Slope,
     TimeIntervalCounter,
 )
@@ -216,10 +217,12 @@ def main(argv: list[str] | None = None) -> int:
             c = args.channel
             set_channel(counter, c, channel(levels[c], args.impedance[c]))
             return 0
-        start, stop = (channel(levels[c], args.impedance[c]) for c in CHANNELS)
-        counter.configure(start, stop)
+        measurement = Measurement(
+            *(channel(levels[c], args.impedance[c]) for c in CHANNELS)
+        )
+        counter.configure(measurement)
         print(f"{args.model}: every setting verified")
-        for c, wanted in zip(CHANNELS, (start, stop), strict=True):
+        for c, wanted in measurement.channels().items():
             print(
                 f"CH{c} {wanted.level_v:.3f} V, {wanted.impedance_ohm:g} ohm,"
                 f" {wanted.slope.name.lower()} edge, {wanted.coupling} coupled"

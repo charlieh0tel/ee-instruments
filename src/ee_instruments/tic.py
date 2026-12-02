@@ -57,6 +57,18 @@ class Channel:
     impedance_ohm: float
 
 
+@dataclass(frozen=True)
+class Measurement:
+    """A time interval from `start` on channel 1 to `stop` on channel 2."""
+
+    start: Channel
+    stop: Channel
+
+    def channels(self) -> dict[int, Channel]:
+        """Each input's settings, by channel number."""
+        return dict(zip(CHANNELS, (self.start, self.stop), strict=True))
+
+
 class TimeIntervalCounter(ScpiInstrument, ABC):
     """A counter measuring the time interval from channel 1 to channel 2."""
 
@@ -110,22 +122,25 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
     def trigger_settings(self) -> list[Setting]:
         """Arming and counts, after the inputs."""
 
-    def settings(self, start: Channel, stop: Channel) -> list[Setting]:
-        """Every setting of the measurement, start on 1 and stop on 2."""
+    def settings(self, measurement: Measurement) -> list[Setting]:
+        """Every setting of the measurement."""
         return [
             *self.function_settings(),
-            *self.channel_settings(1, start),
-            *self.channel_settings(2, stop),
+            *(
+                s
+                for c, channel in measurement.channels().items()
+                for s in self.channel_settings(c, channel)
+            ),
             *self.trigger_settings(),
         ]
 
-    def configure(self, start: Channel, stop: Channel) -> None:
+    def configure(self, measurement: Measurement) -> None:
         """Reset, set and verify; raises SettingsMismatch on any difference."""
         self._check_model()
         for command in self.prepare():
             self.write(command)
         self.wait()
-        self.set_and_verify(self.settings(start, stop))
+        self.set_and_verify(self.settings(measurement))
 
     def set_channel(self, c: int, channel: Channel) -> None:
         """Set and verify input `c` alone: no abort or reset, so the rest of
