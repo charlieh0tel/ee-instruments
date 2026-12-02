@@ -214,11 +214,15 @@ class Dmm(ScpiInstrument):
         self.write(":INIT")
 
     def trigger(self) -> None:
-        """A bus trigger, for TriggerSource.BUS, after initiate()."""
+        """A bus trigger, for TriggerSource.BUS, after initiate().  A meter
+        may ignore one sent while it is still measuring (the Keithley 2015
+        does)."""
         self.write("*TRG")
 
     def fetch_values(self) -> list[float]:
-        """The readings initiate() took, once all are in."""
+        """The readings initiate() took, once all are in; of several
+        triggers, a meter may keep the last one's only (the Keithley 2015
+        does)."""
         return readings(self.query(":FETC?"))
 
     def read_values(self) -> list[float]:

@@ -1,6 +1,14 @@
 """Keithley 2015 THD multimeter: a SCPI DMM with a distortion analyzer.
 
 Commands are from the user's manual, 2015-900-01.
+
+Tried on a 2015 (firmware B15): terminals(), autozero, trigger delays (read
+back to 1 ms), several readings by READ? and by INIT and FETCh?, bus and
+external trigger sources, and each frequency and period aperture.
+
+With a trigger count above 1, FETCh? returns the last trigger's samples only.
+A *TRG sent while the samples of the one before are still being taken is
+ignored (error -211), and the meter goes on waiting for it.
 """
 
 from enum import StrEnum
