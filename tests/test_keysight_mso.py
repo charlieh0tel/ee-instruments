@@ -440,6 +440,7 @@ def test_waveform_sets_up_fetches_and_scales(monkeypatch: pytest.MonkeyPatch) ->
     scope, resource = opened()
     blocks = FakeBlocks([-1000, 0, 2000])
     monkeypatch.setattr(scope, "message_based", lambda: blocks)
+    resource.answers[":TIMebase:MODE?"] = "MAIN"
     resource.answers[":WAVeform:PREamble?"] = (
         "+1,+0,+3,+1,+1.0E-09,-1.0E-09,+0,+1.0E-03,+0.0E+00,+0"
     )
@@ -498,3 +499,11 @@ def test_no_result_is_infinite(answer: str, value: float) -> None:
     scope, resource = opened()
     resource.answers[":MEAS:period? CHAN1"] = answer
     assert scope.measure_channel(1, Measurement.PERIOD) == value
+
+
+def test_waveform_refuses_a_zoomed_timebase() -> None:
+    scope, resource = opened()
+    resource.answers[":TIMebase:MODE?"] = "WIND"
+    with pytest.raises(RuntimeError, match="timebase is WIND"):
+        scope.setup_waveform(1)
+    assert not any(w.startswith(":WAVeform") for w in resource.written)

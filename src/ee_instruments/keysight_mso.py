@@ -690,10 +690,16 @@ class KeysightMSO(ScpiInstrument):
     def setup_waveform(self, channel: int) -> None:
         """Waveform transfers from an analog channel: signed 16-bit words,
         least significant byte first, as many points as there are.  The full
-        record needs the scope stopped, :TIMebase:MODE MAIN and no peak
-        detection; otherwise the transfer is the 62,500-point measurement
-        record at most."""
+        record needs the scope stopped and no peak detection; otherwise the
+        transfer is the 62,500-point measurement record at most.
+
+        Raises RuntimeError unless the timebase is the main one: zoomed, the
+        transfer is the zoom window's record.
+        """
         _check_channel(channel)
+        mode = self.query(":TIMebase:MODE?")
+        if not same_text("MAIN", mode):
+            raise RuntimeError(f"{self.resource_name}: timebase is {mode}, not MAIN")
         self.set_and_verify(
             [
                 Setting.scpi(
