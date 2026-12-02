@@ -33,7 +33,9 @@ uv run hp_436a tcpip::e5810a::gpib0,13::instr
 uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml
 ```
 
-As a library: `from ee_instruments.keysight_mso import KeysightMSO`. Extras
+As a library: `from ee_instruments.keysight_mso import KeysightMSO`.  The
+package is typed (`py.typed`); the modules on the strict list in
+`pyproject.toml` are fully annotated.  Extras
 beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
 (rf_sensors/runs/).
 
