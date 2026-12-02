@@ -5,7 +5,12 @@ import pytest
 from fake_scpi import FakeManager, FakeResource
 
 from ee_instruments.dmm import Dmm, Function
-from ee_instruments.keithley_2015 import Distortion, DistortionUnit, Keithley2015
+from ee_instruments.keithley_2015 import (
+    Distortion,
+    DistortionUnit,
+    Fundamental,
+    Keithley2015,
+)
 from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::gateway::gpib0,22::INSTR"
@@ -100,13 +105,23 @@ def test_keithley_2015_distortion() -> None:
         ":SENS:DIST:HCO:STAT ON",
     ):
         assert command in resource.written
-    # With no frequency given, the fundamental is acquired once.
+    # By default the fundamental is acquired once.
+    assert ":SENS:DIST:FREQ:AUTO OFF" in resource.written
     assert ":SENS:DIST:FREQ:ACQ" in resource.written
 
 
 def test_keithley_2015_at_a_given_frequency_in_percent() -> None:
     k, resource = opened(Keithley2015)
-    k.configure_distortion(Distortion.THD, DistortionUnit.PERCENT, frequency_hz=1000.0)
+    k.configure_distortion(Distortion.THD, DistortionUnit.PERCENT, fundamental=1000.0)
     assert ":SENS:DIST:FREQ 1000.0" in resource.written
     assert ":UNIT:DIST PERCent" in resource.written
+    assert ":SENS:DIST:FREQ:AUTO OFF" in resource.written
     assert ":SENS:DIST:FREQ:ACQ" not in resource.written
+
+
+def test_keithley_2015_acquires_the_fundamental_before_every_reading() -> None:
+    k, resource = opened(Keithley2015)
+    k.configure_distortion(Distortion.SINAD, fundamental=Fundamental.AUTO)
+    assert ":SENS:DIST:FREQ:AUTO ON" in resource.written
+    assert ":SENS:DIST:FREQ:ACQ" not in resource.written
+    assert not any(c.startswith(":SENS:DIST:FREQ ") for c in resource.written)
