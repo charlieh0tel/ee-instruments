@@ -1,0 +1,227 @@
+import dataclasses
+from collections.abc import Callable
+
+import pytest
+from fake_scpi import FakeManager, FakeResource, like_a_counter
+
+from ee_instruments.hp_53132a import HP53132A
+from ee_instruments.keysight_53230a import Keysight53230A
+from ee_instruments.scpi import ScpiError
+from ee_instruments.tic import (
+    MEASUREMENT_TIMEOUT_S,
+    Channel,
+    Coupling,
+    SettingsMismatch,
+    Slope,
+    TimeIntervalCounter,
+)
+
+RESOURCE = "TCPIP::gateway::gpib0,3::INSTR"
+HIGH_IMPEDANCE_OHM = 1e6
+FIFTY_OHM = 50.0
+START = Channel(1.285, Slope.POSITIVE, Coupling.DC, HIGH_IMPEDANCE_OHM)
+STOP = Channel(1.435, Slope.NEGATIVE, Coupling.AC, FIFTY_OHM)
+IDN = {
+    Keysight53230A: "Agilent Technologies,53230A,MY00000000,02.05-1519.666-1.19",
+    HP53132A: "HEWLETT-PACKARD,53132A,0,4613",
+}
+COUNTERS = sorted(IDN, key=lambda c: c.MODEL)
+TI_S = "+1.23456789012E-006"
+
+
+def like_these_counters(header: str, value: str) -> str:
+    """like_a_counter, and the 53132A's :FUNC? leaves out the channels."""
+    return '"TINT"' if header == ":FUNC" else like_a_counter(header, value)
+
+
+def counter(
+    cls: type[TimeIntervalCounter],
+    echo: Callable[[str, str], str] = like_these_counters,
+) -> tuple[TimeIntervalCounter, FakeResource]:
+    resource = FakeResource(idn=IDN[cls], echo=echo)
+    # The 53230A's CONF? describes the measurement CONF:TINT set up.
+    resource.answers["CONF?"] = '"TINT (@1),(@2)"'
+    return cls(FakeManager(resource), RESOURCE).open(), resource
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_configure_resets_sets_and_verifies(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    instrument.configure(START, STOP)
+    settings = instrument.settings(START, STOP)
+    commands = [s.command for s in settings]
+    first = resource.written.index("ABOR")
+    assert resource.written[first : first + 3] == ["ABOR", "*RST", "*CLS"]
+    assert all(c in resource.written for c in commands)
+    assert resource.written[-len(settings) :] == [s.query for s in settings]
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_both_channels_get_every_setting(cls: type[TimeIntervalCounter]) -> None:
+    instrument, _ = counter(cls)
+    names = [s.name for s in instrument.settings(START, STOP)]
+    ch1 = [n.removeprefix("CH1 ") for n in names if n.startswith("CH1 ")]
+    ch2 = [n.removeprefix("CH2 ") for n in names if n.startswith("CH2 ")]
+    assert ch1 == ch2
+    assert {"impedance", "coupling", "slope", "level", "auto level"} <= set(ch1)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_channel_values_are_sent(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    instrument.configure(START, STOP)
+    written = "\n".join(resource.written)
+    assert "LEV 1.285" in written
+    assert "LEV 1.435" in written
+    assert "SLOP NEG" in written
+    assert "COUP AC" in written
+    assert "IMP 50" in written
+    assert "IMP 1e+06" in written
+
+
+def test_the_53230a_times_out_on_its_own_first() -> None:
+    instrument, resource = counter(Keysight53230A)
+    instrument.configure(START, STOP)
+    assert f"SYST:TIM {MEASUREMENT_TIMEOUT_S}" in resource.written
+    assert resource.timeout > MEASUREMENT_TIMEOUT_S * 1000
+
+
+def test_the_53132a_uses_its_own_function_and_arming() -> None:
+    instrument, resource = counter(HP53132A)
+    instrument.configure(START, STOP)
+    assert ':FUNC "TINT 1,2"' in resource.written
+    assert "TINT:ARM:STAR:SOUR IMM" in resource.written
+    assert not any(c.startswith("SYST:TIM") for c in resource.written)
+
+
+def test_the_53132a_refuses_another_function() -> None:
+    def frequency(header: str, value: str) -> str:
+        return '"FREQ 1"' if header == ":FUNC" else like_a_counter(header, value)
+
+    instrument, _ = counter(HP53132A, echo=frequency)
+    with pytest.raises(SettingsMismatch, match="function"):
+        instrument.configure(START, STOP)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_a_rounded_level_still_verifies(cls: type[TimeIntervalCounter]) -> None:
+    def rounding(header: str, value: str) -> str:
+        if header.endswith(":LEV"):
+            return f"{round(float(value) / 0.005) * 0.005:+.11E}"
+        return like_these_counters(header, value)
+
+    instrument, _ = counter(cls, echo=rounding)
+    instrument.configure(dataclasses.replace(START, level_v=1.287), STOP)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_a_setting_that_did_not_take_is_a_mismatch(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    def stuck(header: str, value: str) -> str:
+        return "DC" if header.endswith(":COUP") else like_these_counters(header, value)
+
+    instrument, _ = counter(cls, echo=stuck)
+    with pytest.raises(SettingsMismatch, match="CH2 coupling: expected AC, read DC"):
+        instrument.configure(START, STOP)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_a_refused_setting_raises(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    resource.refused.add("INP1:IMP")
+    with pytest.raises(ScpiError, match="Undefined header"):
+        instrument.configure(START, STOP)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_another_model_is_refused(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    resource.idn = "FAKE,34401A,0,1"
+    with pytest.raises(SettingsMismatch, match=f"not a {cls.MODEL}"):
+        instrument.configure(START, STOP)
+    assert "*RST" not in resource.written
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_read_ti(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    resource.answers["READ?"] = TI_S
+    assert instrument.read_ti() == pytest.approx(1.23456789012e-6)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_no_measurement_is_none(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    resource.answers["READ?"] = "+9.91000000000E+037"
+    resource.errors.append('+321,"Measurement timeout occurred"')
+    assert instrument.read_ti() is None
+    # Left queued, the error would make the next apply() fail.
+    assert instrument.errors() == []
+
+
+@pytest.mark.parametrize("stalls", [False, True])
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_a_timeout_is_none_and_recovers(
+    cls: type[TimeIntervalCounter], stalls: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    instrument, resource = counter(cls)
+    resource.stalls = stalls
+    resource.silent.add("READ?")
+    # The reply comes late, after the query has given up.
+    resource.late = [TI_S]
+    clears = resource.clears
+    assert instrument.read_ti() is None
+    # One after the READ? timed out and one after the flush's last read.
+    assert resource.clears == clears + 2
+    assert "ABOR" in resource.written[-3:]
+    assert "recovered after" in caplog.text
+    resource.silent.clear()
+    resource.answers["READ?"] = "+2.0E-006"
+    assert instrument.read_ti() == pytest.approx(2e-6)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_set_channel_sets_and_verifies_that_channel_alone(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    instrument, resource = counter(cls)
+    instrument.configure(START, STOP)
+    first = len(resource.written)
+    changed = dataclasses.replace(STOP, level_v=0.75)
+    instrument.set_channel(2, changed)
+    written = resource.written[first:]
+    settings = instrument.channel_settings(2, changed)
+    commands = [w for w in written if not w.split(" ", 1)[0].endswith("?")]
+    assert commands == [s.command for s in settings]
+    assert written[-len(settings) :] == [s.query for s in settings]
+    assert all(s.name.startswith("CH2 ") for s in settings)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_set_channel_raises_on_a_mismatch(cls: type[TimeIntervalCounter]) -> None:
+    def stuck(header: str, value: str) -> str:
+        return "DC" if header.endswith(":COUP") else like_these_counters(header, value)
+
+    instrument, _ = counter(cls, echo=stuck)
+    with pytest.raises(SettingsMismatch, match="CH2 coupling: expected AC, read DC"):
+        instrument.set_channel(2, STOP)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_set_channel_refuses_another_model(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    resource.idn = "FAKE,34401A,0,1"
+    first = len(resource.written)
+    with pytest.raises(SettingsMismatch, match=f"not a {cls.MODEL}"):
+        instrument.set_channel(1, START)
+    assert resource.written[first:] == ["*IDN?"]
+
+
+@pytest.mark.parametrize("c", [0, 3])
+def test_set_channel_refuses_a_channel_the_counter_has_not(c: int) -> None:
+    instrument, resource = counter(HP53132A)
+    first = len(resource.written)
+    with pytest.raises(ValueError, match=f"channel {c}"):
+        instrument.set_channel(c, START)
+    assert resource.written[first:] == []
