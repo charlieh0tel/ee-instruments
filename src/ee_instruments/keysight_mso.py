@@ -34,9 +34,9 @@ PROBE_RANGE = (0.001, 10000.0)
 # Scales and ratios read back to three significant digits (+1.00E+00): half
 # a unit in the third, at worst.
 READBACK_REL_TOL = 0.005
-# An offset reads back within this much of a division, unless the scope
-# clamped it to its range.
-OFFSET_TOLERANCE_DIV = 0.01
+# An offset or a position reads back within this much of a division,
+# unless the scope clamped it to its range.
+TOLERANCE_DIV = 0.01
 
 
 class Measurement(StrEnum):
@@ -143,7 +143,7 @@ class ChannelSetup:
         header = f":CHANnel{channel}"
         name = f"CHAN{channel}"
         rounded = Numeric(rel_tol=READBACK_REL_TOL)
-        offset = Numeric(abs_tol=self.scale_v * OFFSET_TOLERANCE_DIV)
+        offset = Numeric(abs_tol=self.scale_v * TOLERANCE_DIV)
         probe = (
             []
             if self.probe is None
@@ -167,6 +167,47 @@ class ChannelSetup:
             Setting.scpi(f"{name} offset", f"{header}:OFFSet", self.offset_v, offset),
             Setting.scpi(
                 f"{name} display", f"{header}:DISPlay", int(self.display), same_boolean
+            ),
+        ]
+
+
+class TimeReference(StrEnum):
+    """Where the trigger is on screen, less the position: a division in from
+    the left or right edge, or the center."""
+
+    LEFT = "LEFT"
+    CENTER = "CENTer"
+    RIGHT = "RIGHt"
+
+
+@dataclass(frozen=True)
+class Timebase:
+    """The main window's horizontal settings."""
+
+    # Seconds per division.
+    scale_s: float
+    # Seconds from the trigger to the reference.
+    position_s: float = 0.0
+    reference: TimeReference = TimeReference.CENTER
+
+    def settings(self) -> list[Setting]:
+        """The reference and scale first: the position's range depends on
+        the scale."""
+        if self.scale_s <= 0:
+            raise ValueError(f"time scale must be positive, not {self.scale_s}")
+        position = Numeric(abs_tol=self.scale_s * TOLERANCE_DIV)
+        return [
+            Setting.scpi(
+                "time reference", ":TIMebase:REFerence", self.reference, same_keyword
+            ),
+            Setting.scpi(
+                "time scale",
+                ":TIMebase:SCALe",
+                self.scale_s,
+                Numeric(rel_tol=READBACK_REL_TOL),
+            ),
+            Setting.scpi(
+                "time position", ":TIMebase:POSition", self.position_s, position
             ),
         ]
 
@@ -251,6 +292,12 @@ class KeysightMSO(ScpiInstrument):
         raises ScpiError if any is refused or reads back otherwise, as an
         offset out of range does (the scope clamps it)."""
         self.set_and_verify(setup.settings(channel))
+
+    def set_timebase(self, timebase: Timebase) -> None:
+        """Set the main window's horizontal settings and read each back;
+        raises ScpiError if any is refused or reads back otherwise.  A zoomed
+        (:TIMebase:MODE WINDow) display stays zoomed."""
+        self.set_and_verify(timebase.settings())
 
     def solo_channel(self, channel: int) -> None:
         """Display only this analog channel: others and the digital pods off."""
