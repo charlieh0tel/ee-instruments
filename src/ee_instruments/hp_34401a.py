@@ -33,6 +33,8 @@ class HP34401A(Dmm):
     MAX_TRIGGER_COUNT = 50000
     MAX_SAMPLE_COUNT = 50000
     MAX_TRIGGER_DELAY_S = 3600.0
+    # As a 34461A rounds it: 0.0123456 s read back as 0.012346 s.
+    TRIGGER_DELAY_RESOLUTION_S = 1e-6
     # The integration times it takes, in power-line cycles.
     NPLC_CHOICES: ClassVar[tuple[float, ...]] = (0.02, 0.2, 1.0, 10.0, 100.0)
     # The apertures (gate times) it takes, in seconds.
