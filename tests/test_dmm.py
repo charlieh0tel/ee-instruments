@@ -11,7 +11,7 @@ from ee_instruments.dmm import (
     TriggerSource,
     same_function,
 )
-from ee_instruments.hp_34401a import HP34401A
+from ee_instruments.hp_34401a import HP34401A, Statistics
 from ee_instruments.keithley_2015 import (
     Distortion,
     DistortionUnit,
@@ -426,3 +426,34 @@ def test_hp_34401a_input_impedance(on: bool, state: str) -> None:
     dmm.set_high_impedance(on)
     assert f":INP:IMP:AUTO {state}" in resource.written
     assert resource.written[-1] == ":INP:IMP:AUTO?"
+
+
+def test_hp_34401a_starts_statistics() -> None:
+    dmm, resource = opened(
+        HP34401A, echo=lambda header, value: "AVER" if value == "AVERage" else "1"
+    )
+    dmm.start_statistics()
+    assert ":CALC:FUNC AVERage" in resource.written
+    assert ":CALC:STAT ON" in resource.written
+    assert resource.written[-2:] == [":CALC:FUNC?", ":CALC:STAT?"]
+
+
+def test_hp_34401a_statistics_that_did_not_start_raise() -> None:
+    dmm, _ = opened(HP34401A, echo=lambda header, value: "NULL")
+    with pytest.raises(ScpiError, match="math function"):
+        dmm.start_statistics()
+
+
+def test_hp_34401a_statistics() -> None:
+    dmm, resource = opened(HP34401A)
+    resource.answers.update(
+        {
+            ":CALC:AVER:MIN?": "-1.00000000E-03",
+            ":CALC:AVER:MAX?": "+2.00000000E-03",
+            ":CALC:AVER:AVER?": "+5.00000000E-04",
+            ":CALC:AVER:COUN?": "+1.09846000E+05",
+        }
+    )
+    assert dmm.statistics() == Statistics(
+        minimum=-1e-3, maximum=2e-3, mean=5e-4, count=109846
+    )
