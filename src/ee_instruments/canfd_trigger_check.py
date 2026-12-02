@@ -28,13 +28,17 @@ import io
 import math
 import sys
 import time
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
+import numpy.typing as npt
 import pyvisa
 
 from ee_instruments.canfd_eye_test import (
     IMPEDANCES,
+    Window,
     brs_window,
     parse_rate,
     parse_window,
@@ -60,14 +64,27 @@ AUTO_LEVELS = (
     1.5,
 )  # :OPERegister:CONDition? bit 3, set while acquiring
 
+# Samples, times or time tags of a capture.
+FloatArray = npt.NDArray[np.floating[Any]]
+# (level, start, end): level 1 dominant, 0 recessive; times in s.
+Pulse = tuple[int, float, float]
+# A decoded frame header: decode_header() lists the keys.
+Header = dict[str, Any]
+# (nominal bit/s, data bit/s, nominal sample point, data sample point), the
+# sample points as fractions.
+Timing = tuple[float, float, float, float]
 
-def us(seconds):
+
+def us(seconds: float) -> str:
     return f"{seconds * 1e6:.4f}E-06"
 
 
-def setup_capture(scope, args, sign, window):
+def setup_capture(
+    scope: KeysightMSO, args: argparse.Namespace, sign: int, window: Window
+) -> None:
     """Channel, timebase, trigger and segmented acquisition. No *RST.
     window: (shortest, longest) BRS pulse in s, for the glitch trigger."""
+    assert scope.inst
     w = scope.inst.write
     ch = f"CHAN{args.channel}"
     w(":STOP")
@@ -121,12 +138,13 @@ def setup_capture(scope, args, sign, window):
     scope.check_probe(args.channel, probe)
 
 
-def acquire(scope, nseg, wait_s):
+def acquire(scope: KeysightMSO, nseg: int, wait_s: float) -> int:
     """:SINGle and wait until it stops, polling short status queries only.
 
     Returns the number of segments captured: 0 if nothing triggered within
     wait_s (the scope is then stopped and nothing is fetched).
     """
+    assert scope.inst
     q = scope.inst.query
     q(":TER?")  # clear the trigger event latch
     scope.inst.write(":SINGle")
@@ -147,8 +165,11 @@ def acquire(scope, nseg, wait_s):
     return n
 
 
-def fetch(scope, channel, nseg):
+def fetch(
+    scope: KeysightMSO, channel: int, nseg: int
+) -> tuple[FloatArray, FloatArray, FloatArray]:
     """(times, volts per segment, time tags) for the completed acquisition."""
+    assert scope.inst
     q, w = scope.inst.query, scope.inst.write
     w(f":WAVeform:SOURce CHAN{channel}")
     w(":WAVeform:FORMat WORD")
@@ -156,7 +177,9 @@ def fetch(scope, channel, nseg):
     w(":WAVeform:UNSigned 0")
     w(":WAVeform:POINts:MODE RAW")
     w(":WAVeform:POINts MAXimum")
-    segs, tags, pre = [], [], None
+    segs: list[FloatArray] = []
+    tags: list[float] = []
+    pre: list[float] | None = None
     for i in range(1, nseg + 1):
         w(f":ACQuire:SEGMented:INDex {i}")
         p = [float(x) for x in q(":WAVeform:PREamble?").split(",")]
@@ -165,19 +188,32 @@ def fetch(scope, channel, nseg):
         elif p[2] != pre[2] or p[4:7] != pre[4:7]:
             raise RuntimeError(f"segment {i} preamble differs: {p} vs {pre}")
         tags.append(float(q(":WAVeform:SEGMented:TTAG?")))
-        raw = scope.inst.query_binary_values(
-            ":WAVeform:DATA?", datatype="h", container=np.array
+        # An ndarray container gets numpy's frombuffer, int16 here; pyvisa's
+        # hint says only Sequence.
+        raw = cast(
+            npt.NDArray[np.int16],
+            scope.inst.query_binary_values(
+                ":WAVeform:DATA?", datatype="h", container=np.ndarray
+            ),
         )
         if len(raw) != int(p[2]):
             raise RuntimeError(f"segment {i}: {len(raw)} points, preamble {p[2]}")
         yinc, yorg, yref = p[7], p[8], p[9]
         segs.append((raw - yref) * yinc + yorg)
+    if pre is None:
+        raise ValueError("no segments to fetch")
     npts, xinc, xorg, xref = int(pre[2]), pre[4], pre[5], pre[6]
     t = (np.arange(npts) - xref) * xinc + xorg
     return t, np.array(segs), np.array(tags)
 
 
-def pulses(t, v, sign, threshold=THRESHOLD, hysteresis=HYSTERESIS):
+def pulses(
+    t: FloatArray,
+    v: FloatArray,
+    sign: int,
+    threshold: float = THRESHOLD,
+    hysteresis: float = HYSTERESIS,
+) -> list[Pulse]:
     """[(level, start, end)] at the threshold (differential volts, magnitude;
     sign gives the dominant direction); level 1 dominant, 0 recessive.
 
@@ -200,13 +236,14 @@ def pulses(t, v, sign, threshold=THRESHOLD, hysteresis=HYSTERESIS):
     ]
     flips = np.flatnonzero(state[1:] != state[:-1]) + 1
     cross = np.flatnonzero((s[1:] > threshold) != (s[:-1] > threshold))
-    edges = []
+    edges: list[float] = []
     for f in flips:
         k = np.searchsorted(cross, f, "right") - 1  # last crossing before f
         i = cross[k] if k >= 0 else f - 1
         v0, v1 = s[i] - threshold, s[i + 1] - threshold
         edges.append(t[i] + (t[i + 1] - t[i]) * v0 / (v0 - v1) if v0 != v1 else t[i])
-    out, start = [], t[0]
+    out: list[Pulse] = []
+    start = float(t[0])
     level = int(state[0])
     for e in edges:
         out.append((level, start, e))
@@ -215,7 +252,15 @@ def pulses(t, v, sign, threshold=THRESHOLD, hysteresis=HYSTERESIS):
     return out
 
 
-def decode_header(ps, nominal, data, sp, dsp, t_from=None, t_to=None):
+def decode_header(
+    ps: list[Pulse],
+    nominal: float,
+    data: float,
+    sp: float,
+    dsp: float,
+    t_from: float | None = None,
+    t_to: float | None = None,
+) -> Header | None:
     """Read a frame from its SOF: a dominant edge after at least 11 recessive
     bits. With t_from, the first such edge from t_from on; with t_to, the last
     one before t_to. Samples at the nominal sample
@@ -244,16 +289,18 @@ def decode_header(ps, nominal, data, sp, dsp, t_from=None, t_to=None):
         return None
     falls = [p[1] for p in ps if p[0] == 1 and p[1] >= sof[1]]
 
-    def level_at(x):
+    def level_at(x: float) -> int | None:
         for p in ps:
             if p[1] <= x < p[2]:
                 return p[0]
         return None
 
-    bits, sync, n, run_bit, run = [], sof[1], 0, None, 0
-    sample_t = []
+    bits: list[int] = []
+    sync, n, run = sof[1], 0, 0
+    run_bit: int | None = None
+    sample_t: list[float] = []
 
-    def need():
+    def need() -> int:
         if len(bits) >= 14 and bits[13] == 1:  # IDE: extended
             return 1 + 11 + 1 + 1 + 18 + 1 + 1 + 1 + 1  # ..SRR IDE id RRS FDF res BRS
         return 1 + 11 + 1 + 1 + 1 + 1 + 1  # SOF id RRS IDE FDF res BRS
@@ -288,7 +335,7 @@ def decode_header(ps, nominal, data, sp, dsp, t_from=None, t_to=None):
     else:
         can_id = int("".join(map(str, bits[1:12])), 2)
         fdf_i = 14
-    out = {"id": can_id, "ide": int(ext), "fdf": bits[fdf_i]}
+    out: Header = {"id": can_id, "ide": int(ext), "fdf": bits[fdf_i]}
     out.update(brs=None, esi=None, brs_width=None, brs_end=None)
     if not out["fdf"] or len(bits) < fdf_i + 3:
         return out
@@ -307,7 +354,9 @@ def decode_header(ps, nominal, data, sp, dsp, t_from=None, t_to=None):
     return out
 
 
-def classify_glitch(ps, hdr, window, t_end):
+def classify_glitch(
+    ps: list[Pulse], hdr: Header | None, window: Window, t_end: float
+) -> tuple[str, float | None, str]:
     """A glitch-triggered segment is a BRS trigger when the frame decodes as
     CAN FD with BRS, its BRS pulse ends at the trigger (t = 0, within 100 ns)
     with a width near the window, and data-rate bits follow: some pulse of
@@ -352,7 +401,7 @@ def classify_glitch(ps, hdr, window, t_end):
     return ("brs" if is_brs else "wrong"), width, why
 
 
-def analyze(path):
+def analyze(path: str | Path) -> int:
     d = np.load(path, allow_pickle=True)
     meta = d["meta"].item()
     t, segs, tags = d["t"], d["segs"], d["tags"]
@@ -360,7 +409,7 @@ def analyze(path):
     level = meta.get("level", THRESHOLD)  # older captures: always 0.7
     lo, hi = window
     timing = (meta["nominal"], meta["data"], meta["sp"] / 100, meta["dsp"] / 100)
-    rows = []
+    rows: list[dict[str, Any]] = []
     for i, v in enumerate(segs):
         ps = pulses(t, v, sign, level)
         if meta["trigger"] == "glitch":
@@ -427,7 +476,7 @@ def analyze(path):
         )
         key = "brs_width_ns"
         groups = rows
-    by_id = {}
+    by_id: dict[str | None, list[float]] = {}
     for r in groups:
         if r.get(key) is not None:
             by_id.setdefault(r["id"], []).append(r[key])
@@ -442,13 +491,13 @@ def analyze(path):
     return 0
 
 
-def dominant_levels(paths):
+def dominant_levels(paths: Iterable[str]) -> dict[int, float]:
     """Median dominant level (V, magnitude) per CAN ID, from SOF captures.
 
     Measured where only the sender drives: the res bit before BRS and the
     data-phase dominant bits after it, middle half of each pulse.
     """
-    by_id = {}
+    by_id: dict[int, list[float]] = {}
     for path in paths:
         d = np.load(path, allow_pickle=True)
         meta = d["meta"].item()
@@ -460,7 +509,7 @@ def dominant_levels(paths):
             if not hdr or hdr["brs_end"] is None:
                 continue
             start = hdr["brs_end"] - hdr["brs_width"]
-            vals = []
+            vals: list[FloatArray] = []
             for p in ps:
                 res = abs(p[2] - start) < 1e-12
                 data = hdr["brs_end"] <= p[1] < hdr["brs_end"] + 6e-6
@@ -473,7 +522,7 @@ def dominant_levels(paths):
     return {k: float(np.median(v)) for k, v in by_id.items()}
 
 
-def suggest(args):
+def suggest(args: argparse.Namespace) -> int:
     """Check the level against the senders' dominant levels, then propose a
     window at that level, or with --auto at the lowest level that has one."""
     doms = dominant_levels(args.npz)
@@ -493,7 +542,7 @@ def suggest(args):
             print(f"--level {args.level:g} is above that: weak senders would be missed")
             return 1
         return suggest_at(args)
-    tried = []
+    tried: list[float] = []
     for level in AUTO_LEVELS:
         if level > limit:
             break
@@ -513,11 +562,13 @@ def suggest(args):
     return 1
 
 
-def suggest_at(args):
+def suggest_at(args: argparse.Namespace) -> int:
     """Propose a BRS trigger window from SOF captures: the BRS widths of
     error-active frames, and the nearest other recessive pulses on each side
     (CRC delimiter below; lone nominal bits, FDF, 2-bit data runs above)."""
-    timing, by_id, others = None, {}, []
+    timing: Timing | None = None
+    by_id: dict[int, list[float]] = {}
+    others: list[float] = []
     skipped = no_brs = passive = 0
     for path in args.npz:
         d = np.load(path, allow_pickle=True)
@@ -551,6 +602,8 @@ def suggest_at(args):
                 and p[2] < t[-1]
                 and (hdr["brs_end"] is None or abs(p[2] - hdr["brs_end"]) > 1e-12)
             ]
+    # npz takes one or more files, and each one either sets timing or returns.
+    assert timing is not None
     nominal = timing[0]
     lvl = f"{args.level:g} V" if args.level else "as captured"
     print(
@@ -570,15 +623,17 @@ def suggest_at(args):
         )
     brs = np.concatenate([by_id[k] for k in by_id])
     b_lo, b_hi = brs.min(), brs.max()
-    others = np.array(others)
-    near = np.sort(others[(others > 600e-9) & (others < 1200e-9)]) * 1e9
+    other_widths = np.array(others)
+    near = (
+        np.sort(other_widths[(other_widths > 600e-9) & (other_widths < 1200e-9)]) * 1e9
+    )
     print(f"other recessive pulses 600-1200 ns: {len(near)}")
     for b in np.unique(np.floor(near / 25) * 25):
         n = np.sum((near >= b) & (near < b + 25))
         print(f"  {b:6.0f}-{b + 25:<6.0f} {n:5d}")
-    inside = others[(others >= b_lo) & (others <= b_hi)]
-    below = others[others < b_lo]
-    above = others[others > b_hi]
+    inside = other_widths[(other_widths >= b_lo) & (other_widths <= b_hi)]
+    below = other_widths[other_widths < b_lo]
+    above = other_widths[other_widths > b_hi]
     m = args.margin * 1e-9
     lo, hi = b_lo - m, b_hi + m
     ok = True
@@ -629,7 +684,7 @@ def suggest_at(args):
     return 0
 
 
-def segments(args):
+def segments(args: argparse.Namespace) -> int:
     sign = -1 if args.polarity == "L-H" else 1
     window = args.window or brs_window(
         args.nominal,
@@ -639,6 +694,7 @@ def segments(args):
         args.dsp / 100,
     )
     with KeysightMSO(pyvisa.ResourceManager("@py"), args.scope) as scope:
+        assert scope.inst
         if int(scope.inst.query(":MTESt:ENABle?")):
             print(
                 "mask test is on: turn it off on the front panel "
@@ -677,7 +733,7 @@ def segments(args):
     return analyze(path)
 
 
-def main():
+def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
