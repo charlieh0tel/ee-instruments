@@ -91,6 +91,8 @@ class Dmm(ScpiInstrument):
     MAX_TRIGGER_COUNT: ClassVar[float] = math.inf
     MAX_SAMPLE_COUNT: ClassVar[float] = math.inf
     MAX_TRIGGER_DELAY_S: ClassVar[float] = math.inf
+    # The autozero state's header.
+    AUTOZERO: ClassVar[str] = ":SENS:ZERO:AUTO"
 
     def function_settings(
         self,
@@ -133,6 +135,14 @@ class Dmm(ScpiInstrument):
         aperture_s: float | None = None,
     ) -> None:
         self.set_and_verify(self.function_settings(function, range_, nplc, aperture_s))
+
+    def autozero_settings(self, on: bool) -> list[Setting]:
+        """Autozero: a zero reading with every reading, or none."""
+        state = "ON" if on else "OFF"
+        return [Setting.scpi("autozero", self.AUTOZERO, state, same_boolean)]
+
+    def set_autozero(self, on: bool) -> None:
+        self.set_and_verify(self.autozero_settings(on))
 
     def trigger_settings(
         self,
