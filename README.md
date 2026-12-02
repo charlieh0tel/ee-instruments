@@ -77,6 +77,20 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 Manuals are in [third_party/](third_party/); see its
 [NOTICE](third_party/NOTICE) for sources and licensing.
 
+## Time-Interval Counter Tools
+
+- **tic_setup** -- sets a 53230A or 53132A up for a 1 PPS time interval from
+  channel 1 to channel 2, each level a fraction of the way up its edge as a
+  Keysight InfiniiVision scope measures it on the channel showing that line
+  (50% by default, ITU-T G.703 section 19), or at given levels, with each
+  channel's input impedance (`--impedance Z1,Z2`, required: it depends on the
+  cabling); verifies every setting, prints each channel's settings and takes
+  a few readings.  `--channel C` sets counter channel C alone, with no abort or
+  reset, and reports what the counter reads back.  The scope gives edge
+  shapes only, not offsets between counters:
+  `uv run tic_setup --scope RESOURCE --scope-channels 1,3 --counter RESOURCE
+  --model 53132A --impedance 50,1e6`
+
 ## Keysight MSO Tools
 
 - **canfd_eye_test** -- CAN FD eye-diagram mask test for any nominal/data bit
