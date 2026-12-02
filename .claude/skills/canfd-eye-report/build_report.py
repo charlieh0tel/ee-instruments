@@ -19,8 +19,10 @@ import csv
 import html
 import json
 import math
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from pathlib import Path
+from typing import TypedDict
 
 CSS = (Path(__file__).parent / "report.css").read_text()
 
@@ -31,14 +33,25 @@ FONTS = (
 )
 
 
-def esc(s):
+class RunRow(TypedDict):
+    """One stats reading of the run's CSV."""
+
+    wall_s: float
+    test_s: float
+    tested: int
+    failed: int
+    # Cumulative failure rate, a fraction.
+    rate: float
+
+
+def esc(s: object) -> str:
     return html.escape(str(s))
 
 
-def load_rows(path):
+def load_rows(path: str) -> list[RunRow]:
     with open(path, newline="") as f:
         rows = list(csv.DictReader(f))
-    out = [
+    out: list[RunRow] = [
         {
             "wall_s": float(r["wall_s"]),
             "test_s": float(r["test_s"]),
@@ -50,7 +63,7 @@ def load_rows(path):
     ]
     # The last sample can repeat the previous one when the run ends on a
     # poll boundary; drop exact duplicates.
-    dedup = []
+    dedup: list[RunRow] = []
     for r in out:
         if not dedup or (r["tested"], r["wall_s"]) != (
             dedup[-1]["tested"],
@@ -60,9 +73,10 @@ def load_rows(path):
     return dedup
 
 
-def interval_rates(rows):
+def interval_rates(rows: Sequence[RunRow]) -> list[tuple[float, float]]:
     """(wall_s, per-interval failure rate %) where frames were tested."""
-    pts, prev = [], None
+    pts: list[tuple[float, float]] = []
+    prev: RunRow | None = None
     for r in rows:
         if prev is not None:
             dt = r["tested"] - prev["tested"]
@@ -72,17 +86,17 @@ def interval_rates(rows):
     return pts
 
 
-def nice_max(v):
+def nice_max(v: float) -> float:
     if v <= 0:
         return 1.0
-    mag = 10 ** math.floor(math.log10(v))
+    mag = 10.0 ** math.floor(math.log10(v))
     for m in (1, 2, 2.5, 5, 10):
         if v <= m * mag:
             return m * mag
     return 10 * mag
 
 
-def chart_svg(rows):
+def chart_svg(rows: Sequence[RunRow]) -> str:
     inter = interval_rates(rows)
     cumul = [(r["wall_s"], 100 * r["rate"]) for r in rows if r["tested"] > 0]
     if not cumul:
@@ -91,10 +105,10 @@ def chart_svg(rows):
     x_max = max(r["wall_s"] for r in rows) or 1.0
     y_max = nice_max(max([p[1] for p in inter + cumul] + [0.0]) * 1.1)
 
-    def x(v):
+    def x(v: float) -> float:
         return L + (W - L - R) * v / x_max
 
-    def y(v):
+    def y(v: float) -> float:
         return T + (H - T - B) * (1 - v / y_max)
 
     parts = [
@@ -146,7 +160,7 @@ def chart_svg(rows):
     return "".join(parts)
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--csv", required=True)
     ap.add_argument("--png", required=True)
@@ -166,7 +180,13 @@ def main():
     analysis = Path(args.analysis).read_text()
     params = [p.split("=", 1) for p in args.param]
 
-    empty = {"tested": 0, "failed": 0, "rate": 0.0, "test_s": 0.0, "wall_s": 0.0}
+    empty: RunRow = {
+        "tested": 0,
+        "failed": 0,
+        "rate": 0.0,
+        "test_s": 0.0,
+        "wall_s": 0.0,
+    }
     last = rows[-1] if rows else empty
     tested, failed = last["tested"], last["failed"]
     if tested == 0:
@@ -179,7 +199,7 @@ def main():
     run_name = Path(args.csv).stem
     generated = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")
 
-    def ident(pairs):
+    def ident(pairs: Iterable[tuple[str, object]]) -> str:
         return "".join(
             f"<div><dt>{esc(k)}</dt><dd>{esc(v)}</dd></div>" for k, v in pairs if v
         )
