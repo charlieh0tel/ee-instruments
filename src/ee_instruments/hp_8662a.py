@@ -74,7 +74,7 @@ class HP8662A(SignalGenerator):
         # Applied when the output turns on: AP sets the level and turns it on.
         self.power_dBm = power_dBm
 
-    def set_fm(self, rate_hz: float, deviation_hz: float) -> None:
+    def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
         """
         Frequency modulates from the internal 400 Hz or 1 kHz source.
 
@@ -110,7 +110,7 @@ class HP8663A(HP8662A):
         message: str = self.inst.read().strip()
         return message
 
-    def set_fm(self, rate_hz: float, deviation_hz: float) -> None:
+    def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
         """
         Frequency modulates from the internal modulation oscillator.
 
