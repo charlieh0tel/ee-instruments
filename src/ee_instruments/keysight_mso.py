@@ -37,6 +37,9 @@ POLL_S = 0.25
 STOP_SETTLE_S = 0.5
 # :OPERegister:CONDition? bit 3, set while the scope is acquiring.
 RUN_BIT = 1 << 3
+# What a :MEASure query answers when it cannot measure, e.g. with too little
+# of the waveform on screen.
+NO_RESULT = 9.9e37
 # :WAVeform:PREamble? fields.
 PREAMBLE_FIELDS = 10
 # Averages per acquisition :ACQuire:COUNt accepts.
@@ -52,8 +55,17 @@ TOLERANCE_DIV = 0.01
 
 
 class Measurement(StrEnum):
+    """A :MEASure query on one source, by its full name."""
+
     DUTYCYCLE = auto()
+    FALLTIME = auto()
     FREQUENCY = auto()
+    NDUTY = auto()
+    NWIDTH = auto()
+    OVERSHOOT = auto()
+    PERIOD = auto()
+    PRESHOOT = auto()
+    PWIDTH = auto()
     RISETIME = auto()
     VAMPLITUDE = auto()
     VAVERAGE = auto()
@@ -743,15 +755,13 @@ class KeysightMSO(ScpiInstrument):
     def measure_channel(
         self, channel: int, measure: Measurement, *options: str
     ) -> float:
+        """The measurement on the channel's waveform, options before the
+        source; infinite when the scope cannot measure it (NO_RESULT, or its
+        negative)."""
         _check_channel(channel)
         options_string = ",".join([*options, f"CHAN{channel}"])
         v = float(self.query(f":MEAS:{measure}? {options_string}"))
-        if v <= -9.9e37:
-            return float("-inf")
-        elif v >= 9.9e37:
-            return float("+inf")
-        else:
-            return v
+        return math.copysign(math.inf, v) if abs(v) >= NO_RESULT else v
 
     def edge(self, channel: int) -> Edge:
         """Top, base and 10-90% rise time of the channel's edge on screen."""
