@@ -6,15 +6,20 @@ user's guide is 53220-90001 and the service guide 53220-90010.
 It has a measurement timeout of its own (SYST:TIM), after which a reading is
 9.91e37, no measurement; the resource's timeout is set longer, so that comes
 first.
+
+ROSC:EXT:CHEC ONCE queues an error when the external reference is not valid;
+with EXT selected and no valid reference, a measurement queues +2009.
 """
 
 from ee_instruments.scpi import EXACT, Setting, same_boolean, same_text, starts_with
-from ee_instruments.tic import MEASUREMENT_TIMEOUT_S, TimeIntervalCounter
+from ee_instruments.tic import MEASUREMENT_TIMEOUT_S, Reference, TimeIntervalCounter
 
 # How much longer the resource waits than the counter's own timeout.
 TIMEOUT_MARGIN_S = 2.0
 # Input range, volts: the 5 V range, which covers logic-level pulses.
 RANGE_V = 5
+# The external reference's frequency; it also takes 1 and 5 MHz.
+EXTERNAL_REFERENCE_HZ = 10e6
 
 
 class Keysight53230A(TimeIntervalCounter):
@@ -27,6 +32,14 @@ class Keysight53230A(TimeIntervalCounter):
             Setting("function", "CONF:TINT (@1),(@2)", "CONF?", "TINT", starts_with),
             Setting.scpi("timeout", "SYST:TIM", MEASUREMENT_TIMEOUT_S, EXACT),
         ]
+
+    def reference_settings(self, reference: Reference) -> list[Setting]:
+        """As the base class's, and the external reference's frequency."""
+        frequency = Setting.scpi(
+            "reference frequency", "ROSC:EXT:FREQ", EXTERNAL_REFERENCE_HZ, EXACT
+        )
+        external = [frequency] if reference is Reference.EXTERNAL else []
+        return [*external, *super().reference_settings(reference)]
 
     def input_settings(self, c: int) -> list[Setting]:
         return [

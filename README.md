@@ -95,10 +95,13 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   them
 - **tic** -- `TimeIntervalCounter`, the base for time-interval counters:
   `configure(measurement)` checks the model, resets and sets every setting
-  of a `Measurement`, a channel 1 to channel 2 time interval; `set_channel(c, channel)` sets
-  one input alone, with no abort or reset; both raise on any setting that
-  reads back differently.  `read_ti()` is one interval in seconds, or `None`
-  when no pulse came within the 5 s measurement timeout
+  of a `Measurement`, a channel 1 to channel 2 time interval on an internal
+  or external timebase (automatic selection off), then checks an external
+  reference (`NoExternalReference`); `set_channel(c, channel)` and
+  `set_reference(reference)` set one input or the timebase alone, with no
+  abort or reset; all raise on any setting that reads back differently.
+  `reference()` is the timebase in use.  `read_ti()` is one interval in
+  seconds, or `None` when no pulse came within the 5 s measurement timeout
 
 [bench/](bench/) has a script per instrument that exercises it on the bench
 (`uv run python bench/hp_436a.py [RESOURCE]`); the drivers' tests use fakes.
@@ -113,12 +116,14 @@ Manuals are in [third_party/](third_party/); see its
   Keysight InfiniiVision scope measures it on the channel showing that line
   (50% by default, ITU-T G.703 section 19), or at given levels, with each
   channel's input impedance (`--impedance Z1,Z2`, required: it depends on the
-  cabling); verifies every setting, prints each channel's settings and takes
-  a few readings.  `--channel C` sets counter channel C alone, with no abort or
-  reset, and reports what the counter reads back.  The scope gives edge
-  shapes only, not offsets between counters:
+  cabling) and timebase (`--reference internal|external`, required: it depends
+  on the bench); verifies every setting, checks an external reference, prints
+  each channel's settings and takes a few readings.  `--channel C` sets
+  counter channel C alone, with no abort or reset, and reports what the
+  counter reads back.  The scope gives edge shapes only, not offsets between
+  counters:
   `uv run tic_setup --scope RESOURCE --scope-channels 1,3 --counter RESOURCE
-  --model 53132A --impedance 50,1e6`
+  --model 53132A --impedance 50,1e6 --reference external`
 
 ## Keysight MSO Tools
 
