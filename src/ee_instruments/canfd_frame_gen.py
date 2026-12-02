@@ -49,6 +49,8 @@ Other examples:
 import argparse
 import math
 import sys
+from collections.abc import Callable, Collection, Iterable, Sequence
+from typing import Any, TypedDict
 
 import pyvisa
 
@@ -64,11 +66,26 @@ DOMINANT_V = 2.0
 DIP_V = 0.6
 
 
-def bits(value, n):
+class Frame(TypedDict):
+    """One sender's frame, as waveform() plays it."""
+
+    id: int
+    # Transmitted bits, 1 recessive, and each one's timing tag (frame_bits()).
+    fb: list[int]
+    tags: list[str]
+    # Bit duration per timing tag, ps (durations_ps()).
+    dur: dict[str, int]
+    # Dominant-to-recessive and recessive-to-dominant ramps, ps.
+    edge_ps: int
+    rise_ps: int
+    dominant_v: float
+
+
+def bits(value: int, n: int) -> list[int]:
     return [(value >> (n - 1 - i)) & 1 for i in range(n)]
 
 
-def crc17(stream):
+def crc17(stream: Iterable[int]) -> int:
     crc = 1 << 16
     for b in stream:
         nxt = b ^ ((crc >> 16) & 1)
@@ -78,7 +95,9 @@ def crc17(stream):
     return crc
 
 
-def frame_bits(can_id, data, esi=0, brs=1):
+def frame_bits(
+    can_id: int, data: bytes, esi: int = 0, brs: int = 1
+) -> tuple[list[int], list[str]]:
     """Transmitted bits (1 = recessive) of a base-format CAN FD frame with BRS,
     each tagged with its timing: 'n' nominal, 'd' data, 'brs', 'crcdel'."""
     if len(data) not in DLC_LEN or len(data) > 16:
@@ -90,8 +109,11 @@ def frame_bits(can_id, data, esi=0, brs=1):
     tags = ["n"] * 16 + ["brs"] + ["d"] * (len(raw) - 17)
 
     # Dynamic stuffing, SOF through data field.
-    out, out_tags, stuffed = [], [], 0
-    run_bit, run = None, 0
+    out: list[int] = []
+    out_tags: list[str] = []
+    stuffed = 0
+    run_bit: int | None = None
+    run = 0
     for b, t in zip(raw, tags, strict=True):
         out.append(b)
         out_tags.append(t)
@@ -123,7 +145,9 @@ def frame_bits(can_id, data, esi=0, brs=1):
     return out, out_tags
 
 
-def durations_ps(nominal, data, sp, dsp, brs_ns=None):
+def durations_ps(
+    nominal: float, data: float, sp: float, dsp: float, brs_ns: float | None = None
+) -> dict[str, int]:
     """Bit durations per timing tag, in integer picoseconds."""
     t_n, t_d = 1e12 / nominal, 1e12 / data
     dur = {
@@ -138,7 +162,8 @@ def durations_ps(nominal, data, sp, dsp, brs_ns=None):
     return out
 
 
-SENDER_KEYS = {
+# --sender key -> parser of its value.
+SENDER_KEYS: dict[str, Callable[[str], Any]] = {
     "id": lambda s: int(s, 0),
     "payload": bytes.fromhex,
     "sp": float,
@@ -151,9 +176,9 @@ SENDER_KEYS = {
 }
 
 
-def parse_sender(spec):
+def parse_sender(spec: str) -> dict[str, Any]:
     """--sender SPEC: comma-separated key=value, keys as in SENDER_KEYS."""
-    out = {}
+    out: dict[str, Any] = {}
     for item in spec.split(","):
         key, sep, value = item.partition("=")
         key = key.strip()
@@ -170,11 +195,12 @@ def parse_sender(spec):
     return out
 
 
-def sample_period(frames, dip_at):
+def sample_period(frames: Sequence[Frame], dip_at: Sequence[float]) -> int:
     """The coarsest period that puts every edge, dip boundary and ramp end of
     every frame exactly on a sample, halved while there is room, so --dip has
     some resolution. frames are dicts with tags, dur, edge_ps, rise_ps."""
-    steps, total = [], 0
+    steps: list[int] = []
+    total = 0
     for f in frames:
         dur = f["dur"]
         steps += [*dur.values(), f["edge_ps"], f["rise_ps"]]
@@ -196,7 +222,13 @@ def sample_period(frames, dip_at):
     return period
 
 
-def frame_values(f, period, dips, dip_at, full_v):
+def frame_values(
+    f: Frame,
+    period: int,
+    dips: Collection[int],
+    dip_at: Sequence[float],
+    full_v: float,
+) -> list[float]:
     """Sample values of one frame and the idle after it, on a scale where 1 is
     full_v (the largest dominant level) and -1 is recessive.
 
@@ -208,7 +240,7 @@ def frame_values(f, period, dips, dip_at, full_v):
     dip_ps = [round(dur["d"] * pct / 100) for pct in dip_at]
     level = {1: -1.0, 0: 2 * f["dominant_v"] / full_v - 1}  # by bit, 1 recessive
     dip_level = 2 * DIP_V / full_v - 1
-    values = []
+    values: list[float] = []
     data_bit = 0
     prev = 1  # idle before SOF is recessive
     for b, t in zip(f["fb"], f["tags"], strict=True):
@@ -230,19 +262,23 @@ def frame_values(f, period, dips, dip_at, full_v):
     return values
 
 
-def waveform(frames, dips=(), dip_at=(40, 60)):
+def waveform(
+    frames: Sequence[Frame],
+    dips: Collection[int] = (),
+    dip_at: Sequence[float] = (40, 60),
+) -> tuple[list[float], int]:
     """Sample values (1 the largest dominant level, -1 recessive) of the
     frames back to back, each followed by IDLE_BITS of idle, and the sample
     period in ps."""
     period = sample_period(frames, dip_at)
     full_v = max(f["dominant_v"] for f in frames)
-    values = []
+    values: list[float] = []
     for f in frames:
         values += frame_values(f, period, dips, dip_at, full_v)
     return values, period
 
 
-def main():
+def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -371,7 +407,7 @@ def main():
             ap.error(f"--sender {i}: dominant must be above 0 V")
 
     try:
-        frames = []
+        frames: list[Frame] = []
         for s in senders:
             fb, tags = frame_bits(s["id"], s["payload"], s["esi"], int(not args.no_brs))
             if args.bad_crc:
