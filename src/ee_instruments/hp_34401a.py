@@ -7,15 +7,26 @@ from the 34401A in application note 5991-2367EN.
 
 Tried on a 34461A (firmware A.03.03): every Function but PERIOD, auto and
 fixed range, set and read back.  Not tried: setting PERIOD, an aperture,
-triggering, autozero or input impedance.  terminals() read on it.
+triggering, autozero, input impedance or statistics.  terminals() read on it.
 """
 
+from dataclasses import dataclass
 from typing import ClassVar
 
 from ee_instruments.dmm import Dmm, Function
-from ee_instruments.scpi import Setting, same_boolean
+from ee_instruments.scpi import Setting, same_boolean, same_keyword
 
 DEFAULT_RESOURCE = "TCPIP::a-34461a-09553.local::INSTR"
+
+
+@dataclass(frozen=True)
+class Statistics:
+    """The readings since start_statistics(), in the function's units."""
+
+    minimum: float
+    maximum: float
+    mean: float
+    count: int
 
 
 class HP34401A(Dmm):
@@ -64,3 +75,23 @@ class HP34401A(Dmm):
 
     def set_high_impedance(self, on: bool) -> None:
         self.set_and_verify(self.high_impedance_settings(on))
+
+    def statistics_settings(self) -> list[Setting]:
+        """The min-max math function, on; turning it on clears it.  It is the
+        one math function, and a change of function turns it off."""
+        return [
+            Setting.scpi("math function", ":CALC:FUNC", "AVERage", same_keyword),
+            Setting.scpi("math", ":CALC:STAT", "ON", same_boolean),
+        ]
+
+    def start_statistics(self) -> None:
+        self.set_and_verify(self.statistics_settings())
+
+    def statistics(self) -> Statistics:
+        return Statistics(
+            minimum=float(self.query(":CALC:AVER:MIN?")),
+            maximum=float(self.query(":CALC:AVER:MAX?")),
+            mean=float(self.query(":CALC:AVER:AVER?")),
+            # In scientific form on a 34461A: +1.09846000E+05.
+            count=int(float(self.query(":CALC:AVER:COUN?"))),
+        )
