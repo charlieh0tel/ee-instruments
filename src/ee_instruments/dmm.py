@@ -18,6 +18,9 @@ from ee_instruments.scpi import (
 
 # Ranges and integration times read back rounded.
 REL_TOLERANCE = 1e-6
+# A function's default last node, which a meter may leave out of its answer:
+# the 34401A family reads back "VOLT" for VOLTage:DC.
+DEFAULT_NODE = ":DC"
 
 
 class Function(StrEnum):
@@ -44,6 +47,14 @@ class Function(StrEnum):
 NO_RANGE = {Function.FREQUENCY}
 
 
+def same_function(expected: str, actual: str) -> bool:
+    """same_keyword, or the answer without the default node."""
+    return same_keyword(expected, actual) or (
+        expected.endswith(DEFAULT_NODE)
+        and same_keyword(expected.removesuffix(DEFAULT_NODE), actual)
+    )
+
+
 class Dmm(ScpiInstrument):
     """A SCPI multimeter."""
 
@@ -61,7 +72,7 @@ class Dmm(ScpiInstrument):
                 f":SENS:FUNC '{function.value}'",
                 ":SENS:FUNC?",
                 function.value,
-                same_keyword,
+                same_function,
             )
         ]
         if function in NO_RANGE:

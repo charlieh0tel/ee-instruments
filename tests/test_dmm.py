@@ -4,7 +4,7 @@ from typing import TypeVar
 import pytest
 from fake_scpi import FakeManager, FakeResource
 
-from ee_instruments.dmm import Dmm, Function
+from ee_instruments.dmm import Dmm, Function, same_function
 from ee_instruments.keithley_2015 import (
     Distortion,
     DistortionUnit,
@@ -84,6 +84,21 @@ def test_a_function_that_did_not_take_raises() -> None:
     dmm, _ = meter(echo=lambda header, value: '"VOLT:AC"')
     with pytest.raises(ScpiError, match="function"):
         dmm.configure(Function.DC_VOLTS)
+
+
+@pytest.mark.parametrize(
+    "expected, answer, matches",
+    [
+        ("VOLTage:DC", '"VOLT"', True),
+        ("CURRent:DC", '"CURR:DC"', True),
+        ("VOLTage:AC", '"VOLT"', False),
+        ("VOLTage:DC", '"VOLT:AC"', False),
+    ],
+)
+def test_a_function_may_be_read_back_without_its_dc_node(
+    expected: str, answer: str, matches: bool
+) -> None:
+    assert same_function(expected, answer) is matches
 
 
 def test_a_reading() -> None:
