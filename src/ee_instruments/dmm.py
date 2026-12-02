@@ -18,6 +18,7 @@ from ee_instruments.scpi import (
 
 # Ranges and integration times read back rounded.
 REL_TOLERANCE = 1e-6
+ROUNDED = Numeric(rel_tol=REL_TOLERANCE)
 # A function's default last node, which a meter may leave out of its answer:
 # the 34401A family reads back "VOLT" for VOLTage:DC.
 DEFAULT_NODE = ":DC"
@@ -55,6 +56,13 @@ def same_function(expected: str, actual: str) -> bool:
     )
 
 
+def function_setting(function: str) -> Setting:
+    """Selects a SENSe function, named in SCPI's mixed case."""
+    return Setting(
+        "function", f":SENS:FUNC '{function}'", ":SENS:FUNC?", function, same_function
+    )
+
+
 class Dmm(ScpiInstrument):
     """A SCPI multimeter."""
 
@@ -66,15 +74,7 @@ class Dmm(ScpiInstrument):
     ) -> list[Setting]:
         """The function; then its range (None for auto) and integration time,
         in power-line cycles (None to leave it)."""
-        settings = [
-            Setting(
-                "function",
-                f":SENS:FUNC '{function.value}'",
-                ":SENS:FUNC?",
-                function.value,
-                same_function,
-            )
-        ]
+        settings = [function_setting(function.value)]
         if function in NO_RANGE:
             return settings
         prefix = f":SENS:{function.header}"
@@ -83,17 +83,9 @@ class Dmm(ScpiInstrument):
                 Setting.scpi("auto range", f"{prefix}:RANG:AUTO", "ON", same_boolean)
             )
         else:
-            settings.append(
-                Setting.scpi(
-                    "range", f"{prefix}:RANG", range_, Numeric(rel_tol=REL_TOLERANCE)
-                )
-            )
+            settings.append(Setting.scpi("range", f"{prefix}:RANG", range_, ROUNDED))
         if nplc is not None:
-            settings.append(
-                Setting.scpi(
-                    "NPLC", f"{prefix}:NPLC", nplc, Numeric(rel_tol=REL_TOLERANCE)
-                )
-            )
+            settings.append(Setting.scpi("NPLC", f"{prefix}:NPLC", nplc, ROUNDED))
         return settings
 
     def configure(

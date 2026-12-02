@@ -5,8 +5,8 @@ Commands are from the user's manual, 2015-900-01.
 
 from enum import StrEnum
 
-from ee_instruments.dmm import REL_TOLERANCE, Dmm
-from ee_instruments.scpi import Numeric, Setting, same_boolean, same_keyword
+from ee_instruments.dmm import ROUNDED, Dmm, function_setting
+from ee_instruments.scpi import Setting, same_boolean, same_keyword
 
 # The resource's timeout covers a distortion reading.
 TIMEOUT_S = 10.0
@@ -50,15 +50,8 @@ class Keithley2015(Dmm):
         filter and optional band-pass cutoffs (None turns one off).  The
         fundamental is a frequency in Hz, or how to find it (acquired once
         by configure_distortion(), or before every reading)."""
-        rounded = Numeric(rel_tol=REL_TOLERANCE)
         settings = [
-            Setting(
-                "function",
-                ":SENS:FUNC 'DISTortion'",
-                ":SENS:FUNC?",
-                "DISTortion",
-                same_keyword,
-            ),
+            function_setting("DISTortion"),
             Setting.scpi("type", ":SENS:DIST:TYPE", kind.value, same_keyword),
             # SINAD forces dB, so the unit follows the type.
             Setting.scpi("unit", ":UNIT:DIST", unit.value, same_keyword),
@@ -71,14 +64,14 @@ class Keithley2015(Dmm):
         )
         if not isinstance(fundamental, Fundamental):
             settings.append(
-                Setting.scpi("frequency", ":SENS:DIST:FREQ", fundamental, rounded)
+                Setting.scpi("frequency", ":SENS:DIST:FREQ", fundamental, ROUNDED)
             )
         for name, header, cutoff in (
             ("low cutoff", ":SENS:DIST:LCO", low_cutoff_hz),
             ("high cutoff", ":SENS:DIST:HCO", high_cutoff_hz),
         ):
             if cutoff is not None:
-                settings.append(Setting.scpi(name, header, cutoff, rounded))
+                settings.append(Setting.scpi(name, header, cutoff, ROUNDED))
             state = "OFF" if cutoff is None else "ON"
             settings.append(
                 Setting.scpi(f"{name} state", f"{header}:STAT", state, same_boolean)
