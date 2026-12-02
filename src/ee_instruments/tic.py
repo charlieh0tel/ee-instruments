@@ -8,8 +8,8 @@ input's settings or the timebase and nothing else, leaving the rest as it is.
 A measurement's timebase, when given, is set explicitly with automatic
 selection off: an external reference that fails would otherwise go unnoticed.
 Without one, the counter's timebase settings are left exactly as they are.
-The 53230A keeps them in non-volatile memory through *RST; the 53132A's *RST
-turns automatic selection on.
+The 53230A keeps them in non-volatile memory through *RST, so each is
+written only when it differs; the 53132A's *RST turns automatic selection on.
 """
 
 import logging
@@ -160,6 +160,9 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
     # The subsystem holding input c's level, slope and auto level, for
     # str.format with c.
     EVENT_HEADER: ClassVar[str]
+    # The timebase settings are kept in non-volatile memory, so each is
+    # written only when it differs.
+    NONVOLATILE_REFERENCE: ClassVar[bool] = False
 
     def prepare(self) -> list[str]:
         """Commands that stop the counter and reset it; nothing to verify."""
@@ -263,7 +266,11 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         self._set_reference(reference)
 
     def _set_reference(self, reference: Reference) -> None:
-        self.set_and_verify(self.reference_settings(reference))
+        settings = self.reference_settings(reference)
+        if self.NONVOLATILE_REFERENCE:
+            self.set_changed_and_verify(settings)
+        else:
+            self.set_and_verify(settings)
         if reference is Reference.EXTERNAL:
             self.check_reference()
 

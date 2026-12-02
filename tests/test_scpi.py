@@ -262,6 +262,51 @@ def test_same_keyword(expected: str, actual: str, same: bool) -> None:
     assert same_keyword(expected, actual) is same
 
 
+# A setting of each kind, as the instrument already has them: AUTO ON,
+# MODE FAST.
+AUTO_ON = Setting.scpi("auto", "AUTO", "ON", same_boolean)
+MODE_FAST = Setting.scpi("mode", "MODE", "FAST", same_text)
+
+
+def test_set_changed_and_verify_writes_nothing_already_set() -> None:
+    resource = FakeResource()
+    resource.answers.update({"AUTO?": "1", "MODE?": "fast"})
+    instrument = opened(resource)
+    first = len(resource.written)
+    instrument.set_changed_and_verify([AUTO_ON, MODE_FAST])
+    assert resource.written[first:] == ["AUTO?", "MODE?", "AUTO?", "MODE?"]
+
+
+def test_set_changed_and_verify_writes_only_what_differs() -> None:
+    resource = FakeResource()
+    resource.answers.update({"AUTO?": "0", "MODE?": "FAST"})
+    instrument = opened(resource)
+    first = len(resource.written)
+    instrument.set_changed_and_verify([AUTO_ON, MODE_FAST])
+    commands = [w for w in resource.written[first:] if not w.endswith("?")]
+    assert commands == ["AUTO ON"]
+    # Read first, then written, then the queue checked, then all verified.
+    assert resource.written[first : first + 2] == ["AUTO?", "AUTO ON"]
+    assert resource.written[-2:] == ["AUTO?", "MODE?"]
+
+
+def test_set_changed_and_verify_raises_on_a_mismatch() -> None:
+    resource = FakeResource(echo=lambda header, value: "OFF")
+    resource.answers["AUTO?"] = "OFF"
+    instrument = opened(resource)
+    with pytest.raises(SettingsMismatch, match="auto: expected ON, read OFF"):
+        instrument.set_changed_and_verify([AUTO_ON])
+
+
+def test_set_changed_and_verify_raises_on_a_refusal() -> None:
+    resource = FakeResource()
+    resource.answers["AUTO?"] = "0"
+    resource.refused.add("AUTO")
+    instrument = opened(resource)
+    with pytest.raises(ScpiError, match="settings refused"):
+        instrument.set_changed_and_verify([AUTO_ON])
+
+
 def test_set_and_verify_raises_on_a_mismatch() -> None:
     resource = FakeResource(echo=lambda header, value: "OFF")
     instrument = ScpiInstrument(FakeManager(resource), SOCKET).open()

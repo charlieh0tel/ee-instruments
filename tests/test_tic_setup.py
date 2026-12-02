@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 import pyvisa
-from fake_scpi import FakeResource, like_a_counter
+from fake_scpi import FACTORY_TIMEBASE, FakeResource, like_a_counter
 
 from ee_instruments import tic_setup
 from ee_instruments.keysight_mso import Edge
@@ -106,6 +106,7 @@ def fake_counter() -> FakeResource:
     resource = FakeResource(idn="Agilent Technologies,53230A,0,1", echo=like_a_counter)
     resource.answers["CONF?"] = '"TINT (@1),(@2)"'
     resource.answers["READ?"] = "+1.0E-006"
+    resource.answers.update(FACTORY_TIMEBASE)
     return resource
 
 
@@ -199,7 +200,8 @@ def test_main_sets_and_reports_the_timebase(
     argv = ["--levels", "1.25,1.5", "--counter", "counter", "--impedance", "50,50"]
     argv += ["--reference", reference]
     assert run(monkeypatch, {"counter": counter}, argv) == 0
-    assert f"ROSC:SOUR {reference[:3].upper()}" in counter.written
+    assert "ROSC:SOUR?" in counter.written
+    assert counter.answers["ROSC:SOUR?"] == reference[:3].upper()
     assert f"timebase {reference}" in capsys.readouterr().out
 
 

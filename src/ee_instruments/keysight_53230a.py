@@ -41,6 +41,7 @@ EXTERNAL_REFERENCE_HZ = 10e6
 class Keysight53230A(TimeIntervalCounter):
     MODEL = "53230A"
     EVENT_HEADER = "INP{c}"
+    NONVOLATILE_REFERENCE = True
     TIMEOUT_S = MEASUREMENT_TIMEOUT_S + TIMEOUT_MARGIN_S
 
     def function_settings(self, measurement: Measurement) -> list[Setting]:

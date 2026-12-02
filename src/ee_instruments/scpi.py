@@ -341,6 +341,18 @@ class ScpiInstrument:
         """apply() then verify(); raises ScpiError if any setting is refused,
         SettingsMismatch if any reads back otherwise."""
         self.apply(settings)
+        self._check_settings(settings)
+
+    def set_changed_and_verify(self, settings: list[Setting]) -> None:
+        """As set_and_verify(), but each setting is read first, in order, and
+        sent only if it differs: for settings kept in non-volatile memory."""
+        for setting in settings:
+            if not setting.compare(setting.expected, self.query(setting.query)):
+                self.apply([setting])
+        self._check_settings(settings)
+
+    def _check_settings(self, settings: list[Setting]) -> None:
+        """Raises SettingsMismatch if any setting reads back otherwise."""
         if mismatches := self.verify(settings):
             raise SettingsMismatch(
                 f"{self.resource_name}: settings differ", [str(m) for m in mismatches]
