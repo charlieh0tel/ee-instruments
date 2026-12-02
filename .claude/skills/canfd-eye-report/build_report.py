@@ -252,7 +252,7 @@ def main() -> None:
 <style>{CSS}</style>
 <main>
   <header>
-    <span class="eyebrow">CAN FD eye-diagram mask test · {esc(run_name)}</span>
+    <span class="eyebrow">CAN FD eye-diagram mask test - {esc(run_name)}</span>
     <h1>{esc(args.dut_make)} {esc(args.dut_model)}, SN {esc(args.dut_serial)}</h1>
     <span class="verdict {vclass}">{esc(verdict)}</span>
   </header>
@@ -314,7 +314,7 @@ def main() -> None:
     </div>
   </section>
 
-  <footer>{esc(info.get("idn", ""))} · report generated {esc(generated)}</footer>
+  <footer>{esc(info.get("idn", ""))} - report generated {esc(generated)}</footer>
 </main>
 """
     Path(args.out).write_text(page)
