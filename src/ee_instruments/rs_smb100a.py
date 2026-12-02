@@ -42,7 +42,7 @@ class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
         tolerance = Numeric(abs_tol=POWER_TOLERANCE_DB)
         self.set_and_verify([Setting.scpi("power", ":POW", power_dBm, tolerance)])
 
-    def set_fm(self, rate_hz: float, deviation_hz: float) -> None:
+    def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
         """Frequency modulates from the internal LF generator.  FM is an
         option, and the deviation limit depends on the carrier, so a refused
         or clipped setting raises."""

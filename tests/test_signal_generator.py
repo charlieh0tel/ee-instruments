@@ -100,7 +100,7 @@ def test_smb100a_setting_that_reads_back_otherwise_raises() -> None:
 
     siggen, _ = smb(FakeResource(echo=clipped))
     with pytest.raises(ScpiError, match="FM deviation"):
-        siggen.set_fm(1e3, 50e3)
+        siggen.set_fm(rate_hz=1e3, deviation_hz=50e3)
 
 
 def test_smb100a_refused_command_raises() -> None:
@@ -123,7 +123,7 @@ def test_hp_8662a_fm_from_its_internal_source(
     hp: None, rate_hz: float, source: str
 ) -> None:
     with HP8662A(RESOURCE) as siggen:
-        siggen.set_fm(rate_hz, 5e3)
+        siggen.set_fm(rate_hz=rate_hz, deviation_hz=5e3)
         assert siggen.inst.written == [f"FM5KZ{source}\n"]
 
 
@@ -135,5 +135,5 @@ def test_fm_rate_the_source_cannot_make_is_refused_before_sending(
 ) -> None:
     with cls(RESOURCE) as siggen:
         with pytest.raises(ValueError, match="FM rate"):
-            siggen.set_fm(rate_hz, 5e3)
+            siggen.set_fm(rate_hz=rate_hz, deviation_hz=5e3)
         assert siggen.inst.written == []
