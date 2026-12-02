@@ -77,7 +77,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   (normal, average with its count, high resolution, peak); `run_state()`;
   `acquire_single()` waits for a single acquisition by polling status
   queries that answer at once; `waveform()` fetches a channel's record as
-  times and volts, scaled by its `Preamble`; `measure_channel()` makes a
+  times and volts, scaled by its `Preamble`, and refuses a zoomed timebase;
+  `measure_channel()` makes a
   `Measurement`, infinite when the scope cannot measure it
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; every
   setting read back

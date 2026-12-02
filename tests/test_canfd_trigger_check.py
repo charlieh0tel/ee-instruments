@@ -55,6 +55,7 @@ def segmented_scope(
     scope = KeysightMSO(FakeManager(resource), "TCPIP::scope::5025::SOCKET").open()
     monkeypatch.setattr(scope, "message_based", lambda: blocks)
     resource.answers |= {
+        ":TIMebase:MODE?": "MAIN",
         ":WAVeform:PREamble?": SEGMENT_PREAMBLE,
         ":WAVeform:SEGMented:TTAG?": "+1.5E-03",
     }
