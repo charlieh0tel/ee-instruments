@@ -4,7 +4,6 @@ Neither reads its settings back (the 8663A's status message aside), so
 nothing set here is verified.
 """
 
-import sys
 import time
 from typing import Any, ClassVar, Self
 
@@ -136,39 +135,3 @@ class HP8663A(HP8662A):
             raise ValueError(
                 f"FM of {deviation_hz} Hz at {rate_hz} Hz rejected; status {status}."
             )
-
-
-def main(argv: list[str] | None = None) -> int:
-    if argv is None:
-        argv = sys.argv
-    resource_name = argv[1] if len(argv) >= 2 else "tcpip::e5810a::gpib0,25::instr"
-
-    with HP8662A(resource_name) as siggen:
-        siggen.reset()
-        siggen.system_preset()
-        freq_hz = 150e6
-        power_dBm = -22.0
-        print(f"setting siggen for {freq_hz} Hz @ {power_dBm} dBm")
-        siggen.set_frequency(freq_hz)
-        try:
-            print("power on")
-            siggen.set_power(power_dBm)
-            siggen.set_output(True)
-            print("...")
-            time.sleep(5)
-            print("power off")
-            siggen.set_output(False)
-            time.sleep(5)
-            print("power on")
-            siggen.set_output(True)
-            print("...")
-            time.sleep(5)
-        finally:
-            print("power off")
-            siggen.set_output(False)
-
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv))
