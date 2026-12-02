@@ -7,7 +7,7 @@ from the 34401A in application note 5991-2367EN.
 
 Tried on a 34461A (firmware A.03.03): every Function but PERIOD, auto and
 fixed range, set and read back.  Not tried: setting PERIOD, an aperture,
-triggering, autozero or input impedance.
+triggering, autozero or input impedance.  terminals() read on it.
 """
 
 from typing import ClassVar

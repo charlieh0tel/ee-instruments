@@ -45,10 +45,11 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   is sent.  `configure_trigger()` sets and verifies the trigger source
   (immediate, bus, external), delay (or automatic), trigger count and sample
   count, each checked against the model's limits first; `set_autozero()`
-  sets and verifies autozero.  `read_value()` is one reading,
-  `read_values()` all of them (`READ?`); with a bus trigger, `initiate()`,
-  `trigger()` (`*TRG`), then `fetch_values()` (`FETCh?`).  The resource's
-  timeout must cover every reading
+  sets and verifies autozero; `terminals()` is the front or rear inputs in
+  use.  `read_value()` is one reading, `read_values()` all of them
+  (`READ?`); with a bus trigger, `initiate()`, `trigger()` (`*TRG`), then
+  `fetch_values()` (`FETCh?`).  The resource's timeout must cover every
+  reading
 - **hp_34401a** -- HP 34401A multimeter, and the Keysight 34461A, which
   answers its commands the same: a `Dmm` that refuses an integration time or
   aperture it lacks, or an integration time on a function without one (only

@@ -6,7 +6,14 @@ Commands are from the user's manual, 2015-900-01.
 from enum import StrEnum
 from typing import ClassVar
 
-from ee_instruments.dmm import ROUNDED, Dmm, Function, TriggerSource, function_setting
+from ee_instruments.dmm import (
+    ROUNDED,
+    Dmm,
+    Function,
+    Terminals,
+    TriggerSource,
+    function_setting,
+)
 from ee_instruments.scpi import Setting, same_boolean, same_keyword
 
 # The resource's timeout covers a distortion reading.
@@ -62,6 +69,15 @@ class Keithley2015(Dmm):
             if value is not None and not least <= value <= most:
                 raise ValueError(f"{name} {value} not from {least} to {most}.")
         return super().function_settings(function, range_, nplc, aperture_s)
+
+    def terminals(self) -> Terminals:
+        """As Dmm's, from the INPUTS switch: 1 for the front, 0 the rear."""
+        answer = self.query(":SYST:FRSW?")
+        if same_boolean("1", answer):
+            return Terminals.FRONT
+        if same_boolean("0", answer):
+            return Terminals.REAR
+        raise ValueError(f"{self.resource_name}: INPUTS switch {answer!r}")
 
     def trigger_settings(
         self,

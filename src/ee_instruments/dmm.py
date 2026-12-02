@@ -71,6 +71,14 @@ class TriggerSource(StrEnum):
     EXTERNAL = "EXTernal"
 
 
+class Terminals(StrEnum):
+    """The input terminals the front-panel switch selects, as SCPI names
+    them."""
+
+    FRONT = "FRONt"
+    REAR = "REAR"
+
+
 def readings(answer: str) -> list[float]:
     """READ? or FETCh?'s comma-separated readings."""
     return [float(reading) for reading in answer.split(",")]
@@ -143,6 +151,14 @@ class Dmm(ScpiInstrument):
 
     def set_autozero(self, on: bool) -> None:
         self.set_and_verify(self.autozero_settings(on))
+
+    def terminals(self) -> Terminals:
+        """Raises ValueError for an answer naming neither."""
+        answer = self.query(":ROUT:TERM?")
+        for terminals in Terminals:
+            if same_keyword(terminals.value, answer):
+                return terminals
+        raise ValueError(f"{self.resource_name}: terminals {answer!r}")
 
     def trigger_settings(
         self,

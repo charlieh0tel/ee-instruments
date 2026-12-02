@@ -4,7 +4,13 @@ from typing import Any, TypeVar
 import pytest
 from fake_scpi import FakeManager, FakeResource
 
-from ee_instruments.dmm import Dmm, Function, TriggerSource, same_function
+from ee_instruments.dmm import (
+    Dmm,
+    Function,
+    Terminals,
+    TriggerSource,
+    same_function,
+)
 from ee_instruments.hp_34401a import HP34401A
 from ee_instruments.keithley_2015 import (
     Distortion,
@@ -267,6 +273,33 @@ def test_autozero_that_did_not_take_raises() -> None:
     dmm, _ = meter(echo=lambda header, value: "1")
     with pytest.raises(ScpiError, match="autozero"):
         dmm.set_autozero(False)
+
+
+@pytest.mark.parametrize(
+    "cls, query, answer, terminals",
+    [
+        (HP34401A, ":ROUT:TERM?", "FRON", Terminals.FRONT),
+        (HP34401A, ":ROUT:TERM?", "REAR", Terminals.REAR),
+        (Keithley2015, ":SYST:FRSW?", "1", Terminals.FRONT),
+        (Keithley2015, ":SYST:FRSW?", "0", Terminals.REAR),
+    ],
+)
+def test_terminals(
+    cls: type[Dmm], query: str, answer: str, terminals: Terminals
+) -> None:
+    dmm, resource = opened(cls)
+    resource.answers[query] = answer
+    assert dmm.terminals() is terminals
+
+
+@pytest.mark.parametrize(
+    "cls, query", [(HP34401A, ":ROUT:TERM?"), (Keithley2015, ":SYST:FRSW?")]
+)
+def test_terminals_neither_raises(cls: type[Dmm], query: str) -> None:
+    dmm, resource = opened(cls)
+    resource.answers[query] = "SIDE"
+    with pytest.raises(ValueError, match="SIDE"):
+        dmm.terminals()
 
 
 def test_several_readings() -> None:
