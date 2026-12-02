@@ -111,8 +111,7 @@ def main(argv: list[str] | None = None) -> int:
 
     with Keithley2015(rm, resource_name) as meter:
         print(meter.identity())
-        meter.write("*RST")
-        meter.wait()
+        meter.reset()
         meter.configure_distortion(Distortion.SINAD, high_cutoff_hz=HIGH_CUTOFF_HZ)
         while True:
             sinad_db = meter.read_value()

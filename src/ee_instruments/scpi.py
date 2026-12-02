@@ -297,6 +297,11 @@ class ScpiInstrument:
         """Until the commands sent so far have finished."""
         self.query("*OPC?")
 
+    def reset(self) -> None:
+        """*RST, the instrument's default settings, and wait for it."""
+        self.write("*RST")
+        self.wait()
+
     def apply(self, settings: Iterable[Setting]) -> None:
         """Send each setting; raises ScpiError if any was refused."""
         for setting in settings:
