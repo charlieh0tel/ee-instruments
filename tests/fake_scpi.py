@@ -4,6 +4,8 @@ from collections import deque
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
+import numpy.typing as npt
 import pyvisa
 from pyvisa.constants import StatusCode
 
@@ -133,3 +135,19 @@ class FakeManager:
     def open_resource(self, resource_name: str, **kwargs: Any) -> object:
         self.opened.append((resource_name, kwargs))
         return self.resource
+
+
+class FakeBlocks:
+    """pyvisa's binary-block query, answering each query with the next of
+    `blocks`, int16 samples."""
+
+    def __init__(self, *blocks: list[int]) -> None:
+        self.blocks = deque(np.array(b, dtype=np.int16) for b in blocks)
+        # Every query sent, in order.
+        self.queries: list[str] = []
+
+    def query_binary_values(
+        self, message: str, datatype: str, container: object
+    ) -> npt.NDArray[np.int16]:
+        self.queries.append(message)
+        return self.blocks.popleft()
