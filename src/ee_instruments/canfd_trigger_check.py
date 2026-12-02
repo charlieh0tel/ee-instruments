@@ -42,6 +42,7 @@ from ee_instruments.canfd_eye_test import (
     brs_window,
     parse_rate,
     parse_window,
+    us,
 )
 from ee_instruments.keysight_mso import KeysightMSO
 
@@ -73,10 +74,6 @@ Header = dict[str, Any]
 # (nominal bit/s, data bit/s, nominal sample point, data sample point), the
 # sample points as fractions.
 Timing = tuple[float, float, float, float]
-
-
-def us(seconds: float) -> str:
-    return f"{seconds * 1e6:.4f}E-06"
 
 
 def setup_capture(
