@@ -20,6 +20,15 @@ DEFAULT_RESOURCE = "TCPIP::a-34461a-09553.local::INSTR"
 class HP34401A(Dmm):
     # The integration times it takes, in power-line cycles.
     NPLC_CHOICES: ClassVar[tuple[float, ...]] = (0.02, 0.2, 1.0, 10.0, 100.0)
+    # The functions that take an integration time.
+    NPLC_FUNCTIONS: ClassVar[frozenset[Function]] = frozenset(
+        {
+            Function.DC_VOLTS,
+            Function.DC_CURRENT,
+            Function.RESISTANCE,
+            Function.FOUR_WIRE_RESISTANCE,
+        }
+    )
 
     def function_settings(
         self,
@@ -27,7 +36,11 @@ class HP34401A(Dmm):
         range_: float | None = None,
         nplc: float | None = None,
     ) -> list[Setting]:
-        """As Dmm's; raises ValueError for an integration time it lacks."""
-        if nplc is not None and nplc not in self.NPLC_CHOICES:
-            raise ValueError(f"NPLC {nplc} not one of {self.NPLC_CHOICES}.")
+        """As Dmm's; raises ValueError for an integration time it lacks, or
+        one for a function without one."""
+        if nplc is not None:
+            if function not in self.NPLC_FUNCTIONS:
+                raise ValueError(f"{function}: no NPLC.")
+            if nplc not in self.NPLC_CHOICES:
+                raise ValueError(f"NPLC {nplc} not one of {self.NPLC_CHOICES}.")
         return super().function_settings(function, range_, nplc)

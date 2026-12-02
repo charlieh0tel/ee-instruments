@@ -43,7 +43,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   integration time, set and verified, and readings
 - **hp_34401a** -- HP 34401A multimeter, and the Keysight 34461A, which
   answers its commands the same: a `Dmm` that refuses an integration time it
-  lacks
+  lacks, or one on a function without one (only DC volts, DC current and
+  resistance take one)
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back)
 - **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`)
