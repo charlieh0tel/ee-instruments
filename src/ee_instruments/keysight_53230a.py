@@ -1,5 +1,8 @@
 """Keysight 53230A universal counter as a time-interval counter.
 
+Commands are from the 53220A/53230A programmer's reference (2014); the
+user's guide is 53220-90001 and the service guide 53220-90010.
+
 It has a measurement timeout of its own (SYST:TIM), after which a reading is
 9.91e37, no measurement; the resource's timeout is set longer, so that comes
 first.
