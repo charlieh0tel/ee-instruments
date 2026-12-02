@@ -321,12 +321,18 @@ class ScpiInstrument:
         self.write("*RST")
         self.wait()
 
-    def apply(self, settings: Iterable[Setting]) -> None:
-        """Send each setting; raises ScpiError if any was refused."""
-        for setting in settings:
-            self.write(setting.command)
+    def set(self, *commands: str) -> None:
+        """Send each command and wait; raises ScpiError if any was refused.
+        For settings: a command that starts a measurement or an acquisition
+        may never finish, and the wait would not return."""
+        for command in commands:
+            self.write(command)
         self.wait()
         self.check_errors("settings refused")
+
+    def apply(self, settings: Iterable[Setting]) -> None:
+        """Send each setting; raises ScpiError if any was refused."""
+        self.set(*(setting.command for setting in settings))
 
     def verify(self, settings: Iterable[Setting]) -> list[Mismatch]:
         """Read each setting back; returns those that differ."""

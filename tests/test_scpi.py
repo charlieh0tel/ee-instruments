@@ -193,6 +193,26 @@ def instrument_echo(header: str, value: str) -> str:
     return {"INP1:IMP": SCIENTIFIC, "INP1:FILT": "0"}.get(header, value)
 
 
+def test_set_sends_waits_and_checks_errors() -> None:
+    resource = FakeResource()
+    instrument = opened(resource)
+    instrument.set("INP1:COUP DC", "INP1:FILT OFF")
+    assert resource.written[-4:] == [
+        "INP1:COUP DC",
+        "INP1:FILT OFF",
+        "*OPC?",
+        "SYST:ERR?",
+    ]
+
+
+def test_set_raises_on_a_refused_command() -> None:
+    resource = FakeResource()
+    resource.refused.add("INP1:FILT")
+    instrument = opened(resource)
+    with pytest.raises(ScpiError, match="Undefined header"):
+        instrument.set("INP1:COUP DC", "INP1:FILT OFF")
+
+
 def test_apply_then_verify_matches() -> None:
     resource = FakeResource(echo=instrument_echo)
     instrument = opened(resource)
