@@ -14,8 +14,7 @@ FAST = Edge(top=2.59, base=-0.02, rise_s=3.2e-9)
 SLOW = Edge(top=2.79, base=0.08, rise_s=20.8e-9)
 MIDPOINT = 0.5
 NS = 1e-9
-# The options every configuring run gives.
-REQUIRED = ["--impedance", "1e6,1e6", "--reference", "external"]
+IMPEDANCE = ["--impedance", "1e6,1e6"]
 
 
 def test_the_midpoint_level() -> None:
@@ -132,7 +131,7 @@ def test_main_sets_given_levels_and_reads(
 ) -> None:
     counter = fake_counter()
     argv = ["--levels", "1.25,1.5", "--counter", "counter", "--readings", "2"]
-    argv += REQUIRED
+    argv += IMPEDANCE
     assert run(monkeypatch, {"counter": counter}, argv) == 0
     assert "INP1:LEV 1.250" in counter.written
     assert "INP2:LEV 1.500" in counter.written
@@ -145,7 +144,7 @@ def test_main_takes_levels_from_the_scope(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     counter = fake_counter()
-    argv = ["--scope", "scope", "--counter", "counter", *REQUIRED]
+    argv = ["--scope", "scope", "--counter", "counter", *IMPEDANCE]
     assert run(monkeypatch, {"scope": fake_scope(), "counter": counter}, argv) == 0
     assert "INP1:LEV 1.285" in counter.written
     assert "INP2:LEV 1.435" in counter.written
@@ -153,14 +152,14 @@ def test_main_takes_levels_from_the_scope(
 
 
 def test_dry_run_leaves_the_counter(monkeypatch: pytest.MonkeyPatch) -> None:
-    argv = ["--scope", "scope", "--counter", "counter", "--dry-run", *REQUIRED]
+    argv = ["--scope", "scope", "--counter", "counter", "--dry-run", *IMPEDANCE]
     assert run(monkeypatch, {"scope": fake_scope()}, argv) == 0
 
 
 def test_main_logs_info_to_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
     configured: dict[str, object] = {}
     monkeypatch.setattr(logging, "basicConfig", configured.update)
-    argv = ["--scope", "scope", "--counter", "counter", "--dry-run", *REQUIRED]
+    argv = ["--scope", "scope", "--counter", "counter", "--dry-run", *IMPEDANCE]
     assert run(monkeypatch, {"scope": fake_scope()}, argv) == 0
     assert configured["level"] == logging.INFO
     assert "stream" not in configured
@@ -169,24 +168,25 @@ def test_main_logs_info_to_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_main_sets_each_channels_impedance(monkeypatch: pytest.MonkeyPatch) -> None:
     counter = fake_counter()
     argv = ["--levels", "1.25,1.5", "--counter", "counter", "--impedance", "50,1e6"]
-    argv += ["--reference", "internal"]
     assert run(monkeypatch, {"counter": counter}, argv) == 0
     assert "INP1:IMP 50" in counter.written
     assert "INP2:IMP 1e+06" in counter.written
 
 
 def test_impedance_has_no_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--reference", "external"]
+    argv = ["--levels", "1.25,1.5", "--counter", "counter"]
     with pytest.raises(SystemExit):
         run(monkeypatch, {"counter": fake_counter()}, argv)
 
 
-def test_reference_has_no_default(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_leaves_the_timebase_without_reference(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     counter = fake_counter()
     argv = ["--levels", "1.25,1.5", "--counter", "counter", "--impedance", "50,50"]
-    with pytest.raises(SystemExit):
-        run(monkeypatch, {"counter": counter}, argv)
-    assert counter.written == []
+    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    assert not any(w.startswith("ROSC") for w in counter.written)
+    assert "timebase" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("reference", ["internal", "external"])
@@ -207,7 +207,6 @@ def test_main_prints_each_channels_settings(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     argv = ["--levels", "1.25,1.5", "--counter", "counter", "--impedance", "50,1e6"]
-    argv += ["--reference", "internal"]
     assert run(monkeypatch, {"counter": fake_counter()}, argv) == 0
     out = capsys.readouterr().out
     assert "CH1 1.250 V, 50 ohm, positive edge, DC coupled" in out
@@ -219,7 +218,7 @@ def test_main_reads_each_channel_from_its_scope_channel(
 ) -> None:
     counter = fake_counter()
     argv = ["--scope", "scope", "--scope-channels", "1,3", "--counter", "counter"]
-    argv += REQUIRED
+    argv += IMPEDANCE
     resources = {"scope": fake_scope((1, 3)), "counter": counter}
     assert run(monkeypatch, resources, argv) == 0
     assert "INP1:LEV 1.285" in counter.written
@@ -256,7 +255,7 @@ def test_main_sets_one_channel_at_a_given_level(
 ) -> None:
     counter = fake_counter()
     argv = ["--levels", "1.25,1.5", "--counter", "counter", "--channel", "1"]
-    argv += REQUIRED
+    argv += IMPEDANCE
     assert run(monkeypatch, {"counter": counter}, argv) == 0
     assert "INP1:LEV 1.250" in counter.written
     assert not any(w.startswith("INP2:") for w in counter.written)

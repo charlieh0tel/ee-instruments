@@ -270,6 +270,16 @@ def test_configure_checks_an_external_reference_last(
 
 
 @pytest.mark.parametrize("cls", COUNTERS)
+def test_no_reference_leaves_the_timebase_alone(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    instrument, resource = counter(cls)
+    instrument.configure(dataclasses.replace(MEASUREMENT, reference=None))
+    assert not any(w.startswith("ROSC") for w in resource.written)
+    assert Measurement(START, STOP).reference is None
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
 def test_an_invalid_external_reference_raises(cls: type[TimeIntervalCounter]) -> None:
     instrument, resource = counter(cls)
     # Stands in for +2009, no valid external timebase.

@@ -95,12 +95,13 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   given), `clear_errors()` logs and drops them
 - **tic** -- `TimeIntervalCounter`, the base for time-interval counters:
   `configure(measurement)` checks the model, resets and sets every setting
-  of a `Measurement`, a channel 1 to channel 2 time interval on an internal
-  or external timebase (automatic selection off), armed at once or by an
-  external edge (`Arm`), with a measurement timeout (5 s by default,
-  0.01-2000 s), then checks an external reference (`NoExternalReference`)
-  and sets the resource's timeout to suit.  Each input's `Channel` is its level,
-  slope, coupling, impedance (50 ohm or 1 Mohm), attenuation (x1 or x10;
+  of a `Measurement`, a channel 1 to channel 2 time interval, armed at once
+  or by an external edge (`Arm`), with a measurement timeout (5 s by
+  default, 0.01-2000 s), and sets the resource's timeout to suit.  Given a
+  timebase (`reference`, internal or external) it sets it with automatic
+  selection off and checks an external reference (`NoExternalReference`);
+  without one it leaves the timebase as it is.  Each input's `Channel` is
+  its level, slope, coupling, impedance (50 ohm or 1 Mohm), attenuation (x1 or x10;
   the 53230A's 5 V or 50 V range), 100 kHz low-pass filter and noise
   rejection (the 53132A's most hysteresis); an impedance or level outside
   the counters' range raises `ValueError`.  `set_channel(c, channel)` and
@@ -122,9 +123,9 @@ Manuals are in [third_party/](third_party/); see its
   Keysight InfiniiVision scope measures it on the channel showing that line
   (50% by default, ITU-T G.703 section 19), or at given levels, with each
   channel's input impedance (`--impedance Z1,Z2`, required: it depends on the
-  cabling) and timebase (`--reference internal|external`, required: it depends
-  on the bench); verifies every setting, checks an external reference, prints
-  each channel's settings and takes a few readings.  `--channel C` sets
+  cabling); verifies every setting, prints each channel's settings and takes
+  a few readings.  `--reference internal|external` also sets the timebase and
+  checks an external reference; without it the timebase is left as it is.  `--channel C` sets
   counter channel C alone, with no abort or reset, and reports what the
   counter reads back.  The scope gives edge shapes only, not offsets between
   counters:
