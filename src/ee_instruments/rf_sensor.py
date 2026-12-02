@@ -10,7 +10,7 @@ import json
 import math
 import tomllib
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 # Sensor and generator files, and the calibration runs.
 RF_SENSORS = Path(__file__).resolve().parents[2] / "rf_sensors"
@@ -97,12 +97,12 @@ class SensorInfo:
         return low.cf_percent + fraction * (high.cf_percent - low.cf_percent)
 
 
-def _unknown_keys(where: str, table: dict, allowed: set[str]) -> None:
+def _unknown_keys(where: str, table: dict[str, Any], allowed: set[str]) -> None:
     if unknown := set(table) - allowed:
         raise ValueError(f"{where}: unknown keys {sorted(unknown)}")
 
 
-def _point(where: str, point: dict) -> CalPoint:
+def _point(where: str, point: dict[str, Any]) -> CalPoint:
     _unknown_keys(where, point, POINT_KEYS)
     confidence = point.get("cf_confidence", "read")
     if confidence not in CONFIDENCES:
