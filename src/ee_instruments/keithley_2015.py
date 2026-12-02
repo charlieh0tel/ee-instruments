@@ -47,6 +47,7 @@ class Keithley2015(Dmm):
     MAX_TRIGGER_COUNT = 9999
     MAX_SAMPLE_COUNT = 1024
     MAX_TRIGGER_DELAY_S = 999999.999
+    TRIGGER_DELAY_RESOLUTION_S = 0.001
     AUTOZERO = ":SYST:AZER:STAT"
     # The integration times it takes, in power-line cycles: (least, most).
     NPLC_LIMITS: ClassVar[tuple[float, float]] = (0.01, 10.0)

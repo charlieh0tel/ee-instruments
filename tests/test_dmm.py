@@ -457,3 +457,31 @@ def test_hp_34401a_statistics() -> None:
     assert dmm.statistics() == Statistics(
         minimum=-1e-3, maximum=2e-3, mean=5e-4, count=109846
     )
+
+
+def rounding_the_delay(digits: int) -> Callable[[str, str], str]:
+    """An echo that rounds a trigger delay to `digits` decimal places."""
+
+    def echo(header: str, value: str) -> str:
+        if header == ":TRIG:DEL":
+            return f"{round(float(value), digits):+.8E}"
+        return short_forms(header, value)
+
+    return echo
+
+
+@pytest.mark.parametrize(
+    "cls, digits, delay_s",
+    [(HP34401A, 6, 0.0123456), (Keithley2015, 3, 0.0126)],
+)
+def test_a_delay_rounded_to_the_meters_resolution_verifies(
+    cls: type[Dmm], digits: int, delay_s: float
+) -> None:
+    dmm, _ = opened(cls, rounding_the_delay(digits))
+    dmm.configure_trigger(delay_s=delay_s)
+
+
+def test_a_delay_rounded_further_is_a_mismatch() -> None:
+    dmm, _ = opened(HP34401A, rounding_the_delay(3))
+    with pytest.raises(ScpiError, match="delay"):
+        dmm.configure_trigger(delay_s=0.0123456)

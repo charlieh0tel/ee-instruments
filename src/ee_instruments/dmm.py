@@ -99,6 +99,8 @@ class Dmm(ScpiInstrument):
     MAX_TRIGGER_COUNT: ClassVar[float] = math.inf
     MAX_SAMPLE_COUNT: ClassVar[float] = math.inf
     MAX_TRIGGER_DELAY_S: ClassVar[float] = math.inf
+    # The step the meter rounds a trigger delay to; it reads back rounded.
+    TRIGGER_DELAY_RESOLUTION_S: ClassVar[float] = 0.0
     # The autozero state's header.
     AUTOZERO: ClassVar[str] = ":SENS:ZERO:AUTO"
 
@@ -192,7 +194,10 @@ class Dmm(ScpiInstrument):
             ),
         ]
         if delay_s is not None:
-            settings.append(Setting.scpi("delay", ":TRIG:DEL", delay_s, ROUNDED))
+            rounded = Numeric(
+                rel_tol=REL_TOLERANCE, abs_tol=self.TRIGGER_DELAY_RESOLUTION_S / 2
+            )
+            settings.append(Setting.scpi("delay", ":TRIG:DEL", delay_s, rounded))
         return settings
 
     def configure_trigger(
