@@ -5,8 +5,8 @@ Commands are from the 34401A user's guide, 34401-90004; the 34461A's are in
 the Truevolt operating and service guide, 34460-90901, and its differences
 from the 34401A in application note 5991-2367EN.
 
-Tried on a 34461A (firmware A.03.03): every Function, auto and fixed range,
-set and read back.
+Tried on a 34461A (firmware A.03.03): every Function but PERIOD, auto and
+fixed range, set and read back.  Not tried: setting PERIOD or an aperture.
 """
 
 from typing import ClassVar
@@ -20,6 +20,8 @@ DEFAULT_RESOURCE = "TCPIP::a-34461a-09553.local::INSTR"
 class HP34401A(Dmm):
     # The integration times it takes, in power-line cycles.
     NPLC_CHOICES: ClassVar[tuple[float, ...]] = (0.02, 0.2, 1.0, 10.0, 100.0)
+    # The apertures (gate times) it takes, in seconds.
+    APERTURE_CHOICES_S: ClassVar[tuple[float, ...]] = (0.01, 0.1, 1.0)
     # The functions that take an integration time.
     NPLC_FUNCTIONS: ClassVar[frozenset[Function]] = frozenset(
         {
@@ -35,12 +37,17 @@ class HP34401A(Dmm):
         function: Function,
         range_: float | None = None,
         nplc: float | None = None,
+        aperture_s: float | None = None,
     ) -> list[Setting]:
-        """As Dmm's; raises ValueError for an integration time it lacks, or
-        one for a function without one."""
+        """As Dmm's; raises ValueError for an integration time or aperture it
+        lacks, or an integration time for a function without one."""
         if nplc is not None:
             if function not in self.NPLC_FUNCTIONS:
                 raise ValueError(f"{function}: no NPLC.")
             if nplc not in self.NPLC_CHOICES:
                 raise ValueError(f"NPLC {nplc} not one of {self.NPLC_CHOICES}.")
-        return super().function_settings(function, range_, nplc)
+        if aperture_s is not None and aperture_s not in self.APERTURE_CHOICES_S:
+            raise ValueError(
+                f"Aperture {aperture_s} s not one of {self.APERTURE_CHOICES_S}."
+            )
+        return super().function_settings(function, range_, nplc, aperture_s)
