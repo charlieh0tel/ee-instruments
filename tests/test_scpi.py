@@ -7,6 +7,7 @@ from pyvisa.constants import StatusCode
 
 from ee_instruments.scpi import (
     MAX_ERRORS,
+    Comparison,
     Mismatch,
     Numeric,
     ScpiError,
@@ -28,7 +29,9 @@ def opened(resource: FakeResource, name: str = RESOURCE) -> ScpiInstrument:
     return ScpiInstrument(FakeManager(resource), name).open()
 
 
-def test_open_clears_flushes_and_clears_errors(caplog):
+def test_open_clears_flushes_and_clears_errors(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     resource = FakeResource()
     resource.late = ["+1.0E-03"]
     resource.errors.append(UNDEFINED_HEADER)
@@ -43,7 +46,9 @@ def test_open_clears_flushes_and_clears_errors(caplog):
     assert resource.timeout == ScpiInstrument.TIMEOUT_S * 1000
 
 
-def test_open_through_a_gateway_that_stalls_after_a_timeout(caplog):
+def test_open_through_a_gateway_that_stalls_after_a_timeout(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     resource = FakeResource()
     resource.stalls = True
     with caplog.at_level(logging.INFO):
@@ -55,7 +60,7 @@ def test_open_through_a_gateway_that_stalls_after_a_timeout(caplog):
     assert instrument.query("*IDN?") == resource.idn
 
 
-def test_flush_settles_after_its_last_read():
+def test_flush_settles_after_its_last_read() -> None:
     resource = FakeResource()
     instrument = opened(resource)
     resource.output.append("+1.0E-03")
@@ -65,7 +70,7 @@ def test_flush_settles_after_its_last_read():
     assert resource.timeout == ScpiInstrument.TIMEOUT_S * 1000
 
 
-def test_settle_raises_when_the_second_clear_fails_too():
+def test_settle_raises_when_the_second_clear_fails_too() -> None:
     class Stuck(FakeResource):
         def clear(self) -> None:
             raise pyvisa.errors.VisaIOError(StatusCode.error_io)
@@ -75,7 +80,7 @@ def test_settle_raises_when_the_second_clear_fails_too():
         instrument.open()
 
 
-def test_open_without_clear():
+def test_open_without_clear() -> None:
     class Quiet(ScpiInstrument):
         CLEAR_ON_OPEN = False
 
@@ -85,7 +90,7 @@ def test_open_without_clear():
     assert resource.written == []
 
 
-def test_a_socket_gets_line_termination():
+def test_a_socket_gets_line_termination() -> None:
     manager = FakeManager(FakeResource())
     ScpiInstrument(manager, SOCKET).open()
     assert manager.opened == [
@@ -93,12 +98,12 @@ def test_a_socket_gets_line_termination():
     ]
 
 
-def test_a_resource_that_is_not_message_based_is_refused():
+def test_a_resource_that_is_not_message_based_is_refused() -> None:
     with pytest.raises(TypeError):
         ScpiInstrument(FakeManager(object()), RESOURCE).open()
 
 
-def test_closed_instrument_refuses_io():
+def test_closed_instrument_refuses_io() -> None:
     resource = FakeResource()
     instrument = opened(resource)
     instrument.close()
@@ -108,14 +113,14 @@ def test_closed_instrument_refuses_io():
 
 
 @pytest.mark.parametrize("status", [StatusCode.error_timeout, StatusCode.error_io])
-def test_no_answer_is_a_timeout(status):
+def test_no_answer_is_a_timeout(status: StatusCode) -> None:
     instrument = opened(FakeResource(timeout_status=status))
     instrument.write("READ")
     with pytest.raises(TimeoutError):
         instrument.read()
 
 
-def test_another_visa_error_is_raised_as_it_is():
+def test_another_visa_error_is_raised_as_it_is() -> None:
     resource = FakeResource()
     instrument = opened(resource)
     resource.timeout_status = StatusCode.error_resource_not_found
@@ -123,7 +128,7 @@ def test_another_visa_error_is_raised_as_it_is():
         instrument.read()
 
 
-def test_errors_drains_the_queue():
+def test_errors_drains_the_queue() -> None:
     resource = FakeResource()
     instrument = opened(resource)
     resource.errors.extend([UNDEFINED_HEADER, UNDEFINED_HEADER])
@@ -131,7 +136,7 @@ def test_errors_drains_the_queue():
     assert instrument.errors() == []
 
 
-def test_an_endless_error_queue_raises():
+def test_an_endless_error_queue_raises() -> None:
     resource = FakeResource()
     instrument = opened(resource)
     resource.errors.extend([UNDEFINED_HEADER] * (MAX_ERRORS + 1))
@@ -146,12 +151,12 @@ SETTINGS = [
 ]
 
 
-def instrument_echo(header, value):
+def instrument_echo(header: str, value: str) -> str:
     """How the instrument answers: numbers in scientific form, OFF as 0."""
     return {"INP1:IMP": SCIENTIFIC, "INP1:FILT": "0"}.get(header, value)
 
 
-def test_apply_then_verify_matches():
+def test_apply_then_verify_matches() -> None:
     resource = FakeResource(echo=instrument_echo)
     instrument = opened(resource)
     instrument.apply(SETTINGS)
@@ -159,7 +164,7 @@ def test_apply_then_verify_matches():
     assert instrument.verify(SETTINGS) == []
 
 
-def test_verify_reports_a_mismatch():
+def test_verify_reports_a_mismatch() -> None:
     resource = FakeResource(echo=instrument_echo)
     instrument = opened(resource)
     instrument.apply(SETTINGS)
@@ -167,7 +172,7 @@ def test_verify_reports_a_mismatch():
     assert instrument.verify(SETTINGS) == [Mismatch("coupling", "DC", "AC")]
 
 
-def test_apply_raises_on_a_refused_setting():
+def test_apply_raises_on_a_refused_setting() -> None:
     resource = FakeResource()
     resource.refused.add("INP1:FILT")
     instrument = opened(resource)
@@ -197,7 +202,9 @@ def test_apply_raises_on_a_refused_setting():
         (same_fields, "THR,PERC,90,50,10", "THR,PERC,+90.0,+50.0", False),
     ],
 )
-def test_comparisons(compare, expected, actual, same):
+def test_comparisons(
+    compare: Comparison, expected: str, actual: str, same: bool
+) -> None:
     assert compare(expected, actual) == same
 
 
@@ -214,11 +221,11 @@ def test_comparisons(compare, expected, actual, same):
         ("THD", "THDN", False),
     ],
 )
-def test_same_keyword(expected, actual, same):
+def test_same_keyword(expected: str, actual: str, same: bool) -> None:
     assert same_keyword(expected, actual) is same
 
 
-def test_set_and_verify_raises_on_a_mismatch():
+def test_set_and_verify_raises_on_a_mismatch() -> None:
     resource = FakeResource(echo=lambda header, value: "OFF")
     instrument = ScpiInstrument(FakeManager(resource), SOCKET).open()
     with pytest.raises(ScpiError, match="auto: expected ON, read OFF"):

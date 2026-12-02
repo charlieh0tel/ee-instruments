@@ -1,7 +1,7 @@
 import pytest
+import vxi11
 from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
 
-from ee_instruments import hp_8662a
 from ee_instruments.hp_8662a import HP8662A, HP8663A
 from ee_instruments.rs_smb100a import RhodeSchwarzSMB100A
 from ee_instruments.scpi import ScpiError
@@ -12,28 +12,29 @@ RESOURCE = "TCPIP::gateway::gpib0,25::INSTR"
 class FakeVxi11:
     """A python-vxi11 Instrument that records what is written."""
 
-    def __init__(self, resource_name):
-        self.written = []
+    def __init__(self, resource_name: str) -> None:
+        # Each write, decoded.
+        self.written: list[str] = []
 
-    def write_raw(self, data):
+    def write_raw(self, data: bytes) -> None:
         self.written.append(data.decode("ascii"))
 
-    def clear(self):
+    def clear(self) -> None:
         pass
 
-    def local(self):
+    def local(self) -> None:
         pass
 
-    def close(self):
+    def close(self) -> None:
         pass
 
 
 @pytest.fixture
-def hp(monkeypatch):
-    monkeypatch.setattr(hp_8662a.vxi11, "Instrument", FakeVxi11)
+def hp(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(vxi11, "Instrument", FakeVxi11)
 
 
-def test_hp_8662a_sends_program_codes(hp):
+def test_hp_8662a_sends_program_codes(hp: None) -> None:
     with HP8662A(RESOURCE) as siggen:
         siggen.set_frequency(150e6)
         siggen.set_power(-22.0)
@@ -50,7 +51,9 @@ def test_hp_8662a_sends_program_codes(hp):
     "cls, hz, dBm",
     [(HP8662A, 1280e6, 19.9), (HP8663A, 2560e6, 16.0)],
 )
-def test_each_model_takes_its_whole_range(hp, cls, hz, dBm):
+def test_each_model_takes_its_whole_range(
+    hp: None, cls: type[HP8662A], hz: float, dBm: float
+) -> None:
     with cls(RESOURCE) as siggen:
         siggen.set_frequency(hz)
         siggen.set_power(dBm)
@@ -60,7 +63,9 @@ def test_each_model_takes_its_whole_range(hp, cls, hz, dBm):
     "cls, hz, dBm",
     [(HP8662A, 1281e6, 20.0), (HP8663A, 50e3, 16.1)],
 )
-def test_out_of_range_is_refused_before_sending(hp, cls, hz, dBm):
+def test_out_of_range_is_refused_before_sending(
+    hp: None, cls: type[HP8662A], hz: float, dBm: float
+) -> None:
     with cls(RESOURCE) as siggen:
         with pytest.raises(ValueError, match="Frequency"):
             siggen.set_frequency(hz)
@@ -69,12 +74,14 @@ def test_out_of_range_is_refused_before_sending(hp, cls, hz, dBm):
         assert siggen.inst.written == []
 
 
-def smb(resource=None):
+def smb(
+    resource: FakeResource | None = None,
+) -> tuple[RhodeSchwarzSMB100A, FakeResource]:
     resource = resource or FakeResource()
     return RhodeSchwarzSMB100A(FakeManager(resource), RESOURCE).open(), resource
 
 
-def test_smb100a_sets_and_reads_back(monkeypatch):
+def test_smb100a_sets_and_reads_back(monkeypatch: pytest.MonkeyPatch) -> None:
     siggen, resource = smb()
     siggen.set_frequency(1e9)
     siggen.set_power(-10.0)
@@ -87,8 +94,8 @@ def test_smb100a_sets_and_reads_back(monkeypatch):
         assert resource.written.index(command) < resource.written.index(query)
 
 
-def test_smb100a_setting_that_reads_back_otherwise_raises():
-    def clipped(header, value):
+def test_smb100a_setting_that_reads_back_otherwise_raises() -> None:
+    def clipped(header: str, value: str) -> str:
         return "+1.0E+00" if header == ":FM:DEV" else value
 
     siggen, _ = smb(FakeResource(echo=clipped))
@@ -96,7 +103,7 @@ def test_smb100a_setting_that_reads_back_otherwise_raises():
         siggen.set_fm(1e3, 50e3)
 
 
-def test_smb100a_refused_command_raises():
+def test_smb100a_refused_command_raises() -> None:
     resource = FakeResource()
     resource.refused.add(":POW")
     siggen, _ = smb(resource)
@@ -104,7 +111,7 @@ def test_smb100a_refused_command_raises():
         siggen.set_power(-10.0)
 
 
-def test_smb100a_range_is_the_20_ghz_option():
+def test_smb100a_range_is_the_20_ghz_option() -> None:
     siggen, resource = smb()
     with pytest.raises(ValueError):
         siggen.set_frequency(20.1e9)
