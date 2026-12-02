@@ -52,7 +52,7 @@ ERROR_TRIGGERS = [
 FIELDS = ["frames", "error_frames", "spec_errors", "overload", "utilization"]
 
 
-def main():
+def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -156,14 +156,15 @@ def main():
         )
         scope.reset_can_counts()
 
-        def sample(wall_s):
+        def sample(wall_s: float) -> tuple[list[str | float], str]:
             c = scope.can_counts()
             line = (
                 f"{wall_s:7.1f} s  {c['frames']:10d} frames  "
                 f"{c['error_frames']:6d} err frames  {c['spec_errors']:6d} spec  "
                 f"{c['overload']:4d} ovld  {c['utilization']:5.1f} % bus"
             )
-            return [f"{wall_s:.1f}"] + [c[k] for k in FIELDS], line
+            row: list[str | float] = [f"{wall_s:.1f}", *(c[k] for k in FIELDS)]
+            return row, line
 
         rows = poll(args.seconds, args.interval, sample)
         # Freeze the screen on the last triggered (faulty) frame.
