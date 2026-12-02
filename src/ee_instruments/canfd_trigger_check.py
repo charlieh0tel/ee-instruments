@@ -282,8 +282,6 @@ def decode_header(
     if not sofs:
         return None
     sof = sofs[-1] if t_to is not None else sofs[0]
-    if sof is None:
-        return None
     falls = [p[1] for p in ps if p[0] == 1 and p[1] >= sof[1]]
 
     def level_at(x: float) -> int | None:
