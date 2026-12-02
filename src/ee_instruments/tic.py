@@ -13,7 +13,15 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar
 
-from ee_instruments.scpi import ScpiInstrument, Setting, SettingsMismatch
+from ee_instruments.scpi import (
+    EXACT,
+    Numeric,
+    ScpiInstrument,
+    Setting,
+    SettingsMismatch,
+    same_boolean,
+    same_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +31,8 @@ NO_MEASUREMENT = 9.9e37
 MEASUREMENT_TIMEOUT_S = 5.0
 # The inputs: start, then stop.
 CHANNELS = (1, 2)
+# Allows for the counter rounding a level to a 5 mV step.
+LEVEL_TOLERANCE_V = 0.0025
 
 
 class Slope(StrEnum):
@@ -54,6 +64,9 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
     TIMEOUT_S: ClassVar[float] = MEASUREMENT_TIMEOUT_S
     # The model number, as *IDN? gives it.
     MODEL: ClassVar[str]
+    # The subsystem holding input c's level, slope and auto level, for
+    # str.format with c.
+    EVENT_HEADER: ClassVar[str]
 
     def prepare(self) -> list[str]:
         """Commands that stop the counter and reset it; nothing to verify."""
@@ -64,8 +77,34 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         """The measurement function, first: setting it may reset the inputs."""
 
     @abstractmethod
+    def input_settings(self, c: int) -> list[Setting]:
+        """Input `c`'s settings of this model alone, before its filter."""
+
     def channel_settings(self, c: int, channel: Channel) -> list[Setting]:
-        """Every setting of input `c`."""
+        """Every setting of input `c`: the level last, once nothing else
+        that bounds it can change."""
+        name = f"CH{c}"
+        event = self.EVENT_HEADER.format(c=c)
+        return [
+            Setting.scpi(
+                f"{name} impedance", f"INP{c}:IMP", f"{channel.impedance_ohm:g}", EXACT
+            ),
+            Setting.scpi(
+                f"{name} coupling", f"INP{c}:COUP", channel.coupling, same_text
+            ),
+            *self.input_settings(c),
+            Setting.scpi(f"{name} filter", f"INP{c}:FILT", "OFF", same_boolean),
+            Setting.scpi(
+                f"{name} auto level", f"{event}:LEV:AUTO", "OFF", same_boolean
+            ),
+            Setting.scpi(f"{name} slope", f"{event}:SLOP", channel.slope, same_text),
+            Setting.scpi(
+                f"{name} level",
+                f"{event}:LEV",
+                f"{channel.level_v:.3f}",
+                Numeric(abs_tol=LEVEL_TOLERANCE_V),
+            ),
+        ]
 
     @abstractmethod
     def trigger_settings(self) -> list[Setting]:

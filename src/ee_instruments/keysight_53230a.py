@@ -5,26 +5,18 @@ It has a measurement timeout of its own (SYST:TIM), after which a reading is
 first.
 """
 
-from ee_instruments.scpi import (
-    EXACT,
-    Numeric,
-    Setting,
-    same_boolean,
-    same_text,
-    starts_with,
-)
-from ee_instruments.tic import MEASUREMENT_TIMEOUT_S, Channel, TimeIntervalCounter
+from ee_instruments.scpi import EXACT, Setting, same_boolean, same_text, starts_with
+from ee_instruments.tic import MEASUREMENT_TIMEOUT_S, TimeIntervalCounter
 
 # How much longer the resource waits than the counter's own timeout.
 TIMEOUT_MARGIN_S = 2.0
-# Allows for the counter rounding a level to a 5 mV step.
-LEVEL_TOLERANCE_V = 0.0025
 # Input range, volts: the 5 V range, which covers logic-level pulses.
 RANGE_V = 5
 
 
 class Keysight53230A(TimeIntervalCounter):
     MODEL = "53230A"
+    EVENT_HEADER = "INP{c}"
     TIMEOUT_S = MEASUREMENT_TIMEOUT_S + TIMEOUT_MARGIN_S
 
     def function_settings(self) -> list[Setting]:
@@ -33,28 +25,10 @@ class Keysight53230A(TimeIntervalCounter):
             Setting.scpi("timeout", "SYST:TIM", MEASUREMENT_TIMEOUT_S, EXACT),
         ]
 
-    def channel_settings(self, c: int, channel: Channel) -> list[Setting]:
-        name = f"CH{c}"
+    def input_settings(self, c: int) -> list[Setting]:
         return [
-            Setting.scpi(
-                f"{name} impedance", f"INP{c}:IMP", f"{channel.impedance_ohm:g}", EXACT
-            ),
-            Setting.scpi(
-                f"{name} coupling", f"INP{c}:COUP", channel.coupling, same_text
-            ),
-            Setting.scpi(f"{name} range", f"INP{c}:RANG", RANGE_V, EXACT),
-            Setting.scpi(f"{name} filter", f"INP{c}:FILT", "OFF", same_boolean),
-            Setting.scpi(
-                f"{name} noise rejection", f"INP{c}:NREJ", "OFF", same_boolean
-            ),
-            Setting.scpi(f"{name} auto level", f"INP{c}:LEV:AUTO", "OFF", same_boolean),
-            Setting.scpi(f"{name} slope", f"INP{c}:SLOP", channel.slope, same_text),
-            Setting.scpi(
-                f"{name} level",
-                f"INP{c}:LEV",
-                f"{channel.level_v:.3f}",
-                Numeric(abs_tol=LEVEL_TOLERANCE_V),
-            ),
+            Setting.scpi(f"CH{c} range", f"INP{c}:RANG", RANGE_V, EXACT),
+            Setting.scpi(f"CH{c} noise rejection", f"INP{c}:NREJ", "OFF", same_boolean),
         ]
 
     def trigger_settings(self) -> list[Setting]:
