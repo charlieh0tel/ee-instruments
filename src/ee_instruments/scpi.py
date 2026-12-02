@@ -303,11 +303,11 @@ class ScpiInstrument:
         for error in self.errors():
             logger.info("%s: cleared queued error %s", self.resource_name, error)
 
-    def check_errors(self, context: str) -> None:
-        """Drain the error queue; raises ScpiError, with context, if it held
+    def check_errors(self, context: str, raises: type[ScpiError] = ScpiError) -> None:
+        """Drain the error queue; raises `raises`, with context, if it held
         any."""
         if errors := self.errors():
-            raise ScpiError(f"{self.resource_name}: {context}", errors)
+            raise raises(f"{self.resource_name}: {context}", errors)
 
     def identity(self) -> str:
         return self.query("*IDN?")
