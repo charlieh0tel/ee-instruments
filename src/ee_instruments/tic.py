@@ -228,14 +228,9 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         """Arming and counts, after the inputs."""
 
     def settings(self, measurement: Measurement) -> list[Setting]:
-        """Every setting of the measurement."""
+        """Every setting of the measurement but its timebase."""
         return [
             *self.function_settings(measurement),
-            *(
-                []
-                if measurement.reference is None
-                else self.reference_settings(measurement.reference)
-            ),
             *(
                 s
                 for c, channel in measurement.channels().items()
@@ -245,7 +240,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         ]
 
     def configure(self, measurement: Measurement) -> None:
-        """Reset, set and verify, then check an external reference; raises
+        """Reset, set and verify, then set the timebase if given; raises
         SettingsMismatch on any difference, NoExternalReference if the
         external reference is not valid.  The resource then waits as long
         as a measurement can take."""
@@ -258,13 +253,16 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         self._resource().timeout = (
             self.resource_timeout_s(measurement.timeout_s) * MS_PER_S
         )
-        if measurement.reference is Reference.EXTERNAL:
-            self.check_reference()
+        if measurement.reference is not None:
+            self._set_reference(measurement.reference)
 
     def set_reference(self, reference: Reference) -> None:
         """Set and verify the timebase alone, with no abort or reset, then
         check an external reference; raises as configure() does."""
         self._check_model()
+        self._set_reference(reference)
+
+    def _set_reference(self, reference: Reference) -> None:
         self.set_and_verify(self.reference_settings(reference))
         if reference is Reference.EXTERNAL:
             self.check_reference()
