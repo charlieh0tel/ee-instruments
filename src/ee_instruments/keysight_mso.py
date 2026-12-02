@@ -147,6 +147,63 @@ class Impedance(StrEnum):
     FIFTY = "FIFTy"
 
 
+def _impedance_setting(channel: int, impedance: Impedance) -> Setting:
+    return Setting.scpi(
+        f"CHAN{channel} impedance",
+        f":CHANnel{channel}:IMPedance",
+        impedance,
+        same_keyword,
+    )
+
+
+def _probe_setting(channel: int, ratio: float) -> Setting:
+    """The probe attenuation ratio; raises ValueError if out of range."""
+    low, high = PROBE_RANGE
+    if not low <= ratio <= high:
+        raise ValueError(f"probe ratio {ratio} not in {low}..{high}")
+    return Setting.scpi(
+        f"CHAN{channel} probe",
+        f":CHANnel{channel}:PROBe",
+        ratio,
+        Numeric(rel_tol=READBACK_REL_TOL),
+    )
+
+
+def _bandwidth_limit_setting(channel: int, on: bool) -> Setting:
+    return Setting.scpi(
+        f"CHAN{channel} bandwidth limit",
+        f":CHANnel{channel}:BWLimit",
+        int(on),
+        same_boolean,
+    )
+
+
+def _vertical_settings(channel: int, scale_v: float, offset_v: float) -> list[Setting]:
+    """Volts per division, then volts at center screen, whose tolerance the
+    scale sets; raises ValueError unless the scale is positive."""
+    if scale_v <= 0:
+        raise ValueError(f"scale must be positive, not {scale_v}")
+    return [
+        Setting.scpi(
+            f"CHAN{channel} scale",
+            f":CHANnel{channel}:SCALe",
+            scale_v,
+            Numeric(rel_tol=READBACK_REL_TOL),
+        ),
+        Setting.scpi(
+            f"CHAN{channel} offset",
+            f":CHANnel{channel}:OFFSet",
+            offset_v,
+            Numeric(abs_tol=scale_v * TOLERANCE_DIV),
+        ),
+    ]
+
+
+def _display_setting(name: str, header: str, on: bool) -> Setting:
+    """Whether a channel, pod or bus (header) is displayed."""
+    return Setting.scpi(f"{name} display", f"{header}:DISPlay", int(on), same_boolean)
+
+
 @dataclass(frozen=True)
 class ChannelSetup:
     """An analog channel's vertical settings."""
@@ -166,42 +223,22 @@ class ChannelSetup:
     def settings(self, channel: int) -> list[Setting]:
         """Impedance and probe first: either can change the scale."""
         _check_channel(channel)
-        if self.scale_v <= 0:
-            raise ValueError(f"scale must be positive, not {self.scale_v}")
-        low, high = PROBE_RANGE
-        if self.probe is not None and not low <= self.probe <= high:
-            raise ValueError(f"probe ratio {self.probe} not in {low}..{high}")
         # Given both, the scope takes the coupling and goes back to 1 Mohm.
         if self.coupling == Coupling.AC and self.impedance == Impedance.FIFTY:
             raise ValueError("no AC coupling at 50 ohm")
-        header = f":CHANnel{channel}"
-        name = f"CHAN{channel}"
-        rounded = Numeric(rel_tol=READBACK_REL_TOL)
-        offset = Numeric(abs_tol=self.scale_v * TOLERANCE_DIV)
-        probe = (
-            []
-            if self.probe is None
-            else [Setting.scpi(f"{name} probe", f"{header}:PROBe", self.probe, rounded)]
-        )
+        probe = [] if self.probe is None else [_probe_setting(channel, self.probe)]
         return [
-            Setting.scpi(
-                f"{name} impedance", f"{header}:IMPedance", self.impedance, same_keyword
-            ),
+            _impedance_setting(channel, self.impedance),
             *probe,
             Setting.scpi(
-                f"{name} coupling", f"{header}:COUPling", self.coupling, same_text
+                f"CHAN{channel} coupling",
+                f":CHANnel{channel}:COUPling",
+                self.coupling,
+                same_text,
             ),
-            Setting.scpi(
-                f"{name} bandwidth limit",
-                f"{header}:BWLimit",
-                int(self.bandwidth_limit),
-                same_boolean,
-            ),
-            Setting.scpi(f"{name} scale", f"{header}:SCALe", self.scale_v, rounded),
-            Setting.scpi(f"{name} offset", f"{header}:OFFSet", self.offset_v, offset),
-            Setting.scpi(
-                f"{name} display", f"{header}:DISPlay", int(self.display), same_boolean
-            ),
+            _bandwidth_limit_setting(channel, self.bandwidth_limit),
+            *_vertical_settings(channel, self.scale_v, self.offset_v),
+            _display_setting(f"CHAN{channel}", f":CHANnel{channel}", self.display),
         ]
 
 
