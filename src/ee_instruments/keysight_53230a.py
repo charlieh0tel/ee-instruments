@@ -21,7 +21,9 @@ from ee_instruments.scpi import (
 )
 from ee_instruments.tic import (
     MEASUREMENT_TIMEOUT_S,
+    Arm,
     Attenuation,
+    Measurement,
     Reference,
     TimeIntervalCounter,
 )
@@ -41,11 +43,14 @@ class Keysight53230A(TimeIntervalCounter):
     EVENT_HEADER = "INP{c}"
     TIMEOUT_S = MEASUREMENT_TIMEOUT_S + TIMEOUT_MARGIN_S
 
-    def function_settings(self) -> list[Setting]:
+    def function_settings(self, measurement: Measurement) -> list[Setting]:
         return [
             Setting("function", "CONF:TINT (@1),(@2)", "CONF?", "TINT", starts_with),
-            Setting.scpi("timeout", "SYST:TIM", MEASUREMENT_TIMEOUT_S, EXACT),
+            Setting.scpi("timeout", "SYST:TIM", measurement.timeout_s, EXACT),
         ]
+
+    def resource_timeout_s(self, timeout_s: float) -> float:
+        return timeout_s + TIMEOUT_MARGIN_S
 
     def reference_settings(self, reference: Reference) -> list[Setting]:
         """As the base class's, and the external reference's frequency."""
@@ -69,9 +74,12 @@ class Keysight53230A(TimeIntervalCounter):
             f"CH{c} noise rejection", f"INP{c}:NREJ", on_off(on), same_boolean
         )
 
-    def trigger_settings(self) -> list[Setting]:
+    def trigger_settings(self, arm: Arm) -> list[Setting]:
+        """Arming is the time interval's gate: at once, or on Gate In/Out."""
         return [
             Setting.scpi("sample count", "SAMP:COUN", 1, EXACT),
             Setting.scpi("trigger count", "TRIG:COUN", 1, EXACT),
             Setting.scpi("trigger source", "TRIG:SOUR", "IMM", same_text),
+            Setting.scpi("arm", "TINT:GATE:SOUR", arm.source, same_text),
+            Setting.scpi("arm slope", "TINT:GATE:POL", arm.slope, same_text),
         ]

@@ -9,6 +9,8 @@ from ee_instruments.keysight_53230a import Keysight53230A
 from ee_instruments.scpi import ScpiError, SettingsMismatch
 from ee_instruments.tic import (
     MEASUREMENT_TIMEOUT_S,
+    Arm,
+    ArmSource,
     Attenuation,
     Channel,
     Coupling,
@@ -411,3 +413,52 @@ def test_the_53132a_hysteresis_follows_its_firmware(
     instrument.configure(dataclasses.replace(INTERNAL, start=start))
     assert f"EVEN1:HYST:REL {quiet}" in resource.written
     assert f"EVEN2:HYST:REL {sensitive}" in resource.written
+
+
+# How each model spells arming on an external edge, negative-going.
+EXTERNAL_ARM = {
+    Keysight53230A: ["TINT:GATE:SOUR EXT", "TINT:GATE:POL NEG"],
+    HP53132A: ["TINT:ARM:STAR:SOUR EXT", "TINT:ARM:STAR:SLOP NEG"],
+}
+# The same at the default: at once, slope positive.
+IMMEDIATE_ARM = {
+    Keysight53230A: ["TINT:GATE:SOUR IMM", "TINT:GATE:POL POS"],
+    HP53132A: ["TINT:ARM:STAR:SOUR IMM", "TINT:ARM:STAR:SLOP POS"],
+}
+
+
+@pytest.mark.parametrize("external", [False, True])
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_arming_is_set_and_read_back(
+    cls: type[TimeIntervalCounter], external: bool
+) -> None:
+    instrument, resource = counter(cls)
+    arm = Arm(ArmSource.EXTERNAL, Slope.NEGATIVE) if external else Arm()
+    instrument.configure(dataclasses.replace(INTERNAL, arm=arm))
+    for command in (EXTERNAL_ARM if external else IMMEDIATE_ARM)[cls]:
+        assert command in resource.written
+        assert f"{command.split(' ', 1)[0]}?" in resource.written
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_the_timeout_sets_how_long_the_resource_waits(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    instrument, resource = counter(cls)
+    instrument.configure(dataclasses.replace(INTERNAL, timeout_s=20.0))
+    assert resource.timeout == instrument.resource_timeout_s(20.0) * 1000
+    assert resource.timeout >= 20.0 * 1000
+
+
+def test_the_53230a_times_out_on_its_own_first_at_any_timeout() -> None:
+    instrument, resource = counter(Keysight53230A)
+    instrument.configure(dataclasses.replace(INTERNAL, timeout_s=20.0))
+    assert "SYST:TIM 20.0" in resource.written
+    assert "SYST:TIM?" in resource.written
+    assert resource.timeout > 20.0 * 1000
+
+
+@pytest.mark.parametrize("seconds", [0.0, 0.005, 2001.0])
+def test_a_measurement_refuses_a_timeout_out_of_range(seconds: float) -> None:
+    with pytest.raises(ValueError, match="timeout"):
+        dataclasses.replace(INTERNAL, timeout_s=seconds)

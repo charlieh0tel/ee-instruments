@@ -20,6 +20,7 @@ from typing import ClassVar
 
 from ee_instruments.scpi import (
     EXACT,
+    MS_PER_S,
     Numeric,
     ScpiError,
     ScpiInstrument,
@@ -36,6 +37,9 @@ logger = logging.getLogger(__name__)
 NO_MEASUREMENT = 9.9e37
 # Longer than a 1 PPS period, so one pulse pair is always caught.
 MEASUREMENT_TIMEOUT_S = 5.0
+# The measurement timeouts there are: the 53230A's SYST:TIM range.
+MIN_TIMEOUT_S = 0.01
+MAX_TIMEOUT_S = 2000.0
 # The inputs: start, then stop.
 CHANNELS = (1, 2)
 # Allows for the counter rounding a level to a 5 mV step, at x1 attenuation.
@@ -101,13 +105,40 @@ class Channel:
             )
 
 
+class ArmSource(StrEnum):
+    """What starts a measurement: the counter at once, or an edge at its
+    external arm input (the 53230A's Gate In/Out)."""
+
+    IMMEDIATE = "IMM"
+    EXTERNAL = "EXT"
+
+
+@dataclass(frozen=True)
+class Arm:
+    """When a measurement starts; `slope` is the external arm edge."""
+
+    source: ArmSource = ArmSource.IMMEDIATE
+    slope: Slope = Slope.POSITIVE
+
+
 @dataclass(frozen=True)
 class Measurement:
-    """A time interval from `start` on channel 1 to `stop` on channel 2."""
+    """A time interval from `start` on channel 1 to `stop` on channel 2, on
+    the `reference` timebase, armed by `arm`; a reading not done within
+    `timeout_s` is no measurement.  Raises ValueError for a timeout out of
+    range."""
 
     start: Channel
     stop: Channel
     reference: Reference
+    arm: Arm = Arm()
+    timeout_s: float = MEASUREMENT_TIMEOUT_S
+
+    def __post_init__(self) -> None:
+        if not MIN_TIMEOUT_S <= self.timeout_s <= MAX_TIMEOUT_S:
+            raise ValueError(
+                f"timeout {self.timeout_s} s: not {MIN_TIMEOUT_S}-{MAX_TIMEOUT_S} s"
+            )
 
     def channels(self) -> dict[int, Channel]:
         """Each input's settings, by channel number."""
@@ -121,7 +152,7 @@ class NoExternalReference(ScpiError):
 class TimeIntervalCounter(ScpiInstrument, ABC):
     """A counter measuring the time interval from channel 1 to channel 2."""
 
-    # The resource's timeout covers one measurement.
+    # The resource's timeout until configure(): one default measurement.
     TIMEOUT_S: ClassVar[float] = MEASUREMENT_TIMEOUT_S
     # The model number, as *IDN? gives it.
     MODEL: ClassVar[str]
@@ -134,8 +165,13 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         return ["ABOR", "*RST", "*CLS"]
 
     @abstractmethod
-    def function_settings(self) -> list[Setting]:
+    def function_settings(self, measurement: Measurement) -> list[Setting]:
         """The measurement function, first: setting it may reset the inputs."""
+
+    def resource_timeout_s(self, timeout_s: float) -> float:
+        """How long the resource waits for a reading, given the measurement
+        timeout."""
+        return timeout_s
 
     def reference_settings(self, reference: Reference) -> list[Setting]:
         """The timebase source, with automatic selection off."""
@@ -187,31 +223,36 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         ]
 
     @abstractmethod
-    def trigger_settings(self) -> list[Setting]:
+    def trigger_settings(self, arm: Arm) -> list[Setting]:
         """Arming and counts, after the inputs."""
 
     def settings(self, measurement: Measurement) -> list[Setting]:
         """Every setting of the measurement."""
         return [
-            *self.function_settings(),
+            *self.function_settings(measurement),
             *self.reference_settings(measurement.reference),
             *(
                 s
                 for c, channel in measurement.channels().items()
                 for s in self.channel_settings(c, channel)
             ),
-            *self.trigger_settings(),
+            *self.trigger_settings(measurement.arm),
         ]
 
     def configure(self, measurement: Measurement) -> None:
         """Reset, set and verify, then check an external reference; raises
         SettingsMismatch on any difference, NoExternalReference if the
-        external reference is not valid."""
+        external reference is not valid.  The resource then waits as long
+        as a measurement can take."""
         self._check_model()
+        settings = self.settings(measurement)
         for command in self.prepare():
             self.write(command)
         self.wait()
-        self.set_and_verify(self.settings(measurement))
+        self.set_and_verify(settings)
+        self._resource().timeout = (
+            self.resource_timeout_s(measurement.timeout_s) * MS_PER_S
+        )
         if measurement.reference is Reference.EXTERNAL:
             self.check_reference()
 

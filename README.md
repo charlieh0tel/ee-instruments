@@ -96,8 +96,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 - **tic** -- `TimeIntervalCounter`, the base for time-interval counters:
   `configure(measurement)` checks the model, resets and sets every setting
   of a `Measurement`, a channel 1 to channel 2 time interval on an internal
-  or external timebase (automatic selection off), then checks an external
-  reference (`NoExternalReference`).  Each input's `Channel` is its level,
+  or external timebase (automatic selection off), armed at once or by an
+  external edge (`Arm`), with a measurement timeout (5 s by default,
+  0.01-2000 s), then checks an external reference (`NoExternalReference`)
+  and sets the resource's timeout to suit.  Each input's `Channel` is its level,
   slope, coupling, impedance (50 ohm or 1 Mohm), attenuation (x1 or x10;
   the 53230A's 5 V or 50 V range), 100 kHz low-pass filter and noise
   rejection (the 53132A's most hysteresis); an impedance or level outside
@@ -105,7 +107,7 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `set_reference(reference)` set one input or the timebase alone, with no
   abort or reset; all raise on any setting that reads back differently.
   `reference()` is the timebase in use.  `read_ti()` is one interval in
-  seconds, or `None` when no pulse came within the 5 s measurement timeout
+  seconds, or `None` when no pulse came within the measurement timeout
 
 [bench/](bench/) has a script per instrument that exercises it on the bench
 (`uv run python bench/hp_436a.py [RESOURCE]`); the drivers' tests use fakes.

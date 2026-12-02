@@ -4,7 +4,8 @@ Commands are from the 53131A/132A programming guide, 53131-90044; the
 operating guide is 53131-90055.
 
 It has no measurement timeout of its own: with no pulse, READ? waits until the
-resource times out, and recover() then aborts it.
+resource times out, after the measurement's timeout, and recover() then
+aborts it.
 
 It takes a 10 MHz external reference only.  With ROSC:EXT:CHEC ON (the *RST
 state) it checks the external reference at each measurement's end;
@@ -17,7 +18,7 @@ the most there; the revision is the last field of *IDN?.
 """
 
 from ee_instruments.scpi import EXACT, Setting, same_boolean, same_text, starts_with
-from ee_instruments.tic import Attenuation, TimeIntervalCounter
+from ee_instruments.tic import Arm, Attenuation, Measurement, TimeIntervalCounter
 
 # The least and the most hysteresis, percent, as current firmware has them.
 LEAST_HYSTERESIS_PCT = 0
@@ -32,7 +33,7 @@ class HP53132A(TimeIntervalCounter):
     # Set from *IDN?: this firmware inverts the hysteresis percentage.
     _inverted_hysteresis = False
 
-    def function_settings(self) -> list[Setting]:
+    def function_settings(self, measurement: Measurement) -> list[Setting]:
         return [
             # :FUNC? answers "TINT", without the channels.
             Setting("function", ':FUNC "TINT 1,2"', ":FUNC?", "TINT", starts_with),
@@ -60,8 +61,9 @@ class HP53132A(TimeIntervalCounter):
             f"CH{c} noise rejection", f"EVEN{c}:HYST:REL", percent, EXACT
         )
 
-    def trigger_settings(self) -> list[Setting]:
+    def trigger_settings(self, arm: Arm) -> list[Setting]:
         return [
-            Setting.scpi("start arm", "TINT:ARM:STAR:SOUR", "IMM", same_text),
+            Setting.scpi("arm", "TINT:ARM:STAR:SOUR", arm.source, same_text),
+            Setting.scpi("arm slope", "TINT:ARM:STAR:SLOP", arm.slope, same_text),
             Setting.scpi("stop arm", "TINT:ARM:STOP:SOUR", "IMM", same_text),
         ]
