@@ -18,9 +18,10 @@ device clear, tried a second time if it fails (settle()).
 
 import logging
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any, ClassVar, Protocol, Self, runtime_checkable
+from enum import StrEnum
+from typing import Any, ClassVar, Generic, Protocol, Self, TypeVar, runtime_checkable
 
 import pyvisa
 from pyvisa.constants import StatusCode
@@ -36,6 +37,11 @@ FLUSH_TIMEOUT_S = 0.5
 MAX_ERRORS = 100
 # SCPI's code for an empty error queue, the number before the comma.
 NO_ERROR = 0
+
+# A parameter's value.
+T = TypeVar("T")
+# An enumeration of SCPI mnemonics.
+E = TypeVar("E", bound=StrEnum)
 
 
 @runtime_checkable
@@ -143,6 +149,81 @@ def same_fields(expected: str, actual: str) -> bool:
     return len(want) == len(got) and all(
         EXACT(w, g) or same_text(w, g) for w, g in zip(want, got, strict=True)
     )
+
+
+@dataclass(frozen=True)
+class Codec(Generic[T]):
+    """How a value is written in a command and read from an answer.  Each
+    raises ValueError for what it does not take."""
+
+    format: Callable[[T], str]
+    parse: Callable[[str], T]
+
+
+def _format_float(value: float) -> str:
+    """Finite numbers only, and no bool, though bool is an int."""
+    if isinstance(value, bool) or not math.isfinite(value):
+        raise ValueError(f"not a finite number: {value!r}")
+    return repr(float(value))
+
+
+def _format_int(value: int) -> str:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"not an integer: {value!r}")
+    return str(value)
+
+
+def _parse_int(answer: str) -> int:
+    """A counter answers a count as +1.00000000000E+000."""
+    value = float(answer)
+    if not value.is_integer():
+        raise ValueError(f"not an integer: {answer!r}")
+    return int(value)
+
+
+def _format_bool(value: bool) -> str:
+    if not isinstance(value, bool):
+        raise ValueError(f"not a boolean: {value!r}")
+    return on_off(value)
+
+
+def _parse_bool(answer: str) -> bool:
+    if (value := _BOOLEANS.get(_text(answer))) is None:
+        raise ValueError(f"not a boolean: {answer!r}")
+    return value
+
+
+FLOAT = Codec(_format_float, float)
+INT = Codec(_format_int, _parse_int)
+BOOL = Codec(_format_bool, _parse_bool)
+
+
+def keyword(enum: type[E]) -> Codec[E]:
+    """An enumeration whose values are SCPI mnemonics in mixed case
+    ("VOLTage:DC"), sent as they are; an answer may give each mnemonic in
+    its long or short form, in any case."""
+
+    def parse(answer: str) -> E:
+        for member in enum:
+            if same_keyword(member.value, answer):
+                return member
+        raise ValueError(f"not a {enum.__name__}: {answer!r}")
+
+    return Codec(str, parse)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Parameter(Generic[T]):
+    """A setting of one type: `HEADER VALUE` sets it, `HEADER?` reads it."""
+
+    header: str
+    codec: Codec[T]
+
+    def command(self, value: T) -> str:
+        return f"{self.header} {self.codec.format(value)}"
+
+    def query(self) -> str:
+        return f"{self.header}?"
 
 
 @dataclass(frozen=True)
@@ -329,6 +410,18 @@ class ScpiInstrument:
             self.write(command)
         self.wait()
         self.check_errors("settings refused")
+
+    def get(self, parameter: Parameter[T]) -> T:
+        """What the instrument has; raises ValueError for an answer that is
+        not of the parameter's type."""
+        query = parameter.query()
+        answer = self.query(query)
+        try:
+            return parameter.codec.parse(answer)
+        except ValueError as error:
+            raise ValueError(
+                f"{self.resource_name}: {query} answered {answer!r}"
+            ) from error
 
     def apply(self, settings: Iterable[Setting]) -> None:
         """Send each setting; raises ScpiError if any was refused."""

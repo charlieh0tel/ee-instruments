@@ -1,4 +1,6 @@
 import logging
+import math
+from enum import StrEnum
 
 import pytest
 import pyvisa
@@ -6,14 +8,19 @@ from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
 from pyvisa.constants import StatusCode
 
 from ee_instruments.scpi import (
+    BOOL,
+    FLOAT,
+    INT,
     MAX_ERRORS,
     Comparison,
     Mismatch,
     Numeric,
+    Parameter,
     ScpiError,
     ScpiInstrument,
     Setting,
     SettingsMismatch,
+    keyword,
     on_off,
     same_boolean,
     same_fields,
@@ -338,3 +345,82 @@ def test_set_and_verify_raises_on_a_mismatch() -> None:
 def test_on_off_is_a_boolean_the_instrument_reads_back(on: bool) -> None:
     assert on_off(on) == ("ON" if on else "OFF")
     assert same_boolean(on_off(on), str(int(on)))
+
+
+class Coupling(StrEnum):
+    """An input's coupling, as SCPI names it in mixed case."""
+
+    AC = "AC"
+    DC = "DC"
+    GROUND = "GROund"
+
+
+LEVEL = Parameter(header="INP1:LEV", codec=FLOAT)
+COUNT = Parameter(header="SAMP:COUN", codec=INT)
+FILTER = Parameter(header="INP1:FILT", codec=BOOL)
+COUPLING = Parameter(header="INP1:COUP", codec=keyword(Coupling))
+
+
+def test_a_parameter_makes_its_command_and_query() -> None:
+    assert LEVEL.command(1e9) == "INP1:LEV 1000000000.0"
+    assert LEVEL.command(2) == "INP1:LEV 2.0"
+    assert COUNT.command(3) == "SAMP:COUN 3"
+    assert FILTER.command(True) == "INP1:FILT ON"
+    assert FILTER.command(False) == "INP1:FILT OFF"
+    assert COUPLING.command(Coupling.GROUND) == "INP1:COUP GROund"
+    assert LEVEL.query() == "INP1:LEV?"
+
+
+@pytest.mark.parametrize("value", [True, math.nan, math.inf])
+def test_a_float_that_is_not_a_finite_number_is_refused(value: float) -> None:
+    with pytest.raises(ValueError, match="finite"):
+        LEVEL.command(value)
+
+
+def test_a_bool_is_refused_as_an_integer() -> None:
+    with pytest.raises(ValueError, match="integer"):
+        COUNT.command(True)
+
+
+@pytest.mark.parametrize(
+    ("answer", "value"),
+    [("1", True), ("ON", True), ("0", False), ("off", False)],
+)
+def test_get_reads_a_boolean(answer: str, value: bool) -> None:
+    resource = FakeResource()
+    resource.answers["INP1:FILT?"] = answer
+    assert opened(resource).get(FILTER) is value
+
+
+@pytest.mark.parametrize(
+    ("answer", "value"),
+    [("GRO", Coupling.GROUND), ("ground", Coupling.GROUND), ("DC", Coupling.DC)],
+)
+def test_get_reads_a_keyword_long_or_short(answer: str, value: Coupling) -> None:
+    resource = FakeResource()
+    resource.answers["INP1:COUP?"] = answer
+    assert opened(resource).get(COUPLING) is value
+
+
+def test_get_reads_numbers_in_scientific_form() -> None:
+    resource = FakeResource()
+    resource.answers["INP1:LEV?"] = SCIENTIFIC
+    resource.answers["SAMP:COUN?"] = "+1.00000000000E+000"
+    instrument = opened(resource)
+    assert instrument.get(LEVEL) == 1e6
+    count = instrument.get(COUNT)
+    assert count == 1
+    assert isinstance(count, int)
+
+
+@pytest.mark.parametrize(
+    ("parameter", "answer"),
+    [(LEVEL, "fast"), (COUNT, "1.9"), (FILTER, "2"), (COUPLING, "GROU")],
+)
+def test_get_raises_on_an_answer_of_another_type(
+    parameter: Parameter[object], answer: str
+) -> None:
+    resource = FakeResource()
+    resource.answers[parameter.query()] = answer
+    with pytest.raises(ValueError, match=f"{parameter.header}. answered"):
+        opened(resource).get(parameter)

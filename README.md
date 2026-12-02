@@ -93,7 +93,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `set_and_verify()` (raises `SettingsMismatch` on a difference), and
   `set_changed_and_verify()`, which reads each setting first and sends only
   those that differ, for non-volatile settings; `set()` sends commands,
-  waits and raises on a refusal, with nothing read back;
+  waits and raises on a refusal, with nothing read back; a `Parameter` is a
+  header and a `Codec` (`FLOAT`, `INT`, `BOOL`, `keyword(Enum)`) that makes
+  a typed value's command and parses its answer, read with `get()`;
   `check_errors()` raises on queued errors (`ScpiError`, or a subclass
   given), `clear_errors()` logs and drops them
 - **tic** -- `TimeIntervalCounter`, the base for time-interval counters:
