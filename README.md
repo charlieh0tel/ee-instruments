@@ -74,7 +74,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   impedance, bandwidth limit, probe ratio, display), `set_timebase()`
   (`Timebase`: scale, position, reference), `set_edge_trigger()`
   (`EdgeTrigger`: channel, level, slope, sweep), `set_acquire_type()`
-  (normal, average with its count, high resolution, peak); `run_state()`;
+  (normal, average with its count, high resolution, peak);
+  `solo_channel()` (one analog channel displayed, the pods off) and
+  `prepare_channel()` (mask test off, `*RST`, the channel solo, its input
+  impedance and probe ratio); `run_state()`;
   `acquire_single()` waits for a single acquisition by polling status
   queries that answer at once; `waveform()` fetches a channel's record as
   times and volts, scaled by its `Preamble`, and refuses a zoomed timebase;

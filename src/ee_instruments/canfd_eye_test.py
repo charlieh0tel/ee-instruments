@@ -54,12 +54,12 @@ from typing import TypedDict, TypeVar
 
 import pyvisa
 
-from ee_instruments.keysight_mso import KeysightMSO
+from ee_instruments.keysight_mso import Impedance, KeysightMSO
 
 GLITCH_LEVEL = 0.7  # default glitch trigger level magnitude, V (Keysight's)
 NUM_BITS = 10  # sequencer tests the first 10 data-phase bits
-# --impedance choices -> :CHANnel:IMPedance values.
-IMPEDANCES = {"50": "FIFT", "1M": "ONEM"}
+# --impedance choices -> the scope's input impedances.
+IMPEDANCES = {"50": Impedance.FIFTY, "1M": Impedance.ONE_MEG}
 
 # (shortest, longest) recessive BRS pulse the glitch trigger accepts, s.
 Window = tuple[float, float]
