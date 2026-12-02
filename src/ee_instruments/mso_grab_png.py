@@ -4,7 +4,7 @@ import requests
 from bs4 import BeautifulSoup
 
 
-def get_png(hostname):
+def get_png(hostname: str) -> bytes:
     page_url = f"http://{hostname}/InfiniiVision/ImageScreenCapture.asp?invert=false"
     page = requests.get(page_url)
     images = BeautifulSoup(page.content, features="html.parser").find_all("img")
@@ -14,7 +14,7 @@ def get_png(hostname):
     return requests.get(image_url).content
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
     hostname = argv[1] if len(argv) >= 2 else "a-mx4054a-10545.local"
