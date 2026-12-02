@@ -6,7 +6,8 @@ from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
 from pyvisa.constants import StatusCode
 
 from ee_instruments import keysight_mso
-from ee_instruments.keysight_mso import CanFdBus, KeysightMSO
+from ee_instruments.keysight_mso import CanFdBus, Edge, KeysightMSO
+from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::scope::5025::SOCKET"
 
@@ -100,3 +101,38 @@ def test_canfd_decode_raises_on_a_queued_error() -> None:
     resource.refused.add(":SBUS1:CAN:TRIGger")
     with pytest.raises(RuntimeError, match="decode setup failed"):
         scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), "BOGUS")
+
+
+def scope_measuring(
+    top: str, base: str, rise: str, thresholds: str = "THR,PERC,+90.0,+50.0,+10.0"
+) -> tuple[KeysightMSO, FakeResource]:
+    scope, resource = opened()
+    resource.answers |= {
+        ":MEAS:vtop? CHAN2": top,
+        ":MEAS:vbase? CHAN2": base,
+        ":MEAS:risetime? CHAN2": rise,
+        ":MEAS:DEF? THR": thresholds,
+    }
+    return scope, resource
+
+
+def test_edge() -> None:
+    scope, resource = scope_measuring("+2.79E+00", "+8.0E-02", "+2.08E-08")
+    edge = scope.edge(2)
+    assert edge == Edge(top=2.79, base=0.08, rise_s=20.8e-9)
+    assert ":MEAS:DEF THR,STAN" in resource.written
+    assert edge.level(0.5) == pytest.approx(1.435)
+
+
+def test_no_edge_raises() -> None:
+    scope, _ = scope_measuring("+9.9E+37", "+8.0E-02", "+9.9E+37")
+    with pytest.raises(ValueError, match="no edge"):
+        scope.edge(2)
+
+
+def test_other_thresholds_raise() -> None:
+    scope, _ = scope_measuring(
+        "+2.79E+00", "+8.0E-02", "+2.08E-08", "THR,PERC,+80.0,+50.0,+20.0"
+    )
+    with pytest.raises(ScpiError, match="measurement thresholds"):
+        scope.edge(2)
