@@ -73,8 +73,13 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   a mismatch: `set_channel()` (`ChannelSetup`: scale, offset, coupling,
   impedance, bandwidth limit, probe ratio, display), `set_timebase()`
   (`Timebase`: scale, position, reference), `set_edge_trigger()`
-  (`EdgeTrigger`: channel, level, slope, sweep), `set_acquire_type()`
-  (normal, average with its count, high resolution, peak);
+  (`EdgeTrigger`: channel, level, slope, sweep), `set_glitch_trigger()`
+  (`GlitchTrigger`: a pulse's polarity and width range, level, noise
+  reject), `set_main_timebase()`, `set_acquire_type()`
+  (normal, average with its count, high resolution, peak),
+  `set_segmented()` and `set_real_time()` (segmented memory, with
+  `segment_count()`, `select_segment()`, `segment_time_tag()`),
+  `set_canfd_channel()` and `set_decode_display()`;
   `solo_channel()` (one analog channel displayed, the pods off) and
   `prepare_channel()` (mask test off, `*RST`, the channel solo, its input
   impedance and probe ratio); `setup_canfd_decode()` (`CanFdBus`: bit
@@ -158,6 +163,10 @@ Manuals are in [third_party/](third_party/); see its
 - **keysight_mso_grab** -- writes a screenshot to stdout, fetched from the scope's
   web interface (network only; takes a hostname, not a VISA resource):
   `uv run keysight_mso_grab [host] > screen.png`
+
+These tools hold no SCPI of their own: each scope setting is a `KeysightMSO`
+method, which reads it back.  The `.msk` text `canfd_eye_test` writes is the
+scope's mask-file format, whose setup section is SCPI the scope runs itself.
 
 Pass the scope with `--scope RESOURCE`:
 

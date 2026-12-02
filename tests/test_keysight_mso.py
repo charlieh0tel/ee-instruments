@@ -5,7 +5,13 @@ from typing import Any
 import numpy as np
 import pytest
 import pyvisa
-from fake_scpi import UNDEFINED_HEADER, FakeBlocks, FakeManager, FakeResource
+from fake_scpi import (
+    UNDEFINED_HEADER,
+    FakeBlocks,
+    FakeManager,
+    FakeResource,
+    like_a_scope,
+)
 from pyvisa.constants import StatusCode
 
 from ee_instruments import keysight_mso
@@ -17,9 +23,11 @@ from ee_instruments.keysight_mso import (
     Coupling,
     Edge,
     EdgeTrigger,
+    GlitchTrigger,
     Impedance,
     KeysightMSO,
     Measurement,
+    Polarity,
     Preamble,
     RunState,
     Slope,
@@ -50,27 +58,6 @@ class RefusingManager(FakeManager):
 def no_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     for wait in ("OPEN_RETRY_S", "POLL_S", "STOP_SETTLE_S"):
         monkeypatch.setattr(keysight_mso, wait, 0)
-
-
-# Highest offset, V, like_a_scope() accepts; it clamps any higher.
-MAX_OFFSET_V = 2.0
-
-
-def like_a_scope(header: str, value: str) -> str:
-    """How the scope answers: short keywords, booleans as 0 or 1, numbers to
-    three significant digits, an offset clamped to its range."""
-    if value[:1].isalpha() and value != value.upper():
-        # A keyword's short form: its capitals and digits.
-        return "".join(c for c in value if not c.islower())
-    if value in ("0", "1"):
-        return value
-    try:
-        number = float(value)
-    except ValueError:
-        return value
-    if header.endswith(":OFFSet"):
-        number = min(number, MAX_OFFSET_V)
-    return f"{number:+.2E}"
 
 
 def opened() -> tuple[KeysightMSO, FakeResource]:
@@ -810,3 +797,194 @@ def test_check_probe_raises_on_a_change() -> None:
     resource.answers[":CHANnel1:PROBe?"] = "+10.0E+00"
     with pytest.raises(RuntimeError, match="probe settings changed"):
         scope.check_probe(1, probe)
+
+
+def test_timebase_spanning_centers_the_window() -> None:
+    timebase = Timebase.spanning(-34e-6, 6e-6)
+    assert timebase.scale_s == pytest.approx(4e-6)
+    assert timebase.position_s == pytest.approx(-14e-6)
+    assert timebase.reference is TimeReference.CENTER
+
+
+# The BRS pulse of a 1M/2M bus sampled at 70 to 80 %.
+BRS_GLITCH = GlitchTrigger(2, -0.7, Polarity.POSITIVE, 825e-9, 925e-9)
+
+
+def test_set_glitch_trigger_sets_and_reads_back_each_setting() -> None:
+    scope, resource = opened()
+    resource.answers[":CHANnel2:SCALe?"] = "+600E-03"
+    scope.set_glitch_trigger(BRS_GLITCH)
+    assert commands(resource) == [
+        ":TRIGger:MODE GLITch",
+        ":TRIGger:GLITch:QUALifier RANGe",
+        ":TRIGger:GLITch:RANGe 9.25e-07,8.25e-07",
+        ":TRIGger:GLITch:SOURce CHANnel2",
+        ":TRIGger:GLITch:POLarity POSitive",
+        ":TRIGger:GLITch:LEVel -0.7,CHANnel2",
+        ":TRIGger:NREJect 1",
+        ":TRIGger:SWEep NORMal",
+    ]
+    assert resource.answers[":TRIGger:GLITch:RANGe?"] == "+9.25E-07,+8.25E-07"
+    assert resource.answers[":TRIGger:GLITch:LEVel?"] == "-7.00E-01"
+    assert resource.written[-1] == ":TRIGger:SWEep?"
+
+
+@pytest.mark.parametrize(
+    ("header", "answer", "match"),
+    [
+        (":TRIGger:GLITch:RANGe", "+9.25E-07,+8.00E-07", "glitch range: expected"),
+        (":TRIGger:GLITch:RANGe", "+9.25E-07", "glitch range: expected"),
+        (":TRIGger:GLITch:LEVel", "-4.50E-01", "glitch level: expected -0.7"),
+        (":TRIGger:GLITch:POLarity", "NEG", "glitch polarity: expected POSitive"),
+        (":TRIGger:GLITch:SOURce", "NONE", "glitch source: expected CHANnel2"),
+        (":TRIGger:NREJect", "0", "trigger noise reject: expected 1, read 0"),
+    ],
+)
+def test_a_glitch_setting_read_back_otherwise_raises(
+    header: str, answer: str, match: str
+) -> None:
+    scope, resource = scope_answering(header, answer)
+    resource.answers[":CHANnel2:SCALe?"] = "+600E-03"
+    with pytest.raises(ScpiError, match=match):
+        scope.set_glitch_trigger(BRS_GLITCH)
+
+
+@pytest.mark.parametrize(
+    ("trigger", "match"),
+    [
+        (GlitchTrigger(0, 0.7, Polarity.NEGATIVE, 1e-6, 2e-6), "no analog channel"),
+        (GlitchTrigger(1, 0.7, Polarity.NEGATIVE, 2e-6, 1e-6), "no pulse from"),
+        (GlitchTrigger(1, 0.7, Polarity.NEGATIVE, 0.0, 1e-6), "no pulse from"),
+    ],
+)
+def test_set_glitch_trigger_checks_before_sending(
+    trigger: GlitchTrigger, match: str
+) -> None:
+    scope, resource = opened()
+    resource.answers[":CHANnel1:SCALe?"] = "+600E-03"
+    with pytest.raises(ValueError, match=match):
+        scope.set_glitch_trigger(trigger)
+    assert commands(resource) == []
+
+
+def test_set_main_timebase_sets_and_reads_back() -> None:
+    scope, resource = opened()
+    scope.set_main_timebase()
+    assert commands(resource) == [":TIMebase:MODE MAIN"]
+    assert resource.written[-1] == ":TIMebase:MODE?"
+
+
+def test_a_timebase_left_zoomed_raises() -> None:
+    scope, _ = scope_answering(":TIMebase:MODE", "WIND")
+    with pytest.raises(ScpiError, match="time base: expected MAIN, read WIND"):
+        scope.set_main_timebase()
+
+
+@pytest.mark.parametrize(("dominant_high", "offset"), [(True, "0.6"), (False, "-0.6")])
+def test_set_canfd_channel(dominant_high: bool, offset: str) -> None:
+    scope, resource = opened()
+    scope.set_canfd_channel(4, dominant_high)
+    assert commands(resource) == [
+        ":CHANnel4:SCALe 0.6",
+        f":CHANnel4:OFFSet {offset}",
+        ":CHANnel4:BWLimit 0",
+    ]
+    assert resource.written[-1] == ":CHANnel4:BWLimit?"
+
+
+def test_set_canfd_channel_on_no_channel_raises_before_sending() -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match="no analog channel"):
+        scope.set_canfd_channel(5, True)
+    assert resource.written == []
+
+
+@pytest.mark.parametrize(
+    ("bus", "lister", "expected"),
+    [
+        (True, True, [":SBUS1:DISPlay 1", ":LISTer:DISPlay SBUS1"]),
+        (True, False, [":LISTer:DISPlay OFF", ":SBUS1:DISPlay 1"]),
+        (False, False, [":LISTer:DISPlay OFF", ":SBUS1:DISPlay 0"]),
+    ],
+)
+def test_set_decode_display(bus: bool, lister: bool, expected: list[str]) -> None:
+    scope, resource = opened()
+    scope.set_decode_display(bus, lister)
+    assert commands(resource) == expected
+    assert ":LISTer:DISPlay?" in resource.written
+
+
+def test_the_lister_without_its_bus_raises_before_sending() -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match="only a displayed bus"):
+        scope.set_decode_display(bus=False, lister=True)
+    assert resource.written == []
+
+
+def test_set_segmented_sets_and_reads_back_each_setting() -> None:
+    scope, resource = opened()
+    scope.set_segmented(500)
+    assert commands(resource) == [
+        ":ACQuire:TYPE NORMal",
+        ":ACQuire:MODE SEGMented",
+        ":ACQuire:SEGMented:COUNt 500",
+    ]
+    assert resource.answers[":ACQuire:MODE?"] == "SEGM"
+    assert resource.written[-1] == ":ACQuire:SEGMented:COUNt?"
+
+
+@pytest.mark.parametrize("segments", [1, 1001])
+def test_set_segmented_checks_the_count_before_sending(segments: int) -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match="segments must be 2 to 1000"):
+        scope.set_segmented(segments)
+    assert resource.written == []
+
+
+def test_fewer_segments_than_asked_for_raises() -> None:
+    scope, _ = scope_answering(":ACQuire:SEGMented:COUNt", "+250")
+    with pytest.raises(ScpiError, match="segments: expected 500, read \\+250"):
+        scope.set_segmented(500)
+
+
+def test_set_real_time_sets_and_reads_back() -> None:
+    scope, resource = opened()
+    scope.set_real_time()
+    assert commands(resource) == [":ACQuire:MODE RTIMe"]
+    assert resource.answers[":ACQuire:MODE?"] == "RTIM"
+
+
+def test_memory_left_segmented_raises() -> None:
+    scope, _ = scope_answering(":ACQuire:MODE", "SEGM")
+    with pytest.raises(ScpiError, match="acquisition mode: expected RTIMe, read SEGM"):
+        scope.set_real_time()
+
+
+def test_segments_are_counted_selected_and_tagged() -> None:
+    scope, resource = opened()
+    resource.answers |= {
+        ":WAVeform:SEGMented:COUNt?": "+500",
+        ":WAVeform:SEGMented:TTAG?": "+1.25000000E-03",
+    }
+    assert scope.segment_count() == 500
+    scope.select_segment(1)
+    scope.select_segment(1000)
+    assert commands(resource) == [
+        ":ACQuire:SEGMented:INDex 1",
+        ":ACQuire:SEGMented:INDex 1000",
+    ]
+    assert scope.segment_time_tag() == 1.25e-3
+
+
+@pytest.mark.parametrize("index", [0, 1001])
+def test_no_such_segment_raises_before_sending(index: int) -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match="no segment"):
+        scope.select_segment(index)
+    assert resource.written == []
+
+
+def test_a_segment_not_selected_raises() -> None:
+    scope, _ = scope_answering(":ACQuire:SEGMented:INDex", "+1")
+    with pytest.raises(ScpiError, match="segment: expected 2, read \\+1"):
+        scope.select_segment(2)

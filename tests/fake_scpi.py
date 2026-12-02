@@ -35,6 +35,32 @@ def like_a_counter(header: str, value: str) -> str:
         return value
 
 
+# Highest offset, V, like_a_scope() accepts; it clamps any higher.
+MAX_OFFSET_V = 2.0
+
+
+def like_a_scope(header: str, value: str) -> str:
+    """How a Keysight scope answers: short keywords, booleans as 0 or 1, numbers to
+    three significant digits, an offset clamped to its range, a glitch
+    trigger's level without the source sent with it."""
+    if header == ":TRIGger:GLITch:LEVel":
+        value = value.split(",", maxsplit=1)[0]
+    if "," in value:
+        return ",".join(like_a_scope(header, field) for field in value.split(","))
+    if value[:1].isalpha() and value != value.upper():
+        # A keyword's short form: its capitals and digits.
+        return "".join(c for c in value if not c.islower())
+    if value in ("0", "1"):
+        return value
+    try:
+        number = float(value)
+    except ValueError:
+        return value
+    if header.endswith(":OFFSet"):
+        number = min(number, MAX_OFFSET_V)
+    return f"{number:+.2E}"
+
+
 class FakeResource:
     """Answers queries from `answers`, which `HEADER VALUE` commands update.
 

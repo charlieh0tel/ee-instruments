@@ -6,6 +6,9 @@ Programmer's Guide (2025), third_party/keysight/.
 
 Tried on an MSO-X 4054A (firmware 07.60): every method but the CAN FD eye
 test against real traffic.  The scope reads a scale back to three digits.
+Not tried there, their answers taken from the guide: the read-backs of the
+CAN decoder, its display and the lister, the glitch trigger, the time base
+mode, segmented memory, the waveform generator and the mask test's state.
 """
 
 import math
@@ -22,6 +25,7 @@ from pyvisa.resources import MessageBasedResource
 
 from ee_instruments.scpi import (
     EXACT,
+    Comparison,
     Numeric,
     ScpiInstrument,
     Setting,
@@ -50,6 +54,10 @@ NO_RESULT = 9.9e37
 PREAMBLE_FIELDS = 10
 # Averages per acquisition :ACQuire:COUNt accepts.
 AVERAGES_RANGE = range(2, 65537)
+# Segments :ACQuire:SEGMented:COUNt accepts, with 4M points of memory.
+SEGMENTS_RANGE = range(2, 1001)
+# Divisions across the screen.
+DIVISIONS = 10
 # Probe attenuation ratios the scope accepts.
 PROBE_RANGE = (0.001, 10000.0)
 # Scales and ratios read back to three significant digits (+1.00E+00): half
@@ -261,6 +269,11 @@ class Timebase:
     position_s: float = 0.0
     reference: TimeReference = TimeReference.CENTER
 
+    @classmethod
+    def spanning(cls, start_s: float, end_s: float) -> Self:
+        """The screen from start_s to end_s, seconds from the trigger."""
+        return cls((end_s - start_s) / DIVISIONS, (start_s + end_s) / 2)
+
     def settings(self) -> list[Setting]:
         """The reference and scale first: the position's range depends on
         the scale."""
@@ -283,11 +296,31 @@ class Timebase:
         ]
 
 
+# The main time base, not the zoomed one, XY or roll.
+_MAIN_TIMEBASE = Setting.scpi("time base", ":TIMebase:MODE", "MAIN", same_text)
+
+
 class AcquireType(StrEnum):
     NORMAL = "NORMal"
     AVERAGE = "AVERage"
     HIGH_RES = "HRESolution"
     PEAK = "PEAK"
+
+
+class AcquireMode(StrEnum):
+    """One record a trigger, or SEGMENTED: a record a trigger, each in its
+    own segment of memory, with nothing processed between them."""
+
+    REAL_TIME = "RTIMe"
+    SEGMENTED = "SEGMented"
+
+
+def _acquire_mode_setting(mode: AcquireMode) -> Setting:
+    return Setting.scpi("acquisition mode", ":ACQuire:MODE", mode, same_keyword)
+
+
+def _acquire_type_setting(acquire_type: AcquireType) -> Setting:
+    return Setting.scpi("acquisition type", ":ACQuire:TYPE", acquire_type, same_keyword)
 
 
 class RunState(StrEnum):
@@ -405,6 +438,85 @@ class EdgeTrigger:
         ]
 
 
+class Polarity(StrEnum):
+    POSITIVE = "POSitive"
+    NEGATIVE = "NEGative"
+
+
+@dataclass(frozen=True)
+class _EachField:
+    """Comma-separated fields, each compared alike."""
+
+    compare: Comparison
+
+    def __call__(self, expected: str, actual: str) -> bool:
+        want, got = expected.split(","), actual.split(",")
+        return len(want) == len(got) and all(
+            self.compare(w, g) for w, g in zip(want, got, strict=True)
+        )
+
+
+@dataclass(frozen=True)
+class GlitchTrigger:
+    """A pulse-width trigger on an analog channel: at the end of a pulse of
+    the polarity, min_s to max_s wide at the level."""
+
+    channel: int
+    level_v: float
+    polarity: Polarity
+    min_s: float
+    max_s: float
+    # The trigger's noise reject filter: more hysteresis.
+    noise_reject: bool = True
+    sweep: Sweep = Sweep.NORMAL
+
+    def settings(self, scale_v: float) -> list[Setting]:
+        """The source before the level, which is that source's.  scale_v is
+        the channel's, which sets the level's tolerance."""
+        _check_channel(self.channel)
+        if not 0 < self.min_s < self.max_s:
+            raise ValueError(f"no pulse from {self.min_s} to {self.max_s} s wide")
+        source = f"CHANnel{self.channel}"
+        header = ":TRIGger:GLITch"
+        return [
+            Setting.scpi("trigger mode", ":TRIGger:MODE", "GLITch", same_keyword),
+            Setting.scpi(
+                "glitch qualifier", f"{header}:QUALifier", "RANGe", same_keyword
+            ),
+            # The longer time first, as the query answers.
+            Setting.scpi(
+                "glitch range",
+                f"{header}:RANGe",
+                f"{self.max_s:g},{self.min_s:g}",
+                _EachField(Numeric(rel_tol=READBACK_REL_TOL)),
+            ),
+            Setting.scpi("glitch source", f"{header}:SOURce", source, same_keyword),
+            Setting.scpi(
+                "glitch polarity", f"{header}:POLarity", self.polarity, same_keyword
+            ),
+            Setting(
+                "glitch level",
+                f"{header}:LEVel {self.level_v:g},{source}",
+                f"{header}:LEVel?",
+                f"{self.level_v:g}",
+                Numeric(abs_tol=scale_v * TOLERANCE_DIV),
+            ),
+            Setting.scpi(
+                "trigger noise reject",
+                ":TRIGger:NREJect",
+                int(self.noise_reject),
+                same_boolean,
+            ),
+            Setting.scpi("trigger sweep", ":TRIGger:SWEep", self.sweep, same_keyword),
+        ]
+
+
+def _can_vertical_settings(channel: int, dominant_high: bool) -> list[Setting]:
+    """A CAN channel's scale and offset: the dominant level on screen."""
+    offset_v = CAN_SCALE_V if dominant_high else -CAN_SCALE_V
+    return _vertical_settings(channel, CAN_SCALE_V, offset_v)
+
+
 class CanTrigger(StrEnum):
     """What the CAN decoder triggers on, as :SBUS<n>:CAN:TRIGger spells it."""
 
@@ -447,11 +559,6 @@ class CanFdBus:
     @property
     def dominant_high(self) -> bool:
         return self.level_v > 0
-
-    def vertical_settings(self, channel: int) -> list[Setting]:
-        """The channel's scale and offset: the dominant level on screen."""
-        offset_v = CAN_SCALE_V if self.dominant_high else -CAN_SCALE_V
-        return _vertical_settings(channel, CAN_SCALE_V, offset_v)
 
     def settings(self, channel: int) -> list[Setting]:
         """ISO CAN FD decode of a differential probe on the channel."""
@@ -619,9 +726,40 @@ class KeysightMSO(ScpiInstrument):
         """Trigger on an edge and read each setting back; raises ScpiError if
         any is refused or reads back otherwise, as a level beyond the
         trigger's range (0.75 of full scale from center) does."""
-        _check_channel(trigger.channel)
-        scale_v = float(self.query(f":CHANnel{trigger.channel}:SCALe?"))
-        self.set_and_verify(trigger.settings(scale_v))
+        self.set_and_verify(trigger.settings(self._scale_v(trigger.channel)))
+
+    def _scale_v(self, channel: int) -> float:
+        """The channel's volts per division."""
+        _check_channel(channel)
+        return float(self.query(f":CHANnel{channel}:SCALe?"))
+
+    def set_glitch_trigger(self, trigger: GlitchTrigger) -> None:
+        """Trigger on a pulse's width and read each setting back; raises
+        ScpiError if any is refused or reads back otherwise."""
+        self.set_and_verify(trigger.settings(self._scale_v(trigger.channel)))
+
+    def set_main_timebase(self) -> None:
+        """Leave a zoomed, XY or roll display for the main time base, and
+        read that back."""
+        self.set_and_verify([_MAIN_TIMEBASE])
+
+    def set_canfd_channel(self, channel: int, dominant_high: bool) -> None:
+        """A differential probe on a CAN bus, as the eye-test masks set the
+        channel: 600 mV/div, the dominant level on screen, no bandwidth
+        limit; each read back."""
+        _check_channel(channel)
+        self.set_and_verify(
+            [
+                *_can_vertical_settings(channel, dominant_high),
+                _bandwidth_limit_setting(channel, False),
+            ]
+        )
+
+    def set_decode_display(self, bus: bool, lister: bool) -> None:
+        """Show or hide serial bus 1's decode on screen and in the lister,
+        and read both back; raises ValueError for the lister without the
+        bus."""
+        self.set_and_verify(_decode_display_settings(bus, lister))
 
     def solo_channel(self, channel: int) -> None:
         """Display only this analog channel, the others and the digital pods
@@ -697,7 +835,10 @@ class KeysightMSO(ScpiInstrument):
         # set, as an edge trigger's, before the trigger goes to the bus.
         edge = EdgeTrigger(channel, bus.level_v, sweep=Sweep.NORMAL)
         self.set_and_verify(
-            [*bus.vertical_settings(channel), *edge.settings(CAN_SCALE_V)]
+            [
+                *_can_vertical_settings(channel, bus.dominant_high),
+                *edge.settings(CAN_SCALE_V),
+            ]
         )
         self.set_and_verify(
             [
@@ -863,11 +1004,7 @@ class KeysightMSO(ScpiInstrument):
     ) -> None:
         """Set and read back the acquisition type, and for AVERAGE, the
         number of acquisitions averaged, which only it takes."""
-        settings = [
-            Setting.scpi(
-                "acquisition type", ":ACQuire:TYPE", acquire_type, same_keyword
-            )
-        ]
+        settings = [_acquire_type_setting(acquire_type)]
         if acquire_type == AcquireType.AVERAGE:
             if averages not in AVERAGES_RANGE:
                 raise ValueError(
@@ -880,6 +1017,44 @@ class KeysightMSO(ScpiInstrument):
         elif averages is not None:
             raise ValueError(f"only {AcquireType.AVERAGE} takes averages")
         self.set_and_verify(settings)
+
+    def set_segmented(self, segments: int) -> None:
+        """Normal acquisition into this many memory segments, a trigger
+        each; each setting read back."""
+        if segments not in SEGMENTS_RANGE:
+            raise ValueError(
+                f"segments must be {SEGMENTS_RANGE[0]} to {SEGMENTS_RANGE[-1]}, "
+                f"not {segments}"
+            )
+        self.set_and_verify(
+            [
+                _acquire_type_setting(AcquireType.NORMAL),
+                _acquire_mode_setting(AcquireMode.SEGMENTED),
+                Setting.scpi("segments", ":ACQuire:SEGMented:COUNt", segments, EXACT),
+            ]
+        )
+
+    def set_real_time(self) -> None:
+        """Leave segmented memory for a record a trigger, and read that
+        back."""
+        self.set_and_verify([_acquire_mode_setting(AcquireMode.REAL_TIME)])
+
+    def segment_count(self) -> int:
+        """Segments in the acquired data."""
+        return int(float(self.query(":WAVeform:SEGMented:COUNt?")))
+
+    def select_segment(self, index: int) -> None:
+        """Make segment `index`, from 1, the one waveform queries answer
+        for, and read that back."""
+        if index not in range(1, SEGMENTS_RANGE.stop):
+            raise ValueError(f"no segment {index}: 1 to {SEGMENTS_RANGE[-1]}")
+        self.set_and_verify(
+            [Setting.scpi("segment", ":ACQuire:SEGMented:INDex", index, EXACT)]
+        )
+
+    def segment_time_tag(self) -> float:
+        """The selected segment's time tag, s."""
+        return float(self.query(":WAVeform:SEGMented:TTAG?"))
 
     def run_state(self) -> RunState:
         return RunState(self.query(":RSTate?"))
