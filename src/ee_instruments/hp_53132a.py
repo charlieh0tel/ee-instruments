@@ -1,5 +1,8 @@
 """HP/Agilent 53132A universal counter as a time-interval counter.
 
+Commands are from the 53131A/132A programming guide, 53131-90044; the
+operating guide is 53131-90055.
+
 It has no measurement timeout of its own: with no pulse, READ? waits until the
 resource times out, and recover() then aborts it.
 """
