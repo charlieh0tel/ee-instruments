@@ -13,8 +13,9 @@ awg: wavegen cases with the eye test running (see the trigger test plan).
 
 Over USB the scope wedges until power-cycled if a query times out or a
 running eye test is turned off over SCPI. segments refuses to start while the
-mask test is on, waits for the capture by polling :OPERegister:CONDition?,
-and fetches waveform data only once the capture is complete.
+mask test is on, waits for the capture by polling status queries that answer
+at once (KeysightMSO.acquire_single), and fetches waveform data only once the
+capture is complete. Every setting is read back after it is set.
 
   canfd_trigger_check.py segments 1M 2M --trigger glitch --scope $R -o runs
   canfd_trigger_check.py analyze runs/trig-glitch-....npz
@@ -41,14 +42,16 @@ from ee_instruments.canfd_eye_test import (
     brs_window,
     parse_rate,
     parse_window,
-    us,
 )
 from ee_instruments.keysight_mso import (
     CanFdBus,
     CanTrigger,
     FloatArray,
+    GlitchTrigger,
     KeysightMSO,
+    Polarity,
     Preamble,
+    Timebase,
 )
 
 THRESHOLD = 0.7  # differential volts, as the glitch trigger and decoder use
@@ -69,6 +72,11 @@ AUTO_LEVELS = (
     1.5,
 )
 
+# What a capture shows, s from the trigger (start, end).  Glitch: back to the
+# idle before SOF, extended IDs too.  SOF: the idle before it, through ESI.
+GLITCH_SPAN_S = (-34e-6, 6e-6)
+SOF_SPAN_S = (-12e-6, 40e-6)
+
 # (level, start, end): level 1 dominant, 0 recessive; times in s.
 Pulse = tuple[int, float, float]
 # A decoded frame header: decode_header() lists the keys.
@@ -83,48 +91,39 @@ def setup_capture(
 ) -> None:
     """Channel, timebase, trigger and segmented acquisition. No *RST.
     window: (shortest, longest) BRS pulse in s, for the glitch trigger."""
-    w = scope.write
-    ch = f"CHAN{args.channel}"
-    w(":STOP")
+    scope.stop()
     probe = scope.prepare_channel(
         args.channel,
         reset=False,
         impedance=IMPEDANCES[args.impedance],
         attenuation=args.probe,
     )
-    w(f":{ch}:SCALe 0.6")
-    w(f":{ch}:OFFSet {sign * 0.6}")
-    w(f":{ch}:BWLimit OFF")
+    scope.set_canfd_channel(args.channel, dominant_high=sign > 0)
     if args.trigger == "glitch":
         brs_min, brs_max = window
-        w(":LISTer:DISPlay OFF")  # left on by a sof capture
-        w(":SBUS1:DISPlay 0")
-        w(":TRIGger:MODE GLITch")
-        w(":TRIGger:GLITch:QUALifier RANGe")
-        w(f":TRIGger:GLITch:RANGe {us(brs_max)},{us(brs_min)}")
-        w(f":TRIGger:GLITch:SOURce {ch}")
-        w(f":TRIGger:GLITch:POLarity {'POSitive' if sign < 0 else 'NEGative'}")
-        w(f":TRIGger:GLITch:LEVel {sign * args.level:g},{ch}")
-        w(":TRIGger:NREJect ON")
-        t0, t1 = -34e-6, 6e-6  # back to the idle before SOF, extended IDs too
+        scope.set_decode_display(bus=False, lister=False)  # left on by a sof capture
+        scope.set_glitch_trigger(
+            GlitchTrigger(
+                args.channel,
+                sign * args.level,
+                Polarity.POSITIVE if sign < 0 else Polarity.NEGATIVE,
+                brs_min,
+                brs_max,
+            )
+        )
+        # With the CAN lister showing, this is a settings conflict.
+        scope.set_main_timebase()
+        span = GLITCH_SPAN_S
     else:
         bus = CanFdBus(args.nominal, args.data, args.sp, args.dsp, sign * args.level)
         scope.setup_canfd_decode(args.channel, bus, CanTrigger.SOF)
-        w(":STOP")
+        scope.stop()
         # Decoding every segment into the lister kept the scope busy for
         # over 30 s after the capture; the trigger doesn't need it.
-        w(":LISTer:DISPlay OFF")
-        t0, t1 = -12e-6, 40e-6  # the idle before SOF, through ESI
-    w(":TRIGger:SWEep NORMal")
-    if args.trigger == "glitch":  # with the CAN lister showing: settings conflict
-        w(":TIMebase:MODE MAIN")
-    w(":TIMebase:REFerence CENTer")
-    w(f":TIMebase:RANGe {t1 - t0:.6e}")
-    w(f":TIMebase:POSition {(t0 + t1) / 2:.6e}")
-    w(":ACQuire:TYPE NORMal")
-    w(":ACQuire:MODE SEGMented")
-    w(f":ACQuire:SEGMented:COUNt {args.segments}")
-    scope.check_errors("capture setup failed")
+        scope.set_decode_display(bus=True, lister=False)
+        span = SOF_SPAN_S
+    scope.set_timebase(Timebase.spanning(*span))
+    scope.set_segmented(args.segments)
     scope.check_probe(args.channel, probe)
 
 
@@ -136,7 +135,7 @@ def acquire(scope: KeysightMSO, nseg: int, wait_s: float) -> int:
     """
     if not scope.acquire_single(wait_s):
         return 0
-    n = int(float(scope.query(":WAVeform:SEGMented:COUNt?")))
+    n = scope.segment_count()
     if n != nseg:
         raise RuntimeError(f"asked for {nseg} segments, scope has {n}")
     return n
@@ -151,7 +150,7 @@ def fetch(
     tags: list[float] = []
     first: Preamble | None = None
     for i in range(1, nseg + 1):
-        scope.write(f":ACQuire:SEGMented:INDex {i}")
+        scope.select_segment(i)
         p = scope.waveform_preamble()
         timing = (p.points, p.x_increment, p.x_origin, p.x_reference)
         if first is None:
@@ -163,7 +162,7 @@ def fetch(
             first.x_reference,
         ):
             raise RuntimeError(f"segment {i} preamble differs: {p} vs {first}")
-        tags.append(float(scope.query(":WAVeform:SEGMented:TTAG?")))
+        tags.append(scope.segment_time_tag())
         try:
             segs.append(p.volts(scope.waveform_data()))
         except RuntimeError as error:
@@ -673,7 +672,7 @@ def segments(args: argparse.Namespace) -> int:
                 return 2
             t, segs, tags = fetch(scope, args.channel, n)
         finally:
-            scope.write(":ACQuire:MODE RTIMe")
+            scope.set_real_time()
     stamp = time.strftime("%y%m%d-%H%M%S")
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
