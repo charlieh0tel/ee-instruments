@@ -14,8 +14,9 @@ import pyvisa
 from ee_instruments.keysight_mso import KeysightMSO
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     with KeysightMSO(pyvisa.ResourceManager("@py"), argv[1]) as scope:
+        assert scope.inst
         idn = scope.inst.query("*IDN?").strip()
         mask_on = bool(int(scope.inst.query(":MTESt:ENABle?")))
     make, model, serial, firmware = (idn.split(",") + [""] * 4)[:4]
