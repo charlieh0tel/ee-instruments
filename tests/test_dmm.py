@@ -75,10 +75,39 @@ def test_a_given_range() -> None:
     assert ":SENS:RES:RANG 1000.0" in resource.written
 
 
-def test_frequency_has_no_range() -> None:
+@pytest.mark.parametrize("function", [Function.FREQUENCY, Function.PERIOD])
+def test_frequency_and_period_have_no_range(function: Function) -> None:
     dmm, resource = meter()
-    dmm.configure(Function.FREQUENCY)
-    assert not any(":RANG" in w or ":NPLC" in w for w in resource.written)
+    dmm.configure(function)
+    assert not any(
+        ":RANG" in w or ":NPLC" in w or ":APER" in w for w in resource.written
+    )
+
+
+def test_an_aperture() -> None:
+    dmm, resource = meter()
+    dmm.configure(Function.PERIOD, aperture_s=0.1)
+    assert ":SENS:FUNC 'PERiod'" in resource.written
+    assert ":SENS:PER:APER 0.1" in resource.written
+    assert resource.written[-1] == ":SENS:PER:APER?"
+
+
+@pytest.mark.parametrize(
+    "function, settings, match",
+    [
+        (Function.FREQUENCY, {"range_": 10.0}, "no range"),
+        (Function.PERIOD, {"nplc": 1.0}, "NPLC"),
+        (Function.DC_VOLTS, {"aperture_s": 0.1}, "no aperture"),
+    ],
+)
+def test_a_setting_the_function_lacks_raises_before_sending(
+    function: Function, settings: dict[str, float], match: str
+) -> None:
+    dmm, resource = meter()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match=match):
+        dmm.configure(function, **settings)
+    assert len(resource.written) == sent
 
 
 def test_a_function_that_did_not_take_raises() -> None:
@@ -167,4 +196,43 @@ def test_hp_34401a_refuses_an_integration_time_on_a_function_without_one(
     sent = len(resource.written)
     with pytest.raises(ValueError, match="no NPLC"):
         dmm.configure(function, nplc=10.0)
+    assert len(resource.written) == sent
+
+
+def test_hp_34401a_takes_its_apertures() -> None:
+    dmm, resource = opened(HP34401A)
+    dmm.configure(Function.FREQUENCY, aperture_s=1.0)
+    assert ":SENS:FREQ:APER 1.0" in resource.written
+
+
+def test_hp_34401a_refuses_an_aperture_it_lacks() -> None:
+    dmm, resource = opened(HP34401A)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="Aperture"):
+        dmm.configure(Function.FREQUENCY, aperture_s=0.5)
+    assert len(resource.written) == sent
+
+
+@pytest.mark.parametrize("nplc", [0.01, 10.0])
+def test_keithley_2015_takes_integration_times_within_its_limits(nplc: float) -> None:
+    k, resource = opened(Keithley2015)
+    k.configure(Function.DC_VOLTS, nplc=nplc)
+    assert f":SENS:VOLT:DC:NPLC {nplc}" in resource.written
+
+
+@pytest.mark.parametrize(
+    "function, settings, match",
+    [
+        (Function.DC_VOLTS, {"nplc": 0.005}, "NPLC"),
+        (Function.DC_VOLTS, {"nplc": 20.0}, "NPLC"),
+        (Function.FREQUENCY, {"aperture_s": 2.0}, "Aperture"),
+    ],
+)
+def test_keithley_2015_refuses_a_setting_outside_its_limits(
+    function: Function, settings: dict[str, float], match: str
+) -> None:
+    k, resource = opened(Keithley2015)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match=match):
+        k.configure(function, **settings)
     assert len(resource.written) == sent

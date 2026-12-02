@@ -4,8 +4,9 @@ Commands are from the user's manual, 2015-900-01.
 """
 
 from enum import StrEnum
+from typing import ClassVar
 
-from ee_instruments.dmm import ROUNDED, Dmm, function_setting
+from ee_instruments.dmm import ROUNDED, Dmm, Function, function_setting
 from ee_instruments.scpi import Setting, same_boolean, same_keyword
 
 # The resource's timeout covers a distortion reading.
@@ -36,6 +37,27 @@ class Fundamental(StrEnum):
 
 class Keithley2015(Dmm):
     TIMEOUT_S = TIMEOUT_S
+    # The integration times it takes, in power-line cycles: (least, most).
+    NPLC_LIMITS: ClassVar[tuple[float, float]] = (0.01, 10.0)
+    # The apertures (gate times) it takes, in seconds: (least, most).
+    APERTURE_LIMITS_S: ClassVar[tuple[float, float]] = (0.01, 1.0)
+
+    def function_settings(
+        self,
+        function: Function,
+        range_: float | None = None,
+        nplc: float | None = None,
+        aperture_s: float | None = None,
+    ) -> list[Setting]:
+        """As Dmm's; raises ValueError for an integration time or aperture
+        outside its limits."""
+        for name, value, (least, most) in (
+            ("NPLC", nplc, self.NPLC_LIMITS),
+            ("Aperture", aperture_s, self.APERTURE_LIMITS_S),
+        ):
+            if value is not None and not least <= value <= most:
+                raise ValueError(f"{name} {value} not from {least} to {most}.")
+        return super().function_settings(function, range_, nplc, aperture_s)
 
     def distortion_settings(
         self,

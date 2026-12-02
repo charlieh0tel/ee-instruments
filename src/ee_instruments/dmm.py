@@ -1,5 +1,5 @@
-"""A SCPI digital multimeter: a function, its range and integration time, and
-readings.
+"""A SCPI digital multimeter: a function, its range and integration time (or
+aperture), and readings.
 
 configure() sets and verifies every setting it is given.  Commands follow the
 SENSe subsystem common to SCPI meters (the Keithley 2015 manual, 2015-900-01,
@@ -34,6 +34,7 @@ class Function(StrEnum):
     RESISTANCE = "RESistance"
     FOUR_WIRE_RESISTANCE = "FRESistance"
     FREQUENCY = "FREQuency"
+    PERIOD = "PERiod"
 
     @property
     def header(self) -> str:
@@ -44,8 +45,9 @@ class Function(StrEnum):
         )
 
 
-# Functions without a settable range or integration time.
-NO_RANGE = {Function.FREQUENCY}
+# Functions measured by counting over an aperture, with no range or
+# integration time.
+COUNTED = {Function.FREQUENCY, Function.PERIOD}
 
 
 def same_function(expected: str, actual: str) -> bool:
@@ -71,13 +73,24 @@ class Dmm(ScpiInstrument):
         function: Function,
         range_: float | None = None,
         nplc: float | None = None,
+        aperture_s: float | None = None,
     ) -> list[Setting]:
         """The function; then its range (None for auto) and integration time,
-        in power-line cycles (None to leave it)."""
+        in power-line cycles, or for frequency and period its aperture (gate
+        time); None leaves either.  Raises ValueError for a setting the
+        function lacks."""
         settings = [function_setting(function.value)]
-        if function in NO_RANGE:
-            return settings
         prefix = f":SENS:{function.header}"
+        if function in COUNTED:
+            if range_ is not None or nplc is not None:
+                raise ValueError(f"{function}: no range or NPLC.")
+            if aperture_s is not None:
+                settings.append(
+                    Setting.scpi("aperture", f"{prefix}:APER", aperture_s, ROUNDED)
+                )
+            return settings
+        if aperture_s is not None:
+            raise ValueError(f"{function}: no aperture.")
         if range_ is None:
             settings.append(
                 Setting.scpi("auto range", f"{prefix}:RANG:AUTO", "ON", same_boolean)
@@ -93,8 +106,9 @@ class Dmm(ScpiInstrument):
         function: Function,
         range_: float | None = None,
         nplc: float | None = None,
+        aperture_s: float | None = None,
     ) -> None:
-        self.set_and_verify(self.function_settings(function, range_, nplc))
+        self.set_and_verify(self.function_settings(function, range_, nplc, aperture_s))
 
     def read_value(self) -> float:
         """One reading, in the function's units."""
