@@ -94,8 +94,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `check_errors()` raises on queued errors, `clear_errors()` logs and drops
   them
 - **tic** -- `TimeIntervalCounter`, the base for time-interval counters:
-  `configure(start, stop)` checks the model, resets and sets every setting
-  of a channel 1 to channel 2 time interval; `set_channel(c, channel)` sets
+  `configure(measurement)` checks the model, resets and sets every setting
+  of a `Measurement`, a channel 1 to channel 2 time interval; `set_channel(c, channel)` sets
   one input alone, with no abort or reset; both raise on any setting that
   reads back differently.  `read_ti()` is one interval in seconds, or `None`
   when no pulse came within the 5 s measurement timeout
