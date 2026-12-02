@@ -17,52 +17,58 @@ from ee_instruments.rf_sensor import (
 )
 
 
-def test_a_100_percent_cal_factor_changes_nothing():
+def test_a_100_percent_cal_factor_changes_nothing() -> None:
     assert corrected_dBm(-5.0, 100.0) == -5.0
 
 
 @pytest.mark.parametrize("measured_dBm", [-30.0, -5.0, 0.0, 15.0, 30.0])
-def test_the_correction_is_the_same_offset_at_every_level(measured_dBm):
+def test_the_correction_is_the_same_offset_at_every_level(measured_dBm: float) -> None:
     offset = corrected_dBm(measured_dBm, 97.3) - measured_dBm
     assert offset == pytest.approx(-10 * math.log10(0.973))
 
 
-def test_a_low_cal_factor_reads_higher():
+def test_a_low_cal_factor_reads_higher() -> None:
     # 2 GHz, 8481H 2703A13236: the meter read 14.99 dBm at +15 dBm set.
     assert corrected_dBm(14.99, 97.3) == pytest.approx(15.109, abs=0.001)
 
 
-def sensor(ref_cf_percent=None, reference_pad_dB=0.0):
+def sensor(
+    ref_cf_percent: float | None = None, reference_pad_dB: float = 0.0
+) -> SensorInfo:
     return SensorInfo("8481H", "0", -10.0, 35.0, [], ref_cf_percent, reference_pad_dB)
 
 
-def test_a_100_percent_ref_cf_reads_0_dbm():
+def test_a_100_percent_ref_cf_reads_0_dbm() -> None:
     assert expected_reference_dBm(sensor(100.0)) == 0.0
 
 
-def test_a_99_percent_ref_cf_reads_low():
+def test_a_99_percent_ref_cf_reads_low() -> None:
     assert expected_reference_dBm(sensor(99.0)) == pytest.approx(-0.0436, abs=1e-4)
 
 
-def test_a_pad_lowers_the_reading():
+def test_a_pad_lowers_the_reading() -> None:
     assert expected_reference_dBm(sensor(100.0, 30.0)) == -30.0
 
 
-def test_an_unknown_ref_cf_has_no_expected_reading():
+def test_an_unknown_ref_cf_has_no_expected_reading() -> None:
     assert expected_reference_dBm(sensor()) is None
-    assert "not known" in reference_warning(-0.04, None, REFERENCE_TOLERANCE_DB)
+    warning = reference_warning(-0.04, None, REFERENCE_TOLERANCE_DB)
+    assert warning is not None
+    assert "not known" in warning
 
 
-def test_a_reading_within_tolerance_passes():
+def test_a_reading_within_tolerance_passes() -> None:
     tolerance = REFERENCE_TOLERANCE_DB
     assert reference_warning(-0.04 + tolerance / 2, -0.04, tolerance) is None
 
 
-def test_a_reading_outside_tolerance_warns():
-    assert "CAL ADJ" in reference_warning(0.10, -0.04, REFERENCE_TOLERANCE_DB)
+def test_a_reading_outside_tolerance_warns() -> None:
+    warning = reference_warning(0.10, -0.04, REFERENCE_TOLERANCE_DB)
+    assert warning is not None
+    assert "CAL ADJ" in warning
 
 
-def test_a_pad_widens_the_tolerance_by_its_own():
+def test_a_pad_widens_the_tolerance_by_its_own() -> None:
     assert reference_tolerance_dB(sensor(100.0)) == REFERENCE_TOLERANCE_DB
     assert reference_tolerance_dB(sensor(97.0, 30.0)) == pytest.approx(
         REFERENCE_TOLERANCE_DB + PAD_TOLERANCE_DB
@@ -75,7 +81,9 @@ SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
 POINT = "{ mhz = 100, cf_percent = 99.3, rho = 0.012 }"
 
 
-def sensor_file(tmp_path, point=POINT, top="", factory=""):
+def sensor_file(
+    tmp_path: Path, point: str = POINT, top: str = "", factory: str = ""
+) -> Path:
     path = tmp_path / "sensor.toml"
     path.write_text(
         f"""model = "8481H"
@@ -94,13 +102,13 @@ points = [ {point} ]
 
 
 @pytest.mark.parametrize("path", sorted(SENSORS.glob("*.toml")), ids=lambda p: p.stem)
-def test_every_sensor_file_loads(path):
+def test_every_sensor_file_loads(path: Path) -> None:
     sensor = load_sensor(path)
     assert path.stem == f"{sensor.model}_SN{sensor.serial}"
     assert sensor.cal_points and sensor.levels_dBm
 
 
-def test_a_sensor_file():
+def test_a_sensor_file() -> None:
     sensor = load_sensor(SENSORS / "8484A_SN2237A11252.toml")
     assert sensor.ref_cf_percent == 97
     assert sensor.reference_pad_dB == 30
@@ -110,13 +118,13 @@ def test_a_sensor_file():
     assert math.isnan(point.rho)
 
 
-def test_a_point_in_mhz(tmp_path):
+def test_a_point_in_mhz(tmp_path: Path) -> None:
     assert load_sensor(sensor_file(tmp_path)).cal_points == [
         CalPoint(100e6, 99.3, 0.012, "read")
     ]
 
 
-def test_a_partial_value_needs_the_digits_read(tmp_path):
+def test_a_partial_value_needs_the_digits_read(tmp_path: Path) -> None:
     point = '{ mhz = 100, cf_percent = 94.9, cf_confidence = "partial" }'
     with pytest.raises(ValueError, match="cf_legible"):
         load_sensor(sensor_file(tmp_path, point))
@@ -125,7 +133,7 @@ def test_a_partial_value_needs_the_digits_read(tmp_path):
     assert (loaded.cf_percent, loaded.cf_confidence) == (94.9, "partial")
 
 
-def test_an_unknown_confidence_is_refused(tmp_path):
+def test_an_unknown_confidence_is_refused(tmp_path: Path) -> None:
     point = '{ mhz = 100, cf_percent = 94.9, cf_confidence = "guess" }'
     with pytest.raises(ValueError, match="cf_confidence"):
         load_sensor(sensor_file(tmp_path, point))
@@ -139,7 +147,7 @@ def test_an_unknown_confidence_is_refused(tmp_path):
         {"point": "{ mhz = 100, cf = 99.3 }"},
     ],
 )
-def test_a_misspelled_key_is_refused(tmp_path, where):
+def test_a_misspelled_key_is_refused(tmp_path: Path, where: dict[str, str]) -> None:
     with pytest.raises(ValueError, match="unknown keys|missing"):
         load_sensor(sensor_file(tmp_path, **where))
 
@@ -153,24 +161,24 @@ LABEL = SensorInfo(
 )
 
 
-def test_the_cf_at_a_label_point_is_the_labels():
+def test_the_cf_at_a_label_point_is_the_labels() -> None:
     assert LABEL.cf_at(1000e6) == 97.1
     assert LABEL.bracket(1000e6) == (LABEL.cal_points[0], LABEL.cal_points[0])
 
 
-def test_the_cf_between_points_is_linear():
+def test_the_cf_between_points_is_linear() -> None:
     assert LABEL.cf_at(1500e6) == pytest.approx(96.55)
     assert LABEL.bracket(1250e6) == tuple(LABEL.cal_points)
 
 
 @pytest.mark.parametrize("hz", [999e6, 2001e6])
-def test_no_cf_outside_the_label(hz):
+def test_no_cf_outside_the_label(hz: float) -> None:
     with pytest.raises(ValueError, match="outside the label"):
         LABEL.cf_at(hz)
 
 
 @pytest.mark.parametrize("path", sorted(SENSORS.glob("*.toml")), ids=lambda p: p.stem)
-def test_every_sensor_file_has_its_label_photo(path):
+def test_every_sensor_file_has_its_label_photo(path: Path) -> None:
     with path.open("rb") as file:
         photo = tomllib.load(file)["label_photo"]
     assert (path.parent / photo).is_file()

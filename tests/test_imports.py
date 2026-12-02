@@ -31,5 +31,5 @@ MODULES = [
 
 
 @pytest.mark.parametrize("module", MODULES)
-def test_import(module):
+def test_import(module: str) -> None:
     importlib.import_module(module)
