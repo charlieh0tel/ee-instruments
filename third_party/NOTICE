@@ -83,6 +83,23 @@ Keysight
 
 In `keysight/`.
 
+  34401-90004.pdf            "Keysight 34401A 6 1/2 Digit Multimeter
+                             User's Guide", manual part number
+                             34401-90004, edition 10, August 2014, as
+                             keysight.com serves it (asset 9018-01063).
+                             SCPI commands for hp_34401a.
+                             SHA-256 ea7ec922d14aafce23ec7058e37bcf0ccd192423f70d75ccdf6350382ae3b419.
+  34460-90901.pdf            "Keysight Truevolt Series DMM Operating and
+                             Service Guide" (34460A, 34461A, 34465A,
+                             34470A), English and French, manual part
+                             number 34460-90901, edition 13, September
+                             2025, as keysight.com serves it (asset
+                             9018-03876).
+                             SHA-256 837f727ea1be86ee84910e462904957cc55d80fde7cf27b106b0eeacd645bcca.
+  5991-2367EN.pdf            "Compatibility and Differences: 34461A and
+                             34401A Digital Multimeters", application
+                             note 5991-2367EN, June 26, 2019.
+                             SHA-256 0487fd02d81656917050eec7ebcb026e869e41631316db4213897290323188b0.
   08481-90173.pdf            "Keysight 8480 Series Coaxial Power Sensors
                              Operating and Service Manual", manual part
                              number 08481-90173, edition 9, August 29,
