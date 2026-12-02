@@ -30,7 +30,8 @@ class FakeResource:
     """Answers queries from `answers`, which `HEADER VALUE` commands update.
 
     `late` is output that arrives after a device clear, as a reply to a query
-    that timed out can.  Headers in `refused` queue an error instead.  Queries
+    that timed out can.  A query in `sequences` takes its answers in turn,
+    the last one repeated.  Headers in `refused` queue an error instead.  Queries
     in `silent` get no answer.  With `stalls`, the operation after a read that
     timed out fails, as through an E5810A gateway: a write is delivered all
     the same, a device clear is not.
@@ -54,6 +55,8 @@ class FakeResource:
         self.output: deque[str] = deque()
         # Query -> its answer.
         self.answers: dict[str, str] = {}
+        # Query -> its answers, in turn; the last one repeats.
+        self.sequences: dict[str, deque[str]] = {}
         self.errors: deque[str] = deque()
         self.late: list[str] = []
         self.refused: set[str] = set()
@@ -97,6 +100,8 @@ class FakeResource:
             return "1"
         if query == "*IDN?":
             return self.idn
+        if sequence := self.sequences.get(query):
+            return sequence.popleft() if len(sequence) > 1 else sequence[0]
         return self.answers[query]
 
     def read(self) -> str:

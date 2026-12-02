@@ -1,3 +1,4 @@
+from collections import deque
 from typing import Any
 
 import pytest
@@ -7,6 +8,7 @@ from pyvisa.constants import StatusCode
 
 from ee_instruments import keysight_mso
 from ee_instruments.keysight_mso import (
+    AcquireType,
     CanFdBus,
     ChannelSetup,
     Coupling,
@@ -15,6 +17,7 @@ from ee_instruments.keysight_mso import (
     Impedance,
     KeysightMSO,
     Measurement,
+    RunState,
     Slope,
     Sweep,
     Timebase,
@@ -40,8 +43,9 @@ class RefusingManager(FakeManager):
 
 
 @pytest.fixture(autouse=True)
-def no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(keysight_mso, "OPEN_RETRY_S", 0)
+def no_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    for wait in ("OPEN_RETRY_S", "POLL_S", "STOP_SETTLE_S"):
+        monkeypatch.setattr(keysight_mso, wait, 0)
 
 
 # Highest offset, V, like_a_scope() accepts; it clamps any higher.
@@ -320,3 +324,66 @@ def test_an_edge_trigger_on_no_channel_raises_before_sending() -> None:
     with pytest.raises(ValueError, match="no analog channel"):
         scope.set_edge_trigger(EdgeTrigger(0, 1.0))
     assert resource.written == []
+
+
+@pytest.mark.parametrize(
+    ("acquire_type", "averages", "commands"),
+    [
+        (AcquireType.NORMAL, None, [":ACQuire:TYPE NORMal"]),
+        (AcquireType.HIGH_RES, None, [":ACQuire:TYPE HRESolution"]),
+        (AcquireType.PEAK, None, [":ACQuire:TYPE PEAK"]),
+        (AcquireType.AVERAGE, 64, [":ACQuire:TYPE AVERage", ":ACQuire:COUNt 64"]),
+    ],
+)
+def test_set_acquire_type(
+    acquire_type: AcquireType, averages: int | None, commands: list[str]
+) -> None:
+    scope, resource = opened()
+    scope.set_acquire_type(acquire_type, averages)
+    assert [c for c in resource.written if not c.endswith("?")] == commands
+    assert ":ACQuire:TYPE?" in resource.written
+
+
+@pytest.mark.parametrize(
+    ("acquire_type", "averages", "match"),
+    [
+        (AcquireType.AVERAGE, None, "averages must be 2 to 65536"),
+        (AcquireType.AVERAGE, 1, "averages must be 2 to 65536"),
+        (AcquireType.AVERAGE, 65537, "averages must be 2 to 65536"),
+        (AcquireType.NORMAL, 8, "only AVERage takes averages"),
+    ],
+)
+def test_set_acquire_type_checks_averages_before_sending(
+    acquire_type: AcquireType, averages: int | None, match: str
+) -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match=match):
+        scope.set_acquire_type(acquire_type, averages)
+    assert resource.written == []
+
+
+@pytest.mark.parametrize("state", list(RunState))
+def test_run_state(state: RunState) -> None:
+    scope, resource = opened()
+    resource.answers[":RSTate?"] = str(state)
+    assert scope.run_state() is state
+
+
+def test_acquire_single_waits_for_the_trigger_then_the_end() -> None:
+    scope, resource = opened()
+    # The latch cleared, then untriggered once, then triggered; the run bit
+    # (8) still set once after the trigger, with Wait Trig (16) also set.
+    resource.sequences[":TER?"] = deque(["+1", "+0", "+1", "+0"])
+    resource.sequences[":OPERegister:CONDition?"] = deque(["+24", "+0"])
+    assert scope.acquire_single(wait_s=60)
+    assert resource.written.count(":OPERegister:CONDition?") == 2
+    assert ":SING" in resource.written
+    assert ":STOP" not in resource.written
+
+
+def test_acquire_single_stops_when_nothing_triggers() -> None:
+    scope, resource = opened()
+    resource.answers[":TER?"] = "+0"
+    assert not scope.acquire_single(wait_s=0.01)
+    assert resource.written[-1] == ":STOP"
+    assert ":OPERegister:CONDition?" not in resource.written

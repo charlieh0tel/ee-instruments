@@ -29,6 +29,14 @@ from ee_instruments.scpi import (
 OPEN_RETRY_S = 2
 # The analog channels' numbers.
 CHANNELS = range(1, 5)
+# Between status polls while waiting for an acquisition.
+POLL_S = 0.25
+# After stopping an acquisition that never triggered, before anything else.
+STOP_SETTLE_S = 0.5
+# :OPERegister:CONDition? bit 3, set while the scope is acquiring.
+RUN_BIT = 1 << 3
+# Averages per acquisition :ACQuire:COUNt accepts.
+AVERAGES_RANGE = range(2, 65537)
 # Probe attenuation ratios the scope accepts.
 PROBE_RANGE = (0.001, 10000.0)
 # Scales and ratios read back to three significant digits (+1.00E+00): half
@@ -210,6 +218,22 @@ class Timebase:
                 "time position", ":TIMebase:POSition", self.position_s, position
             ),
         ]
+
+
+class AcquireType(StrEnum):
+    NORMAL = "NORMal"
+    AVERAGE = "AVERage"
+    HIGH_RES = "HRESolution"
+    PEAK = "PEAK"
+
+
+class RunState(StrEnum):
+    """As :RSTate? answers: running, stopped, or a single acquisition waiting
+    for its trigger."""
+
+    RUN = "RUN"
+    STOP = "STOP"
+    SINGLE = "SING"
 
 
 class Slope(StrEnum):
@@ -535,6 +559,52 @@ class KeysightMSO(ScpiInstrument):
     def wgen_off(self) -> None:
         self.write(":WGEN:OUTPut 0")
 
+    def set_acquire_type(
+        self, acquire_type: AcquireType, averages: int | None = None
+    ) -> None:
+        """Set and read back the acquisition type, and for AVERAGE, the
+        number of acquisitions averaged, which only it takes."""
+        settings = [
+            Setting.scpi(
+                "acquisition type", ":ACQuire:TYPE", acquire_type, same_keyword
+            )
+        ]
+        if acquire_type == AcquireType.AVERAGE:
+            if averages not in AVERAGES_RANGE:
+                raise ValueError(
+                    f"averages must be {AVERAGES_RANGE[0]} to {AVERAGES_RANGE[-1]}, "
+                    f"not {averages}"
+                )
+            settings.append(
+                Setting.scpi("averages", ":ACQuire:COUNt", averages, Numeric())
+            )
+        elif averages is not None:
+            raise ValueError(f"only {AcquireType.AVERAGE} takes averages")
+        self.set_and_verify(settings)
+
+    def run_state(self) -> RunState:
+        return RunState(self.query(":RSTate?"))
+
+    def acquire_single(self, wait_s: float) -> bool:
+        """:SINGle, then wait up to wait_s for it to trigger and finish.
+
+        Polls :TER? and :OPERegister:CONDition?, which answer at once: over
+        USB a query left waiting, as *OPC? would be, wedges the scope.
+        Returns False if nothing triggered in time, the scope then stopped.
+        """
+        self.query(":TER?")  # clear the trigger event latch
+        self.single()
+        deadline = time.monotonic() + wait_s
+        triggered = False
+        while time.monotonic() < deadline:
+            time.sleep(POLL_S)
+            triggered |= bool(int(self.query(":TER?")))
+            if triggered and not int(self.query(":OPERegister:CONDition?")) & RUN_BIT:
+                return True
+        self.stop()
+        time.sleep(STOP_SETTLE_S)
+        return False
+
     def force_trigger(self) -> None:
         self.write(":TRIG:FORC")
 
@@ -543,6 +613,9 @@ class KeysightMSO(ScpiInstrument):
 
     def stop(self) -> None:
         self.write(":STOP")
+
+    def run(self) -> None:
+        self.write(":RUN")
 
     def measure_channel(
         self, channel: int, measure: Measurement, *options: str

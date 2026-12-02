@@ -49,7 +49,6 @@ from ee_instruments.keysight_mso import CanFdBus, KeysightMSO
 THRESHOLD = 0.7  # differential volts, as the glitch trigger and decoder use
 # (default; --level changes it, and a capture's meta records the one used)
 HYSTERESIS = 0.05  # volts each side of the threshold, for pulses()
-RUN_BIT = 8
 # suggest: highest trigger level as a fraction of the weakest dominant level,
 # and the levels --auto tries, lowest first. On the wavegen, 68 % (1.4 V on
 # 2.05 V) caught every frame; 78 % (0.7 V on 0.9 V) missed half.
@@ -63,7 +62,7 @@ AUTO_LEVELS = (
     1.3,
     1.4,
     1.5,
-)  # :OPERegister:CONDition? bit 3, set while acquiring
+)
 
 # Samples, times or time tags of a capture.
 FloatArray = npt.NDArray[np.floating[Any]]
@@ -127,26 +126,14 @@ def setup_capture(
 
 
 def acquire(scope: KeysightMSO, nseg: int, wait_s: float) -> int:
-    """:SINGle and wait until it stops, polling short status queries only.
+    """A single acquisition (KeysightMSO.acquire_single).
 
     Returns the number of segments captured: 0 if nothing triggered within
     wait_s (the scope is then stopped and nothing is fetched).
     """
-    q = scope.query
-    q(":TER?")  # clear the trigger event latch
-    scope.write(":SINGle")
-    deadline = time.monotonic() + wait_s
-    triggered = False
-    while time.monotonic() < deadline:
-        time.sleep(0.25)
-        triggered |= bool(int(q(":TER?")))
-        if triggered and not int(q(":OPERegister:CONDition?")) & RUN_BIT:
-            break
-    else:
-        scope.write(":STOP")
-        time.sleep(0.5)
+    if not scope.acquire_single(wait_s):
         return 0
-    n = int(float(q(":WAVeform:SEGMented:COUNt?")))
+    n = int(float(scope.query(":WAVeform:SEGMented:COUNt?")))
     if n != nseg:
         raise RuntimeError(f"asked for {nseg} segments, scope has {n}")
     return n

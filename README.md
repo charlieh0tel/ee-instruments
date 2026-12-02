@@ -73,7 +73,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   a mismatch: `set_channel()` (`ChannelSetup`: scale, offset, coupling,
   impedance, bandwidth limit, probe ratio, display), `set_timebase()`
   (`Timebase`: scale, position, reference), `set_edge_trigger()`
-  (`EdgeTrigger`: channel, level, slope, sweep)
+  (`EdgeTrigger`: channel, level, slope, sweep), `set_acquire_type()`
+  (normal, average with its count, high resolution, peak); `run_state()`;
+  `acquire_single()` waits for a single acquisition by polling status
+  queries that answer at once
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; every
   setting read back
 - **signal_generator** -- `SignalGenerator`, the interface every generator
