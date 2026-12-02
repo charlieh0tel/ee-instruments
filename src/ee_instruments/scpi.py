@@ -176,6 +176,10 @@ class ScpiError(RuntimeError):
         self.errors = errors
 
 
+class SettingsMismatch(ScpiError):
+    """Settings read back differently from how they were set."""
+
+
 class ScpiInstrument:
     """A SCPI instrument.  Use as a context manager, or open() and close()."""
 
@@ -329,8 +333,10 @@ class ScpiInstrument:
         return mismatches
 
     def set_and_verify(self, settings: list[Setting]) -> None:
-        """apply() then verify(); raises ScpiError if any setting is refused
-        or reads back otherwise."""
+        """apply() then verify(); raises ScpiError if any setting is refused,
+        SettingsMismatch if any reads back otherwise."""
         self.apply(settings)
         if mismatches := self.verify(settings):
-            raise ScpiError(self.resource_name, [str(m) for m in mismatches])
+            raise SettingsMismatch(
+                f"{self.resource_name}: settings differ", [str(m) for m in mismatches]
+            )
