@@ -54,7 +54,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (mso_grab_png), `plot`
   implements: frequency, power and output, each model's ranges checked
   before anything is sent
 - **scpi** -- `ScpiInstrument`, the base for SCPI drivers: device clear,
-  stale-output flush and error-queue drain on open; `settle()`, a device
+  stale-output flush and error-queue drain on open; `reset()` (`*RST`,
+  waited for); `settle()`, a device
   clear after a timed-out read, tried twice for an E5810A gateway; settings
   as data, with `apply()`, `verify()` (a list of mismatches) and
   `set_and_verify()`

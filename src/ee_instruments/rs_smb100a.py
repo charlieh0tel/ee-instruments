@@ -30,10 +30,6 @@ class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
     FREQUENCY_RANGE_HZ = (100e3, 20e9)
     POWER_RANGE_DBM = (-145.0, 14.0)
 
-    def reset(self) -> None:
-        self.write("*RST")
-        self.wait()
-
     def system_preset(self) -> None:
         self.write(":SYST:PRES")
         self.wait()

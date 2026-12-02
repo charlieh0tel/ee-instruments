@@ -46,6 +46,13 @@ def test_open_clears_flushes_and_clears_errors(
     assert resource.timeout == ScpiInstrument.TIMEOUT_S * 1000
 
 
+def test_reset_waits_for_rst_to_finish() -> None:
+    resource = FakeResource()
+    instrument = opened(resource)
+    instrument.reset()
+    assert resource.written[-2:] == ["*RST", "*OPC?"]
+
+
 def test_open_through_a_gateway_that_stalls_after_a_timeout(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
