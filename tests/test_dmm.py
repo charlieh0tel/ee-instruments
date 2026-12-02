@@ -1,10 +1,10 @@
 from collections.abc import Callable
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import pytest
 from fake_scpi import FakeManager, FakeResource
 
-from ee_instruments.dmm import Dmm, Function, same_function
+from ee_instruments.dmm import Dmm, Function, TriggerSource, same_function
 from ee_instruments.hp_34401a import HP34401A
 from ee_instruments.keithley_2015 import (
     Distortion,
@@ -135,6 +135,129 @@ def test_a_reading() -> None:
     dmm, resource = meter()
     resource.answers[":READ?"] = "+1.23456E+00"
     assert dmm.read_value() == pytest.approx(1.23456)
+
+
+def test_triggering_by_default() -> None:
+    dmm, resource = meter()
+    dmm.configure_trigger()
+    for command in (
+        ":TRIG:SOUR IMMediate",
+        ":TRIG:COUN 1",
+        ":SAMP:COUN 1",
+        ":TRIG:DEL:AUTO ON",
+    ):
+        assert command in resource.written
+    assert not any(w.startswith(":TRIG:DEL ") for w in resource.written)
+    assert resource.written[-1] == ":TRIG:DEL:AUTO?"
+
+
+def test_triggering_with_a_delay() -> None:
+    dmm, resource = meter()
+    dmm.configure_trigger(TriggerSource.BUS, delay_s=0.5, count=3, samples=4)
+    for command in (
+        ":TRIG:SOUR BUS",
+        ":TRIG:COUN 3",
+        ":SAMP:COUN 4",
+        ":TRIG:DEL:AUTO OFF",
+        ":TRIG:DEL 0.5",
+    ):
+        assert command in resource.written
+    # The delay is set after auto delay is turned off.
+    assert resource.written.index(":TRIG:DEL 0.5") > resource.written.index(
+        ":TRIG:DEL:AUTO OFF"
+    )
+
+
+def test_a_trigger_source_read_back_in_its_short_form() -> None:
+    dmm, _ = meter(
+        echo=lambda header, value: "EXT" if header == ":TRIG:SOUR" else value
+    )
+    dmm.configure_trigger(TriggerSource.EXTERNAL)
+
+
+def test_a_count_read_back_in_scientific_form() -> None:
+    dmm, _ = meter(
+        echo=lambda header, value: (
+            f"{float(value):+.8E}" if header in (":TRIG:COUN", ":SAMP:COUN") else value
+        )
+    )
+    dmm.configure_trigger(count=2, samples=3)
+
+
+@pytest.mark.parametrize(
+    "settings, match",
+    [
+        ({"count": 0}, "Trigger count"),
+        ({"samples": 0}, "Sample count"),
+        ({"delay_s": -1.0}, "Trigger delay"),
+    ],
+)
+def test_a_trigger_setting_out_of_range_raises_before_sending(
+    settings: dict[str, Any], match: str
+) -> None:
+    dmm, resource = meter()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match=match):
+        dmm.configure_trigger(**settings)
+    assert len(resource.written) == sent
+
+
+@pytest.mark.parametrize(
+    "cls, settings",
+    [
+        (HP34401A, {"count": 50001}),
+        (HP34401A, {"samples": 50001}),
+        (HP34401A, {"delay_s": 3601.0}),
+        (Keithley2015, {"count": 10000}),
+        (Keithley2015, {"samples": 1025}),
+        (Keithley2015, {"delay_s": 1e6}),
+    ],
+)
+def test_a_model_refuses_a_trigger_setting_past_its_limits(
+    cls: type[Dmm], settings: dict[str, Any]
+) -> None:
+    dmm, resource = opened(cls)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="not from"):
+        dmm.configure_trigger(**settings)
+    assert len(resource.written) == sent
+
+
+@pytest.mark.parametrize(
+    "cls, settings",
+    [
+        (HP34401A, {"count": 50000, "samples": 50000, "delay_s": 3600.0}),
+        (Keithley2015, {"count": 9999, "samples": 1024, "delay_s": 999999.999}),
+    ],
+)
+def test_a_model_takes_trigger_settings_at_its_limits(
+    cls: type[Dmm], settings: dict[str, Any]
+) -> None:
+    dmm, _ = opened(cls)
+    dmm.configure_trigger(**settings)
+
+
+def test_keithley_2015_turns_continuous_initiation_off_first() -> None:
+    k, resource = opened(Keithley2015)
+    sent = len(resource.written)
+    k.configure_trigger()
+    assert resource.written[sent] == ":INIT:CONT OFF"
+    assert ":INIT:CONT?" in resource.written
+
+
+def test_several_readings() -> None:
+    dmm, resource = meter()
+    resource.answers[":READ?"] = "+1.0E+00,-2.5E-03,+3.0E+01"
+    assert dmm.read_values() == pytest.approx([1.0, -2.5e-3, 30.0])
+
+
+def test_bus_triggered_readings() -> None:
+    dmm, resource = meter()
+    resource.answers[":FETC?"] = "+1.5E+00"
+    dmm.initiate()
+    dmm.trigger()
+    assert dmm.fetch_values() == pytest.approx([1.5])
+    assert resource.written[-3:] == [":INIT", "*TRG", ":FETC?"]
 
 
 def test_keithley_2015_distortion() -> None:

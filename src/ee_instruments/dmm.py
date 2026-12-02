@@ -1,14 +1,17 @@
 """A SCPI digital multimeter: a function, its range and integration time (or
-aperture), and readings.
+aperture), triggering, and readings.
 
-configure() sets and verifies every setting it is given.  Commands follow the
-SENSe subsystem common to SCPI meters (the Keithley 2015 manual, 2015-900-01,
-section 3).
+configure() and configure_trigger() set and verify every setting they are
+given.  Commands follow the SENSe and TRIGger subsystems common to SCPI meters
+(the Keithley 2015 manual, 2015-900-01, sections 3 and 5).
 """
 
+import math
 from enum import StrEnum
+from typing import ClassVar
 
 from ee_instruments.scpi import (
+    EXACT,
     Numeric,
     ScpiInstrument,
     Setting,
@@ -58,6 +61,21 @@ def same_function(expected: str, actual: str) -> bool:
     )
 
 
+class TriggerSource(StrEnum):
+    """Where a meter's triggers come from, as SCPI names it."""
+
+    IMMEDIATE = "IMMediate"
+    # trigger() (*TRG), after initiate().
+    BUS = "BUS"
+    # The rear-panel trigger input.
+    EXTERNAL = "EXTernal"
+
+
+def readings(answer: str) -> list[float]:
+    """READ? or FETCh?'s comma-separated readings."""
+    return [float(reading) for reading in answer.split(",")]
+
+
 def function_setting(function: str) -> Setting:
     """Selects a SENSe function, named in SCPI's mixed case."""
     return Setting(
@@ -67,6 +85,12 @@ def function_setting(function: str) -> Setting:
 
 class Dmm(ScpiInstrument):
     """A SCPI multimeter."""
+
+    # Upper limits of the trigger and sample counts and the trigger delay; a
+    # model narrows them.
+    MAX_TRIGGER_COUNT: ClassVar[float] = math.inf
+    MAX_SAMPLE_COUNT: ClassVar[float] = math.inf
+    MAX_TRIGGER_DELAY_S: ClassVar[float] = math.inf
 
     def function_settings(
         self,
@@ -109,6 +133,68 @@ class Dmm(ScpiInstrument):
         aperture_s: float | None = None,
     ) -> None:
         self.set_and_verify(self.function_settings(function, range_, nplc, aperture_s))
+
+    def trigger_settings(
+        self,
+        source: TriggerSource = TriggerSource.IMMEDIATE,
+        delay_s: float | None = None,
+        count: int = 1,
+        samples: int = 1,
+    ) -> list[Setting]:
+        """`count` triggers from `source`, each taking `samples` readings, each
+        after the delay (None for the meter's automatic one).  Raises
+        ValueError outside the model's limits."""
+        for name, value, most in (
+            ("Trigger count", count, self.MAX_TRIGGER_COUNT),
+            ("Sample count", samples, self.MAX_SAMPLE_COUNT),
+        ):
+            if not 1 <= value <= most:
+                raise ValueError(f"{name} {value} not from 1 to {most}.")
+        if delay_s is not None and not 0 <= delay_s <= self.MAX_TRIGGER_DELAY_S:
+            raise ValueError(
+                f"Trigger delay {delay_s} s not from 0 to {self.MAX_TRIGGER_DELAY_S}."
+            )
+        settings = [
+            Setting.scpi("trigger source", ":TRIG:SOUR", source.value, same_keyword),
+            Setting.scpi("trigger count", ":TRIG:COUN", count, EXACT),
+            Setting.scpi("sample count", ":SAMP:COUN", samples, EXACT),
+            Setting.scpi(
+                "auto delay",
+                ":TRIG:DEL:AUTO",
+                "ON" if delay_s is None else "OFF",
+                same_boolean,
+            ),
+        ]
+        if delay_s is not None:
+            settings.append(Setting.scpi("delay", ":TRIG:DEL", delay_s, ROUNDED))
+        return settings
+
+    def configure_trigger(
+        self,
+        source: TriggerSource = TriggerSource.IMMEDIATE,
+        delay_s: float | None = None,
+        count: int = 1,
+        samples: int = 1,
+    ) -> None:
+        self.set_and_verify(self.trigger_settings(source, delay_s, count, samples))
+
+    def initiate(self) -> None:
+        """Wait for triggers; fetch_values() then returns the readings."""
+        self.write(":INIT")
+
+    def trigger(self) -> None:
+        """A bus trigger, for TriggerSource.BUS, after initiate()."""
+        self.write("*TRG")
+
+    def fetch_values(self) -> list[float]:
+        """The readings initiate() took, once all are in."""
+        return readings(self.query(":FETC?"))
+
+    def read_values(self) -> list[float]:
+        """Initiate and return every reading: the trigger count times the
+        sample count.  Not for TriggerSource.BUS: use initiate(), trigger()
+        and fetch_values()."""
+        return readings(self.query(":READ?"))
 
     def read_value(self) -> float:
         """One reading, in the function's units."""

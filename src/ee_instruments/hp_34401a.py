@@ -6,7 +6,8 @@ the Truevolt operating and service guide, 34460-90901, and its differences
 from the 34401A in application note 5991-2367EN.
 
 Tried on a 34461A (firmware A.03.03): every Function but PERIOD, auto and
-fixed range, set and read back.  Not tried: setting PERIOD or an aperture.
+fixed range, set and read back.  Not tried: setting PERIOD, an aperture or
+triggering.
 """
 
 from typing import ClassVar
@@ -18,6 +19,9 @@ DEFAULT_RESOURCE = "TCPIP::a-34461a-09553.local::INSTR"
 
 
 class HP34401A(Dmm):
+    MAX_TRIGGER_COUNT = 50000
+    MAX_SAMPLE_COUNT = 50000
+    MAX_TRIGGER_DELAY_S = 3600.0
     # The integration times it takes, in power-line cycles.
     NPLC_CHOICES: ClassVar[tuple[float, ...]] = (0.02, 0.2, 1.0, 10.0, 100.0)
     # The apertures (gate times) it takes, in seconds.

@@ -41,19 +41,26 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 
 - **dmm** -- `Dmm`, a SCPI multimeter: a function, its range (or auto) and
   integration time, or for frequency and period its aperture, set and
-  verified, and readings; a setting the function lacks raises `ValueError`
-  before anything is sent
+  verified; a setting the function lacks raises `ValueError` before anything
+  is sent.  `configure_trigger()` sets and verifies the trigger source
+  (immediate, bus, external), delay (or automatic), trigger count and sample
+  count, each checked against the model's limits first.  `read_value()` is
+  one reading, `read_values()` all of them (`READ?`); with a bus trigger,
+  `initiate()`, `trigger()` (`*TRG`), then `fetch_values()` (`FETCh?`).  The
+  resource's timeout must cover every reading
 - **hp_34401a** -- HP 34401A multimeter, and the Keysight 34461A, which
   answers its commands the same: a `Dmm` that refuses an integration time or
   aperture it lacks, or an integration time on a function without one (only
-  DC volts, DC current and resistance take one)
+  DC volts, DC current and resistance take one); `initiate()` stores up to
+  512 readings
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back)
 - **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`)
 - **hp_436a** -- HP 436A power meter
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (THD, THD+N, SINAD, with its filters); every setting read back; refuses an
-  integration time or aperture outside its limits
+  integration time or aperture outside its limits; `configure_trigger()` also
+  turns continuous initiation off
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter
   (`tic`)
 - **keysight_mso** -- Keysight MSO oscilloscope (a `ScpiInstrument`)
