@@ -116,3 +116,24 @@ def test_smb100a_range_is_the_20_ghz_option() -> None:
     with pytest.raises(ValueError):
         siggen.set_frequency(20.1e9)
     assert not any(w.startswith(":FREQ") for w in resource.written)
+
+
+@pytest.mark.parametrize("rate_hz, source", [(400.0, "M1"), (1000.0, "M2")])
+def test_hp_8662a_fm_from_its_internal_source(
+    hp: None, rate_hz: float, source: str
+) -> None:
+    with HP8662A(RESOURCE) as siggen:
+        siggen.set_fm(rate_hz, 5e3)
+        assert siggen.inst.written == [f"FM5KZ{source}\n"]
+
+
+@pytest.mark.parametrize(
+    "cls, rate_hz", [(HP8662A, 2e3), (HP8663A, 5.0), (HP8663A, 100e3)]
+)
+def test_fm_rate_the_source_cannot_make_is_refused_before_sending(
+    hp: None, cls: type[HP8662A], rate_hz: float
+) -> None:
+    with cls(RESOURCE) as siggen:
+        with pytest.raises(ValueError, match="FM rate"):
+            siggen.set_fm(rate_hz, 5e3)
+        assert siggen.inst.written == []

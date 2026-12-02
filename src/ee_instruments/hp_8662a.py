@@ -6,7 +6,7 @@ nothing set here is verified.
 
 import sys
 import time
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
 import vxi11
 
@@ -16,6 +16,9 @@ from ee_instruments.signal_generator import SignalGenerator
 class HP8662A(SignalGenerator):
     FREQUENCY_RANGE_HZ = (10e3, 1280e6)
     POWER_RANGE_DBM = (-129.9, 19.9)
+    # Internal FM rate, Hz -> its program code: the only two the 8662A has
+    # (quick reference guide, "HP-IB Program Codes").
+    INTERNAL_FM_RATES_HZ: ClassVar[dict[float, str]] = {400.0: "M1", 1000.0: "M2"}
 
     def __init__(self, resource_name: str) -> None:
         self.resource_name = resource_name
@@ -72,6 +75,23 @@ class HP8662A(SignalGenerator):
         # Applied when the output turns on: AP sets the level and turns it on.
         self.power_dBm = power_dBm
 
+    def set_fm(self, rate_hz: float, deviation_hz: float) -> None:
+        """
+        Frequency modulates from the internal 400 Hz or 1 kHz source.
+
+        Written from the quick reference guide; not yet tried on an
+        instrument.  Nothing is read back: a deviation too large for the
+        carrier shows only as a status code on the front panel.
+        """
+        assert self.inst
+        if (source := self.INTERNAL_FM_RATES_HZ.get(rate_hz)) is None:
+            raise ValueError(
+                f"FM rate {rate_hz} Hz: internal is only "
+                f"{sorted(self.INTERNAL_FM_RATES_HZ)} Hz."
+            )
+        # Deviation in kHz, then the source.
+        self._write_string(f"FM{deviation_hz / 1e3:g}KZ{source}\n")
+
 
 class HP8663A(HP8662A):
     # Status byte bit set when a program code is rejected (manual 08663-90069,
@@ -81,6 +101,8 @@ class HP8663A(HP8662A):
     FREQUENCY_RANGE_HZ = (100e3, 2560e6)
     # Data sheet, "Absolute Level Accuracy": +16 to -119.9 dBm specified.
     POWER_RANGE_DBM = (-129.9, 16.0)
+    # The internal modulation oscillator's rates, Hz (data sheet).
+    INTERNAL_FM_RATE_RANGE_HZ = (10.0, 99.9e3)
 
     def status(self) -> str:
         """Returns the STATUS key message, "SS,HHH,M" (program code MS)."""
@@ -97,6 +119,9 @@ class HP8663A(HP8662A):
         "Modulation, External FM"); not yet tried on an instrument.
         """
         assert self.inst
+        low, high = self.INTERNAL_FM_RATE_RANGE_HZ
+        if not low <= rate_hz <= high:
+            raise ValueError(f"FM rate {rate_hz} Hz out of range.")
         # An entry error latches until both the status message and the status
         # byte have been read, so clear any left from before.
         self.status()
