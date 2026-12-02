@@ -46,8 +46,11 @@ import re
 import signal
 import sys
 import time
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime
 from pathlib import Path
+from types import FrameType
+from typing import TypedDict, TypeVar
 
 import pyvisa
 
@@ -58,8 +61,25 @@ NUM_BITS = 10  # sequencer tests the first 10 data-phase bits
 # --impedance choices -> :CHANnel:IMPedance values.
 IMPEDANCES = {"50": "FIFT", "1M": "ONEM"}
 
+# (shortest, longest) recessive BRS pulse the glitch trigger accepts, s.
+Window = tuple[float, float]
+# A row poll() collects, whatever sample() returns.
+Row = TypeVar("Row")
+
+
+class PolaritySetup(TypedDict):
+    """Mask scaling, channel offset and glitch trigger for one polarity."""
+
+    y1: str
+    y2: str
+    offset: str
+    glitch_pol: str
+    # Sign of the glitch trigger level.
+    glitch_sign: int
+
+
 # Polarity-dependent setup values, copied from Keysight's files.
-POLARITY = {
+POLARITY: dict[str, PolaritySetup] = {
     # dominant-bit low: + lead on CAN_L
     "L-H": {
         "y1": "-9.0E-01",
@@ -82,7 +102,7 @@ POLARITY = {
 NUMBER = r"([0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
 
 
-def parse_rate(text):
+def parse_rate(text: str) -> int:
     """'500k', '1M', '2.5M', '2000000' -> bits/s."""
     m = re.fullmatch(rf"\s*{NUMBER}\s*([kKmM]?)(?:bps)?\s*", text)
     if not m:
@@ -91,7 +111,7 @@ def parse_rate(text):
     return round(float(m.group(1)) * mult)
 
 
-def parse_window(text):
+def parse_window(text: str) -> Window:
     """'820-900' (ns) -> (820e-9, 900e-9) seconds."""
     m = re.fullmatch(rf"\s*{NUMBER}\s*-\s*{NUMBER}\s*(?:ns)?\s*", text)
     if not m:
@@ -102,14 +122,14 @@ def parse_window(text):
     return lo, hi
 
 
-def rate_label(bps):
+def rate_label(bps: float) -> str:
     """2000000 -> '2M', 500000 -> '500k', 2500000 -> '2.5M'."""
     if bps >= 1_000_000:
         return f"{bps / 1e6:g}M"
     return f"{bps / 1e3:g}k"
 
 
-def region_lines(pair):
+def region_lines(pair: int) -> list[str]:
     """One region covers two consecutive bits: two hexagons joined by a strip."""
     a = pair * 0.2  # start of first bit (normalized, 0.1 per bit)
     b = a + 0.1  # start of second bit
@@ -143,27 +163,36 @@ def region_lines(pair):
     return lines
 
 
-def us(seconds):
+def us(seconds: float) -> str:
     """Seconds -> 'x.xx[x]E-06' in microseconds, at least two decimals."""
     s = f"{seconds * 1e6:.4f}".rstrip("0")
     whole, frac = s.split(".")
     return f"{whole}.{frac.ljust(2, '0')}E-06"
 
 
-def brs_window(nominal, data, sp_min, sp_max, dsp):
+def brs_window(
+    nominal: float, data: float, sp_min: float, sp_max: float, dsp: float
+) -> Window:
     """(shortest, longest) recessive BRS pulse, in seconds."""
     tail = (1 - dsp) / data
     return sp_min / nominal + tail, sp_max / nominal + tail
 
 
-def crc_delimiter(nominal, data, sp_min, dsp):
+def crc_delimiter(nominal: float, data: float, sp_min: float, dsp: float) -> float:
     """Longest recessive CRC delimiter (the rate switches back at its sp)."""
     return dsp / data + (1 - sp_min) / nominal
 
 
 def build_mask(
-    nominal, data, polarity, sp_min, sp_max, dsp, window=None, level=GLITCH_LEVEL
-):
+    nominal: int,
+    data: int,
+    polarity: str,
+    sp_min: float,
+    sp_max: float,
+    dsp: float,
+    window: Window | None = None,
+    level: float = GLITCH_LEVEL,
+) -> tuple[str, str]:
     """window: (shortest, longest) BRS pulse in s, overriding brs_window().
     level: glitch trigger level magnitude, V; the sign follows polarity."""
     p = POLARITY[polarity]
@@ -211,11 +240,11 @@ def build_mask(
     return filename, "\r\n".join(lines)  # scope files use CRLF
 
 
-def tokens(text):
+def tokens(text: str) -> list[float | str]:
     """Comparable token list: comments and title dropped, numbers as floats."""
     text = re.sub(r"/\*.*?\*/", " ", text)
     text = re.sub(r'"[^"]*"', " ", text)
-    out = []
+    out: list[float | str] = []
     for tok in re.split(r"[\s,]+", text):
         if not tok:
             continue
@@ -226,7 +255,7 @@ def tokens(text):
     return out
 
 
-def same(a, b):
+def same(a: Sequence[float | str], b: Sequence[float | str]) -> bool:
     if len(a) != len(b):
         return False
     for x, y in zip(a, b, strict=True):
@@ -238,7 +267,7 @@ def same(a, b):
     return True
 
 
-def verify(directory):
+def verify(directory: str) -> int:
     """Regenerate every Keysight 500k-xMbps file found and compare numerically."""
     files = sorted(Path(directory).glob("CAN-FD(*) 500k-*Mbps.msk"))
     if not files:
@@ -259,17 +288,19 @@ def verify(directory):
     return 1 if failed else 0
 
 
-def poll(seconds, interval, sample):
+def poll(
+    seconds: float, interval: float, sample: Callable[[float], tuple[Row, str]]
+) -> list[Row]:
     """Call sample(wall_s) -> (csv_row, status_line) every interval for seconds
     (math.inf: until Ctrl-C), showing the line; returns the rows."""
     stop = False
 
-    def on_sigint(signum, frame):
+    def on_sigint(signum: int, frame: FrameType | None) -> None:
         nonlocal stop
         stop = True
 
     tty = sys.stdout.isatty()
-    rows = []
+    rows: list[Row] = []
     previous = signal.signal(signal.SIGINT, on_sigint)
     try:
         start = time.monotonic()
@@ -288,13 +319,15 @@ def poll(seconds, interval, sample):
     return rows
 
 
-def run_stem(outdir, base):
+def run_stem(outdir: Path, base: str) -> Path:
     """outdir/<base>-YYMMDD-HHMMSS. Not checked for existence (that would
     race); save_run() creates files exclusively instead."""
     return outdir / f"{base}-{datetime.now().astimezone():%y%m%d-%H%M%S}"
 
 
-def save_run(stem, header, rows, png):
+def save_run(
+    stem: Path, header: Sequence[str], rows: Iterable[Sequence[object]], png: bytes
+) -> None:
     """Create <stem>.csv and <stem>.png, failing rather than overwriting an
     existing file. Not with_suffix(): rate labels like 2.5Mbps contain dots."""
     csv_path = stem.parent / f"{stem.name}.csv"
@@ -309,7 +342,7 @@ def save_run(stem, header, rows, png):
     print(png_path)
 
 
-def collect(scope, seconds, stem, interval):
+def collect(scope: KeysightMSO, seconds: float, stem: Path, interval: float) -> None:
     """Print eye-test stats for seconds (math.inf: until Ctrl-C), then save the
     stats history as <stem>.csv and a screenshot as <stem>.png.
 
@@ -317,7 +350,7 @@ def collect(scope, seconds, stem, interval):
     count only time spent testing), so both are recorded.
     """
 
-    def sample(wall_s):
+    def sample(wall_s: float) -> tuple[tuple[str, str, int, int, str], str]:
         tested, failed, test_s = scope.mask_counts()
         rate = failed / tested if tested else 0.0
         row = (f"{wall_s:.1f}", f"{test_s:.1f}", tested, failed, f"{rate:.6f}")
@@ -336,18 +369,18 @@ def collect(scope, seconds, stem, interval):
 
 
 def upload(
-    resource,
-    text,
-    channel,
-    impedance,
-    attenuation,
-    data,
-    start,
-    reset,
-    collect_s,
-    stem,
-    interval,
-):
+    resource: str,
+    text: str,
+    channel: int,
+    impedance: str,
+    attenuation: float,
+    data: int,
+    start: bool,
+    reset: bool,
+    collect_s: float | None,
+    stem: Path,
+    interval: float,
+) -> None:
     """Load the mask on the scope; start the eye test only if asked."""
     tseq = re.compile(r"^:MTES:TSEQ\S*\s.*\n?", re.MULTILINE)
     body = tseq.sub("", text.replace("\r\n", "\n"))
@@ -369,7 +402,7 @@ def upload(
             print("eye test not started (pass --start once traffic is present)")
 
 
-def main():
+def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
