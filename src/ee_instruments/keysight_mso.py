@@ -34,8 +34,8 @@ PROBE_RANGE = (0.001, 10000.0)
 # Scales and ratios read back to three significant digits (+1.00E+00): half
 # a unit in the third, at worst.
 READBACK_REL_TOL = 0.005
-# An offset or a position reads back within this much of a division,
-# unless the scope clamped it to its range.
+# An offset, a position or a trigger level reads back within this much of a
+# division, unless the scope clamped it to its range.
 TOLERANCE_DIV = 0.01
 
 
@@ -212,6 +212,50 @@ class Timebase:
         ]
 
 
+class Slope(StrEnum):
+    POSITIVE = "POSitive"
+    NEGATIVE = "NEGative"
+    EITHER = "EITHer"
+    ALTERNATE = "ALTernate"
+
+
+class Sweep(StrEnum):
+    """AUTO acquires untriggered when no trigger comes; NORMAL waits."""
+
+    AUTO = "AUTO"
+    NORMAL = "NORMal"
+
+
+@dataclass(frozen=True)
+class EdgeTrigger:
+    """An edge trigger on an analog channel."""
+
+    channel: int
+    level_v: float
+    slope: Slope = Slope.POSITIVE
+    sweep: Sweep = Sweep.AUTO
+
+    def settings(self, scale_v: float) -> list[Setting]:
+        """The source first: the level is the active source's.  scale_v is
+        the channel's, which sets the level's tolerance."""
+        _check_channel(self.channel)
+        level = Numeric(abs_tol=scale_v * TOLERANCE_DIV)
+        return [
+            Setting.scpi("trigger mode", ":TRIGger:MODE", "EDGE", same_keyword),
+            Setting.scpi(
+                "trigger source",
+                ":TRIGger:EDGE:SOURce",
+                f"CHANnel{self.channel}",
+                same_keyword,
+            ),
+            Setting.scpi(
+                "trigger slope", ":TRIGger:EDGE:SLOPe", self.slope, same_keyword
+            ),
+            Setting.scpi("trigger level", ":TRIGger:EDGE:LEVel", self.level_v, level),
+            Setting.scpi("trigger sweep", ":TRIGger:SWEep", self.sweep, same_keyword),
+        ]
+
+
 class KeysightMSO(ScpiInstrument):
     # pyvisa's 2 s default is tight for slow replies, and over USB a timed-out
     # query leaves the scope's USB interface dead until it is rebooted.
@@ -298,6 +342,14 @@ class KeysightMSO(ScpiInstrument):
         raises ScpiError if any is refused or reads back otherwise.  A zoomed
         (:TIMebase:MODE WINDow) display stays zoomed."""
         self.set_and_verify(timebase.settings())
+
+    def set_edge_trigger(self, trigger: EdgeTrigger) -> None:
+        """Trigger on an edge and read each setting back; raises ScpiError if
+        any is refused or reads back otherwise, as a level beyond the
+        trigger's range (0.75 of full scale from center) does."""
+        _check_channel(trigger.channel)
+        scale_v = float(self.query(f":CHANnel{trigger.channel}:SCALe?"))
+        self.set_and_verify(trigger.settings(scale_v))
 
     def solo_channel(self, channel: int) -> None:
         """Display only this analog channel: others and the digital pods off."""

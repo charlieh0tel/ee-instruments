@@ -11,9 +11,12 @@ from ee_instruments.keysight_mso import (
     ChannelSetup,
     Coupling,
     Edge,
+    EdgeTrigger,
     Impedance,
     KeysightMSO,
     Measurement,
+    Slope,
+    Sweep,
     Timebase,
     TimeReference,
 )
@@ -48,8 +51,9 @@ MAX_OFFSET_V = 2.0
 def like_a_scope(header: str, value: str) -> str:
     """How the scope answers: short keywords, booleans as 0 or 1, numbers to
     three significant digits, an offset clamped to its range."""
-    if keyword := {"ONEMeg": "ONEM", "FIFTy": "FIFT"}.get(value):
-        return keyword
+    if value[:1].isalpha() and value != value.upper():
+        # A keyword's short form: its capitals and digits.
+        return "".join(c for c in value if not c.islower())
     if value in ("0", "1"):
         return value
     try:
@@ -283,4 +287,36 @@ def test_a_nonpositive_time_scale_raises_before_sending() -> None:
     scope, resource = opened()
     with pytest.raises(ValueError, match="time scale must be positive"):
         scope.set_timebase(Timebase(0.0))
+    assert resource.written == []
+
+
+def test_set_edge_trigger_sets_and_reads_back_each_setting() -> None:
+    scope, resource = opened()
+    resource.answers[":CHANnel2:SCALe?"] = "+500E-03"
+    scope.set_edge_trigger(EdgeTrigger(2, -0.7, Slope.NEGATIVE, Sweep.NORMAL))
+    commands = [c for c in resource.written if not c.endswith("?")]
+    assert commands == [
+        ":TRIGger:MODE EDGE",
+        ":TRIGger:EDGE:SOURce CHANnel2",
+        ":TRIGger:EDGE:SLOPe NEGative",
+        ":TRIGger:EDGE:LEVel -0.7",
+        ":TRIGger:SWEep NORMal",
+    ]
+    assert resource.answers[":TRIGger:EDGE:SOURce?"] == "CHAN2"
+
+
+def test_a_clamped_trigger_level_raises() -> None:
+    scope, resource = opened()
+    resource.answers[":CHANnel1:SCALe?"] = "+100E-03"
+    resource.echo = lambda header, value: (
+        "+300E-03" if header == ":TRIGger:EDGE:LEVel" else like_a_scope(header, value)
+    )
+    with pytest.raises(ScpiError, match="trigger level: expected 5.0"):
+        scope.set_edge_trigger(EdgeTrigger(1, 5.0))
+
+
+def test_an_edge_trigger_on_no_channel_raises_before_sending() -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match="no analog channel"):
+        scope.set_edge_trigger(EdgeTrigger(0, 1.0))
     assert resource.written == []

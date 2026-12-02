@@ -72,7 +72,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `ScpiInstrument`); each setup is set and read back, raising on a refusal or
   a mismatch: `set_channel()` (`ChannelSetup`: scale, offset, coupling,
   impedance, bandwidth limit, probe ratio, display), `set_timebase()`
-  (`Timebase`: scale, position, reference)
+  (`Timebase`: scale, position, reference), `set_edge_trigger()`
+  (`EdgeTrigger`: channel, level, slope, sweep)
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; every
   setting read back
 - **signal_generator** -- `SignalGenerator`, the interface every generator
