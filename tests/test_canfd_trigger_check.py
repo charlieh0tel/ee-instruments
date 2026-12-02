@@ -2,13 +2,21 @@
 dominant, 0 recessive, times in seconds, trigger at t = 0; and fetch from a
 fake scope."""
 
+import argparse
 from collections import deque
 
 import numpy as np
 import pytest
-from fake_scpi import FakeBlocks, FakeManager, FakeResource
+from fake_scpi import FakeBlocks, FakeManager, FakeResource, like_a_scope
 
-from ee_instruments.canfd_trigger_check import Header, Pulse, classify_glitch, fetch
+from ee_instruments.canfd_trigger_check import (
+    Header,
+    Pulse,
+    acquire,
+    classify_glitch,
+    fetch,
+    setup_capture,
+)
 from ee_instruments.keysight_mso import KeysightMSO
 
 WINDOW = (807e-9, 913e-9)
@@ -88,3 +96,141 @@ def test_fetch_raises_on_a_short_segment(monkeypatch: pytest.MonkeyPatch) -> Non
     scope, _ = segmented_scope(monkeypatch, FakeBlocks([0, 1, 2], [0]))
     with pytest.raises(RuntimeError, match="segment 2: 1 points, preamble 3"):
         fetch(scope, 1, 2)
+
+
+def capture_scope(
+    **options: object,
+) -> tuple[KeysightMSO, FakeResource, argparse.Namespace]:
+    """A scope with its mask test off and no probe identified on channel 1,
+    and the segments command's arguments, `options` over its defaults."""
+    resource = FakeResource(echo=like_a_scope)
+    scope = KeysightMSO(FakeManager(resource), "TCPIP::scope::5025::SOCKET").open()
+    resource.answers |= {
+        ":MTESt:ENABle?": "0",
+        ":CHANnel1:PROBe:ID?": "NONE",
+        ":CHANnel1:PROBe?": "+1.00E+00",
+        ":CHANnel1:IMPedance?": "ONEM",
+    }
+    defaults: dict[str, object] = {
+        "channel": 1,
+        "impedance": "50",
+        "probe": 10.0,
+        "trigger": "glitch",
+        "level": 0.7,
+        "nominal": 1_000_000,
+        "data": 2_000_000,
+        "sp": 75.0,
+        "dsp": 75.0,
+        "segments": 500,
+    }
+    return scope, resource, argparse.Namespace(**(defaults | options))
+
+
+def sent(resource: FakeResource) -> list[str]:
+    """What was written other than queries."""
+    return [c for c in resource.written if not c.endswith("?")]
+
+
+# What prepare_channel sends with no reset: channel 1 solo, 50 ohm, 10:1.
+PREPARED = [
+    ":CHANnel1:DISPlay 1",
+    ":CHANnel2:DISPlay 0",
+    ":CHANnel3:DISPlay 0",
+    ":CHANnel4:DISPlay 0",
+    ":POD1:DISPlay 0",
+    ":POD2:DISPlay 0",
+    ":CHANnel1:IMPedance FIFTy",
+    ":CHANnel1:PROBe 10.0",
+]
+
+
+def test_setup_capture_for_the_glitch_trigger() -> None:
+    scope, resource, args = capture_scope()
+    setup_capture(scope, args, -1, WINDOW)
+    assert sent(resource) == [
+        ":STOP",
+        *PREPARED,
+        ":CHANnel1:SCALe 0.6",
+        ":CHANnel1:OFFSet -0.6",
+        ":CHANnel1:BWLimit 0",
+        ":LISTer:DISPlay OFF",
+        ":SBUS1:DISPlay 0",
+        ":TRIGger:MODE GLITch",
+        ":TRIGger:GLITch:QUALifier RANGe",
+        ":TRIGger:GLITch:RANGe 9.13e-07,8.07e-07",
+        ":TRIGger:GLITch:SOURce CHANnel1",
+        ":TRIGger:GLITch:POLarity POSitive",
+        ":TRIGger:GLITch:LEVel -0.7,CHANnel1",
+        ":TRIGger:NREJect 1",
+        ":TRIGger:SWEep NORMal",
+        ":TIMebase:MODE MAIN",
+        ":TIMebase:REFerence CENTer",
+        ":TIMebase:SCALe 4e-06",
+        ":TIMebase:POSition -1.4e-05",
+        ":ACQuire:TYPE NORMal",
+        ":ACQuire:MODE SEGMented",
+        ":ACQuire:SEGMented:COUNt 500",
+    ]
+    assert resource.answers[":TRIGger:GLITch:RANGe?"] == "+9.13E-07,+8.07E-07"
+
+
+def test_setup_capture_for_start_of_frame() -> None:
+    scope, resource, args = capture_scope(trigger="sof", level=1.2)
+    setup_capture(scope, args, 1, WINDOW)
+    written = sent(resource)
+    assert written[: len(PREPARED) + 4] == [
+        ":STOP",
+        *PREPARED,
+        ":CHANnel1:SCALe 0.6",
+        ":CHANnel1:OFFSet 0.6",
+        ":CHANnel1:BWLimit 0",
+    ]
+    assert ":TRIGger:EDGE:LEVel 1.2" in written
+    assert ":SBUS1:CAN:SIGNal:DEFinition DIFH" in written
+    assert written[written.index(":SBUS1:CAN:TRIGger SOF") :] == [
+        ":SBUS1:CAN:TRIGger SOF",
+        ":RUN",
+        ":STOP",
+        ":LISTer:DISPlay OFF",
+        ":SBUS1:DISPlay 1",
+        ":TIMebase:REFerence CENTer",
+        ":TIMebase:SCALe 5.2e-06",
+        ":TIMebase:POSition 1.4000000000000001e-05",
+        ":ACQuire:TYPE NORMal",
+        ":ACQuire:MODE SEGMented",
+        ":ACQuire:SEGMented:COUNt 500",
+    ]
+    assert ":TIMebase:MODE MAIN" not in written
+
+
+def test_setup_capture_raises_on_a_probe_changed() -> None:
+    scope, resource, args = capture_scope()
+    resource.sequences[":CHANnel1:PROBe:ID?"] = deque(["NONE", "N2792A"])
+    with pytest.raises(RuntimeError, match="probe settings changed"):
+        setup_capture(scope, args, -1, WINDOW)
+
+
+def triggered(resource: FakeResource, segments: str) -> None:
+    """The scope triggers at once and holds this many segments."""
+    resource.answers |= {
+        ":TER?": "+1",
+        ":OPERegister:CONDition?": "+0",
+        ":WAVeform:SEGMented:COUNt?": segments,
+    }
+
+
+def test_acquire_counts_the_segments(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("ee_instruments.keysight_mso.POLL_S", 0)
+    scope, resource, _ = capture_scope()
+    triggered(resource, "+500")
+    assert acquire(scope, 500, wait_s=60) == 500
+
+
+def test_acquire_raises_on_another_number_of_segments(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("ee_instruments.keysight_mso.POLL_S", 0)
+    scope, resource, _ = capture_scope()
+    triggered(resource, "+250")
+    with pytest.raises(RuntimeError, match="asked for 500 segments, scope has 250"):
+        acquire(scope, 500, wait_s=60)
