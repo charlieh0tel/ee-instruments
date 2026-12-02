@@ -155,3 +155,16 @@ def test_hp_34401a_refuses_an_integration_time_it_lacks() -> None:
     with pytest.raises(ValueError, match="NPLC"):
         dmm.configure(Function.DC_VOLTS, nplc=5.0)
     assert len(resource.written) == sent
+
+
+@pytest.mark.parametrize(
+    "function", [Function.AC_VOLTS, Function.AC_CURRENT, Function.FREQUENCY]
+)
+def test_hp_34401a_refuses_an_integration_time_on_a_function_without_one(
+    function: Function,
+) -> None:
+    dmm, resource = opened(HP34401A)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="no NPLC"):
+        dmm.configure(function, nplc=10.0)
+    assert len(resource.written) == sent
