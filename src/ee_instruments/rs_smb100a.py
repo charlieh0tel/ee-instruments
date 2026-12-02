@@ -1,23 +1,45 @@
 """Rohde & Schwarz SMB100A signal generator, by SCPI.
 
-Every setting is read back after it is sent; one that reads back otherwise
-raises ScpiError.  Commands are from the operating manual, 1407.0806.32.
+A setter sends its commands and raises ScpiError if the generator queues an
+error; nothing is read back.  The getters read what the generator has.
+Commands are from the operating manual, 1407.0806.32.
+
+Not tried on an instrument: whether a deviation beyond the carrier's limit
+queues an error or is clipped without one; fm() shows what was taken.
 """
 
-from ee_instruments.scpi import (
-    Numeric,
-    ScpiInstrument,
-    Setting,
-    same_boolean,
-    same_text,
-)
+from dataclasses import dataclass
+from enum import StrEnum
+
+from ee_instruments.scpi import BOOL, FLOAT, Parameter, ScpiInstrument, keyword
 from ee_instruments.signal_generator import SignalGenerator
 
-# Half the settable resolution: 0.001 Hz and 0.01 dB.
-FREQUENCY_TOLERANCE_HZ = 0.0005
-POWER_TOLERANCE_DB = 0.005
-# The LF generator's frequency and the FM deviation read back rounded.
-FM_REL_TOLERANCE = 1e-6
+
+class FmSource(StrEnum):
+    """What modulates the carrier's frequency, as SCPI names it."""
+
+    INTERNAL = "INTernal"
+    EXTERNAL = "EXTernal"
+
+
+OUTPUT = Parameter(header=":OUTP", codec=BOOL)
+FREQUENCY_HZ = Parameter(header=":FREQ", codec=FLOAT)
+POWER_DBM = Parameter(header=":POW", codec=FLOAT)
+FM_ON = Parameter(header=":FM:STAT", codec=BOOL)
+FM_SOURCE = Parameter(header=":FM:SOUR", codec=keyword(FmSource))
+FM_DEVIATION_HZ = Parameter(header=":FM:DEV", codec=FLOAT)
+# The internal LF generator's frequency.
+LF_FREQUENCY_HZ = Parameter(header=":LFO:FREQ", codec=FLOAT)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Fm:
+    """Frequency modulation as the generator has it."""
+
+    on: bool
+    source: FmSource
+    rate_hz: float
+    deviation_hz: float
 
 
 class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
@@ -30,28 +52,38 @@ class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
         self.wait()
 
     def set_output(self, on: bool) -> None:
-        self.set_and_verify([Setting.scpi("output", ":OUTP", int(on), same_boolean)])
+        self.set(OUTPUT.command(on))
+
+    def output(self) -> bool:
+        return self.get(OUTPUT)
 
     def _set_frequency(self, frequency_hz: float) -> None:
-        tolerance = Numeric(abs_tol=FREQUENCY_TOLERANCE_HZ)
-        self.set_and_verify(
-            [Setting.scpi("frequency", ":FREQ", frequency_hz, tolerance)]
-        )
+        self.set(FREQUENCY_HZ.command(frequency_hz))
+
+    def frequency_hz(self) -> float:
+        return self.get(FREQUENCY_HZ)
 
     def _set_power(self, power_dBm: float) -> None:
-        tolerance = Numeric(abs_tol=POWER_TOLERANCE_DB)
-        self.set_and_verify([Setting.scpi("power", ":POW", power_dBm, tolerance)])
+        self.set(POWER_DBM.command(power_dBm))
+
+    def power_dBm(self) -> float:
+        return self.get(POWER_DBM)
 
     def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
         """Frequency modulates from the internal LF generator.  FM is an
-        option, and the deviation limit depends on the carrier, so a refused
-        or clipped setting raises."""
-        rounded = Numeric(rel_tol=FM_REL_TOLERANCE)
-        self.set_and_verify(
-            [
-                Setting.scpi("FM source", ":FM:SOUR", "INT", same_text),
-                Setting.scpi("LF frequency", ":LFO:FREQ", rate_hz, rounded),
-                Setting.scpi("FM deviation", ":FM:DEV", deviation_hz, rounded),
-                Setting.scpi("FM", ":FM:STAT", "ON", same_boolean),
-            ]
+        option, and the deviation limit depends on the carrier."""
+        self.set(
+            FM_SOURCE.command(FmSource.INTERNAL),
+            LF_FREQUENCY_HZ.command(rate_hz),
+            FM_DEVIATION_HZ.command(deviation_hz),
+            FM_ON.command(True),
+        )
+
+    def fm(self) -> Fm:
+        """The rate is the internal LF generator's, whatever the source."""
+        return Fm(
+            on=self.get(FM_ON),
+            source=self.get(FM_SOURCE),
+            rate_hz=self.get(LF_FREQUENCY_HZ),
+            deviation_hz=self.get(FM_DEVIATION_HZ),
         )
