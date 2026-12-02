@@ -10,18 +10,27 @@ It takes a 10 MHz external reference only.  With ROSC:EXT:CHEC ON (the *RST
 state) it checks the external reference at each measurement's end;
 ROSC:EXT:CHEC ONCE checks it then, queues +2009 if it is not valid, and
 turns the setting OFF, so check_reference() turns it back on.
+
+Noise rejection is EVEN:HYST:REL, a percentage of the hysteresis there is:
+100 is the most.  Firmware revisions 3317, 3335 and 3402 invert it, so 0 is
+the most there; the revision is the last field of *IDN?.
 """
 
 from ee_instruments.scpi import EXACT, Setting, same_boolean, same_text, starts_with
-from ee_instruments.tic import TimeIntervalCounter
+from ee_instruments.tic import Attenuation, TimeIntervalCounter
 
-# Input attenuation: x1, for logic-level pulses.
-ATTENUATION = 1
+# The least and the most hysteresis, percent, as current firmware has them.
+LEAST_HYSTERESIS_PCT = 0
+MOST_HYSTERESIS_PCT = 100
+# Firmware revisions on which a hysteresis percentage means the opposite.
+INVERTED_HYSTERESIS_FIRMWARE = frozenset({"3317", "3335", "3402"})
 
 
 class HP53132A(TimeIntervalCounter):
     MODEL = "53132A"
     EVENT_HEADER = "EVEN{c}"
+    # Set from *IDN?: this firmware inverts the hysteresis percentage.
+    _inverted_hysteresis = False
 
     def function_settings(self) -> list[Setting]:
         return [
@@ -36,10 +45,20 @@ class HP53132A(TimeIntervalCounter):
             [Setting.scpi("reference check", "ROSC:EXT:CHEC", "ON", same_boolean)]
         )
 
-    def input_settings(self, c: int) -> list[Setting]:
-        return [
-            Setting.scpi(f"CH{c} attenuation", f"INP{c}:ATT", ATTENUATION, EXACT),
-        ]
+    def _identified(self, identity: str) -> None:
+        firmware = identity.rsplit(",", 1)[-1].strip()
+        self._inverted_hysteresis = firmware in INVERTED_HYSTERESIS_FIRMWARE
+
+    def attenuation_setting(self, c: int, attenuation: Attenuation) -> Setting:
+        return Setting.scpi(f"CH{c} attenuation", f"INP{c}:ATT", attenuation, EXACT)
+
+    def noise_rejection_setting(self, c: int, on: bool) -> Setting:
+        percent = MOST_HYSTERESIS_PCT if on else LEAST_HYSTERESIS_PCT
+        if self._inverted_hysteresis:
+            percent = MOST_HYSTERESIS_PCT - percent
+        return Setting.scpi(
+            f"CH{c} noise rejection", f"EVEN{c}:HYST:REL", percent, EXACT
+        )
 
     def trigger_settings(self) -> list[Setting]:
         return [

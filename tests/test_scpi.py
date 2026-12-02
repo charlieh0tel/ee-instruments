@@ -14,6 +14,7 @@ from ee_instruments.scpi import (
     ScpiInstrument,
     Setting,
     SettingsMismatch,
+    on_off,
     same_boolean,
     same_fields,
     same_keyword,
@@ -258,3 +259,9 @@ def test_set_and_verify_raises_on_a_mismatch() -> None:
     instrument = ScpiInstrument(FakeManager(resource), SOCKET).open()
     with pytest.raises(SettingsMismatch, match="auto: expected ON, read OFF"):
         instrument.set_and_verify([Setting.scpi("auto", "AUTO", "ON", same_text)])
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_on_off_is_a_boolean_the_instrument_reads_back(on: bool) -> None:
+    assert on_off(on) == ("ON" if on else "OFF")
+    assert same_boolean(on_off(on), str(int(on)))

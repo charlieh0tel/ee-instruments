@@ -15,7 +15,7 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from typing import ClassVar
 
 from ee_instruments.scpi import (
@@ -25,6 +25,7 @@ from ee_instruments.scpi import (
     ScpiInstrument,
     Setting,
     SettingsMismatch,
+    on_off,
     same_boolean,
     same_text,
 )
@@ -37,8 +38,12 @@ NO_MEASUREMENT = 9.9e37
 MEASUREMENT_TIMEOUT_S = 5.0
 # The inputs: start, then stop.
 CHANNELS = (1, 2)
-# Allows for the counter rounding a level to a 5 mV step.
+# Allows for the counter rounding a level to a 5 mV step, at x1 attenuation.
 LEVEL_TOLERANCE_V = 0.0025
+# The highest level magnitude, at x1 attenuation, on both models.
+MAX_LEVEL_V = 5.125
+# The input impedances both models have.
+IMPEDANCES_OHM = (50.0, 1e6)
 
 
 class Slope(StrEnum):
@@ -60,14 +65,40 @@ class Coupling(StrEnum):
     DC = "DC"
 
 
+class Attenuation(IntEnum):
+    """An input's attenuation, which scales its level range and step: the
+    53132A's INP:ATT, the 53230A's 5 V and 50 V ranges."""
+
+    X1 = 1
+    X10 = 10
+
+
 @dataclass(frozen=True)
 class Channel:
-    """One input's trigger: level in volts, input impedance in ohms."""
+    """One input: trigger level in volts, input impedance in ohms,
+    attenuation, the 100 kHz low-pass filter, and noise rejection (the most
+    hysteresis, the least sensitivity).  Raises ValueError for an impedance
+    or level neither model takes."""
 
     level_v: float
     slope: Slope
     coupling: Coupling
     impedance_ohm: float
+    attenuation: Attenuation = Attenuation.X1
+    low_pass: bool = False
+    noise_rejection: bool = False
+
+    def __post_init__(self) -> None:
+        if self.impedance_ohm not in IMPEDANCES_OHM:
+            raise ValueError(
+                f"impedance {self.impedance_ohm:g} ohm: not one of"
+                f" {', '.join(f'{z:g}' for z in IMPEDANCES_OHM)}"
+            )
+        if abs(self.level_v) > (limit := MAX_LEVEL_V * self.attenuation):
+            raise ValueError(
+                f"level {self.level_v} V: beyond +/-{limit} V"
+                f" at x{self.attenuation} attenuation"
+            )
 
 
 @dataclass(frozen=True)
@@ -114,8 +145,16 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         ]
 
     @abstractmethod
+    def attenuation_setting(self, c: int, attenuation: Attenuation) -> Setting:
+        """Input `c`'s attenuation or range."""
+
+    @abstractmethod
+    def noise_rejection_setting(self, c: int, on: bool) -> Setting:
+        """Input `c`'s noise rejection or hysteresis."""
+
     def input_settings(self, c: int) -> list[Setting]:
-        """Input `c`'s settings of this model alone, before its filter."""
+        """Input `c`'s settings of this model alone, before its attenuation."""
+        return []
 
     def channel_settings(self, c: int, channel: Channel) -> list[Setting]:
         """Every setting of input `c`: the level last, once nothing else
@@ -130,7 +169,11 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
                 f"{name} coupling", f"INP{c}:COUP", channel.coupling, same_text
             ),
             *self.input_settings(c),
-            Setting.scpi(f"{name} filter", f"INP{c}:FILT", "OFF", same_boolean),
+            self.attenuation_setting(c, channel.attenuation),
+            Setting.scpi(
+                f"{name} filter", f"INP{c}:FILT", on_off(channel.low_pass), same_boolean
+            ),
+            self.noise_rejection_setting(c, channel.noise_rejection),
             Setting.scpi(
                 f"{name} auto level", f"{event}:LEV:AUTO", "OFF", same_boolean
             ),
@@ -139,7 +182,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
                 f"{name} level",
                 f"{event}:LEV",
                 f"{channel.level_v:.3f}",
-                Numeric(abs_tol=LEVEL_TOLERANCE_V),
+                Numeric(abs_tol=LEVEL_TOLERANCE_V * channel.attenuation),
             ),
         ]
 
@@ -208,6 +251,11 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
             raise SettingsMismatch(
                 f"{self.resource_name}: not a {self.MODEL}", [identity]
             )
+        self._identified(identity)
+
+    def _identified(self, identity: str) -> None:
+        """What the model takes from its *IDN? answer, before any setting is
+        built."""
 
     def read_ti(self) -> float | None:
         """One time interval in seconds; None for no measurement in time."""

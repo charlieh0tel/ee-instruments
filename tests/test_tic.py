@@ -9,6 +9,7 @@ from ee_instruments.keysight_53230a import Keysight53230A
 from ee_instruments.scpi import ScpiError, SettingsMismatch
 from ee_instruments.tic import (
     MEASUREMENT_TIMEOUT_S,
+    Attenuation,
     Channel,
     Coupling,
     Measurement,
@@ -324,3 +325,89 @@ def test_reference_reads_a_quoted_answer(cls: type[TimeIntervalCounter]) -> None
     instrument, resource = counter(cls)
     resource.answers["ROSC:SOUR?"] = '"ext"'
     assert instrument.reference() is Reference.EXTERNAL
+
+
+@pytest.mark.parametrize("ohms", [0.0, 75.0, 1e5])
+def test_a_channel_refuses_an_impedance_neither_model_has(ohms: float) -> None:
+    with pytest.raises(ValueError, match="impedance"):
+        dataclasses.replace(START, impedance_ohm=ohms)
+
+
+@pytest.mark.parametrize(
+    ("volts", "attenuation"),
+    [(5.13, Attenuation.X1), (-5.13, Attenuation.X1), (51.3, Attenuation.X10)],
+)
+def test_a_channel_refuses_a_level_beyond_its_range(
+    volts: float, attenuation: Attenuation
+) -> None:
+    with pytest.raises(ValueError, match="level"):
+        dataclasses.replace(START, level_v=volts, attenuation=attenuation)
+
+
+def test_x10_attenuation_widens_the_level_range() -> None:
+    wide = dataclasses.replace(START, level_v=-51.25, attenuation=Attenuation.X10)
+    assert wide.level_v == -51.25
+
+
+# The input settings as each model spells them: attenuation x10, the filter
+# on and noise rejection on, on channel 2.
+WIDE_FILTERED_QUIET = {
+    Keysight53230A: ["INP2:RANG 50", "INP2:FILT ON", "INP2:NREJ ON"],
+    HP53132A: ["INP2:ATT 10", "INP2:FILT ON", "EVEN2:HYST:REL 100"],
+}
+# The same at their defaults, on channel 1: x1, the filter and noise
+# rejection off.
+DEFAULT_INPUT = {
+    Keysight53230A: ["INP1:RANG 5", "INP1:FILT OFF", "INP1:NREJ OFF"],
+    HP53132A: ["INP1:ATT 1", "INP1:FILT OFF", "EVEN1:HYST:REL 0"],
+}
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_input_settings_are_sent_and_read_back(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    stop = dataclasses.replace(
+        STOP,
+        level_v=12.0,
+        attenuation=Attenuation.X10,
+        low_pass=True,
+        noise_rejection=True,
+    )
+    instrument.configure(dataclasses.replace(INTERNAL, stop=stop))
+    for command in [*WIDE_FILTERED_QUIET[cls], *DEFAULT_INPUT[cls]]:
+        assert command in resource.written
+        assert f"{command.split(' ', 1)[0]}?" in resource.written
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_a_level_rounded_at_x10_still_verifies(cls: type[TimeIntervalCounter]) -> None:
+    def rounding(header: str, value: str) -> str:
+        # Channel 2's level, the one at x10, to a 50 mV step.
+        if header.endswith("2:LEV"):
+            return f"{round(float(value) / 0.05) * 0.05:+.11E}"
+        return like_these_counters(header, value)
+
+    instrument, _ = counter(cls, echo=rounding)
+    stop = dataclasses.replace(STOP, level_v=12.02, attenuation=Attenuation.X10)
+    instrument.configure(dataclasses.replace(INTERNAL, stop=stop))
+
+
+def test_the_53230a_sets_the_probe_factor_before_the_range() -> None:
+    instrument, resource = counter(Keysight53230A)
+    instrument.configure(INTERNAL)
+    probe = resource.written.index("INP1:PROB 1")
+    assert probe < resource.written.index("INP1:RANG 5")
+
+
+@pytest.mark.parametrize(
+    ("firmware", "quiet", "sensitive"), [("4613", 100, 0), ("3402", 0, 100)]
+)
+def test_the_53132a_hysteresis_follows_its_firmware(
+    firmware: str, quiet: int, sensitive: int
+) -> None:
+    instrument, resource = counter(HP53132A)
+    resource.idn = f"HEWLETT-PACKARD,53132A,0,{firmware}"
+    start = dataclasses.replace(START, noise_rejection=True)
+    instrument.configure(dataclasses.replace(INTERNAL, start=start))
+    assert f"EVEN1:HYST:REL {quiet}" in resource.written
+    assert f"EVEN2:HYST:REL {sensitive}" in resource.written

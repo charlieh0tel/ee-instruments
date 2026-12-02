@@ -45,6 +45,8 @@ from ee_instruments.keysight_53230a import Keysight53230A
 from ee_instruments.keysight_mso import Edge, KeysightMSO
 from ee_instruments.tic import (
     CHANNELS,
+    IMPEDANCES_OHM,
+    MAX_LEVEL_V,
     Channel,
     Coupling,
     Measurement,
@@ -139,8 +141,22 @@ def scope_channel(text: str) -> int:
     return number
 
 
-parse_levels = per_channel("levels", float)
-parse_impedances = per_channel("impedances", float)
+def level(text: str) -> float:
+    """A level in volts, within the counters' range at x1 attenuation."""
+    if abs(volts := float(text)) > MAX_LEVEL_V:
+        raise ValueError(f"beyond +/-{MAX_LEVEL_V} V")
+    return volts
+
+
+def impedance(text: str) -> float:
+    """An input impedance in ohms that both counters have."""
+    if (ohms := float(text)) not in IMPEDANCES_OHM:
+        raise ValueError(f"not one of {', '.join(f'{z:g}' for z in IMPEDANCES_OHM)}")
+    return ohms
+
+
+parse_levels = per_channel("levels", level)
+parse_impedances = per_channel("impedances", impedance)
 parse_scope_channels = per_channel("scope channels", scope_channel)
 
 
