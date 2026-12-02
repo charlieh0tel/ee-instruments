@@ -1,3 +1,4 @@
+import math
 from collections import deque
 from typing import Any
 
@@ -463,3 +464,37 @@ def test_waveform_from_no_channel_raises_before_sending() -> None:
     with pytest.raises(ValueError, match="no analog channel"):
         scope.waveform(0)
     assert resource.written == []
+
+
+@pytest.mark.parametrize(
+    ("measure", "query"),
+    [
+        (Measurement.FALLTIME, ":MEAS:falltime? CHAN3"),
+        (Measurement.NDUTY, ":MEAS:nduty? CHAN3"),
+        (Measurement.NWIDTH, ":MEAS:nwidth? CHAN3"),
+        (Measurement.OVERSHOOT, ":MEAS:overshoot? CHAN3"),
+        (Measurement.PERIOD, ":MEAS:period? CHAN3"),
+        (Measurement.PRESHOOT, ":MEAS:preshoot? CHAN3"),
+        (Measurement.PWIDTH, ":MEAS:pwidth? CHAN3"),
+    ],
+)
+def test_measure_channel_queries_by_name(measure: Measurement, query: str) -> None:
+    scope, resource = opened()
+    resource.answers[query] = "+1.25E-06"
+    assert scope.measure_channel(3, measure) == 1.25e-6
+
+
+def test_measure_channel_puts_options_before_the_source() -> None:
+    scope, resource = opened()
+    resource.answers[":MEAS:vrms? CYCLE,AC,CHAN1"] = "+3.0E-01"
+    assert scope.measure_channel(1, Measurement.VRMS, "CYCLE", "AC") == 0.3
+
+
+@pytest.mark.parametrize(
+    ("answer", "value"),
+    [("+9.9E+37", math.inf), ("-9.9E+37", -math.inf), ("+9.8E+37", 9.8e37)],
+)
+def test_no_result_is_infinite(answer: str, value: float) -> None:
+    scope, resource = opened()
+    resource.answers[":MEAS:period? CHAN1"] = answer
+    assert scope.measure_channel(1, Measurement.PERIOD) == value
