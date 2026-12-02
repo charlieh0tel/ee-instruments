@@ -7,13 +7,13 @@ from the 34401A in application note 5991-2367EN.
 
 Tried on a 34461A (firmware A.03.03): every Function but PERIOD, auto and
 fixed range, set and read back.  Not tried: setting PERIOD, an aperture,
-triggering or autozero.
+triggering, autozero or input impedance.
 """
 
 from typing import ClassVar
 
 from ee_instruments.dmm import Dmm, Function
-from ee_instruments.scpi import Setting
+from ee_instruments.scpi import Setting, same_boolean
 
 DEFAULT_RESOURCE = "TCPIP::a-34461a-09553.local::INSTR"
 
@@ -55,3 +55,12 @@ class HP34401A(Dmm):
                 f"Aperture {aperture_s} s not one of {self.APERTURE_CHOICES_S}."
             )
         return super().function_settings(function, range_, nplc, aperture_s)
+
+    def high_impedance_settings(self, on: bool) -> list[Setting]:
+        """DC volts' input resistance: >10 Gohm on the 100 mV, 1 V and 10 V
+        ranges, or 10 Mohm on every range."""
+        state = "ON" if on else "OFF"
+        return [Setting.scpi("high impedance", ":INP:IMP:AUTO", state, same_boolean)]
+
+    def set_high_impedance(self, on: bool) -> None:
+        self.set_and_verify(self.high_impedance_settings(on))
