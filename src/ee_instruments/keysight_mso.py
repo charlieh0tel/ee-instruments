@@ -511,6 +511,11 @@ def _decode_display_settings(bus: bool, lister: bool) -> list[Setting]:
     return settings if lister else settings[::-1]
 
 
+# Mask testing, on and off.
+_MASK_TEST_ON, _MASK_TEST_OFF = (
+    Setting.scpi("mask test", ":MTESt:ENABle", int(on), same_boolean)
+    for on in (True, False)
+)
 # The waveform generator's output, on and off.
 _WGEN_ON, _WGEN_OFF = (
     Setting.scpi("wavegen output", ":WGEN:OUTPut", int(on), same_boolean)
@@ -580,9 +585,10 @@ class KeysightMSO(ScpiInstrument):
 
         Over USB, exiting a running eye test with real traffic never answers
         and wedges the scope too, so there it raises instead: turn the test
-        off on the front panel. Over the network it has worked.
+        off on the front panel. Over the network it has worked, and there
+        that it is off is read back.
         """
-        if not int(self.query(":MTESt:ENABle?")):
+        if not self.mask_test_on():
             return
         if self.resource_name.upper().startswith("USB"):
             raise RuntimeError(
@@ -590,8 +596,12 @@ class KeysightMSO(ScpiInstrument):
                 "until power-cycled. Turn it off on the front panel (Analyze > "
                 "Features: Mask) and run again."
             )
-        self.write(":MTESt:ENABle 0")
-        self.wait()
+        self.set_and_verify([_MASK_TEST_OFF])
+
+    def mask_test_on(self) -> bool:
+        """Whether mask testing is on, as it is throughout a CAN FD eye test;
+        answers even while one runs."""
+        return bool(int(self.query(":MTESt:ENABle?")))
 
     def set_channel(self, channel: int, setup: ChannelSetup) -> None:
         """Set an analog channel's vertical settings and read each back;
@@ -712,17 +722,19 @@ class KeysightMSO(ScpiInstrument):
         bad CRC counted as both a frame and a spec error; one with a flipped
         data bit (bad CRC and stuff count) only as a spec error.
         """
-        q = self.query
+        header = f":{CAN_BUS}:CAN:COUNt"
         return {
-            "frames": int(q(":SBUS1:CAN:COUNt:TOTal?")),
-            "error_frames": int(q(":SBUS1:CAN:COUNt:ERRor?")),
-            "spec_errors": int(q(":SBUS1:CAN:COUNt:SPEC?")),
-            "overload": int(q(":SBUS1:CAN:COUNt:OVERload?")),
-            "utilization": float(q(":SBUS1:CAN:COUNt:UTILization?")),
+            "frames": int(self.query(f"{header}:TOTal?")),
+            "error_frames": int(self.query(f"{header}:ERRor?")),
+            "spec_errors": int(self.query(f"{header}:SPEC?")),
+            "overload": int(self.query(f"{header}:OVERload?")),
+            "utilization": float(self.query(f"{header}:UTILization?")),
         }
 
     def reset_can_counts(self) -> None:
-        self.write(":SBUS1:CAN:COUNt:RESet")
+        # No query: the totals count on at once.
+        self.write(f":{CAN_BUS}:CAN:COUNt:RESet")
+        self.check_errors("CAN count reset failed")
 
     def get_lister(self, timeout_ms: int = 20000) -> str:
         """The decode lister for the current acquisition, as CSV text.
@@ -769,7 +781,9 @@ class KeysightMSO(ScpiInstrument):
         )
 
     def reset_mask_counts(self) -> None:
+        # No query: the totals count on at once.
         self.write(":MTESt:COUNt:RESet")
+        self.check_errors("mask count reset failed")
 
     def start_canfd_eye(self, data_bitrate: float) -> None:
         """Start the CAN FD eye-diagram test sequence on the loaded mask.
@@ -777,11 +791,16 @@ class KeysightMSO(ScpiInstrument):
         Send it on its own, never inside the :MTESt:DATA block: as part of the
         mask's setup section it wedged the scope until power-cycled. Sent alone
         with no traffic it just tests nothing.
+
+        Raises ScpiError if mask testing does not read back on, or the scope
+        refuses the rate, as it does a nonsense one (-222).
         """
         # It does nothing with mask testing off, e.g. after stop_mask_test().
-        self.write(":MTESt:ENABle 1")
-        # Spelled as in Keysight's .msk files; the long form is undocumented.
+        self.set_and_verify([_MASK_TEST_ON])
+        # Spelled as in Keysight's .msk files.  The guide has neither the
+        # command nor a query for it, so only the error queue says it took.
         self.write(f":MTES:TSEQ:CAN:FD {int(data_bitrate)}")
+        self.check_errors("CAN FD eye test not started")
 
     def wgen_arb(
         self, values: Sequence[float], frequency: float, low: float, high: float
