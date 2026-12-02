@@ -68,7 +68,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   turns continuous initiation off
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter
   (`tic`)
-- **keysight_mso** -- Keysight MSO oscilloscope (a `ScpiInstrument`)
+- **keysight_mso** -- Keysight InfiniiVision 4000 X-Series oscilloscope (a
+  `ScpiInstrument`); each setup is set and read back, raising on a refusal or
+  a mismatch: `set_channel()` (`ChannelSetup`: scale, offset, coupling,
+  impedance, bandwidth limit, probe ratio, display)
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; every
   setting read back
 - **signal_generator** -- `SignalGenerator`, the interface every generator

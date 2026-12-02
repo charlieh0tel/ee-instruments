@@ -6,7 +6,15 @@ from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
 from pyvisa.constants import StatusCode
 
 from ee_instruments import keysight_mso
-from ee_instruments.keysight_mso import CanFdBus, Edge, KeysightMSO, Measurement
+from ee_instruments.keysight_mso import (
+    CanFdBus,
+    ChannelSetup,
+    Coupling,
+    Edge,
+    Impedance,
+    KeysightMSO,
+    Measurement,
+)
 from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::scope::5025::SOCKET"
@@ -31,8 +39,28 @@ def no_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(keysight_mso, "OPEN_RETRY_S", 0)
 
 
+# Highest offset, V, like_a_scope() accepts; it clamps any higher.
+MAX_OFFSET_V = 2.0
+
+
+def like_a_scope(header: str, value: str) -> str:
+    """How the scope answers: short keywords, booleans as 0 or 1, numbers to
+    three significant digits, an offset clamped to its range."""
+    if keyword := {"ONEMeg": "ONEM", "FIFTy": "FIFT"}.get(value):
+        return keyword
+    if value in ("0", "1"):
+        return value
+    try:
+        number = float(value)
+    except ValueError:
+        return value
+    if header.endswith(":OFFSet"):
+        number = min(number, MAX_OFFSET_V)
+    return f"{number:+.2E}"
+
+
 def opened() -> tuple[KeysightMSO, FakeResource]:
-    resource = FakeResource()
+    resource = FakeResource(echo=like_a_scope)
     return KeysightMSO(FakeManager(resource), RESOURCE).open(), resource
 
 
@@ -163,3 +191,66 @@ def test_other_thresholds_raise() -> None:
     )
     with pytest.raises(ScpiError, match="measurement thresholds"):
         scope.edge(2)
+
+
+def test_set_channel_sets_and_reads_back_each_setting() -> None:
+    scope, resource = opened()
+    setup = ChannelSetup(
+        scale_v=0.123456,
+        offset_v=-0.25,
+        coupling=Coupling.AC,
+        impedance=Impedance.FIFTY,
+        bandwidth_limit=True,
+        probe=10.0,
+        display=False,
+    )
+    scope.set_channel(3, setup)
+    commands = [c for c in resource.written if not c.endswith("?")]
+    assert commands == [
+        ":CHANnel3:IMPedance FIFTy",
+        ":CHANnel3:PROBe 10.0",
+        ":CHANnel3:COUPling AC",
+        ":CHANnel3:BWLimit 1",
+        ":CHANnel3:SCALe 0.123456",
+        ":CHANnel3:OFFSet -0.25",
+        ":CHANnel3:DISPlay 0",
+    ]
+    assert ":CHANnel3:OFFSet?" in resource.written
+
+
+def test_set_channel_leaves_the_probe_alone_by_default() -> None:
+    scope, resource = opened()
+    scope.set_channel(1, ChannelSetup(scale_v=0.6))
+    assert not any(":PROBe" in c for c in resource.written)
+    assert ":CHANnel1:IMPedance ONEMeg" in resource.written
+
+
+def test_a_clamped_offset_raises() -> None:
+    scope, _ = opened()
+    with pytest.raises(ScpiError, match="CHAN1 offset: expected 3.0"):
+        scope.set_channel(1, ChannelSetup(scale_v=0.5, offset_v=3.0))
+
+
+def test_an_autoprobe_refusing_its_ratio_raises() -> None:
+    scope, resource = opened()
+    resource.refused.add(":CHANnel2:PROBe")
+    with pytest.raises(ScpiError, match="settings refused"):
+        scope.set_channel(2, ChannelSetup(scale_v=0.5, probe=1.0))
+
+
+@pytest.mark.parametrize(
+    ("channel", "setup", "match"),
+    [
+        (5, ChannelSetup(scale_v=1.0), "no analog channel"),
+        (1, ChannelSetup(scale_v=0.0), "scale must be positive"),
+        (1, ChannelSetup(scale_v=1.0, probe=0.0001), "probe ratio"),
+        (1, ChannelSetup(scale_v=1.0, probe=20000.0), "probe ratio"),
+    ],
+)
+def test_set_channel_checks_before_sending(
+    channel: int, setup: ChannelSetup, match: str
+) -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match=match):
+        scope.set_channel(channel, setup)
+    assert resource.written == []

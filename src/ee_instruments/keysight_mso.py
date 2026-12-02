@@ -15,12 +15,28 @@ from typing import Self, cast
 import pyvisa
 from pyvisa.resources import MessageBasedResource
 
-from ee_instruments.scpi import ScpiInstrument, Setting, same_fields, same_text
+from ee_instruments.scpi import (
+    Numeric,
+    ScpiInstrument,
+    Setting,
+    same_boolean,
+    same_fields,
+    same_keyword,
+    same_text,
+)
 
 # Wait between attempts to open.
 OPEN_RETRY_S = 2
 # The analog channels' numbers.
 CHANNELS = range(1, 5)
+# Probe attenuation ratios the scope accepts.
+PROBE_RANGE = (0.001, 10000.0)
+# Scales and ratios read back to three significant digits (+1.00E+00): half
+# a unit in the third, at worst.
+READBACK_REL_TOL = 0.005
+# An offset reads back within this much of a division, unless the scope
+# clamped it to its range.
+OFFSET_TOLERANCE_DIV = 0.01
 
 
 class Measurement(StrEnum):
@@ -85,6 +101,74 @@ def _check_channel(channel: int) -> None:
         raise ValueError(
             f"no analog channel {channel}: {CHANNELS[0]} to {CHANNELS[-1]}"
         )
+
+
+class Coupling(StrEnum):
+    AC = "AC"
+    DC = "DC"
+
+
+class Impedance(StrEnum):
+    """Input impedance, in the command's spelling; the query answers ONEM or
+    FIFT."""
+
+    ONE_MEG = "ONEMeg"
+    FIFTY = "FIFTy"
+
+
+@dataclass(frozen=True)
+class ChannelSetup:
+    """An analog channel's vertical settings."""
+
+    # Volts per division and volts at center screen, at the probe tip.
+    scale_v: float
+    offset_v: float = 0.0
+    coupling: Coupling = Coupling.DC
+    impedance: Impedance = Impedance.ONE_MEG
+    # The low-pass filter, about 25 MHz.
+    bandwidth_limit: bool = False
+    # Probe attenuation ratio; None leaves it as it is, e.g. as an AutoProbe
+    # sensed it, which the scope refuses to change.
+    probe: float | None = None
+    display: bool = True
+
+    def settings(self, channel: int) -> list[Setting]:
+        """Impedance and probe first: either can change the scale."""
+        _check_channel(channel)
+        if self.scale_v <= 0:
+            raise ValueError(f"scale must be positive, not {self.scale_v}")
+        low, high = PROBE_RANGE
+        if self.probe is not None and not low <= self.probe <= high:
+            raise ValueError(f"probe ratio {self.probe} not in {low}..{high}")
+        header = f":CHANnel{channel}"
+        name = f"CHAN{channel}"
+        rounded = Numeric(rel_tol=READBACK_REL_TOL)
+        offset = Numeric(abs_tol=self.scale_v * OFFSET_TOLERANCE_DIV)
+        probe = (
+            []
+            if self.probe is None
+            else [Setting.scpi(f"{name} probe", f"{header}:PROBe", self.probe, rounded)]
+        )
+        return [
+            Setting.scpi(
+                f"{name} impedance", f"{header}:IMPedance", self.impedance, same_keyword
+            ),
+            *probe,
+            Setting.scpi(
+                f"{name} coupling", f"{header}:COUPling", self.coupling, same_text
+            ),
+            Setting.scpi(
+                f"{name} bandwidth limit",
+                f"{header}:BWLimit",
+                int(self.bandwidth_limit),
+                same_boolean,
+            ),
+            Setting.scpi(f"{name} scale", f"{header}:SCALe", self.scale_v, rounded),
+            Setting.scpi(f"{name} offset", f"{header}:OFFSet", self.offset_v, offset),
+            Setting.scpi(
+                f"{name} display", f"{header}:DISPlay", int(self.display), same_boolean
+            ),
+        ]
 
 
 class KeysightMSO(ScpiInstrument):
@@ -161,6 +245,12 @@ class KeysightMSO(ScpiInstrument):
             )
         self.write(":MTESt:ENABle 0")
         self.wait()
+
+    def set_channel(self, channel: int, setup: ChannelSetup) -> None:
+        """Set an analog channel's vertical settings and read each back;
+        raises ScpiError if any is refused or reads back otherwise, as an
+        offset out of range does (the scope clamps it)."""
+        self.set_and_verify(setup.settings(channel))
 
     def solo_channel(self, channel: int) -> None:
         """Display only this analog channel: others and the digital pods off."""
