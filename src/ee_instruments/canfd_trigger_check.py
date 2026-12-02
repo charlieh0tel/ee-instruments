@@ -43,7 +43,13 @@ from ee_instruments.canfd_eye_test import (
     parse_window,
     us,
 )
-from ee_instruments.keysight_mso import CanFdBus, FloatArray, KeysightMSO, Preamble
+from ee_instruments.keysight_mso import (
+    CanFdBus,
+    CanTrigger,
+    FloatArray,
+    KeysightMSO,
+    Preamble,
+)
 
 THRESHOLD = 0.7  # differential volts, as the glitch trigger and decoder use
 # (default; --level changes it, and a capture's meta records the one used)
@@ -103,7 +109,7 @@ def setup_capture(
         t0, t1 = -34e-6, 6e-6  # back to the idle before SOF, extended IDs too
     else:
         bus = CanFdBus(args.nominal, args.data, args.sp, args.dsp, sign * args.level)
-        scope.setup_canfd_decode(args.channel, bus, "SOF")
+        scope.setup_canfd_decode(args.channel, bus, CanTrigger.SOF)
         w(":STOP")
         # Decoding every segment into the lister kept the scope busy for
         # over 30 s after the capture; the trigger doesn't need it.

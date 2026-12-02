@@ -36,18 +36,18 @@ from ee_instruments.canfd_eye_test import (
     run_stem,
     save_run,
 )
-from ee_instruments.keysight_mso import CanFdBus, KeysightMSO
+from ee_instruments.keysight_mso import CanFdBus, CanTrigger, KeysightMSO
 
-# :SBUS1:CAN:TRIGger values for faults, as accepted by a 4054A (fw 07.60).
+# The faults --trigger takes, as a 4054A (fw 07.60) accepts them.
 ERROR_TRIGGERS = [
-    "ALLerrors",
-    "ERRor",
-    "SPECerror",
-    "CRCerror",
-    "STUFferror",
-    "FORMerror",
-    "ACKerror",
-    "OVERload",
+    CanTrigger.ALL_ERRORS,
+    CanTrigger.ERROR_FRAME,
+    CanTrigger.SPEC_ERROR,
+    CanTrigger.CRC_ERROR,
+    CanTrigger.STUFF_ERROR,
+    CanTrigger.FORM_ERROR,
+    CanTrigger.ACK_ERROR,
+    CanTrigger.OVERLOAD,
 ]
 FIELDS = ["frames", "error_frames", "spec_errors", "overload", "utilization"]
 
@@ -97,8 +97,9 @@ def main() -> int:
     )
     ap.add_argument(
         "--trigger",
+        type=CanTrigger,
         choices=ERROR_TRIGGERS,
-        default="ALLerrors",
+        default=CanTrigger.ALL_ERRORS,
         help="fault to trigger (and so screenshot) on (default ALLerrors)",
     )
     ap.add_argument(
