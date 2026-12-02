@@ -273,10 +273,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         which must be selected; raises NoExternalReference if there is none."""
         self.write("ROSC:EXT:CHEC ONCE")
         self.wait()
-        if errors := self.errors():
-            raise NoExternalReference(
-                f"{self.resource_name}: no valid external reference", errors
-            )
+        self.check_errors("no valid external reference", NoExternalReference)
 
     def set_channel(self, c: int, channel: Channel) -> None:
         """Set and verify input `c` alone: no abort or reset, so the rest of

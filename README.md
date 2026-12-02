@@ -91,8 +91,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   clear after a timed-out read, tried twice for an E5810A gateway; settings
   as data, with `apply()`, `verify()` (a list of mismatches) and
   `set_and_verify()` (raises `SettingsMismatch` on a difference);
-  `check_errors()` raises on queued errors, `clear_errors()` logs and drops
-  them
+  `check_errors()` raises on queued errors (`ScpiError`, or a subclass
+  given), `clear_errors()` logs and drops them
 - **tic** -- `TimeIntervalCounter`, the base for time-interval counters:
   `configure(measurement)` checks the model, resets and sets every setting
   of a `Measurement`, a channel 1 to channel 2 time interval on an internal
