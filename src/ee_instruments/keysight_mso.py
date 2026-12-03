@@ -64,6 +64,11 @@ POLL_S = 0.25
 STOP_SETTLE_S = 0.5
 # :OPERegister:CONDition? bit 3, set while the scope is acquiring.
 RUN_BIT = 1 << 3
+# Bit 4, set while the remote interface is enabled (programmer's guide,
+# "Operation Status Condition Register").  It is clear while the scope works
+# on what it acquired: after 20 segments, for 0.7 s, in which it refuses a
+# command (-221) and leaves a query unanswered.
+REMOTE_BIT = 1 << 4
 # What a :MEASure query answers when it cannot measure, e.g. with too little
 # of the waveform on screen.
 NO_RESULT = 9.9e37
@@ -1294,6 +1299,8 @@ class KeysightMSO(ScpiInstrument):
 
         Polls :TER? and :OPERegister:CONDition?, which answer at once: over
         USB a query left waiting, as *OPC? would be, wedges the scope.
+        It has finished when it is no longer running and the remote
+        interface is enabled again.
         Returns False if nothing triggered in time, the scope then stopped.
         """
         self.query(":TER?")  # clear the trigger event latch
@@ -1303,7 +1310,10 @@ class KeysightMSO(ScpiInstrument):
         while time.monotonic() < deadline:
             time.sleep(POLL_S)
             triggered |= bool(int(self.query(":TER?")))
-            if triggered and not int(self.query(":OPERegister:CONDition?")) & RUN_BIT:
+            if not triggered:
+                continue
+            condition = int(self.query(":OPERegister:CONDition?"))
+            if condition & REMOTE_BIT and not condition & RUN_BIT:
                 return True
         self.stop()
         time.sleep(STOP_SETTLE_S)

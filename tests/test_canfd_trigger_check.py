@@ -215,7 +215,7 @@ def triggered(resource: FakeResource, segments: str) -> None:
     """The scope triggers at once and holds this many segments."""
     resource.answers |= {
         ":TER?": "+1",
-        ":OPERegister:CONDition?": "+0",
+        ":OPERegister:CONDition?": "+16",
         ":WAVeform:SEGMented:COUNt?": segments,
     }
 
