@@ -757,12 +757,14 @@ def test_run_state(state: RunState) -> None:
 
 def test_acquire_single_waits_for_the_trigger_then_the_end() -> None:
     scope, resource = opened()
-    # The latch cleared, then untriggered once, then triggered; the run bit
-    # (8) still set once after the trigger, with Wait Trig (16) also set.
+    # The latch cleared, then untriggered once, then triggered.  As a 4054A
+    # answered through 20 segments: running (8) with the remote interface
+    # enabled (16), then stopped with it disabled and Wait Trig (32) set,
+    # then enabled again.
     resource.sequences[":TER?"] = deque(["+1", "+0", "+1", "+0"])
-    resource.sequences[":OPERegister:CONDition?"] = deque(["+24", "+0"])
+    resource.sequences[":OPERegister:CONDition?"] = deque(["+24", "+32", "+48"])
     assert scope.acquire_single(wait_s=60)
-    assert resource.written.count(":OPERegister:CONDition?") == 2
+    assert resource.written.count(":OPERegister:CONDition?") == 3
     assert ":SING" in resource.written
     assert ":STOP" not in resource.written
     assert "*OPC?" not in resource.written
