@@ -1,3 +1,4 @@
+import importlib
 import re
 import struct
 from datetime import UTC, datetime
@@ -951,6 +952,24 @@ def test_cli_grab_keeps_the_hpgl_it_cannot_draw(
     with pytest.raises(ValueError, match="draws nothing"):
         cli(monkeypatch, "grab", "--hpgl", str(tmp_path / "p.hpgl"), resource=resource)
     assert (tmp_path / "p.hpgl").read_text() == "IN;SP1;PU;"
+
+
+def test_the_bench_script_presets_nothing_and_changes_no_stimulus(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = swept()
+    resource.answers.update({"S21": "1", "LOGM": "1", "CONT": "1"})
+    resource.answers["IDN"] = "HEWLETT PACKARD,8753A,0,1.00"
+    resource.outputs["OUTPMARK"] = ["-20,0,1.5E6"]
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert importlib.import_module("hp_8753a").main(["bench", RESOURCE]) == 0
+    commands = {message.split()[0].rstrip(";") for message in resource.written}
+    assert not commands & {"PRES", "RST", "STAR", "STOP", "POIN", "LINFREQ", "CORROFF"}
+    assert not commands & {"S11", "S21", "S12", "S22"}
+    assert "OPC?;SING;" in resource.written
+    assert resource.written[-4] == "CONT;"
 
 
 def swept() -> Fake8753A:
