@@ -28,6 +28,10 @@ manual's valid characters (p. 11-11) do not include.
   (p. 11-32), then the event status register with ESR?, and reports its
   query, execution and syntax error bits (table 11-5).  A syntax error is
   cleared only by a device clear (p. 11-9), which errors() then sends.
+  open() keeps what it reads as `errors_at_open`, which the errors verb
+  prints first.  Not tried on an analyzer: whether open()'s read of
+  stale output, which comes before, queues an error of its own that is
+  then among them.
 - data() is `FORM2;OUTPDATA;`: the active channel's trace, error
   corrected if correction is on, a real and an imaginary part a point,
   before the display format is applied (p. 11-28, appendix B).  FORM2 is
@@ -1298,6 +1302,25 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
     # The active channel as last made here; None when not known.
     _channel: int | None = None
 
+    # open() is this class's own.
+    CLEAR_ON_OPEN = False
+
+    def open(self) -> Self:
+        """Open with a device clear, drop stale output, and read the
+        errors left from before, which a setter would take for its own:
+        they are kept as `errors_at_open`, and each is logged."""
+        super().open()
+        with self._closed_on_failure():
+            self.clear()
+            for stale in self.flush():
+                logger.warning("%s: dropped stale output %r", self.resource_name, stale)
+            # Every error read, and so cleared, when the connection opened.
+            self.errors_at_open: list[str] = self.errors()
+            for error in self.errors_at_open:
+                logger.info("%s: cleared queued error %s", self.resource_name, error)
+            self._cleared()
+        return self
+
     def _cleared(self) -> None:
         self.write("CLES")
 
@@ -2138,7 +2161,9 @@ def _identify(vna: HP8753A, args: argparse.Namespace) -> None:
 
 
 def _errors(vna: HP8753A, args: argparse.Namespace) -> None:
-    for error in vna.errors():
+    """The errors that were queued when the connection opened, which
+    opening read and so cleared, and any queued since."""
+    for error in [*vna.errors_at_open, *vna.errors()]:
         print(error)
 
 
@@ -2523,7 +2548,10 @@ def main(argv: list[str] | None = None) -> int:
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the analyzer's IDN? answer")
     verb.set_defaults(act=_identify)
-    verb = verbs.add_parser("errors", help="print and empty the error queue")
+    verb = verbs.add_parser(
+        "errors",
+        help="print the errors queued when opened and since; reading empties the queue",
+    )
     verb.set_defaults(act=_errors)
     verb = verbs.add_parser("preset", help="the preset state")
     verb.set_defaults(act=_preset)

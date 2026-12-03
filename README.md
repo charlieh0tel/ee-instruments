@@ -762,9 +762,9 @@ trigger window is derived, what was verified on the scope) and
   being its factory address).  Tried on an 8753A but for `cal`, `cal-save`,
   `cal-restore`, a kit file, a `.s2p`, and the registers.  Settings are
   of the active channel (`channel 1|2`):
-  - `identify`, `errors` (print the error queue; opening has already
-    emptied it of what was queued before), `preset`, `state` (the
-    settings read back)
+  - `identify`, `errors` (print the errors queued when opened, which
+    opening read, and since; reading empties the queue), `preset`,
+    `state` (the settings read back)
   - `stimulus --start HZ --stop HZ` or `--center HZ --span HZ`, with
     `--points`, `--power DBM`, `--if-bandwidth HZ`, `--sweep-time S`
     (the fastest when not given) and `--log`; what is not given is the
