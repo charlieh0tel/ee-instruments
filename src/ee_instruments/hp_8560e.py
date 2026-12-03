@@ -228,7 +228,7 @@ PLOT = "PLOT 250,279,10250,7479;"
 # How long the plot may take to start coming; it took 4.5 s.
 PLOT_TIMEOUT_S = 30.0
 
-# What dump() asks.  The calibration first: the reference level
+# What dump_calibration() asks.  The calibration first: the reference level
 # calibration, the elapsed time in hours, the reference, the preselector
 # DAC number, amplitude correction, the external mixer's conversion loss
 # and the tracking generator's tracking adjusts and level (Option 002).
@@ -521,7 +521,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         finally:
             resource.timeout = saved
 
-    def dump(self) -> dict[str, str | None]:
+    def dump_calibration(self) -> dict[str, str | None]:
         """Each of CALIBRATION_QUERIES, DIAGNOSTIC_QUERIES and STATE_QUERIES
         and its answer as received; None, after a device clear, which
         presets, for one not answered.  It is not the calibration constants
@@ -620,8 +620,8 @@ def _trace(analyzer: HP8560E, args: argparse.Namespace) -> None:
         args.file.write_text(text, encoding="ascii")
 
 
-def _dump(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    text = json.dumps(analyzer.dump(), indent=1) + "\n"
+def _dumpcal(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    text = json.dumps(analyzer.dump_calibration(), indent=1) + "\n"
     if args.file is None:
         sys.stdout.write(text)
     else:
@@ -683,10 +683,10 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.set_defaults(act=_trace)
     verb = verbs.add_parser(
-        "dump", help="write the calibration values and the state, as JSON"
+        "dumpcal", help="write the calibration values and the state, as JSON"
     )
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
-    verb.set_defaults(act=_dump)
+    verb.set_defaults(act=_dumpcal)
     verb = verbs.add_parser("grab", help="write the screen, an SVG drawn from HP-GL")
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.add_argument("--hpgl", type=Path, metavar="FILE", help="the raw HP-GL too")
