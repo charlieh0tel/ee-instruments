@@ -20,6 +20,10 @@ back. However the capture ends (Ctrl-C too, taken between queries), the
 acquisition is ended and the scope leaves segmented memory, unless a query
 went unanswered: then nothing more is sent.
 
+The capture's span and the pulse widths the classification looks for follow
+the bit rates. A data rate under twice the nominal one is refused, and a
+record with fewer than 10 samples in a data-phase bit is not classified.
+
   canfd_trigger_check.py segments 1M 2M --trigger glitch --scope $R -o runs
   canfd_trigger_check.py analyze runs/trig-glitch-....npz
   canfd_trigger_check.py suggest runs/trig-sof-....npz --level 1.2
@@ -77,10 +81,36 @@ AUTO_LEVELS = (
     1.5,
 )
 
-# What a capture shows, s from the trigger (start, end).  Glitch: back to the
-# idle before SOF, extended IDs too.  SOF: the idle before it, through ESI.
-GLITCH_SPAN_S = (-34e-6, 6e-6)
-SOF_SPAN_S = (-12e-6, 40e-6)
+# What a capture shows around the trigger, in bit times.  Glitch: nominal
+# bits before, back to the idle before a base frame's SOF, and data-phase
+# bits after.  SOF: nominal bits before, the idle, and after, through ESI.
+GLITCH_BEFORE_BITS = 34
+GLITCH_AFTER_BITS = 12
+SOF_BEFORE_BITS = 12
+SOF_AFTER_BITS = 40
+# A frame's SOF is looked for from this many nominal bits before the SOF
+# trigger.
+SOF_SEARCH_BITS = 2
+# A pulse of one bit is within this fraction of the bit time of it; the
+# glitch trigger is within it, of a data-phase bit, of the pulse's end.
+BIT_TOLERANCE = 0.2
+# A BRS pulse is at most this fraction of a data-phase bit outside the
+# window, and ends within END_TOLERANCE of one of the trigger's pulse.
+WINDOW_SLACK = 0.1
+END_TOLERANCE = 0.04
+# Data-phase bits after the trigger in which a data-rate bit is looked for,
+# and after BRS in which dominant levels are measured.
+DATA_BITS_AFTER = 10
+LEVEL_BITS_AFTER = 12
+# suggest lists the other recessive pulses between these fractions of a
+# nominal bit, in bins of NEAR_BIN of one.
+NEAR_BITS = (0.6, 1.2)
+NEAR_BIN = 1 / 40
+# Lowest data rate, as a multiple of the nominal one, whose bits are told
+# from nominal bits by their width.
+MIN_RATE_RATIO = 2
+# Fewest samples in a data-phase bit that time its edges.
+MIN_SAMPLES_PER_BIT = 10
 
 # (level, start, end): level 1 dominant, 0 recessive; times in s.
 Pulse = tuple[int, float, float]
@@ -89,6 +119,28 @@ Header = dict[str, Any]
 # (nominal bit/s, data bit/s, nominal sample point, data sample point), the
 # sample points as fractions.
 Timing = tuple[float, float, float, float]
+
+
+def check_rates(nominal: float, data: float) -> None:
+    """Raises ValueError for bit rates the classification cannot handle: a
+    data-rate bit is told from a nominal one by its width."""
+    if data < MIN_RATE_RATIO * nominal:
+        raise ValueError(
+            f"data rate {data:g} bit/s is under {MIN_RATE_RATIO} times the "
+            f"nominal {nominal:g} bit/s: its bits cannot be told from nominal "
+            "ones by their width"
+        )
+
+
+def check_sampling(sample_s: float, data: float) -> None:
+    """Raises ValueError for a record sampled too coarsely to time a
+    data-phase bit's edges."""
+    samples = 1 / (data * sample_s)
+    if samples < MIN_SAMPLES_PER_BIT:
+        raise ValueError(
+            f"{samples:.1f} samples in a data-phase bit, under "
+            f"{MIN_SAMPLES_PER_BIT}: too few to time its edges"
+        )
 
 
 def setup_capture(
@@ -118,7 +170,7 @@ def setup_capture(
         )
         # With the CAN lister showing, this is a settings conflict.
         scope.set_main_timebase()
-        span = GLITCH_SPAN_S
+        span = (-GLITCH_BEFORE_BITS / args.nominal, GLITCH_AFTER_BITS / args.data)
     else:
         bus = CanFdBus(
             nominal_bps=args.nominal,
@@ -132,7 +184,7 @@ def setup_capture(
         # Decoding every segment into the lister kept the scope busy for
         # over 30 s after the capture; the trigger doesn't need it.
         scope.set_decode_display(bus=True, lister=False)
-        span = SOF_SPAN_S
+        span = (-SOF_BEFORE_BITS / args.nominal, SOF_AFTER_BITS / args.nominal)
     scope.set_timebase(Timebase.spanning(*span))
     scope.set_segmented(args.segments)
     scope.check_probe(args.channel, probe)
@@ -360,30 +412,42 @@ def decode_header(
 
 
 def classify_glitch(
-    ps: list[Pulse], hdr: Header | None, window: Window, t_end: float
+    ps: list[Pulse],
+    hdr: Header | None,
+    window: Window,
+    t_end: float,
+    nominal: float,
+    data: float,
 ) -> tuple[str, float | None, str]:
     """A glitch-triggered segment is a BRS trigger when the frame decodes as
-    CAN FD with BRS, its BRS pulse ends at the trigger (t = 0, within 100 ns)
-    with a width near the window, and data-rate bits follow: some pulse of
-    400-600 ns in the 5 us after it. Returns (verdict, trigger width, why);
+    CAN FD with BRS, its BRS pulse ends at the trigger (t = 0, within
+    BIT_TOLERANCE of a data-phase bit) with a width near the window, and
+    data-rate bits follow: some pulse of one data-phase bit in the
+    DATA_BITS_AFTER after it. Returns (verdict, trigger width, why);
     verdict is "brs", "wrong" or "ambiguous" (frame start not captured, but
     the bits around the trigger look like a BRS)."""
     lo, hi = window
+    tn, td = 1 / nominal, 1 / data
+    near = BIT_TOLERANCE * td
+    one_bit = (1 - BIT_TOLERANCE, 1 + BIT_TOLERANCE)
     trig = min(
         (p for p in ps if p[0] == 0 and p[1] > ps[0][1] and p[2] < t_end),
         key=lambda p: abs(p[2]),
         default=None,
     )
-    if trig is None or abs(trig[2]) > 100e-9:
+    if trig is None or abs(trig[2]) > near:
         return "wrong", None, "no recessive pulse ending at the trigger"
     width = trig[2] - trig[1]
-    # From -100 ns: the ESI bit starts where BRS ends, at the trigger, which
-    # can fall a few ns before t = 0; dropping it misses the one data-rate
-    # bit a frame whose payload opens with long runs is sure to have.
-    after = [p[2] - p[1] for p in ps if -100e-9 <= p[1] < 5e-6 and p[2] < t_end]
-    data_bits = any(400e-9 < w < 600e-9 for w in after)
+    # From just before t = 0: the ESI bit starts where BRS ends, at the
+    # trigger, which can fall a few ns before t = 0; dropping it misses the
+    # one data-rate bit a frame whose payload opens with long runs is sure
+    # to have.
+    after = [
+        p[2] - p[1] for p in ps if -near <= p[1] < DATA_BITS_AFTER * td and p[2] < t_end
+    ]
+    data_bits = any(one_bit[0] * td < w < one_bit[1] * td for w in after)
     why = f"width {width * 1e9:.0f} ns, data-rate bits {data_bits}"
-    if not lo - 50e-9 < width < hi + 50e-9:
+    if not lo - WINDOW_SLACK * td < width < hi + WINDOW_SLACK * td:
         return "wrong", width, why + ", width far outside window"
     if hdr is None:
         # No SOF in the record: judge by the bits around the trigger. A BRS
@@ -392,7 +456,8 @@ def classify_glitch(
         res_w = ps[k - 1][2] - ps[k - 1][1] if k >= 2 else 0
         fdf_w = ps[k - 2][2] - ps[k - 2][1] if k >= 2 else 0
         why += f", res {res_w * 1e9:.0f} ns, FDF {fdf_w * 1e9:.0f} ns"
-        if 0.8e-6 < res_w < 1.2e-6 and fdf_w > 0.8e-6 and data_bits:
+        res = one_bit[0] * tn < res_w < one_bit[1] * tn
+        if res and fdf_w > one_bit[0] * tn and data_bits:
             return "ambiguous", width, why + ", frame start not decoded"
         return "wrong", width, why + ", frame start not decoded"
     why += f", fdf {hdr['fdf']} brs {hdr['brs']}"
@@ -400,7 +465,7 @@ def classify_glitch(
         hdr["fdf"] == 1
         and hdr["brs"] == 1
         and hdr["brs_end"] is not None
-        and abs(hdr["brs_end"] - trig[2]) < 20e-9
+        and abs(hdr["brs_end"] - trig[2]) < END_TOLERANCE * td
         and data_bits
     )
     return ("brs" if is_brs else "wrong"), width, why
@@ -413,15 +478,22 @@ def analyze(path: str | Path) -> int:
     sign, window = meta["sign"], meta["window"]
     level = meta.get("level", THRESHOLD)  # older captures: always 0.7
     lo, hi = window
-    timing = (meta["nominal"], meta["data"], meta["sp"] / 100, meta["dsp"] / 100)
+    nominal, data = meta["nominal"], meta["data"]
+    timing = (nominal, data, meta["sp"] / 100, meta["dsp"] / 100)
+    try:
+        check_rates(nominal, data)
+        check_sampling(float(t[1] - t[0]), data)
+    except ValueError as error:
+        print(f"{path}: not classified: {error}", file=sys.stderr)
+        return 1
     rows: list[dict[str, Any]] = []
     for i, v in enumerate(segs):
         ps = pulses(t, v, sign, level)
         if meta["trigger"] == "glitch":
             hdr = decode_header(ps, *timing, t_to=0)
-            verdict, width, why = classify_glitch(ps, hdr, window, t[-1])
+            verdict, width, why = classify_glitch(ps, hdr, window, t[-1], nominal, data)
         else:
-            hdr = decode_header(ps, *timing, t_from=-2e-6)
+            hdr = decode_header(ps, *timing, t_from=-SOF_SEARCH_BITS / nominal)
             verdict, width, why = None, None, ""
         h = hdr or {}
         brs_w = h.get("brs_width")
@@ -510,14 +582,15 @@ def dominant_levels(paths: Iterable[str]) -> dict[int, float]:
         t, sign = d["t"], meta["sign"]
         for v in d["segs"]:
             ps = pulses(t, v, sign, meta.get("level", THRESHOLD))
-            hdr = decode_header(ps, *timing, t_from=-2e-6)
+            hdr = decode_header(ps, *timing, t_from=-SOF_SEARCH_BITS / timing[0])
             if not hdr or hdr["brs_end"] is None:
                 continue
             start = hdr["brs_end"] - hdr["brs_width"]
             vals: list[FloatArray] = []
             for p in ps:
                 res = abs(p[2] - start) < 1e-12
-                data = hdr["brs_end"] <= p[1] < hdr["brs_end"] + 6e-6
+                after = LEVEL_BITS_AFTER / timing[1]
+                data = hdr["brs_end"] <= p[1] < hdr["brs_end"] + after
                 if p[0] == 1 and (res or data) and p[2] < t[-1]:
                     a, b = np.searchsorted(t, [p[1], p[2]])
                     q = (b - a) // 4
@@ -591,7 +664,7 @@ def suggest_at(args: argparse.Namespace) -> int:
         t = d["t"]
         for v in d["segs"]:
             ps = pulses(t, v, meta["sign"], level)
-            hdr = decode_header(ps, *timing, t_from=-2e-6)
+            hdr = decode_header(ps, *timing, t_from=-SOF_SEARCH_BITS / timing[0])
             if hdr is None or (hdr["brs"] and hdr["esi"] is None):
                 skipped += 1  # can't tell which pulse is the BRS
                 continue
@@ -629,13 +702,14 @@ def suggest_at(args: argparse.Namespace) -> int:
     brs = np.concatenate([by_id[k] for k in by_id])
     b_lo, b_hi = brs.min(), brs.max()
     other_widths = np.array(others)
-    near = (
-        np.sort(other_widths[(other_widths > 600e-9) & (other_widths < 1200e-9)]) * 1e9
-    )
-    print(f"other recessive pulses 600-1200 ns: {len(near)}")
-    for b in np.unique(np.floor(near / 25) * 25):
-        n = np.sum((near >= b) & (near < b + 25))
-        print(f"  {b:6.0f}-{b + 25:<6.0f} {n:5d}")
+    near_lo, near_hi = (f * 1e9 / nominal for f in NEAR_BITS)
+    step = NEAR_BIN * 1e9 / nominal
+    widths_ns = other_widths * 1e9
+    near = np.sort(widths_ns[(widths_ns > near_lo) & (widths_ns < near_hi)])
+    print(f"other recessive pulses {near_lo:.0f}-{near_hi:.0f} ns: {len(near)}")
+    for b in np.unique(np.floor(near / step) * step):
+        n = np.sum((near >= b) & (near < b + step))
+        print(f"  {b:6.0f}-{b + step:<6.0f} {n:5d}")
     inside = other_widths[(other_widths >= b_lo) & (other_widths <= b_hi)]
     below = other_widths[other_widths < b_lo]
     above = other_widths[other_widths > b_hi]
@@ -833,6 +907,11 @@ def main() -> int:
     args = ap.parse_args()
     if getattr(args, "level", None) is not None and args.level <= 0:
         ap.error("--level must be positive (its sign follows the polarity)")
+    if args.cmd == "segments":
+        try:
+            check_rates(args.nominal, args.data)
+        except ValueError as error:
+            ap.error(str(error))
     if args.cmd == "analyze":
         return analyze(args.npz)
     if args.cmd == "suggest":
