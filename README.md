@@ -85,7 +85,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   points in format P (`TDF P`, `TRA?`), in the analyzer's amplitude unit;
   `preset()` is `IP`; `identity()`, `serial_number()` and
   `firmware_revision()`.  A device clear presets the analyzer, so opening
-  it does, and so does a sweep that timed out.  The module's docstring
+  it sends none and keeps the front panel's setup; a sweep that timed out
+  is cleared, and so preset.  The module's docstring
   lists what to check on an instrument.  Not tried on an instrument
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back)

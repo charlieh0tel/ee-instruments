@@ -20,8 +20,9 @@ asks for format P (`TDF P`), numbers in the amplitude unit, which the
 analyzer scales itself.
 
 A device clear presets the analyzer (chapter 5, "Program Timing" and
-"Clearing the Buffers"), so open() presets it, as does the settle() after a
-sweep that timed out.
+"Clearing the Buffers").  So open() sends none, and the setup made at the
+front panel stays: it only reads the errors left from before.  The settle()
+after a sweep that timed out does clear, and so presets.
 
 The limits are the 8560E's.  The other models of the family (8561E to 8565E,
 and the EC series) take the same commands over other frequency ranges, and
@@ -55,7 +56,7 @@ least span but zero; 100 Hz is from its description of `FB`.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import Self, TypeVar
 
 from ee_instruments.scpi import (
     FLOAT,
@@ -236,6 +237,8 @@ def commands(sweep: Sweep) -> list[str]:
 
 
 class HP8560E(MessageInstrument, SpectrumAnalyzer):
+    # A device clear would preset it.
+    CLEAR_ON_OPEN = False
     # What CF, FA and FB take; 30 Hz is the lowest frequency specified.
     FREQUENCY_RANGE_HZ = (0.0, 2.9e9)
     # FB below the start frequency puts the start 100 Hz below it.
@@ -277,6 +280,13 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     )
     SWEEP_TIME_RANGE_S = (50e-3, 2000.0)
     ZERO_SPAN_SWEEP_TIME_RANGE_S = (50e-6, 6000.0)
+
+    def open(self) -> Self:
+        """Open without a device clear, and drop the errors left from
+        before, which a setter would take for its own."""
+        super().open()
+        self.clear_errors()
+        return self
 
     def _cleared(self) -> None:
         """Nothing: ERR? clears the errors it lists."""

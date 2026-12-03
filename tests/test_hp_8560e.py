@@ -84,9 +84,10 @@ def analyzer() -> tuple[HP8560E, Fake8560E]:
     return HP8560E(FakeManager(resource), RESOURCE).open(), resource
 
 
-def test_open_clears_the_device_and_reads_the_errors() -> None:
+def test_open_reads_the_errors_without_a_device_clear() -> None:
     _, resource = analyzer()
-    assert resource.clears
+    # A device clear would preset the analyzer.
+    assert not resource.clears
     assert resource.written == ["ERR?;"]
 
 
