@@ -340,10 +340,11 @@ Manuals are in [third_party/](third_party/); see its
     bus (IFC) and sends no device clear
 
 The adapter has no firmware until it is uploaded, at every power-up.  The
-files are not in this repository.  linux-gpib distributes them in
-<https://github.com/fmhess/linux_gpib_firmware>, directory
+files are in [third_party/keysight/](third_party/keysight/), from
+linux-gpib's <https://github.com/fmhess/linux_gpib_firmware>, directory
 `agilent_82357a/`: `82357a_fw.hex` for the 82357A,
-`measat_releaseX1.8.hex` for the 82357B.  The file is the one given
+`measat_releaseX1.8.hex` for the 82357B
+(`AGILENT_82357_FIRMWARE=third_party/keysight`).  The file is the one given
 (`load-firmware FILE`, `--firmware FILE`, `Agilent82357(firmware=...)`),
 else what `AGILENT_82357_FIRMWARE` names, else the one in
 `/usr/local/share/usb/agilent_82357a/` or `/usr/share/usb/agilent_82357a/`;
