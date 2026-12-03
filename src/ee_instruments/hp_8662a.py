@@ -24,9 +24,6 @@ from ee_instruments.signal_generator import SignalGenerator
 
 
 class HP8662A(Connection, SignalGenerator):
-    # Nothing here settles, so open makes the one link, as before.
-    ABORT_CHANNEL = False
-
     FREQUENCY_RANGE_HZ = (10e3, 1280e6)
     # Not the data sheet's, which gives the 8662A's level range as +13 to
     # -139.9 dBm (third_party/hp/8662a-8663a-data-sheet.pdf, "Level

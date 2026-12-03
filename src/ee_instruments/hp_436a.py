@@ -70,9 +70,6 @@ class InvalidReading(RuntimeError):
 
 
 class HP436A(Connection):
-    # Nothing here settles, so open makes the one link, as before.
-    ABORT_CHANNEL = False
-
     class Range(IntEnum):
         Auto = ord("9")
         Range1 = ord("1")  # Most sensitive
