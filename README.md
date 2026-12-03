@@ -445,10 +445,10 @@ trigger window is derived, what was verified on the scope) and
     line
   - `grab [FILE] [--hpgl FILE]` writes the screen as an SVG drawn from the
     HP-GL the analyzer plots (`PLOT`)
-  - `restore-state FILE [--confirm]` prints, for each adjustable value a
+  - `restore-state FILE` prints, for each adjustable value a
     command sets (`RLCAL`, `SRCCRSTK`, `SRCFINTK`, `CNVLOSS`), what the
-    analyzer has and what a `dump-state` file has; with `--confirm` it sets
-    them, refusing a file of another serial number.  `RLCAL` is then
+    analyzer has and what a `dump-state` file has, then sets them,
+    refusing a file of another serial number.  `RLCAL` is then
     stored only at the front panel (CAL, REF LVL ADJ, STORE REF LVL)
   - `dump-state [FILE]` writes, as JSON, the state, the frequency
     diagnostics and the values a query reads (`RLCAL`, the tracking
@@ -525,7 +525,7 @@ trigger window is derived, what was verified on the scope) and
     after one
   - `cal TYPE [--sex male|female] [--port2-sex male|female] [--standard
     short|open|thru] [--isolation] [--wait S]` prints the stimulus and the
-    kit a calibration would be made with; with `--confirm` it makes one
+    kit the calibration is made with, then makes it
     (`response`, `s11-1-port`, `s22-1-port`, `full-2-port`,
     `one-path-2-port`), asking on stderr for each standard to be connected
     and Enter pressed, and ends with correction on.  Set the stimulus and

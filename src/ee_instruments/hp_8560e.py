@@ -733,16 +733,12 @@ def _dumpstate(analyzer: HP8560E, args: argparse.Namespace) -> None:
 
 
 def _restorestate(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    """Print each value the analyzer has and the dump's; with --confirm,
-    set them."""
+    """Print each value the analyzer has and the dump's, then set them."""
     dumped = json.loads(args.file.read_text(encoding="ascii"))
     for command in calibration_commands(dumped):
         mnemonic = command.split(" ", 1)[0]
         has = analyzer.query(f"{mnemonic}?{TERMINATOR}")
         print(f"{mnemonic}: has {has}, dump {dumped[f'{mnemonic}?']}")
-    if not args.confirm:
-        print("nothing sent: give --confirm to set them")
-        return
     analyzer.restore_state(dumped)
     print("set; store RLCAL at the front panel: CAL, REF LVL ADJ, STORE REF LVL")
 
@@ -828,11 +824,10 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_dumpstate)
     verb = verbs.add_parser(
         "restore-state",
-        help="compare a dump-state file's adjustable values with the analyzer's;"
-        " with --confirm, set them",
+        help="print a dump-state file's adjustable values beside the analyzer's,"
+        " then set them",
     )
     verb.add_argument("file", type=Path)
-    verb.add_argument("--confirm", action="store_true", help="set the values")
     verb.set_defaults(act=_restorestate)
     verb = verbs.add_parser(
         "dump-cal",

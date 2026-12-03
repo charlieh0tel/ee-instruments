@@ -626,20 +626,16 @@ def test_restore_state_refuses_a_dump_lacking_a_value() -> None:
     assert not any(w.startswith("RLCAL ") for w in resource.written)
 
 
-@pytest.mark.parametrize("confirm", [False, True])
-def test_cli_restorestate_sets_nothing_without_confirm(
+def test_cli_restorestate_prints_each_value_and_sets_it(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    confirm: bool,
 ) -> None:
     file = tmp_path / "dump.json"
     file.write_text(json.dumps({**DUMPED, "SER?": "answer to SER?"}))
-    resource = cli(monkeypatch, "restore-state", str(file), *(["--confirm"] * confirm))
-    printed = capsys.readouterr().out
-    assert "RLCAL: has answer to RLCAL?, dump -25" in printed
-    assert ("RLCAL -25;" in resource.written) is confirm
-    assert ("nothing sent" in printed) is not confirm
+    resource = cli(monkeypatch, "restore-state", str(file))
+    assert "RLCAL: has answer to RLCAL?, dump -25" in capsys.readouterr().out
+    assert "RLCAL -25;" in resource.written
 
 
 def with_memory(resource: Fake8560E) -> bytes:
