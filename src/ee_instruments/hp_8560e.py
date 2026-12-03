@@ -24,8 +24,16 @@ analyzer scales itself.
 
 A device clear presets the analyzer (chapter 5, "Program Timing" and
 "Clearing the Buffers").  So open() sends none, and the setup made at the
-front panel stays: it only reads the errors left from before.  The settle()
-after a sweep that timed out does clear, and so presets.
+front panel stays: it asks `ID?`, then reads the errors left from before.
+The settle() after a sweep that timed out does clear, and so presets.
+
+An answer left unread stops the analyzer taking commands, and the next
+query would be answered with it.  So open() checks that `ID?` answers a
+model number; if not it reads what waits (drain(), half a second for each
+answer, no device clear) and checks again, and raises InstrumentError if
+that does not help.  Not tried: what the analyzer does with the `ID?` sent
+while an answer waits, and whether the serial poll drain() ends with is
+all the gateway refuses after the read that timed out.
 
 The limits are the 8560E's.  The other models of the family (8561E to 8565E,
 and the EC series) take the same commands over other frequency ranges, and
@@ -74,6 +82,7 @@ import argparse
 import dataclasses
 import json
 import logging
+import re
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -87,7 +96,9 @@ from ee_instruments.scpi import (
     FLOAT,
     INT,
     MS_PER_S,
+    NO_ANSWER,
     Codec,
+    InstrumentError,
     MessageInstrument,
     Parameter,
 )
@@ -347,6 +358,10 @@ READ_BYTE = "ZRDWR?"
 # answered in a message of its own, and every answer must be read: the
 # analyzer takes no command while one waits.
 READS_PER_MESSAGE = 8
+# How ID? answers begin: `HP8560E,002,007`.
+MODEL_NUMBER = re.compile(r"(HP)?856\d[A-Z]")
+# How many times open() drains and checks again.
+RESYNC_ATTEMPTS = 2
 # How long drain() waits for each answer left waiting, and the most it
 # reads.
 DRAIN_TIMEOUT_S = 0.5
@@ -498,6 +513,11 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         errors among them are the baseline: errors() tolerates those, and
         each is logged here, once."""
         super().open()
+        try:
+            self._synchronize()
+        except BaseException:
+            self.close()
+            raise
         # The hardware error codes listed when the connection opened.
         self._baseline: frozenset[int] = frozenset()
         for code in self._error_codes():
@@ -511,6 +531,47 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
                     code,
                 )
         return self
+
+    def _in_step(self) -> bool:
+        """Whether ID? is answered with a model number, and so with its
+        own answer.  A write or a read that times out is not; another
+        answer is one left waiting, and is kept in `drained`."""
+        try:
+            answer = self.identity()
+        except TimeoutError:
+            return False
+        except pyvisa.errors.VisaIOError as error:
+            if error.error_code not in NO_ANSWER:
+                raise
+            return False
+        if MODEL_NUMBER.match(answer) is not None:
+            return True
+        self.drained.append(answer)
+        return False
+
+    def _synchronize(self) -> None:
+        """Check that a query gets its own answer.  If not, answers were
+        left waiting from before, as by a read_memory() that was killed:
+        read them (drain()) and check again, RESYNC_ATTEMPTS times.
+        Raises InstrumentError if the answers are still out of step."""
+        # The answers read and dropped when the connection opened.
+        self.drained: list[str] = []
+        if self._in_step():
+            return
+        for _ in range(RESYNC_ATTEMPTS):
+            self.drained += self.drain()
+            if self._in_step():
+                logger.warning(
+                    "%s: read %d answers left waiting from before: %r",
+                    self.resource_name,
+                    len(self.drained),
+                    self.drained,
+                )
+                return
+        raise InstrumentError(
+            f"{self.resource_name}: answers out of step",
+            [f"{IDENTITY} is not answered with a model number"],
+        )
 
     def _cleared(self) -> None:
         """Nothing: ERR? clears the errors it lists."""
@@ -673,7 +734,8 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         """Read the answers left waiting, DRAIN_TIMEOUT_S for each, until
         none comes, and return them.  No device clear follows, which would
         preset: the read that timed out is aborted, where the resource
-        can."""
+        can, and a serial poll takes the gateway's refusal of the next
+        operation."""
         resource = self._resource()
         saved, resource.timeout = resource.timeout, DRAIN_TIMEOUT_S * MS_PER_S
         answers = []
@@ -692,6 +754,17 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         finally:
             resource.timeout = saved
         self._abort()
+        # Through an E5810A the operation after a read that timed out is
+        # refused.  A serial poll sends the analyzer's parser nothing, so
+        # it is the one to be refused.
+        try:
+            self.serial_poll()
+        except (pyvisa.errors.VisaIOError, TimeoutError, TypeError) as error:
+            logger.info(
+                "%s: serial poll after draining failed (%s)",
+                self.resource_name,
+                error,
+            )
         return answers
 
     def dump_state(self) -> dict[str, str | None]:
@@ -751,6 +824,12 @@ def _errors(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """Every error code listed, the hardware's and the programming ones."""
     for code in analyzer._error_codes():
         print(code)
+
+
+def _drain(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """The answers left waiting from before, which opening read."""
+    for answer in analyzer.drained:
+        print(answer)
 
 
 def _preset(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -882,6 +961,12 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_identify)
     verb = verbs.add_parser("errors", help="print and clear the error codes")
     verb.set_defaults(act=_errors)
+    verb = verbs.add_parser(
+        "drain",
+        help="print the answers left unread from before, which opening reads"
+        " when they put the answers out of step",
+    )
+    verb.set_defaults(act=_drain)
     verb = verbs.add_parser("preset", help="the preset state")
     verb.set_defaults(act=_preset)
     verb = verbs.add_parser("state", help="print the sweep's settings read back")

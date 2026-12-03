@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import pyvisa
 from fake_scpi import FakeManager, FakeResource
+from pyvisa.constants import StatusCode
 
 from ee_instruments import hp_8560e
 from ee_instruments.hp_8560e import (
@@ -96,6 +97,11 @@ class Fake8560E(FakeResource):
             else:
                 self.answers[f"{header}?"] = value
 
+    def read_stb(self) -> int:
+        """Refused, as any operation, after a read that timed out."""
+        self._unstall(pyvisa.errors.VisaIOError(StatusCode.error_io))
+        return super().read_stb()
+
     def _answer(self, query: str) -> str:
         if query == "ERR?":
             answer = ",".join([*self.persistent, *self.errors]) or "0"
@@ -115,11 +121,64 @@ def analyzer(*persistent: str) -> tuple[HP8560E, Fake8560E]:
     return HP8560E(FakeManager(resource), RESOURCE).open(), resource
 
 
-def test_open_reads_the_errors_without_a_device_clear() -> None:
-    _, resource = analyzer()
+def test_open_asks_the_model_and_reads_the_errors_without_a_device_clear() -> None:
+    spectrum, resource = analyzer()
     # A device clear would preset the analyzer.
     assert not resource.clears
-    assert resource.written == ["ERR?;"]
+    assert resource.written == ["ID?;", "ERR?;"]
+    assert spectrum.drained == []
+
+
+@pytest.mark.parametrize("stalls", [False, True])
+def test_open_reads_the_answers_left_waiting_from_before(
+    stalls: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """As a read_memory() that was killed leaves them: the first query
+    would be answered with a byte, and every one after with the answer to
+    the one before."""
+    resource = Fake8560E()
+    resource.stalls = stalls
+    resource.answers["SER?"] = "3517A01898"
+    resource.output.extend(["255", "17"])
+    with caplog.at_level(logging.WARNING):
+        spectrum = HP8560E(FakeManager(resource), RESOURCE).open()
+    assert spectrum.drained == ["255", "17", resource.idn]
+    assert "read 3 answers left waiting from before" in caplog.text
+    assert not resource.clears
+    assert not resource.output
+    assert resource.timeout == spectrum.TIMEOUT_S * MS_PER_S
+    assert spectrum.identity() == resource.idn
+    assert spectrum.serial_number() == "3517A01898"
+    assert spectrum.hardware_errors() == []
+
+
+def test_open_refuses_an_analyzer_whose_answers_stay_out_of_step() -> None:
+    resource = Fake8560E()
+    resource.idn = "17"
+    with pytest.raises(InstrumentError, match="answers out of step"):
+        HP8560E(FakeManager(resource), RESOURCE).open()
+    assert resource.closed
+    assert not resource.clears
+
+
+@pytest.mark.parametrize("model", ["HP8560E,002,007,UK6", "HP8563EC", "8565E"])
+def test_open_takes_the_family_s_model_numbers(model: str) -> None:
+    resource = Fake8560E()
+    resource.idn = model
+    assert HP8560E(FakeManager(resource), RESOURCE).open().drained == []
+
+
+def test_cli_drain_prints_what_opening_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = Fake8560E()
+    resource.output.extend(["255", "17"])
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert hp_8560e.main(["drain"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["255", "17", resource.idn]
+    assert not resource.output
 
 
 def test_set_sweep_sends_center_then_span_and_reads_nothing_back() -> None:
