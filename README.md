@@ -1,6 +1,6 @@
 # ee-instruments
 
-Python drivers for lab test equipment over GPIB/VISA/serial.
+Python drivers for lab test equipment over GPIB/VISA.
 
 ## Setup
 
@@ -34,8 +34,8 @@ uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml
 
 As a library: `from ee_instruments.keysight_mso import KeysightMSO`.  The
 package is typed (`py.typed`) and checked with `mypy --strict`.  Extras
-beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plot`
-(rf_sensors/runs/).
+beyond the core drivers: `cal` (pandas, which no module of the package
+imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
 
 ## Instruments
 
@@ -44,23 +44,28 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   with an instrument**: on an 82357A and an 82357B with nothing on the
   bus, the firmware upload, the bring-up, and a timeout at an address
   nobody is at were; the rest is from the linux-gpib `agilent_82357a`
-  driver's use of the protocol and run only against a fake adapter; the
-  module's docstring lists what to check.  `Agilent82357` stands where a pyvisa
+  driver's use of the protocol and the firmware's code
+  ([docs/agilent_82357_protocol.md](docs/agilent_82357_protocol.md)), and
+  run only against a fake adapter; the module's docstring lists what to
+  check.  `Agilent82357` stands where a pyvisa
   resource manager does, so every driver here works through it:
   `HP8560E(Agilent82357(), "GPIB0::11::INSTR")`.  The first resource
   opened finds the one adapter, uploads its firmware if it has none,
-  resets it, takes system control (address 21 unless `address=` says
+  sets it up, takes system control (address 21 unless `address=` says
   otherwise), pulses IFC and asserts REN.  A resource writes with EOI on
   the last byte, reads to EOI or the read termination or a count, and
   clears with a selected device clear; `read_stb()` is a serial poll; a
-  read or write that times out is
-  aborted and raises pyvisa's timeout error.  Primary addresses only; no
-  service requests, one adapter.  `parse_intel_hex()`
-  reads a firmware file; `find_adapters()` and `load_firmware()` are the
-  command's verbs
+  read or write that times out is aborted and raises pyvisa's timeout
+  error, and a read that ends with the adapter not addressed raises
+  `AdapterError`; another USB error (an adapter unplugged) is
+  `usb.core.USBError`.  Primary addresses only; no service requests, one
+  adapter.  `parse_intel_hex()` reads a firmware file; `find_adapters()`
+  and `load_firmware()` are the command's verbs
 - **calibration_file** -- `SavedCalibration`, a network analyzer's
-  calibration as read from it: the identity, the date, the type, the kit,
-  the stimulus and the error coefficient arrays; `json()` is its file's
+  calibration as read from it: the identity, the date, the type, the
+  measurement it was made on, a response calibration's standard if
+  given, the kit, the stimulus and the error coefficient arrays (file
+  version 2; a version 1 file, which has no measurement, is read); `json()` is its file's
   text and `parse()` reads one, refusing what is not of the form
 - **calibration_kit** -- `parse()` reads a calibration kit definition, a
   TOML file, as a `Kit`: a label, the analyzer's built-in kit it
@@ -81,8 +86,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   (a `Trigger`), `autozero()`, and `terminals()`, the front or rear inputs
   in use.  `read_value()` is one reading, `read_values()` all of them
   (`READ?`); with a bus trigger, `initiate()`, `trigger()` (`*TRG`), then
-  `fetch_values()` (`FETCh?`).  The resource's timeout must cover every
-  reading
+  `fetch_values()` (`FETCh?`).  Each of the three takes `timeout_s` (the
+  class's `TIMEOUT_S` unless given) for a long measurement; a reading
+  that does not come raises `TimeoutError` after `recover()`, which ends
+  the measurement by a device clear and drops a late answer
 - **function_generator** -- `FunctionGenerator`, the interface every
   function generator implements: `set_waveform()` takes a `Waveform`
   (function, the load it drives, frequency, amplitude in Vpp, Vrms or dBm,
@@ -93,13 +100,17 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 - **hpgl** -- `svg()` draws HP-GL plotter instructions as an SVG picture,
   cropped to what is drawn: lines by pen and line type, labels with their
   size and direction, the scaling points and user units; an instruction
-  it does not take is skipped and logged.  The plotter's defaults, dash
+  it does not draw is skipped and logged, whatever its parameters; a
+  number with an exponent raises `ValueError`, HP-GL having none.  The plotter's defaults, dash
   patterns and pen colors are not from an instrument's manual
 - **hp_33120a** -- HP 33120A function / arbitrary waveform generator, a
   `FunctionGenerator` by SCPI: a waveform goes in one `APPLy`, with nothing
-  read back; the output is held off by a burst waiting for a bus trigger
-  nobody sends, which leaves the offset on it and does not work for noise
-  or DC; `output()` reads whether it is held; `set_sync()` and `sync()` are
+  read back; frequencies are from 100 uHz; the output is held off by a
+  burst waiting for a bus trigger nobody sends, which leaves the offset on
+  it and does not work for noise or DC: `set_output(False)` reads the
+  carrier (`FREQ?`), refuses one outside a burst's 10 mHz to 5 MHz and
+  sets the burst count the carrier needs (`BM:NCYC`); `output()` reads
+  whether it is held; `set_sync()` and `sync()` are
   the SYNC terminal.  Not tried on an instrument
 - **hp_34401a** -- HP 34401A multimeter, and the Keysight 34461A, which
   answers its commands the same: a `Dmm` that refuses an integration time or
@@ -113,41 +124,57 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 - **hp_8560e** -- HP 8560E spectrum analyzer, 30 Hz to 2.9 GHz, a
   `SpectrumAnalyzer` by its own commands, not SCPI (`CF`, `SP`, `FA`, `FB`,
   `RL`, `AT`, `RB`, `VB`, `ST`, `DET`), from the user's guide, 08560-90158:
-  a setter waits (`DONE?`) and raises if the analyzer lists a programming
-  error (`ERR?`, codes 100 to 199), with nothing read back; its hardware
-  errors, which can persist, are logged once and read with
-  `hardware_errors()`; `take_sweep()` is `SNGLS`, `TS` and a
-  bounded wait; `peak()` is `MKPK HI`, `MKF?` and `MKA?`; `trace()` is 601
+  a setter waits (`DONE?`) and raises if the analyzer lists an error
+  (`ERR?`) that was not listed when the connection opened: a programming
+  error (100 to 199), a hardware fault or a user error (900 to 999), with
+  nothing read back; the hardware errors listed at open, which can
+  persist, are logged once then, and `hardware_errors()` reads them all;
+  `take_sweep()` is `SNGLS`, `TS` and a bounded wait, and raises
+  likewise; `peak()` is `MKPK HI`, `MKF?` and `MKA?`; `trace()` is 601
   points in format P (`TDF P`, `TRA?`), in the analyzer's amplitude unit;
   `preset()` is `IP`; `identity()`, `serial_number()` and
-  `firmware_revision()`; `plot()` is the display as HP-GL and `dump_state()`
-  the state and the values that have a query; `restore_state()` sets those
-  of them a command sets; `read_memory()` reads the configuration memory,
-  which holds the calibration constants, by undocumented commands.  A device clear presets the analyzer, so opening
-  it sends none and keeps the front panel's setup; a sweep that timed out
-  is cleared, and so preset.  A value out of range is clamped by the
-  analyzer without an error, so the checks before sending are the only
-  ones.  Tried on an 8560E; the module's docstring says what was
+  `firmware_revision()`, and `options()`, those `ID?` lists; `plot()` is
+  the display as HP-GL; `dump_state()` is the state and the values that
+  have a query, stopping at one not answered (the device clear after it
+  presets); `restore_state()` sets those of them a command sets, each
+  parsed as a number, checked against the command's range and written
+  anew, and passes over the tracking generator's on an analyzer without
+  Option 002; `read_memory()` reads the configuration memory, which holds
+  the calibration constants, or the program ROM, by undocumented commands,
+  and reads every answer however it ends, but for a timeout; `drain()`
+  reads answers left unread.  A device clear presets the analyzer, so
+  opening it sends none and keeps the front panel's setup: it asks `ID?`,
+  which must answer a model number, reads answers left waiting from
+  before if it does not (`InstrumentError` if that does not help), then
+  reads the errors; a sweep that timed out is cleared, and so preset.  A
+  value out of range is clamped by the analyzer without an error, so the
+  checks before sending are the only ones.  Tried on an 8560E; the
+  module's docstring says what was and what was not (among it `drain()`,
+  opening with an answer left waiting, and an error that is not a
+  programming error raising)
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back), each a `Connection`:
-  `HP8662A(resource_manager, resource_name)`, as every driver here (it
-  took a resource name alone, and python-vxi11 made the connection).
+  `HP8662A(resource_manager, resource_name)`, as every driver here.
   Opening sends nothing, `reset()` is a device clear and closing returns
-  the generator to local.  The resource's `::INSTR` is in capitals, as
-  pyvisa takes it.  Used on generators through python-vxi11; not tried
-  through pyvisa
+  the generator to local.  `set_power()` keeps the level for
+  `set_output(True)` while the output is off and sends it at once while
+  it is on.  The resource's `::INSTR` is in capitals, as pyvisa takes it.
+  Used on generators through python-vxi11; not tried through pyvisa
 - **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`);
   noise rejection is its hysteresis percentage, read back as on at the
   most and off at the least, `ValueError` at one between; `continuous()` and `reference_check()` read `INIT:CONT` and
   `ROSC:EXT:CHEC`
 - **hp_436a** -- HP 436A power meter, a `Connection` by its single-character
   program codes: `HP436A(resource_manager, resource_name)`, as every
-  driver here (it took a resource name alone, and python-vxi11 made the
-  connection).  Opening sends a device clear and closing returns the
+  driver here.  Opening sends a device clear and closing returns the
   meter to local; `zero_meter()`, `read_with_settling_dBm()` and
-  `reading()` (it was `read()`), a 14-byte output message read by count.
-  A reading that does not come raises `NoReading`; `TimeoutError` is a
-  zero or a reading that did not settle in the time given.  The
+  `reading()`, a 14-byte output message read by count.  A reading that
+  does not come raises `NoReading`; one whose status is not measurement
+  valid, or whose mode is not the one asked, raises `InvalidReading`
+  (`reading()` for any message, `read_with_settling_dBm()` for the
+  settled one); bytes that are not an output message raise `BadMessage`;
+  `TimeoutError` is a zero or a reading that did not settle in the time
+  given.  The
   resource's `::INSTR` is in capitals, as pyvisa takes it.  Used on a
   meter through python-vxi11; not tried through pyvisa
 - **hp_5334** -- HP 5334A and 5334B universal counters, 100 MHz, by HP-IB
@@ -158,17 +185,23 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `Slope`, `Coupling` and `Attenuation`.  `configure()` takes a `Setup` (a
   `Function`, and optionally `Inputs`, a `Gate` and `Arming`), checked
   against the model's limits and what the function disallows before
-  anything is sent, the function first; `set_inputs()`, `set_gate()` and
+  anything is sent, the function first and a restart (`RE`) last, but in
+  a totalize; no arming code goes to the voltmeter, trigger-levels and
+  peaks functions, which disallow them all; a level off its 20 mV step or
+  a gate time off 1 ms is refused; `set_inputs()`, `set_gate()` and
   `set_arming()` send one group.  A setter asks for the error (`TE`) and
   raises if there is one, after a device clear, which ends the error state;
-  nothing is read back, the counter having no query of a setting.
+  a measurement read in the error's place is dropped; nothing is read
+  back, the counter having no query of a setting.
   `reading()` is the next measurement, with a bound, as a `Reading` (its
   kind and value; an overflow is a kind); `read_ti()` is seconds, or `None`
   for none in time; `levels()` and `peaks()` select the read-levels
   functions; `status()` is the status byte by a serial poll;
   `initialize()` is `IN`, `restart()` `RE`; `set_math()`, `set_hold()`
-  (`WA`), `store()` and `recall()` (5334A).  Opening it sends a device
-  clear, which changes no setting
+  (`WA`), `store()` and `recall()` (5334A).  Opening it asks for the
+  error (`TE`, kept as `error_at_open`), then sends a device clear, which
+  changes no setting but aborts the measurement in progress and zeroes a
+  totalize count
 - **hp_8753a** -- HP 8753A vector network analyzer, a `NetworkAnalyzer`
   by its HP-IB mnemonics (not SCPI).  Written from the manual; not tried
   on an instrument, and its docstring lists what to check on one.  A
@@ -185,14 +218,20 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `data()` reads the trace in binary (`FORM2;OUTPDATA;`, 32-bit
   floating point behind a `#A` header and a two-byte length), then
   clears the device, or in ASCII (`FORM4;OUTPDATA;`) with
-  `binary=False` or `binary_data` false;
+  `binary=False`;
   `frequencies_hz()` is worked out from the stimulus; `measure_each()`
   refuses forward and reverse S-parameters together without an 85046A/B
-  test set; `plot()` reads the display as HP-GL (`OUTPPLOT`), which
+  test set; `measure_columns()` is `measure_each()` with whether
+  correction was on for each measurement, read once it is selected (a
+  calibration is of one parameter, p. 5-9): it raises `Uncorrected` for
+  an uncorrected measurement, and for several measurements without a
+  two-port calibration, unless `uncorrected=True`; `plot()` reads the display as HP-GL (`OUTPPLOT`), which
   `hpgl.svg()` draws.  `set_frequency_list()` replaces the frequency
   list (`ListSegment`s: 30 segments and 1632 points at most) and selects
-  the list sweep; the caller says how many segments the list has, which
-  no query reads.  `set_power_sweep()` (`PowerSweep`) and
+  the list sweep; the caller says how many segments the list has
+  (`existing`, required), which no query reads, and the points are then
+  read (`POIN?`): a total that is not the new segments' raises
+  `SettingsMismatch`.  `set_power_sweep()` (`PowerSweep`) and
   `set_cw_time_sweep()` (`CwTimeSweep`) set the sweeps at one frequency;
   `stimulus_values()` is then each point's dBm or seconds, where
   `frequencies_hz()` raises; `cw_frequency_hz()`.  `channel()` is the
@@ -213,7 +252,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   the analyzer reports an error and leaves `channel()` `None`.
   `set_limit_table()` replaces the active
   channel's limit table (`LimitSegment`s: a stimulus value, upper and
-  lower limits and a `LimitType`, sloping, flat or point; 15 at most);
+  lower limits and a `LimitType`, sloping, flat or point; 15 at most),
+  given likewise how many segments the table has (`existing`, required);
+  nothing then checks the table;
   `set_limit_lines()`, `set_limit_test()` and `limits()` (a
   `LimitState`); `limit_results()` (`OUTPLIML`: a `LimitPoint` a point,
   pass, fail or untested, which `verdict()` sums up),
@@ -223,8 +264,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
     (7 mm, 3.5 mm, type N 50 ohm, type N 75 ohm) or the user kit and
     checks it is selected; `kit()` reads which is; `define_kit()` sends a
     `calibration_kit.Kit` as the user kit (`kit_commands()`: the base kit,
-    `MODI1`, each standard's `DEFS`, type, C0 to C3 and offsets, `LABK`,
-    `KITD`, `SAVEUSEK`) and selects it.  A preset selects the 7 mm kit
+    `MODI1`, each standard's `DEFS`, type, C0 to C3 and offsets, `COAX`,
+    a load's `FIXE`, `LABK`, `KITD`, `SAVEUSEK`) and selects it.  A preset selects the 7 mm kit
   - Calibration: `calibrate()` makes a response, S11 one-port, S22
     one-port, full two-port or one-path two-port calibration of the
     active channel at its stimulus (`calibration_steps()`): it calls
@@ -235,14 +276,21 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
     a full two-port or S22 calibration needs an 85046A/B test set
   - Saved calibrations: `calibration_type()` reads which calibration
     the channel has; `read_calibration()` reads it as a
-    `calibration_file.SavedCalibration`, its error coefficient arrays in
-    ASCII (`FORM4;OUTPCALCnn;`), and refuses with correction off;
-    `restore_calibration()` checks the type, the number of arrays and
-    their points before sending, sets the stimulus, checks the number of
-    points, sends the type and each array (`INPUCALCnn`), `SAVC`, takes a
-    sweep, turns correction on and checks that it is
+    `calibration_file.SavedCalibration`, with the measurement it is on
+    and its error coefficient arrays in ASCII (`FORM4;OUTPCALCnn;`), and
+    refuses with correction off, or (`NotRestorable`) in a list, power or
+    CW-time sweep; `restore_calibration()` checks the type, the number of
+    arrays and their points before sending, sets the stimulus, checks the
+    number of points, selects the measurement, sends the type and each
+    array (`INPUCALCnn`, each written within 60 s or `TimeoutError`
+    after a device clear), `SAVC`, takes a sweep, turns correction on and
+    checks that it is
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
-  (THD, THD+N, SINAD, with its filters), nothing read back; refuses an
+  (`configure_distortion()`: THD, THD+N, SINAD, with its filters), nothing
+  read back; a set fundamental (20 Hz to 20 kHz), the cutoffs (20 Hz to
+  50 kHz), the highest harmonic (2 to 64) and SINAD in percent are refused
+  before anything is sent; the shaping filter is a `Shaping`; the
+  acquisition of the fundamental is checked for errors; refuses an
   integration time or aperture outside its limits; `configure_trigger()` also
   turns continuous initiation off
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter
@@ -261,31 +309,43 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   reject), `set_main_timebase()`, `set_acquire_type()`
   (normal, average with its count, high resolution, peak),
   `set_segmented()` and `set_real_time()` (segmented memory, with
-  `segment_count()`, `select_segment()`, `segment_time_tag()`),
+  `segment_count()`, `select_segment()`, `segment_time_tag()`), each
+  ending any acquisition first (`end_acquisition()`: `:STOP`, then the
+  status polled, with a bound, until the scope takes commands),
   `set_canfd_channel()` and `set_decode_display()`;
   `setup()` and `load_setup()` (every setting, saved and restored);
   `solo_channel()` (one analog channel displayed, the pods off) and
   `prepare_channel()` (mask test off, `*RST`, the channel solo, its
-  `Input` and probe ratio); `setup_canfd_decode()` (`CanFdBus`: bit
+  `Input` and probe ratio, both read back); `reset()` turns the mask test
+  off before `*RST`; `setup_canfd_decode()` (`CanFdBus`: bit
   rates, sample points, threshold; a `CanTrigger`); `wgen_arb()` (an
-  arbitrary waveform on the built-in generator).  A setup raises
-  `ValueError` when made with values the scope would not take.  Getters
+  arbitrary waveform on the built-in generator, 8192 points at most).  A
+  setup raises `ValueError` when made with values the scope would not
+  take, a `CanFdBus` and a `GlitchTrigger` by the programmer's guide's
+  limits.  Getters
   read what the scope has, as types of their own that take any state:
   `channel()` (a `ChannelState`), `timebase()` (a `TimebaseState`, with the
   mode), `trigger_mode()`, `edge_trigger()`, `glitch_trigger()`,
   `acquire_type()`, `averages()`, `acquire_mode()`, `segments()`,
   `selected_segment()`, `can_decode()`, `can_trigger()`,
   `decode_display()`, `wgen_output()`, `wgen_points()`, `mask_test_on()`,
-  `run_state()`.  What starts or stops an acquisition, starts the eye
+  `run_state()`, `triggered()` (the trigger latch, `:TER?`).  What starts or stops an acquisition, starts the eye
   test or switches the generator's output is written without `*OPC?`: `run()`, `single()`,
   `stop()`, and, the error queue then checked, `wgen_arb()`'s output,
   `wgen_off()` and `start_canfd_eye()`; `stop_mask_test()` raises if the
   test is still on afterwards;
   `acquire_single()` waits for a single acquisition by polling status
-  queries that answer at once; `waveform()` fetches a channel's record as
+  queries that answer at once, and ends the acquisition if it does not
+  finish in time or is cancelled; `get_png()`, `get_lister()`, `setup()`
+  and `get_mask()` raise `TimeoutError` for a block query left
+  unanswered, the connection then settled; `load_mask()` and
+  `load_setup()` wait with `*OPC?`; `waveform()` fetches a channel's record as
   times and volts, scaled by its `Preamble`, and refuses a zoomed timebase;
   `measure_channel()` makes a
-  `Measurement`, infinite when the scope cannot measure it
+  `Measurement`, infinite when the scope cannot measure it.  Tried on an
+  MSO-X 4054A over the LAN, `end_acquisition()` and `triggered()`
+  included; not tried on it: a block query's `TimeoutError`, and
+  `reset()`'s mask test off
 - **network_analyzer** -- `NetworkAnalyzer`, the interface a vector
   network analyzer implements: `set_stimulus()` takes a `Stimulus` (a
   linear or log frequency sweep by start and stop, or `Stimulus.centered()`
@@ -299,7 +359,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   several measurements, `TWO_PORT` being a Touchstone two-port file's
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; a
   setter raises if the generator queues an error and reads nothing back;
-  `output()`, `frequency_hz()`, `power_dBm()` and `fm()` read what it has
+  `output()`, `frequency_hz()`, `power_dBm()` and `fm()` read what it has.
+  Not tried on an instrument as it is now
 - **signal_generator** -- `SignalGenerator`, the interface every generator
   implements: frequency, power, output and internal FM, each model's ranges checked
   before anything is sent
@@ -310,9 +371,12 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `ScpiInstrument`, the base for SCPI drivers: device clear,
   stale-output flush and error-queue drain on open; `reset()` (`*RST`,
   waited for); `settle()`, after a timed-out read, aborts the pending
-  operation where the resource can (its own `abort()`, or `vxi11_link`),
-  then a device
-  clear, tried twice for an E5810A gateway;
+  operation where the resource can (its own `abort()`, or, for a driver
+  whose `ABORT_CHANNEL` is true, `vxi11_link`), then a device
+  clear, tried twice for an E5810A gateway; `flush()` raises
+  `EndlessOutput` after 100 messages or 10 s, so it is not for an
+  instrument that answers every read; an `open()` that fails closes the
+  resource; every I/O error of a read is raised as `TimeoutError`;
   `read_bytes()` reads a count of bytes as they come and
   `write_bytes()` sends bytes as they are; `serial_poll()` reads the
   status byte of a resource that has one; `local()` returns the instrument
@@ -330,10 +394,13 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 - **vxi11_link** -- what pyvisa-py's VXI-11 session leaves out.  `local()`
   is `device_local` for a resource's link.  The abort channel is for a
   resource behind
-  a LAN/GPIB gateway (`TCPIP::<gateway>::gpib0,<address>::INSTR`): unless
-  the driver's `ABORT_CHANNEL` is false, opening such a resource makes a second link to
+  a LAN/GPIB gateway (`TCPIP::<gateway>::gpib0,<address>::INSTR`): only
+  for a driver whose `ABORT_CHANNEL` is true (it is false unless set, and
+  no driver sets it true), opening such a resource makes a second link to
   the device, destroyed at once, to learn the abort port, and
   `GatewayLink.abort()` calls `device_abort` for the resource's link.
+  `scpi` imports this module only when it uses it; it uses pyvisa-py's
+  internals, so pyvisa-py is held to 0.8 (`pyproject.toml`).
   **The abort is not tried on a gateway**; the module's docstring lists what to check
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface every swept
   analyzer implements: `set_sweep()` takes a `Sweep` (frequencies as a
@@ -373,8 +440,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `# HZ S RI R 50`, comment lines first, a two-port line in the order
   S11 S21 S12 S22; `ports_of()` is a suffix's number of ports
 
-[bench/](bench/) has a script per instrument that exercises it on the bench
-(`uv run python bench/hp_436a.py [RESOURCE]`); the drivers' tests use fakes.
+[bench/](bench/) has a script for most instruments that exercises it on
+the bench (`uv run python bench/hp_436a.py [RESOURCE]`; none for
+hp_53132a, keysight_53230a, e5810a, agilent_82357); the drivers' tests use
+fakes.  `bench/hp_8753a.py` presets nothing and changes no stimulus.
 
 Manuals are in [third_party/](third_party/); see its
 [NOTICE](third_party/NOTICE) for sources and licensing.
@@ -387,8 +456,12 @@ Manuals are in [third_party/](third_party/); see its
     GPIB address and the clients connected, from the status and
     configuration pages
   - `list` prints the instruments the gateway found last, each as its SICL
-    address and its VISA resource name, from the instruments page; no scan
-  - `find [--timeout S]` submits that page's Find, and prints the same.
+    address and its VISA resource name, by a plain GET of the instruments
+    page, which asks for no scan.  **Not tried**; that the gateway then
+    drives nothing is not checked
+  - `find [--timeout S]` submits that page's Find, and prints the same;
+    the answer is waited for the timeout at each of 31 addresses plus
+    15 s, 180 s at least.
     **Not tried**: it makes the gateway address every address of its bus
 
   `status()`, `listed()` and `find()` are the same from Python.  Read from
@@ -467,7 +540,10 @@ The listings are not in the repository; the annotation files
   channel's input impedance (`--impedance Z1,Z2`, required: it depends on the
   cabling); reads each channel's settings back, prints them and takes a few
   readings.  A setting the counter refuses is an error; one it has otherwise
-  than asked is a warning on stderr.  `--reference internal|external` also
+  than asked is a warning on stderr.  An error (a level from the scope
+  beyond the counter's range, a refused setting, another model, no valid
+  external reference, a timebase read back otherwise, no answer) is a line
+  on stderr and exit status 1.  `--reference internal|external` also
   sets the timebase, checks an external reference and prints the timebase
   read back; without it the timebase is left as it is.  `--channel C` sets
   counter channel C alone, with no abort or reset, and prints it as read
@@ -479,9 +555,11 @@ The listings are not in the repository; the annotation files
   `TCPIP::e5810a::gpib0,3::INSTR`, 3 being the address one ships at;
   `--model 5334A|5334B`, by default the 5334A).  Not tried on an
   instrument.  Opening it sends a device clear, which keeps the front
-  panel's setup:
+  panel's setup, aborts the measurement in progress and zeroes a totalize
+  count: a totalize started by one run cannot be read by the next:
   - `identify` (what `ID` answers), `status` (the status byte's bits, by a
-    serial poll), `errors` (print the error, if any, and clear it),
+    serial poll), `errors` (print the error the counter was in when
+    opened, if any; opening's device clear clears errors 1.0 to 4.4),
     `initialize` (the power-on state, `IN`), `restart` (a new measurement,
     `RE`), `hold on|off` (wait for each reading to be read, `WA`)
   - `configure FUNCTION` selects a function (`frequency-a`, `frequency-b`,
@@ -494,7 +572,8 @@ The listings are not in the repository; the annotation files
     same for b; `--common`; `--filter`), the gate (`--gate-time S`,
     `--single-cycle`, `--average`) and the external arming (`--start-arm`,
     `--stop-arm positive|negative`); what the function disallows is
-    refused before anything is sent
+    refused before anything is sent, as is a level off its 20 mV step or
+    a gate time off 1 ms; it ends with a restart (`RE`), but in a totalize
   - `read [--count N] [--wait S]` prints readings, one a line (hertz,
     seconds, volts, a ratio or a count; `overflow` for one)
   - `levels` prints the trigger levels of A and B and `peaks peaks-a|peaks-b`
@@ -510,14 +589,23 @@ The listings are not in the repository; the annotation files
 
 - **canfd_eye_test** -- CAN FD eye-diagram mask test for any nominal/data bit
   rate (Keysight only ships 500k/4-10M masks); writes `.msk` files, or with
-  `--scope` loads the mask and runs the eye test
+  `--scope` loads the mask and runs the eye test; refuses a trigger
+  window, computed or given (`--window`), that can hold another recessive
+  pulse
 - **canfd_frame_gen** -- plays valid CAN FD frames (optionally with a fault,
   slow edges, or several senders) on the scope's built-in wavegen, for
   testing without a bus
 - **canfd_trigger_check** -- measures the bus's BRS widths, suggests the eye
   test's trigger window, and checks that every trigger lands on a BRS bit
+  (`segments`, `analyze`, `suggest`), at any rates with data at least
+  twice nominal; `segments` does a Default Setup first unless given
+  `--no-reset` (which the wavegen's frame needs: the setup turns the
+  wavegen off); leaves segmented memory however the capture ends, unless
+  a query went unanswered
 - **canfd_monitor** -- counts CAN FD frames, error frames, spec errors and bus
-  utilization with the scope's decoder, until Ctrl-C
+  utilization with the scope's decoder, until Ctrl-C or for `--seconds`;
+  saves the totals, then a screenshot, and the decoder's lister only if
+  the fault triggered on came
 - **keysight_mso** -- the scope from the command line, by SCPI
   (`--scope RESOURCE`, the bench's scope by default): `identify` prints its
   `*IDN?` answer; `errors` prints and empties the error queue; `grab [FILE]`
@@ -526,12 +614,20 @@ The listings are not in the repository; the annotation files
   first and restoring whether the scope was running:
   `uv run keysight_mso save setup.bin`
 - **keysight_mso_grab** -- writes a screenshot to stdout, fetched from the scope's
-  web interface (network only; takes a hostname, not a VISA resource):
+  web interface (network only; takes a hostname, not a VISA resource, and
+  has no `--help`: any argument is the hostname):
   `uv run keysight_mso_grab [host] > screen.png`
 
 These tools hold no SCPI of their own: each scope setting is a `KeysightMSO`
-method, which reads it back.  The `.msk` text `canfd_eye_test` writes is the
-scope's mask-file format, whose setup section is SCPI the scope runs itself.
+method, which raises if the scope queues an error; nothing is read back
+but the input and probe ratio `prepare_channel()` sets.  Tried on the
+scope over the LAN as they are now, on the wavegen's frame at 1M/2M:
+`canfd_frame_gen`, `canfd_eye_test`, `canfd_monitor`, and
+`canfd_trigger_check segments` with a capture that completes, one that
+times out and one interrupted, each leaving the scope stopped in real-time
+mode with no error; not over USB, and not at other rates.  The `.msk` text
+`canfd_eye_test` writes is the scope's mask-file format, whose setup
+section is SCPI the scope runs itself.
 
 Pass the scope with `--scope RESOURCE`:
 
@@ -553,11 +649,15 @@ trigger window is derived, what was verified on the scope) and
 
 - **hp_8560e** -- the HP 8560E from the command line, by HP-IB
   (`--analyzer RESOURCE`, by default the bench's, at address 11).  Opening
-  it sends no device clear, so the front panel's setup stays:
+  it sends no device clear, so the front panel's setup stays; it asks
+  `ID?` and reads any answers left unread from before:
   - `identify` (model and options, serial number, firmware), `errors` (print
-    and clear the error codes), `preset`, `state` (the sweep read back)
+    the error codes listed when opened and since; reading clears them),
+    `drain` (print the answers left unread from before, which opening
+    read), `preset`, `state` (the sweep read back)
   - `sweep --center HZ --span HZ` or `--start HZ --stop HZ`, with
-    `--reference-level DBM`, `--detector`, `--attenuation DB`, `--rbw HZ`,
+    `--reference-level DBM`, `--detector` (`normal`, `"positive peak"`,
+    `"negative peak"`, `sample`), `--attenuation DB`, `--rbw HZ`,
     `--vbw HZ`, `--sweep-time S` (each coupled when not given) and
     `--wait S`: sets the sweep, takes it and prints its peak; `peak` prints
     the trace's highest point
@@ -568,18 +668,22 @@ trigger window is derived, what was verified on the scope) and
   - `restore-state FILE` prints, for each adjustable value a
     command sets (`RLCAL`, `SRCCRSTK`, `SRCFINTK`, `CNVLOSS`), what the
     analyzer has and what a `dump-state` file has, then sets them,
-    refusing a file of another serial number.  `RLCAL` is then
+    refusing a file of another serial number; each value must be a number
+    in its command's range and is written anew; `SRCCRSTK` and `SRCFINTK`
+    are passed over on an analyzer without Option 002.  `RLCAL` is then
     stored only at the front panel (CAL, REF LVL ADJ, STORE REF LVL)
   - `dump-state [FILE]` writes, as JSON, the state, the frequency
     diagnostics and the values a query reads (`RLCAL`, the tracking
-    generator's adjusts, the conversion loss, the elapsed time)
+    generator's adjusts, the conversion loss, the elapsed time); it stops
+    at a query not answered, after which the analyzer is preset
   - `dump-cal FILE` writes the configuration memory, 8 KiB, which holds the
     serial number, the model and options and the calibration constants
     (the frequency response correction); it is read a byte at a time with
     the undocumented `ZSETADDR` and `ZRDWR?`, and takes 80 s:
     `uv run hp_8560e dump-cal cal_backups/8560E_SN<serial>_<yyyymmdd>_eerom.bin`
   - `dump-rom FILE` writes the program ROM, the firmware, 1.5 MiB, read the
-    same way; it takes hours, and a file already there is resumed
+    same way; it takes hours, and a file already there is resumed.  Not
+    yet run to its end
 
 ## Network Analyzer Tools
 
@@ -587,9 +691,9 @@ trigger window is derived, what was verified on the scope) and
   (`--analyzer RESOURCE`, by default `TCPIP::e5810a::gpib0,16::INSTR`, 16
   being its factory address).  Not tried on an instrument.  Settings are
   of the active channel (`channel 1|2`):
-  - `identify`, `errors` (print and empty the error queue), `preset`,
-    `state` (the settings read back, and the active channel if this run
-    set it: no query reads it)
+  - `identify`, `errors` (print the error queue; opening has already
+    emptied it of what was queued before), `preset`, `state` (the
+    settings read back)
   - `stimulus --start HZ --stop HZ` or `--center HZ --span HZ`, with
     `--points`, `--power DBM`, `--if-bandwidth HZ`, `--sweep-time S`
     (the fastest when not given) and `--log`; what is not given is the
@@ -604,19 +708,28 @@ trigger window is derived, what was verified on the scope) and
     marker; `marker --off`
   - `grab [FILE] [--hpgl FILE] [--softkeys]` writes the display as an
     SVG picture, drawn from the HP-GL plot the analyzer sends, to the
-    file or stdout; `--hpgl` keeps the plot as read
+    file or stdout; `--hpgl` keeps the plot as read; a plot that cannot
+    be drawn is kept as read (the `--hpgl` file, else `FILE` with
+    `.hpgl`, else `hp_8753a_plot.hpgl`) and the command exits saying
+    where
   - `touchstone FILE [--ports 1|2] [--measurement WHAT] [--count N]
     [--wait S] [--ascii] [--uncorrected]` sweeps and writes a Touchstone
     file: `.s2p`, the four S-parameters each from a sweep of its own (an
     85046A/B S-parameter test set is needed), or `.s1p`, one measurement
-    (S11 unless told).  With error correction off it refuses before any
-    sweep, unless given `--uncorrected`.  The data are read in binary
-    unless `--ascii`.  Its comments give the instrument, the date and the
-    settings, with whether correction was on
-  - `list-sweep SEGMENT... [--existing N]` replaces the frequency list
+    (S11 unless told).  It refuses a measurement no calibration corrects,
+    and a `.s2p` without a two-port calibration (full or one-path),
+    unless given `--uncorrected`; it refuses before opening a suffix that
+    is neither (unless `--ports` says), and before sweeping a sweep with
+    a frequency twice.  The data are read in binary unless `--ascii`.
+    Its comments give the instrument, the date and the settings, with
+    whether correction was on for each column and how many sweeps an
+    average is of; the analyzer is left sweeping or holding as found, on
+    the last measurement
+  - `list-sweep SEGMENT... --existing N` replaces the frequency list
     and selects the list sweep; a segment is `HZ` or `START:STOP:POINTS`,
-    and `--existing` is how many segments the list has (none after a
-    preset), which are deleted first
+    and `--existing`, required, is how many segments the list has (0
+    after a preset), which are deleted first; it raises if the sweep's
+    points are not then the segments' total
   - `power-sweep --cw HZ --start DBM --stop DBM` and `cw-time --cw HZ
     [--power DBM]`, each with `--points`, `--if-bandwidth HZ` and
     `--sweep-time S` as `stimulus` has them; `touchstone` refuses both
@@ -631,18 +744,21 @@ trigger window is derived, what was verified on the scope) and
     calibration, calibration kit or trace.  `restore-state FILE [--wait
     S]` sends it back, refusing before sending a file that is not a
     learn string, and prints what it did
-  - `limit-table [SEGMENT...] [--existing N]` replaces the active
+  - `limit-table [SEGMENT...] --existing N` replaces the active
     channel's limit table; a segment is `STIMULUS:UPPER:LOWER[:TYPE]`
     (sloping, flat or point; sloping unless told), none empties the
-    table, and `--existing` is as for `list-sweep`; `limit-lines on|off`
+    table, and `--existing` is as for `list-sweep`: with another number
+    than the table has, segments stay or the wrong ones go, and nothing
+    checks; `limit-lines on|off`
     and `limit-test on|off`; `limit-results [--failures]` prints the
     verdict (pass, fail or untested), then each point's stimulus value,
     result and limits
   - `cal-kit FILE` defines the analyzer's user calibration kit from a
     kit file ([cal_kits/example.toml](cal_kits/example.toml), all
     placeholders) and selects it; `cal-kit --select 7mm|3.5mm|n50|n75|user`
-    selects a kit.  A preset selects the 7 mm kit, so select the kit again
-    after one
+    selects a kit.  Every standard is sent as coaxial and a load as fixed
+    (`COAX`, `FIXE`, as the manual's example).  A preset selects the 7 mm
+    kit, so select the kit again after one
   - `cal TYPE [--sex male|female] [--port2-sex male|female] [--standard
     short|open|thru] [--isolation] [--wait S]` prints the stimulus and the
     kit the calibration is made with, then makes it
@@ -653,14 +769,23 @@ trigger window is derived, what was verified on the scope) and
     made at.  `--sex` is the test port's and is needed with a type N kit;
     `--standard` is what a response calibration measures; `--isolation`
     measures a two-port calibration's isolation with loads, otherwise
-    omitted
-  - `cal-save FILE` writes the calibration in use (correction must be
-    on) as JSON: the analyzer's identity, the date, the calibration's
-    type, the kit selected, the stimulus and each error coefficient array
-    as `[real, imaginary]` pairs.  `cal-restore FILE [--wait S]` sets the
-    file's stimulus, sends its calibration and turns correction on,
-    leaving the analyzer holding; it refuses, before sending, a type or a
-    number of points the analyzer does not take.  A kit's label cannot be
+    omitted.  If it stops part way (interrupt, end of input, timeout,
+    error) it exits saying what stopped it, that no calibration was
+    saved, and how to go on (RESUME CAL SEQUENCE, p. 5-11, or `cal`
+    again)
+  - `cal-save FILE [--standard short|open|thru]` writes the calibration
+    in use (correction must be on) as JSON: the analyzer's identity, the
+    date, the calibration's type, the measurement selected, what a
+    response calibration measured (`--standard`: no query reads it), the
+    kit selected, the stimulus and each error coefficient array as
+    `[real, imaginary]` pairs.  It refuses, writing nothing, a
+    calibration made in a list, power or CW-time sweep.  `cal-restore
+    FILE [--wait S] [--measurement WHAT]` sets the file's stimulus,
+    selects its measurement, sends its calibration and turns correction
+    on, leaving the analyzer holding; it refuses, before sending, a type
+    or a number of points the analyzer does not take.  A file without a
+    measurement (version 1) is read; its response calibration needs
+    `--measurement`.  A kit's label cannot be
     read from an 8753A, so the file names the kit selected, not its label
 
 ## RF Sensor Calibration
@@ -673,15 +798,22 @@ trigger window is derived, what was verified on the scope) and
   11708A is 30 +/- 0.05 dB).  It writes the readings to
   `rf_sensors/runs/sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` (or
   `--out-dir`) and the run's settings (date, sensor, generator, meter,
-  levels, POWER REF reading, notes) to a `.toml` of the same name.
+  levels, POWER REF reading, notes) to a `.toml` of the same name: the
+  settings once POWER REF is read and each reading as it is taken, so a
+  failed run keeps them.  A level outside the sensor's range is an error
+  before any instrument is opened; levels and frequencies the generator
+  cannot make are listed and left out.  Not run since the 436A and 8662A
+  drivers moved to pyvisa.
 - **measure_power** -- measures a signal with the 436A and a sensor, corrected
   by the sensor's cal factor at the signal's frequency (linear between the
   label's points): `uv run measure_power --sensor rf_sensors/sensors/<file>.toml --mhz F
   [--readings N] [--zero]`.  Set CAL ADJ first, as the label says.  Warns when
   the cal factor comes from a CF% not fully legible or found suspect (refuses
-  it with `--strict`), or a reading is outside the sensor's range.
+  it with `--strict`), or a reading is outside the sensor's range.  A
+  reading the meter marks not valid is reported on stderr and the exit
+  status is 1.  Not run since the 436A driver moved to pyvisa.
 - **rf_sensor** -- loads a sensor file and corrects a 436A reading by its cal
-  factor; no pandas needed
+  factor
 - **rf_sensors/sensors/** -- one TOML file per sensor (`<model>_SN<serial>.toml`): range,
   the levels a run measures at, and the label's data (REF CF, pad, and each
   point's MHz, CF% and Rho, with how legible the CF% was), and a photo of the
@@ -689,8 +821,10 @@ trigger window is derived, what was verified on the scope) and
 - **check_sensors** -- checks each sensor's factory cal factors against the
   calibration runs (`uv run check_sensors`), each run's raw readings corrected
   by the sensor file's cal factors as they are now: a point is suspect if a
-  run's residual exceeds the generator's level error plus mismatch, or the sensor
-  sits apart from the other sensors on the same generator and frequency;
+  run's residual exceeds the generator's level error plus mismatch (its
+  larger side, `-20 log(1 - rho_generator * rho_sensor)`), or the sensor sits apart from the
+  other sensors on the same generator and frequency, each sensor counting
+  once, by the mean of its runs;
   trusted if every run of it is within both (consistent, if its CF% was not
   fully legible: the runs agree but cannot prove it); unchecked if none
   measured it.  A sensor file's `suspect_above_mhz` (with `suspect_why`)
