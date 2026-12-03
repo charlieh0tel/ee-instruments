@@ -28,7 +28,7 @@ from ee_instruments.keysight_mso import (
     ChannelSetup,
     ChannelState,
     Coupling,
-    DecodeDisplay,
+    DecodeDisplayState,
     Edge,
     EdgeTrigger,
     EdgeTriggerState,
@@ -418,7 +418,7 @@ def test_can_decode_reads_what_the_scope_has() -> None:
         data_sample_point_pct=75.0,
         standard=FdStandard.ISO,
     )
-    assert scope.decode_display() == DecodeDisplay(bus=True, lister=Lister.SBUS1)
+    assert scope.decode_display() == DecodeDisplayState(bus=True, lister=Lister.SBUS1)
     assert scope.trigger_mode() is TriggerMode.SBUS1
 
 
@@ -439,7 +439,7 @@ def test_can_decode_reads_a_state_the_driver_does_not_set() -> None:
     assert decode.channel is None
     assert decode.signal is CanSignal.RX
     assert decode.standard is FdStandard.NON_ISO
-    assert scope.decode_display() == DecodeDisplay(bus=False, lister=Lister.ALL)
+    assert scope.decode_display() == DecodeDisplayState(bus=False, lister=Lister.ALL)
 
 
 def test_canfd_decode_dominant_high() -> None:
@@ -1265,7 +1265,7 @@ def test_set_decode_display(bus: bool, lister: bool, expected: list[str]) -> Non
     scope.set_decode_display(bus=bus, lister=lister)
     assert resource.written == [*expected, *SET_QUERIES]
     wanted = Lister.SBUS1 if lister else Lister.OFF
-    assert scope.decode_display() == DecodeDisplay(bus=bus, lister=wanted)
+    assert scope.decode_display() == DecodeDisplayState(bus=bus, lister=wanted)
 
 
 def test_the_lister_without_its_bus_raises_before_sending() -> None:

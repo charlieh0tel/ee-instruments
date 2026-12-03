@@ -8,8 +8,8 @@ from ee_instruments.dmm import (
     Dmm,
     Function,
     Terminals,
-    Trigger,
     TriggerSource,
+    TriggerState,
     same_function,
 )
 from ee_instruments.hp_34401a import HP34401A, Statistics
@@ -226,7 +226,7 @@ def test_trigger_state_reads_short_forms_and_scientific_counts() -> None:
             ":TRIG:DEL?": "+1.23460000E-02",
         }
     )
-    assert dmm.trigger_state() == Trigger(
+    assert dmm.trigger_state() == TriggerState(
         source=TriggerSource.EXTERNAL,
         count=2,
         samples=3,

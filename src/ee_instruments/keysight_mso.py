@@ -845,7 +845,7 @@ class CanDecodeState:
 
 
 @dataclass(frozen=True, kw_only=True)
-class DecodeDisplay:
+class DecodeDisplayState:
     """Where serial bus 1's decode shows, as the scope has it."""
 
     # On screen.
@@ -1087,9 +1087,9 @@ class KeysightMSO(ScpiInstrument):
         raises ValueError for the lister without the bus."""
         self.set(*_decode_display_commands(bus=bus, lister=lister))
 
-    def decode_display(self) -> DecodeDisplay:
+    def decode_display(self) -> DecodeDisplayState:
         """Where serial bus 1's decode shows."""
-        return DecodeDisplay(bus=self.get(BUS_DISPLAY), lister=self.get(LISTER))
+        return DecodeDisplayState(bus=self.get(BUS_DISPLAY), lister=self.get(LISTER))
 
     def solo_channel(self, channel: int) -> None:
         """Display only this analog channel, the others and the digital pods

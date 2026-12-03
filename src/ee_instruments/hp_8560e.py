@@ -118,7 +118,7 @@ from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
     CenterSpan,
     Detector,
-    Marker,
+    MarkerState,
     SpectrumAnalyzer,
     StartStop,
     Sweep,
@@ -702,11 +702,11 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         finally:
             resource.timeout = saved
 
-    def find_peak(self) -> Marker:
+    def find_peak(self) -> MarkerState:
         """As SpectrumAnalyzer's.  With no trace point above the peak
         threshold, the marker goes to the center of the trace."""
         self.set(PEAK_SEARCH)
-        return Marker(
+        return MarkerState(
             frequency_hz=self.get(MARKER_HZ),
             amplitude=self.get(MARKER_AMPLITUDE),
             unit=self.get(AMPLITUDE_UNIT),

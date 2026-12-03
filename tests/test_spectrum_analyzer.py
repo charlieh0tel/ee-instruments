@@ -6,7 +6,7 @@ from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
     CenterSpan,
     Detector,
-    Marker,
+    MarkerState,
     SpectrumAnalyzer,
     StartStop,
     Sweep,
@@ -55,7 +55,7 @@ class Analyzer(SpectrumAnalyzer):
     def take_sweep(self, *, timeout_s: float | None = None) -> None:
         pass
 
-    def find_peak(self) -> Marker:
+    def find_peak(self) -> MarkerState:
         raise NotImplementedError
 
     def trace(self) -> Trace:

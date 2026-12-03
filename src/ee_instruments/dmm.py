@@ -139,7 +139,7 @@ def _aperture(function: Function) -> Parameter[float]:
 
 
 @dataclass(frozen=True, kw_only=True)
-class Trigger:
+class TriggerState:
     """Triggering as the meter has it.  The delay is the one in use, the
     meter's own when `auto_delay`."""
 
@@ -286,8 +286,8 @@ class Dmm(ScpiInstrument):
             )
         )
 
-    def trigger_state(self) -> Trigger:
-        return Trigger(
+    def trigger_state(self) -> TriggerState:
+        return TriggerState(
             source=self.get(TRIGGER_SOURCE),
             count=self.get(TRIGGER_COUNT),
             samples=self.get(SAMPLE_COUNT),

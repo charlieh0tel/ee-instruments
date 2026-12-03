@@ -118,7 +118,7 @@ class SweepState:
 
 
 @dataclass(frozen=True, kw_only=True)
-class Marker:
+class MarkerState:
     """A marker's place on the trace."""
 
     frequency_hz: float
@@ -196,7 +196,7 @@ class SpectrumAnalyzer(ABC):
         in time, as when its trigger never comes."""
 
     @abstractmethod
-    def find_peak(self) -> Marker:
+    def find_peak(self) -> MarkerState:
         """Put the marker on the highest point of the trace and read it."""
 
     @abstractmethod

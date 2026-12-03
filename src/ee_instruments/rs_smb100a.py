@@ -33,7 +33,7 @@ LF_FREQUENCY_HZ = Parameter(header=":LFO:FREQ", codec=FLOAT)
 
 
 @dataclass(frozen=True, kw_only=True)
-class Fm:
+class FmState:
     """Frequency modulation as the generator has it."""
 
     on: bool
@@ -82,9 +82,9 @@ class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
             FM_ON.command(True),
         )
 
-    def fm(self) -> Fm:
+    def fm(self) -> FmState:
         """The rate is the internal LF generator's, whatever the source."""
-        return Fm(
+        return FmState(
             on=self.get(FM_ON),
             source=self.get(FM_SOURCE),
             rate_hz=self.get(LF_FREQUENCY_HZ),
