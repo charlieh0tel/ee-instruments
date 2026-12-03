@@ -42,8 +42,10 @@ from ee_instruments.scpi import (
     FLOAT,
     INT,
     Codec,
+    Mismatch,
     Parameter,
     ScpiInstrument,
+    SettingsMismatch,
     keyword,
     same_keyword,
     same_text,
@@ -1013,7 +1015,8 @@ class KeysightMSO(ScpiInstrument):
         wedge the scope), Default Setup unless reset is False, channel solo,
         then the input (coupling and impedance) and probe attenuation if
         given, for a probe the scope can't identify: *RST leaves 1 MOhm,
-        1:1.  Raises ValueError,
+        1:1.  The input and attenuation are read back: SettingsMismatch if
+        the scope has them otherwise.  Raises ValueError,
         before anything is sent, for a ratio out of range.
 
         Returns probe_info() from before the reset, with the settings asked
@@ -1039,12 +1042,35 @@ class KeysightMSO(ScpiInstrument):
             commands.append(_probe(channel).command(attenuation))
         if commands:
             self.set(*commands)
+        self._check_input(channel, input, attenuation)
         after = self.probe_info(channel)
         return (
             before[0],
             before[1] if attenuation is None else after[1],
             before[2] if input is None else after[2],
         )
+
+    def _check_input(
+        self, channel: int, input: Input | None, attenuation: float | None
+    ) -> None:
+        """Read back what prepare_channel() set: set once, and everything
+        measured after depends on it.  Raises SettingsMismatch."""
+        mismatches = []
+        if input is not None:
+            coupling = self.get(_coupling(channel))
+            if coupling != input.coupling:
+                mismatches.append(Mismatch("coupling", input.coupling, coupling))
+            impedance = self.get(_impedance(channel))
+            if impedance != input.impedance:
+                mismatches.append(Mismatch("impedance", input.impedance, impedance))
+        if attenuation is not None:
+            ratio = self.get(_probe(channel))
+            if not math.isclose(ratio, attenuation, rel_tol=RATIO_REL_TOL):
+                mismatches.append(Mismatch("probe ratio", str(attenuation), str(ratio)))
+        if mismatches:
+            raise SettingsMismatch(
+                f"{self.resource_name}: CHAN{channel}", [str(m) for m in mismatches]
+            )
 
     def check_probe(self, channel: int, before: ProbeInfo) -> None:
         if (after := self.probe_info(channel)) != before:

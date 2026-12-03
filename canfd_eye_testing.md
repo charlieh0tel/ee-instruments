@@ -45,9 +45,9 @@ the mask but does not start the test; `--no-reset` skips the Default Setup
 The upload reads the channel's probe ID and attenuation before the reset and
 again after loading, and stops with an error if they changed or the scope
 refused the impedance or attenuation asked for, so an
-AutoProbe's settings can't be silently undone. It prints the probe ID,
-attenuation and impedance the scope has; an impedance or attenuation the
-scope changed without an error is not detected otherwise. (Checked only with
+AutoProbe's settings can't be silently undone. The coupling, impedance and
+attenuation asked for are read back, and one the scope has otherwise stops
+the run. It prints the probe ID, attenuation and impedance the scope has. (Checked only with
 no probe attached so far.)
 
 ## Choosing the timing arguments
