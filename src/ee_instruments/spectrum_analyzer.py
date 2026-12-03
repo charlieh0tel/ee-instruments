@@ -19,8 +19,8 @@ class Detector(StrEnum):
 
     # The peak, and on noise the positive and negative peaks alternately.
     NORMAL = "normal"
-    POSITIVE_PEAK = "positive peak"
-    NEGATIVE_PEAK = "negative peak"
+    POSITIVE_PEAK = "positive-peak"
+    NEGATIVE_PEAK = "negative-peak"
     # The value at one instant.
     SAMPLE = "sample"
 
