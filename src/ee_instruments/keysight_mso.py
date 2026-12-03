@@ -934,6 +934,14 @@ class KeysightMSO(ScpiInstrument):
         if self.mask_test_on():
             raise RuntimeError(f"{self.resource_name}: mask test still on")
 
+    def reset(self) -> None:
+        """*RST, Default Setup, the mask test turned off first
+        (stop_mask_test()): *RST during a running eye test has wedged the
+        scope.  Raises RuntimeError, and sends no *RST, if the test cannot
+        be turned off."""
+        self.stop_mask_test()
+        super().reset()
+
     def mask_test_on(self) -> bool:
         """Whether mask testing is on, as it is throughout a CAN FD eye test;
         answers even while one runs."""

@@ -266,6 +266,30 @@ def test_stop_mask_test_over_usb_raises_without_sending() -> None:
     assert resource.written == [":MTESt:ENABle?"]
 
 
+def test_reset_turns_the_mask_test_off_first() -> None:
+    scope, resource = opened()
+    resource.answers[":MTESt:ENABle?"] = "1"
+    scope.reset()
+    assert commands(resource) == [":MTESt:ENABle OFF", "*RST"]
+
+
+def test_reset_is_not_sent_with_the_mask_test_still_on() -> None:
+    scope, resource = scope_answering(":MTESt:ENABle", "1")
+    resource.answers[":MTESt:ENABle?"] = "1"
+    with pytest.raises(RuntimeError, match="mask test still on"):
+        scope.reset()
+    assert "*RST" not in resource.written
+
+
+def test_reset_over_usb_is_not_sent_with_the_mask_test_on() -> None:
+    resource = FakeResource(echo=like_a_scope)
+    resource.answers[":MTESt:ENABle?"] = "1"
+    scope = KeysightMSO(FakeManager(resource), "USB0::0x0957::0x17B2::X::INSTR").open()
+    with pytest.raises(RuntimeError, match="front panel"):
+        scope.reset()
+    assert resource.written == [":MTESt:ENABle?"]
+
+
 def test_start_canfd_eye_turns_the_mask_test_on_then_starts() -> None:
     scope, resource = opened()
     scope.start_canfd_eye(2e6)
