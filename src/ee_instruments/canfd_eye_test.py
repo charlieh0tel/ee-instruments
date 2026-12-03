@@ -393,10 +393,15 @@ def run_stem(outdir: Path, base: str) -> Path:
 
 
 def save_run(
-    stem: Path, header: Sequence[str], rows: Iterable[Sequence[object]], png: bytes
+    stem: Path,
+    header: Sequence[str],
+    rows: Iterable[Sequence[object]],
+    screenshot: Callable[[], bytes],
 ) -> None:
-    """Create <stem>.csv and <stem>.png, failing rather than overwriting an
-    existing file. Not with_suffix(): rate labels like 2.5Mbps contain dots."""
+    """Create <stem>.csv, then <stem>.png from screenshot(), failing rather
+    than overwriting an existing file: the rows are saved before the scope
+    is asked for its screen, which it may not answer. Not with_suffix():
+    rate labels like 2.5Mbps contain dots."""
     csv_path = stem.parent / f"{stem.name}.csv"
     with open(csv_path, "x", newline="") as f:
         out = csv.writer(f)
@@ -404,6 +409,7 @@ def save_run(
         out.writerows(rows)
     print(csv_path)
     png_path = stem.parent / f"{stem.name}.png"
+    png = screenshot()
     with open(png_path, "xb") as f:
         f.write(png)
     print(png_path)
@@ -427,7 +433,7 @@ def collect(scope: KeysightMSO, seconds: float, stem: Path, interval: float) -> 
     scope.reset_mask_counts()
     rows = poll(seconds, interval, sample)
     header = ["wall_s", "test_s", "tested", "failed", "failure_rate"]
-    save_run(stem, header, rows, scope.get_png())
+    save_run(stem, header, rows, scope.get_png)
     if rows and rows[-1][2] == 0:
         print(
             "nothing tested: no BRS triggers (traffic, level, --sp-*/--dsp?)",

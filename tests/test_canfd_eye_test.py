@@ -11,6 +11,7 @@ from ee_instruments.canfd_eye_test import (
     parse_rate,
     parse_window,
     rate_label,
+    save_run,
     window_conflict,
 )
 from ee_instruments.canfd_frame_gen import durations_ps, frame_bits
@@ -194,3 +195,22 @@ def test_main_writes_the_masks_for_a_clear_window(
         "CAN-FD(H-L) 1M-2Mbps.msk",
         "CAN-FD(L-H) 1M-2Mbps.msk",
     ]
+
+
+def test_save_run_writes_the_rows_before_the_screenshot(tmp_path: Path) -> None:
+    def unanswered() -> bytes:
+        raise TimeoutError(":DISP:DATA?")
+
+    stem = tmp_path / "CAN-FD(L-H) 1M-2.5Mbps-run"
+    with pytest.raises(TimeoutError):
+        save_run(stem, ["a", "b"], [(1, 2)], unanswered)
+    assert [path.name for path in tmp_path.iterdir()] == [f"{stem.name}.csv"]
+    assert (tmp_path / f"{stem.name}.csv").read_text() == "a,b\n1,2\n"
+
+
+def test_save_run_does_not_overwrite(tmp_path: Path) -> None:
+    stem = tmp_path / "run"
+    save_run(stem, ["a"], [(1,)], lambda: b"png")
+    assert (tmp_path / "run.png").read_bytes() == b"png"
+    with pytest.raises(FileExistsError):
+        save_run(stem, ["a"], [(2,)], lambda: b"other")

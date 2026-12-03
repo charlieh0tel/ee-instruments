@@ -179,7 +179,7 @@ def main() -> int:
         rows = poll(args.seconds, args.interval, sample)
         # Freeze the screen on the last triggered (faulty) frame.
         scope.stop()
-        save_run(stem, ["wall_s", *FIELDS], rows, scope.get_png())
+        save_run(stem, ["wall_s", *FIELDS], rows, scope.get_png)
         # With no trigger there is no acquisition and nothing to list; the
         # query then never answers.  The counters do not say: they count
         # every fault, and the trigger is on one kind.
