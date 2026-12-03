@@ -49,11 +49,24 @@ def like_these_counters(header: str, value: str) -> str:
     return '"TINT"' if header == ":FUNC" else like_a_counter(header, value)
 
 
+class Counter(FakeResource):
+    """A counter: selecting a timebase source turns automatic selection
+    off, as both models' references say, unless `auto_stays`."""
+
+    auto_stays = False
+
+    def _write(self, message: str) -> None:
+        super()._write(message)
+        selected = message.startswith("ROSC:SOUR ") and "ROSC:SOUR" not in self.refused
+        if selected and not self.auto_stays:
+            self.answers["ROSC:SOUR:AUTO?"] = "0"
+
+
 def counter(
     cls: type[C],
     echo: Callable[[str, str], str] = like_these_counters,
-) -> tuple[C, FakeResource]:
-    resource = FakeResource(idn=IDN[cls], echo=echo)
+) -> tuple[C, Counter]:
+    resource = Counter(idn=IDN[cls], echo=echo)
     # The 53230A's CONF? describes the measurement CONF:TINT set up.
     resource.answers["CONF?"] = '"TINT (@1),(@2)"'
     resource.answers.update(FACTORY_TIMEBASE)
@@ -350,12 +363,11 @@ def test_configure_selects_the_timebase_with_auto_off(
 ) -> None:
     instrument, resource = counter(cls)
     instrument.configure(MEASUREMENT)
-    auto, source = (
-        resource.written.index("ROSC:SOUR:AUTO OFF"),
-        resource.written.index("ROSC:SOUR EXT"),
-    )
-    # The source first: turning auto off first goes to the last selection.
-    assert resource.written.index("*RST") < source < auto
+    source = resource.written.index("ROSC:SOUR EXT")
+    assert resource.written.index("*RST") < source
+    if not cls.NONVOLATILE_REFERENCE:
+        # The source first: turning auto off first goes to the last selection.
+        assert source < resource.written.index("ROSC:SOUR:AUTO OFF")
     assert instrument.reference() is Reference.EXTERNAL
     assert instrument.reference_auto() is False
 
@@ -384,7 +396,7 @@ def test_configure_checks_an_external_reference_last(
     instrument, resource = counter(cls)
     instrument.configure(MEASUREMENT)
     check = resource.written.index("ROSC:EXT:CHEC ONCE")
-    commands = [*instrument.commands(MEASUREMENT), "ROSC:SOUR:AUTO OFF"]
+    commands = [*instrument.commands(MEASUREMENT), "ROSC:SOUR EXT"]
     assert check > max(resource.written.index(c) for c in commands)
     assert resource.written[check + 1 : check + 3] == CHECKED
     assert instrument.reference() is Reference.EXTERNAL
@@ -463,7 +475,8 @@ def test_a_timebase_that_reads_back_otherwise_raises(
         """Automatic selection stays on."""
         return "1" if header == "ROSC:SOUR:AUTO" else like_a_counter(header, value)
 
-    instrument, _ = counter(cls, echo=stuck)
+    instrument, resource = counter(cls, echo=stuck)
+    resource.auto_stays = True
     with pytest.raises(SettingsMismatch, match="ROSC:SOUR:AUTO"):
         instrument.set_reference(Reference.INTERNAL)
 
@@ -712,8 +725,25 @@ def test_the_53230a_writes_only_the_timebase_setting_that_differs() -> None:
     assert commands == ["ROSC:SOUR EXT", "ROSC:EXT:CHEC ONCE"]
 
 
+def test_the_53230a_selecting_a_source_leaves_automatic_selection_unwritten() -> None:
+    instrument, resource = counter(Keysight53230A)
+    first = len(resource.written)
+    instrument.set_reference(Reference.INTERNAL)
+    # Selecting the source turned automatic selection off.
+    assert resource.written[first:] == [
+        "*IDN?",
+        "ROSC:SOUR:AUTO?",
+        "ROSC:SOUR INT",
+        *CHECKED,
+        "ROSC:SOUR:AUTO?",
+        "ROSC:SOUR?",
+        "ROSC:SOUR:AUTO?",
+    ]
+
+
 def test_the_53230a_reads_each_timebase_setting_before_writing_it() -> None:
     instrument, resource = counter(Keysight53230A)
+    resource.auto_stays = True
     resource.answers["ROSC:EXT:FREQ?"] = "+5.00000000E+006"
     first = len(resource.written)
     instrument.set_reference(Reference.EXTERNAL)
@@ -738,6 +768,7 @@ def test_the_53230a_reads_each_timebase_setting_before_writing_it() -> None:
 
 def test_the_53230a_refused_timebase_setting_raises() -> None:
     instrument, resource = counter(Keysight53230A)
+    resource.auto_stays = True
     resource.refused.add("ROSC:SOUR:AUTO")
     with pytest.raises(ScpiError, match="Undefined header"):
         instrument.set_reference(Reference.INTERNAL)
