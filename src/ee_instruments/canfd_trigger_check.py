@@ -118,14 +118,14 @@ MIN_SAMPLES_PER_BIT = 10
 
 # (level, start, end): level 1 dominant, 0 recessive; times in s.
 Pulse = tuple[int, float, float]
-# A decoded frame header: decode_header() lists the keys.
+# A decoded frame header: _decode_header() lists the keys.
 Header = dict[str, Any]
 # (nominal bit/s, data bit/s, nominal sample point, data sample point), the
 # sample points as fractions.
 Timing = tuple[float, float, float, float]
 
 
-def check_rates(nominal: float, data: float) -> None:
+def _check_rates(nominal: float, data: float) -> None:
     """Raises ValueError for bit rates the classification cannot handle: a
     data-rate bit is told from a nominal one by its width."""
     if data < MIN_RATE_RATIO * nominal:
@@ -136,7 +136,7 @@ def check_rates(nominal: float, data: float) -> None:
         )
 
 
-def check_sampling(sample_s: float, data: float) -> None:
+def _check_sampling(sample_s: float, data: float) -> None:
     """Raises ValueError for a record sampled too coarsely to time a
     data-phase bit's edges."""
     samples = 1 / (data * sample_s)
@@ -147,7 +147,7 @@ def check_sampling(sample_s: float, data: float) -> None:
         )
 
 
-def trigger_setup(
+def _trigger_setup(
     args: argparse.Namespace, sign: int, window: Window
 ) -> GlitchTrigger | CanFdBus:
     """What a capture triggers on: the glitch trigger on the BRS window,
@@ -172,13 +172,13 @@ def trigger_setup(
     )
 
 
-def setup_capture(
+def _setup_capture(
     scope: KeysightMSO,
     args: argparse.Namespace,
     sign: int,
     trigger: GlitchTrigger | CanFdBus,
 ) -> None:
-    """Channel, timebase, trigger (trigger_setup()) and segmented
+    """Channel, timebase, trigger (_trigger_setup()) and segmented
     acquisition, after Default Setup (*RST) unless args.reset is false."""
     scope.stop()
     probe = scope.prepare_channel(
@@ -207,7 +207,7 @@ def setup_capture(
 
 
 @contextlib.contextmanager
-def interrupt_flag() -> Iterator[Callable[[], bool]]:
+def _interrupt_flag() -> Iterator[Callable[[], bool]]:
     """Within, Ctrl-C sets a flag, which the function yielded answers,
     instead of raising KeyboardInterrupt: raised inside a query, that would
     leave the answer unread, to be taken for the next query's."""
@@ -328,7 +328,7 @@ def pulses(
     return out
 
 
-def decode_header(
+def _decode_header(
     ps: list[Pulse],
     nominal: float,
     data: float,
@@ -428,7 +428,7 @@ def decode_header(
     return out
 
 
-def classify_glitch(
+def _classify_glitch(
     ps: list[Pulse],
     hdr: Header | None,
     window: Window,
@@ -519,7 +519,7 @@ def _pickled_meta(path: str | Path) -> Any:
         return MetaUnpickler(file).load().item()
 
 
-def save_capture(
+def _save_capture(
     path: str | Path,
     t: FloatArray,
     segs: FloatArray,
@@ -533,7 +533,7 @@ def save_capture(
     )
 
 
-def load_capture(
+def _load_capture(
     path: str | Path,
 ) -> tuple[FloatArray, FloatArray, FloatArray, dict[str, Any]]:
     """(times, volts per segment, time tags, metadata) of a saved capture.
@@ -558,16 +558,16 @@ def load_capture(
     return t, segs, tags, meta
 
 
-def analyze(path: str | Path) -> int:
-    t, segs, tags, meta = load_capture(path)
+def _analyze(path: str | Path) -> int:
+    t, segs, tags, meta = _load_capture(path)
     sign, window = meta["sign"], meta["window"]
     level = meta.get("level", THRESHOLD)  # older captures: always 0.7
     lo, hi = window
     nominal, data = meta["nominal"], meta["data"]
     timing = (nominal, data, meta["sp"] / 100, meta["dsp"] / 100)
     try:
-        check_rates(nominal, data)
-        check_sampling(float(t[1] - t[0]), data)
+        _check_rates(nominal, data)
+        _check_sampling(float(t[1] - t[0]), data)
     except ValueError as error:
         print(f"{path}: not classified: {error}", file=sys.stderr)
         return 1
@@ -575,10 +575,12 @@ def analyze(path: str | Path) -> int:
     for i, v in enumerate(segs):
         ps = pulses(t, v, sign, level)
         if meta["trigger"] == "glitch":
-            hdr = decode_header(ps, *timing, t_to=0)
-            verdict, width, why = classify_glitch(ps, hdr, window, t[-1], nominal, data)
+            hdr = _decode_header(ps, *timing, t_to=0)
+            verdict, width, why = _classify_glitch(
+                ps, hdr, window, t[-1], nominal, data
+            )
         else:
-            hdr = decode_header(ps, *timing, t_from=-SOF_SEARCH_BITS / nominal)
+            hdr = _decode_header(ps, *timing, t_from=-SOF_SEARCH_BITS / nominal)
             verdict, width, why = None, None, ""
         h = hdr or {}
         brs_w = h.get("brs_width")
@@ -653,7 +655,7 @@ def analyze(path: str | Path) -> int:
     return 0
 
 
-def dominant_levels(paths: Iterable[str]) -> dict[int, float]:
+def _dominant_levels(paths: Iterable[str]) -> dict[int, float]:
     """Median dominant level (V, magnitude) per CAN ID, from SOF captures.
 
     Measured where only the sender drives: the res bit before BRS and the
@@ -661,12 +663,12 @@ def dominant_levels(paths: Iterable[str]) -> dict[int, float]:
     """
     by_id: dict[int, list[float]] = {}
     for path in paths:
-        t, segs, _, meta = load_capture(path)
+        t, segs, _, meta = _load_capture(path)
         timing = (meta["nominal"], meta["data"], meta["sp"] / 100, meta["dsp"] / 100)
         sign = meta["sign"]
         for v in segs:
             ps = pulses(t, v, sign, meta.get("level", THRESHOLD))
-            hdr = decode_header(ps, *timing, t_from=-SOF_SEARCH_BITS / timing[0])
+            hdr = _decode_header(ps, *timing, t_from=-SOF_SEARCH_BITS / timing[0])
             if not hdr or hdr["brs_end"] is None:
                 continue
             start = hdr["brs_end"] - hdr["brs_width"]
@@ -687,7 +689,7 @@ def dominant_levels(paths: Iterable[str]) -> dict[int, float]:
 def suggest(args: argparse.Namespace) -> int:
     """Check the level against the senders' dominant levels, then propose a
     window at that level, or with --auto at the lowest level that has one."""
-    doms = dominant_levels(args.npz)
+    doms = _dominant_levels(args.npz)
     if not doms:
         print("no error-active CAN FD frames with BRS decoded")
         return 1
@@ -703,14 +705,14 @@ def suggest(args: argparse.Namespace) -> int:
         if args.level and args.level > limit:
             print(f"--level {args.level:g} is above that: weak senders would be missed")
             return 1
-        return suggest_at(args)
+        return _suggest_at(args)
     tried: list[float] = []
     for level in AUTO_LEVELS:
         if level > limit:
             break
         args.level = level
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            rc = suggest_at(args)
+            rc = _suggest_at(args)
         if rc == 0:
             for lv in tried:
                 print(f"level {lv:g} V: no safe window")
@@ -724,7 +726,7 @@ def suggest(args: argparse.Namespace) -> int:
     return 1
 
 
-def suggest_at(args: argparse.Namespace) -> int:
+def _suggest_at(args: argparse.Namespace) -> int:
     """Propose a BRS trigger window from SOF captures: the BRS widths of
     error-active frames, and the nearest other recessive pulses on each side
     (CRC delimiter below; lone nominal bits, FDF, 2-bit data runs above)."""
@@ -733,7 +735,7 @@ def suggest_at(args: argparse.Namespace) -> int:
     others: list[float] = []
     skipped = no_brs = passive = 0
     for path in args.npz:
-        t, segs, _, meta = load_capture(path)
+        t, segs, _, meta = _load_capture(path)
         if meta["trigger"] != "sof":
             print(f"{path}: not a --trigger sof capture", file=sys.stderr)
             return 2
@@ -746,7 +748,7 @@ def suggest_at(args: argparse.Namespace) -> int:
         level = args.level or meta.get("level", THRESHOLD)
         for v in segs:
             ps = pulses(t, v, meta["sign"], level)
-            hdr = decode_header(ps, *timing, t_from=-SOF_SEARCH_BITS / timing[0])
+            hdr = _decode_header(ps, *timing, t_from=-SOF_SEARCH_BITS / timing[0])
             if hdr is None or (hdr["brs"] and hdr["esi"] is None):
                 skipped += 1  # can't tell which pulse is the BRS
                 continue
@@ -845,7 +847,7 @@ def suggest_at(args: argparse.Namespace) -> int:
     return 0
 
 
-def capture(
+def _capture(
     scope: KeysightMSO,
     args: argparse.Namespace,
     sign: int,
@@ -860,9 +862,9 @@ def capture(
     a query unanswered, and nothing more is sent to it.
     """
     answering = True
-    with interrupt_flag() as interrupted:
+    with _interrupt_flag() as interrupted:
         try:
-            setup_capture(scope, args, sign, trigger)
+            _setup_capture(scope, args, sign, trigger)
             n = acquire(
                 scope, args.segments, timeout_s=args.timeout, cancelled=interrupted
             )
@@ -896,7 +898,7 @@ def segments(args: argparse.Namespace) -> int:
     try:
         # Before the scope is opened: nothing is sent for a setup it would
         # not take.
-        trigger = trigger_setup(args, sign, window)
+        trigger = _trigger_setup(args, sign, window)
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
@@ -908,7 +910,7 @@ def segments(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-        captured = capture(scope, args, sign, trigger)
+        captured = _capture(scope, args, sign, trigger)
         if captured is None:
             print(
                 f"no capture in {args.timeout:g} s: fewer than {args.segments} "
@@ -933,9 +935,9 @@ def segments(args: argparse.Namespace) -> int:
         "channel": args.channel,
         "note": args.note,
     }
-    save_capture(path, t, segs, tags, meta)
+    _save_capture(path, t, segs, tags, meta)
     print(path)
-    return analyze(path)
+    return _analyze(path)
 
 
 def main() -> int:
@@ -1013,11 +1015,11 @@ def main() -> int:
         ap.error("--level must be positive (its sign follows the polarity)")
     if args.cmd == "segments":
         try:
-            check_rates(args.nominal, args.data)
+            _check_rates(args.nominal, args.data)
         except ValueError as error:
             ap.error(str(error))
     if args.cmd == "analyze":
-        return analyze(args.npz)
+        return _analyze(args.npz)
     if args.cmd == "suggest":
         return suggest(args)
     return segments(args)

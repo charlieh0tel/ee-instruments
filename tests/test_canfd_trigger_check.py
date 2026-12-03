@@ -21,21 +21,21 @@ from ee_instruments import canfd_trigger_check
 from ee_instruments.canfd_trigger_check import (
     Header,
     Pulse,
+    _analyze,
+    _capture,
+    _check_rates,
+    _check_sampling,
+    _classify_glitch,
+    _decode_header,
+    _dominant_levels,
+    _interrupt_flag,
+    _load_capture,
+    _save_capture,
+    _setup_capture,
+    _trigger_setup,
     acquire,
-    analyze,
-    capture,
-    check_rates,
-    check_sampling,
-    classify_glitch,
-    decode_header,
-    dominant_levels,
     fetch,
-    interrupt_flag,
-    load_capture,
     pulses,
-    save_capture,
-    setup_capture,
-    trigger_setup,
 )
 from ee_instruments.keysight_mso import FloatArray, KeysightMSO
 
@@ -59,14 +59,14 @@ def frame(esi_width: float) -> list[Pulse]:
 
 
 def test_esi_before_trigger_counts_as_data_rate_bit() -> None:
-    verdict, width, why = classify_glitch(frame(500e-9), HDR, WINDOW, T_END, 1e6, 2e6)
+    verdict, width, why = _classify_glitch(frame(500e-9), HDR, WINDOW, T_END, 1e6, 2e6)
     assert verdict == "brs", why
     assert width is not None
     assert abs(width - 862e-9) < 1e-12
 
 
 def test_no_data_rate_bit_is_wrong() -> None:
-    verdict, _, why = classify_glitch(frame(1e-6), HDR, WINDOW, T_END, 1e6, 2e6)
+    verdict, _, why = _classify_glitch(frame(1e-6), HDR, WINDOW, T_END, 1e6, 2e6)
     assert verdict == "wrong", why
     assert "data-rate bits False" in why
 
@@ -88,10 +88,10 @@ SLOW_WINDOW = (1550e-9, 1800e-9)
 
 
 def test_a_data_rate_bit_is_one_at_the_data_rate() -> None:
-    brs = classify_glitch(slow_frame(200e-9), HDR, SLOW_WINDOW, T_END, 500e3, 5e6)
+    brs = _classify_glitch(slow_frame(200e-9), HDR, SLOW_WINDOW, T_END, 500e3, 5e6)
     assert brs[0] == "brs", brs[2]
     # A 500 ns pulse is a data-rate bit at 2M, not at 5M.
-    wrong = classify_glitch(slow_frame(500e-9), HDR, SLOW_WINDOW, T_END, 500e3, 5e6)
+    wrong = _classify_glitch(slow_frame(500e-9), HDR, SLOW_WINDOW, T_END, 500e3, 5e6)
     assert wrong[0] == "wrong", wrong[2]
 
 
@@ -99,25 +99,25 @@ def test_an_undecoded_frame_is_judged_by_nominal_bits() -> None:
     ps = slow_frame(200e-9)
     ps[1:2] = [(0, -5.654e-6, -3.654e-6), (1, -3.654e-6, -1.654e-6)]  # FDF, res
     ps[0] = (1, -8e-6, -5.654e-6)
-    verdict, _, why = classify_glitch(ps, None, SLOW_WINDOW, T_END, 500e3, 5e6)
+    verdict, _, why = _classify_glitch(ps, None, SLOW_WINDOW, T_END, 500e3, 5e6)
     assert verdict == "ambiguous", why
 
 
 def test_rates_too_close_are_refused() -> None:
-    check_rates(1e6, 2e6)
+    _check_rates(1e6, 2e6)
     with pytest.raises(ValueError, match="under 2 times the nominal"):
-        check_rates(1e6, 1.5e6)
+        _check_rates(1e6, 1.5e6)
 
 
 def test_a_record_sampled_too_coarsely_is_refused() -> None:
-    check_sampling(20e-9, 5e6)
+    _check_sampling(20e-9, 5e6)
     with pytest.raises(ValueError, match=r"5\.0 samples in a data-phase bit"):
-        check_sampling(40e-9, 5e6)
+        _check_sampling(40e-9, 5e6)
 
 
 def test_setup_capture_spans_follow_the_rates() -> None:
     scope, resource, args = capture_scope(nominal=500_000, data=5_000_000)
-    setup_capture(scope, args, -1, trigger_setup(args, -1, SLOW_WINDOW))
+    _setup_capture(scope, args, -1, _trigger_setup(args, -1, SLOW_WINDOW))
     # 34 nominal bits before the trigger and 12 data-phase bits after.
     assert float(resource.answers[":TIMebase:SCALe?"]) == pytest.approx(
         7.04e-6, rel=0.01
@@ -126,7 +126,7 @@ def test_setup_capture_spans_follow_the_rates() -> None:
         -32.8e-6, rel=0.01
     )
     scope, resource, args = capture_scope(trigger="sof", nominal=500_000)
-    setup_capture(scope, args, -1, trigger_setup(args, -1, SLOW_WINDOW))
+    _setup_capture(scope, args, -1, _trigger_setup(args, -1, SLOW_WINDOW))
     # 12 nominal bits before the SOF, more than the 11 of idle, and 40 after.
     assert float(resource.answers[":TIMebase:SCALe?"]) == pytest.approx(
         10.4e-6, rel=0.01
@@ -240,7 +240,7 @@ PREPARED = [
 
 def test_setup_capture_for_the_glitch_trigger() -> None:
     scope, resource, args = capture_scope()
-    setup_capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
+    _setup_capture(scope, args, -1, _trigger_setup(args, -1, WINDOW))
     assert sent(resource) == [
         ":STOP",
         *PREPARED,
@@ -271,7 +271,7 @@ def test_setup_capture_for_the_glitch_trigger() -> None:
 
 def test_setup_capture_for_start_of_frame() -> None:
     scope, resource, args = capture_scope(trigger="sof", level=1.2)
-    setup_capture(scope, args, 1, trigger_setup(args, 1, WINDOW))
+    _setup_capture(scope, args, 1, _trigger_setup(args, 1, WINDOW))
     written = sent(resource)
     assert written[: len(PREPARED) + 4] == [
         ":STOP",
@@ -303,7 +303,7 @@ def test_setup_capture_raises_on_a_probe_changed() -> None:
     scope, resource, args = capture_scope()
     resource.sequences[":CHANnel1:PROBe:ID?"] = deque(["NONE", "N2792A"])
     with pytest.raises(RuntimeError, match="probe settings changed"):
-        setup_capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
+        _setup_capture(scope, args, -1, _trigger_setup(args, -1, WINDOW))
 
 
 def triggered(resource: FakeResource, segments: str) -> None:
@@ -354,7 +354,7 @@ def test_capture_of_too_few_segments_leaves_segmented_memory() -> None:
     # remote interface disabled: the mode change waits for it.
     scope, resource, args = acquiring_scope(work_polls=3)
     resource.triggers_once = True
-    assert capture(scope, args, -1, trigger_setup(args, -1, WINDOW)) is None
+    assert _capture(scope, args, -1, _trigger_setup(args, -1, WINDOW)) is None
     assert not resource.armed
     assert resource.answers[":ACQuire:MODE?"] == "RTIM"
     assert not resource.errors
@@ -372,9 +372,9 @@ def test_capture_interrupted_ends_the_acquisition(
         """Ctrl-C comes once the scope is armed."""
         yield lambda: ":SING" in resource.written
 
-    monkeypatch.setattr(canfd_trigger_check, "interrupt_flag", interrupted)
+    monkeypatch.setattr(canfd_trigger_check, "_interrupt_flag", interrupted)
     with pytest.raises(KeyboardInterrupt):
-        capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
+        _capture(scope, args, -1, _trigger_setup(args, -1, WINDOW))
     assert ":SING" in resource.written
     assert not resource.armed
     assert resource.answers[":ACQuire:MODE?"] == "RTIM"
@@ -392,7 +392,7 @@ def test_capture_failing_leaves_segmented_memory(
 
     monkeypatch.setattr(scope, "acquire_single", fail)
     with pytest.raises(RuntimeError, match="failed while armed"):
-        capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
+        _capture(scope, args, -1, _trigger_setup(args, -1, WINDOW))
     assert not resource.armed
     assert resource.answers[":ACQuire:MODE?"] == "RTIM"
 
@@ -404,14 +404,14 @@ def test_capture_sends_nothing_after_an_unanswered_query(
     scope, resource, args = acquiring_scope()
     resource.silent.add(":TER?")
     with pytest.raises(TimeoutError):
-        capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
+        _capture(scope, args, -1, _trigger_setup(args, -1, WINDOW))
     assert resource.written[-1] == ":TER?"
     assert resource.answers[":ACQuire:MODE?"] == "SEGM"
     assert "nothing more sent" in capsys.readouterr().err
 
 
 def test_interrupt_flag_takes_ctrl_c_without_raising() -> None:
-    with interrupt_flag() as interrupted:
+    with _interrupt_flag() as interrupted:
         assert not interrupted()
         signal.raise_signal(signal.SIGINT)
         assert interrupted()
@@ -475,11 +475,11 @@ def glitch_capture() -> tuple[FloatArray, FloatArray, FloatArray]:
 def test_a_capture_is_saved_without_pickling_and_read_back(tmp_path: Path) -> None:
     path = tmp_path / "trig.npz"
     t, segs, tags = glitch_capture()
-    save_capture(path, t, segs, tags, META)
+    _save_capture(path, t, segs, tags, META)
     with np.load(path) as saved:  # numpy refuses a pickled array here
         assert sorted(saved) == ["meta", "segs", "t", "tags"]
         assert saved["meta"].dtype.kind == "U"
-    read_t, read_segs, read_tags, meta = load_capture(path)
+    read_t, read_segs, read_tags, meta = _load_capture(path)
     assert meta == META
     assert read_t == pytest.approx(t)
     assert read_segs == pytest.approx(segs)
@@ -491,7 +491,7 @@ def test_an_older_capture_with_pickled_metadata_is_read(tmp_path: Path) -> None:
     t, segs, tags = glitch_capture()
     older = META | {"sp": np.float64(75.0)}
     np.savez_compressed(path, t=t, segs=segs, tags=tags, meta=np.array(older))
-    assert load_capture(path)[3] == META
+    assert _load_capture(path)[3] == META
 
 
 class Hostile:
@@ -508,7 +508,7 @@ def test_pickled_metadata_naming_anything_else_is_refused(tmp_path: Path) -> Non
     meta[()] = Hostile()
     np.savez_compressed(path, t=t, segs=segs, tags=tags, meta=meta)
     with pytest.raises(pickle.UnpicklingError, match="metadata names os.getenv"):
-        load_capture(path)
+        _load_capture(path)
 
 
 def test_pulses_time_each_edge_where_it_crosses_the_threshold() -> None:
@@ -547,7 +547,7 @@ TIMING = (1e6, 2e6, 0.75, 0.75)
 def test_decode_header_reads_a_frame_from_its_start(can_id: int) -> None:
     # 0x000, 0x7FF and 0x41F put stuff bits in the arbitration field.
     t, v = frame_trace("sof", can_id)
-    header = decode_header(pulses(t, v, -1), *TIMING, t_from=-2e-6)
+    header = _decode_header(pulses(t, v, -1), *TIMING, t_from=-2e-6)
     assert header is not None
     assert (header["id"], header["ide"], header["fdf"]) == (can_id, 0, 1)
     assert (header["brs"], header["esi"]) == (1, 0)
@@ -556,7 +556,7 @@ def test_decode_header_reads_a_frame_from_its_start(can_id: int) -> None:
 
 def test_decode_header_finds_the_brs_before_a_glitch_trigger() -> None:
     t, v = frame_trace("glitch", sign=1)
-    header = decode_header(pulses(t, v, 1), *TIMING, t_to=0)
+    header = _decode_header(pulses(t, v, 1), *TIMING, t_to=0)
     assert header is not None
     assert header["id"] == 0x123
     assert header["brs_end"] == pytest.approx(0.0, abs=1e-9)
@@ -564,7 +564,7 @@ def test_decode_header_finds_the_brs_before_a_glitch_trigger() -> None:
 
 def test_decode_header_of_an_error_passive_sender_has_no_brs_width() -> None:
     t, v = frame_trace("sof", esi=1)
-    header = decode_header(pulses(t, v, -1), *TIMING, t_from=-2e-6)
+    header = _decode_header(pulses(t, v, -1), *TIMING, t_from=-2e-6)
     assert header is not None
     assert (header["brs"], header["esi"]) == (1, 1)
     assert header["brs_width"] is None  # BRS and ESI are one pulse
@@ -580,7 +580,7 @@ def test_decode_header_at_other_rates() -> None:
         dsp=0.7,
         trigger="sof",
     )
-    header = decode_header(pulses(t, v, -1), 500e3, 5e6, 0.8, 0.7, t_from=-4e-6)
+    header = _decode_header(pulses(t, v, -1), 500e3, 5e6, 0.8, 0.7, t_from=-4e-6)
     assert header is not None
     assert header["id"] == 0x2A5
     assert header["brs_width"] == pytest.approx(1660e-9, abs=1e-9)
@@ -589,16 +589,18 @@ def test_decode_header_at_other_rates() -> None:
 def test_decode_header_without_a_start_of_frame_is_none() -> None:
     t, v = frame_trace("sof")
     late = t > 3e-6  # the idle and the SOF cut off
-    assert decode_header(pulses(t[late], v[late], -1), *TIMING) is None
+    assert _decode_header(pulses(t[late], v[late], -1), *TIMING) is None
     # The polarity mistaken: idle reads as dominant.
-    assert decode_header(pulses(t, v, 1), *TIMING, t_from=-2e-6) is None
+    assert _decode_header(pulses(t, v, 1), *TIMING, t_from=-2e-6) is None
 
 
 def test_a_glitch_trigger_on_a_frames_brs_is_classified_brs() -> None:
     t, v = frame_trace("glitch")
     ps = pulses(t, v, -1)
-    header = decode_header(ps, *TIMING, t_to=0)
-    verdict, width, why = classify_glitch(ps, header, (825e-9, 925e-9), t[-1], 1e6, 2e6)
+    header = _decode_header(ps, *TIMING, t_to=0)
+    verdict, width, why = _classify_glitch(
+        ps, header, (825e-9, 925e-9), t[-1], 1e6, 2e6
+    )
     assert verdict == "brs", why
     assert width == pytest.approx(875e-9, abs=1e-9)
 
@@ -606,8 +608,8 @@ def test_a_glitch_trigger_on_a_frames_brs_is_classified_brs() -> None:
 def test_a_glitch_trigger_elsewhere_in_the_frame_is_classified_wrong() -> None:
     t, v = frame_trace("glitch")
     ps = pulses(t - 3e-6, v, -1)  # the trigger 3 us before the BRS ended
-    header = decode_header(ps, *TIMING, t_to=0)
-    verdict, _, why = classify_glitch(ps, header, (825e-9, 925e-9), t[-1], 1e6, 2e6)
+    header = _decode_header(ps, *TIMING, t_to=0)
+    verdict, _, why = _classify_glitch(ps, header, (825e-9, 925e-9), t[-1], 1e6, 2e6)
     assert verdict == "wrong", why
 
 
@@ -615,8 +617,8 @@ def test_analyze_classifies_a_saved_capture(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "trig-glitch.npz"
-    save_capture(path, *glitch_capture(), META)
-    assert analyze(path) == 0
+    _save_capture(path, *glitch_capture(), META)
+    assert _analyze(path) == 0
     rows = (tmp_path / "trig-glitch.csv").read_text().splitlines()
     assert rows[0].startswith("segment,ttag_s,verdict,trigger_width_ns,id,")
     for row in rows[1:]:
@@ -633,8 +635,8 @@ def test_analyze_does_not_classify_a_record_sampled_too_coarsely(
 ) -> None:
     path = tmp_path / "coarse.npz"
     t, segs, tags = glitch_capture()
-    save_capture(path, t[::100], segs[:, ::100], tags, META)  # 100 ns a sample
-    assert analyze(path) == 1
+    _save_capture(path, t[::100], segs[:, ::100], tags, META)  # 100 ns a sample
+    assert _analyze(path) == 1
     assert "5.0 samples in a data-phase bit" in capsys.readouterr().err
     assert not (tmp_path / "coarse.csv").exists()
 
@@ -642,14 +644,14 @@ def test_analyze_does_not_classify_a_record_sampled_too_coarsely(
 def test_dominant_levels_by_sender(tmp_path: Path) -> None:
     path = tmp_path / "trig-sof.npz"
     t, v = frame_trace("sof")
-    save_capture(path, t, np.array([v]), np.array([0.0]), META | {"trigger": "sof"})
-    assert dominant_levels([str(path)]) == {0x123: pytest.approx(2.0)}
+    _save_capture(path, t, np.array([v]), np.array([0.0]), META | {"trigger": "sof"})
+    assert _dominant_levels([str(path)]) == {0x123: pytest.approx(2.0)}
 
 
 def test_setup_capture_presets_unless_told_not_to() -> None:
     scope, resource, args = capture_scope(reset=True)
-    setup_capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
+    _setup_capture(scope, args, -1, _trigger_setup(args, -1, WINDOW))
     assert "*RST" in sent(resource)
     scope, resource, args = capture_scope()
-    setup_capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
+    _setup_capture(scope, args, -1, _trigger_setup(args, -1, WINDOW))
     assert "*RST" not in sent(resource)

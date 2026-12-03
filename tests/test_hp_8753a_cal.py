@@ -27,8 +27,8 @@ from ee_instruments.hp_8753a import (
     ResponseStandard,
     Sex,
     Step,
+    _coefficient_messages,
     calibration_steps,
-    coefficient_messages,
     kit_commands,
 )
 from ee_instruments.network_analyzer import Measurement, Sweep
@@ -829,13 +829,13 @@ def opened(resource: Fake8753A) -> HP8753A:
 
 
 def test_coefficient_messages_are_each_array_after_its_number() -> None:
-    assert [f"{message};" for message in coefficient_messages(SAVED.arrays)] == INPUT
+    assert [f"{message};" for message in _coefficient_messages(SAVED.arrays)] == INPUT
 
 
 @pytest.mark.parametrize("value", [complex("nan"), complex(0, float("inf"))])
 def test_a_coefficient_that_is_not_finite_raises(value: complex) -> None:
     with pytest.raises(ValueError, match="not a finite number"):
-        coefficient_messages([[value]])
+        _coefficient_messages([[value]])
 
 
 @pytest.mark.parametrize(

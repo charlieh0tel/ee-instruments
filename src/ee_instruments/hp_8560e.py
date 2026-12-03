@@ -184,7 +184,9 @@ def _format_whole(value: float) -> str:
     return INT.format(int(value))
 
 
-def in_unit(unit: str, format: Callable[[float], str] = _format_number) -> Codec[float]:
+def _in_unit(
+    unit: str, format: Callable[[float], str] = _format_number
+) -> Codec[float]:
     """A number sent with its unit after it, and answered without."""
     return Codec(lambda value: f"{format(value)}{unit}", float)
 
@@ -229,18 +231,18 @@ AMPLITUDE_UNITS = {
     AmplitudeUnit.WATT: "W",
 }
 
-HERTZ = in_unit("HZ")
+HERTZ = _in_unit("HZ")
 CENTER_HZ = Setting(header="CF", codec=HERTZ)
 SPAN_HZ = Setting(header="SP", codec=HERTZ)
 START_HZ = Setting(header="FA", codec=HERTZ)
 STOP_HZ = Setting(header="FB", codec=HERTZ)
 # Set in dBm; answered in the amplitude unit.
-REFERENCE_LEVEL = Setting(header="RL", codec=in_unit("DBM"))
+REFERENCE_LEVEL = Setting(header="RL", codec=_in_unit("DBM"))
 AMPLITUDE_UNIT = Setting(header="AUNITS", codec=mnemonics(AMPLITUDE_UNITS))
-ATTENUATION_DB = Setting(header="AT", codec=in_unit("DB", _format_whole))
-RESOLUTION_BANDWIDTH_HZ = Setting(header="RB", codec=in_unit("HZ", _format_whole))
-VIDEO_BANDWIDTH_HZ = Setting(header="VB", codec=in_unit("HZ", _format_whole))
-SWEEP_TIME_S = Setting(header="ST", codec=in_unit("S"))
+ATTENUATION_DB = Setting(header="AT", codec=_in_unit("DB", _format_whole))
+RESOLUTION_BANDWIDTH_HZ = Setting(header="RB", codec=_in_unit("HZ", _format_whole))
+VIDEO_BANDWIDTH_HZ = Setting(header="VB", codec=_in_unit("HZ", _format_whole))
+SWEEP_TIME_S = Setting(header="ST", codec=_in_unit("S"))
 DETECTOR = Setting(header="DET", codec=mnemonics(DETECTORS))
 # The active marker's frequency, and its amplitude in the amplitude unit,
 # which only reads.
@@ -332,7 +334,7 @@ class Restored:
 
 
 # A whole number with no unit.
-WHOLE = in_unit("", _format_whole)
+WHOLE = _in_unit("", _format_whole)
 # Option 002, the tracking generator, as ID? lists it.
 TRACKING_GENERATOR = "002"
 # What restore_state() sets: the reference level calibration (-33 to 33
@@ -356,7 +358,9 @@ RESTORED = (
         most=255,
         option=TRACKING_GENERATOR,
     ),
-    Restored(setting=Setting(header="CNVLOSS", codec=in_unit("DB")), least=15, most=60),
+    Restored(
+        setting=Setting(header="CNVLOSS", codec=_in_unit("DB")), least=15, most=60
+    ),
 )
 SERIAL_QUERY = "SER?"
 
@@ -549,7 +553,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             raise
         # Every error code listed when the connection opened, and the
         # hardware ones among them.
-        self.errors_at_open: list[int] = self._error_codes()
+        self.errors_at_open: list[int] = self.error_codes()
         self._baseline: frozenset[int] = frozenset()
         for code in self.errors_at_open:
             if code in PROGRAMMING_ERRORS:
@@ -607,8 +611,10 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     def _cleared(self) -> None:
         """Nothing: ERR? clears the errors it lists."""
 
-    def _error_codes(self) -> list[int]:
-        """Read and clear the error codes, but for no error."""
+    def error_codes(self) -> list[int]:
+        """Every error code listed, those there at open too, but for no
+        error.  Reading them clears the list; one that persists is listed
+        again."""
         codes = (int(code) for code in self.query(ERRORS).split(SEPARATOR))
         return [code for code in codes if code != NO_ERROR]
 
@@ -621,7 +627,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         hardware_errors() reads them all."""
         return [
             str(code) if code in PROGRAMMING_ERRORS else f"{code} ({NOT_PROGRAMMING})"
-            for code in self._error_codes()
+            for code in self.error_codes()
             if code not in self._baseline
         ]
 
@@ -630,7 +636,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         chapter 9, says what each is), those there at open too.  Reading
         them clears the list, the programming errors with it; one that
         persists is listed again."""
-        return [c for c in self._error_codes() if c not in PROGRAMMING_ERRORS]
+        return [c for c in self.error_codes() if c not in PROGRAMMING_ERRORS]
 
     def wait(self) -> None:
         """Until the commands sent so far have finished."""
@@ -834,8 +840,8 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         its command's range, before anything is sent, and for a dump of
         another analyzer, by its serial number, or one lacking a value,
         before any value is sent."""
-        check_values(dumped)
-        commands = calibration_commands(dumped, self.options())
+        _check_values(dumped)
+        commands = _calibration_commands(dumped, self.options())
         if (serial := self.serial_number()) != dumped.get(SERIAL_QUERY):
             raise ValueError(
                 f"the dump is of serial number {dumped.get(SERIAL_QUERY)},"
@@ -860,7 +866,7 @@ def restored(options: Collection[str]) -> list[Restored]:
     return [r for r in RESTORED if r.option is None or r.option in options]
 
 
-def check_values(dumped: Mapping[str, object]) -> None:
+def _check_values(dumped: Mapping[str, object]) -> None:
     """Raises ValueError for a dump holding, for any of RESTORED, a value
     that is no number in its command's range."""
     for value in RESTORED:
@@ -868,7 +874,7 @@ def check_values(dumped: Mapping[str, object]) -> None:
             value.command(dumped)
 
 
-def calibration_commands(
+def _calibration_commands(
     dumped: Mapping[str, object], options: Collection[str]
 ) -> list[str]:
     """The commands that set, as a dump has them, those of RESTORED's
@@ -887,7 +893,7 @@ def _errors(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """Every error code listed when the connection opened, which opening
     read and so cleared, and any listed since: the hardware's and the
     programming ones."""
-    for code in dict.fromkeys([*analyzer.errors_at_open, *analyzer._error_codes()]):
+    for code in dict.fromkeys([*analyzer.errors_at_open, *analyzer.error_codes()]):
         print(code)
 
 
@@ -969,9 +975,9 @@ def _restorestate(analyzer: HP8560E, args: argparse.Namespace) -> None:
     dumped = json.loads(args.file.read_text(encoding="ascii"))
     if not isinstance(dumped, dict):
         raise ValueError(f"{args.file} is not a dump-state file")
-    check_values(dumped)
+    _check_values(dumped)
     options = analyzer.options()
-    calibration_commands(dumped, options)
+    _calibration_commands(dumped, options)
     for value in RESTORED:
         header = value.setting.header
         if value not in restored(options):

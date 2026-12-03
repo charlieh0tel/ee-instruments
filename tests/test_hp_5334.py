@@ -26,13 +26,13 @@ from ee_instruments.hp_5334 import (
     Reading,
     Setup,
     Status,
+    _parse_error,
+    _parse_peaks,
+    _parse_reading,
     commands,
     describe,
     input_commands,
-    parse_error,
     parse_levels,
-    parse_peaks,
-    parse_reading,
 )
 from ee_instruments.scpi import MS_PER_S, InstrumentError
 from ee_instruments.tic import Attenuation, Coupling, Slope
@@ -409,7 +409,7 @@ def test_a_failure_is_listed_until_the_key_is_pressed() -> None:
     [("0.0", "0.0"), ("4", "4.0"), ("Error 4.3", "4.3"), (" 5.07\r", "5.07")],
 )
 def test_the_error_is_the_first_number_te_answers(answer: str, error: str) -> None:
-    assert parse_error(answer) == error
+    assert _parse_error(answer) == error
 
 
 @pytest.mark.parametrize(
@@ -426,7 +426,7 @@ def test_the_error_is_the_first_number_te_answers(answer: str, error: str) -> No
 def test_a_measurement_is_no_error_number(answer: str) -> None:
     """Its first number would be error 4.58, 1.0, 9.9 or none."""
     with pytest.raises(ValueError, match="a measurement, not an error number"):
-        parse_error(answer)
+        _parse_error(answer)
 
 
 def test_a_measurement_read_in_the_error_s_place_is_dropped() -> None:
@@ -489,13 +489,13 @@ def test_a_memory_error_is_described_by_its_kind() -> None:
     ],
 )
 def test_a_reading_is_a_letter_and_a_number(answer: str, reading: Reading) -> None:
-    assert parse_reading(answer) == reading
+    assert _parse_reading(answer) == reading
 
 
 @pytest.mark.parametrize("answer", ["", "X +1E+00", "F", "F one", "HP5334A"])
 def test_what_is_no_measurement_raises(answer: str) -> None:
     with pytest.raises(ValueError, match="not a measurement"):
-        parse_reading(answer)
+        _parse_reading(answer)
 
 
 def test_reading_reads_the_next_measurement_within_its_bound() -> None:
@@ -578,11 +578,11 @@ def test_peaks_selects_the_function_and_reads_both(function: str, code: str) -> 
 
 
 def test_peaks_that_overflow_say_so() -> None:
-    assert parse_peaks("O+9999999,O+9999999") == Peaks(
+    assert _parse_peaks("O+9999999,O+9999999") == Peaks(
         upper_v=9999999.0, lower_v=9999999.0, overflow=True
     )
     with pytest.raises(ValueError, match="not peaks"):
-        parse_peaks("A +2.30,B -2.00")
+        _parse_peaks("A +2.30,B -2.00")
 
 
 def test_peaks_takes_a_peaks_function_only() -> None:
@@ -929,7 +929,7 @@ def test_open_takes_an_answer_left_unread_for_no_error(
 @pytest.mark.parametrize("answer", ["HP 5334A", "HP5334B", "C 123,045,067,089", "12.0"])
 def test_a_number_of_more_than_one_digit_is_no_error_number(answer: str) -> None:
     with pytest.raises(ValueError, match="not an error number"):
-        parse_error(answer)
+        _parse_error(answer)
 
 
 @pytest.mark.parametrize("level_v", [0.005, 0.01, 1.501, -0.03])

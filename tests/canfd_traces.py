@@ -4,7 +4,7 @@ differential probe would show, sampled as a scope would."""
 import numpy as np
 import numpy.typing as npt
 
-from ee_instruments.canfd_frame_gen import durations_ps, frame_bits
+from ee_instruments.canfd_frame_gen import _durations_ps, _frame_bits
 
 PS_PER_S = 1e12
 # Idle before the start of frame and after the end of frame, nominal bits.
@@ -28,8 +28,8 @@ def trace(
     """(times, s, and volts) of one frame with idle around it, t = 0 at its
     start of frame (trigger "sof") or at the end of its BRS bit ("glitch").
     sign is the dominant level's; the sample points are fractions."""
-    levels, tags = frame_bits(can_id, payload, esi)
-    durations = durations_ps(nominal, data, sp, dsp)
+    levels, tags = _frame_bits(can_id, payload, esi)
+    durations = _durations_ps(nominal, data, sp, dsp)
     idle = [1] * (IDLE_BITS * (durations["n"] // sample_ps))
     samples = list(idle)
     zero = len(samples)

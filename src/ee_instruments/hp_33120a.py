@@ -118,7 +118,7 @@ BURST_SOURCE = Parameter(header="BM:SOUR", codec=keyword(BurstSource))
 TRIGGER_SOURCE = Parameter(header="TRIG:SOUR", codec=keyword(TriggerSource))
 
 
-def burst_count(function: Function, frequency_hz: float) -> int:
+def _burst_count(function: Function, frequency_hz: float) -> int:
     """The least burst count a carrier takes.  Raises ValueError for a
     function that cannot be burst or a frequency a burst cannot have."""
     if function in APERIODIC:
@@ -212,7 +212,7 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
                 BURST.command(False), TRIGGER_SOURCE.command(TriggerSource.IMMEDIATE)
             )
             return
-        count = burst_count(self.get(FUNCTION), self.get(FREQUENCY_HZ))
+        count = _burst_count(self.get(FUNCTION), self.get(FREQUENCY_HZ))
         self.set(
             BURST_SOURCE.command(BurstSource.INTERNAL),
             BURST_COUNT.command(count),

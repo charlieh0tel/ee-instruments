@@ -24,7 +24,7 @@ from ee_instruments.hp_8560e import (
     TERMINATOR,
     TRACE_A,
     TRACE_POINTS,
-    calibration_commands,
+    _calibration_commands,
     commands,
 )
 from ee_instruments.scpi import MS_PER_S, InstrumentError, ScpiError
@@ -530,6 +530,15 @@ def test_a_hardware_error_there_at_open_is_logged_once_and_does_not_raise(
     assert spectrum.hardware_errors() == [718]
 
 
+def test_error_codes_are_all_those_listed_and_reading_clears_them() -> None:
+    spectrum, resource = analyzer("718")
+    resource.errors.append(UNRECOGNIZED)
+    assert spectrum.error_codes() == [718, 112]
+    assert spectrum.error_codes() == [718]
+    resource.persistent.clear()
+    assert spectrum.error_codes() == []
+
+
 def test_a_hardware_error_appearing_during_a_sweep_raises() -> None:
     """ERR 300, YTO UNLK: the sweep's data is not to be trusted."""
     spectrum, resource = analyzer("718")
@@ -811,7 +820,7 @@ def test_cli_restorestate_never_sends_a_crafted_files_memory_write(
 
 def test_a_number_in_a_dump_is_written_anew() -> None:
     dumped = {**DUMPED, "RLCAL?": " -2.5E1 ", "CNVLOSS?": 30}
-    assert calibration_commands(dumped, {"002"}) == RESTORE
+    assert _calibration_commands(dumped, {"002"}) == RESTORE
 
 
 def test_restore_state_passes_over_what_the_analyzer_has_no_option_for() -> None:

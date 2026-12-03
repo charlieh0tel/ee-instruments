@@ -144,7 +144,7 @@ def rate_label(bps: float) -> str:
     return f"{bps / 1e3:g}k"
 
 
-def region_lines(pair: int) -> list[str]:
+def _region_lines(pair: int) -> list[str]:
     """One region covers two consecutive bits: two hexagons joined by a strip."""
     a = pair * 0.2  # start of first bit (normalized, 0.1 per bit)
     b = a + 0.1  # start of second bit
@@ -193,7 +193,7 @@ def brs_window(
     return sp_min / nominal + tail, sp_max / nominal + tail
 
 
-def crc_delimiter(nominal: float, data: float, sp: float, dsp: float) -> float:
+def _crc_delimiter(nominal: float, data: float, sp: float, dsp: float) -> float:
     """The recessive CRC delimiter, s, at a nominal sample point (the rate
     switches back at its sample point): longest at the lowest."""
     return dsp / data + (1 - sp) / nominal
@@ -204,7 +204,7 @@ def _ns(*seconds: float) -> str:
     return "-".join(f"{s * 1e9:.0f}" for s in seconds) + " ns"
 
 
-def window_conflict(
+def _window_conflict(
     nominal: float,
     data: float,
     sp_min: float,
@@ -237,8 +237,8 @@ def window_conflict(
                 f"{_ns(width)}: it would trigger inside the data phase"
             )
     for bits in range(MAX_CRC_TAIL_BITS + 1):
-        shortest = crc_delimiter(nominal, data, sp_max, dsp) + bits / data
-        longest = crc_delimiter(nominal, data, sp_min, dsp) + bits / data
+        shortest = _crc_delimiter(nominal, data, sp_max, dsp) + bits / data
+        longest = _crc_delimiter(nominal, data, sp_min, dsp) + bits / data
         # The bare delimiter is the shortest of these pulses: the window
         # starts above it.
         if (bits == 0 and low <= longest) or (shortest <= high and low <= longest):
@@ -251,7 +251,7 @@ def window_conflict(
     return None
 
 
-def build_mask(
+def _build_mask(
     nominal: int,
     data: int,
     polarity: str,
@@ -270,7 +270,7 @@ def build_mask(
 
     lines = ["MASK_FILE_548XX", "", f'"{title}"', ""]
     for pair in range(NUM_BITS // 2):
-        lines += region_lines(pair)
+        lines += _region_lines(pair)
     lines += [
         "setup",
         ":MTES:ENAB 1",
@@ -308,7 +308,7 @@ def build_mask(
     return filename, "\r\n".join(lines)  # scope files use CRLF
 
 
-def tokens(text: str) -> list[float | str]:
+def _tokens(text: str) -> list[float | str]:
     """Comparable token list: comments and title dropped, numbers as floats."""
     text = re.sub(r"/\*.*?\*/", " ", text)
     text = re.sub(r'"[^"]*"', " ", text)
@@ -347,10 +347,10 @@ def verify(directory: str) -> int:
         if not m:
             continue
         # Keysight's windows leave out BRS's data-phase tail, i.e. dsp = 100 %.
-        _, text = build_mask(
+        _, text = _build_mask(
             500_000, int(m.group(2)) * 1_000_000, m.group(1), 0.75, 0.875, 1.0
         )
-        ok = same(tokens(f.read_text()), tokens(text))
+        ok = same(_tokens(f.read_text()), _tokens(text))
         failed += not ok
         print(f"{'OK  ' if ok else 'DIFF'}  {f.name}")
     return 1 if failed else 0
@@ -606,7 +606,7 @@ def main() -> int:
     brs_min, brs_max = window or brs_window(
         args.nominal, args.data, sp_min, sp_max, dsp
     )
-    conflict = window_conflict(
+    conflict = _window_conflict(
         args.nominal, args.data, sp_min, sp_max, dsp, (brs_min, brs_max)
     )
     if conflict:
@@ -639,7 +639,7 @@ def main() -> int:
     outdir.mkdir(parents=True, exist_ok=True)
     pols = ["L-H", "H-L"] if args.polarity == "both" else [args.polarity]
     for pol in pols:
-        name, text = build_mask(
+        name, text = _build_mask(
             args.nominal, args.data, pol, sp_min, sp_max, dsp, window, args.level
         )
         (outdir / name).write_bytes(text.encode("ascii"))

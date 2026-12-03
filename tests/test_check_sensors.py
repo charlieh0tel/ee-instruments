@@ -11,10 +11,10 @@ from ee_instruments.check_sensors import (
     UNCHECKED,
     Generator,
     Residual,
+    _check_text,
+    _load_generator,
     check,
-    check_text,
     load_checks,
-    load_generator,
 )
 from ee_instruments.rf_sensor import CalPoint, SensorInfo
 
@@ -88,12 +88,14 @@ def test_beyond_the_spec_is_suspect() -> None:
 
 def test_the_spec_allows_for_mismatch() -> None:
     # The low side, the larger of the two.
-    assert check_sensors.mismatch_dB(SOURCE, 0.1) == pytest.approx(
+    assert check_sensors._mismatch_dB(SOURCE, 0.1) == pytest.approx(
         -20 * math.log10(1 - 0.6 / 2.6 * 0.1)
     )
-    assert check_sensors.mismatch_dB(SOURCE, 0.1) > 20 * math.log10(1 + 0.6 / 2.6 * 0.1)
+    assert check_sensors._mismatch_dB(SOURCE, 0.1) > 20 * math.log10(
+        1 + 0.6 / 2.6 * 0.1
+    )
     # A label without Rho is assumed poorly matched.
-    assert check_sensors.mismatch_dB(SOURCE, math.nan) > check_sensors.mismatch_dB(
+    assert check_sensors._mismatch_dB(SOURCE, math.nan) > check_sensors._mismatch_dB(
         SOURCE, 0.123
     )
 
@@ -102,7 +104,7 @@ def test_a_check_file_round_trips(tmp_path: Path) -> None:
     sensors = {"a": sensor("a")}
     found = check(sensors, {"source": SOURCE}, residuals({"a": -1.2}))
     path = tmp_path / "a.toml"
-    path.write_text(check_text("a", found["a"]))
+    path.write_text(_check_text("a", found["a"]))
     assert load_checks(path) == {
         1 * GHZ: TRUSTED,
         10 * GHZ: SUSPECT,
@@ -118,7 +120,7 @@ def test_no_check_file_is_no_verdicts(tmp_path: Path) -> None:
     "path", sorted((ROOT / "rf_sensors" / "generators").glob("*.toml"))
 )
 def test_every_generator_file_loads(path: Path) -> None:
-    generator = load_generator(path)
+    generator = _load_generator(path)
     assert generator.name == path.stem
     assert generator.level_error
 
@@ -144,7 +146,7 @@ def test_a_run_is_corrected_by_the_sensor_file_not_its_csv(tmp_path: Path) -> No
         "1000000000.0,90.0,0.0,-0.1,0.358\n"
     )
     sensors = {"a": sensor("a")}
-    [residual] = check_sensors.run_residuals(tmp_path / "run.toml", sensors)
+    [residual] = check_sensors._run_residuals(tmp_path / "run.toml", sensors)
     # The sensor file says 97%: -0.1 dBm read is -0.1 + 0.132 dBm.
     assert residual.dB == pytest.approx(-0.1 - 10 * math.log10(0.97), abs=1e-6)
 

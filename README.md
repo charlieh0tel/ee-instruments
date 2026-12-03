@@ -180,7 +180,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   (`ERR?`) that was not listed when the connection opened: a programming
   error (100 to 199), a hardware fault or a user error (900 to 999), with
   nothing read back; the hardware errors listed at open, which can
-  persist, are logged once then, and `hardware_errors()` reads them all;
+  persist, are logged once then, `hardware_errors()` reads them all, and
+  `error_codes()` every code listed;
   `take_sweep()` is `SNGLS`, `TS` and a bounded wait, and raises
   likewise; `find_peak()` is `MKPK HI`, `MKF?` and `MKA?`; `trace()` is 601
   points in format P (`TDF P`, `TRA?`), in the analyzer's amplitude unit;

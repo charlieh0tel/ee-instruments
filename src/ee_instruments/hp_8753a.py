@@ -508,7 +508,7 @@ class Uncorrected(RuntimeError):
     """A measurement no calibration corrects, where one was required."""
 
 
-def stimulus_commands(stimulus: Stimulus) -> list[str]:
+def _stimulus_commands(stimulus: Stimulus) -> list[str]:
     """A linear sweep first, in which start and stop are frequencies; a log
     sweep after its ends, since one of less than two octaves reverts to
     linear; the sweep time last, since the others lengthen it."""
@@ -546,7 +546,7 @@ BLOCK_HEADER = struct.Struct(">2sH")
 BLOCK_POINT = struct.Struct(">ff")
 
 
-def block_size(header: bytes) -> int:
+def _block_size(header: bytes) -> int:
     """The number of bytes that follow a binary array's header.  Raises
     ValueError for what is not one."""
     if len(header) != BLOCK_HEADER.size:
@@ -559,21 +559,21 @@ def block_size(header: bytes) -> int:
     return int(size)
 
 
-def block_payload(block: bytes) -> bytes:
+def _block_payload(block: bytes) -> bytes:
     """The bytes after a binary array's header.  Raises ValueError for a
     bad header and for more or fewer bytes after it than it counts."""
     header, payload = block[: BLOCK_HEADER.size], block[BLOCK_HEADER.size :]
-    size = block_size(header)
+    size = _block_size(header)
     if len(payload) != size:
         raise ValueError(f"block of {len(payload)} bytes, not the {size} of its header")
     return payload
 
 
-def block_points(block: bytes) -> list[complex]:
+def _block_points(block: bytes) -> list[complex]:
     """A FORM2 array, header and all, as complex numbers.  Raises
-    ValueError as block_payload() does, and for a count that is not of
+    ValueError as _block_payload() does, and for a count that is not of
     whole points."""
-    payload = block_payload(block)
+    payload = _block_payload(block)
     size = len(payload)
     if size % BLOCK_POINT.size:
         raise ValueError(
@@ -654,7 +654,7 @@ class ListSegment:
         return spaced(Sweep.LINEAR, self.start_hz, self.stop_hz, self.points)
 
 
-def frequency_list_commands(segments: Sequence[ListSegment]) -> list[str]:
+def _frequency_list_commands(segments: Sequence[ListSegment]) -> list[str]:
     """What fills a frequency list that is being edited (EDITLIST) and
     empty, and selects the list sweep (p. 11-18).  A segment added is a
     copy of another (p. 3-11), so each is given its ends and its
@@ -715,7 +715,7 @@ class CwTimeSweep:
     sweep_time_s: float | None = None
 
 
-def power_sweep_commands(sweep: PowerSweep) -> list[str]:
+def _power_sweep_commands(sweep: PowerSweep) -> list[str]:
     """The power sweep first: CWFREQ in another sweep selects the CW time
     sweep (p. 3-5), and STAR and STOP are then powers.  The sweep time
     last, since the others lengthen it."""
@@ -730,7 +730,7 @@ def power_sweep_commands(sweep: PowerSweep) -> list[str]:
     ]
 
 
-def cw_time_commands(sweep: CwTimeSweep) -> list[str]:
+def _cw_time_commands(sweep: CwTimeSweep) -> list[str]:
     """The CW time sweep first, as a power sweep's commands are; the
     sweep time last."""
     return [
@@ -763,11 +763,11 @@ MAX_LEARN_BYTES = 3000
 LEARN_TIMEOUT_S = 30.0
 
 
-def check_learn_string(block: bytes) -> None:
+def _check_learn_string(block: bytes) -> None:
     """Raises ValueError for what is not a learn string as OUTPLEAS sends
-    it, header and all: as block_payload() does, and for no bytes after
+    it, header and all: as _block_payload() does, and for no bytes after
     the header or more than MAX_LEARN_BYTES."""
-    size = len(block_payload(block))
+    size = len(_block_payload(block))
     if not 0 < size <= MAX_LEARN_BYTES:
         raise ValueError(
             f"learn string of {size} bytes: not from 1 to {MAX_LEARN_BYTES}"
@@ -879,7 +879,7 @@ class LimitState:
     test: bool
 
 
-def limit_table_commands(segments: Sequence[LimitSegment]) -> list[str]:
+def _limit_table_commands(segments: Sequence[LimitSegment]) -> list[str]:
     """What fills a limit table that is being edited (EDITLIML) and
     empty (p. 11-20).  A segment added is a copy of another (p. 7-12), so
     each is given its type and values; the upper limit before the lower,
@@ -897,7 +897,7 @@ def limit_table_commands(segments: Sequence[LimitSegment]) -> list[str]:
     return [*sent, EDIT_DONE]
 
 
-def limit_points(found: Sequence[float]) -> list[LimitPoint]:
+def _limit_points(found: Sequence[float]) -> list[LimitPoint]:
     """OUTPLIML's numbers, four a point, as points.  Raises ValueError
     for a result that is not 1, 0 or -1."""
     points = []
@@ -1259,7 +1259,7 @@ class NotRestorable(ValueError):
     """A calibration restore_calibration() could not restore."""
 
 
-def calibration_stimulus(state: StimulusState) -> Stimulus:
+def _calibration_stimulus(state: StimulusState) -> Stimulus:
     """The stimulus that restores a calibration made at `state`.  Raises
     ValueError for a list, power or CW time sweep: a Stimulus is a linear
     or log sweep, and a calibration file holds no frequency list."""
@@ -1274,7 +1274,7 @@ def calibration_stimulus(state: StimulusState) -> Stimulus:
     )
 
 
-def coefficient_messages(arrays: Sequence[Sequence[complex]]) -> list[str]:
+def _coefficient_messages(arrays: Sequence[Sequence[complex]]) -> list[str]:
     """What sends each error coefficient array: its INPUCALC, then its
     numbers, a real and an imaginary part a point.  Raises ValueError for
     a number not finite."""
@@ -1415,7 +1415,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             )
 
     def _set_stimulus(self, stimulus: Stimulus) -> None:
-        self.set(*stimulus_commands(stimulus))
+        self.set(*_stimulus_commands(stimulus))
 
     def _selected(self, mnemonics: Mapping[E, str]) -> E:
         """The member whose mnemonic reads as 1.  Raises ValueError if none
@@ -1522,7 +1522,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             self.write(command)
             try:
                 header = self.read_bytes(BLOCK_HEADER.size)
-                block = header + self.read_bytes(block_size(header))
+                block = header + self.read_bytes(_block_size(header))
             except TimeoutError as error:
                 raise TimeoutError(
                     f"{self.resource_name}: {command}: block cut short"
@@ -1540,7 +1540,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         count = self.get(POINT_COUNT)
         if binary:
             command = f"{BINARY_FORMAT}{TERMINATOR}{OUTPUT_DATA}"
-            points = block_points(self._block(command))
+            points = _block_points(self._block(command))
             if len(points) != count:
                 raise ValueError(
                     f"{self.resource_name}: {command}: {len(points)} points,"
@@ -1696,7 +1696,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         does not then have the segments' points in all: segments were
         left in the list."""
         self.check_frequency_list(segments)
-        commands = frequency_list_commands(segments)
+        commands = _frequency_list_commands(segments)
         existing = self._edit(EDIT_LIST, MAX_LIST_SEGMENTS)
         self.set(*DELETE_FIRST * existing, *commands)
         self.expect(POINT_COUNT, sum(segment.points for segment in segments))
@@ -1732,7 +1732,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             if_bandwidth_hz=sweep.if_bandwidth_hz,
             sweep_time_s=sweep.sweep_time_s,
         )
-        self.set(*power_sweep_commands(sweep))
+        self.set(*_power_sweep_commands(sweep))
 
     def set_cw_time_sweep(self, sweep: CwTimeSweep) -> None:
         """Raises ValueError outside the analyzer's limits, before
@@ -1744,7 +1744,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             if_bandwidth_hz=sweep.if_bandwidth_hz,
             sweep_time_s=sweep.sweep_time_s,
         )
-        self.set(*cw_time_commands(sweep))
+        self.set(*_cw_time_commands(sweep))
 
     def cw_frequency_hz(self) -> float:
         """The frequency of a power or CW time sweep."""
@@ -1778,10 +1778,10 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         holds the settings, the frequency list and the limit tables, and
         no calibration, calibration kit, trace or memory trace.  A device
         clear follows the read.  Raises as _block() does, and ValueError
-        for a block check_learn_string() refuses."""
+        for a block _check_learn_string() refuses."""
         block = self._block(OUTPUT_LEARN)
         try:
-            check_learn_string(block)
+            _check_learn_string(block)
         except ValueError as error:
             raise ValueError(
                 f"{self.resource_name}: {OUTPUT_LEARN}: {error}"
@@ -1795,10 +1795,10 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         INPULEAS (appendix B), then the block as it was read, in one
         message; the active channel is then not known.  Raises
         ValueError, before anything is sent, for a block
-        check_learn_string() refuses or a timeout that is not positive;
+        _check_learn_string() refuses or a timeout that is not positive;
         InstrumentError if the analyzer reports an error; TimeoutError if
         it is not done in `timeout_s`."""
-        check_learn_string(data)
+        _check_learn_string(data)
         if not timeout_s > 0:
             raise ValueError(f"a timeout of {timeout_s} s: not positive")
         self._channel = None
@@ -1832,7 +1832,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         ValueError outside the analyzer's limits, before anything is
         sent."""
         self.check_limit_table(segments)
-        commands = limit_table_commands(segments)
+        commands = _limit_table_commands(segments)
         existing = self._edit(EDIT_LIMITS, MAX_LIMIT_SEGMENTS)
         self.set(*DELETE_FIRST * existing, *commands)
 
@@ -1850,11 +1850,11 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
     def limit_results(self) -> list[LimitPoint]:
         """Each point's limit test, of the active channel's trace."""
         count = self.get(POINT_COUNT)
-        return limit_points(self._numbers(OUTPUT_LIMITS, LIMIT_FIELDS * count))
+        return _limit_points(self._numbers(OUTPUT_LIMITS, LIMIT_FIELDS * count))
 
     def limit_at_marker(self) -> LimitPoint:
         """The limit test at the active marker."""
-        (point,) = limit_points(self._numbers(OUTPUT_LIMIT_AT_MARKER, LIMIT_FIELDS))
+        (point,) = _limit_points(self._numbers(OUTPUT_LIMIT_AT_MARKER, LIMIT_FIELDS))
         return point
 
     def limit_failed(self) -> bool:
@@ -1988,7 +1988,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         measurement = self.measurement()
         stimulus = self.stimulus()
         try:
-            self.check_stimulus(calibration_stimulus(stimulus))
+            self.check_stimulus(_calibration_stimulus(stimulus))
         except ValueError as error:
             raise NotRestorable(
                 f"{self.resource_name}: a calibration at this stimulus could"
@@ -2010,7 +2010,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         )
 
     def _send_arrays(self, messages: Sequence[str]) -> None:
-        """Write coefficient_messages(), each no longer than
+        """Write _coefficient_messages(), each no longer than
         ARRAY_TIMEOUT_S in the taking: the analyzer holds the bus off
         while it works through its 16-character input buffer (p. 11-12),
         and a 1601-point array is some 60 kB.  Raises TimeoutError, after
@@ -2084,14 +2084,14 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                 f" {COEFFICIENT_ARRAYS[calibration]}"
             )
         state = saved.stimulus
-        stimulus = calibration_stimulus(state)
+        stimulus = _calibration_stimulus(state)
         self.check_stimulus(stimulus)
         for array in saved.arrays:
             if len(array) != state.points:
                 raise ValueError(
                     f"an array of {len(array)} points: the sweep has {state.points}"
                 )
-        messages = coefficient_messages(saved.arrays)
+        messages = _coefficient_messages(saved.arrays)
         if not timeout_s > 0:
             raise ValueError(f"a timeout of {timeout_s} s: not positive")
         if calibration in NEED_TEST_SET and not self.test_set():
