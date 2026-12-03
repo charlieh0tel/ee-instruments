@@ -259,12 +259,60 @@ CALIBRATION_QUERIES = (
     "SRCPSWP?",
     "ADJIF?",
 )
-# The calibration values a dump holds that a command sets, and the unit
-# each takes: the reference level calibration, the tracking generator's
-# coarse and fine tracking adjusts, the external mixer's conversion loss.
-# RLCAL is set but not stored: only the front panel's STORE REF LVL stores
-# it (user's guide, RLCAL).
-RESTORED_UNITS = {"RLCAL": "", "SRCCRSTK": "", "SRCFINTK": "", "CNVLOSS": "DB"}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Restored:
+    """A calibration value a dump holds that a command sets, and the range
+    the command takes (user's guide, chapter 7, the command's
+    "Parameters")."""
+
+    setting: Setting[float]
+    least: float
+    most: float
+
+    @property
+    def query(self) -> str:
+        """Its key in a dump: its query without the terminator."""
+        return f"{self.setting.header}?"
+
+    def command(self, dumped: Mapping[str, object]) -> str:
+        """The command that sets it as a dump has it.  Raises ValueError
+        for a dump lacking it, or whose value is no number in range: the
+        number is written anew, so nothing else of the dump is sent."""
+        header = self.setting.header
+        value = dumped.get(self.query)
+        if value is None:
+            raise ValueError(f"the dump has no {header}")
+        if isinstance(value, bool) or not isinstance(value, str | int | float):
+            raise ValueError(f"the dump's {header} is not a number: {value!r}")
+        try:
+            number = float(value)
+        except ValueError as error:
+            raise ValueError(
+                f"the dump's {header} is not a number: {value!r}"
+            ) from error
+        if not self.least <= number <= self.most:
+            raise ValueError(
+                f"the dump's {header}, {value!r}, is not from {self.least:g} to"
+                f" {self.most:g}"
+            )
+        return self.setting.command(number)
+
+
+# A whole number with no unit.
+WHOLE = in_unit("", _format_whole)
+# What restore_state() sets: the reference level calibration (-33 to 33
+# with firmware of 920528 or before), the tracking generator's coarse and
+# fine tracking adjusts, the external mixer's conversion loss.  RLCAL is set
+# but not stored: only the front panel's STORE REF LVL stores it (user's
+# guide, RLCAL).
+RESTORED = (
+    Restored(setting=Setting(header="RLCAL", codec=WHOLE), least=-528, most=528),
+    Restored(setting=Setting(header="SRCCRSTK", codec=WHOLE), least=0, most=255),
+    Restored(setting=Setting(header="SRCFINTK", codec=WHOLE), least=0, most=255),
+    Restored(setting=Setting(header="CNVLOSS", codec=in_unit("DB")), least=15, most=60),
+)
 SERIAL_QUERY = "SER?"
 
 # The configuration memory, as the processor addresses it: the serial
@@ -618,16 +666,18 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         self.clear_errors()
         return answers
 
-    def restore_state(self, dumped: Mapping[str, str | None]) -> None:
-        """Set the values of RESTORED_UNITS as a dump_state() has
-        them.  Raises ValueError, before anything is sent, for a dump of
-        another analyzer, by its serial number, or one lacking a value."""
+    def restore_state(self, dumped: Mapping[str, object]) -> None:
+        """Set RESTORED's values as a dump_state() has them.  Raises
+        ValueError, before any of them is sent, for a dump of another
+        analyzer, by its serial number, or one lacking a value or holding
+        one that is no number in the command's range."""
+        commands = calibration_commands(dumped)
         if (serial := self.serial_number()) != dumped.get(SERIAL_QUERY):
             raise ValueError(
                 f"the dump is of serial number {dumped.get(SERIAL_QUERY)},"
                 f" not this analyzer's, {serial}"
             )
-        self.set(*calibration_commands(dumped))
+        self.set(*commands)
 
     def trace(self) -> Trace:
         """Trace A, its 601 points.  Raises ValueError for an answer of
@@ -641,16 +691,10 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         )
 
 
-def calibration_commands(dumped: Mapping[str, str | None]) -> list[str]:
-    """The commands that set RESTORED_UNITS' values as a dump has them,
-    each number as the analyzer answered it.  Raises ValueError for a dump
-    lacking one."""
-    commands = []
-    for mnemonic, unit in RESTORED_UNITS.items():
-        if (value := dumped.get(f"{mnemonic}?")) is None:
-            raise ValueError(f"the dump has no {mnemonic}")
-        commands.append(f"{mnemonic} {value}{unit}{TERMINATOR}")
-    return commands
+def calibration_commands(dumped: Mapping[str, object]) -> list[str]:
+    """The commands that set RESTORED's values as a dump has them.  Raises
+    ValueError as Restored.command() does."""
+    return [restored.command(dumped) for restored in RESTORED]
 
 
 def _identify(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -735,10 +779,12 @@ def _dumpstate(analyzer: HP8560E, args: argparse.Namespace) -> None:
 def _restorestate(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """Print each value the analyzer has and the dump's, then set them."""
     dumped = json.loads(args.file.read_text(encoding="ascii"))
-    for command in calibration_commands(dumped):
-        mnemonic = command.split(" ", 1)[0]
-        has = analyzer.query(f"{mnemonic}?{TERMINATOR}")
-        print(f"{mnemonic}: has {has}, dump {dumped[f'{mnemonic}?']}")
+    if not isinstance(dumped, dict):
+        raise ValueError(f"{args.file} is not a dump-state file")
+    calibration_commands(dumped)
+    for restored in RESTORED:
+        has = analyzer.query(restored.setting.query())
+        print(f"{restored.setting.header}: has {has}, dump {dumped[restored.query]}")
     analyzer.restore_state(dumped)
     print("set; store RLCAL at the front panel: CAL, REF LVL ADJ, STORE REF LVL")
 

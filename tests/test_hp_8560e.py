@@ -22,6 +22,7 @@ from ee_instruments.hp_8560e import (
     TERMINATOR,
     TRACE_A,
     TRACE_POINTS,
+    calibration_commands,
     commands,
 )
 from ee_instruments.scpi import MS_PER_S, InstrumentError, ScpiError
@@ -599,7 +600,9 @@ DUMPED = {
     "SRCFINTK?": "128",
     "CNVLOSS?": "3.0000E1",
 }
-RESTORE = ["RLCAL -25;", "SRCCRSTK 32;", "SRCFINTK 128;", "CNVLOSS 3.0000E1DB;"]
+# Each number written anew, not as the dump has it.
+RESTORED_HEADERS = {"RLCAL", "SRCCRSTK", "SRCFINTK", "CNVLOSS"}
+RESTORE = ["RLCAL -25;", "SRCCRSTK 32;", "SRCFINTK 128;", "CNVLOSS 30.0DB;"]
 
 
 def test_restore_state_sets_the_dumps_values() -> None:
@@ -624,6 +627,56 @@ def test_restore_state_refuses_a_dump_lacking_a_value() -> None:
     with pytest.raises(ValueError, match="no SRCFINTK"):
         spectrum.restore_state({**DUMPED, "SRCFINTK?": None})
     assert not any(w.startswith("RLCAL ") for w in resource.written)
+
+
+@pytest.mark.parametrize(
+    ("changes", "match"),
+    [
+        # A write to the configuration memory, hidden in a value.
+        ({"RLCAL?": "1;ZSETADDR 16715776;ZRDWR 0"}, "RLCAL is not a number"),
+        ({"CNVLOSS?": "30DB;ZRDWR 0"}, "CNVLOSS is not a number"),
+        ({"SRCCRSTK?": ["32"]}, "SRCCRSTK is not a number"),
+        ({"SRCCRSTK?": True}, "SRCCRSTK is not a number"),
+        ({"SRCFINTK?": "nan"}, "SRCFINTK"),
+        ({"RLCAL?": "529"}, "not from -528 to 528"),
+        ({"SRCCRSTK?": "-1"}, "not from 0 to 255"),
+        ({"SRCFINTK?": "256"}, "not from 0 to 255"),
+        ({"CNVLOSS?": "0"}, "not from 15 to 60"),
+        ({"RLCAL?": "1.5"}, "not a whole number"),
+    ],
+)
+def test_restore_state_refuses_a_value_that_is_no_number_in_range(
+    changes: dict[str, object], match: str
+) -> None:
+    spectrum, resource = analyzer()
+    resource.answers["SER?"] = SERIAL
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match=match):
+        spectrum.restore_state({**DUMPED, **changes})
+    assert len(resource.written) == sent
+
+
+def test_cli_restorestate_never_sends_a_crafted_files_memory_write(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dump.json"
+    crafted = {**DUMPED, "SER?": "answer to SER?", "SRCFINTK?": "128;ZRDWR 0"}
+    file.write_text(json.dumps(crafted))
+    resource = Fake8560E()
+    every_query_answered(resource)
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match="SRCFINTK is not a number"):
+        hp_8560e.main(["restore-state", str(file)])
+    assert not any("ZRDWR" in w or "ZSETADDR" in w for w in resource.written)
+    assert not any(w.split(" ")[0] in RESTORED_HEADERS for w in resource.written)
+
+
+def test_a_number_in_a_dump_is_written_anew() -> None:
+    assert calibration_commands({**DUMPED, "RLCAL?": " -2.5E1 ", "CNVLOSS?": 30}) == (
+        RESTORE
+    )
 
 
 def test_cli_restorestate_prints_each_value_and_sets_it(
