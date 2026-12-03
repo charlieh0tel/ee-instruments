@@ -74,10 +74,13 @@ imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
   (secondary addresses, locks, events and service requests,
   `control_atn`, `pass_control`).
   - The board number names an adapter: the adapters are numbered from 0 in
-    the order of their USB serial numbers, those alike by USB port.  Or
+    the order of their USB serial numbers.  One with no serial number of
+    its own (it says the firmware's placeholder `US12345678`, or its
+    serial number cannot be read) comes after those, by USB port.  Or
     each board is given its serial number before the `@`,
-    `"GPIB0=MY64433027,GPIB1=US12345678@agilent82357"`, or in
-    `AGILENT_82357_BOARDS` when nothing is before it.
+    `"GPIB0=MY64433027,GPIB1=MY51234567@agilent82357"`, or in
+    `AGILENT_82357_BOARDS` when nothing is before it; the placeholder
+    cannot be given.
   - An adapter without firmware has no serial number, so before the
     boards are numbered (a board's first open, and `list_resources()`)
     firmware is uploaded to every adapter that has none.
