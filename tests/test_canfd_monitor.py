@@ -93,3 +93,17 @@ def test_monitor_saves_the_lister_once_triggered(
     monkeypatch.setattr(KeysightMSO, "get_lister", lambda self: LISTER)
     assert monitor(monkeypatch, tmp_path) == 0
     assert saved(tmp_path)["-lister.csv"].read_text() == LISTER
+
+
+def test_monitor_saves_the_totals_before_asking_for_the_screen(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scope: FakeScope
+) -> None:
+    def unanswered(self: KeysightMSO) -> bytes:
+        raise TimeoutError(":DISP:DATA?")
+
+    monkeypatch.setattr(KeysightMSO, "get_png", unanswered)
+    with pytest.raises(TimeoutError):
+        monitor(monkeypatch, tmp_path)
+    files = saved(tmp_path)
+    assert sorted(files) == [".csv"]
+    assert len(files[".csv"].read_text().splitlines()) > 1
