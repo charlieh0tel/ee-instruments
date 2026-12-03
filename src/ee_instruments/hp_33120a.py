@@ -14,12 +14,22 @@ There is no command for the output itself.  set_output(False) holds it off
 with a burst that waits for a bus trigger nobody sends: in triggered burst
 mode the generator, waiting, outputs "no signal (zero volts or the dc offset
 level)" (user's guide, TRIGger:SOURce).  So an offset stays on the output,
-and noise and DC, which cannot be burst, cannot be held off.
+and noise and DC, which cannot be burst, cannot be held off.  A burst's
+carrier is 10 mHz to 5 MHz, and a sine, square or arbitrary carrier above
+1 MHz needs a burst count of at least 2, up to 5 above 4 MHz (user's
+guide, "Burst Carrier Frequency", pages 84 and 85).  So set_output(False)
+reads the function and frequency, refuses a frequency a burst cannot have
+(ValueError, nothing sent), and sets the burst count (BM:NCYC) to the
+least the carrier takes; set_output(True) leaves that count.
+
+Frequencies are 100 uHz to each function's maximum (user's guide, "Output
+Frequency", page 57).
 
 Not tried on an instrument.  Not known: whether APPLy leaves the burst, and
 so the output, as it was.
 """
 
+import math
 from enum import StrEnum
 
 from ee_instruments.function_generator import (
@@ -31,7 +41,15 @@ from ee_instruments.function_generator import (
     Waveform,
     WaveformState,
 )
-from ee_instruments.scpi import BOOL, FLOAT, Codec, Parameter, ScpiInstrument, keyword
+from ee_instruments.scpi import (
+    BOOL,
+    FLOAT,
+    INT,
+    Codec,
+    Parameter,
+    ScpiInstrument,
+    keyword,
+)
 
 # What a query of the termination answers for high impedance, at least.
 HIGH_IMPEDANCE_OHM = 9.9e37
@@ -44,6 +62,13 @@ FAST_HZ = 5e6
 MAX_OFFSET_AMPLITUDES = 2
 # What APPLy takes for a value the function ignores.
 DEFAULT = "DEF"
+# A burst's carrier frequencies, Hz: (least, most).
+BURST_CARRIER_HZ = (10e-3, 5e6)
+# A sine, square or arbitrary carrier needs one cycle in a burst for each of
+# this many Hz, rounded up: 1 to 1 MHz, 2 above it to 2 MHz, up to 5.
+BURST_HZ_PER_CYCLE = 1e6
+# The carriers whose least burst count is 1 at any frequency they have.
+ONE_CYCLE_CARRIERS = frozenset({Function.TRIANGLE, Function.RAMP})
 
 
 class BurstSource(StrEnum):
@@ -84,8 +109,26 @@ LOAD = Parameter(header="OUTP:LOAD", codec=Codec(str, _parse_load))
 # The SYNC terminal's output.
 SYNC = Parameter(header="OUTP:SYNC", codec=BOOL)
 BURST = Parameter(header="BM:STAT", codec=BOOL)
+# The cycles in a burst.
+BURST_COUNT = Parameter(header="BM:NCYC", codec=INT)
 BURST_SOURCE = Parameter(header="BM:SOUR", codec=keyword(BurstSource))
 TRIGGER_SOURCE = Parameter(header="TRIG:SOUR", codec=keyword(TriggerSource))
+
+
+def burst_count(function: Function, frequency_hz: float) -> int:
+    """The least burst count a carrier takes.  Raises ValueError for a
+    function that cannot be burst or a frequency a burst cannot have."""
+    if function in APERIODIC:
+        raise ValueError(f"{function}: cannot be held off")
+    least, most = BURST_CARRIER_HZ
+    if not least <= frequency_hz <= most:
+        raise ValueError(
+            f"{function} at {frequency_hz} Hz cannot be held off: a burst's"
+            f" carrier is from {least} to {most} Hz"
+        )
+    if function in ONE_CYCLE_CARRIERS:
+        return 1
+    return max(1, math.ceil(frequency_hz / BURST_HZ_PER_CYCLE))
 
 
 def commands(waveform: Waveform) -> list[str]:
@@ -117,7 +160,7 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
         Function.RAMP: 100e3,
         Function.USER: 5e6,
     }
-    MIN_FREQUENCY_HZ = 0.1
+    MIN_FREQUENCY_HZ = 100e-6
     AMPLITUDE_RANGE_VPP = (0.05, 10.0)
 
     def check_waveform(self, waveform: Waveform) -> None:
@@ -156,19 +199,20 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
         )
 
     def set_output(self, on: bool) -> None:
-        """Off holds the waveform with a burst waiting for a bus trigger,
-        the burst enabled last, as the user's guide says to; on ends the
-        burst.  Raises ValueError for turning off a function that cannot be
-        burst."""
+        """Off holds the waveform with a burst of the least count its
+        carrier takes, waiting for a bus trigger, the burst enabled last,
+        as the user's guide says to; on ends the burst.  Raises ValueError,
+        with nothing sent, for turning off a function that cannot be burst
+        or a frequency a burst's carrier cannot have."""
         if on:
             self.set(
                 BURST.command(False), TRIGGER_SOURCE.command(TriggerSource.IMMEDIATE)
             )
             return
-        if (function := self.get(FUNCTION)) in APERIODIC:
-            raise ValueError(f"{function}: cannot be held off")
+        count = burst_count(self.get(FUNCTION), self.get(FREQUENCY_HZ))
         self.set(
             BURST_SOURCE.command(BurstSource.INTERNAL),
+            BURST_COUNT.command(count),
             TRIGGER_SOURCE.command(TriggerSource.BUS),
             BURST.command(True),
         )
