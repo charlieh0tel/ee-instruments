@@ -17,6 +17,11 @@ from ee_instruments.hp_8753a import (
     PRESET_WAIT_S,
     REGISTER_WAIT_S,
     CwTimeSweep,
+    LimitPoint,
+    LimitResult,
+    LimitSegment,
+    LimitState,
+    LimitType,
     ListSegment,
     MarkerState,
     PowerSweep,
@@ -26,10 +31,12 @@ from ee_instruments.hp_8753a import (
     comments,
     cw_time_commands,
     frequency_list_commands,
+    limit_table_commands,
     list_frequencies_hz,
     numbers,
     power_sweep_commands,
     stimulus_commands,
+    verdict,
 )
 from ee_instruments.hpgl import svg
 from ee_instruments.network_analyzer import (
@@ -1535,3 +1542,257 @@ def test_cli_save_register_and_recall_register(
     )
     with pytest.raises(SystemExit):
         hp_8753a.main(["save-register", "6"])
+
+
+# The start of the manual's example table (p. 11-20), and a point to end it.
+LIMITS = [
+    LimitSegment.about(stimulus=119e6, middle=-70.0, delta=3.0, type=LimitType.FLAT),
+    LimitSegment(stimulus=123e6, upper=-67.0, lower=-73.0),
+    LimitSegment(stimulus=129e6, upper=-21.0, lower=-25.0, type=LimitType.POINT),
+]
+LIMIT_COMMANDS = [
+    "EDITLIML",
+    *("SADD", "LIMTFL", "LIMS 119000000.0", "LIMU -67.0", "LIML -73.0", "SDON"),
+    *("SADD", "LIMTSL", "LIMS 123000000.0", "LIMU -67.0", "LIML -73.0", "SDON"),
+    *("SADD", "LIMTSP", "LIMS 129000000.0", "LIMU -21.0", "LIML -25.0", "SDON"),
+    "EDITDONE",
+]
+LIMIT_LIST = [
+    " 1.190000000000000E+08, 1.000000000000000E+00,-6.7E+01,-7.3E+01",
+    " 1.240000000000000E+08, 0.000000000000000E+00,-6.7E+01,-7.3E+01",
+    " 1.340000000000000E+08,-1.000000000000000E+00, 0.0E+00, 0.0E+00",
+]
+LIMIT_POINTS = [
+    LimitPoint(stimulus=119e6, result=LimitResult.PASS, upper=-67.0, lower=-73.0),
+    LimitPoint(stimulus=124e6, result=LimitResult.FAIL, upper=-67.0, lower=-73.0),
+    LimitPoint(stimulus=134e6, result=LimitResult.UNTESTED, upper=0.0, lower=0.0),
+]
+
+
+def test_a_limit_table_is_edited_segment_by_segment() -> None:
+    assert limit_table_commands(LIMITS) == LIMIT_COMMANDS
+
+
+def test_a_limit_tables_existing_segments_are_deleted_first_and_none_empty_it() -> None:
+    assert limit_table_commands([], existing=2) == [
+        "EDITLIML",
+        *("SEDI 1", "SDEL") * 2,
+        "EDITDONE",
+    ]
+
+
+def test_set_limit_table_sends_waits_and_checks() -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    vna.set_limit_table(LIMITS)
+    assert sent(resource, since) == [f"{c};" for c in LIMIT_COMMANDS] + CHECKED
+
+
+def test_a_limit_segment_with_its_upper_limit_below_its_lower_is_not_one() -> None:
+    with pytest.raises(ValueError, match="upper limit -3.0 below lower 3.0"):
+        LimitSegment(stimulus=1e9, upper=-3.0, lower=3.0)
+    with pytest.raises(ValueError, match="below lower"):
+        LimitSegment.about(stimulus=1e9, middle=0.0, delta=-1.0)
+    assert LimitSegment(stimulus=1e9, upper=1.0, lower=1.0).type is LimitType.SLOPING
+
+
+@pytest.mark.parametrize(
+    ("segments", "existing", "match"),
+    [
+        (
+            [LimitSegment(stimulus=hz, upper=1.0, lower=0.0) for hz in range(16)],
+            0,
+            "16 segments",
+        ),
+        ([LimitSegment(stimulus=1e9, upper=500.1, lower=0.0)], 0, "not within"),
+        ([LimitSegment(stimulus=1e9, upper=0.0, lower=-500.1)], 0, "not within"),
+        ([LimitSegment(stimulus=1e9, upper=1.0, lower=0.0)] * 2, 0, "more than one"),
+        ([], -1, "existing"),
+        ([], 16, "existing"),
+    ],
+)
+def test_a_limit_table_the_analyzer_would_not_take_raises_before_sending(
+    segments: list[LimitSegment], existing: int, match: str
+) -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    with pytest.raises(ValueError, match=match):
+        vna.set_limit_table(segments, existing=existing)
+    assert sent(resource, since) == []
+
+
+def test_a_limit_table_at_its_limits_is_taken() -> None:
+    vna, _ = analyzer()
+    segments = [
+        LimitSegment(stimulus=hz, upper=500.0, lower=-500.0) for hz in range(15)
+    ]
+    vna.set_limit_table(segments, existing=15)
+
+
+def test_a_stimulus_value_that_is_not_a_number_raises_before_sending() -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="not a finite number"):
+        vna.set_limit_table([LimitSegment(stimulus=float("nan"), upper=1.0, lower=0.0)])
+    assert sent(resource, since) == []
+
+
+@pytest.mark.parametrize(("on", "state"), [(True, "ON"), (False, "OFF")])
+def test_limit_lines_and_limit_test(on: bool, state: str) -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    vna.set_limit_lines(on)
+    vna.set_limit_test(on)
+    assert sent(resource, since) == [
+        f"LIMILINE{state};",
+        *CHECKED,
+        f"LIMITEST{state};",
+        *CHECKED,
+    ]
+    resource.answers.update({"LIMILINE": str(int(on)), "LIMITEST": str(int(not on))})
+    assert vna.limits() == LimitState(lines=on, test=not on)
+
+
+def test_limit_results_are_each_points_four_numbers() -> None:
+    vna, resource = analyzer()
+    resource.answers["POIN"] = "3"
+    resource.outputs["OUTPLIML"] = ["\n".join(LIMIT_LIST)]
+    since = len(resource.written)
+    assert vna.limit_results() == LIMIT_POINTS
+    assert sent(resource, since) == ["POIN?;", "OUTPLIML;"]
+    assert resource.timeouts[-1] == ARRAY_TIMEOUT_S * 1000
+
+
+def test_a_limit_result_that_is_not_one_raises() -> None:
+    vna, resource = analyzer()
+    resource.answers["POIN"] = "1"
+    resource.outputs["OUTPLIML"] = ["1E9,2,0,0"]
+    with pytest.raises(ValueError, match="limit result 2.0"):
+        vna.limit_results()
+    resource.outputs["OUTPLIML"] = ["1E9,0.5,0,0"]
+    with pytest.raises(ValueError, match="limit result 0.5"):
+        vna.limit_results()
+
+
+def test_limit_results_that_stop_coming_time_out_and_settle() -> None:
+    vna, resource = analyzer()
+    resource.answers["POIN"] = "4"
+    resource.outputs["OUTPLIML"] = LIMIT_LIST
+    clears = resource.clears
+    with pytest.raises(TimeoutError, match="OUTPLIML: 12 of 16 numbers"):
+        vna.limit_results()
+    assert resource.clears == clears + 1
+
+
+def test_the_limit_at_the_marker() -> None:
+    vna, resource = analyzer()
+    resource.outputs["OUTPLIMM"] = [LIMIT_LIST[1]]
+    assert vna.limit_at_marker() == LIMIT_POINTS[1]
+    assert resource.written[-1] == "OUTPLIMM;"
+
+
+@pytest.mark.parametrize(
+    ("status", "failed"), [(0, False), (8, True), (16, True), (24, True), (231, False)]
+)
+def test_limit_failed_is_either_channels_bit_of_event_status_register_b(
+    status: int, failed: bool
+) -> None:
+    vna, resource = analyzer()
+    resource.answers["ESB"] = str(status)
+    assert vna.limit_failed() is failed
+    assert resource.written[-1] == "ESB?;"
+
+
+@pytest.mark.parametrize(
+    ("results", "overall"),
+    [
+        ([], LimitResult.UNTESTED),
+        ([LimitResult.UNTESTED], LimitResult.UNTESTED),
+        ([LimitResult.UNTESTED, LimitResult.PASS], LimitResult.PASS),
+        ([LimitResult.PASS, LimitResult.FAIL, LimitResult.UNTESTED], LimitResult.FAIL),
+    ],
+)
+def test_the_verdict_is_fail_if_any_point_failed(
+    results: list[LimitResult], overall: LimitResult
+) -> None:
+    points = [
+        LimitPoint(stimulus=1e9, result=result, upper=1.0, lower=0.0)
+        for result in results
+    ]
+    assert verdict(points) is overall
+
+
+def test_cli_limit_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = cli(
+        monkeypatch,
+        *("limit-table", "119e6:-67:-73:flat", "123e6:-67:-73"),
+        "129e6:-21:-25:point",
+    )
+    assert resource.written == [f"{c};" for c in LIMIT_COMMANDS] + CHECKED
+    resource = cli(monkeypatch, "limit-table", "--existing", "3")
+    assert resource.written == [
+        "EDITLIML;",
+        *("SEDI 1;", "SDEL;") * 3,
+        "EDITDONE;",
+        *CHECKED,
+    ]
+    resource = cli(monkeypatch, "limit-table", "--", "-10:1:-1")
+    assert "LIMS -10.0;" in resource.written
+
+
+@pytest.mark.parametrize(
+    "segment", ["1e9:1", "1e9:1:0:flat:x", "1e9:0:1", "1e9:1:0:wavy", "hz:1:0"]
+)
+def test_cli_limit_table_refuses_a_segment_it_cannot_read(
+    monkeypatch: pytest.MonkeyPatch, segment: str
+) -> None:
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(Fake8753A())
+    )
+    with pytest.raises(SystemExit):
+        hp_8753a.main(["limit-table", segment])
+
+
+@pytest.mark.parametrize(
+    ("argv", "command"),
+    [
+        (["limit-lines", "on"], "LIMILINEON;"),
+        (["limit-lines", "off"], "LIMILINEOFF;"),
+        (["limit-test", "on"], "LIMITESTON;"),
+        (["limit-test", "off"], "LIMITESTOFF;"),
+    ],
+)
+def test_cli_limit_lines_and_limit_test(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], command: str
+) -> None:
+    assert cli(monkeypatch, *argv).written == [command, *CHECKED]
+
+
+def limited() -> Fake8753A:
+    """An analyzer testing a three-point trace against limits."""
+    resource = Fake8753A()
+    resource.answers.update({"POIN": "3", "LIMITEST": "1"})
+    resource.outputs["OUTPLIML"] = ["\n".join(LIMIT_LIST)]
+    return resource
+
+
+def test_cli_limit_results_prints_the_verdict_and_each_point(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli(monkeypatch, "limit-results", resource=limited())
+    assert capsys.readouterr().out.splitlines() == [
+        "limit lines off, limit test on: fail",
+        "119000000.0 pass -67.0 -73.0",
+        "124000000.0 fail -67.0 -73.0",
+        "134000000.0 untested 0.0 0.0",
+    ]
+
+
+def test_cli_limit_results_failures_only(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli(monkeypatch, "limit-results", "--failures", resource=limited())
+    assert capsys.readouterr().out.splitlines() == [
+        "limit lines off, limit test on: fail",
+        "124000000.0 fail -67.0 -73.0",
+    ]
