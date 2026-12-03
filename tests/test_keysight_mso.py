@@ -1306,6 +1306,56 @@ class FakeSetups:
         self.written.append((message, values))
 
 
+def unanswered_block(
+    monkeypatch: pytest.MonkeyPatch, status: StatusCode
+) -> tuple[KeysightMSO, FakeResource]:
+    """A scope that leaves a block query unanswered, the read failing with
+    `status`."""
+    scope, resource = opened()
+    resource.timeout = scope.TIMEOUT_S * 1000
+    blocks = FakeSetups()
+
+    def unanswered(message: str, datatype: str, container: object) -> bytes:
+        raise pyvisa.errors.VisaIOError(status)
+
+    monkeypatch.setattr(blocks, "query_binary_values", unanswered)
+    monkeypatch.setattr(scope, "message_based", lambda: blocks)
+    return scope, resource
+
+
+def test_an_unanswered_block_query_raises_timeout_and_settles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope, resource = unanswered_block(monkeypatch, StatusCode.error_timeout)
+    with pytest.raises(TimeoutError, match=":DISP:DATA"):
+        scope.get_png()
+    assert resource.clears == 1
+    # The class's timeout, not a shorter one.
+    assert resource.timeout == 30000
+
+
+def test_a_block_query_failing_otherwise_raises_as_it_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope, resource = unanswered_block(monkeypatch, StatusCode.error_connection_lost)
+    with pytest.raises(pyvisa.errors.VisaIOError):
+        scope.setup()
+    assert resource.clears == 0
+
+
+def test_an_unanswered_block_query_raises_timeout_when_it_cannot_settle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope, resource = unanswered_block(monkeypatch, StatusCode.error_timeout)
+
+    def dead() -> None:
+        raise pyvisa.errors.VisaIOError(StatusCode.error_io)
+
+    monkeypatch.setattr(resource, "clear", dead)
+    with pytest.raises(TimeoutError, match=":LISTer:DATA"):
+        scope.get_lister()
+
+
 def cli(
     monkeypatch: pytest.MonkeyPatch, *argv: str, block: bytes = b""
 ) -> tuple[FakeResource, FakeSetups]:

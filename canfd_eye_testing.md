@@ -208,7 +208,8 @@ Seen on the MSO-X 4054A, firmware 07.60:
   `:MTESt:COUNt:RESet`. The scope's test time runs slower than the wall clock,
   so the CSV records both.
 - Screenshots take longer than pyvisa's 2 s default timeout while the test
-  runs; `get_png()` allows 20 s.
+  runs; `get_png()` waits the driver's 30 s, and raises `TimeoutError` for
+  one left unanswered.
 - The wavegen took a 3,940-point arbitrary waveform; `canfd_frame_gen` caps
   frames at 4,000 points, which rules out some slow-rate combinations (e.g.
   500k/5M at 80 %/70 %). The real limit may be higher.
