@@ -273,7 +273,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   waited for); `settle()`, a device
   clear after a timed-out read, tried twice for an E5810A gateway;
   `read_bytes()` reads a count of bytes as they come and
-  `write_bytes()` sends bytes as they are; `set()`
+  `write_bytes()` sends bytes as they are; `serial_poll()` reads the
+  status byte of a resource that has one; `set()`
   sends commands, waits and raises on a refusal, with nothing read back; a
   `Parameter` is a
   header and a `Codec` (`FLOAT`, `INT`, `BOOL`, `keyword(Enum)`) that makes

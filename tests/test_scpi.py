@@ -164,6 +164,55 @@ def test_write_bytes_needs_an_open_resource() -> None:
         instrument.write_bytes(b"#A")
 
 
+def test_serial_poll_reads_the_status_byte_and_sends_nothing() -> None:
+    resource = FakeResource()
+    instrument = opened(resource)
+    resource.status_byte = 0x51
+    since = len(resource.written)
+    assert instrument.serial_poll() == 0x51
+    assert resource.written[since:] == []
+
+
+def test_serial_poll_needs_a_resource_that_has_one() -> None:
+    class Unpolled:
+        """A message-based resource with no serial poll."""
+
+        timeout = 0.0
+        read_termination = ""
+        write_termination = ""
+
+        def write(self, message: str) -> int:
+            return len(message)
+
+        def write_raw(self, message: bytes) -> int:
+            return len(message)
+
+        def read(self) -> str:
+            return "1"
+
+        def read_bytes(self, count: int) -> bytes:
+            return bytes(count)
+
+        def clear(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    class Quiet(ScpiInstrument):
+        CLEAR_ON_OPEN = False
+
+    instrument = Quiet(FakeManager(Unpolled()), RESOURCE).open()
+    with pytest.raises(TypeError, match="no serial poll"):
+        instrument.serial_poll()
+
+
+def test_serial_poll_needs_an_open_resource() -> None:
+    instrument = ScpiInstrument(FakeManager(FakeResource()), RESOURCE)
+    with pytest.raises(RuntimeError, match="not open"):
+        instrument.serial_poll()
+
+
 @pytest.mark.parametrize("status", [StatusCode.error_timeout, StatusCode.error_io])
 def test_too_few_bytes_is_a_timeout(status: StatusCode) -> None:
     resource = FakeResource(timeout_status=status)
