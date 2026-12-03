@@ -20,22 +20,24 @@ the counters are not matched, so it says nothing of the offsets between them.
 
 Then, unless --dry-run, configures the counter for a time interval from
 channel 1 to channel 2 at those levels, rising edges, DC coupling and each
-channel's input impedance, prints each channel's settings, and takes a few
-readings.  A setting the counter refuses is an error; none is read back.
-The impedances have no default: each depends on how the line is cabled and
-terminated, so every run states them.
---reference sets the timebase too, and checks an external reference; without
-it the counter's timebase is left as it is.
+channel's input impedance, then reads each channel's settings back, prints
+them, and takes a few readings.  A setting the counter refuses is an error;
+one it has otherwise than asked (a level by more than its rounding) is a
+warning on stderr.  The impedances have no default: each depends on how the
+line is cabled and terminated, so every run states them.
+--reference sets the timebase too, checks an external reference and prints
+the timebase read back; without it the counter's timebase is left as it is.
 --levels gives the levels instead, for lines the scope does not see.
 
 --channel C measures and sets counter channel C alone: its settings only, no
 abort or reset, so the other channel and a running measurement stay as they
-are; it prints that channel as the counter then has it, and takes no
+are; it prints that channel as read back, warns likewise, and takes no
 readings.
 """
 
 import argparse
 import logging
+import math
 import sys
 from collections.abc import Callable
 from typing import TypeVar
@@ -49,7 +51,9 @@ from ee_instruments.scpi import on_off
 from ee_instruments.tic import (
     CHANNELS,
     IMPEDANCES_OHM,
+    LEVEL_TOLERANCE_V,
     MAX_LEVEL_V,
+    TIME_INTERVAL,
     Channel,
     ChannelState,
     Coupling,
@@ -58,6 +62,8 @@ from ee_instruments.tic import (
     Slope,
     TimeIntervalCounter,
 )
+
+logger = logging.getLogger(__name__)
 
 # The 10-90% rise time covers this much of the swing.
 RISE_FRACTION = 0.8
@@ -68,6 +74,16 @@ MIDPOINT = 0.5
 DEFAULT_READINGS = 3
 # The scope's analog channels.
 SCOPE_CHANNELS = range(1, 5)
+# The fields a channel as read back must have as asked; its level may differ
+# by the counter's rounding.
+COMPARED = (
+    "slope",
+    "coupling",
+    "impedance_ohm",
+    "attenuation",
+    "low_pass",
+    "noise_rejection",
+)
 # --reference -> timebase.
 REFERENCES = {r.name.lower(): r for r in Reference}
 # A per-channel option's value type.
@@ -178,7 +194,7 @@ def channel(level_v: float, impedance_ohm: float) -> Channel:
     return Channel(level_v, Slope.POSITIVE, Coupling.DC, impedance_ohm)
 
 
-def describe(c: int, channel: Channel | ChannelState) -> str:
+def describe(c: int, channel: ChannelState) -> str:
     """Counter channel `c`'s settings on a line."""
     return (
         f"CH{c} {channel.level_v:.3f} V, {channel.impedance_ohm:g} ohm,"
@@ -189,10 +205,45 @@ def describe(c: int, channel: Channel | ChannelState) -> str:
     )
 
 
-def set_channel(counter: TimeIntervalCounter, c: int, wanted: Channel) -> None:
-    """Set counter channel `c` alone, and print it as the counter has it."""
-    counter.set_channel(c, wanted)
-    print(f"{counter.MODEL} has {describe(c, counter.channel_state(c))}")
+def differences(wanted: Channel, actual: ChannelState) -> list[str]:
+    """Where a channel as the counter has it is not as wanted."""
+    found = []
+    if actual.auto_level:
+        found.append("auto level on")
+    tolerance_v = LEVEL_TOLERANCE_V * wanted.attenuation
+    if not math.isclose(actual.level_v, wanted.level_v, abs_tol=tolerance_v):
+        found.append(f"level_v {actual.level_v}, not {wanted.level_v}")
+    found.extend(
+        f"{name} {has}, not {want}"
+        for name in COMPARED
+        if (has := getattr(actual, name)) != (want := getattr(wanted, name))
+    )
+    return found
+
+
+def report_channel(counter: TimeIntervalCounter, c: int, wanted: Channel) -> None:
+    """Print counter channel `c` as read back, and warn of each difference
+    from `wanted`."""
+    actual = counter.channel_state(c)
+    print(f"{counter.MODEL} has {describe(c, actual)}")
+    for difference in differences(wanted, actual):
+        logger.warning("%s CH%d: %s", counter.MODEL, c, difference)
+
+
+def report_reference(counter: TimeIntervalCounter, wanted: Reference) -> None:
+    """Print the timebase as read back, and warn if it is not `wanted` or
+    the counter selects it itself."""
+    actual = counter.reference()
+    print(f"{counter.MODEL} has timebase {actual.name.lower()}")
+    if actual is not wanted:
+        logger.warning(
+            "%s: timebase %s, not %s",
+            counter.MODEL,
+            actual.name.lower(),
+            wanted.name.lower(),
+        )
+    if counter.reference_auto():
+        logger.warning("%s: automatic timebase selection on", counter.MODEL)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -255,17 +306,20 @@ def main(argv: list[str] | None = None) -> int:
     with COUNTERS[args.model](resource_manager, args.counter) as counter:
         if args.channel is not None:
             c = args.channel
-            set_channel(counter, c, channel(levels[c], args.impedance[c]))
+            wanted = channel(levels[c], args.impedance[c])
+            counter.set_channel(c, wanted)
+            report_channel(counter, c, wanted)
             return 0
         start, stop = (channel(levels[c], args.impedance[c]) for c in CHANNELS)
         reference = None if args.reference is None else REFERENCES[args.reference]
         measurement = Measurement(start, stop, reference)
         counter.configure(measurement)
-        print(f"{args.model} set to")
+        if not (function := counter.function()).startswith(TIME_INTERVAL):
+            logger.warning("%s: function %s", args.model, function)
         if reference is not None:
-            print(f"timebase {reference.name.lower()}")
+            report_reference(counter, reference)
         for c, wanted in measurement.channels().items():
-            print(describe(c, wanted))
+            report_channel(counter, c, wanted)
         for _ in range(args.readings):
             ti = counter.read_ti()
             print("no measurement" if ti is None else f"TI {ti:.12e} s")

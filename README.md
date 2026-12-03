@@ -115,8 +115,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   default, 0.01-2000 s), and sets the resource's timeout to suit.  Given a
   timebase (`reference`, internal or external) it sets it with automatic
   selection off (on the 53230A, where they are non-volatile, writing only
-  the timebase settings that differ, each read first) and checks an external reference
-  (`NoExternalReference`); without one it leaves the timebase as it is.  Each input's `Channel` is
+  the timebase settings that differ, each read first) and checks an
+  external reference (`NoExternalReference`); without one it leaves the
+  timebase as it is.  Each input's `Channel` is
   its level, slope, coupling, impedance (50 ohm or 1 Mohm), attenuation (x1 or x10;
   the 53230A's 5 V or 50 V range), 100 kHz low-pass filter and noise
   rejection (the 53132A's most hysteresis); an impedance or level outside
@@ -143,12 +144,13 @@ Manuals are in [third_party/](third_party/); see its
   Keysight InfiniiVision scope measures it on the channel showing that line
   (50% by default, ITU-T G.703 section 19), or at given levels, with each
   channel's input impedance (`--impedance Z1,Z2`, required: it depends on the
-  cabling); prints each channel's settings and takes a few readings; a
-  setting the counter refuses is an error, and none is read back.  `--reference internal|external` also sets the timebase and
-  checks an external reference; without it the timebase is left as it is.  `--channel C` sets
-  counter channel C alone, with no abort or reset, and prints it as the
-  counter then has it.  The scope gives edge shapes only, not offsets between
-  counters:
+  cabling); reads each channel's settings back, prints them and takes a few
+  readings.  A setting the counter refuses is an error; one it has otherwise
+  than asked is a warning on stderr.  `--reference internal|external` also
+  sets the timebase, checks an external reference and prints the timebase
+  read back; without it the timebase is left as it is.  `--channel C` sets
+  counter channel C alone, with no abort or reset, and prints it as read
+  back.  The scope gives edge shapes only, not offsets between counters:
   `uv run tic_setup --scope RESOURCE --scope-channels 1,3 --counter RESOURCE
   --model 53132A --impedance 50,1e6 --reference external`
 
