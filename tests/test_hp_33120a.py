@@ -67,7 +67,7 @@ def test_an_amplitude_in_dbm() -> None:
     ("changes", "match"),
     [
         ({"frequency_hz": None}, "needs a frequency"),
-        ({"frequency_hz": 0.05}, "frequency"),
+        ({"frequency_hz": 99e-6}, "frequency"),
         ({"frequency_hz": 15.1e6}, "frequency"),
         ({"function": Function.TRIANGLE, "frequency_hz": 100.1e3}, "frequency"),
         ({"function": Function.USER, "frequency_hz": 5.1e6}, "frequency"),
@@ -111,7 +111,7 @@ def test_a_waveform_the_generator_would_not_take_raises_before_sending(
 @pytest.mark.parametrize(
     "changes",
     [
-        {"frequency_hz": 0.1},
+        {"frequency_hz": 100e-6},
         {"frequency_hz": 15e6},
         {"amplitude": 10.0},
         {"amplitude": 20.0, "load": Load.HIGH_IMPEDANCE},
@@ -193,19 +193,57 @@ def test_sync(on: bool, state: str) -> None:
 
 def test_output_off_is_a_burst_waiting_for_a_bus_trigger() -> None:
     siggen, resource = generator()
-    resource.answers["FUNC:SHAP?"] = "SIN"
+    resource.answers.update({"FUNC:SHAP?": "SIN", "FREQ?": "+1.000000000000E+03"})
     sent = len(resource.written)
     siggen.set_output(False)
     # The burst enabled last.
     assert resource.written[sent:] == [
         "FUNC:SHAP?",
+        "FREQ?",
         "BM:SOUR INTernal",
+        "BM:NCYC 1",
         "TRIG:SOUR BUS",
         "BM:STAT ON",
         *CHECKED,
     ]
     resource.answers.update({"BM:STAT?": "1", "TRIG:SOUR?": "BUS"})
     assert siggen.output() is False
+
+
+@pytest.mark.parametrize(
+    ("function", "frequency", "count"),
+    [
+        ("SIN", "+1.000000000000E-02", 1),
+        ("SQU", "+1.000000000000E+06", 1),
+        ("SIN", "+1.000001000000E+06", 2),
+        ("USER", "+2.000000000000E+06", 2),
+        ("SIN", "+4.000001000000E+06", 5),
+        ("SQU", "+5.000000000000E+06", 5),
+        # No least count above 1 for a ramp or triangle.
+        ("TRI", "+1.000000000000E+05", 1),
+        ("RAMP", "+1.000000000000E+05", 1),
+    ],
+)
+def test_output_off_sets_the_burst_count_the_carrier_needs(
+    function: str, frequency: str, count: int
+) -> None:
+    siggen, resource = generator()
+    resource.answers.update({"FUNC:SHAP?": function, "FREQ?": frequency})
+    siggen.set_output(False)
+    assert f"BM:NCYC {count}" in resource.written
+    assert resource.written.index(f"BM:NCYC {count}") < resource.written.index(
+        "BM:STAT ON"
+    )
+
+
+@pytest.mark.parametrize("frequency", ["+5.000001000000E+06", "+9.000000000000E-03"])
+def test_a_carrier_a_burst_cannot_have_is_not_held_off(frequency: str) -> None:
+    siggen, resource = generator()
+    resource.answers.update({"FUNC:SHAP?": "SIN", "FREQ?": frequency})
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="cannot be held off"):
+        siggen.set_output(False)
+    assert resource.written[sent:] == ["FUNC:SHAP?", "FREQ?"]
 
 
 def test_output_on_ends_the_burst() -> None:
@@ -226,7 +264,7 @@ def test_a_burst_that_is_triggered_is_not_off() -> None:
 @pytest.mark.parametrize("answer", ["NOIS", "DC"])
 def test_noise_and_dc_cannot_be_held_off(answer: str) -> None:
     siggen, resource = generator()
-    resource.answers["FUNC:SHAP?"] = answer
+    resource.answers.update({"FUNC:SHAP?": answer, "FREQ?": "+1.000000000000E+03"})
     with pytest.raises(ValueError, match="cannot be held off"):
         siggen.set_output(False)
     assert "BM:STAT ON" not in resource.written
