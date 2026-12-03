@@ -2,7 +2,7 @@
 
   tic_setup --scope RESOURCE --counter RESOURCE [--model 53230A|53132A]
       [--scope-channels 1,2] [--fraction 0.5] --impedance Z1,Z2
-      [--reference internal|external] [--readings 3] [--dry-run]
+      [--reference internal|external] [--readings 3]
   tic_setup --levels V1,V2 --counter RESOURCE [--model ...] --impedance Z1,Z2
       [--reference internal|external]
   tic_setup --channel 1|2 --scope RESOURCE --counter RESOURCE [...]
@@ -18,12 +18,16 @@ interval between a fast and a slow edge depends on it; the report shows by how
 much at one fixed threshold.  The scope gives edge shapes only: its leads to
 the counters are not matched, so it says nothing of the offsets between them.
 
-Then, unless --dry-run, configures the counter for a time interval from
+Then configures the counter for a time interval from
 channel 1 to channel 2 at those levels, rising edges, DC coupling and each
 channel's input impedance, then reads each channel's settings back, prints
 them, and takes a few readings.  A setting the counter refuses is an error;
 one it has otherwise than asked (a level by more than its rounding) is a
-warning on stderr.  The impedances have no default: each depends on how the
+warning on stderr.  An error (a level from the scope beyond the counter's
+range, a refused setting, another model, no valid external reference, a
+timebase that reads back otherwise, no answer) is a line on stderr and an
+exit status of 1; a level beyond the range is found before the counter is
+opened.  The impedances have no default: each depends on how the
 line is cabled and terminated, so every run states them.
 --reference sets the timebase too, checks an external reference and prints
 the timebase read back; without it the counter's timebase is left as it is.
@@ -37,7 +41,6 @@ readings.
 
 import argparse
 import logging
-import math
 import sys
 from collections.abc import Callable
 from typing import TypeVar
@@ -47,10 +50,11 @@ import pyvisa
 from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keysight_53230a import Keysight53230A
 from ee_instruments.keysight_mso import Edge, KeysightMSO
-from ee_instruments.scpi import on_off
+from ee_instruments.scpi import InstrumentError, on_off
 from ee_instruments.tic import (
     CHANNELS,
     IMPEDANCES_OHM,
+    LEVEL_DECIMALS,
     LEVEL_TOLERANCE_V,
     MAX_LEVEL_V,
     TIME_INTERVAL,
@@ -72,6 +76,9 @@ NS_PER_S = 1e9
 FIXED_THRESHOLD_V = 1.0
 MIDPOINT = 0.5
 DEFAULT_READINGS = 3
+# The float error allowed, as a fraction, in a level the counter has rounded
+# by exactly half its step.
+ROUNDING_SLACK = 1e-9
 # The scope's analog channels.
 SCOPE_CHANNELS = range(1, 5)
 # The fields a channel as read back must have as asked; its level may differ
@@ -210,8 +217,11 @@ def differences(wanted: Channel, actual: ChannelState) -> list[str]:
     found = []
     if actual.auto_level:
         found.append("auto level on")
-    tolerance_v = LEVEL_TOLERANCE_V * wanted.attenuation
-    if not math.isclose(actual.level_v, wanted.level_v, abs_tol=tolerance_v):
+    # From the level as sent, to the millivolt, which is what the counter
+    # rounded.
+    sent_v = round(wanted.level_v, LEVEL_DECIMALS)
+    tolerance_v = LEVEL_TOLERANCE_V * wanted.attenuation * (1 + ROUNDING_SLACK)
+    if abs(actual.level_v - sent_v) > tolerance_v:
         found.append(f"level_v {actual.level_v}, not {wanted.level_v}")
     found.extend(
         f"{name} {has}, not {want}"
@@ -233,6 +243,32 @@ def report_channel(counter: TimeIntervalCounter, c: int, wanted: Channel) -> Non
 def report_reference(counter: TimeIntervalCounter) -> None:
     """Print the timebase as read back; the driver has checked it."""
     print(f"{counter.MODEL} has timebase {counter.reference().name.lower()}")
+
+
+def set_up(
+    counter: TimeIntervalCounter, args: argparse.Namespace, levels: dict[int, float]
+) -> None:
+    """Set the counter, or with --channel one input of it, to `levels`, and
+    print what it has; the whole counter then takes the readings."""
+    if args.channel is not None:
+        c = args.channel
+        wanted = channel(levels[c], args.impedance[c])
+        counter.set_channel(c, wanted)
+        report_channel(counter, c, wanted)
+        return
+    start, stop = (channel(levels[c], args.impedance[c]) for c in CHANNELS)
+    reference = None if args.reference is None else REFERENCES[args.reference]
+    measurement = Measurement(start, stop, reference)
+    counter.configure(measurement)
+    if not (function := counter.function()).startswith(TIME_INTERVAL):
+        logger.warning("%s: function %s", counter.MODEL, function)
+    if reference is not None:
+        report_reference(counter)
+    for c, wanted in measurement.channels().items():
+        report_channel(counter, c, wanted)
+    for _ in range(args.readings):
+        ti = counter.read_ti()
+        print("no measurement" if ti is None else f"TI {ti:.12e} s")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -276,9 +312,6 @@ def main(argv: list[str] | None = None) -> int:
         help="set this counter channel alone: no abort, reset or readings",
     )
     p.add_argument("--readings", type=int, default=DEFAULT_READINGS)
-    p.add_argument(
-        "--dry-run", action="store_true", help="report only; leave the counter"
-    )
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -290,28 +323,21 @@ def main(argv: list[str] | None = None) -> int:
             edges = {c: scope.edge(args.scope_channels[c]) for c in selected}
         print("\n".join(report(edges, args.scope_channels, args.fraction)))
         levels = {c: e.level(args.fraction) for c, e in edges.items()}
-    if args.dry_run:
-        return 0
-    with COUNTERS[args.model](resource_manager, args.counter) as counter:
-        if args.channel is not None:
-            c = args.channel
-            wanted = channel(levels[c], args.impedance[c])
-            counter.set_channel(c, wanted)
-            report_channel(counter, c, wanted)
-            return 0
-        start, stop = (channel(levels[c], args.impedance[c]) for c in CHANNELS)
-        reference = None if args.reference is None else REFERENCES[args.reference]
-        measurement = Measurement(start, stop, reference)
-        counter.configure(measurement)
-        if not (function := counter.function()).startswith(TIME_INTERVAL):
-            logger.warning("%s: function %s", args.model, function)
-        if reference is not None:
-            report_reference(counter)
-        for c, wanted in measurement.channels().items():
-            report_channel(counter, c, wanted)
-        for _ in range(args.readings):
-            ti = counter.read_ti()
-            print("no measurement" if ti is None else f"TI {ti:.12e} s")
+    for c, volts in levels.items():
+        if abs(volts) > MAX_LEVEL_V:
+            logger.error(
+                "CH%d: level %.3f V is beyond the counter's +/-%s V",
+                c,
+                volts,
+                MAX_LEVEL_V,
+            )
+            return 1
+    try:
+        with COUNTERS[args.model](resource_manager, args.counter) as counter:
+            set_up(counter, args, levels)
+    except (InstrumentError, TimeoutError) as error:
+        logger.error("%s", error)
+        return 1
     return 0
 
 

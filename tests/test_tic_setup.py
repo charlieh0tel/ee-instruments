@@ -9,7 +9,7 @@ from fake_scpi import FACTORY_TIMEBASE, FakeResource, like_a_counter
 
 from ee_instruments import tic_setup
 from ee_instruments.keysight_mso import Edge
-from ee_instruments.scpi import SettingsMismatch
+from ee_instruments.tic import Attenuation, Channel, ChannelState, Coupling, Slope
 
 # A fast edge and a slow one: 3.2 ns and 20.8 ns 10-90%.
 FAST = Edge(top=2.59, base=-0.02, rise_s=3.2e-9)
@@ -158,16 +158,18 @@ def test_main_takes_levels_from_the_scope(
     assert "reads -3.7" in capsys.readouterr().out
 
 
-def test_dry_run_leaves_the_counter(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_there_is_no_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
     argv = ["--scope", "scope", "--counter", "counter", "--dry-run", *IMPEDANCE]
-    assert run(monkeypatch, {"scope": fake_scope()}, argv) == 0
+    with pytest.raises(SystemExit):
+        run(monkeypatch, {"scope": fake_scope()}, argv)
 
 
 def test_main_logs_info_to_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
     configured: dict[str, object] = {}
     monkeypatch.setattr(logging, "basicConfig", configured.update)
-    argv = ["--scope", "scope", "--counter", "counter", "--dry-run", *IMPEDANCE]
-    assert run(monkeypatch, {"scope": fake_scope()}, argv) == 0
+    argv = ["--scope", "scope", "--counter", "counter", *IMPEDANCE]
+    resources = {"scope": fake_scope(), "counter": fake_counter()}
+    assert run(monkeypatch, resources, argv) == 0
     assert configured["level"] == logging.INFO
     assert "stream" not in configured
 
@@ -257,8 +259,8 @@ def test_main_warns_of_a_setting_the_counter_has_otherwise(
     assert all(r.levelno == logging.WARNING for r in caplog.records)
 
 
-def test_main_raises_on_a_timebase_the_counter_has_otherwise(
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_timebase_the_counter_has_otherwise_is_an_error_and_exit_1(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     def stuck(header: str, value: str) -> str:
         """The timebase stays internal, selected automatically."""
@@ -267,8 +269,87 @@ def test_main_raises_on_a_timebase_the_counter_has_otherwise(
 
     argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
     argv += ["--reference", "external"]
-    with pytest.raises(SettingsMismatch, match="ROSC:SOUR"):
-        run(monkeypatch, {"counter": fake_counter(stuck)}, argv)
+    counter = fake_counter(stuck)
+    assert run(monkeypatch, {"counter": counter}, argv) == 1
+    (record,) = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert "ROSC:SOUR" in record.getMessage()
+    assert "READ?" not in counter.written
+    assert counter.closed
+
+
+def test_a_refused_setting_is_an_error_and_exit_1(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    counter = fake_counter()
+    counter.refused.add("INP1:IMP")
+    argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
+    assert run(monkeypatch, {"counter": counter}, argv) == 1
+    assert "Undefined header" in caplog.text
+
+
+def test_no_external_reference_is_an_error_and_exit_1(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    counter = fake_counter()
+    # Stands in for +580, no valid external timebase.
+    counter.refused.add("ROSC:EXT:CHEC")
+    argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
+    argv += ["--reference", "external"]
+    assert run(monkeypatch, {"counter": counter}, argv) == 1
+    assert "no valid external reference" in caplog.text
+
+
+def test_another_model_is_an_error_and_exit_1(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    counter = fake_counter()
+    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--model", "53132A"]
+    assert run(monkeypatch, {"counter": counter}, [*argv, *IMPEDANCE]) == 1
+    assert "not a 53132A" in caplog.text
+    assert "*RST" not in counter.written
+
+
+def test_a_scope_level_beyond_the_counters_range_is_an_error_before_the_counter(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    scope = fake_scope()
+    # A 12 V pulse: its midpoint is 6 V.
+    scope.answers[":MEAS:vtop? CHAN2"] = "12.0"
+    scope.answers[":MEAS:vbase? CHAN2"] = "0.0"
+    argv = ["--scope", "scope", "--counter", "counter", *IMPEDANCE]
+    # No counter to open: opening one would raise KeyError.
+    assert run(monkeypatch, {"scope": scope}, argv) == 1
+    assert "CH2: level 6.000 V is beyond the counter's +/-5.125 V" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("attenuation", "wanted_v", "has_v", "differs"),
+    [
+        # Half a 50 mV step at x10, whose difference is not exactly 0.025.
+        (Attenuation.X10, 0.325, 0.30, False),
+        (Attenuation.X10, 0.325, 0.35, False),
+        (Attenuation.X10, 0.325, 0.40, True),
+        # Sent as 1.003 V, which a 5 mV step takes to 1.005 V.
+        (Attenuation.X1, 1.0026, 1.005, False),
+        (Attenuation.X1, 1.285, 1.285, False),
+        (Attenuation.X1, 1.285, 1.29, True),
+    ],
+)
+def test_a_level_differs_by_more_than_the_counters_rounding(
+    attenuation: Attenuation, wanted_v: float, has_v: float, differs: bool
+) -> None:
+    wanted = Channel(wanted_v, Slope.POSITIVE, Coupling.DC, 1e6, attenuation)
+    actual = ChannelState(
+        level_v=has_v,
+        auto_level=False,
+        slope=Slope.POSITIVE,
+        coupling=Coupling.DC,
+        impedance_ohm=1e6,
+        attenuation=attenuation,
+        low_pass=False,
+        noise_rejection=False,
+    )
+    assert bool(tic_setup.differences(wanted, actual)) is differs
 
 
 def test_main_warns_of_another_function(
