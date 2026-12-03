@@ -920,6 +920,15 @@ def test_preamble_scales_times_and_volts() -> None:
     assert volts == pytest.approx([0.1, 0.2, 0.0])
 
 
+@pytest.mark.parametrize("y_reference", [128, 32768])
+def test_volts_do_not_wrap_at_the_ends_of_the_range(y_reference: int) -> None:
+    preamble = Preamble(1, 0, 2, 1, 1e-9, 0.0, 0, 1e-3, 0.0, y_reference)
+    volts = preamble.volts(np.array([-32768, 32767], dtype=np.int16))
+    assert volts == pytest.approx(
+        [(-32768 - y_reference) * 1e-3, (32767 - y_reference) * 1e-3]
+    )
+
+
 def test_a_record_shorter_than_its_preamble_raises() -> None:
     with pytest.raises(RuntimeError, match="2 points, preamble 3"):
         word_preamble(3).volts(np.array([1, 2], dtype=np.int16))

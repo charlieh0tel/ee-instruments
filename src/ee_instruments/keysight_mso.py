@@ -461,7 +461,10 @@ class Preamble:
         long as the preamble says."""
         if len(data) != self.points:
             raise RuntimeError(f"{len(data)} points, preamble {self.points}")
-        return (data - self.y_reference) * self.y_increment + self.y_origin
+        # As floats before the reference is taken off: a difference of
+        # 16-bit values wraps.
+        values = data.astype(np.float64)
+        return (values - self.y_reference) * self.y_increment + self.y_origin
 
 
 @dataclass(frozen=True, eq=False)
