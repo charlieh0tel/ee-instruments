@@ -98,6 +98,10 @@ In `hp/`.
                              Read from the analyzer with serial number
                              3517A01898 over HP-IB with the undocumented
                              ZSETADDR and ZRDWR? commands on 2026-12-03.
+                             Three blocks, the rest 0xFF: the program
+                             from 0x000000, and from 0x0D0002 and
+                             0x100000 two that begin "HP85620B" and
+                             "HP85629B".
                              SHA-256 dfbe6a1366679ea0a1ccf74efd9bb7ae5dbf8b53ad235cdf176cc4c5ed505b93.
 
 Keysight
