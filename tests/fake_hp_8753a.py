@@ -16,17 +16,21 @@ ASCII_FORM = "FORM4"
 LEARN_STRING = "OUTPLEAS"
 # What a binary block starts with.
 BLOCK_MARK = b"#A"
+# What selects a measurement (appendix A, MEAS).
+MEASUREMENTS = ("S11", "S21", "S12", "S22", "AR", "BR", "AB", "MEASA", "MEASB", "MEASR")
+# What begins a calibration, and reads as 1 for the one in use.
+CALIBRATIONS = ("CALIRESP", "CALIRAI", "CALIS111", "CALIS221", "CALIFUL2", "CALIONE2")
 # The mnemonics that are interrogated and answer 1 or 0 (appendix A; TESS
 # from appendix B), 0 until `answers` says otherwise.  One that answers a
 # number has no answer until `answers` holds it.
 FLAGS = frozenset(
     {
-        *("S11", "S21", "S12", "S22", "AR", "BR", "AB", "MEASA", "MEASB", "MEASR"),
+        *MEASUREMENTS,
         *("LOGM", "PHAS", "DELA", "SMIC", "POLA", "LINM", "REAL", "SWR"),
         *("LINFREQ", "LOGFREQ", "LISFREQ", "POWS", "CWTIME"),
         *("AVERO", "CORR", "CONT", "TESS", "PSOFT", "LIMILINE", "LIMITEST"),
         *("CALK7MM", "CALK35MM", "CALKN50", "CALKN75", "CALKUSED"),
-        *("CALIRESP", "CALIRAI", "CALIS111", "CALIS221", "CALIFUL2", "CALIONE2"),
+        *CALIBRATIONS,
     }
 )
 
@@ -41,6 +45,9 @@ class Fake8753A:
     another format than FORM4, its `blocks` entry if it has one; OUTPLEAS
     outputs its `blocks` entry in any format.  OPC?
     answers 1 at the next command that is not a query.  A command starting
+    When `calibrations` is not None, calibrations are by parameter
+    (p. 5-9): CORR? and a calibration type's query answer for the
+    measurement selected, whatever `answers` holds.  A command starting
     with one of `unknown` queues a syntax error and sets its status bit,
     which a device clear clears.  One in `silent` outputs nothing and never
     completes.  One in `effects` changes `answers` when it is done.  A
@@ -68,6 +75,11 @@ class Fake8753A:
         self.outputs: dict[str, list[str]] = {}
         # Output command -> the bytes it outputs in a binary form.
         self.blocks: dict[str, bytes] = {}
+        # The measurement selected, S11 after a preset (table A-1).
+        self.measurement = "S11"
+        # Measurement -> the calibration that corrects it; None for
+        # correction as `answers` has it.
+        self.calibrations: dict[str, str] | None = None
         # The array format last set.
         self.form = DEFAULT_FORM
         self.errors: deque[str] = deque()
@@ -117,6 +129,8 @@ class Fake8753A:
         else:
             if command.startswith("FORM"):
                 self.form = command
+            if command in MEASUREMENTS:
+                self.measurement = command
             if any(command.startswith(mnemonic) for mnemonic in self.unknown):
                 self.errors.append(SYNTAX_ERROR)
                 self.status |= SYNTAX_BIT
@@ -126,6 +140,12 @@ class Fake8753A:
             self.waiting = False
 
     def _answer(self, mnemonic: str) -> str:
+        if self.calibrations is not None:
+            calibration = self.calibrations.get(self.measurement)
+            if mnemonic == "CORR":
+                return str(int(calibration is not None))
+            if mnemonic in CALIBRATIONS:
+                return str(int(calibration == mnemonic))
         if mnemonic in self.answers:
             return self.answers[mnemonic]
         assert mnemonic in FLAGS, f"{mnemonic}? has no answer"
