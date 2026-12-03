@@ -51,6 +51,9 @@ For 1 PPS from input A to input B: function TIME_INTERVAL, auto trigger
 off (it needs 100 Hz, Table 1-1), levels given.  The gate time is then the
 time between measurements (3-67), 0.3 s after `IN`.
 
+The command, `hp_5334`, does each of these from the shell; `--help` lists
+its verbs.
+
 Not here: the high speed output (`HS`, eight binary bytes a measurement),
 the calibration data it needs (`TC`), the service request mask (`SM`), and
 CIIL, the 5334B Option 700's other language.
@@ -104,11 +107,16 @@ To check on an instrument (the manual is silent or says two things):
   error, if any.
 """
 
+import argparse
+import dataclasses
 import logging
 import re
+import sys
 from dataclasses import dataclass
-from enum import StrEnum
-from typing import ClassVar, Self
+from enum import Enum, StrEnum
+from typing import ClassVar, Self, TypeVar
+
+import pyvisa
 
 from ee_instruments.scpi import MS_PER_S, MessageInstrument
 from ee_instruments.tic import Attenuation, Coupling, Slope
@@ -183,6 +191,9 @@ FAILURE = 8
 LOCAL = 16
 NO_OSCILLATOR = 32
 SERVICE_REQUEST = 64
+
+# A member of an enumeration, for choice().
+M = TypeVar("M", bound=Enum)
 
 
 class Function(StrEnum):
@@ -734,3 +745,225 @@ class HP5334B(HP5334A):
     FUNCTIONS = frozenset(Function) - {Function.VOLTAGE}
     # No setup memory.
     MEMORY_REGISTERS = range(0)
+
+
+# The drivers by model, for --model.
+MODELS: dict[str, type[HP5334A]] = {cls.MODEL: cls for cls in (HP5334A, HP5334B)}
+
+
+def choice(enum: type[M]) -> dict[str, M]:
+    """An enumeration's members by their names in lower case, for an
+    option's choices."""
+    return {member.name.lower(): member for member in enum}
+
+
+SLOPE_CHOICES = choice(Slope)
+COUPLING_CHOICES = choice(Coupling)
+ATTENUATION_CHOICES = {str(int(member)): member for member in Attenuation}
+# The functions whose signal is not at input A or B: the command sends no
+# input settings with them.
+OTHER_INPUT = frozenset({Function.FREQUENCY_C, Function.VOLTAGE})
+
+
+def _identify(counter: HP5334A, args: argparse.Namespace) -> None:
+    print(counter.identity())
+
+
+def _status(counter: HP5334A, args: argparse.Namespace) -> None:
+    for name, value in dataclasses.asdict(counter.status()).items():
+        print(f"{name}: {value}")
+
+
+def _errors(counter: HP5334A, args: argparse.Namespace) -> None:
+    for error in counter.errors():
+        print(error)
+
+
+def _initialize(counter: HP5334A, args: argparse.Namespace) -> None:
+    counter.initialize()
+
+
+def _restart(counter: HP5334A, args: argparse.Namespace) -> None:
+    counter.restart()
+
+
+def _channel(args: argparse.Namespace, letter: str) -> Channel:
+    return Channel(
+        level_v=getattr(args, f"level_{letter}"),
+        slope=SLOPE_CHOICES[getattr(args, f"slope_{letter}")],
+        coupling=COUPLING_CHOICES[getattr(args, f"coupling_{letter}")],
+        impedance_ohm=getattr(args, f"impedance_{letter}"),
+        attenuation=ATTENUATION_CHOICES[getattr(args, f"attenuation_{letter}")],
+    )
+
+
+def _arm(name: str | None) -> Slope | None:
+    return None if name is None else SLOPE_CHOICES[name]
+
+
+def _configure(counter: HP5334A, args: argparse.Namespace) -> None:
+    inputs = None
+    if args.function not in OTHER_INPUT:
+        inputs = Inputs(
+            a=_channel(args, "a"),
+            b=_channel(args, "b"),
+            auto_trigger=args.auto_trigger,
+            common=args.common,
+            low_pass_a=args.filter,
+        )
+    counter.configure(
+        Setup(
+            function=args.function,
+            inputs=inputs,
+            gate=Gate(
+                time_s=args.gate_time,
+                single_cycle=args.single_cycle,
+                average_100=args.average,
+            ),
+            arming=Arming(start=_arm(args.start_arm), stop=_arm(args.stop_arm)),
+        )
+    )
+
+
+def _read(counter: HP5334A, args: argparse.Namespace) -> None:
+    """Each reading's value on a line; an overflow is `overflow`."""
+    for _ in range(args.count):
+        reading = counter.reading(timeout_s=args.wait)
+        overflow = reading.kind is Kind.OVERFLOW
+        print("overflow" if overflow else repr(reading.value), flush=True)
+
+
+def _levels(counter: HP5334A, args: argparse.Namespace) -> None:
+    levels = counter.levels()
+    print(f"{levels.a_v} {levels.b_v}")
+
+
+def _peaks(counter: HP5334A, args: argparse.Namespace) -> None:
+    peaks = counter.peaks(args.function)
+    print("overflow" if peaks.overflow else f"{peaks.upper_v} {peaks.lower_v}")
+
+
+def _hold(counter: HP5334A, args: argparse.Namespace) -> None:
+    counter.set_hold(args.state == "on")
+
+
+def _store(counter: HP5334A, args: argparse.Namespace) -> None:
+    counter.store(args.register)
+
+
+def _recall(counter: HP5334A, args: argparse.Namespace) -> None:
+    counter.recall(args.register)
+
+
+def _add_configure(
+    verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> None:
+    verb = verbs.add_parser(
+        "configure",
+        help="select a function and set the inputs, the gate and the arming",
+    )
+    verb.add_argument("function", type=Function, choices=list(Function))
+    verb.add_argument(
+        "--auto-trigger",
+        action="store_true",
+        help="the counter sets the levels and attenuation (signals of 100 Hz up)",
+    )
+    verb.add_argument(
+        "--common", action="store_true", help="input A's signal to both inputs"
+    )
+    verb.add_argument(
+        "--filter", action="store_true", help="input A's 100 kHz low-pass filter"
+    )
+    for letter in "ab":
+        name = f"input {letter.upper()}"
+        verb.add_argument(
+            f"--level-{letter}",
+            type=float,
+            default=0.0,
+            metavar="V",
+            help=f"{name}'s trigger level (default 0)",
+        )
+        verb.add_argument(
+            f"--slope-{letter}", choices=list(SLOPE_CHOICES), default="positive"
+        )
+        verb.add_argument(
+            f"--coupling-{letter}", choices=list(COUPLING_CHOICES), default="dc"
+        )
+        verb.add_argument(
+            f"--impedance-{letter}",
+            type=float,
+            default=HIGH_IMPEDANCE_OHM,
+            metavar="OHM",
+            help="50 or 1e6 (default 1e6)",
+        )
+        verb.add_argument(
+            f"--attenuation-{letter}", choices=list(ATTENUATION_CHOICES), default="1"
+        )
+    verb.add_argument("--gate-time", type=float, metavar="S", help="default: as it is")
+    verb.add_argument("--single-cycle", action="store_true")
+    verb.add_argument("--average", action="store_true", help="100-gate average")
+    for end in ("start", "stop"):
+        verb.add_argument(
+            f"--{end}-arm",
+            choices=list(SLOPE_CHOICES),
+            help=f"the ARM input's edge that arms the {end} (default: none)",
+        )
+    verb.set_defaults(act=_configure)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="An HP 5334A or 5334B universal counter, by HP-IB.  Opening"
+        " it sends a device clear, which keeps the front panel's setup."
+    )
+    parser.add_argument(
+        "--counter",
+        metavar="RESOURCE",
+        default=DEFAULT_RESOURCE,
+        help=f"VISA resource (default {DEFAULT_RESOURCE})",
+    )
+    parser.add_argument("--model", choices=sorted(MODELS), default=HP5334A.MODEL)
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print what ID answers")
+    verb.set_defaults(act=_identify)
+    verb = verbs.add_parser("status", help="print the status byte's bits")
+    verb.set_defaults(act=_status)
+    verb = verbs.add_parser("errors", help="print the error, if any, and clear it")
+    verb.set_defaults(act=_errors)
+    verb = verbs.add_parser("initialize", help="the power-on state (IN)")
+    verb.set_defaults(act=_initialize)
+    _add_configure(verbs)
+    verb = verbs.add_parser("read", help="print readings, one a line")
+    verb.add_argument("--count", type=int, default=1, metavar="N")
+    verb.add_argument(
+        "--wait", type=float, metavar="S", help="for each reading (default 10)"
+    )
+    verb.set_defaults(act=_read)
+    verb = verbs.add_parser("restart", help="start a new measurement (RE)")
+    verb.set_defaults(act=_restart)
+    verb = verbs.add_parser(
+        "levels", help="print the trigger levels of A and B; selects that function"
+    )
+    verb.set_defaults(act=_levels)
+    verb = verbs.add_parser(
+        "peaks", help="print an input's upper and lower peaks; selects that function"
+    )
+    verb.add_argument(
+        "function", type=Function, choices=[Function.PEAKS_A, Function.PEAKS_B]
+    )
+    verb.set_defaults(act=_peaks)
+    verb = verbs.add_parser("hold", help="wait for each reading to be read (WA)")
+    verb.add_argument("state", choices=["on", "off"])
+    verb.set_defaults(act=_hold)
+    for name, act in (("store", _store), ("recall", _recall)):
+        verb = verbs.add_parser(name, help=f"{name} the setup (5334A)")
+        verb.add_argument("register", type=int)
+        verb.set_defaults(act=act)
+    args = parser.parse_args(argv)
+    with MODELS[args.model](pyvisa.ResourceManager("@py"), args.counter) as counter:
+        args.act(counter, args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
