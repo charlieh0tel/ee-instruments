@@ -597,13 +597,21 @@ def test_dump_state_asks_the_calibration_first_and_keeps_each_answer() -> None:
     )
 
 
-def test_dump_state_records_a_query_not_answered_and_goes_on() -> None:
+def test_dump_state_stops_at_a_query_not_answered(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The device clear after it presets: the answers after would be the
+    preset state's, not the state's."""
     spectrum, resource = analyzer()
     every_query_answered(resource)
     resource.silent.add("PSDAC?")
-    dumped = spectrum.dump_state()
+    with caplog.at_level(logging.WARNING):
+        dumped = spectrum.dump_state()
+    assert resource.clears == 1
+    assert list(dumped)[-2:] == ["FREF?", "PSDAC?"]
     assert dumped["PSDAC?"] is None
-    assert dumped["CNVLOSS?"] == "answer to CNVLOSS?"
+    assert "CF?;" not in resource.written
+    assert "PSDAC? not answered; the analyzer is preset" in caplog.text
 
 
 def cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> Fake8560E:

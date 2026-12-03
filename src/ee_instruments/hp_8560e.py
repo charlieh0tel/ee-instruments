@@ -771,17 +771,25 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
 
     def dump_state(self) -> dict[str, str | None]:
         """Each of CALIBRATION_QUERIES, DIAGNOSTIC_QUERIES and STATE_QUERIES
-        and its answer as received; None, after a device clear, which
-        presets, for one not answered.  It is not the calibration constants
-        the analyzer keeps inside: the user's guide has no query for them."""
+        and its answer as received.  It stops at a query not answered,
+        whose answer is None and the last: the device clear that follows
+        presets, so the answers after would be the preset state's.  It is
+        not the calibration constants the analyzer keeps inside: the
+        user's guide has no query for them."""
         answers: dict[str, str | None] = {}
         for query in (*CALIBRATION_QUERIES, *DIAGNOSTIC_QUERIES, *STATE_QUERIES):
             try:
                 answers[query] = self.query(query + TERMINATOR)
             except TimeoutError:
-                logger.warning("%s: %s not answered", self.resource_name, query)
+                logger.warning(
+                    "%s: %s not answered; the analyzer is preset and the dump"
+                    " stops there",
+                    self.resource_name,
+                    query,
+                )
                 self.settle()
                 answers[query] = None
+                break
         self.clear_errors()
         return answers
 
