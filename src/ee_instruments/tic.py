@@ -357,33 +357,41 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
 
     def _set_reference(self, reference: Reference) -> None:
         targets = self.reference_targets(reference)
-        try:
-            if self.NONVOLATILE_REFERENCE:
-                # Read to spare the non-volatile memory a write, not to
-                # verify one.
-                for target in targets:
-                    # Under automatic selection the source read is the
-                    # counter's choice, and turning the selection off goes
-                    # back to the source last set: so the source is then
-                    # written whatever it reads.
-                    chosen = target.parameter is REFERENCE and self.reference_auto()
-                    if chosen or self.get(target.parameter) != target.value:
-                        self.set(target.command())
-            else:
-                self.set(*(target.command() for target in targets))
-        except ScpiError as error:
-            # A 53132A refuses the external source itself when no signal is
-            # there (+2009), and stays on it.
-            if reference is Reference.EXTERNAL:
-                raise NoExternalReference(
-                    f"{self.resource_name}: {NO_REFERENCE}", error.errors
-                ) from error
-            raise
+        if self.NONVOLATILE_REFERENCE:
+            # Read to spare the non-volatile memory a write, not to verify
+            # one.
+            for target in targets:
+                # Under automatic selection the source read is the counter's
+                # choice, and turning the selection off goes back to the
+                # source last set: so the source is then written whatever it
+                # reads.
+                source = target.parameter is REFERENCE
+                chosen = source and self.reference_auto()
+                if chosen or self.get(target.parameter) != target.value:
+                    self._set_timebase(reference, source, target.command())
+        else:
+            self._set_timebase(
+                reference, True, *(target.command() for target in targets)
+            )
         # Set once, and every reading after depends on it: so read back.
         for target in targets:
             self.expect(target.parameter, target.value)
         if reference is Reference.EXTERNAL:
             self.check_reference()
+
+    def _set_timebase(self, reference: Reference, source: bool, *commands: str) -> None:
+        """Set timebase settings.  A refusal is NoExternalReference when
+        the commands select the external `source`: a 53132A refuses it
+        when no signal is there (+2009), and stays on it.  Any other
+        refusal is the ScpiError it is."""
+        try:
+            self.set(*commands)
+        except ScpiError as error:
+            if source and reference is Reference.EXTERNAL:
+                raise NoExternalReference(
+                    f"{self.resource_name}: {NO_REFERENCE}", error.errors
+                ) from error
+            raise
 
     def reference(self) -> Reference:
         """The timebase in use."""
