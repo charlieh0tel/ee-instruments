@@ -479,7 +479,8 @@ Manuals are in [third_party/](third_party/); see its
 
 - **agilent_82357** -- an Agilent 82357A or 82357B from the command line.
   Tried on both models, `query` with one instrument:
-  - `find` lists the adapters, each with or without firmware
+  - `find` lists the adapters, each with or without firmware, with its
+    USB serial number (which it has only with firmware) and port
   - `load-firmware [FILE] [--model 82357A|82357B]` uploads the firmware to
     an adapter that has none (twice to an 82357B, which takes two uploads)
     and waits for it to come back
