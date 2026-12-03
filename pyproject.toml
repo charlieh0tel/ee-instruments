@@ -51,6 +51,10 @@ tic_setup = "ee_instruments.tic_setup:main"
 requires = ["uv_build>=0.13.2,<0.14"]
 build-backend = "uv_build"
 
+[tool.uv.build-backend]
+# pyvisa_agilent82357 imports nothing of ee_instruments.
+module-name = ["ee_instruments", "pyvisa_agilent82357"]
+
 [dependency-groups]
 # The extras are here so `uv sync` installs every module's dependencies for
 # development and the import tests.

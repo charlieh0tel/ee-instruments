@@ -46,8 +46,11 @@ imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
   with more than one instrument on the bus.  The rest is from the linux-gpib
   `agilent_82357a` driver's use of the protocol and the firmware's code
   ([docs/agilent_82357_protocol.md](docs/agilent_82357_protocol.md)), and
-  run only against a fake adapter; the module's docstring lists what to
-  check.  `Agilent82357` stands where a pyvisa
+  run only against a fake adapter.  The adapter's USB side and protocol
+  are the package `pyvisa_agilent82357` (`adapter.py`, which imports
+  nothing of `ee_instruments`; its docstring lists what to check); the
+  opener and the command are `ee_instruments.agilent_82357`.
+  `Agilent82357` stands where a pyvisa
   resource manager does, so every driver here works through it:
   `HP8560E(Agilent82357(), "GPIB0::11::INSTR")`.  The first resource
   opened finds the one adapter, uploads its firmware if it has none,
