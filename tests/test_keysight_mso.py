@@ -135,9 +135,9 @@ def test_no_such_channel_raises_before_sending(channel: int) -> None:
 def test_wgen_values_out_of_range_raise_before_sending() -> None:
     scope, resource = opened()
     with pytest.raises(ValueError, match="-1..1"):
-        scope.wgen_arb([0.0, 1.5], 1e3, 0.0, 1.0)
+        scope.wgen_arb([0.0, 1.5], frequency=1e3, low=0.0, high=1.0)
     with pytest.raises(ValueError, match="not below high"):
-        scope.wgen_arb([0.0, 1.0], 1e3, 1.0, 1.0)
+        scope.wgen_arb([0.0, 1.0], frequency=1e3, low=1.0, high=1.0)
     assert resource.written == []
 
 
@@ -148,7 +148,7 @@ POINTS_QUERY = ":WGEN:ARBitrary:DATA:ATTRibute:POINts?"
 def test_wgen_arb_sets_and_reads_back_each_setting() -> None:
     scope, resource = opened()
     resource.answers[POINTS_QUERY] = "+3"
-    scope.wgen_arb([0.0, 1.0, -0.5], 2083.3333333, -2.0, 0.0)
+    scope.wgen_arb([0.0, 1.0, -0.5], frequency=2083.3333333, low=-2.0, high=0.0)
     assert commands(resource) == [
         ":WGEN:FUNCtion ARBitrary",
         ":WGEN:ARBitrary:INTerpolate 1",
@@ -169,7 +169,7 @@ def test_wgen_arb_raises_on_another_number_of_points() -> None:
     scope, resource = opened()
     resource.answers[POINTS_QUERY] = "+2"
     with pytest.raises(ScpiError, match="wavegen points: expected 3, read \\+2"):
-        scope.wgen_arb([0.0, 1.0, -0.5], 1e3, 0.0, 2.0)
+        scope.wgen_arb([0.0, 1.0, -0.5], frequency=1e3, low=0.0, high=2.0)
     assert not any(c.startswith(":WGEN:FREQ") for c in resource.written)
 
 
@@ -177,14 +177,14 @@ def test_wgen_arb_raises_on_a_clamped_level() -> None:
     scope, resource = scope_answering(":WGEN:VOLTage:HIGH", "+5.00E+00")
     resource.answers[POINTS_QUERY] = "+2"
     with pytest.raises(ScpiError, match="wavegen high: expected 8.0"):
-        scope.wgen_arb([0.0, 1.0], 1e3, 0.0, 8.0)
+        scope.wgen_arb([0.0, 1.0], frequency=1e3, low=0.0, high=8.0)
 
 
 def test_wgen_arb_raises_on_refused_points() -> None:
     scope, resource = opened()
     resource.refused.add(":WGEN:ARBitrary:DATA")
     with pytest.raises(ScpiError, match="settings refused"):
-        scope.wgen_arb([0.0, 1.0], 1e3, 0.0, 2.0)
+        scope.wgen_arb([0.0, 1.0], frequency=1e3, low=0.0, high=2.0)
 
 
 def test_wgen_off_sets_and_reads_back() -> None:
@@ -279,10 +279,22 @@ def test_a_count_reset_checks_the_error_queue(
         getattr(scope, reset)()
 
 
+def can_bus(**settings: float) -> CanFdBus:
+    """A 1M/5M bus sampled at 75 %, dominant high, `settings` over that."""
+    defaults = {
+        "nominal_bps": 1e6,
+        "data_bps": 5e6,
+        "sample_point_pct": 75.0,
+        "data_sample_point_pct": 75.0,
+        "level_v": 0.7,
+    }
+    return CanFdBus(**(defaults | settings))
+
+
 def test_canfd_decode_sets_and_reads_back_each_setting() -> None:
     scope, resource = opened()
-    bus = CanFdBus(500e3, 2e6, 80.0, 75.0, -0.7)
-    scope.setup_canfd_decode(2, bus, CanTrigger.ALL_ERRORS)
+    bus = can_bus(nominal_bps=500e3, data_bps=2e6, sample_point_pct=80.0, level_v=-0.7)
+    scope.setup_canfd_decode(bus, channel=2, trigger=CanTrigger.ALL_ERRORS)
     assert commands(resource) == [
         ":CHANnel2:SCALe 0.6",
         ":CHANnel2:OFFSet -0.6",
@@ -314,7 +326,7 @@ def test_canfd_decode_sets_and_reads_back_each_setting() -> None:
 
 def test_canfd_decode_dominant_high() -> None:
     scope, resource = opened()
-    scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), CanTrigger.SOF)
+    scope.setup_canfd_decode(can_bus(), channel=1, trigger=CanTrigger.SOF)
     assert ":SBUS1:CAN:SIGNal:DEFinition DIFH" in resource.written
     assert ":CHANnel1:OFFSet 0.6" in resource.written
 
@@ -323,7 +335,7 @@ def test_canfd_decode_raises_on_a_refused_setting() -> None:
     scope, resource = opened()
     resource.refused.add(":SBUS1:CAN:TRIGger")
     with pytest.raises(ScpiError, match="settings refused"):
-        scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), CanTrigger.SOF)
+        scope.setup_canfd_decode(can_bus(), channel=1, trigger=CanTrigger.SOF)
     assert ":RUN" not in resource.written
 
 
@@ -332,7 +344,7 @@ def test_canfd_decode_raises_on_a_refused_setting() -> None:
     [
         (":SBUS1:CAN:SIGNal:BAUDrate", "+1000100", "CAN bit rate: expected 1000000"),
         (":SBUS1:CAN:SAMPlepoint", "+7.45E+01", "CAN sample point: expected 75.0"),
-        (":SBUS1:CAN:FDSPoint", "+6.80E+01", "CAN FD sample point: expected 70.0"),
+        (":SBUS1:CAN:FDSPoint", "+7.30E+01", "CAN FD sample point: expected 75.0"),
         (":SBUS1:CAN:SIGNal:DEFinition", "DIFL", "CAN signal: expected DIFH"),
         (":LISTer:DISPlay", "OFF", "lister: expected SBUS1, read OFF"),
         (":TRIGger:MODE", "EDGE", "trigger mode: expected SBUS1, read EDGE"),
@@ -343,12 +355,12 @@ def test_canfd_decode_raises_on_a_setting_read_back_otherwise(
 ) -> None:
     scope, _ = scope_answering(header, answer)
     with pytest.raises(ScpiError, match=match):
-        scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), CanTrigger.SOF)
+        scope.setup_canfd_decode(can_bus(), channel=1, trigger=CanTrigger.SOF)
 
 
 def test_canfd_decode_takes_an_fd_sample_point_a_percent_off() -> None:
     scope, _ = scope_answering(":SBUS1:CAN:FDSPoint", "+7.60E+01")
-    scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 75.0, 0.7), CanTrigger.SOF)
+    scope.setup_canfd_decode(can_bus(), channel=1, trigger=CanTrigger.SOF)
 
 
 def test_canfd_decode_raises_on_an_error_queued_by_run(
@@ -357,13 +369,13 @@ def test_canfd_decode_raises_on_an_error_queued_by_run(
     scope, resource = opened()
     monkeypatch.setattr(scope, "run", lambda: resource.errors.append(UNDEFINED_HEADER))
     with pytest.raises(ScpiError, match="decode setup failed"):
-        scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), CanTrigger.SOF)
+        scope.setup_canfd_decode(can_bus(), channel=1, trigger=CanTrigger.SOF)
 
 
 @pytest.mark.parametrize("trigger", list(CanTrigger))
 def test_a_can_trigger_reads_back_in_its_short_form(trigger: CanTrigger) -> None:
     scope, resource = opened()
-    scope.setup_canfd_decode(1, CanFdBus(1e6, 5e6, 75.0, 70.0, 0.7), trigger)
+    scope.setup_canfd_decode(can_bus(), channel=1, trigger=trigger)
     assert f":SBUS1:CAN:TRIGger {trigger}" in resource.written
 
 
@@ -413,7 +425,7 @@ def test_set_channel_sets_and_reads_back_each_setting() -> None:
         probe=10.0,
         display=False,
     )
-    scope.set_channel(3, setup)
+    scope.set_channel(setup, channel=3)
     commands = [c for c in resource.written if not c.endswith("?")]
     assert commands == [
         ":CHANnel3:IMPedance FIFTy",
@@ -429,7 +441,7 @@ def test_set_channel_sets_and_reads_back_each_setting() -> None:
 
 def test_set_channel_leaves_the_probe_alone_by_default() -> None:
     scope, resource = opened()
-    scope.set_channel(1, ChannelSetup(scale_v=0.6))
+    scope.set_channel(ChannelSetup(scale_v=0.6), channel=1)
     assert not any(":PROBe" in c for c in resource.written)
     assert ":CHANnel1:IMPedance ONEMeg" in resource.written
 
@@ -437,42 +449,47 @@ def test_set_channel_leaves_the_probe_alone_by_default() -> None:
 def test_a_clamped_offset_raises() -> None:
     scope, _ = opened()
     with pytest.raises(ScpiError, match="CHAN1 offset: expected 3.0"):
-        scope.set_channel(1, ChannelSetup(scale_v=0.5, offset_v=3.0))
+        scope.set_channel(ChannelSetup(scale_v=0.5, offset_v=3.0), channel=1)
 
 
 def test_an_autoprobe_refusing_its_ratio_raises() -> None:
     scope, resource = opened()
     resource.refused.add(":CHANnel2:PROBe")
     with pytest.raises(ScpiError, match="settings refused"):
-        scope.set_channel(2, ChannelSetup(scale_v=0.5, probe=1.0))
+        scope.set_channel(ChannelSetup(scale_v=0.5, probe=1.0), channel=2)
 
 
 @pytest.mark.parametrize(
-    ("channel", "setup", "match"),
+    ("setup", "match"),
     [
-        (5, ChannelSetup(scale_v=1.0), "no analog channel"),
-        (1, ChannelSetup(scale_v=0.0), "scale must be positive"),
-        (1, ChannelSetup(scale_v=1.0, probe=0.0001), "probe ratio"),
-        (1, ChannelSetup(scale_v=1.0, probe=20000.0), "probe ratio"),
+        ({"scale_v": 0.0}, "scale must be positive"),
+        ({"scale_v": 1.0, "probe": 0.0001}, "probe ratio"),
+        ({"scale_v": 1.0, "probe": 20000.0}, "probe ratio"),
         (
-            1,
-            ChannelSetup(1.0, coupling=Coupling.AC, impedance=Impedance.FIFTY),
+            {"scale_v": 1.0, "coupling": Coupling.AC, "impedance": Impedance.FIFTY},
             "no AC coupling at 50 ohm",
         ),
     ],
 )
-def test_set_channel_checks_before_sending(
-    channel: int, setup: ChannelSetup, match: str
+def test_a_channel_setup_the_scope_would_not_take_raises(
+    setup: dict[str, Any], match: str
 ) -> None:
-    scope, resource = opened()
     with pytest.raises(ValueError, match=match):
-        scope.set_channel(channel, setup)
+        ChannelSetup(**setup)
+
+
+def test_set_channel_on_no_channel_raises_before_sending() -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match="no analog channel"):
+        scope.set_channel(ChannelSetup(scale_v=1.0), channel=5)
     assert resource.written == []
 
 
 def test_set_timebase_sets_and_reads_back_each_setting() -> None:
     scope, resource = opened()
-    scope.set_timebase(Timebase(200e-9, -810e-9, TimeReference.LEFT))
+    scope.set_timebase(
+        Timebase(scale_s=200e-9, position_s=-810e-9, reference=TimeReference.LEFT)
+    )
     commands = [c for c in resource.written if not c.endswith("?")]
     assert commands == [
         ":TIMebase:REFerence LEFT",
@@ -488,20 +505,20 @@ def test_a_clamped_time_position_raises() -> None:
         "+0.0E+00" if header == ":TIMebase:POSition" else like_a_scope(header, value)
     )
     with pytest.raises(ScpiError, match="time position: expected 0.001"):
-        scope.set_timebase(Timebase(1e-6, position_s=1e-3))
+        scope.set_timebase(Timebase(scale_s=1e-6, position_s=1e-3))
 
 
-def test_a_nonpositive_time_scale_raises_before_sending() -> None:
-    scope, resource = opened()
+def test_a_nonpositive_time_scale_raises() -> None:
     with pytest.raises(ValueError, match="time scale must be positive"):
-        scope.set_timebase(Timebase(0.0))
-    assert resource.written == []
+        Timebase(scale_s=0.0)
 
 
 def test_set_edge_trigger_sets_and_reads_back_each_setting() -> None:
     scope, resource = opened()
     resource.answers[":CHANnel2:SCALe?"] = "+500E-03"
-    scope.set_edge_trigger(EdgeTrigger(2, -0.7, Slope.NEGATIVE, Sweep.NORMAL))
+    scope.set_edge_trigger(
+        EdgeTrigger(channel=2, level_v=-0.7, slope=Slope.NEGATIVE, sweep=Sweep.NORMAL)
+    )
     commands = [c for c in resource.written if not c.endswith("?")]
     assert commands == [
         ":TRIGger:MODE EDGE",
@@ -520,14 +537,12 @@ def test_a_clamped_trigger_level_raises() -> None:
         "+300E-03" if header == ":TRIGger:EDGE:LEVel" else like_a_scope(header, value)
     )
     with pytest.raises(ScpiError, match="trigger level: expected 5.0"):
-        scope.set_edge_trigger(EdgeTrigger(1, 5.0))
+        scope.set_edge_trigger(EdgeTrigger(channel=1, level_v=5.0))
 
 
-def test_an_edge_trigger_on_no_channel_raises_before_sending() -> None:
-    scope, resource = opened()
+def test_an_edge_trigger_on_no_channel_raises() -> None:
     with pytest.raises(ValueError, match="no analog channel"):
-        scope.set_edge_trigger(EdgeTrigger(0, 1.0))
-    assert resource.written == []
+        EdgeTrigger(channel=0, level_v=1.0)
 
 
 @pytest.mark.parametrize(
@@ -543,7 +558,7 @@ def test_set_acquire_type(
     acquire_type: AcquireType, averages: int | None, commands: list[str]
 ) -> None:
     scope, resource = opened()
-    scope.set_acquire_type(acquire_type, averages)
+    scope.set_acquire_type(acquire_type, averages=averages)
     assert [c for c in resource.written if not c.endswith("?")] == commands
     assert ":ACQuire:TYPE?" in resource.written
 
@@ -562,7 +577,7 @@ def test_set_acquire_type_checks_averages_before_sending(
 ) -> None:
     scope, resource = opened()
     with pytest.raises(ValueError, match=match):
-        scope.set_acquire_type(acquire_type, averages)
+        scope.set_acquire_type(acquire_type, averages=averages)
     assert resource.written == []
 
 
@@ -807,7 +822,9 @@ def test_timebase_spanning_centers_the_window() -> None:
 
 
 # The BRS pulse of a 1M/2M bus sampled at 70 to 80 %.
-BRS_GLITCH = GlitchTrigger(2, -0.7, Polarity.POSITIVE, 825e-9, 925e-9)
+BRS_GLITCH = GlitchTrigger(
+    channel=2, level_v=-0.7, polarity=Polarity.POSITIVE, min_s=825e-9, max_s=925e-9
+)
 
 
 def test_set_glitch_trigger_sets_and_reads_back_each_setting() -> None:
@@ -850,21 +867,24 @@ def test_a_glitch_setting_read_back_otherwise_raises(
 
 
 @pytest.mark.parametrize(
-    ("trigger", "match"),
+    ("channel", "min_s", "max_s", "match"),
     [
-        (GlitchTrigger(0, 0.7, Polarity.NEGATIVE, 1e-6, 2e-6), "no analog channel"),
-        (GlitchTrigger(1, 0.7, Polarity.NEGATIVE, 2e-6, 1e-6), "no pulse from"),
-        (GlitchTrigger(1, 0.7, Polarity.NEGATIVE, 0.0, 1e-6), "no pulse from"),
+        (0, 1e-6, 2e-6, "no analog channel"),
+        (1, 2e-6, 1e-6, "no pulse from"),
+        (1, 0.0, 1e-6, "no pulse from"),
     ],
 )
-def test_set_glitch_trigger_checks_before_sending(
-    trigger: GlitchTrigger, match: str
+def test_a_glitch_trigger_the_scope_would_not_take_raises(
+    channel: int, min_s: float, max_s: float, match: str
 ) -> None:
-    scope, resource = opened()
-    resource.answers[":CHANnel1:SCALe?"] = "+600E-03"
     with pytest.raises(ValueError, match=match):
-        scope.set_glitch_trigger(trigger)
-    assert commands(resource) == []
+        GlitchTrigger(
+            channel=channel,
+            level_v=0.7,
+            polarity=Polarity.NEGATIVE,
+            min_s=min_s,
+            max_s=max_s,
+        )
 
 
 def test_set_main_timebase_sets_and_reads_back() -> None:
@@ -883,7 +903,7 @@ def test_a_timebase_left_zoomed_raises() -> None:
 @pytest.mark.parametrize(("dominant_high", "offset"), [(True, "0.6"), (False, "-0.6")])
 def test_set_canfd_channel(dominant_high: bool, offset: str) -> None:
     scope, resource = opened()
-    scope.set_canfd_channel(4, dominant_high)
+    scope.set_canfd_channel(channel=4, dominant_high=dominant_high)
     assert commands(resource) == [
         ":CHANnel4:SCALe 0.6",
         f":CHANnel4:OFFSet {offset}",
@@ -895,7 +915,7 @@ def test_set_canfd_channel(dominant_high: bool, offset: str) -> None:
 def test_set_canfd_channel_on_no_channel_raises_before_sending() -> None:
     scope, resource = opened()
     with pytest.raises(ValueError, match="no analog channel"):
-        scope.set_canfd_channel(5, True)
+        scope.set_canfd_channel(channel=5, dominant_high=True)
     assert resource.written == []
 
 
@@ -909,7 +929,7 @@ def test_set_canfd_channel_on_no_channel_raises_before_sending() -> None:
 )
 def test_set_decode_display(bus: bool, lister: bool, expected: list[str]) -> None:
     scope, resource = opened()
-    scope.set_decode_display(bus, lister)
+    scope.set_decode_display(bus=bus, lister=lister)
     assert commands(resource) == expected
     assert ":LISTer:DISPlay?" in resource.written
 

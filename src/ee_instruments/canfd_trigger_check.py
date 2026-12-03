@@ -98,25 +98,31 @@ def setup_capture(
         impedance=IMPEDANCES[args.impedance],
         attenuation=args.probe,
     )
-    scope.set_canfd_channel(args.channel, dominant_high=sign > 0)
+    scope.set_canfd_channel(channel=args.channel, dominant_high=sign > 0)
     if args.trigger == "glitch":
         brs_min, brs_max = window
         scope.set_decode_display(bus=False, lister=False)  # left on by a sof capture
         scope.set_glitch_trigger(
             GlitchTrigger(
-                args.channel,
-                sign * args.level,
-                Polarity.POSITIVE if sign < 0 else Polarity.NEGATIVE,
-                brs_min,
-                brs_max,
+                channel=args.channel,
+                level_v=sign * args.level,
+                polarity=Polarity.POSITIVE if sign < 0 else Polarity.NEGATIVE,
+                min_s=brs_min,
+                max_s=brs_max,
             )
         )
         # With the CAN lister showing, this is a settings conflict.
         scope.set_main_timebase()
         span = GLITCH_SPAN_S
     else:
-        bus = CanFdBus(args.nominal, args.data, args.sp, args.dsp, sign * args.level)
-        scope.setup_canfd_decode(args.channel, bus, CanTrigger.SOF)
+        bus = CanFdBus(
+            nominal_bps=args.nominal,
+            data_bps=args.data,
+            sample_point_pct=args.sp,
+            data_sample_point_pct=args.dsp,
+            level_v=sign * args.level,
+        )
+        scope.setup_canfd_decode(bus, channel=args.channel, trigger=CanTrigger.SOF)
         scope.stop()
         # Decoding every segment into the lister kept the scope busy for
         # over 30 s after the capture; the trigger doesn't need it.

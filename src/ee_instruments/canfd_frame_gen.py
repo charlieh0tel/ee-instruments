@@ -466,7 +466,7 @@ def main() -> int:
         low, high = sorted((0.0, sign * full_v))
         frequency = 1e12 / (len(values) * period)
         with KeysightMSO(pyvisa.ResourceManager("@py"), args.scope) as scope:
-            scope.wgen_arb(values, frequency, low, high)
+            scope.wgen_arb(values, frequency=frequency, low=low, high=high)
         print(f"playing on {args.scope} at {frequency:.2f} Hz")
     return 0
 
