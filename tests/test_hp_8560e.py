@@ -32,7 +32,7 @@ from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
     CenterSpan,
     Detector,
-    Marker,
+    MarkerState,
     StartStop,
     Sweep,
     SweepState,
@@ -432,7 +432,7 @@ def test_peak_searches_then_reads_the_marker() -> None:
     spectrum, resource = analyzer()
     resource.answers.update({"MKF?": "300010000", "MKA?": "-10.17", "AUNITS?": "DBM"})
     sent = len(resource.written)
-    assert spectrum.find_peak() == Marker(
+    assert spectrum.find_peak() == MarkerState(
         frequency_hz=300.01e6, amplitude=-10.17, unit=AmplitudeUnit.DBM
     )
     assert resource.written[sent:] == [

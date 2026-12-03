@@ -153,6 +153,14 @@ class Arm:
     slope: Slope = Slope.POSITIVE
 
 
+@dataclass(frozen=True, kw_only=True)
+class ArmState:
+    """When a measurement starts, as the counter has it."""
+
+    source: ArmSource
+    slope: Slope
+
+
 @dataclass(frozen=True)
 class Measurement:
     """A time interval from `start` on channel 1 to `stop` on channel 2, on
@@ -432,9 +440,11 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
             level_v=self.get(self._level(c)),
         )
 
-    def arm(self) -> Arm:
+    def arm(self) -> ArmState:
         """What starts a measurement, as the counter has it."""
-        return Arm(source=self.get(self.ARM_SOURCE), slope=self.get(self.ARM_SLOPE))
+        return ArmState(
+            source=self.get(self.ARM_SOURCE), slope=self.get(self.ARM_SLOPE)
+        )
 
     def function(self) -> str:
         """The measurement function as the counter names it, unquoted; it

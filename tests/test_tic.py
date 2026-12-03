@@ -13,6 +13,7 @@ from ee_instruments.tic import (
     TIME_INTERVAL,
     Arm,
     ArmSource,
+    ArmState,
     Attenuation,
     Channel,
     ChannelState,
@@ -660,7 +661,7 @@ def test_arming_is_set_and_arm_reads_it(
         assert command in resource.written
     queries = [f"{command.split(' ', 1)[0]}?" for command in commands]
     assert not set(queries) & set(resource.written)
-    assert instrument.arm() == arm
+    assert instrument.arm() == ArmState(source=arm.source, slope=arm.slope)
     assert resource.written[-2:] == queries
 
 

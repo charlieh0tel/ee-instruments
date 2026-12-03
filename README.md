@@ -135,7 +135,7 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   trigger count and sample count, each checked against the model's limits
   first; `set_autozero()`.  Getters read what the meter has: `function()`,
   `range_()`, `auto_range()`, `nplc()`, `aperture_s()`, `trigger_state()`
-  (a `Trigger`), `autozero()`, and `terminals()`, the front or rear inputs
+  (a `TriggerState`), `autozero()`, and `terminals()`, the front or rear inputs
   in use.  `read_value()` is one reading, `read_values()` all of them
   (`READ?`); with a bus trigger, `initiate()`, `trigger()` (`*TRG`), then
   `fetch_values()` (`FETCh?`).  Each of the three takes `timeout_s` (the
@@ -499,8 +499,9 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   `ScpiError` if the counter queues an error; but for the timebase nothing
   is read back, so a
   level the counter rounds to its step is taken.  Getters read what the
-  counter has: `channel_state(c)` (a `ChannelState`), `arm()`, `function()`
-  (it starts with `TINT`), `reference()` and `reference_auto()`.
+  counter has: `channel_state(c)` (a `ChannelState`), `arm()` (an
+  `ArmState`), `function()` (it starts with `TINT`), `reference()` and
+  `reference_auto()`.
   `read_ti()` is one interval in seconds, or `None` when no pulse came
   within the measurement timeout
 - **touchstone** -- `touchstone()` makes a Touchstone version 1 file's

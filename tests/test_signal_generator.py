@@ -12,7 +12,7 @@ from fake_vxi11 import (
 from pyvisa.constants import StatusCode
 
 from ee_instruments.hp_8662a import HP8662A, HP8663A
-from ee_instruments.rs_smb100a import Fm, FmSource, RhodeSchwarzSMB100A
+from ee_instruments.rs_smb100a import FmSource, FmState, RhodeSchwarzSMB100A
 from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::gateway::gpib0,25::INSTR"
@@ -207,7 +207,7 @@ def test_smb100a_fm_reads_a_clipped_deviation() -> None:
     siggen.set_fm(rate_hz=1e3, deviation_hz=50e3)
     assert ":FM:SOUR INTernal" in resource.written
     resource.answers.update({":FM:SOUR?": "INT", ":FM:STAT?": "1"})
-    assert siggen.fm() == Fm(
+    assert siggen.fm() == FmState(
         on=True, source=FmSource.INTERNAL, rate_hz=1e3, deviation_hz=1e3
     )
 
