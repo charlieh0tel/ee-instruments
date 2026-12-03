@@ -6,8 +6,14 @@ error; nothing is read back, so a value the meter rounds or coerces (a range
 of 3 V becomes the 10 V range) is taken without complaint.  The getters read
 what the meter has.  Commands follow the SENSe and TRIGger subsystems common
 to SCPI meters (the Keithley 2015 manual, 2015-900-01, sections 3 and 5).
+
+A reading is waited for as long as the caller says (`timeout_s`), the
+class's TIMEOUT_S by default.  One that does not come raises TimeoutError,
+after recover(): the measurement is ended by a device clear and a late
+answer dropped.
 """
 
+import logging
 import math
 from dataclasses import dataclass
 from enum import StrEnum
@@ -17,12 +23,15 @@ from ee_instruments.scpi import (
     BOOL,
     FLOAT,
     INT,
+    MS_PER_S,
     Codec,
     Parameter,
     ScpiInstrument,
     keyword,
     same_keyword,
 )
+
+logger = logging.getLogger(__name__)
 
 # A parameter's value.
 T = TypeVar("T")
@@ -296,18 +305,55 @@ class Dmm(ScpiInstrument):
         does)."""
         self.write("*TRG")
 
-    def fetch_values(self) -> list[float]:
+    def fetch_values(self, *, timeout_s: float | None = None) -> list[float]:
         """The readings initiate() took, once all are in; of several
         triggers, a meter may keep the last one's only (the Keithley 2015
-        does)."""
-        return readings(self.query(":FETC?"))
+        does).  `timeout_s` and TimeoutError are as read_values() has
+        them."""
+        return readings(self._measured(":FETC?", timeout_s))
 
-    def read_values(self) -> list[float]:
+    def read_values(self, *, timeout_s: float | None = None) -> list[float]:
         """Initiate and return every reading: the trigger count times the
         sample count.  Not for TriggerSource.BUS: use initiate(), trigger()
-        and fetch_values()."""
-        return readings(self.query(":READ?"))
+        and fetch_values().
 
-    def read_value(self) -> float:
-        """One reading, in the function's units."""
-        return float(self.query(":READ?"))
+        `timeout_s` is how long to wait for the answer, None for the
+        class's TIMEOUT_S: give one that covers the measurement (the
+        readings times the integration time, twice that with autozero, and
+        the trigger delays).  Raises TimeoutError if the answer does not
+        come in time, after recover(), so a late answer is not taken for
+        the next query's."""
+        return readings(self._measured(":READ?", timeout_s))
+
+    def read_value(self, *, timeout_s: float | None = None) -> float:
+        """One reading, in the function's units; `timeout_s` and
+        TimeoutError are as read_values() has them."""
+        return float(self._measured(":READ?", timeout_s))
+
+    def _measured(self, query: str, timeout_s: float | None) -> str:
+        """A measurement query's answer, waited for `timeout_s` (None: the
+        class's TIMEOUT_S); the resource's timeout is then as it was."""
+        if timeout_s is not None and not timeout_s > 0:
+            raise ValueError(f"Timeout {timeout_s} s not above 0.")
+        resource = self._resource()
+        saved = resource.timeout
+        resource.timeout = (self.TIMEOUT_S if timeout_s is None else timeout_s) * (
+            MS_PER_S
+        )
+        try:
+            try:
+                return self.query(query)
+            finally:
+                resource.timeout = saved
+        except TimeoutError:
+            self.recover()
+            raise
+
+    def recover(self) -> None:
+        """After a query timed out: end the pending operation and the
+        measurement (settle(), a device clear), drop any late answer, and
+        read the errors the timeout left."""
+        self.settle()
+        for stale in self.flush():
+            logger.warning("%s: dropped late reply %r", self.resource_name, stale)
+        self.clear_errors()
