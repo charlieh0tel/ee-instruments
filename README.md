@@ -130,7 +130,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `hpgl.svg()` draws.  `set_frequency_list()` replaces the frequency
   list (`ListSegment`s: 30 segments and 1632 points at most) and selects
   the list sweep; the caller says how many segments the list has, which
-  no query reads
+  no query reads.  `set_power_sweep()` (`PowerSweep`) and
+  `set_cw_time_sweep()` (`CwTimeSweep`) set the sweeps at one frequency;
+  `stimulus_values()` is then each point's dBm or seconds, where
+  `frequencies_hz()` raises; `cw_frequency_hz()`
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (THD, THD+N, SINAD, with its filters), nothing read back; refuses an
   integration time or aperture outside its limits; `configure_trigger()` also
@@ -379,6 +382,13 @@ trigger window is derived, what was verified on the scope) and
     and selects the list sweep; a segment is `HZ` or `START:STOP:POINTS`,
     and `--existing` is how many segments the list has (none after a
     preset), which are deleted first
+  - `power-sweep --cw HZ --start DBM --stop DBM` and `cw-time --cw HZ
+    [--power DBM]`, each with `--points`, `--if-bandwidth HZ` and
+    `--sweep-time S` as `stimulus` has them; `touchstone` refuses both
+    sweeps
+  - `trace` prints the trace last swept, a point a line: its stimulus
+    value (Hz; dBm in a power sweep; seconds in a CW time sweep), real
+    and imaginary parts
 
 ## RF Sensor Calibration
 
