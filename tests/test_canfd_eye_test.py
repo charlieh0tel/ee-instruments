@@ -175,7 +175,11 @@ def test_main_refuses_a_computed_window(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with pytest.raises(SystemExit):
-        run_main(monkeypatch, "500k", "2M", "-o", str(tmp_path))
+        run_main(
+            monkeypatch,
+            *("500k", "2M", "--sp-min", "75", "--sp-max", "87.5"),
+            *("-o", str(tmp_path)),
+        )
     error = capsys.readouterr().err
     assert "BRS window 1625-1875 ns holds the CRC delimiter after 2" in error
     assert "Change --sp-min" in error
@@ -430,3 +434,10 @@ def test_upload_starts_the_sequence_on_its_own(
     assert "TSEQ" not in block
     commands = [c for c in resource.written if not c.endswith("?")]
     assert commands[-2:] == [":MTESt:ENABle ON", ":MTES:TSEQ:CAN:FD 2000000"]
+
+
+def test_main_takes_1m_2m_with_no_sample_points_given(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert run_main(monkeypatch, "1M", "2M", "-o", str(tmp_path)) == 0
+    assert list(tmp_path.iterdir())

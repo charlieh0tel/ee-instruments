@@ -21,6 +21,8 @@ A window, computed or given with --window, that can contain another
 recessive pulse is refused (window_conflict): a lone nominal bit, a run of 1
 to 5 data-phase bits, or the CRC delimiter alone or after 1 or 2 recessive
 data-phase bits, over --sp-min to --sp-max.
+The default 70 to 80 % has a window at 1M/2M; Keysight's 75 to 87.5 % does
+not.
 
 Mask geometry (30-80 % of each bit, 0.5-0.9 V thresholds) is rate independent
 and copied unchanged.
@@ -35,11 +37,11 @@ own, only with --start: sent inside the mask upload it wedged the scope until
 a power cycle.
 
 Examples:
-  canfd_eye_test.py 1M 2M --sp-min 70 --sp-max 80 --dsp 75
+  canfd_eye_test.py 1M 2M
   canfd_eye_test.py 500k 5M --polarity L-H -o masks/
-  canfd_eye_test.py 1M 2M --sp-min 70 --sp-max 80 --dsp 75 --polarity L-H \\
+  canfd_eye_test.py 1M 2M --polarity L-H \\
       --scope TCPIP::a-mx4054a-10545.local::5025::SOCKET --start
-  canfd_eye_test.py 1M 2M --sp-min 70 --sp-max 80 --dsp 75 --polarity H-L \\
+  canfd_eye_test.py 1M 2M --polarity H-L \\
       --scope TCPIP::a-mx4054a-10545.local::5025::SOCKET --collect   # ^C ends
   canfd_eye_test.py --verify .      # regenerate Keysight's files and compare
 """
@@ -500,14 +502,14 @@ def main() -> int:
     ap.add_argument(
         "--sp-min",
         type=float,
-        default=75.0,
-        help="lowest nominal-phase sample point, %% (default 75)",
+        default=70.0,
+        help="lowest nominal-phase sample point, %% (default 70)",
     )
     ap.add_argument(
         "--sp-max",
         type=float,
-        default=87.5,
-        help="highest nominal-phase sample point, %% (default 87.5)",
+        default=80.0,
+        help="highest nominal-phase sample point, %% (default 80)",
     )
     ap.add_argument(
         "--dsp",
