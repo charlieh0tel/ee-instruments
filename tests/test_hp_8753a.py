@@ -15,6 +15,7 @@ from ee_instruments.hp_8753a import (
     DECIMAL,
     HP8753A,
     PRESET_WAIT_S,
+    REGISTER_WAIT_S,
     CwTimeSweep,
     ListSegment,
     MarkerState,
@@ -1465,3 +1466,72 @@ def test_the_channel_is_each_analyzers_own() -> None:
     other, _ = analyzer()
     vna.set_channel(2)
     assert other.channel() is None
+
+
+@pytest.mark.parametrize(("register", "command"), [(1, "SAVE1"), (5, "SAVE5")])
+def test_a_register_is_saved_and_waited_for_within_its_bound(
+    register: int, command: str
+) -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    vna.save_register(register)
+    assert sent(resource, since) == [f"OPC?;{command};", "OUTPERRO;", "ESR?;"]
+    assert resource.timeouts[since] == REGISTER_WAIT_S * 1000
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
+
+
+def test_a_recall_is_waited_for_and_leaves_the_channel_not_known() -> None:
+    vna, resource = analyzer()
+    vna.set_channel(2)
+    since = len(resource.written)
+    vna.recall_register(3)
+    assert sent(resource, since) == ["OPC?;RECA3;", "OUTPERRO;", "ESR?;"]
+    assert resource.timeouts[since] == REGISTER_WAIT_S * 1000
+    assert vna.channel() is None
+
+
+@pytest.mark.parametrize("register", [0, 6])
+def test_a_register_there_is_not_raises_before_sending(register: int) -> None:
+    vna, resource = analyzer()
+    vna.set_channel(2)
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="register"):
+        vna.save_register(register)
+    with pytest.raises(ValueError, match="register"):
+        vna.recall_register(register)
+    assert sent(resource, since) == []
+    assert vna.channel() == 2
+
+
+def test_a_register_command_that_does_not_finish_times_out_and_settles() -> None:
+    vna, resource = analyzer()
+    resource.silent.update({"SAVE1", "RECA1"})
+    clears = resource.clears
+    with pytest.raises(TimeoutError, match="SAVE1"):
+        vna.save_register(1)
+    with pytest.raises(TimeoutError, match="RECA1"):
+        vna.recall_register(1)
+    assert resource.clears == clears + 2
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
+
+
+def test_an_error_in_a_save_or_a_recall_raises() -> None:
+    vna, resource = analyzer()
+    resource.errors.append('60,"NOT ENOUGH SPACE FOR INSTRUMENT STATE"')
+    with pytest.raises(InstrumentError, match="save failed.*NOT ENOUGH SPACE"):
+        vna.save_register(1)
+    resource.errors.append('61,"NOTHING SAVED THERE"')
+    with pytest.raises(InstrumentError, match="recall failed.*NOTHING SAVED"):
+        vna.recall_register(1)
+
+
+def test_cli_save_register_and_recall_register(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert cli(monkeypatch, "save-register", "2").written[0] == "OPC?;SAVE2;"
+    assert cli(monkeypatch, "recall-register", "5").written[0] == "OPC?;RECA5;"
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(Fake8753A())
+    )
+    with pytest.raises(SystemExit):
+        hp_8753a.main(["save-register", "6"])

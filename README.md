@@ -136,7 +136,12 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `frequencies_hz()` raises; `cw_frequency_hz()`.  `channel()` is the
   active channel as the driver last made it (1 after `preset()`, what
   `set_channel()` set, `None` when not known), not read from the
-  analyzer, which has no query for it
+  analyzer, which has no query for it.  `save_register()` and
+  `recall_register()` (`SAVEn`, `RECAn`, 1 to 5, each waited for 30 s at
+  most) save and recall the instrument state with its frequency list
+  and limit tables; a calibration saved with it is lost at power off,
+  and a recall leaves `channel()` `None`.  The learn string (`OUTPLEAS`)
+  is binary and is not read
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (THD, THD+N, SINAD, with its filters), nothing read back; refuses an
   integration time or aperture outside its limits; `configure_trigger()` also
@@ -393,6 +398,8 @@ trigger window is derived, what was verified on the scope) and
   - `trace` prints the trace last swept, a point a line: its stimulus
     value (Hz; dBm in a power sweep; seconds in a CW time sweep), real
     and imaginary parts
+  - `save-register N` and `recall-register N`, the internal registers 1
+    to 5
 
 ## RF Sensor Calibration
 
