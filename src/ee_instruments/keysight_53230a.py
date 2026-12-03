@@ -13,10 +13,11 @@ gives +2009 for a measurement started without one.
 
 Tried on a 53230A (firmware 03.02) with no external reference connected:
 configure(), read_ti(), each timebase, the 50 V range and a level in it, the
-low-pass filter, noise rejection, external arming on each slope and the
-timeouts, each setting then read back and compared.  Not tried: a valid
-external reference; the getters; an impedance sent as 50.0 or 1000000.0 (it
-took 50 and 1e+06).
+low-pass filter, noise rejection, external arming on each slope, the
+timeouts and every getter.  Setting the timebase it already has writes
+nothing.  An impedance of 75 ohm becomes 50 ohm and a level of 0.333 V on
+the 50 V range becomes 0.325 V, with no error.  Not tried: a valid external
+reference.
 """
 
 from typing import Any
