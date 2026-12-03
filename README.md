@@ -422,8 +422,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   A level below the range the level error is specified over (below
   -120 dBm on the one tried) is taken, and the generator's "Level
   Underrange" notice is logged, not raised.
-  Tried on an SMB100A over GPIB on an 82357B adapter; not over the LAN
-  as it is now
+  Tried on an SMB100A over the LAN and over GPIB on an 82357B adapter;
+  not over USB
 - **signal_generator** -- `SignalGenerator`, the interface every generator
   implements: frequency, power, output and internal FM, each model's ranges checked
   before anything is sent
