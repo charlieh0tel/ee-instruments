@@ -92,7 +92,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   points in format P (`TDF P`, `TRA?`), in the analyzer's amplitude unit;
   `preset()` is `IP`; `identity()`, `serial_number()` and
   `firmware_revision()`; `plot()` is the display as HP-GL and `dump_calibration()`
-  the calibration values and state that have a query.  A device clear presets the analyzer, so opening
+  the calibration values and state that have a query;
+  `restore_calibration()` sets those of them a command sets.  A device clear presets the analyzer, so opening
   it sends none and keeps the front panel's setup; a sweep that timed out
   is cleared, and so preset.  A value out of range is clamped by the
   analyzer without an error, so the checks before sending are the only
@@ -320,6 +321,11 @@ trigger window is derived, what was verified on the scope) and
     line
   - `grab [FILE] [--hpgl FILE]` writes the screen as an SVG drawn from the
     HP-GL the analyzer plots (`PLOT`)
+  - `restorecal FILE [--confirm]` prints, for each calibration value a
+    command sets (`RLCAL`, `SRCCRSTK`, `SRCFINTK`, `CNVLOSS`), what the
+    analyzer has and what a `dumpcal` file has; with `--confirm` it sets
+    them, refusing a file of another serial number.  `RLCAL` is then
+    stored only at the front panel (CAL, REF LVL ADJ, STORE REF LVL)
   - `dumpcal [FILE]` writes, as JSON, the calibration values that have a
     query (`RLCAL`, the tracking generator's adjusts, the conversion loss,
     the elapsed time), the frequency diagnostics and the state; not the
