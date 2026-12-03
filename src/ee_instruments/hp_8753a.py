@@ -85,6 +85,13 @@ manual's valid characters (p. 11-11) do not include.
   and 4 (p. 11-20), which latch a failure and which reading clears; the
   two are not told apart, since table 11-5 has bit 3 as channel 1 and
   figure 11-6 has it as channel 2.
+- measure_columns() is measure_each() with whether error correction was
+  on for each measurement, CORR? read once the measurement is selected:
+  calibrations are parameter-specific, and the analyzer uses what it has
+  for the parameter selected (p. 5-9).  It refuses a measurement with
+  correction off, and several measurements under a calibration that is
+  not a two-port one, unless told uncorrected data will do; the
+  Touchstone file's comments then say which columns were corrected.
 - S11, S21, S12 and S22 switch an HP 85046A/B S-parameter test set, which
   TESS? reports (appendix B).  With another test set S12 and S22 are for
   a device reversed by hand (p. 4-5), so measure_each() refuses forward
@@ -433,6 +440,20 @@ class MarkerState:
 def _sweep_time_command(sweep_time_s: float | None) -> str:
     """None is the fastest: SWET 0 (p. 11-17)."""
     return SWEEP_TIME_S.command(FASTEST_S if sweep_time_s is None else sweep_time_s)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Column:
+    """One measurement's trace, as a column of a Touchstone file."""
+
+    measurement: Measurement
+    # Error correction was on for this measurement when it was swept.
+    corrected: bool
+    points: list[complex]
+
+
+class Uncorrected(RuntimeError):
+    """A measurement no calibration corrects, where one was required."""
 
 
 def stimulus_commands(stimulus: Stimulus) -> list[str]:
@@ -1454,17 +1475,67 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         Raises RuntimeError for forward and reverse S-parameters together
         with no S-parameter test set: the device has to be reversed by
         hand between them."""
-        reverse = [m in REVERSE for m in measurements]
-        if any(reverse) and not all(reverse) and not self.test_set():
-            raise RuntimeError(
-                f"{self.resource_name}: no S-parameter test set to reverse the device"
-            )
+        self._check_reversible(measurements)
         return self._measure_each(
             measurements,
             wait_s=wait_s,
             count=count,
             read=lambda: self.data(binary=binary),
         )
+
+    def _check_reversible(self, measurements: Sequence[Measurement]) -> None:
+        reverse = [m in REVERSE for m in measurements]
+        if any(reverse) and not all(reverse) and not self.test_set():
+            raise RuntimeError(
+                f"{self.resource_name}: no S-parameter test set to reverse the device"
+            )
+
+    def measure_columns(
+        self,
+        measurements: Sequence[Measurement],
+        *,
+        wait_s: float,
+        count: int = 1,
+        binary: bool = True,
+        uncorrected: bool = False,
+    ) -> list[Column]:
+        """measure_each(), with whether error correction was on for each
+        measurement, read once it is selected: a calibration is of the
+        parameters it was made for, and the analyzer corrects only those
+        (p. 5-9).
+
+        Raises Uncorrected, unless `uncorrected` allows it, for a
+        measurement with correction off, before it is swept; and, before
+        any sweep, for several measurements under a calibration that is
+        not a two-port one, which alone is of all four S-parameters.
+        Raises RuntimeError as measure_each() does."""
+        self._check_reversible(measurements)
+        columns = []
+        for index, measurement in enumerate(measurements):
+            self.set_measurement(measurement)
+            corrected = self.correction()
+            if not uncorrected:
+                if not corrected:
+                    raise Uncorrected(
+                        f"{self.resource_name}: error correction is off for"
+                        f" {measurement}"
+                    )
+                if index == 0 and len(measurements) > 1:
+                    calibration = self.calibration_type()
+                    if calibration not in TWO_PORT_CALIBRATIONS:
+                        raise Uncorrected(
+                            f"{self.resource_name}: a {calibration} calibration"
+                            f" is not of {', '.join(measurements)}"
+                        )
+            self.sweep(wait_s=wait_s, count=count)
+            columns.append(
+                Column(
+                    measurement=measurement,
+                    corrected=corrected,
+                    points=self.data(binary=binary),
+                )
+            )
+        return columns
 
     def set_marker(self, marker: int, *, stimulus: float) -> None:
         """Turn a marker on, make it the active one and put it at a
@@ -1875,12 +1946,19 @@ def comments(
     stimulus: StimulusState,
     measurements: Sequence[Measurement],
     averaging: AveragingState,
-    correction: bool,
+    correction: Sequence[bool],
 ) -> list[str]:
     """A Touchstone file's comment lines: the instrument, the date and the
-    settings its data were taken with."""
+    settings its data were taken with.  `correction` is whether error
+    correction was on for each of `measurements`: given once if they
+    agree, by measurement if not."""
     averaged = f"factor {averaging.factor}" if averaging.on else "off"
-    corrected = "on" if correction else "off"
+    states = ["on" if on else "off" for on in correction]
+    if len(set(states)) == 1:
+        corrected = states[0]
+    else:
+        each = zip(measurements, states, strict=True)
+        corrected = ", ".join(f"{measurement} {state}" for measurement, state in each)
     swept = (
         f"{stimulus.sweep} sweep, {stimulus.start} to {stimulus.stop} Hz,"
         f" {stimulus.points} points"
@@ -2002,29 +2080,35 @@ def _grab(vna: HP8753A, args: argparse.Namespace) -> None:
 
 def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
     """One port is the measurement given; two are the four S-parameters,
-    each from its own sweep, in a Touchstone file's order.  Refuses,
-    before any sweep, with correction off, unless told the data may be
-    uncorrected."""
+    each from its own sweep, in a Touchstone file's order.  Refuses a
+    measurement no calibration corrects, and a two-port file without a
+    two-port calibration, unless told the data may be uncorrected: the
+    comments then say which columns were corrected."""
     ports = args.ports if args.ports is not None else ports_of(args.file.suffix)
     measurements = TWO_PORT if ports == 2 else (args.measurement,)
-
-    if not (args.uncorrected or vna.correction()):
-        raise SystemExit(
-            "touchstone: error correction is off; calibrate (cal, cal-restore"
-            " or correction on), or give --uncorrected"
-        )
     frequencies_hz = vna.frequencies_hz()
-    traces = vna.measure_each(
-        measurements, wait_s=args.wait, count=args.count, binary=not args.ascii
-    )
+    try:
+        columns = vna.measure_columns(
+            measurements,
+            wait_s=args.wait,
+            count=args.count,
+            binary=not args.ascii,
+            uncorrected=args.uncorrected,
+        )
+    except Uncorrected as error:
+        raise SystemExit(
+            f"touchstone: {error}; calibrate (cal, cal-restore or correction"
+            " on), or give --uncorrected"
+        ) from error
     described = comments(
         identity=vna.identity(),
         when=datetime.now(UTC),
         stimulus=vna.stimulus(),
         measurements=measurements,
         averaging=vna.averaging(),
-        correction=vna.correction(),
+        correction=[column.corrected for column in columns],
     )
+    traces = [column.points for column in columns]
     args.file.write_text(
         touchstone(frequencies_hz, traces, comments=described), encoding="ascii"
     )

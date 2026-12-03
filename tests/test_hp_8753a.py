@@ -1076,6 +1076,79 @@ def test_cli_touchstone_with_correction_on_needs_no_flag(
     assert "! averaging off, error correction on" in file.read_text().splitlines()
 
 
+def test_cli_touchstone_two_port_needs_a_two_port_calibration(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s2p"
+    resource = swept()
+    resource.calibrations = {"S11": "CALIS111"}
+    with pytest.raises(SystemExit, match="s11-1-port calibration is not of S11, S21"):
+        cli(monkeypatch, "touchstone", str(file), resource=resource)
+    assert "OPC?;SING;" not in resource.written
+    assert not file.exists()
+
+
+def test_cli_touchstone_two_port_with_a_two_port_calibration(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s2p"
+    resource = swept()
+    resource.calibrations = dict.fromkeys(("S11", "S21", "S12", "S22"), "CALIFUL2")
+    cli(monkeypatch, "touchstone", str(file), resource=resource)
+    assert resource.written.count("OPC?;SING;") == 4
+    assert "! averaging off, error correction on" in file.read_text().splitlines()
+
+
+def test_cli_touchstone_one_port_needs_its_own_measurement_corrected(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s1p"
+    resource = swept()
+    resource.calibrations = {"S11": "CALIS111"}
+    with pytest.raises(SystemExit, match="correction is off for S21.*--uncorrected"):
+        cli(
+            monkeypatch,
+            *("touchstone", str(file), "--measurement", "S21"),
+            resource=resource,
+        )
+    assert "OPC?;SING;" not in resource.written
+    assert not file.exists()
+
+
+def test_cli_touchstone_uncorrected_says_which_columns_were_corrected(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s2p"
+    resource = swept()
+    resource.calibrations = {"S11": "CALIS111"}
+    cli(monkeypatch, "touchstone", str(file), "--uncorrected", resource=resource)
+    assert (
+        "! averaging off, error correction S11 on, S21 off, S12 off, S22 off"
+        in file.read_text().splitlines()
+    )
+
+
+def test_measure_columns_reads_correction_once_each_measurement_is_selected() -> None:
+    resource = swept()
+    resource.calibrations = dict.fromkeys(("S11", "S21"), "CALIONE2")
+    vna = HP8753A(FakeManager(resource), RESOURCE).open()
+    since = len(resource.written)
+    forward = [Measurement.S11, Measurement.S21]
+    columns = vna.measure_columns(forward, wait_s=5.0, binary=False)
+    assert [(c.measurement, c.corrected) for c in columns] == [
+        (Measurement.S11, True),
+        (Measurement.S21, True),
+    ]
+    assert columns[0].points == [0.5 - 0.25j, 0.25 + 0j, 0.125j]
+    written = sent(resource, since)
+    assert written.index("S21;") < written.index("CORR?;", written.index("S21;"))
+    with pytest.raises(hp_8753a.Uncorrected, match="off for S12"):
+        vna.measure_columns([Measurement.S12], wait_s=5.0)
+    assert not vna.measure_columns([Measurement.S12], wait_s=5.0, uncorrected=True)[
+        0
+    ].corrected
+
+
 def test_comments_say_what_the_data_were_taken_with() -> None:
     lines = comments(
         identity="HEWLETT PACKARD,8753A,0,1.00",
@@ -1091,7 +1164,7 @@ def test_comments_say_what_the_data_were_taken_with() -> None:
         ),
         measurements=[Measurement.S21],
         averaging=AveragingState(on=True, factor=4),
-        correction=True,
+        correction=[True],
     )
     assert lines == [
         "HEWLETT PACKARD,8753A,0,1.00",
