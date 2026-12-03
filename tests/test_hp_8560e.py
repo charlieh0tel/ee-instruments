@@ -575,3 +575,55 @@ def test_cli_grab_writes_the_svg_and_the_hpgl(
     )
     assert (tmp_path / "s.hpgl").read_text() == resource.plot
     assert "<svg" in (tmp_path / "s.svg").read_text()
+
+
+# A dump's calibration values, of the analyzer whose serial number SERIAL is.
+SERIAL = "3517A01898"
+DUMPED = {
+    "SER?": SERIAL,
+    "RLCAL?": "-25",
+    "SRCCRSTK?": "32",
+    "SRCFINTK?": "128",
+    "CNVLOSS?": "3.0000E1",
+}
+RESTORE = ["RLCAL -25;", "SRCCRSTK 32;", "SRCFINTK 128;", "CNVLOSS 3.0000E1DB;"]
+
+
+def test_restore_calibration_sets_the_dumps_values() -> None:
+    spectrum, resource = analyzer()
+    resource.answers["SER?"] = SERIAL
+    sent = len(resource.written)
+    spectrum.restore_calibration(DUMPED)
+    assert resource.written[sent:] == ["SER?;", *RESTORE, *CHECKED]
+
+
+def test_restore_calibration_refuses_another_analyzers_dump() -> None:
+    spectrum, resource = analyzer()
+    resource.answers["SER?"] = "3424A00001"
+    with pytest.raises(ValueError, match="not this analyzer's, 3424A00001"):
+        spectrum.restore_calibration(DUMPED)
+    assert not any(w.startswith("RLCAL ") for w in resource.written)
+
+
+def test_restore_calibration_refuses_a_dump_lacking_a_value() -> None:
+    spectrum, resource = analyzer()
+    resource.answers["SER?"] = SERIAL
+    with pytest.raises(ValueError, match="no SRCFINTK"):
+        spectrum.restore_calibration({**DUMPED, "SRCFINTK?": None})
+    assert not any(w.startswith("RLCAL ") for w in resource.written)
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+def test_cli_restorecal_sets_nothing_without_confirm(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    confirm: bool,
+) -> None:
+    file = tmp_path / "dump.json"
+    file.write_text(json.dumps({**DUMPED, "SER?": "answer to SER?"}))
+    resource = cli(monkeypatch, "restorecal", str(file), *(["--confirm"] * confirm))
+    printed = capsys.readouterr().out
+    assert "RLCAL: has answer to RLCAL?, dump -25" in printed
+    assert ("RLCAL -25;" in resource.written) is confirm
+    assert ("nothing sent" in printed) is not confirm
