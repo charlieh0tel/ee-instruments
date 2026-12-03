@@ -111,6 +111,25 @@ def test_hp_8662a_sends_program_codes(hp: FakeHp) -> None:
     assert written[1:] == ["AP-22.0DM\n", "AP-22.0DM\n", "AO\n", "AP-22.0DM\n"]
 
 
+def test_hp_8662a_a_level_set_while_the_output_is_on_is_sent_at_once(
+    hp: FakeHp,
+) -> None:
+    with opened(HP8662A, hp) as siggen:
+        siggen.set_power(-22.0)
+        assert hp.codes == []
+        siggen.set_output(True)
+        siggen.set_power(-30.0)
+        assert hp.codes[-1] == "AP-30.0DM\n"
+        sent = len(hp.codes)
+        # Off, or preset: kept until the output turns on again.
+        siggen.set_output(False)
+        siggen.set_power(-40.0)
+        siggen.set_output(True)
+        siggen.system_preset()
+        siggen.set_power(-50.0)
+        assert hp.codes[sent:] == ["AO\n", "AP-40.0DM\n", "SP00\n", "AO\n"]
+
+
 @pytest.mark.parametrize(
     "cls, hz, dBm",
     [(HP8662A, 1280e6, 19.9), (HP8663A, 2560e6, 16.0)],

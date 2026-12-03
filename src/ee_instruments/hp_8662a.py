@@ -5,8 +5,10 @@ nothing set here is verified.
 
 A Connection: there is no error report to read and nothing to wait for.
 Program codes are sent as bytes, each message ended by a line feed and
-nothing more.  Opening sends nothing; reset() is a device clear; closing
-returns the generator to its front panel (local()).
+nothing more.  The level's code (AP) also turns the output on, so
+set_power() keeps the level for set_output(True) while the output is off
+and sends it at once while it is on.  Opening sends nothing; reset() is a
+device clear; closing returns the generator to its front panel (local()).
 
 Used on generators through an E5810A gateway with python-vxi11; this
 connection, through pyvisa, is not tried on one.  To check: reset, preset,
@@ -33,9 +35,12 @@ class HP8662A(Connection, SignalGenerator):
 
     def __init__(self, resource_manager: ResourceOpener, resource_name: str) -> None:
         super().__init__(resource_manager, resource_name)
-        # The level AP sends when the output turns on.
-        self.power_dBm: float | None = None
-        self.first_ap_quirk = True
+        # The level AP sends: when the output turns on, and at once while
+        # it is on.
+        self._power_dBm: float | None = None
+        self._first_ap_quirk = True
+        # AP was sent since the last AO: the output is on.
+        self._on = False
 
     def close(self) -> None:
         try:
@@ -53,26 +58,31 @@ class HP8662A(Connection, SignalGenerator):
     def system_preset(self) -> None:
         self._write_string("SP00\n")
         time.sleep(0.1)
-        self._write_string("AO\n")
+        self.set_output(False)
 
     def _set_frequency(self, frequency_hz: float) -> None:
         self._write_string(f"FR{frequency_hz}HZ\n")
 
     def set_output(self, on: bool) -> None:
+        """On sends the level (AP), which turns the output on; off is AO."""
         if on:
-            assert self.power_dBm is not None
-            ap = f"AP{self.power_dBm:.1f}DM\n"
+            assert self._power_dBm is not None
+            ap = f"AP{self._power_dBm:.1f}DM\n"
             self._write_string(ap)
-            if self.first_ap_quirk:
+            if self._first_ap_quirk:
                 # First one doesn't take for some reason.
                 self._write_string(ap)
-                self.first_ap_quirk = False
+                self._first_ap_quirk = False
         else:
             self._write_string("AO\n")
+        self._on = on
 
     def _set_power(self, power_dBm: float) -> None:
-        # Applied when the output turns on: AP sets the level and turns it on.
-        self.power_dBm = power_dBm
+        """Kept for when the output turns on, since AP sets the level and
+        turns it on; sent at once while the output is on."""
+        self._power_dBm = power_dBm
+        if self._on:
+            self.set_output(True)
 
     def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
         """
