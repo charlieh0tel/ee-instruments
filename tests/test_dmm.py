@@ -340,6 +340,72 @@ def test_terminals_neither_raises(cls: type[Dmm], query: str) -> None:
         dmm.terminals()
 
 
+class Timed(FakeResource):
+    """A FakeResource that keeps the timeout each message was written at."""
+
+    def __init__(self) -> None:
+        super().__init__(echo=short_forms)
+        # Message -> the timeout, ms, when it was last written.
+        self.timeouts: dict[str, float] = {}
+
+    def write(self, message: str) -> int:
+        self.timeouts[message] = self.timeout
+        return super().write(message)
+
+
+READERS: dict[str, tuple[Callable[..., object], str]] = {
+    "read_value": (Dmm.read_value, ":READ?"),
+    "read_values": (Dmm.read_values, ":READ?"),
+    "fetch_values": (Dmm.fetch_values, ":FETC?"),
+}
+
+
+@pytest.mark.parametrize("reader", sorted(READERS))
+def test_a_reading_is_waited_for_as_long_as_asked(reader: str) -> None:
+    resource = Timed()
+    dmm = Dmm(FakeManager(resource), RESOURCE).open()
+    read, query = READERS[reader]
+    resource.answers[query] = "+1.0E+00"
+    read(dmm)
+    assert resource.timeouts[query] == Dmm.TIMEOUT_S * 1000
+    read(dmm, timeout_s=400.0)
+    assert resource.timeouts[query] == 400.0 * 1000
+    # As it was, for every query after.
+    assert resource.timeout == Dmm.TIMEOUT_S * 1000
+
+
+def test_a_reading_refuses_a_timeout_of_nothing() -> None:
+    dmm, resource = meter()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="Timeout"):
+        dmm.read_values(timeout_s=0.0)
+    assert resource.written[sent:] == []
+
+
+@pytest.mark.parametrize("stalls", [False, True])
+@pytest.mark.parametrize("reader", sorted(READERS))
+def test_a_reading_that_does_not_come_times_out_and_its_late_answer_is_dropped(
+    reader: str, stalls: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    dmm, resource = meter()
+    read, query = READERS[reader]
+    dmm.configure_trigger(delay_s=0.5)
+    resource.stalls = stalls
+    resource.silent.add(query)
+    # The answer comes late, after the query has given up.
+    resource.late = ["+9.9E+00"]
+    resource.errors.append('-410,"Query INTERRUPTED"')
+    clears = resource.clears
+    with pytest.raises(TimeoutError, match=query.replace("?", "[?]")):
+        read(dmm, timeout_s=30.0)
+    assert resource.clears > clears
+    assert "dropped late reply '+9.9E+00'" in caplog.text
+    assert resource.timeout == Dmm.TIMEOUT_S * 1000
+    # The next query gets its own answer, and no error is left for a set().
+    assert dmm.trigger_state().count == 1
+    dmm.set_autozero(True)
+
+
 def test_several_readings() -> None:
     dmm, resource = meter()
     resource.answers[":READ?"] = "+1.0E+00,-2.5E-03,+3.0E+01"
