@@ -40,11 +40,13 @@ gets no abort channel and no go to local.
 import importlib
 import logging
 import math
+import re
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import StrEnum
 from types import ModuleType
 from typing import Any, ClassVar, Generic, Protocol, Self, TypeVar, runtime_checkable
@@ -136,8 +138,12 @@ def _vxi11_link() -> ModuleType | None:
         return None
 
 
+# The quotes an instrument may put around a string.
+_QUOTES = "'\""
+
+
 def _text(value: str) -> str:
-    return value.strip().strip('"').strip().upper()
+    return value.strip().strip(_QUOTES).strip().upper()
 
 
 def same_text(expected: str, actual: str) -> bool:
@@ -155,7 +161,7 @@ def _short_form(mnemonic: str) -> str:
 def same_keyword(expected: str, actual: str) -> bool:
     """`expected` in SCPI's mixed case ("VOLTage:DC"); the answer may give each
     colon-separated mnemonic in its long or short form, in any case."""
-    mnemonics = expected.strip().strip("'\"").split(":")
+    mnemonics = expected.strip().strip(_QUOTES).split(":")
     answered = _text(actual).split(":")
     return len(answered) == len(mnemonics) and all(
         a in (m.upper(), _short_form(m).upper())
@@ -189,9 +195,15 @@ class Codec(Generic[T]):
 
 def _format_float(value: float) -> str:
     """Finite numbers only, and no bool, though bool is an int."""
-    if isinstance(value, bool) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"not a finite number: {value!r}")
-    return repr(float(value))
+    try:
+        number = float(value)
+    except OverflowError as error:
+        raise ValueError(f"not a finite number: {value!r}") from error
+    if not math.isfinite(number):
+        raise ValueError(f"not a finite number: {value!r}")
+    return repr(number)
 
 
 def _format_int(value: int) -> str:
@@ -200,10 +212,18 @@ def _format_int(value: int) -> str:
     return str(value)
 
 
+# A number as SCPI writes one (NR1, NR2, NR3): digits only, no underscores,
+# no words.
+_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")
+
+
 def _parse_int(answer: str) -> int:
-    """A counter answers a count as +1.00000000000E+000."""
-    value = float(answer)
-    if not value.is_integer():
+    """A counter answers a count as +1.00000000000E+000.  Exact, however
+    many digits."""
+    if not _NUMBER.fullmatch(answer.strip()):
+        raise ValueError(f"not a number: {answer!r}")
+    value = Decimal(answer.strip())
+    if value != value.to_integral_value():
         raise ValueError(f"not an integer: {answer!r}")
     return int(value)
 
@@ -230,13 +250,18 @@ def keyword(enum: type[E]) -> Codec[E]:
     ("VOLTage:DC"), sent as they are; an answer may give each mnemonic in
     its long or short form, in any case."""
 
+    def format(value: E) -> str:
+        if not isinstance(value, enum):
+            raise ValueError(f"not a {enum.__name__}: {value!r}")
+        return value.value
+
     def parse(answer: str) -> E:
         for member in enum:
             if same_keyword(member.value, answer):
                 return member
         raise ValueError(f"not a {enum.__name__}: {answer!r}")
 
-    return Codec(str, parse)
+    return Codec(format, parse)
 
 
 @dataclass(frozen=True, kw_only=True)
