@@ -25,6 +25,7 @@ from ee_instruments.canfd_trigger_check import (
     fetch,
     interrupt_flag,
     setup_capture,
+    trigger_setup,
 )
 from ee_instruments.keysight_mso import KeysightMSO
 
@@ -106,7 +107,7 @@ def test_a_record_sampled_too_coarsely_is_refused() -> None:
 
 def test_setup_capture_spans_follow_the_rates() -> None:
     scope, resource, args = capture_scope(nominal=500_000, data=5_000_000)
-    setup_capture(scope, args, -1, SLOW_WINDOW)
+    setup_capture(scope, args, -1, trigger_setup(args, -1, SLOW_WINDOW))
     # 34 nominal bits before the trigger and 12 data-phase bits after.
     assert float(resource.answers[":TIMebase:SCALe?"]) == pytest.approx(
         7.04e-6, rel=0.01
@@ -115,7 +116,7 @@ def test_setup_capture_spans_follow_the_rates() -> None:
         -32.8e-6, rel=0.01
     )
     scope, resource, args = capture_scope(trigger="sof", nominal=500_000)
-    setup_capture(scope, args, -1, SLOW_WINDOW)
+    setup_capture(scope, args, -1, trigger_setup(args, -1, SLOW_WINDOW))
     # 12 nominal bits before the SOF, more than the 11 of idle, and 40 after.
     assert float(resource.answers[":TIMebase:SCALe?"]) == pytest.approx(
         10.4e-6, rel=0.01
@@ -228,7 +229,7 @@ PREPARED = [
 
 def test_setup_capture_for_the_glitch_trigger() -> None:
     scope, resource, args = capture_scope()
-    setup_capture(scope, args, -1, WINDOW)
+    setup_capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
     assert sent(resource) == [
         ":STOP",
         *PREPARED,
@@ -259,7 +260,7 @@ def test_setup_capture_for_the_glitch_trigger() -> None:
 
 def test_setup_capture_for_start_of_frame() -> None:
     scope, resource, args = capture_scope(trigger="sof", level=1.2)
-    setup_capture(scope, args, 1, WINDOW)
+    setup_capture(scope, args, 1, trigger_setup(args, 1, WINDOW))
     written = sent(resource)
     assert written[: len(PREPARED) + 4] == [
         ":STOP",
@@ -291,7 +292,7 @@ def test_setup_capture_raises_on_a_probe_changed() -> None:
     scope, resource, args = capture_scope()
     resource.sequences[":CHANnel1:PROBe:ID?"] = deque(["NONE", "N2792A"])
     with pytest.raises(RuntimeError, match="probe settings changed"):
-        setup_capture(scope, args, -1, WINDOW)
+        setup_capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
 
 
 def triggered(resource: FakeResource, segments: str) -> None:
@@ -342,7 +343,7 @@ def test_capture_of_too_few_segments_leaves_segmented_memory() -> None:
     # remote interface disabled: the mode change waits for it.
     scope, resource, args = acquiring_scope(work_polls=3)
     resource.triggers_once = True
-    assert capture(scope, args, -1, WINDOW) is None
+    assert capture(scope, args, -1, trigger_setup(args, -1, WINDOW)) is None
     assert not resource.armed
     assert resource.answers[":ACQuire:MODE?"] == "RTIM"
     assert not resource.errors
@@ -362,7 +363,7 @@ def test_capture_interrupted_ends_the_acquisition(
 
     monkeypatch.setattr(canfd_trigger_check, "interrupt_flag", interrupted)
     with pytest.raises(KeyboardInterrupt):
-        capture(scope, args, -1, WINDOW)
+        capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
     assert ":SING" in resource.written
     assert not resource.armed
     assert resource.answers[":ACQuire:MODE?"] == "RTIM"
@@ -380,7 +381,7 @@ def test_capture_failing_leaves_segmented_memory(
 
     monkeypatch.setattr(scope, "acquire_single", fail)
     with pytest.raises(RuntimeError, match="failed while armed"):
-        capture(scope, args, -1, WINDOW)
+        capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
     assert not resource.armed
     assert resource.answers[":ACQuire:MODE?"] == "RTIM"
 
@@ -392,7 +393,7 @@ def test_capture_sends_nothing_after_an_unanswered_query(
     scope, resource, args = acquiring_scope()
     resource.silent.add(":TER?")
     with pytest.raises(TimeoutError):
-        capture(scope, args, -1, WINDOW)
+        capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
     assert resource.written[-1] == ":TER?"
     assert resource.answers[":ACQuire:MODE?"] == "SEGM"
     assert "nothing more sent" in capsys.readouterr().err
@@ -404,3 +405,16 @@ def test_interrupt_flag_takes_ctrl_c_without_raising() -> None:
         signal.raise_signal(signal.SIGINT)
         assert interrupted()
     assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+def test_segments_refuses_a_trigger_before_opening_the_scope(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def opened(backend: str) -> None:
+        raise AssertionError("the scope was opened")
+
+    monkeypatch.setattr("pyvisa.ResourceManager", opened)
+    _, _, args = capture_scope(trigger="sof", sp=20.0, polarity="L-H", window=None)
+    args.sp_min, args.sp_max, args.scope = 70.0, 80.0, "TCPIP::scope::5025::SOCKET"
+    assert canfd_trigger_check.segments(args) == 2
+    assert "sample point 20 % not in 30..90 %" in capsys.readouterr().err

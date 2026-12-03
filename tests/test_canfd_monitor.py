@@ -107,3 +107,15 @@ def test_monitor_saves_the_totals_before_asking_for_the_screen(
     files = saved(tmp_path)
     assert sorted(files) == [".csv"]
     assert len(files[".csv"].read_text().splitlines()) > 1
+
+
+def test_monitor_refuses_a_sample_point_before_opening_the_scope(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    scope: FakeScope,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        monitor(monkeypatch, tmp_path, "--dsp", "95")
+    assert "data sample point 95 % not in 30..90 %" in capsys.readouterr().err
+    assert scope.written == []

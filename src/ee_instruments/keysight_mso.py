@@ -5,8 +5,8 @@ A setter sends its commands and raises ScpiError if the scope queues an
 error; nothing is read back, so a value the scope rounds or clamps (a scale
 to three digits, an offset or a trigger level to its range) is taken without
 complaint.  The getters read what the scope has.  A setup (ChannelSetup,
-Timebase, EdgeTrigger, GlitchTrigger) raises ValueError when made with
-values the scope would not take.
+Timebase, EdgeTrigger, GlitchTrigger, CanFdBus) raises ValueError when made
+with values the scope would not take.
 
 What starts or stops an acquisition, starts a mask test or switches the
 waveform generator's output is written without `*OPC?`, which may not answer
@@ -99,6 +99,20 @@ PROBE_RANGE = (0.001, 10000.0)
 # A ratio is answered to three significant digits (+1.00E+00): half a unit
 # in the third, at worst.
 RATIO_REL_TOL = 0.005
+# Pulse widths :TRIGger:GLITch:RANGe takes, s (programmer's guide p. 1387):
+# the shortest and the longest of a range, each (lowest, highest).
+GLITCH_MIN_RANGE_S = (10e-9, 9.99)
+GLITCH_MAX_RANGE_S = (15e-9, 10.0)
+# CAN bit rates the decoder takes, bit/s: the arbitration phase's, 10 kb/s
+# to 4 Mb/s, or 5 Mb/s (p. 936), and the data phase's (p. 938).
+CAN_BIT_RATE_RANGE = (10_000, 4_000_000)
+CAN_BIT_RATE_ALSO = 5_000_000
+CAN_FD_BIT_RATE_RANGE = (10_000, 10_000_000)
+# Sample points the decoder takes, percent of a bit (pp. 933 and 935).  The
+# guide gives the data phase's as even percentages; a 4054A took 75.
+CAN_SAMPLE_POINT_RANGE_PCT = (30.0, 90.0)
+# Points of an arbitrary waveform the generator uses (p. 858).
+WGEN_MAX_POINTS = 8192
 # The serial bus the CAN decoder runs on, of two.
 CAN_BUS = "SBUS1"
 # A CAN channel's volts per division, and the magnitude of its offset, as the
@@ -160,6 +174,15 @@ def _check_channel(channel: int) -> None:
         raise ValueError(
             f"no analog channel {channel}: {CHANNELS[0]} to {CHANNELS[-1]}"
         )
+
+
+def _check_range(
+    name: str, value: float, limits: tuple[float, float], unit: str
+) -> None:
+    """Raises ValueError unless value is within limits, (lowest, highest)."""
+    low, high = limits
+    if not low <= value <= high:
+        raise ValueError(f"{name} {value:g} {unit} not in {low:g}..{high:g} {unit}")
 
 
 def _check_probe_ratio(ratio: float) -> None:
@@ -616,7 +639,8 @@ GLITCH_LEVEL_V = Parameter(header=f"{_GLITCH}:LEVel", codec=FLOAT)
 class GlitchTrigger:
     """A pulse-width trigger on an analog channel, to set: at the end of a
     pulse of the polarity, min_s to max_s wide at the level.  Raises
-    ValueError for a channel the scope lacks, or unless 0 < min_s < max_s."""
+    ValueError for a channel the scope lacks, unless min_s < max_s, or for
+    a width outside GLITCH_MIN_RANGE_S or GLITCH_MAX_RANGE_S."""
 
     channel: int
     level_v: float
@@ -631,6 +655,8 @@ class GlitchTrigger:
         _check_channel(self.channel)
         if not 0 < self.min_s < self.max_s:
             raise ValueError(f"no pulse from {self.min_s} to {self.max_s} s wide")
+        _check_range("shortest pulse", self.min_s, GLITCH_MIN_RANGE_S, "s")
+        _check_range("longest pulse", self.max_s, GLITCH_MAX_RANGE_S, "s")
 
     def commands(self) -> list[str]:
         """The source before the level, which is that source's."""
@@ -751,7 +777,8 @@ LISTER = Parameter(header=":LISTer:DISPlay", codec=keyword(Lister))
 
 @dataclass(frozen=True, kw_only=True)
 class CanFdBus:
-    """A CAN FD bus, as the decoder needs it, to set."""
+    """A CAN FD bus, as the decoder needs it, to set.  Raises ValueError
+    for a bit rate or a sample point the decoder does not take."""
 
     nominal_bps: float
     data_bps: float
@@ -761,6 +788,18 @@ class CanFdBus:
     # Decode threshold, V: its sign picks dominant-high (DIFH) or dominant-low
     # (DIFL) probing.
     level_v: float
+
+    def __post_init__(self) -> None:
+        if self.nominal_bps != CAN_BIT_RATE_ALSO:
+            _check_range(
+                "nominal bit rate", self.nominal_bps, CAN_BIT_RATE_RANGE, "bit/s"
+            )
+        _check_range("data bit rate", self.data_bps, CAN_FD_BIT_RATE_RANGE, "bit/s")
+        for name, point in (
+            ("sample point", self.sample_point_pct),
+            ("data sample point", self.data_sample_point_pct),
+        ):
+            _check_range(name, point, CAN_SAMPLE_POINT_RANGE_PCT, "%")
 
     @property
     def dominant_high(self) -> bool:
@@ -1262,9 +1301,16 @@ class KeysightMSO(ScpiInstrument):
     ) -> None:
         """Play values (each -1..1, mapped onto low..high volts) on the built-in
         waveform generator, repeating at frequency, into a high-Z load.
-        wgen_points() is how many points the scope took."""
+        wgen_points() is how many points the scope took.  Raises ValueError,
+        before anything is sent, for values out of range, none, or more
+        than WGEN_MAX_POINTS."""
         if not all(-1 <= v <= 1 for v in values):
             raise ValueError("arbitrary waveform values must be in -1..1")
+        if not 0 < len(values) <= WGEN_MAX_POINTS:
+            raise ValueError(
+                f"an arbitrary waveform has 1 to {WGEN_MAX_POINTS} points, "
+                f"not {len(values)}"
+            )
         if not low < high:
             raise ValueError(f"low {low} V is not below high {high} V")
         self.set(

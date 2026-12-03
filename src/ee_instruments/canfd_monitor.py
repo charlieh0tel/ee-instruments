@@ -132,6 +132,17 @@ def main() -> int:
     if (level > 0) != (args.polarity == "H-L"):
         ap.error("--level sign must match --polarity (H-L positive, L-H negative)")
 
+    try:
+        bus = CanFdBus(
+            nominal_bps=args.nominal,
+            data_bps=args.data,
+            sample_point_pct=args.sp,
+            data_sample_point_pct=args.dsp,
+            level_v=level,
+        )
+    except ValueError as error:
+        ap.error(str(error))
+
     rates = f"{rate_label(args.nominal)}-{rate_label(args.data)}bps"
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -143,13 +154,6 @@ def main() -> int:
             reset=args.reset,
             input=IMPEDANCES[args.impedance],
             attenuation=args.probe,
-        )
-        bus = CanFdBus(
-            nominal_bps=args.nominal,
-            data_bps=args.data,
-            sample_point_pct=args.sp,
-            data_sample_point_pct=args.dsp,
-            level_v=level,
         )
         scope.setup_canfd_decode(bus, channel=args.channel, trigger=args.trigger)
         print("probe {}, {:g}:1, {}".format(*probe))
