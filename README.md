@@ -285,9 +285,9 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   two-port calibration, unless `uncorrected=True`; `plot()` reads the display as HP-GL (`OUTPPLOT`), which
   `hpgl.svg()` draws.  `set_frequency_list()` replaces the frequency
   list (`ListSegment`s: 30 segments and 1632 points at most) and selects
-  the list sweep; the caller says how many segments the list has
-  (`existing`, required), which no query reads, and the points are then
-  read (`POIN?`): a total that is not the new segments' raises
+  the list sweep; the segments the list has are counted
+  (`SEDI 30;SEDI?;`) and deleted first, and the points are then read
+  (`POIN?`): a total that is not the new segments' raises
   `SettingsMismatch`.  `set_power_sweep()` (`PowerSweep`) and
   `set_cw_time_sweep()` (`CwTimeSweep`) set the sweeps at one frequency;
   `stimulus_values()` is then each point's dBm or seconds, where
@@ -310,8 +310,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   `set_limit_table()` replaces the active
   channel's limit table (`LimitSegment`s: a stimulus value, upper and
   lower limits and a `LimitType`, sloping, flat or point; 15 at most),
-  given likewise how many segments the table has (`existing`, required);
-  nothing then checks the table;
+  its segments counted and deleted first likewise; nothing then checks
+  the table;
   `set_limit_lines()`, `set_limit_test()` and `limits()` (a
   `LimitState`); `limit_results()` (`OUTPLIML`: a `LimitPoint` a point,
   pass, fail or untested, which `verdict()` sums up),
@@ -798,10 +798,9 @@ trigger window is derived, what was verified on the scope) and
     the measurement and display format it was found on, whether or not
     the sweeps succeed (`measure_columns()`, the library's, leaves the
     last measurement selected)
-  - `list-sweep SEGMENT... --existing N` replaces the frequency list
-    and selects the list sweep; a segment is `HZ` or `START:STOP:POINTS`,
-    and `--existing`, required, is how many segments the list has (0
-    after a preset), which are deleted first; it raises if the sweep's
+  - `list-sweep SEGMENT...` replaces the frequency list and selects the
+    list sweep; a segment is `HZ` or `START:STOP:POINTS`; the segments
+    the list has are counted and deleted first; it raises if the sweep's
     points are not then the segments' total
   - `power-sweep --cw HZ --start DBM --stop DBM` and `cw-time --cw HZ
     [--power DBM]`, each with `--points`, `--if-bandwidth HZ` and
@@ -817,12 +816,11 @@ trigger window is derived, what was verified on the scope) and
     calibration, calibration kit or trace.  `restore-state FILE [--wait
     S]` sends it back, refusing before sending a file that is not a
     learn string, and prints what it did
-  - `limit-table [SEGMENT...] --existing N` replaces the active
-    channel's limit table; a segment is `STIMULUS:UPPER:LOWER[:TYPE]`
-    (sloping, flat or point; sloping unless told), none empties the
-    table, and `--existing` is as for `list-sweep`: with another number
-    than the table has, segments stay or the wrong ones go, and nothing
-    checks; `limit-lines on|off`
+  - `limit-table [SEGMENT...]` replaces the active channel's limit
+    table; a segment is `STIMULUS:UPPER:LOWER[:TYPE]` (sloping, flat or
+    point; sloping unless told), and none empties the table; the
+    segments the table has are counted and deleted first; `limit-lines
+    on|off`
     and `limit-test on|off`; `limit-results [--failures]` prints the
     verdict (pass, fail or untested), then each point's stimulus value,
     result and limits
