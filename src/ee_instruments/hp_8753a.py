@@ -2165,13 +2165,10 @@ def _ask(message: str) -> None:
 
 
 def _cal(vna: HP8753A, args: argparse.Namespace) -> None:
-    """Print the stimulus and the kit a calibration would be made with;
-    with --confirm, make it."""
+    """Print the stimulus and the kit the calibration is made with, then
+    make it."""
     print(vna.stimulus())
     print(f"calibration kit: {vna.kit()}")
-    if not args.confirm:
-        print("nothing sent: give --confirm to calibrate at this stimulus")
-        return
     vna.calibrate(
         args.type,
         prompt=_ask,
@@ -2445,8 +2442,8 @@ def main(argv: list[str] | None = None) -> int:
 
     verb = verbs.add_parser(
         "cal",
-        help="print the stimulus and the kit; with --confirm, make a"
-        " calibration, asking for each standard",
+        help="print the stimulus and the kit, then make a calibration,"
+        " asking for each standard",
     )
     verb.add_argument(
         "type",
@@ -2472,7 +2469,6 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument(
         "--isolation", action="store_true", help="measure isolation, with loads"
     )
-    verb.add_argument("--confirm", action="store_true", help="make the calibration")
     verb.add_argument(
         "--wait",
         type=float,

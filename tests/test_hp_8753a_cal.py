@@ -641,29 +641,14 @@ def calibrated() -> Fake8753A:
     return resource
 
 
-def test_cli_cal_prints_the_stimulus_and_the_kit_and_sends_nothing(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    resource = cli(monkeypatch, "cal", "s11-1-port", resource=calibrated())
-    assert all(message.endswith("?;") for message in resource.written)
-    out = capsys.readouterr().out.splitlines()
-    assert out[0].startswith(
-        "StimulusState(sweep=<Sweep.LINEAR: 'linear'>, start=300000.0"
-    )
-    assert out[1:] == [
-        "calibration kit: 7mm",
-        "nothing sent: give --confirm to calibrate at this stimulus",
-    ]
-
-
-def test_cli_cal_confirmed_asks_the_operator_and_calibrates(
+def test_cli_cal_asks_the_operator_and_calibrates(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     asked: list[str] = []
     monkeypatch.setattr(hp_8753a, "_ask", asked.append)
     resource = cli(
         monkeypatch,
-        *("cal", "s11-1-port", "--confirm", "--wait", "5"),
+        *("cal", "s11-1-port", "--wait", "5"),
         resource=calibrated(),
     )
     assert asked == [
@@ -687,7 +672,7 @@ def test_cli_cal_passes_the_sexes_the_standard_and_isolation(
     cli(
         monkeypatch,
         *("cal", "full-2-port", "--sex", "female", "--port2-sex", "male"),
-        *("--isolation", "--confirm"),
+        "--isolation",
         resource=resource,
     )
     chosen = [m for m in resource.written if m.startswith("OPC?;STAN")]
@@ -697,7 +682,7 @@ def test_cli_cal_passes_the_sexes_the_standard_and_isolation(
     resource.effects["RESPDONE"] = {"CORR": "1"}
     cli(
         monkeypatch,
-        *("cal", "response", "--standard", "open", "--confirm"),
+        *("cal", "response", "--standard", "open"),
         resource=resource,
     )
     assert "OPC?;STANB;" in resource.written
