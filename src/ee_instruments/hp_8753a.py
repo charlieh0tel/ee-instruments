@@ -457,14 +457,22 @@ def block_size(header: bytes) -> int:
     return int(size)
 
 
-def block_points(block: bytes) -> list[complex]:
-    """A FORM2 array, header and all, as complex numbers.  Raises
-    ValueError for a bad header, for more or fewer bytes after it than it
-    counts, and for a count that is not of whole points."""
+def block_payload(block: bytes) -> bytes:
+    """The bytes after a binary array's header.  Raises ValueError for a
+    bad header and for more or fewer bytes after it than it counts."""
     header, payload = block[: BLOCK_HEADER.size], block[BLOCK_HEADER.size :]
     size = block_size(header)
     if len(payload) != size:
         raise ValueError(f"block of {len(payload)} bytes, not the {size} of its header")
+    return payload
+
+
+def block_points(block: bytes) -> list[complex]:
+    """A FORM2 array, header and all, as complex numbers.  Raises
+    ValueError as block_payload() does, and for a count that is not of
+    whole points."""
+    payload = block_payload(block)
+    size = len(payload)
     if size % BLOCK_POINT.size:
         raise ValueError(
             f"block of {size} bytes: not whole points of {BLOCK_POINT.size}"

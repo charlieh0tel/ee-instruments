@@ -26,6 +26,7 @@ from ee_instruments.hp_8753a import (
     MarkerState,
     PowerSweep,
     Search,
+    block_payload,
     block_points,
     block_size,
     comments,
@@ -462,6 +463,13 @@ def test_a_block_is_its_points() -> None:
 def test_a_malformed_block_raises(malformed: bytes, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         block_points(malformed)
+
+
+def test_a_block_payload_is_what_follows_its_header() -> None:
+    assert block_payload(b"#A\x00\x03\x00\n\xff") == b"\x00\n\xff"
+    assert block_payload(b"#A\x00\x00") == b""
+    with pytest.raises(ValueError, match="block of 2 bytes, not the 3"):
+        block_payload(b"#A\x00\x03\x00\n")
 
 
 def test_a_block_header_counts_the_bytes_after_it() -> None:
