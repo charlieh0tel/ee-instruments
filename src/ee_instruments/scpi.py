@@ -9,6 +9,8 @@ Resources: a raw socket is `TCPIP::<host>::5025::SOCKET`; a GPIB instrument
 behind a LAN gateway is `TCPIP::<gateway>::gpib0,<address>::INSTR`; one on
 an Agilent 82357 adapter is `GPIB0::<address>::INSTR`, of
 `pyvisa.ResourceManager("@agilent82357")` (pyvisa_agilent82357).
+resource_manager() gives the manager for a name: that one for a name
+starting `GPIB<board>::`, pyvisa-py's for any other.
 
 Terminations are pyvisa's unless a driver sets its own: write() ends a
 message with CR LF, on GPIB with EOI on the line feed, and read() reads to
@@ -90,6 +92,13 @@ MAX_ERRORS = 100
 ERROR_QUERY = "SYST:ERR?"
 NO_ERROR = 0
 
+# pyvisa's names for the backends, as a ResourceManager takes them:
+# pyvisa-py, and the Agilent 82357 adapters' (pyvisa_agilent82357).
+PYVISA_PY_BACKEND = "@py"
+AGILENT_82357_BACKEND = "@agilent82357"
+# A resource name on a GPIB board: `GPIB0::22::INSTR`, `GPIB::22`.
+_GPIB_RESOURCE = re.compile(r"GPIB\d*::", re.IGNORECASE)
+
 # A parameter's value.
 T = TypeVar("T")
 # An enumeration of SCPI mnemonics.
@@ -143,6 +152,17 @@ class ResourceOpener(Protocol):
     """A pyvisa resource manager."""
 
     def open_resource(self, resource_name: str, **kwargs: Any) -> object: ...
+
+
+def resource_manager(resource_name: str) -> pyvisa.ResourceManager:
+    """The resource manager that opens a resource name: the Agilent 82357
+    adapters' backend for a GPIB board's (`GPIB0::22::INSTR`), whose boards
+    AGILENT_82357_BOARDS assigns, and pyvisa-py for any other.  pyvisa
+    keeps one manager a backend until it is closed, so resources of one
+    backend share theirs."""
+    if _GPIB_RESOURCE.match(resource_name):
+        return pyvisa.ResourceManager(AGILENT_82357_BACKEND)
+    return pyvisa.ResourceManager(PYVISA_PY_BACKEND)
 
 
 def _vxi11_link() -> ModuleType | None:

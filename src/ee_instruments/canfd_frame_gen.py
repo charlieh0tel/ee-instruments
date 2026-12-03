@@ -52,10 +52,9 @@ import sys
 from collections.abc import Callable, Collection, Iterable, Sequence
 from typing import Any, TypedDict
 
-import pyvisa
-
 from ee_instruments.canfd_eye_test import parse_rate
 from ee_instruments.keysight_mso import KeysightMSO
+from ee_instruments.scpi import resource_manager
 
 CRC17_POLY = 0x1685B  # x^17+x^16+x^14+x^13+x^11+x^6+x^4+x^3+x+1, x^17 implicit
 GRAY = [0b000, 0b001, 0b011, 0b010, 0b110, 0b111, 0b101, 0b100]
@@ -380,7 +379,7 @@ def main() -> int:
         ap.error("--dip-at needs A-B with 0 <= A < B <= 100")
 
     if args.off:
-        with KeysightMSO(pyvisa.ResourceManager("@py"), args.scope) as scope:
+        with KeysightMSO(resource_manager(args.scope), args.scope) as scope:
             # Eye test off first, as canfd_eye_test does before its *RST.
             scope.stop_mask_test()
             scope.wgen_off()
@@ -470,7 +469,7 @@ def main() -> int:
             values = [-v for v in values]
         low, high = sorted((0.0, sign * full_v))
         frequency = 1e12 / (len(values) * period)
-        with KeysightMSO(pyvisa.ResourceManager("@py"), args.scope) as scope:
+        with KeysightMSO(resource_manager(args.scope), args.scope) as scope:
             scope.wgen_arb(values, frequency=frequency, low=low, high=high)
         print(f"playing on {args.scope} at {frequency:.2f} Hz")
     return 0

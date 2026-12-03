@@ -5,9 +5,8 @@ uv run python bench/hp_436a.py [RESOURCE]
 
 import sys
 
-import pyvisa
-
 from ee_instruments.hp_436a import HP436A
+from ee_instruments.scpi import resource_manager
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -15,7 +14,7 @@ def main(argv: list[str] | None = None) -> int:
         argv = sys.argv
     resource_name = argv[1] if len(argv) >= 2 else "TCPIP::e5810a::gpib0,13::INSTR"
 
-    with HP436A(pyvisa.ResourceManager("@py"), resource_name) as pm:
+    with HP436A(resource_manager(resource_name), resource_name) as pm:
         input("turn off power and hit return -> ")
         pm.zero_meter()
         input("turn on power and hit return -> ")

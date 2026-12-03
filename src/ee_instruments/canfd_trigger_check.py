@@ -47,7 +47,6 @@ from types import FrameType
 from typing import Any
 
 import numpy as np
-import pyvisa
 
 from ee_instruments.canfd_eye_test import (
     IMPEDANCES,
@@ -66,6 +65,7 @@ from ee_instruments.keysight_mso import (
     Preamble,
     Timebase,
 )
+from ee_instruments.scpi import resource_manager
 
 THRESHOLD = 0.7  # differential volts, as the glitch trigger and decoder use
 # (default; --level changes it, and a capture's meta records the one used)
@@ -897,7 +897,7 @@ def segments(args: argparse.Namespace) -> int:
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
-    with KeysightMSO(pyvisa.ResourceManager("@py"), args.scope) as scope:
+    with KeysightMSO(resource_manager(args.scope), args.scope) as scope:
         if scope.mask_test_on():
             print(
                 "mask test is on: turn it off on the front panel "

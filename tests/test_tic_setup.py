@@ -158,6 +158,23 @@ def test_main_takes_levels_from_the_scope(
     assert "reads -3.7" in capsys.readouterr().out
 
 
+def test_main_opens_each_instrument_with_its_resources_manager(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope, counter = "TCPIP::scope::INSTR", "GPIB0::3::INSTR"
+    # Backend -> the resources its manager opens.
+    backends = {
+        "@py": {scope: fake_scope()},
+        "@agilent82357": {counter: fake_counter()},
+    }
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: Bench(backends[backend])
+    )
+    argv = ["--scope", scope, "--counter", counter, *IMPEDANCE]
+    assert tic_setup.main(argv) == 0
+    assert "INP1:LEV 1.285" in backends["@agilent82357"][counter].written
+
+
 def test_there_is_no_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
     argv = ["--scope", "scope", "--counter", "counter", "--dry-run", *IMPEDANCE]
     with pytest.raises(SystemExit):

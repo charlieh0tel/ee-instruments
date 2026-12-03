@@ -9,13 +9,12 @@ Usage: scope_info.py RESOURCE
 import json
 import sys
 
-import pyvisa
-
 from ee_instruments.keysight_mso import KeysightMSO
+from ee_instruments.scpi import resource_manager
 
 
 def main(argv: list[str]) -> int:
-    with KeysightMSO(pyvisa.ResourceManager("@py"), argv[1]) as scope:
+    with KeysightMSO(resource_manager(argv[1]), argv[1]) as scope:
         idn = scope.identity()
         mask_on = scope.mask_test_on()
     make, model, serial, firmware = (idn.split(",") + [""] * 4)[:4]

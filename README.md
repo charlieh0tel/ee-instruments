@@ -448,7 +448,17 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   the value given, for a setting made once that all else depends on;
   `check_errors()` raises on reported errors (`InstrumentError`; a SCPI
   instrument's are `ScpiError`; or a subclass
-  given), `clear_errors()` logs and drops them
+  given), `clear_errors()` logs and drops them.
+  `resource_manager(resource_name)` is the pyvisa resource manager for a
+  resource name, and what every command and bench script here opens its
+  instruments with: a name starting `GPIB<board>::`, as
+  `GPIB0::22::INSTR`, is address 22 on an Agilent 82357 adapter
+  (`pyvisa.ResourceManager("@agilent82357")`), whose boards the
+  environment variable `AGILENT_82357_BOARDS` assigns by serial number
+  (`GPIB0=MY64433027,GPIB1=MY51234567`; without it, in the order of
+  their serial numbers); any other name (`TCPIP::...`, `USB0::...`) is
+  pyvisa-py's (`"@py"`).  Resources of one backend share its manager.
+  No command is tried on an adapter through it
 - **vxi11_link** -- what pyvisa-py's VXI-11 session leaves out.  `local()`
   is `device_local` for a resource's link.  The abort channel is for a
   resource behind

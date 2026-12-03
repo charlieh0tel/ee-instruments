@@ -59,9 +59,8 @@ from pathlib import Path
 from types import FrameType
 from typing import TypedDict, TypeVar
 
-import pyvisa
-
 from ee_instruments.keysight_mso import Input, KeysightMSO
+from ee_instruments.scpi import resource_manager
 
 GLITCH_LEVEL = 0.7  # default glitch trigger level magnitude, V (Keysight's)
 NUM_BITS = 10  # sequencer tests the first 10 data-phase bits
@@ -459,7 +458,7 @@ def upload(
     """Load the mask on the scope; start the eye test only if asked."""
     tseq = re.compile(r"^:MTES:TSEQ\S*\s.*\n?", re.MULTILINE)
     body = tseq.sub("", text.replace("\r\n", "\n"))
-    with KeysightMSO(pyvisa.ResourceManager("@py"), resource) as scope:
+    with KeysightMSO(resource_manager(resource), resource) as scope:
         probe = scope.prepare_channel(
             channel,
             reset=reset,

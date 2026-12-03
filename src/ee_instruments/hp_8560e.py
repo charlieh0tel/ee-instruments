@@ -112,6 +112,7 @@ from ee_instruments.scpi import (
     InstrumentError,
     MessageInstrument,
     Parameter,
+    resource_manager,
 )
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
@@ -1095,7 +1096,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("--hpgl", type=Path, metavar="FILE", help="the raw HP-GL too")
     verb.set_defaults(act=_grab)
     args = parser.parse_args(argv)
-    with HP8560E(pyvisa.ResourceManager("@py"), args.analyzer) as analyzer:
+    with HP8560E(resource_manager(args.analyzer), args.analyzer) as analyzer:
         args.act(analyzer, args)
     return 0
 

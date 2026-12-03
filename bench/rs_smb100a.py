@@ -6,21 +6,16 @@ uv run python bench/rs_smb100a.py [RESOURCE]
 import sys
 import time
 
-import pyvisa
-
 from ee_instruments.rs_smb100a import RhodeSchwarzSMB100A
+from ee_instruments.scpi import resource_manager
 
 
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
-    rm = pyvisa.ResourceManager("@py")
-    # resources = rm.list_resources()
-    # print(resources)
-
     resource_name = argv[1] if len(argv) >= 2 else "TCPIP::rssmb100a180609.local::INSTR"
 
-    with RhodeSchwarzSMB100A(rm, resource_name) as siggen:
+    with RhodeSchwarzSMB100A(resource_manager(resource_name), resource_name) as siggen:
         siggen.reset()
         siggen.system_preset()
         freq_hz = 15e6

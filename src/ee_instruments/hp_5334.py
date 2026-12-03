@@ -128,9 +128,7 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import ClassVar, Self, TypeVar
 
-import pyvisa
-
-from ee_instruments.scpi import MS_PER_S, MessageInstrument
+from ee_instruments.scpi import MS_PER_S, MessageInstrument, resource_manager
 from ee_instruments.tic import Attenuation, Coupling, Slope
 
 logger = logging.getLogger(__name__)
@@ -1058,7 +1056,7 @@ def main(argv: list[str] | None = None) -> int:
         verb.add_argument("register", type=int)
         verb.set_defaults(act=act)
     args = parser.parse_args(argv)
-    with MODELS[args.model](pyvisa.ResourceManager("@py"), args.counter) as counter:
+    with MODELS[args.model](resource_manager(args.counter), args.counter) as counter:
         args.act(counter, args)
     return 0
 

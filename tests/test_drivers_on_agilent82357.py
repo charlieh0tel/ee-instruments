@@ -26,7 +26,7 @@ from ee_instruments.hp_436a import HP436A
 from ee_instruments.hp_8560e import HP8560E
 from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keithley_2015 import Keithley2015
-from ee_instruments.scpi import Connection, ScpiInstrument
+from ee_instruments.scpi import Connection, ScpiInstrument, resource_manager
 from pyvisa_agilent82357 import adapter, highlevel
 from pyvisa_agilent82357.adapter import DEFAULT_ADDRESS, MODEL_B
 from pyvisa_agilent82357.highlevel import BOARDS_VARIABLE
@@ -80,6 +80,13 @@ def rm(usb: FakeBus) -> Iterator[pyvisa.ResourceManager]:
         yield manager
     finally:
         manager.close()
+
+
+def test_a_gpib_resources_manager_is_the_backends(
+    usb: FakeBus, rm: pyvisa.ResourceManager
+) -> None:
+    assert resource_manager(RESOURCE) is rm
+    assert resource_manager("GPIB1::5::INSTR") is rm
 
 
 def test_a_scpi_instrument_opens_and_is_spoken_to(
