@@ -19,6 +19,8 @@ from ee_instruments.canfd_trigger_check import (
     Pulse,
     acquire,
     capture,
+    check_rates,
+    check_sampling,
     classify_glitch,
     fetch,
     interrupt_flag,
@@ -46,16 +48,81 @@ def frame(esi_width: float) -> list[Pulse]:
 
 
 def test_esi_before_trigger_counts_as_data_rate_bit() -> None:
-    verdict, width, why = classify_glitch(frame(500e-9), HDR, WINDOW, T_END)
+    verdict, width, why = classify_glitch(frame(500e-9), HDR, WINDOW, T_END, 1e6, 2e6)
     assert verdict == "brs", why
     assert width is not None
     assert abs(width - 862e-9) < 1e-12
 
 
 def test_no_data_rate_bit_is_wrong() -> None:
-    verdict, _, why = classify_glitch(frame(1e-6), HDR, WINDOW, T_END)
+    verdict, _, why = classify_glitch(frame(1e-6), HDR, WINDOW, T_END, 1e6, 2e6)
     assert verdict == "wrong", why
     assert "data-rate bits False" in why
+
+
+def slow_frame(esi_width: float) -> list[Pulse]:
+    """frame() at 500k/5M: 2 us and 200 ns bits, a 1650 ns BRS."""
+    esi_end = BRS_END + esi_width
+    return [
+        (0, -8e-6, -5.654e-6),  # FDF
+        (1, -5.654e-6, -1.654e-6),  # two dominant bits: no res alone
+        (0, -1.654e-6, BRS_END),  # BRS
+        (1, BRS_END, esi_end),  # ESI
+        (0, esi_end, esi_end + 1e-6),
+        (1, esi_end + 1e-6, T_END),
+    ]
+
+
+SLOW_WINDOW = (1550e-9, 1800e-9)
+
+
+def test_a_data_rate_bit_is_one_at_the_data_rate() -> None:
+    brs = classify_glitch(slow_frame(200e-9), HDR, SLOW_WINDOW, T_END, 500e3, 5e6)
+    assert brs[0] == "brs", brs[2]
+    # A 500 ns pulse is a data-rate bit at 2M, not at 5M.
+    wrong = classify_glitch(slow_frame(500e-9), HDR, SLOW_WINDOW, T_END, 500e3, 5e6)
+    assert wrong[0] == "wrong", wrong[2]
+
+
+def test_an_undecoded_frame_is_judged_by_nominal_bits() -> None:
+    ps = slow_frame(200e-9)
+    ps[1:2] = [(0, -5.654e-6, -3.654e-6), (1, -3.654e-6, -1.654e-6)]  # FDF, res
+    ps[0] = (1, -8e-6, -5.654e-6)
+    verdict, _, why = classify_glitch(ps, None, SLOW_WINDOW, T_END, 500e3, 5e6)
+    assert verdict == "ambiguous", why
+
+
+def test_rates_too_close_are_refused() -> None:
+    check_rates(1e6, 2e6)
+    with pytest.raises(ValueError, match="under 2 times the nominal"):
+        check_rates(1e6, 1.5e6)
+
+
+def test_a_record_sampled_too_coarsely_is_refused() -> None:
+    check_sampling(20e-9, 5e6)
+    with pytest.raises(ValueError, match=r"5\.0 samples in a data-phase bit"):
+        check_sampling(40e-9, 5e6)
+
+
+def test_setup_capture_spans_follow_the_rates() -> None:
+    scope, resource, args = capture_scope(nominal=500_000, data=5_000_000)
+    setup_capture(scope, args, -1, SLOW_WINDOW)
+    # 34 nominal bits before the trigger and 12 data-phase bits after.
+    assert float(resource.answers[":TIMebase:SCALe?"]) == pytest.approx(
+        7.04e-6, rel=0.01
+    )
+    assert float(resource.answers[":TIMebase:POSition?"]) == pytest.approx(
+        -32.8e-6, rel=0.01
+    )
+    scope, resource, args = capture_scope(trigger="sof", nominal=500_000)
+    setup_capture(scope, args, -1, SLOW_WINDOW)
+    # 12 nominal bits before the SOF, more than the 11 of idle, and 40 after.
+    assert float(resource.answers[":TIMebase:SCALe?"]) == pytest.approx(
+        10.4e-6, rel=0.01
+    )
+    assert float(resource.answers[":TIMebase:POSition?"]) == pytest.approx(
+        28e-6, rel=0.01
+    )
 
 
 # WORD, signed: 3 points, 1 ns and 1 mV a step, from -1 ns, 0 V at value 0.
