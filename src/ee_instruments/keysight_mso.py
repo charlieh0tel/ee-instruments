@@ -15,21 +15,22 @@ until an acquisition ends: over USB a query left waiting wedges the scope.
 Commands are from the Keysight InfiniiVision 4000 X-Series Oscilloscopes
 Programmer's Guide (2025), third_party/keysight/.
 
-Tried on an MSO-X 4054A (firmware 07.60): the commands, but for the CAN FD
-eye test against real traffic.  It answers a scale to three digits, a
-keyword in its short form, a boolean as 0 or 1.  Not tried there: booleans
-sent as ON and OFF; and channel(), timebase(), trigger_mode(),
-edge_trigger(), glitch_trigger(), decode_display(), can_decode(),
-can_trigger(), wgen_output(), wgen_points(), acquire_type(), averages(),
-acquire_mode(), segments() and selected_segment(), whose answers are parsed
-as the guide gives them.
+Tried on an MSO-X 4054A (firmware 07.60), the CAN FD tools with the
+waveform generator's frames: every command and getter here.  It answers a
+scale to three digits, a keyword in its short form, a boolean as 0 or 1.
+A value out of range queues -222 and is clamped all the same.  Not tried:
+the CAN FD eye test against real traffic, prepare_channel() with an
+AutoProbe.
 """
 
+import argparse
 import math
+import sys
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
+from pathlib import Path
 from typing import Any, Self, TypeVar, cast
 
 import numpy as np
