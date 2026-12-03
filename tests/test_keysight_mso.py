@@ -1,5 +1,6 @@
 import math
 from collections import deque
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -1206,3 +1207,122 @@ def test_a_refused_segment_raises() -> None:
     resource.refused.add(":ACQuire:SEGMented:INDex")
     with pytest.raises(ScpiError, match="settings refused"):
         scope.select_segment(2)
+
+
+class FakeSetups:
+    """pyvisa's binary-block calls: answers a block query with `block`,
+    records what is written."""
+
+    def __init__(self, block: bytes = b"") -> None:
+        self.block = block
+        self.timeout = 2000.0
+        # (message, values) of each block written.
+        self.written: list[tuple[str, bytes]] = []
+
+    def query_binary_values(
+        self, message: str, datatype: str, container: object
+    ) -> bytes:
+        return self.block
+
+    def write_binary_values(self, message: str, values: bytes, datatype: str) -> None:
+        self.written.append((message, values))
+
+
+def cli(
+    monkeypatch: pytest.MonkeyPatch, *argv: str, block: bytes = b""
+) -> tuple[FakeResource, FakeSetups]:
+    """Run the command against a fake scope with the mask test off."""
+    resource, blocks = (
+        FakeResource(idn="KEYSIGHT,MSO-X 4054A,0,07.60"),
+        FakeSetups(block),
+    )
+    resource.answers[":MTESt:ENABle?"] = "0"
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    monkeypatch.setattr(KeysightMSO, "message_based", lambda self: blocks)
+    assert keysight_mso.main(list(argv)) == 0
+    return resource, blocks
+
+
+def test_cli_identify(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli(monkeypatch, "identify")
+    assert capsys.readouterr().out == "KEYSIGHT,MSO-X 4054A,0,07.60\n"
+
+
+def test_cli_opens_the_scope_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    opened_names: list[str] = []
+
+    class Manager(FakeManager):
+        def open_resource(self, resource_name: str, **kwargs: Any) -> object:
+            opened_names.append(resource_name)
+            return super().open_resource(resource_name, **kwargs)
+
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: Manager(FakeResource())
+    )
+    keysight_mso.main(["--scope", "USB0::scope", "identify"])
+    keysight_mso.main(["identify"])
+    assert opened_names == ["USB0::scope", keysight_mso.DEFAULT_RESOURCE]
+
+
+def test_cli_grab_writes_the_png(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsysbinary: pytest.CaptureFixture[bytes],
+) -> None:
+    png = b"\x89PNG data"
+    cli(monkeypatch, "grab", str(tmp_path / "screen.png"), block=png)
+    assert (tmp_path / "screen.png").read_bytes() == png
+    assert capsysbinary.readouterr().out == b""
+    cli(monkeypatch, "grab", block=png)
+    assert capsysbinary.readouterr().out == png
+
+
+def test_cli_saves_and_restores_a_setup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    setup = bytes(range(256))
+    file = tmp_path / "setup.bin"
+    cli(monkeypatch, "save", str(file), block=setup)
+    assert file.read_bytes() == setup
+    resource, blocks = cli(monkeypatch, "restore", str(file))
+    assert blocks.written == [(":SYSTem:SETup ", setup)]
+    # The mask test off before, and the error queue checked after.
+    assert ":MTESt:ENABle?" in resource.written
+    assert resource.written[-2:] == ["*OPC?", "SYST:ERR?"]
+
+
+def test_load_setup_raises_on_a_queued_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    scope, resource = opened()
+    resource.answers[":MTESt:ENABle?"] = "0"
+    blocks = FakeSetups()
+    monkeypatch.setattr(scope, "message_based", lambda: blocks)
+
+    def refuse(message: str, values: bytes, datatype: str) -> None:
+        resource.errors.append(UNDEFINED_HEADER)
+
+    monkeypatch.setattr(blocks, "write_binary_values", refuse)
+    with pytest.raises(ScpiError, match="setup load failed"):
+        scope.load_setup(b"not a setup")
+
+
+def test_cli_prints_the_error_queue(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeResource()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    original = KeysightMSO.open
+
+    def open_then_queue(self: KeysightMSO, attempts: int = 3) -> KeysightMSO:
+        scope = original(self, attempts)
+        resource.errors.append(UNDEFINED_HEADER)
+        return scope
+
+    monkeypatch.setattr(KeysightMSO, "open", open_then_queue)
+    assert keysight_mso.main(["errors"]) == 0
+    assert capsys.readouterr().out == UNDEFINED_HEADER + "\n"
