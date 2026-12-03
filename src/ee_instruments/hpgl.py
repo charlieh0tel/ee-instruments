@@ -7,7 +7,10 @@ what is drawn.
 Instructions taken: IN DF (defaults), IP SC (scaling), SP (pen), PU PD PA
 PR (lines), LT (line type), LB DT (labels), SI SR (character size), DI DR
 (label direction), CP (character plot).  VS PG AF NR change no picture.
-Any other is skipped and logged, once a mnemonic.
+Any other is skipped and logged, once a mnemonic, whatever its
+parameters: BL and WD with their text, SM with its character, and a
+device control instruction (ESC . and a character, with parameters as far
+as a colon if it has any).  A number has no exponent, as in HP-GL.
 
 Not from an instrument's manual, so to check against a real plot: the
 plotter's default P1 and P2 and character size (an HP 7475A's, A-size
@@ -73,6 +76,23 @@ NO_EFFECT = frozenset({"VS", "PG", "AF", "NR"})
 # Instructions that set the defaults.
 RESETS = ("IN", "DF")
 SEPARATORS = " ,\t\r\n"
+LABEL = "LB"
+# Instructions whose parameter is text as far as the label terminator.
+TEXT = frozenset({LABEL, "BL", "WD"})
+# The instruction whose parameter is one character, or none.
+SYMBOL_MODE = "SM"
+# What a device control instruction starts with, and what it is logged as.
+ESCAPE = "\x1b"
+DEVICE_CONTROL = ESCAPE + "."
+DEVICE_CONTROL_NAME = "ESC ."
+# Those with no parameters; any other's end with a colon.
+BARE_DEVICE_CONTROLS = frozenset("()YZJKLOEBR")
+DEVICE_CONTROL_END = ":"
+# Instructions with numbers for parameters that svg() takes.
+DRAWN = frozenset(
+    {*RESETS, *NO_EFFECT, "IP", "SC", "SP", "LT", "PU", "PD", "PA", "PR"}
+    | {"SI", "SR", "DI", "DR", "CP"}
+)
 
 Point = tuple[float, float]
 
@@ -236,8 +256,10 @@ class _Plotter:
 
 def _instructions(hpgl: str) -> list[tuple[str, str]]:
     """Each instruction's mnemonic, in capitals, and its parameters as
-    written, or for LB its text; DT is taken here and not given.  Raises
-    ValueError for what is not an instruction."""
+    written, or for LB, BL and WD its text; DT is taken here and not
+    given, and a device control instruction is given as
+    DEVICE_CONTROL_NAME.  Raises ValueError for what is not an
+    instruction."""
     found = []
     terminator = DEFAULT_TERMINATOR
     index = 0
@@ -245,15 +267,26 @@ def _instructions(hpgl: str) -> list[tuple[str, str]]:
         if hpgl[index] in SEPARATORS + ";":
             index += 1
             continue
+        if hpgl.startswith(DEVICE_CONTROL, index) and index + 2 < len(hpgl):
+            index += len(DEVICE_CONTROL) + 1
+            if hpgl[index - 1] not in BARE_DEVICE_CONTROLS:
+                end = hpgl.find(DEVICE_CONTROL_END, index)
+                index = len(hpgl) if end < 0 else end + 1
+            found.append((DEVICE_CONTROL_NAME, ""))
+            continue
         mnemonic = hpgl[index : index + 2].upper()
         if len(mnemonic) != 2 or not mnemonic.isalpha():
             raise ValueError(f"not an instruction: {hpgl[index : index + 10]!r}")
         index += 2
-        if mnemonic == "LB":
+        if mnemonic in TEXT:
             end = hpgl.find(terminator, index)
             end = len(hpgl) if end < 0 else end
             found.append((mnemonic, hpgl[index:end]))
             index = end + 1
+        elif mnemonic == SYMBOL_MODE:
+            end = index + (hpgl[index : index + 1] not in ("", ";"))
+            found.append((mnemonic, hpgl[index:end]))
+            index = end
         elif mnemonic == "DT":
             # No character, a semicolon straight away, is ETX again.
             terminator = hpgl[index : index + 1].replace(";", "") or DEFAULT_TERMINATOR
@@ -294,9 +327,15 @@ def _unit(mnemonic: str, run: float, rise: float) -> Point:
 
 
 def _act(plotter: _Plotter, mnemonic: str, parameters: str) -> None:
-    """Do one instruction."""
-    if mnemonic == "LB":
+    """Do one instruction; one svg() does not take is skipped, and
+    logged the first time, without its parameters being read."""
+    if mnemonic == LABEL:
         plotter.label(parameters)
+        return
+    if mnemonic not in DRAWN:
+        if mnemonic not in plotter.skipped:
+            plotter.skipped.add(mnemonic)
+            logger.warning("HP-GL instruction %s skipped", mnemonic)
         return
     values = _numbers(mnemonic, parameters)
     width, height = plotter.extent()
@@ -344,9 +383,6 @@ def _act(plotter: _Plotter, mnemonic: str, parameters: str) -> None:
         # None is a carriage return and line feed, which here is a line
         # down: where the line began is not kept.
         plotter.character_plot(*_pair(mnemonic, values, (0.0, -1.0)))
-    elif mnemonic not in NO_EFFECT and mnemonic not in plotter.skipped:
-        plotter.skipped.add(mnemonic)
-        logger.warning("HP-GL instruction %s skipped", mnemonic)
 
 
 def _number(value: float) -> str:

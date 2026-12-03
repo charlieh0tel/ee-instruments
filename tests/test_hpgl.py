@@ -160,10 +160,40 @@ def test_an_unknown_instruction_is_skipped_and_logged_once(
     assert [r.getMessage() for r in caplog.records] == ["HP-GL instruction IW skipped"]
 
 
+LINE = "SP1;PA0,0;PD;PA100,0;PU;"
+
+
+@pytest.mark.parametrize(
+    ("hpgl", "skipped"),
+    [
+        ("SM*;" + LINE, "SM"),
+        ("SM;" + LINE + "SMA" + LINE, "SM"),
+        ("BLabc;PA9\x03" + LINE, "BL"),
+        ("WDsweeping\x03" + LINE, "WD"),
+        ("\x1b.(" + LINE, "ESC ."),
+        ("\x1b.I81;;17:" + LINE + "\x1b.Z", "ESC ."),
+        ("IW0,*;" + LINE, "IW"),
+    ],
+)
+def test_an_instruction_not_taken_is_skipped_whatever_its_parameters(
+    caplog: pytest.LogCaptureFixture, hpgl: str, skipped: str
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        text = svg(hpgl)
+    assert elements(text, "polyline") == [
+        '<polyline points="0,200 100,200" stroke="black"/>'
+    ] * hpgl.count(LINE)
+    assert [r.getMessage() for r in caplog.records] == [
+        f"HP-GL instruction {skipped} skipped"
+    ]
+
+
 @pytest.mark.parametrize(
     ("hpgl", "match"),
     [
         ("", "draws nothing"),
+        ("PA0,0;PD1E3,100;", "not an instruction"),
+        ("\x1bE" + LINE, "not an instruction"),
         ("IN;SP1;PA0,0;PU;", "draws nothing"),
         ("PA0,0;PD;PA1;", "odd number"),
         ("PA0,0;P1;", "not an instruction"),

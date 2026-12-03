@@ -949,9 +949,24 @@ def test_cli_grab_keeps_the_hpgl_it_cannot_draw(
 ) -> None:
     resource = Fake8753A()
     resource.outputs["OUTPPLOT"] = ["IN;SP1;PU;"]
-    with pytest.raises(ValueError, match="draws nothing"):
+    with pytest.raises(SystemExit, match="draws nothing.*kept as read in .*p.hpgl"):
         cli(monkeypatch, "grab", "--hpgl", str(tmp_path / "p.hpgl"), resource=resource)
     assert (tmp_path / "p.hpgl").read_text() == "IN;SP1;PU;"
+
+
+def test_cli_grab_keeps_a_plot_it_cannot_draw_when_not_told_where(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = Fake8753A()
+    resource.outputs["OUTPPLOT"] = ["IN;SP1;PU;"]
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match="kept as read in .*picture.hpgl"):
+        cli(monkeypatch, "grab", str(tmp_path / "picture.svg"), resource=resource)
+    assert (tmp_path / "picture.hpgl").read_text() == "IN;SP1;PU;"
+    assert not (tmp_path / "picture.svg").exists()
+    with pytest.raises(SystemExit, match="kept as read in hp_8753a_plot.hpgl"):
+        cli(monkeypatch, "grab", resource=resource)
+    assert (tmp_path / "hp_8753a_plot.hpgl").read_text() == "IN;SP1;PU;"
 
 
 def test_the_bench_script_presets_nothing_and_changes_no_stimulus(

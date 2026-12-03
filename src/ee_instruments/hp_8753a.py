@@ -2184,13 +2184,29 @@ def _marker(vna: HP8753A, args: argparse.Namespace) -> None:
     print(vna.marker())
 
 
+# Where grab keeps a plot it cannot draw, when not told where: beside the
+# picture's file, with this suffix, or this file in the working directory.
+RAW_SUFFIX = ".hpgl"
+RAW_PLOT = Path("hp_8753a_plot" + RAW_SUFFIX)
+
+
 def _grab(vna: HP8753A, args: argparse.Namespace) -> None:
-    """The raw HP-GL is written first: it is kept even if it cannot be
-    drawn."""
+    """The raw HP-GL is written first, where asked for.  A plot that
+    cannot be drawn is kept as read all the same: where asked for, or
+    beside the picture's file, or in RAW_PLOT in the working directory."""
     hpgl = vna.plot(softkeys=args.softkeys)
     if args.hpgl is not None:
         args.hpgl.write_text(hpgl, encoding="ascii")
-    picture = svg(hpgl)
+    try:
+        picture = svg(hpgl)
+    except ValueError as error:
+        kept = args.hpgl
+        if kept is None:
+            kept = RAW_PLOT if args.file is None else args.file.with_suffix(RAW_SUFFIX)
+            kept.write_text(hpgl, encoding="ascii")
+        raise SystemExit(
+            f"grab: the plot cannot be drawn ({error}); kept as read in {kept}"
+        ) from error
     if args.file is None:
         sys.stdout.write(picture)
     else:
