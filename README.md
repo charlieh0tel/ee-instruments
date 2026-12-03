@@ -400,12 +400,16 @@ Manuals are in [third_party/](third_party/); see its
 - **agilent_82357** -- an Agilent 82357A or 82357B from the command line.
   Not tried with an instrument (`find` and the upload were, on both):
   - `find` lists the adapters, each with or without firmware
-  - `load-firmware FILE` uploads the firmware to an adapter that has none
-    (twice to an 82357B, which takes two uploads) and waits for it to come
-    back
-  - `query ADDRESS COMMAND [--firmware FILE] [--timeout S]` sends one
-    command to one primary address and prints the answer.  It resets the
-    bus (IFC) and sends no device clear
+  - `load-firmware FILE [--model 82357A|82357B]` uploads the firmware to
+    an adapter that has none (twice to an 82357B, which takes two uploads)
+    and waits for it to come back
+  - `query ADDRESS COMMAND [--firmware FILE] [--timeout S]
+    [--model 82357A|82357B]` sends one command to one primary address and
+    prints the answer; a command nobody takes, or no answer, is a line on
+    stderr and exit status 1.  It resets the bus (IFC) and sends no device
+    clear
+  - one adapter of a model at a time; with one of each, `--model` (or
+    `Agilent82357(model=...)`) says which
 
 The adapter has no firmware until it is uploaded, at every power-up.  The
 files are in [third_party/keysight/](third_party/keysight/), from
