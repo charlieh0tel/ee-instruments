@@ -743,6 +743,15 @@ def test_the_53230a_refused_timebase_setting_raises() -> None:
         instrument.set_reference(Reference.INTERNAL)
 
 
+def test_the_53230a_refused_reference_frequency_is_not_no_external_reference() -> None:
+    instrument, resource = counter(Keysight53230A)
+    resource.answers["ROSC:EXT:FREQ?"] = "+5.00000000E+006"
+    resource.refused.add("ROSC:EXT:FREQ")
+    with pytest.raises(ScpiError, match="Undefined header") as raised:
+        instrument.set_reference(Reference.EXTERNAL)
+    assert not isinstance(raised.value, NoExternalReference)
+
+
 def test_the_53132a_writes_every_timebase_setting() -> None:
     instrument, resource = counter(HP53132A)
     resource.answers.update({"ROSC:SOUR:AUTO?": "0", "ROSC:SOUR?": "EXT"})
