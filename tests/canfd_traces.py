@@ -23,7 +23,7 @@ def trace(
     trigger: str,
     sign: int = -1,
     esi: int = 0,
-    sample_ps: int = 10_000,
+    sample_ps: int = 1_000,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """(times, s, and volts) of one frame with idle around it, t = 0 at its
     start of frame (trigger "sof") or at the end of its BRS bit ("glitch").

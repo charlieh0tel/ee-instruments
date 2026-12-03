@@ -22,13 +22,17 @@ from ee_instruments.canfd_trigger_check import (
     Header,
     Pulse,
     acquire,
+    analyze,
     capture,
     check_rates,
     check_sampling,
     classify_glitch,
+    decode_header,
+    dominant_levels,
     fetch,
     interrupt_flag,
     load_capture,
+    pulses,
     save_capture,
     setup_capture,
     trigger_setup,
@@ -504,3 +508,138 @@ def test_pickled_metadata_naming_anything_else_is_refused(tmp_path: Path) -> Non
     np.savez_compressed(path, t=t, segs=segs, tags=tags, meta=meta)
     with pytest.raises(pickle.UnpicklingError, match="metadata names os.getenv"):
         load_capture(path)
+
+
+def test_pulses_time_each_edge_where_it_crosses_the_threshold() -> None:
+    t = np.arange(8) * 1e-9
+    # Dominant low (sign -1): recessive, a dominant pulse, recessive.
+    v = np.array([0.0, 0.0, -1.4, -2.0, -2.0, -1.4, 0.0, 0.0])
+    found = pulses(t, v, -1, 0.7)
+    assert [level for level, _, _ in found] == [0, 1, 0]
+    # 0.7 V is halfway from 0 to 1.4 V.
+    edges = [0.0, 1.5e-9, 1.5e-9, 5.5e-9, 5.5e-9, 7e-9]
+    assert [edge for _, *ends in found for edge in ends] == pytest.approx(edges)
+
+
+def test_pulses_do_not_split_on_noise_within_the_hysteresis() -> None:
+    t = np.arange(9) * 1e-9
+    # Across the threshold and back by 20 mV, inside the 50 mV hysteresis.
+    v = np.array([0.0, 0.0, 0.69, 0.72, 0.69, 0.72, 2.0, 2.0, 2.0])
+    found = pulses(t, v, 1, 0.7)
+    assert [level for level, _, _ in found] == [0, 1]
+    # The edge is where it last crossed the threshold itself.
+    assert 4e-9 < found[0][2] < 5e-9
+
+
+def test_pulses_of_a_level_that_never_changes() -> None:
+    t = np.arange(4) * 1e-9
+    for volts, level in ((2.0, 1), (0.72, 1), (0.0, 0)):
+        ((found, start, end),) = pulses(t, np.full(4, volts), 1, 0.7)
+        assert (found, start) == (level, 0.0)
+        assert end == pytest.approx(3e-9)
+
+
+TIMING = (1e6, 2e6, 0.75, 0.75)
+
+
+@pytest.mark.parametrize("can_id", [0x123, 0x000, 0x7FF, 0x555, 0x41F])
+def test_decode_header_reads_a_frame_from_its_start(can_id: int) -> None:
+    # 0x000, 0x7FF and 0x41F put stuff bits in the arbitration field.
+    t, v = frame_trace("sof", can_id)
+    header = decode_header(pulses(t, v, -1), *TIMING, t_from=-2e-6)
+    assert header is not None
+    assert (header["id"], header["ide"], header["fdf"]) == (can_id, 0, 1)
+    assert (header["brs"], header["esi"]) == (1, 0)
+    assert header["brs_width"] == pytest.approx(875e-9, abs=1e-9)
+
+
+def test_decode_header_finds_the_brs_before_a_glitch_trigger() -> None:
+    t, v = frame_trace("glitch", sign=1)
+    header = decode_header(pulses(t, v, 1), *TIMING, t_to=0)
+    assert header is not None
+    assert header["id"] == 0x123
+    assert header["brs_end"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_decode_header_of_an_error_passive_sender_has_no_brs_width() -> None:
+    t, v = frame_trace("sof", esi=1)
+    header = decode_header(pulses(t, v, -1), *TIMING, t_from=-2e-6)
+    assert header is not None
+    assert (header["brs"], header["esi"]) == (1, 1)
+    assert header["brs_width"] is None  # BRS and ESI are one pulse
+
+
+def test_decode_header_at_other_rates() -> None:
+    t, v = trace(
+        0x2A5,
+        b"\x55",
+        nominal=500e3,
+        data=5e6,
+        sp=0.8,
+        dsp=0.7,
+        trigger="sof",
+    )
+    header = decode_header(pulses(t, v, -1), 500e3, 5e6, 0.8, 0.7, t_from=-4e-6)
+    assert header is not None
+    assert header["id"] == 0x2A5
+    assert header["brs_width"] == pytest.approx(1660e-9, abs=1e-9)
+
+
+def test_decode_header_without_a_start_of_frame_is_none() -> None:
+    t, v = frame_trace("sof")
+    late = t > 3e-6  # the idle and the SOF cut off
+    assert decode_header(pulses(t[late], v[late], -1), *TIMING) is None
+    # The polarity mistaken: idle reads as dominant.
+    assert decode_header(pulses(t, v, 1), *TIMING, t_from=-2e-6) is None
+
+
+def test_a_glitch_trigger_on_a_frames_brs_is_classified_brs() -> None:
+    t, v = frame_trace("glitch")
+    ps = pulses(t, v, -1)
+    header = decode_header(ps, *TIMING, t_to=0)
+    verdict, width, why = classify_glitch(ps, header, (825e-9, 925e-9), t[-1], 1e6, 2e6)
+    assert verdict == "brs", why
+    assert width == pytest.approx(875e-9, abs=1e-9)
+
+
+def test_a_glitch_trigger_elsewhere_in_the_frame_is_classified_wrong() -> None:
+    t, v = frame_trace("glitch")
+    ps = pulses(t - 3e-6, v, -1)  # the trigger 3 us before the BRS ended
+    header = decode_header(ps, *TIMING, t_to=0)
+    verdict, _, why = classify_glitch(ps, header, (825e-9, 925e-9), t[-1], 1e6, 2e6)
+    assert verdict == "wrong", why
+
+
+def test_analyze_classifies_a_saved_capture(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "trig-glitch.npz"
+    save_capture(path, *glitch_capture(), META)
+    assert analyze(path) == 0
+    rows = (tmp_path / "trig-glitch.csv").read_text().splitlines()
+    assert rows[0].startswith("segment,ttag_s,verdict,trigger_width_ns,id,")
+    for row in rows[1:]:
+        _, _, verdict, width, can_id, *_ = row.split(",")
+        assert (verdict, can_id) == ("brs", "0x123")
+        assert float(width) == pytest.approx(875, abs=1)
+    out = capsys.readouterr().out
+    assert "brs 2, wrong 0, ambiguous 0" in out
+    assert "window 825.0-925.0 ns, level 0.7 V" in out
+
+
+def test_analyze_does_not_classify_a_record_sampled_too_coarsely(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "coarse.npz"
+    t, segs, tags = glitch_capture()
+    save_capture(path, t[::100], segs[:, ::100], tags, META)  # 100 ns a sample
+    assert analyze(path) == 1
+    assert "5.0 samples in a data-phase bit" in capsys.readouterr().err
+    assert not (tmp_path / "coarse.csv").exists()
+
+
+def test_dominant_levels_by_sender(tmp_path: Path) -> None:
+    path = tmp_path / "trig-sof.npz"
+    t, v = frame_trace("sof")
+    save_capture(path, t, np.array([v]), np.array([0.0]), META | {"trigger": "sof"})
+    assert dominant_levels([str(path)]) == {0x123: pytest.approx(2.0)}
