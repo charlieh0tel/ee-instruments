@@ -106,6 +106,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   waits and raises on a refusal, with nothing read back; a `Parameter` is a
   header and a `Codec` (`FLOAT`, `INT`, `BOOL`, `keyword(Enum)`) that makes
   a typed value's command and parses its answer, read with `get()`;
+  `expect()` reads one back and raises `SettingsMismatch` unless it is
+  the value given, for a setting made once that all else depends on;
   `check_errors()` raises on queued errors (`ScpiError`, or a subclass
   given), `clear_errors()` logs and drops them
 - **tic** -- `TimeIntervalCounter`, the base for time-interval counters:
@@ -115,16 +117,18 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   default, 0.01-2000 s), and sets the resource's timeout to suit.  Given a
   timebase (`reference`, internal or external) it sets it with automatic
   selection off (on the 53230A, where they are non-volatile, writing only
-  the timebase settings that differ, each read first) and checks an
-  external reference (`NoExternalReference`); without one it leaves the
-  timebase as it is.  Each input's `Channel` is
+  the timebase settings that differ, each read first; the source always
+  when the counter was selecting it itself), reads the timebase back
+  (`SettingsMismatch` if it is otherwise) and checks an external reference
+  (`NoExternalReference`); without one it leaves the timebase as it is.  Each input's `Channel` is
   its level, slope, coupling, impedance (50 ohm or 1 Mohm), attenuation (x1 or x10;
   the 53230A's 5 V or 50 V range), 100 kHz low-pass filter and noise
   rejection (the 53132A's most hysteresis); an impedance or level outside
   the counters' range raises `ValueError`.  `set_channel(c, channel)` and
   `set_reference(reference)` set one input or the timebase alone, with no
   abort or reset.  Setters raise `WrongModel` for another model and
-  `ScpiError` if the counter queues an error; nothing is read back, so a
+  `ScpiError` if the counter queues an error; but for the timebase nothing
+  is read back, so a
   level the counter rounds to its step is taken.  Getters read what the
   counter has: `channel_state(c)` (a `ChannelState`), `arm()`, `function()`
   (it starts with `TINT`), `reference()` and `reference_auto()`.

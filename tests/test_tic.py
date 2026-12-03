@@ -7,7 +7,7 @@ from fake_scpi import FACTORY_TIMEBASE, FakeManager, FakeResource, like_a_counte
 
 from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keysight_53230a import Keysight53230A
-from ee_instruments.scpi import ScpiError
+from ee_instruments.scpi import ScpiError, SettingsMismatch
 from ee_instruments.tic import (
     MEASUREMENT_TIMEOUT_S,
     TIME_INTERVAL,
@@ -441,7 +441,7 @@ def test_the_53132a_checks_the_reference_at_each_measurement_again() -> None:
     assert resource.written[-1] == "ROSC:EXT:CHEC?"
 
 
-def test_the_53132a_sets_the_timebase_and_reads_nothing_back() -> None:
+def test_the_53132a_sets_the_timebase_and_reads_it_back() -> None:
     instrument, resource = counter(HP53132A)
     first = len(resource.written)
     instrument.set_reference(Reference.INTERNAL)
@@ -450,7 +450,22 @@ def test_the_53132a_sets_the_timebase_and_reads_nothing_back() -> None:
         "ROSC:SOUR INT",
         "ROSC:SOUR:AUTO OFF",
         *CHECKED,
+        "ROSC:SOUR?",
+        "ROSC:SOUR:AUTO?",
     ]
+
+
+@pytest.mark.parametrize("cls", [HP53132A, Keysight53230A])
+def test_a_timebase_that_reads_back_otherwise_raises(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    def stuck(header: str, value: str) -> str:
+        """Automatic selection stays on."""
+        return "1" if header == "ROSC:SOUR:AUTO" else like_a_counter(header, value)
+
+    instrument, _ = counter(cls, echo=stuck)
+    with pytest.raises(SettingsMismatch, match="ROSC:SOUR:AUTO"):
+        instrument.set_reference(Reference.INTERNAL)
 
 
 def test_the_53230a_sets_the_external_reference_frequency() -> None:
@@ -650,9 +665,24 @@ def test_the_53230a_writes_no_timebase_setting_it_already_has() -> None:
     instrument.configure(MEASUREMENT)
     timebase = [w for w in resource.written if w.startswith("ROSC:")]
     assert [w for w in timebase if not w.endswith("?")] == ["ROSC:EXT:CHEC ONCE"]
-    # Each read once, before; none after.
-    for query in FACTORY_TIMEBASE:
-        assert resource.written.count(query) == 1
+    # Read before, automatic selection for the source too, and again after.
+    assert [w for w in timebase if w.endswith("?")] == [
+        "ROSC:EXT:FREQ?",
+        "ROSC:SOUR:AUTO?",
+        "ROSC:SOUR?",
+        "ROSC:SOUR:AUTO?",
+        "ROSC:EXT:FREQ?",
+        "ROSC:SOUR?",
+        "ROSC:SOUR:AUTO?",
+    ]
+
+
+def test_the_53230a_writes_a_source_that_automatic_selection_chose() -> None:
+    instrument, resource = counter(Keysight53230A)
+    resource.answers.update({"ROSC:SOUR:AUTO?": "1", "ROSC:SOUR?": "EXT"})
+    instrument.set_reference(Reference.EXTERNAL)
+    written = resource.written
+    assert written.index("ROSC:SOUR EXT") < written.index("ROSC:SOUR?")
 
 
 def test_the_53230a_writes_only_the_timebase_setting_that_differs() -> None:
@@ -675,12 +705,15 @@ def test_the_53230a_reads_each_timebase_setting_before_writing_it() -> None:
         "ROSC:EXT:FREQ?",
         "ROSC:EXT:FREQ 10000000.0",
         *CHECKED,
-        "ROSC:SOUR?",
+        "ROSC:SOUR:AUTO?",
         "ROSC:SOUR EXT",
         *CHECKED,
         "ROSC:SOUR:AUTO?",
         "ROSC:SOUR:AUTO OFF",
         *CHECKED,
+        "ROSC:EXT:FREQ?",
+        "ROSC:SOUR?",
+        "ROSC:SOUR:AUTO?",
         "ROSC:EXT:CHEC ONCE",
         *CHECKED,
     ]

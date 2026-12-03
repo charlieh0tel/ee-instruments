@@ -11,13 +11,18 @@ ROSC:EXT:CHEC ONCE queues an error when the external reference is not valid:
 +580, "No valid external timebase", on firmware 03.02, though the reference
 gives +2009 for a measurement started without one.
 
-Tried on a 53230A (firmware 03.02) with no external reference connected:
-configure(), read_ti(), each timebase, the 50 V range and a level in it, the
-low-pass filter, noise rejection, external arming on each slope, the
-timeouts and every getter.  Setting the timebase it already has writes
-nothing.  An impedance of 75 ohm becomes 50 ohm and a level of 0.333 V on
-the 50 V range becomes 0.325 V, with no error.  Not tried: a valid external
-reference.
+Tried on a 53230A (firmware 03.02): configure(), read_ti(), each timebase,
+the 50 V range and a level in it, the low-pass filter, noise rejection,
+external arming on each slope, the timeouts and every getter.  With no
+external reference connected the check queued +580; with a 10 MHz one it
+passed and the counter measured.  Setting the timebase it already has
+writes nothing.  An impedance of 75 ohm becomes 50 ohm and a level of
+0.333 V on the 50 V range becomes 0.325 V, with no error.
+
+Under automatic selection ROSC:SOUR? answers the source the counter chose,
+and ROSC:SOUR:AUTO OFF goes back to the source last set: with a reference
+connected it answered EXT, went to INT, and the check then queued -221,
+"Settings conflict".
 """
 
 from typing import Any

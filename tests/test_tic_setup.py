@@ -9,6 +9,7 @@ from fake_scpi import FACTORY_TIMEBASE, FakeResource, like_a_counter
 
 from ee_instruments import tic_setup
 from ee_instruments.keysight_mso import Edge
+from ee_instruments.scpi import SettingsMismatch
 
 # A fast edge and a slow one: 3.2 ns and 20.8 ns 10-90%.
 FAST = Edge(top=2.59, base=-0.02, rise_s=3.2e-9)
@@ -256,10 +257,8 @@ def test_main_warns_of_a_setting_the_counter_has_otherwise(
     assert all(r.levelno == logging.WARNING for r in caplog.records)
 
 
-def test_main_warns_of_a_timebase_the_counter_has_otherwise(
+def test_main_raises_on_a_timebase_the_counter_has_otherwise(
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     def stuck(header: str, value: str) -> str:
         """The timebase stays internal, selected automatically."""
@@ -268,12 +267,8 @@ def test_main_warns_of_a_timebase_the_counter_has_otherwise(
 
     argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
     argv += ["--reference", "external"]
-    assert run(monkeypatch, {"counter": fake_counter(stuck)}, argv) == 0
-    assert "53230A has timebase internal" in capsys.readouterr().out
-    assert [r.getMessage() for r in caplog.records] == [
-        "53230A: timebase internal, not external",
-        "53230A: automatic timebase selection on",
-    ]
+    with pytest.raises(SettingsMismatch, match="ROSC:SOUR"):
+        run(monkeypatch, {"counter": fake_counter(stuck)}, argv)
 
 
 def test_main_warns_of_another_function(
