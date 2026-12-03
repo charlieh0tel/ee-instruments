@@ -15,7 +15,7 @@ so the whole thing can be checked without a bus.
 ## Quick start: real bus
 
 Probe with a differential probe. The tools set the channel up for it after
-the Default Setup, which leaves 1 MΩ and 1:1: `--impedance` (default 50 Ω) and
+the Default Setup, which leaves 1 MΩ and 1:1: `--impedance` (default 50 Ω, DC coupled either way) and
 `--probe` attenuation (default 10 for 10:1). The defaults suit the N2792A
 (10:1, needs 50 Ω), which the scope can't identify (no AutoProbe) and which
 takes its own power (9 V battery or USB). Red lead on CAN_L shows dominant

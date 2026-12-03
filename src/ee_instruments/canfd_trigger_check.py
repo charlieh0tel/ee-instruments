@@ -96,7 +96,7 @@ def setup_capture(
     probe = scope.prepare_channel(
         args.channel,
         reset=False,
-        impedance=IMPEDANCES[args.impedance],
+        input=IMPEDANCES[args.impedance],
         attenuation=args.probe,
     )
     scope.set_canfd_channel(channel=args.channel, dominant_high=sign > 0)

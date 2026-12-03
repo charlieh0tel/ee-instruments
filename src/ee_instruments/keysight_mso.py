@@ -29,7 +29,7 @@ import math
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import StrEnum, auto
+from enum import Enum, StrEnum, auto
 from typing import Any, Self, TypeVar, cast
 
 import numpy as np
@@ -183,6 +183,32 @@ def _coupling(channel: int) -> Parameter[Coupling]:
     return _channel(channel, "COUPling", keyword(Coupling))
 
 
+class Input(Enum):
+    """A channel's coupling and input impedance, to set together: the scope
+    has no AC coupling at 50 ohm."""
+
+    DC_ONE_MEG = (Coupling.DC, Impedance.ONE_MEG)
+    AC_ONE_MEG = (Coupling.AC, Impedance.ONE_MEG)
+    DC_FIFTY = (Coupling.DC, Impedance.FIFTY)
+
+    @property
+    def coupling(self) -> Coupling:
+        return self.value[0]
+
+    @property
+    def impedance(self) -> Impedance:
+        return self.value[1]
+
+    def commands(self, channel: int) -> list[str]:
+        """The scope refuses 50 ohm while AC coupled (-221), so DC coupling
+        goes before 50 ohm, and 1 Mohm before either coupling."""
+        impedance = _impedance(channel).command(self.impedance)
+        coupling = _coupling(channel).command(self.coupling)
+        if self.impedance == Impedance.FIFTY:
+            return [coupling, impedance]
+        return [impedance, coupling]
+
+
 def _bandwidth_limit(channel: int) -> Parameter[bool]:
     return _channel(channel, "BWLimit", BOOL)
 
@@ -208,14 +234,12 @@ def _pod_display(pod: int) -> Parameter[bool]:
 @dataclass(frozen=True, kw_only=True)
 class ChannelSetup:
     """An analog channel's vertical settings, to set.  Raises ValueError
-    unless the scale is positive and the probe ratio in range, and for AC
-    coupling at 50 ohm."""
+    unless the scale is positive and the probe ratio in range."""
 
     # Volts per division and volts at center screen, at the probe tip.
     scale_v: float
     offset_v: float = 0.0
-    coupling: Coupling = Coupling.DC
-    impedance: Impedance = Impedance.ONE_MEG
+    input: Input = Input.DC_ONE_MEG
     # The low-pass filter, about 25 MHz.
     bandwidth_limit: bool = False
     # Probe attenuation ratio; None leaves it as it is, e.g. as an AutoProbe
@@ -228,21 +252,13 @@ class ChannelSetup:
             raise ValueError(f"scale must be positive, not {self.scale_v}")
         if self.probe is not None:
             _check_probe_ratio(self.probe)
-        # Given both, the scope takes the coupling and goes back to 1 Mohm.
-        if self.coupling == Coupling.AC and self.impedance == Impedance.FIFTY:
-            raise ValueError("no AC coupling at 50 ohm")
 
     def commands(self, channel: int) -> list[str]:
-        """Impedance and probe before the scale, which either can change.  Raises
+        """The input and probe before the scale, which either can change.  Raises
         ValueError for a channel the scope lacks."""
         probe = [] if self.probe is None else [_probe(channel).command(self.probe)]
-        impedance = _impedance(channel).command(self.impedance)
-        coupling = _coupling(channel).command(self.coupling)
-        # The scope refuses 50 ohm while AC coupled (-221), so DC coupling
-        # goes before 50 ohm, and 1 Mohm before either coupling.
-        fifty = self.impedance == Impedance.FIFTY
         return [
-            *([coupling, impedance] if fifty else [impedance, coupling]),
+            *self.input.commands(channel),
             *probe,
             _bandwidth_limit(channel).command(self.bandwidth_limit),
             _scale(channel).command(self.scale_v),
@@ -984,14 +1000,15 @@ class KeysightMSO(ScpiInstrument):
         channel: int,
         *,
         reset: bool = True,
-        impedance: Impedance | None = None,
+        input: Input | None = None,
         attenuation: float | None = None,
     ) -> ProbeInfo:
         """Get to a known state with only this channel on, as Keysight's CAN FD
         app note starts: mask test off (exiting any eye test, so *RST can't
         wedge the scope), Default Setup unless reset is False, channel solo,
-        then input impedance and probe attenuation if given, for a probe the
-        scope can't identify: *RST leaves 1 MOhm, 1:1.  Raises ValueError,
+        then the input (coupling and impedance) and probe attenuation if
+        given, for a probe the scope can't identify: *RST leaves 1 MOhm,
+        1:1.  Raises ValueError,
         before anything is sent, for a ratio out of range.
 
         Returns probe_info() from before the reset, with the settings asked
@@ -1007,8 +1024,8 @@ class KeysightMSO(ScpiInstrument):
             self.reset()
         self.solo_channel(channel)
         commands = []
-        if impedance is not None:
-            commands.append(_impedance(channel).command(impedance))
+        if input is not None:
+            commands.extend(input.commands(channel))
         # Not sent when it is the ratio already: the scope refuses to change
         # the one an AutoProbe sensed.
         if attenuation is not None and not math.isclose(
@@ -1021,7 +1038,7 @@ class KeysightMSO(ScpiInstrument):
         return (
             before[0],
             before[1] if attenuation is None else after[1],
-            before[2] if impedance is None else after[2],
+            before[2] if input is None else after[2],
         )
 
     def check_probe(self, channel: int, before: ProbeInfo) -> None:

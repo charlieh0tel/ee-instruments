@@ -54,12 +54,12 @@ from typing import TypedDict, TypeVar
 
 import pyvisa
 
-from ee_instruments.keysight_mso import Impedance, KeysightMSO
+from ee_instruments.keysight_mso import Input, KeysightMSO
 
 GLITCH_LEVEL = 0.7  # default glitch trigger level magnitude, V (Keysight's)
 NUM_BITS = 10  # sequencer tests the first 10 data-phase bits
-# --impedance choices -> the scope's input impedances.
-IMPEDANCES = {"50": Impedance.FIFTY, "1M": Impedance.ONE_MEG}
+# --impedance choices -> the scope's inputs, DC coupled.
+IMPEDANCES = {"50": Input.DC_FIFTY, "1M": Input.DC_ONE_MEG}
 
 # (shortest, longest) recessive BRS pulse the glitch trigger accepts, s.
 Window = tuple[float, float]
@@ -388,7 +388,7 @@ def upload(
         probe = scope.prepare_channel(
             channel,
             reset=reset,
-            impedance=IMPEDANCES[impedance],
+            input=IMPEDANCES[impedance],
             attenuation=attenuation,
         )
         scope.load_mask(body, channel)

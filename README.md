@@ -81,8 +81,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `ScpiInstrument`).  Setters send their commands and raise if the scope
   queues an error; nothing is read back, so a value the scope rounds or
   clamps is taken (a scale to three digits, an offset to its range):
-  `set_channel()` (`ChannelSetup`: scale, offset, coupling,
-  impedance, bandwidth limit, probe ratio, display), `set_timebase()`
+  `set_channel()` (`ChannelSetup`: scale, offset, `Input` (coupling and
+  impedance together: DC or AC at 1 Mohm, DC at 50 ohm, sent in the order
+  the scope takes), bandwidth limit, probe ratio, display), `set_timebase()`
   (`Timebase`: scale, position, reference), `set_edge_trigger()`
   (`EdgeTrigger`: channel, level, slope, sweep), `set_glitch_trigger()`
   (`GlitchTrigger`: a pulse's polarity and width range, level, noise
@@ -92,8 +93,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `segment_count()`, `select_segment()`, `segment_time_tag()`),
   `set_canfd_channel()` and `set_decode_display()`;
   `solo_channel()` (one analog channel displayed, the pods off) and
-  `prepare_channel()` (mask test off, `*RST`, the channel solo, its input
-  impedance and probe ratio); `setup_canfd_decode()` (`CanFdBus`: bit
+  `prepare_channel()` (mask test off, `*RST`, the channel solo, its
+  `Input` and probe ratio); `setup_canfd_decode()` (`CanFdBus`: bit
   rates, sample points, threshold; a `CanTrigger`); `wgen_arb()` (an
   arbitrary waveform on the built-in generator).  A setup raises
   `ValueError` when made with values the scope would not take.  Getters

@@ -139,6 +139,7 @@ PREPARED = [
     ":CHANnel4:DISPlay OFF",
     ":POD1:DISPlay OFF",
     ":POD2:DISPlay OFF",
+    ":CHANnel1:COUPling DC",
     ":CHANnel1:IMPedance FIFTy",
     ":CHANnel1:PROBe 10.0",
 ]

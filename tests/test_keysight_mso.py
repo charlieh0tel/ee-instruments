@@ -35,6 +35,7 @@ from ee_instruments.keysight_mso import (
     GlitchTrigger,
     GlitchTriggerState,
     Impedance,
+    Input,
     KeysightMSO,
     Lister,
     Measurement,
@@ -439,9 +440,19 @@ def test_refused_thresholds_raise() -> None:
         scope.edge(2)
 
 
-def test_one_megohm_goes_before_the_coupling() -> None:
-    commands = ChannelSetup(scale_v=1.0, coupling=Coupling.AC).commands(1)
-    assert commands[:2] == [":CHANnel1:IMPedance ONEMeg", ":CHANnel1:COUPling AC"]
+@pytest.mark.parametrize(
+    ("input_", "commands"),
+    [
+        (Input.DC_ONE_MEG, [":CHANnel1:IMPedance ONEMeg", ":CHANnel1:COUPling DC"]),
+        (Input.AC_ONE_MEG, [":CHANnel1:IMPedance ONEMeg", ":CHANnel1:COUPling AC"]),
+        (Input.DC_FIFTY, [":CHANnel1:COUPling DC", ":CHANnel1:IMPedance FIFTy"]),
+    ],
+)
+def test_an_input_leaves_ac_coupling_before_fifty_ohm(
+    input_: Input, commands: list[str]
+) -> None:
+    assert input_.commands(1) == commands
+    assert ChannelSetup(scale_v=1.0, input=input_).commands(1)[:2] == commands
 
 
 def test_set_channel_sends_each_setting_and_reads_nothing_back() -> None:
@@ -449,8 +460,7 @@ def test_set_channel_sends_each_setting_and_reads_nothing_back() -> None:
     setup = ChannelSetup(
         scale_v=0.123456,
         offset_v=-0.25,
-        coupling=Coupling.DC,
-        impedance=Impedance.FIFTY,
+        input=Input.DC_FIFTY,
         bandwidth_limit=True,
         probe=10.0,
         display=False,
@@ -480,7 +490,7 @@ def test_channel_reads_what_the_scope_took() -> None:
     setup = ChannelSetup(
         scale_v=0.123456,
         offset_v=3.0,
-        impedance=Impedance.FIFTY,
+        input=Input.DC_FIFTY,
         bandwidth_limit=True,
         probe=10.0,
     )
@@ -550,10 +560,6 @@ def test_an_autoprobe_refusing_its_ratio_raises() -> None:
         ({"scale_v": 0.0}, "scale must be positive"),
         ({"scale_v": 1.0, "probe": 0.0001}, "probe ratio"),
         ({"scale_v": 1.0, "probe": 20000.0}, "probe ratio"),
-        (
-            {"scale_v": 1.0, "coupling": Coupling.AC, "impedance": Impedance.FIFTY},
-            "no AC coupling at 50 ohm",
-        ),
     ],
 )
 def test_a_channel_setup_the_scope_would_not_take_raises(
@@ -925,11 +931,15 @@ def unidentified_probe(channel: int) -> tuple[KeysightMSO, FakeResource]:
 
 def test_prepare_channel_sets_the_input_and_reports_it() -> None:
     scope, resource = unidentified_probe(2)
-    probe = scope.prepare_channel(2, impedance=Impedance.FIFTY, attenuation=10.0)
+    probe = scope.prepare_channel(2, input=Input.DC_FIFTY, attenuation=10.0)
     assert probe == ("NONE", 10.0, "FIFT")
     written = commands(resource)
     assert written[0] == "*RST"
-    assert written[-2:] == [":CHANnel2:IMPedance FIFTy", ":CHANnel2:PROBe 10.0"]
+    assert written[-3:] == [
+        ":CHANnel2:COUPling DC",
+        ":CHANnel2:IMPedance FIFTy",
+        ":CHANnel2:PROBe 10.0",
+    ]
     assert ":CHANnel2:DISPlay ON" in written
     scope.check_probe(2, probe)
 
@@ -947,7 +957,7 @@ def test_prepare_channel_leaves_a_ratio_that_is_already_so() -> None:
     scope, resource = unidentified_probe(1)
     resource.answers[":CHANnel1:PROBe?"] = "+10.0E+00"
     resource.refused.add(":CHANnel1:PROBe")
-    probe = scope.prepare_channel(1, impedance=Impedance.FIFTY, attenuation=10.0)
+    probe = scope.prepare_channel(1, input=Input.DC_FIFTY, attenuation=10.0)
     assert probe == ("NONE", 10.0, "FIFT")
     assert ":CHANnel1:PROBe 10.0" not in resource.written
 
@@ -964,7 +974,7 @@ def test_prepare_channel_reports_an_impedance_the_scope_did_not_take() -> None:
     resource.echo = lambda header, value: (
         "ONEM" if header == ":CHANnel1:IMPedance" else like_a_scope(header, value)
     )
-    probe = scope.prepare_channel(1, impedance=Impedance.FIFTY)
+    probe = scope.prepare_channel(1, input=Input.DC_FIFTY)
     assert probe == ("NONE", 1.0, "ONEM")
 
 
