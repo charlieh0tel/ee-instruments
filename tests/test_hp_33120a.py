@@ -25,8 +25,49 @@ SINE: dict[str, Any] = {
 }
 
 
-def generator() -> tuple[HP33120A, FakeResource]:
-    resource = FakeResource(idn="HEWLETT-PACKARD,33120A,0,8.0-5.0-1.0")
+# What OUTP:LOAD? answers for high impedance.
+HIGH_IMPEDANCE_ANSWER = "+9.90000000000000E+37"
+# The queries APPLy's frequency, amplitude and offset answer, in its order.
+APPLIED = ("FREQ?", "VOLT?", "VOLT:OFFS?")
+
+
+def short_form(mnemonic: str) -> str:
+    """A keyword as a query answers it: its capitals and digits."""
+    short = "".join(c for c in mnemonic if not c.islower())
+    return short or mnemonic
+
+
+def like_a_33120a(header: str, value: str) -> str:
+    """How the generator answers: a number in scientific form, high
+    impedance as 9.9E+37, ON and OFF as 1 and 0, a keyword in its short
+    form."""
+    if header == "OUTP:LOAD" and value.upper().startswith("INF"):
+        return HIGH_IMPEDANCE_ANSWER
+    if value in ("ON", "OFF"):
+        return str(int(value == "ON"))
+    try:
+        return f"{float(value):+.12E}"
+    except ValueError:
+        return short_form(value)
+
+
+class Generator(FakeResource):
+    """A 33120A: APPLy sets the function and, where given, the frequency,
+    amplitude and offset the queries then answer."""
+
+    def _write(self, message: str) -> None:
+        super()._write(message)
+        if not message.startswith("APPL:"):
+            return
+        function, values = message.removeprefix("APPL:").split(" ", 1)
+        self.answers["FUNC:SHAP?"] = short_form(function)
+        for query, value in zip(APPLIED, values.split(","), strict=True):
+            if value != "DEF":
+                self.answers[query] = like_a_33120a(query, value)
+
+
+def generator() -> tuple[HP33120A, Generator]:
+    resource = Generator(idn="HEWLETT-PACKARD,33120A,0,8.0-5.0-1.0", echo=like_a_33120a)
     return HP33120A(FakeManager(resource), RESOURCE).open(), resource
 
 
@@ -140,6 +181,30 @@ def test_a_refused_waveform_raises() -> None:
     resource.refused.add("VOLT:UNIT")
     with pytest.raises(ScpiError, match=UNDEFINED_HEADER.split(",")[1].strip('"')):
         siggen.set_waveform(Waveform(**SINE))
+
+
+def test_a_waveform_set_is_the_waveform_read() -> None:
+    siggen, _ = generator()
+    square = {**SINE, "function": Function.SQUARE, "load": Load.HIGH_IMPEDANCE}
+    siggen.set_waveform(
+        Waveform(**square, unit=Unit.VRMS, offset_v=-0.25, duty_cycle_pct=30.0)
+    )
+    assert siggen.waveform() == WaveformState(
+        function=Function.SQUARE,
+        load=Load.HIGH_IMPEDANCE,
+        frequency_hz=1e3,
+        amplitude=1.0,
+        unit=Unit.VRMS,
+        offset_v=-0.25,
+        duty_cycle_pct=30.0,
+    )
+
+
+def test_the_fake_answers_high_impedance_as_the_generator_does() -> None:
+    siggen, resource = generator()
+    siggen.set_waveform(Waveform(**{**SINE, "load": Load.HIGH_IMPEDANCE}))
+    assert resource.answers["OUTP:LOAD?"] == HIGH_IMPEDANCE_ANSWER
+    assert siggen.get(LOAD) is Load.HIGH_IMPEDANCE
 
 
 def test_waveform_reads_what_the_generator_has() -> None:
