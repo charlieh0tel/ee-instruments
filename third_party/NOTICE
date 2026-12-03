@@ -160,6 +160,12 @@ In `keysight/`.
                              keysight.com serves it (asset 9018-01028).
                              HP-IB programming for the 8560E.
                              SHA-256 49d649f4affd0e74a08b03fe592ab7abdbdfa6ae00a4e96808e9d4a236e965c9.
+  08560-90159.pdf            "Agilent Technologies 8560 E-Series and
+                             EC-Series Spectrum Analyzers Quick
+                             Reference Guide", manufacturing part number
+                             08560-90159, November 2000, as keysight.com
+                             serves it (asset 9018-40390).
+                             SHA-256 36eb2134690177f4ce6c9c8b3a887933b2f18b49da21dfbd076c13c1d75fb095.
   08560-90171.pdf            "Agilent Technologies 8560 E-Series and
                              EC-Series Spectrum Analyzers Calibration
                              Guide", volumes I and II, manual part
@@ -230,6 +236,14 @@ In `keysight/`.
   5991-1103EN.pdf            "InfiniiVision 4000 X-Series Oscilloscopes"
                              data sheet, 5991-1103EN, January 7, 2025.
                              SHA-256 262c7f1dd90c02656ea70f90a5f443e79586fbdc8fc91e25d6a245088ba9d988.
+  85629-90036.pdf            "Agilent Technologies 85629B Test and
+                             Adjustment Module Installation, Operation,
+                             and Service Guide", manufacturing part
+                             number 85629-90036, November 2000, as
+                             keysight.com serves it (asset 9018-40389).
+                             The module whose name begins the third
+                             block of hp/8560E_firmware_971024.bin.
+                             SHA-256 c43037086d341b1174609f1a9d0768430229664f754bf989fbf67ec30e1b75bc.
   8481h-drawing.pdf          "8481H Power Sensor 2D Drawing", 2022, as
                              keysight.com serves it (asset 9018-07269).
                              SHA-256 1ca241c357f06c8b9928e558e524f99513ff497efe0942cc95c832c95ed83e7f.
