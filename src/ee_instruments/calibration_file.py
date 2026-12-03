@@ -4,12 +4,19 @@ what they were made with.
 The file is JSON, an object of:
 
     format      FORMAT, which says what the file is
-    version     VERSION
+    version     VERSION; a version 1 file, which has no measurement and
+                no standard, is read too
     identity    the analyzer's answer to its identity query
     date        when it was read, ISO 8601
     type        the calibration's type, as the analyzer's driver names it
     kit         the calibration kit selected when it was read, as the
                 driver names it, or null
+    measurement what was measured when it was read, a Measurement, or
+                null: a response calibration is of one measurement, and
+                corrects no other
+    standard    what a response calibration measured, as the driver names
+                it, or null: no analyzer is asked, so whoever saves the
+                file says
     stimulus    the sweep the calibration was made at: sweep, start, stop,
                 points, power_dbm, if_bandwidth_hz, sweep_time_s
     arrays      the error coefficient arrays by number, "01" first, each a
@@ -24,10 +31,14 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any, Self
 
-from ee_instruments.network_analyzer import StimulusState, Sweep
+from ee_instruments.network_analyzer import Measurement, StimulusState, Sweep
 
 FORMAT = "ee-instruments network analyzer calibration"
-VERSION = 1
+# The version written.
+VERSION = 2
+# The version without `measurement` and `standard`.
+VERSION_WITHOUT_MEASUREMENT = 1
+VERSIONS = (VERSION_WITHOUT_MEASUREMENT, VERSION)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -42,6 +53,10 @@ class SavedCalibration:
     stimulus: StimulusState
     # The error coefficient arrays in the analyzer's order, a value a point.
     arrays: tuple[tuple[complex, ...], ...]
+    # What was measured when it was read; None if the file does not say.
+    measurement: Measurement | None = None
+    # What a response calibration measured, as the driver names it.
+    standard: str | None = None
 
     def json(self) -> str:
         """The file's text, an array a line."""
@@ -52,6 +67,8 @@ class SavedCalibration:
             "date": self.when.isoformat(timespec="seconds"),
             "type": self.type,
             "kit": self.kit,
+            "measurement": self.measurement,
+            "standard": self.standard,
             "stimulus": {**asdict(self.stimulus), "sweep": str(self.stimulus.sweep)},
         }
         arrays = ",\n".join(
@@ -67,7 +84,7 @@ class SavedCalibration:
     @classmethod
     def parse(cls, text: str) -> Self:
         """A file's text as a calibration.  Raises ValueError for text
-        that is not JSON, not this format or version, a field missing or
+        that is not JSON, not this format or a version of it, a field missing or
         of the wrong type, a number not finite, or arrays not numbered
         from 01 without a gap."""
         try:
@@ -76,11 +93,23 @@ class SavedCalibration:
             raise ValueError(f"not JSON: {error}") from error
         if not isinstance(file, dict) or file.get("format") != FORMAT:
             raise ValueError(f"not a file of the format {FORMAT!r}")
-        if file.get("version") != VERSION:
-            raise ValueError(f"version {file.get('version')!r}: not {VERSION}")
-        kit = file.get("kit")
-        if kit is not None and not isinstance(kit, str):
-            raise ValueError(f"kit is not a string or null: {kit!r}")
+        version = file.get("version")
+        if isinstance(version, bool) or version not in VERSIONS:
+            raise ValueError(
+                f"version {version!r}: not one of {', '.join(map(str, VERSIONS))}"
+            )
+        kit = _optional_string(file, "kit")
+        measurement, standard = None, None
+        if version != VERSION_WITHOUT_MEASUREMENT:
+            for key in ("measurement", "standard"):
+                if key not in file:
+                    raise ValueError(f"{key} is missing")
+            standard = _optional_string(file, "standard")
+            name = _optional_string(file, "measurement")
+            try:
+                measurement = None if name is None else Measurement(name)
+            except ValueError as error:
+                raise ValueError(f"measurement: {error}") from error
         try:
             when = datetime.fromisoformat(_string(file, "date"))
         except ValueError as error:
@@ -92,6 +121,8 @@ class SavedCalibration:
             kit=kit,
             stimulus=_stimulus(file.get("stimulus")),
             arrays=_arrays(file.get("arrays")),
+            measurement=measurement,
+            standard=standard,
         )
 
 
@@ -99,6 +130,13 @@ def _string(table: dict[str, Any], key: str) -> str:
     value = table.get(key)
     if not isinstance(value, str):
         raise ValueError(f"{key} is not a string: {value!r}")
+    return value
+
+
+def _optional_string(table: dict[str, Any], key: str) -> str | None:
+    value = table.get(key)
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{key} is not a string or null: {value!r}")
     return value
 
 
