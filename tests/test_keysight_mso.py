@@ -50,7 +50,7 @@ from ee_instruments.keysight_mso import (
     TimeReference,
     TriggerMode,
 )
-from ee_instruments.scpi import ScpiError
+from ee_instruments.scpi import ScpiError, SettingsMismatch
 
 RESOURCE = "TCPIP::scope::5025::SOCKET"
 
@@ -971,13 +971,22 @@ def test_prepare_channel_raises_on_a_refused_ratio() -> None:
         scope.prepare_channel(1, attenuation=10.0)
 
 
-def test_prepare_channel_reports_an_impedance_the_scope_did_not_take() -> None:
+def test_prepare_channel_raises_on_an_impedance_the_scope_did_not_take() -> None:
     scope, resource = unidentified_probe(1)
     resource.echo = lambda header, value: (
         "ONEM" if header == ":CHANnel1:IMPedance" else like_a_scope(header, value)
     )
-    probe = scope.prepare_channel(1, input=Input.DC_FIFTY)
-    assert probe == ("NONE", 1.0, "ONEM")
+    with pytest.raises(SettingsMismatch, match="CHAN1: impedance: expected FIFTy"):
+        scope.prepare_channel(1, input=Input.DC_FIFTY)
+
+
+def test_prepare_channel_raises_on_a_ratio_the_scope_did_not_take() -> None:
+    scope, resource = unidentified_probe(1)
+    resource.echo = lambda header, value: (
+        "+1.00E+00" if header == ":CHANnel1:PROBe" else like_a_scope(header, value)
+    )
+    with pytest.raises(SettingsMismatch, match="probe ratio: expected 10.0"):
+        scope.prepare_channel(1, attenuation=10.0)
 
 
 def test_prepare_channel_checks_the_ratio_before_sending() -> None:
