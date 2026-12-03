@@ -31,9 +31,9 @@ An answer left unread stops the analyzer taking commands, and the next
 query would be answered with it.  So open() checks that `ID?` answers a
 model number; if not it reads what waits (drain(), half a second for each
 answer, no device clear) and checks again, and raises InstrumentError if
-that does not help.  Not tried: what the analyzer does with the `ID?` sent
-while an answer waits, and whether the serial poll drain() ends with is
-all the gateway refuses after the read that timed out.
+that does not help.  Tried with one `ZRDWR?` answer left waiting: the
+next open read it and the `ID?` answer after it, about 10 s through the
+gateway, and the open after that was in step.
 
 The limits are the 8560E's.  The other models of the family (8561E to 8565E,
 and the EC series) take the same commands over other frequency ranges, and
@@ -77,10 +77,12 @@ Tried on an 8560E (options 002 and 007, firmware 971024) through an E5810A:
   Option 002 has not.
 
 Not tried: an amplitude unit other than dBm; a sweep waiting for an
-external trigger; `dump-rom` to its end; restore_state() with a value
-other than the analyzer's own, or on an analyzer without Option 002; an
-error that is not a programming error appearing after open(); drain(), and
-open() with an answer left waiting.
+external trigger; restore_state() with a value other than the analyzer's
+own, or on an analyzer without Option 002; an error that is not a
+programming error appearing after open().  `dump-rom` ran to its end in
+4 h 24 min (third_party/hp/8560E_firmware_971024.bin); hardware errors 204
+and 203 were each listed once on the way and the bytes read then were the
+same when read again.
 
 The manual has no query for whether the attenuation, a bandwidth or the sweep
 time is coupled (AUTO) or manual, so sweep() does not say.  It gives no
