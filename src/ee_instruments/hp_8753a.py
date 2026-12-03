@@ -59,6 +59,11 @@ Settings are for the active channel, which set_channel() selects and no
 query reads.  Calibration is not done here; set_correction() turns an
 existing one on or off (CORR, appendix A).
 
+channel() is the active channel as this driver last made it, not as the
+analyzer reports it: 1 after preset() (table A-1), what set_channel() set,
+and None when not known, as on open.  The front panel can change it
+unseen.
+
 The manual does not say, so to check on an instrument:
 - whether the answer to OUTPERRO is one message, number then text, and
   what separates them; errors() takes the first number in what it reads;
@@ -190,6 +195,8 @@ FASTEST_S = 0.0
 MIN_LOG_RATIO = 4.0
 MARKERS = range(1, 5)
 CHANNELS = (1, 2)
+# The active channel after a preset (table A-1).
+PRESET_CHANNEL = 1
 # The most sweeps NUMG takes (appendix A).
 MAX_SWEEPS = 999
 # A number as the analyzer writes one, its exponent of two digits at most
@@ -549,6 +556,9 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
     SWEEP_TIME_RANGE_S = (0.01, 86400.0)
     AVERAGING_FACTOR_RANGE = (0, 999)
 
+    # The active channel as last made here; None when not known.
+    _channel: int | None = None
+
     def _cleared(self) -> None:
         self.write("CLES")
 
@@ -610,7 +620,9 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         """The preset state (appendix A, table A-1), waited for.  It
         empties the error queue, turns correction off and leaves the
         analyzer sweeping."""
+        self._channel = None
         self._complete(PRESET, PRESET_WAIT_S)
+        self._channel = PRESET_CHANNEL
 
     def test_set(self) -> bool:
         """Whether an HP 85046A/B S-parameter test set is connected."""
@@ -621,7 +633,9 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         here is of."""
         if channel not in CHANNELS:
             raise ValueError(f"channel {channel}: not one of {CHANNELS}")
+        self._channel = None
         self.set(f"CHAN{channel}")
+        self._channel = channel
 
     def check_stimulus(self, stimulus: Stimulus) -> None:
         """As NetworkAnalyzer's, and a log sweep's two octaves."""
@@ -918,6 +932,12 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         """The frequency of a power or CW time sweep."""
         return self.get(CW_FREQUENCY_HZ)
 
+    def channel(self) -> int | None:
+        """The active channel as last made here, by preset() or
+        set_channel(); None when not known.  Not read from the analyzer,
+        which has no query for it: the front panel can change it unseen."""
+        return self._channel
+
     def stimulus_values(self) -> list[float]:
         """Each point's stimulus value, in the sweep's unit
         (STIMULUS_UNITS): dBm in a power sweep; seconds in a CW time
@@ -985,6 +1005,8 @@ def _state(vna: HP8753A, args: argparse.Namespace) -> None:
     print(f"correction {'on' if vna.correction() else 'off'}")
     print("sweeping" if vna.continuous() else "holding")
     print(f"S-parameter test set: {'yes' if vna.test_set() else 'no'}")
+    channel = "not known" if vna.channel() is None else vna.channel()
+    print(f"active channel as last set here: {channel}")
 
 
 def _stimulus(vna: HP8753A, args: argparse.Namespace) -> None:

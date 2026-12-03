@@ -804,6 +804,7 @@ def test_cli_state_prints_the_settings(
         "correction off",
         "sweeping",
         "S-parameter test set: yes",
+        "active channel as last set here: not known",
     ]
 
 
@@ -1424,3 +1425,43 @@ def test_cli_touchstone_refuses_a_sweep_at_one_frequency_before_sweeping(
         cli(monkeypatch, "touchstone", str(file), resource=resource)
     assert "OPC?;SING;" not in resource.written
     assert not file.exists()
+
+
+def test_the_channel_is_what_was_last_set_here_and_not_known_on_open() -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    assert vna.channel() is None
+    assert sent(resource, since) == []
+    vna.set_channel(2)
+    assert vna.channel() == 2
+    vna.preset()
+    assert vna.channel() == 1
+
+
+def test_a_channel_that_was_refused_is_not_known() -> None:
+    vna, resource = analyzer()
+    vna.set_channel(1)
+    resource.errors.append(SYNTAX_ERROR)
+    with pytest.raises(InstrumentError):
+        vna.set_channel(2)
+    assert vna.channel() is None
+    vna.set_channel(1)
+    with pytest.raises(ValueError, match="channel 3"):
+        vna.set_channel(3)
+    assert vna.channel() == 1
+
+
+def test_a_preset_that_does_not_finish_leaves_the_channel_not_known() -> None:
+    vna, resource = analyzer()
+    vna.set_channel(2)
+    resource.silent.add("PRES")
+    with pytest.raises(TimeoutError):
+        vna.preset()
+    assert vna.channel() is None
+
+
+def test_the_channel_is_each_analyzers_own() -> None:
+    vna, _ = analyzer()
+    other, _ = analyzer()
+    vna.set_channel(2)
+    assert other.channel() is None

@@ -133,7 +133,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   no query reads.  `set_power_sweep()` (`PowerSweep`) and
   `set_cw_time_sweep()` (`CwTimeSweep`) set the sweeps at one frequency;
   `stimulus_values()` is then each point's dBm or seconds, where
-  `frequencies_hz()` raises; `cw_frequency_hz()`
+  `frequencies_hz()` raises; `cw_frequency_hz()`.  `channel()` is the
+  active channel as the driver last made it (1 after `preset()`, what
+  `set_channel()` set, `None` when not known), not read from the
+  analyzer, which has no query for it
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (THD, THD+N, SINAD, with its filters), nothing read back; refuses an
   integration time or aperture outside its limits; `configure_trigger()` also
@@ -355,7 +358,8 @@ trigger window is derived, what was verified on the scope) and
   being its factory address).  Not tried on an instrument.  Settings are
   of the active channel (`channel 1|2`):
   - `identify`, `errors` (print and empty the error queue), `preset`,
-    `state` (the settings read back)
+    `state` (the settings read back, and the active channel if this run
+    set it: no query reads it)
   - `stimulus --start HZ --stop HZ` or `--center HZ --span HZ`, with
     `--points`, `--power DBM`, `--if-bandwidth HZ`, `--sweep-time S`
     (the fastest when not given) and `--log`; what is not given is the
