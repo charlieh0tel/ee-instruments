@@ -194,6 +194,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   (it starts with `TINT`), `reference()` and `reference_auto()`.
   `read_ti()` is one interval in seconds, or `None` when no pulse came
   within the measurement timeout
+- **touchstone** -- `touchstone()` makes a Touchstone version 1 file's
+  text (`.s1p`, `.s2p`) from frequencies and S-parameters: option line
+  `# HZ S RI R 50`, comment lines first, a two-port line in the order
+  S11 S21 S12 S22; `ports_of()` is a suffix's number of ports
 
 [bench/](bench/) has a script per instrument that exercises it on the bench
 (`uv run python bench/hp_436a.py [RESOURCE]`); the drivers' tests use fakes.
