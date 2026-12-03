@@ -393,7 +393,7 @@ def test_check_errors_raises_the_error_it_is_given() -> None:
     instrument = opened(resource)
     resource.errors.append(UNDEFINED_HEADER)
     with pytest.raises(SettingsMismatch, match="setup failed: -113"):
-        instrument.check_errors("setup failed", SettingsMismatch)
+        instrument.check_errors("setup failed", raises=SettingsMismatch)
 
 
 def test_clear_errors_logs_what_it_drops(caplog: pytest.LogCaptureFixture) -> None:

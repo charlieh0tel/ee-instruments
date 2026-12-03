@@ -1081,7 +1081,7 @@ def test_prepare_channel_sets_the_input_and_reports_it() -> None:
         ":CHANnel2:PROBe 10.0",
     ]
     assert ":CHANnel2:DISPlay ON" in written
-    scope.check_probe(2, probe)
+    scope.check_probe(2, before=probe)
 
 
 def test_prepare_channel_without_a_reset_or_an_input() -> None:
@@ -1139,11 +1139,11 @@ def test_check_probe_raises_on_a_change() -> None:
     probe = scope.prepare_channel(1, reset=False)
     resource.answers[":CHANnel1:PROBe?"] = "+10.0E+00"
     with pytest.raises(RuntimeError, match="probe settings changed"):
-        scope.check_probe(1, probe)
+        scope.check_probe(1, before=probe)
 
 
 def test_timebase_spanning_centers_the_window() -> None:
-    timebase = Timebase.spanning(-34e-6, 6e-6)
+    timebase = Timebase.spanning(start_s=-34e-6, end_s=6e-6)
     assert timebase.scale_s == pytest.approx(4e-6)
     assert timebase.position_s == pytest.approx(-14e-6)
     assert timebase.reference is TimeReference.CENTER
@@ -1509,8 +1509,8 @@ def test_cli_prints_the_error_queue(
     )
     original = KeysightMSO.open
 
-    def open_then_queue(self: KeysightMSO, attempts: int = 3) -> KeysightMSO:
-        scope = original(self, attempts)
+    def open_then_queue(self: KeysightMSO, *, attempts: int = 3) -> KeysightMSO:
+        scope = original(self, attempts=attempts)
         resource.errors.append(UNDEFINED_HEADER)
         return scope
 

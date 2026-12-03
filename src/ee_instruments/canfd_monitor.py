@@ -156,7 +156,7 @@ def main() -> int:
         )
         scope.setup_canfd_decode(bus, channel=args.channel, trigger=args.trigger)
         print("probe {}, {:g}:1, {}".format(*probe))
-        scope.check_probe(args.channel, probe)
+        scope.check_probe(args.channel, before=probe)
         print(
             f"decoding CAN FD {rates} on CHAN{args.channel} at {level:+g} V, "
             f"triggering on {args.trigger}"

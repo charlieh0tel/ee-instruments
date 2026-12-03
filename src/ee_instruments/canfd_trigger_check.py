@@ -193,17 +193,20 @@ def _setup_capture(
         scope.set_glitch_trigger(trigger)
         # With the CAN lister showing, this is a settings conflict.
         scope.set_main_timebase()
-        span = (-GLITCH_BEFORE_BITS / args.nominal, GLITCH_AFTER_BITS / args.data)
+        start_s, end_s = (
+            -GLITCH_BEFORE_BITS / args.nominal,
+            GLITCH_AFTER_BITS / args.data,
+        )
     else:
         scope.setup_canfd_decode(trigger, channel=args.channel, trigger=CanTrigger.SOF)
         scope.stop()
         # Decoding every segment into the lister kept the scope busy for
         # over 30 s after the capture; the trigger doesn't need it.
         scope.set_decode_display(bus=True, lister=False)
-        span = (-SOF_BEFORE_BITS / args.nominal, SOF_AFTER_BITS / args.nominal)
-    scope.set_timebase(Timebase.spanning(*span))
+        start_s, end_s = -SOF_BEFORE_BITS / args.nominal, SOF_AFTER_BITS / args.nominal
+    scope.set_timebase(Timebase.spanning(start_s=start_s, end_s=end_s))
     scope.set_segmented(args.segments)
-    scope.check_probe(args.channel, probe)
+    scope.check_probe(args.channel, before=probe)
 
 
 @contextlib.contextmanager
