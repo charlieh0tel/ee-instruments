@@ -512,7 +512,10 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
 [bench/](bench/) has a script for most instruments that exercises it on
 the bench (`uv run python bench/hp_436a.py [RESOURCE]`; none for
 hp_53132a, keysight_53230a, e5810a, agilent_82357); the drivers' tests use
-fakes.  `bench/hp_8753a.py` presets nothing and changes no stimulus.
+fakes.  Without a resource a script opens its driver module's
+`DEFAULT_RESOURCE`, which every driver module has: the bench's
+instrument, or the address the model ships at behind the bench's
+gateway.  `bench/hp_8753a.py` presets nothing and changes no stimulus.
 
 Manuals are in [third_party/](third_party/); see its
 [NOTICE](third_party/NOTICE) for sources and licensing.

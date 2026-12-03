@@ -24,7 +24,6 @@ from typing import TextIO
 
 from ee_instruments import hp_436a, hp_8662a, rs_smb100a
 from ee_instruments.rf_sensor import (
-    DEFAULT_POWER_METER_RESOURCE,
     RF_SENSORS,
     CalPoint,
     SensorInfo,
@@ -38,8 +37,6 @@ from ee_instruments.rf_sensor import (
 from ee_instruments.scpi import resource_manager
 from ee_instruments.signal_generator import SignalGenerator
 
-DEFAULT_RS_SMB100A_SIG_GEN_RESOURCE = "TCPIP::rssmb100a180609.local::INSTR"
-DEFAULT_HP_8663A_SIG_GEN_RESOURCE = "TCPIP::e5810a::gpib0,25::INSTR"
 # --siggen names, as the run files name them.
 HP_8663A = "hp8663a"
 RS_SMB100A = "rssmb100a"
@@ -166,9 +163,9 @@ def run_record(
 
 def open_siggen(name: str) -> SignalGenerator:
     if name == RS_SMB100A:
-        resource = DEFAULT_RS_SMB100A_SIG_GEN_RESOURCE
+        resource = rs_smb100a.DEFAULT_RESOURCE
         return rs_smb100a.RhodeSchwarzSMB100A(resource_manager(resource), resource)
-    resource = DEFAULT_HP_8663A_SIG_GEN_RESOURCE
+    resource = hp_8662a.DEFAULT_RESOURCE
     return hp_8662a.HP8663A(resource_manager(resource), resource)
 
 
@@ -222,7 +219,7 @@ def run(
     siggy = open_siggen(siggy_name)
     levels_dBm, points = plan(sensor_info, siggy)
 
-    power_meter_resource = DEFAULT_POWER_METER_RESOURCE
+    power_meter_resource = hp_436a.DEFAULT_RESOURCE
     yyyymmdd = datetime.datetime.now().astimezone().strftime("%Y%m%d")
     output = out_dir / (
         f"sensor_{sensor_info.model}_SN{sensor_info.serial}_{siggy_name}_{yyyymmdd}"

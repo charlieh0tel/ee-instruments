@@ -51,6 +51,9 @@ from ee_instruments.scpi import (
     keyword,
 )
 
+# The address a generator ships at (user's guide 33120-90006), behind the
+# bench's gateway.
+DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,10::INSTR"
 # What a query of the termination answers for high impedance, at least.
 HIGH_IMPEDANCE_OHM = 9.9e37
 # Duty cycle limits, percent, and the narrower ones above a frequency.

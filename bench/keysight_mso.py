@@ -7,14 +7,14 @@ to scope.png.
 import sys
 import time
 
-from ee_instruments.keysight_mso import KeysightMSO, Measurement
+from ee_instruments.keysight_mso import DEFAULT_RESOURCE, KeysightMSO, Measurement
 from ee_instruments.scpi import resource_manager
 
 
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
-    resource_name = argv[1] if len(argv) >= 2 else "TCPIP::a-mx4054a-10545.local::INSTR"
+    resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
 
     with KeysightMSO(resource_manager(resource_name), resource_name) as scope:
         print("stopping")
