@@ -32,7 +32,9 @@ sweeps a span in 100 s at most.
 
 Tried on an 8560E (options 002 and 007, firmware 971024) through an E5810A:
 
-- every command and getter here; a sweep, its peak and its 601-point trace,
+- every command and getter here, and each verb of the command; plot(),
+  8 kB of HP-GL in one message after 4.5 s; a sweep, its peak and its
+  601-point trace,
   which takes 1.1 s to read; zero span, where `FA?` and `FB?` both answer
   the center frequency;
 - a value out of range is taken without an error and clamped or rounded
@@ -47,7 +49,11 @@ Tried on an 8560E (options 002 and 007, firmware 971024) through an E5810A:
 - a sweep that timed out is ended by the device clear, which presets the
   analyzer.
 
-Not tried: a signal at the input, an amplitude unit other than dBm, a sweep
+- its 300 MHz calibrator, cabled to the input, read 300.000 MHz at -10.7
+  to -10.8 dBm at every resolution bandwidth, attenuation and reference
+  level tried.
+
+Not tried: an amplitude unit other than dBm, a sweep
 waiting for an external trigger.
 
 The manual has no query for whether the attenuation, a bandwidth or the sweep
@@ -55,11 +61,19 @@ time is coupled (AUTO) or manual, so sweep() does not say.  It gives no
 least span but zero; 100 Hz is from its description of `FB`.
 """
 
+import argparse
+import dataclasses
+import json
 import logging
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Self, TypeVar
 
+import pyvisa
+
+from ee_instruments.hpgl import svg
 from ee_instruments.scpi import (
     FLOAT,
     INT,
@@ -74,6 +88,7 @@ from ee_instruments.spectrum_analyzer import (
     Detector,
     Marker,
     SpectrumAnalyzer,
+    StartStop,
     Sweep,
     SweepState,
     Trace,
@@ -207,6 +222,96 @@ TAKE_SWEEP = "TS;"
 PEAK_SEARCH = "MKPK HI;"
 # Trace data as numbers in the amplitude unit.
 PARAMETER_FORMAT = "TDF P;"
+# Plot the display between the plotter's scaling points, as an HP 7475A has
+# them for A-size paper; the analyzer then talks HP-GL when addressed.
+PLOT = "PLOT 250,279,10250,7479;"
+# How long the plot may take to start coming; it took 4.5 s.
+PLOT_TIMEOUT_S = 30.0
+
+# What dump() asks.  The calibration first: the reference level
+# calibration, the elapsed time in hours, the reference, the preselector
+# DAC number, amplitude correction, the external mixer's conversion loss
+# and the tracking generator's tracking adjusts and level (Option 002).
+CALIBRATION_QUERIES = (
+    "ID?",
+    "SER?",
+    "REV?",
+    "ERR?",
+    "RLCAL?",
+    "ET?",
+    "FREF?",
+    "PSDAC?",
+    "AMPCOR?",
+    "AMPCORSIZE?",
+    "AMPCORDATA?",
+    "CNVLOSS?",
+    "SRCCRSTK?",
+    "SRCFINTK?",
+    "SRCPWR?",
+    "SRCPOFS?",
+    "SRCPSTP?",
+    "SRCPSWP?",
+    "ADJIF?",
+)
+# The frequency diagnostics an 8560E answers.
+DIAGNOSTIC_QUERIES = tuple(
+    f"FDIAG {what},?" for what in ("LO", "SMP", "HARM", "MROLL", "RAWOSC", "POSTSC")
+)
+# The state: the settings whose query takes no argument and measures
+# nothing.
+STATE_MNEMONICS = (
+    "CF",
+    "SP",
+    "FA",
+    "FB",
+    "SS",
+    "FOFFSET",
+    "RL",
+    "ROFFSET",
+    "AT",
+    "AUNITS",
+    "LG",
+    "RB",
+    "RBR",
+    "VB",
+    "VBR",
+    "ST",
+    "DET",
+    "COUPLE",
+    "SWPCPL",
+    "SWPOUT",
+    "TM",
+    "TRIGPOL",
+    "VAVG",
+    "VTL",
+    "TH",
+    "DL",
+    "SQUELCH",
+    "DEMOD",
+    "DEMODAGC",
+    "DEMODT",
+    "DLYSWP",
+    "GATE",
+    "GATECTL",
+    "GD",
+    "GL",
+    "GP",
+    "GRAT",
+    "ANNOT",
+    "TDF",
+    "RQS",
+    "MXRMODE",
+    "MBIAS",
+    "HNLOCK",
+    "NRL",
+    "NRPOS",
+    "NORMLIZE",
+    "PLOTORG",
+    "PLOTSRC",
+    "PSTATE",
+    "PWRBW",
+)
+STATE_QUERIES = tuple(f"{mnemonic}?" for mnemonic in STATE_MNEMONICS)
 # Answered 1 once every command before it is done.
 DONE = "DONE?;"
 # Answered with the error codes, which it clears.
@@ -401,6 +506,37 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             unit=self.get(AMPLITUDE_UNIT),
         )
 
+    def plot(self) -> str:
+        """The display as HP-GL, for a plotter: the analyzer has no bitmap
+        dump.  ee_instruments.hpgl draws it.  Raises TimeoutError, after a
+        device clear, which presets, if none comes."""
+        self.write(PLOT)
+        resource = self._resource()
+        saved, resource.timeout = resource.timeout, PLOT_TIMEOUT_S * MS_PER_S
+        try:
+            return self.read()
+        except TimeoutError:
+            self.settle()
+            raise
+        finally:
+            resource.timeout = saved
+
+    def dump(self) -> dict[str, str | None]:
+        """Each of CALIBRATION_QUERIES, DIAGNOSTIC_QUERIES and STATE_QUERIES
+        and its answer as received; None, after a device clear, which
+        presets, for one not answered.  It is not the calibration constants
+        the analyzer keeps inside: the user's guide has no query for them."""
+        answers: dict[str, str | None] = {}
+        for query in (*CALIBRATION_QUERIES, *DIAGNOSTIC_QUERIES, *STATE_QUERIES):
+            try:
+                answers[query] = self.query(query + TERMINATOR)
+            except TimeoutError:
+                logger.warning("%s: %s not answered", self.resource_name, query)
+                self.settle()
+                answers[query] = None
+        self.clear_errors()
+        return answers
+
     def trace(self) -> Trace:
         """Trace A, its 601 points.  Raises ValueError for an answer of
         any other number of points."""
@@ -411,3 +547,155 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             amplitudes=self.get(TRACE_A),
             unit=self.get(AMPLITUDE_UNIT),
         )
+
+
+def _identify(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    print(analyzer.identity())
+    print(f"serial number {analyzer.serial_number()}")
+    print(f"firmware {analyzer.firmware_revision()}")
+
+
+def _errors(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """Every error code listed, the hardware's and the programming ones."""
+    for code in analyzer._error_codes():
+        print(code)
+
+
+def _preset(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    analyzer.preset()
+
+
+def _state(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    for name, value in dataclasses.asdict(analyzer.sweep()).items():
+        print(f"{name}: {value}")
+
+
+def _frequency(args: argparse.Namespace) -> CenterSpan | StartStop:
+    """The sweep's frequencies from --center and --span or --start and
+    --stop; raises ValueError for neither pair or a mix."""
+    ends, middle = (args.start, args.stop), (args.center, args.span)
+    if all(v is not None for v in middle) and all(v is None for v in ends):
+        return CenterSpan(center_hz=args.center, span_hz=args.span)
+    if all(v is not None for v in ends) and all(v is None for v in middle):
+        return StartStop(start_hz=args.start, stop_hz=args.stop)
+    raise ValueError("give --center and --span, or --start and --stop")
+
+
+def _sweep(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """Set a sweep, take it, and print its peak."""
+    analyzer.set_sweep(
+        Sweep(
+            frequency=_frequency(args),
+            reference_level_dBm=args.reference_level,
+            detector=args.detector,
+            attenuation_dB=args.attenuation,
+            resolution_bandwidth_hz=args.rbw,
+            video_bandwidth_hz=args.vbw,
+            sweep_time_s=args.sweep_time,
+        )
+    )
+    analyzer.take_sweep(timeout_s=args.wait)
+    _peak(analyzer, args)
+
+
+def _peak(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    marker = analyzer.peak()
+    print(f"{marker.frequency_hz:.1f} Hz {marker.amplitude} {marker.unit}")
+
+
+def _trace(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """Trace A as CSV: a frequency and an amplitude a line."""
+    trace = analyzer.trace()
+    lines = [f"frequency_hz,amplitude_{trace.unit}"]
+    lines += [
+        f"{frequency:.1f},{amplitude}"
+        for frequency, amplitude in zip(
+            trace.frequencies_hz, trace.amplitudes, strict=True
+        )
+    ]
+    text = "\n".join(lines) + "\n"
+    if args.file is None:
+        sys.stdout.write(text)
+    else:
+        args.file.write_text(text, encoding="ascii")
+
+
+def _dump(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    text = json.dumps(analyzer.dump(), indent=1) + "\n"
+    if args.file is None:
+        sys.stdout.write(text)
+    else:
+        args.file.write_text(text, encoding="ascii")
+
+
+def _grab(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """The raw HP-GL is written first: it is kept even if it cannot be
+    drawn."""
+    hpgl = analyzer.plot()
+    if args.hpgl is not None:
+        args.hpgl.write_text(hpgl, encoding="ascii")
+    picture = svg(hpgl)
+    if args.file is None:
+        sys.stdout.write(picture)
+    else:
+        args.file.write_text(picture, encoding="ascii")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="An HP 8560E spectrum analyzer, by HP-IB.  Opening it"
+        " sends no device clear, so the front panel's setup stays."
+    )
+    parser.add_argument(
+        "--analyzer",
+        metavar="RESOURCE",
+        default=DEFAULT_RESOURCE,
+        help=f"VISA resource (default {DEFAULT_RESOURCE})",
+    )
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print the model, serial and firmware")
+    verb.set_defaults(act=_identify)
+    verb = verbs.add_parser("errors", help="print and clear the error codes")
+    verb.set_defaults(act=_errors)
+    verb = verbs.add_parser("preset", help="the preset state")
+    verb.set_defaults(act=_preset)
+    verb = verbs.add_parser("state", help="print the sweep's settings read back")
+    verb.set_defaults(act=_state)
+
+    verb = verbs.add_parser("sweep", help="set a sweep, take it, print its peak")
+    for name in ("center", "span", "start", "stop"):
+        verb.add_argument(f"--{name}", type=float, metavar="HZ")
+    verb.add_argument("--reference-level", type=float, default=0.0, metavar="DBM")
+    verb.add_argument(
+        "--detector", type=Detector, choices=list(Detector), default=Detector.NORMAL
+    )
+    verb.add_argument("--attenuation", type=int, metavar="DB", help="default: auto")
+    verb.add_argument("--rbw", type=float, metavar="HZ", help="default: auto")
+    verb.add_argument("--vbw", type=float, metavar="HZ", help="default: auto")
+    verb.add_argument("--sweep-time", type=float, metavar="S", help="default: auto")
+    verb.add_argument(
+        "--wait", type=float, metavar="S", help="default: the sweep time and 10 s"
+    )
+    verb.set_defaults(act=_sweep)
+    verb = verbs.add_parser("peak", help="print the highest point of the trace")
+    verb.set_defaults(act=_peak)
+    verb = verbs.add_parser("trace", help="write trace A as CSV")
+    verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
+    verb.set_defaults(act=_trace)
+    verb = verbs.add_parser(
+        "dump", help="write the calibration values and the state, as JSON"
+    )
+    verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
+    verb.set_defaults(act=_dump)
+    verb = verbs.add_parser("grab", help="write the screen, an SVG drawn from HP-GL")
+    verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
+    verb.add_argument("--hpgl", type=Path, metavar="FILE", help="the raw HP-GL too")
+    verb.set_defaults(act=_grab)
+    args = parser.parse_args(argv)
+    with HP8560E(pyvisa.ResourceManager("@py"), args.analyzer) as analyzer:
+        args.act(analyzer, args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
