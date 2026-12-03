@@ -3,7 +3,7 @@ import math
 import time
 from collections.abc import Callable
 from enum import StrEnum
-from typing import Self
+from typing import Any, Self
 
 import pytest
 import pyvisa
@@ -17,6 +17,7 @@ from ee_instruments.scpi import (
     INT,
     MAX_ERRORS,
     MAX_STALE,
+    Codec,
     Connection,
     EndlessOutput,
     Parameter,
@@ -479,10 +480,35 @@ def test_a_parameter_makes_its_command_and_query() -> None:
     assert LEVEL.query() == "INP1:LEV?"
 
 
-@pytest.mark.parametrize("value", [True, math.nan, math.inf])
+@pytest.mark.parametrize("value", [True, math.nan, math.inf, 10**400, "1.0", None])
 def test_a_float_that_is_not_a_finite_number_is_refused(value: float) -> None:
     with pytest.raises(ValueError, match="finite"):
         LEVEL.command(value)
+
+
+def test_a_keyword_of_another_type_is_refused() -> None:
+    codec: Codec[Any] = COUPLING.codec
+    with pytest.raises(ValueError, match="not a Coupling"):
+        codec.format("GROund")
+
+
+@pytest.mark.parametrize(
+    ("answer", "value"),
+    [
+        ("12345678901234567891", 12345678901234567891),
+        ("+1.2345678901234567891E+19", 12345678901234567891),
+        (" -3. ", -3),
+        ("2E3", 2000),
+    ],
+)
+def test_an_integer_is_parsed_exactly(answer: str, value: int) -> None:
+    assert INT.parse(answer) == value
+
+
+@pytest.mark.parametrize("answer", ["1_0", "", "inf", "nan", "0x10", "1.5", "1e-1"])
+def test_what_is_not_an_integer_is_refused(answer: str) -> None:
+    with pytest.raises(ValueError, match="not a"):
+        INT.parse(answer)
 
 
 def test_a_bool_is_refused_as_an_integer() -> None:
@@ -502,7 +528,13 @@ def test_get_reads_a_boolean(answer: str, value: bool) -> None:
 
 @pytest.mark.parametrize(
     ("answer", "value"),
-    [("GRO", Coupling.GROUND), ("ground", Coupling.GROUND), ("DC", Coupling.DC)],
+    [
+        ("GRO", Coupling.GROUND),
+        ("ground", Coupling.GROUND),
+        ("DC", Coupling.DC),
+        ("'GRO'", Coupling.GROUND),
+        ('"DC"', Coupling.DC),
+    ],
 )
 def test_get_reads_a_keyword_long_or_short(answer: str, value: Coupling) -> None:
     resource = FakeResource()
