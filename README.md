@@ -422,8 +422,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   A level below the range the level error is specified over (below
   -120 dBm on the one tried) is taken, and the generator's "Level
   Underrange" notice is logged, not raised.
-  Tried on an SMB100A over the LAN and over GPIB on an 82357B adapter;
-  not over USB
+  Tried on an SMB100A over the LAN, over GPIB on an 82357B adapter and
+  over USB
 - **signal_generator** -- `SignalGenerator`, the interface every generator
   implements: frequency, power, output and internal FM, each model's ranges checked
   before anything is sent
@@ -432,7 +432,10 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   message-based instrument
   of any command language, which supplies `errors()` and `wait()`, and
   `ScpiInstrument`, the base for SCPI drivers: device clear,
-  stale-output flush and error-queue drain on open; `reset()` (`*RST`,
+  stale-output flush and error-queue drain on open (over USB pyvisa-py
+  has no device clear, serial poll or go to local: the clear is logged
+  and left out, seen on an SMB100A; a USB instrument needs a udev rule
+  for its vendor and product ID); `reset()` (`*RST`,
   waited for); `settle()`, after a timed-out read, aborts the pending
   operation where the resource can (its own `abort()`, or, for a driver
   whose `ABORT_CHANNEL` is true, `vxi11_link`), then a device

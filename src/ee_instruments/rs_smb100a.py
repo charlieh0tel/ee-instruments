@@ -18,8 +18,11 @@ refused: fm() shows what the generator has.  The first level below
 Underrange", and was taken all the same (`:POW?` answered it; the lowest
 is -145 dBm): set_power() logs that and does not raise.  A read with
 nothing to say is a TimeoutError after the timeout, and settle() then has
-the generator answering.  Not tried: over USB; system_preset() and
-reset().
+the generator answering.  Over USB (`USB0::0x0AAD::0x0054::<serial>::0::INSTR`,
+pyvisa-py) the same was tried and the same seen, but that pyvisa-py's USB
+instrument has no device clear, no serial poll and no go to local: open()
+and settle() log that there is no clear, and the generator stays in
+remote until LOCAL is pressed.  Not tried: system_preset() and reset().
 """
 
 import logging
