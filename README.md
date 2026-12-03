@@ -419,7 +419,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; a
   setter raises if the generator queues an error and reads nothing back;
   `output()`, `frequency_hz()`, `power_dBm()` and `fm()` read what it has.
-  Not tried on an instrument as it is now
+  Tried on an SMB100A over GPIB on an 82357B adapter; not over the LAN
+  as it is now
 - **signal_generator** -- `SignalGenerator`, the interface every generator
   implements: frequency, power, output and internal FM, each model's ranges checked
   before anything is sent
