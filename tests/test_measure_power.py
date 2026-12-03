@@ -16,7 +16,8 @@ class FakeMeter:
     Range = HP436A.Range
     Mode = HP436A.Mode
     CalFactor = HP436A.CalFactor
-    readings: list[float] = []
+    # Each a reading in dBm, or the error reading it raises.
+    readings: list[float | Exception] = []
 
     def __init__(self, resource_manager: object, resource_name: str) -> None:
         # The range and mode set, in order.
@@ -41,7 +42,10 @@ class FakeMeter:
         pass
 
     def read_with_settling_dBm(self) -> float:
-        return self.readings.pop(0)
+        reading = self.readings.pop(0)
+        if isinstance(reading, Exception):
+            raise reading
+        return reading
 
 
 @pytest.fixture
@@ -119,3 +123,17 @@ def test_a_suspect_cf_is_warned_about(
     captured = capsys.readouterr()
     assert "17000 MHz 87.3% (suspect)" in captured.out
     assert "suspect" in captured.err
+
+
+def test_a_reading_that_is_not_valid_is_reported_and_fails(
+    meter: type[FakeMeter], capsys: pytest.CaptureFixture[str]
+) -> None:
+    under = hp_436a.InvalidReading(
+        "meter", HP436A.StatusOutput.UnderRangeOndB, HP436A.ModeOutput.dBm, None
+    )
+    meter.readings = [-10.0, under]
+    assert measure("8482A_SN2652A12432", 1000, "--readings", "2") == 1
+    captured = capsys.readouterr()
+    assert captured.out.count("1000 MHz:") == 1
+    assert "not a valid measurement" in captured.err
+    assert "UnderRangeOndB" in captured.err

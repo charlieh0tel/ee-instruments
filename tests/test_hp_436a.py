@@ -12,7 +12,7 @@ from fake_vxi11 import (
     FakeGateway,
 )
 
-from ee_instruments.hp_436a import HP436A, NoReading
+from ee_instruments.hp_436a import HP436A, InvalidReading, NoReading
 
 RESOURCE = "TCPIP::gateway::gpib0,13::INSTR"
 # Output messages: status, range, mode, a five-character mantissa, the
@@ -22,6 +22,8 @@ VALID_RANGE_1_DBM = b"PID-1235E-02\r\n"
 ZEROING = b"UKA 0050E-06\r\n"
 ZEROED = b"UKA 0002E-06\r\n"
 VALID_WATT = b"PKA 0001E-06\r\n"
+UNDER_RANGE_DBM = b"SID-3500E-02\r\n"
+OVER_RANGE_DBM = b"RMD 2100E-02\r\n"
 
 
 class Meter(FakeResource):
@@ -130,6 +132,54 @@ def test_settled_reading_is_the_second_within_one_count(sleeps: list[float]) -> 
         assert pm.read_with_settling_dBm() == pytest.approx(-12.35)
     assert meter.written_raw == [b"9D+V"] * 3
     assert sleeps == []
+
+
+@pytest.mark.parametrize(
+    ("message", "status"),
+    [
+        (UNDER_RANGE_DBM, HP436A.StatusOutput.UnderRangeOndB),
+        (OVER_RANGE_DBM, HP436A.StatusOutput.OverRange),
+        (ZEROING, HP436A.StatusOutput.AutoZeroNormalOtherRanges),
+    ],
+)
+def test_a_reading_that_is_not_valid_raises_with_its_status(
+    message: bytes, status: HP436A.StatusOutput
+) -> None:
+    meter = Meter(message)
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        with pytest.raises(InvalidReading, match=status.name) as raised:
+            pm.reading()
+        assert raised.value.status is status
+        assert not isinstance(raised.value, (NoReading, TimeoutError))
+
+
+def test_a_reading_in_another_mode_than_asked_raises() -> None:
+    meter = Meter(VALID_WATT, VALID_WATT)
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        assert pm.reading(pm.ModeOutput.Watt)[0] == pytest.approx(1e-6)
+        with pytest.raises(InvalidReading, match="dBm asked") as raised:
+            pm.reading(pm.ModeOutput.dBm)
+        assert raised.value.mode is pm.ModeOutput.Watt
+
+
+@pytest.mark.parametrize("message", [UNDER_RANGE_DBM, OVER_RANGE_DBM, VALID_WATT])
+def test_a_settled_reading_that_is_not_valid_dbm_raises(
+    message: bytes, sleeps: list[float]
+) -> None:
+    meter = Meter(message, message)
+    with (
+        HP436A(FakeManager(meter), RESOURCE) as pm,
+        pytest.raises(InvalidReading),
+    ):
+        pm.read_with_settling_dBm()
+
+
+def test_a_reading_not_valid_on_the_way_to_settling_is_passed_over(
+    sleeps: list[float],
+) -> None:
+    meter = Meter(OVER_RANGE_DBM, VALID_RANGE_3_DBM, b"PKD-1235E-02\r\n")
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        assert pm.read_with_settling_dBm() == pytest.approx(-12.35)
 
 
 def test_range_1_waits_four_seconds_before_each_further_reading(
