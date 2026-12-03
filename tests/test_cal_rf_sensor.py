@@ -1,12 +1,26 @@
+import csv
+import dataclasses
+import time
 import tomllib
 from pathlib import Path
+from typing import Self
 
 import pytest
+import pyvisa
 
-from ee_instruments import cal_rf_sensor
-from ee_instruments.cal_rf_sensor import measure_point, run_record
-from ee_instruments.hp_436a import HP436A, InvalidReading
-from ee_instruments.rf_sensor import SensorInfo, load_sensor, toml_text
+from ee_instruments import cal_rf_sensor, hp_436a
+from ee_instruments.cal_rf_sensor import (
+    COLUMNS,
+    check_levels,
+    measure_levels,
+    measure_point,
+    plan,
+    row_writer,
+    run_record,
+)
+from ee_instruments.hp_436a import HP436A, InvalidReading, NoReading
+from ee_instruments.rf_sensor import CalPoint, SensorInfo, load_sensor, toml_text
+from ee_instruments.signal_generator import SignalGenerator
 
 SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
 
@@ -97,3 +111,199 @@ def test_a_point_not_settled_or_not_valid_is_skipped_and_logged(
     err = capsys.readouterr().err
     assert "skipped -55.0 dBm at 18000000000.0 Hz" in err
     assert reason in err
+
+
+class Generator(SignalGenerator):
+    """A SignalGenerator that keeps what it was told, in order."""
+
+    FREQUENCY_RANGE_HZ = (100e3, 2e9)
+    POWER_RANGE_DBM = (-100.0, 10.0)
+
+    def __init__(self) -> None:
+        # ("open",), ("output", on), ("power", dBm), ("frequency", Hz), ...
+        self.calls: list[tuple[object, ...]] = []
+
+    def open(self) -> Self:
+        self.calls.append(("open",))
+        return self
+
+    def close(self) -> None:
+        self.calls.append(("close",))
+
+    def reset(self) -> None:
+        self.calls.append(("reset",))
+
+    def system_preset(self) -> None:
+        self.calls.append(("preset",))
+
+    def set_output(self, on: bool) -> None:
+        self.calls.append(("output", on))
+
+    def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
+        raise NotImplementedError
+
+    def _set_frequency(self, frequency_hz: float) -> None:
+        self.calls.append(("frequency", frequency_hz))
+
+    def _set_power(self, power_dBm: float) -> None:
+        self.calls.append(("power", power_dBm))
+
+
+class RunMeter:
+    """An HP436A whose settled readings are `outcomes` in turn: dBm, or
+    the error reading it raises."""
+
+    Range = HP436A.Range
+    Mode = HP436A.Mode
+    CalFactor = HP436A.CalFactor
+    outcomes: list[float | Exception] = []
+    zeros = 0
+
+    def __init__(self, resource_manager: object, resource_name: str) -> None:
+        pass
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        pass
+
+    def set_range(self, range_: HP436A.Range) -> None:
+        pass
+
+    def set_mode(self, mode: HP436A.Mode) -> None:
+        pass
+
+    def set_cal_factor(self, cal_factor: HP436A.CalFactor) -> None:
+        pass
+
+    def zero_meter(self) -> None:
+        type(self).zeros += 1
+
+    def read_with_settling_dBm(self) -> float:
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+def a_sensor(**changes: object) -> SensorInfo:
+    """Levels of -20 and 0 dBm, and label points at 50 MHz and 1 GHz."""
+    sensor = SensorInfo(
+        model="8482A",
+        serial="1",
+        min_dBm=-30.0,
+        max_dBm=20.0,
+        cal_points=[CalPoint(50e6, 100.0, 0.01), CalPoint(1e9, 97.0, 0.02)],
+        ref_cf_percent=100.0,
+        levels_dBm=[-20.0, 0.0],
+    )
+    return dataclasses.replace(sensor, **changes)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("levels", [[0.0, 20.5], [-30.1], [float("nan")]])
+def test_a_level_outside_the_sensors_range_is_refused(levels: list[float]) -> None:
+    with pytest.raises(ValueError, match="outside the sensor's -30 to 20 dBm"):
+        check_levels(a_sensor(levels_dBm=levels))
+    check_levels(a_sensor(levels_dBm=[-30.0, 20.0]))
+
+
+def test_main_refuses_such_a_level_before_anything_is_opened(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def run(*args: object) -> int:
+        raise AssertionError("run() was called")
+
+    monkeypatch.setattr(cal_rf_sensor, "run", run)
+    monkeypatch.setattr(
+        cal_rf_sensor, "load_sensor", lambda path: a_sensor(levels_dBm=[25.0])
+    )
+    with pytest.raises(SystemExit):
+        cal_rf_sensor.main(["--sensor", "sensor.toml"])
+    assert "[25.0] dBm are outside the sensor's" in capsys.readouterr().err
+
+
+def test_a_plan_leaves_out_what_the_generator_cannot_make_and_sends_nothing(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    generator = Generator()
+    sensor = a_sensor(
+        levels_dBm=[-20.0, 15.0],
+        cal_points=[CalPoint(50e6, 100.0, 0.01), CalPoint(18e9, 90.0, 0.1)],
+    )
+    levels, points = plan(sensor, generator)
+    assert levels == [-20.0]
+    assert [point.hz for point in points] == [50e6]
+    assert generator.calls == []
+    out = capsys.readouterr().out
+    assert "15.0 dBm is out of the generator's range" in out
+    assert "18000000000.0 Hz is out of the generator's range" in out
+    with pytest.raises(ValueError, match="outside the sensor's"):
+        plan(a_sensor(levels_dBm=[21.0]), generator)
+    assert generator.calls == []
+
+
+def test_a_row_is_in_the_file_as_soon_as_it_is_written(tmp_path: Path) -> None:
+    path = tmp_path / "run.csv"
+    with path.open("w", newline="") as file:
+        write = row_writer(file)
+        assert path.read_text() == ",".join(COLUMNS) + "\n"
+        write(dict(zip(COLUMNS, (50e6, 99.3, -5.0, -4.99, -4.9594), strict=True)))
+        assert path.read_text().splitlines()[1] == "50000000.0,99.3,-5.0,-4.99,-4.9594"
+
+
+def test_each_level_is_zeroed_with_the_output_off_then_read_at_each_point(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    generator, sensor = Generator(), a_sensor()
+    RunMeter.outcomes = [-20.0, -20.2, 0.0, TimeoutError()]
+    rows: list[dict[str, float]] = []
+    meter: HP436A = RunMeter(None, "")  # type: ignore[assignment]
+    measure_levels(generator, meter, sensor.levels_dBm, sensor.cal_points, rows.append)
+    assert generator.calls == [
+        ("output", False),
+        ("power", -20.0),
+        ("output", True),
+        ("frequency", 50e6),
+        ("frequency", 1e9),
+        ("output", False),
+        ("power", 0.0),
+        ("output", True),
+        ("frequency", 50e6),
+        ("frequency", 1e9),
+    ]
+    # The point that did not settle has no row.
+    assert [(row["power_level_dBm"], row["hz"]) for row in rows] == [
+        (-20.0, 50e6),
+        (-20.0, 1e9),
+        (0.0, 50e6),
+    ]
+    assert rows[1]["corrected_measured_dBm"] == pytest.approx(-20.2 + 0.1323, abs=1e-3)
+
+
+def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    generator = Generator()
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: object())
+    monkeypatch.setattr(cal_rf_sensor, "open_siggen", lambda name, rm: generator)
+    monkeypatch.setattr(hp_436a, "HP436A", RunMeter)
+    # POWER REF, two points, then the meter stops answering.
+    RunMeter.outcomes = [0.01, -20.0, -20.2, NoReading("meter")]
+    with pytest.raises(NoReading):
+        cal_rf_sensor.run(a_sensor(), "8482A_SN1", "hp8663a", "direct", tmp_path)
+    (record_path,) = tmp_path.glob("*.toml")
+    with record_path.open("rb") as file:
+        record = tomllib.load(file)
+    assert record["reference_dBm"] == 0.01
+    assert record["sensor"] == "8482A_SN1"
+    with record_path.with_suffix(".csv").open() as file:
+        rows = list(csv.DictReader(file))
+    assert [(row["power_level_dBm"], row["hz"]) for row in rows] == [
+        ("-20.0", "50000000.0"),
+        ("-20.0", "1000000000.0"),
+    ]
+    assert generator.calls[-2:] == [("output", False), ("close",)]
