@@ -53,8 +53,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   clears with a selected device clear; a read or write that times out is
   aborted and raises pyvisa's timeout error.  Primary addresses only; no
   service requests, no serial poll, one adapter.  `parse_intel_hex()`
-  reads a firmware file; `find_adapters()` lists the adapters and
-  `load_firmware()` uploads to one that has none
+  reads a firmware file; `find_adapters()` and `load_firmware()` are the
+  command's verbs
 - **calibration_file** -- `SavedCalibration`, a network analyzer's
   calibration as read from it: the identity, the date, the type, the kit,
   the stimulus and the error coefficient arrays; `json()` is its file's
@@ -329,12 +329,22 @@ Manuals are in [third_party/](third_party/); see its
 
 ## Agilent 82357 USB/GPIB Adapter
 
+- **agilent_82357** -- an Agilent 82357A or 82357B from the command line.
+  Not tried on hardware:
+  - `find` lists the adapters, each with or without firmware
+  - `load-firmware FILE` uploads the firmware to an adapter that has none
+    (twice to an 82357B, which takes two uploads) and waits for it to come
+    back
+  - `query ADDRESS COMMAND [--firmware FILE] [--timeout S]` sends one
+    command to one primary address and prints the answer.  It resets the
+    bus (IFC) and sends no device clear
+
 The adapter has no firmware until it is uploaded, at every power-up.  The
 files are not in this repository.  linux-gpib distributes them in
 <https://github.com/fmhess/linux_gpib_firmware>, directory
 `agilent_82357a/`: `82357a_fw.hex` for the 82357A,
 `measat_releaseX1.8.hex` for the 82357B.  The file is the one given
-(`Agilent82357(firmware=...)`),
+(`load-firmware FILE`, `--firmware FILE`, `Agilent82357(firmware=...)`),
 else what `AGILENT_82357_FIRMWARE` names, else the one in
 `/usr/local/share/usb/agilent_82357a/` or `/usr/share/usb/agilent_82357a/`;
 a directory stands for the file of that name in it.
