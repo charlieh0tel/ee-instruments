@@ -1584,7 +1584,9 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         measurement with correction off, before it is swept; and, before
         any sweep, for several measurements under a calibration that is
         not a two-port one, which alone is of all four S-parameters.
-        Raises RuntimeError as measure_each() does."""
+        Raises RuntimeError as measure_each() does.  The last measurement
+        swept stays selected: the one before is the caller's to put
+        back."""
         self._check_reversible(measurements)
         columns = []
         for index, measurement in enumerate(measurements):
@@ -2249,7 +2251,10 @@ def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
     two-port calibration, unless told the data may be uncorrected: the
     comments then say which columns were corrected.  Refuses, before any
     sweep, a sweep with a frequency twice.  The analyzer is left
-    sweeping or holding as it was found, on the last measurement."""
+    sweeping or holding as it was found, on the measurement and display
+    format it was found on, whether or not the sweeps succeed; a
+    measurement that is not a Measurement (the analog input) is logged
+    and not put back."""
     measurements = TWO_PORT if args.ports == 2 else (args.measurement,)
     frequencies_hz = vna.frequencies_hz()
     try:
@@ -2260,6 +2265,12 @@ def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
             " sweep has one twice, as a frequency list can; nothing swept"
         ) from error
     sweeping = vna.continuous()
+    display_format = vna.display_format()
+    try:
+        measurement: Measurement | None = vna.measurement()
+    except ValueError as error:
+        logger.warning("touchstone: %s: the measurement is not put back", error)
+        measurement = None
     try:
         columns = vna.measure_columns(
             measurements,
@@ -2274,6 +2285,9 @@ def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
             " on), or give --uncorrected"
         ) from error
     finally:
+        if measurement is not None:
+            vna.set_measurement(measurement)
+        vna.set_display_format(display_format)
         vna.set_continuous(sweeping)
     described = comments(
         identity=vna.identity(),
