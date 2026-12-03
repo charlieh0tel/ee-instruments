@@ -7,7 +7,11 @@ device clear; closing returns the meter to its front panel (local()).
 
 A reading that does not come within the resource's timeout raises
 NoReading.  TimeoutError is for a zero or a reading that did not settle
-within the time given, which callers catch to skip a point.
+within the time given, which callers catch to skip a point.  A reading
+whose status is not "measurement valid" (under or over range, a zero in
+progress), or whose mode is not the one asked for, raises InvalidReading,
+which carries the status and the mode: reading() for any message,
+read_with_settling_dBm() for the settled one.
 
 Used on a meter through an E5810A gateway with python-vxi11; this
 connection, through pyvisa, is not tried on one.  To check: open, zero,
@@ -28,6 +32,25 @@ MESSAGE_LENGTH = 14
 
 class NoReading(RuntimeError):
     """The meter sent no output message within the resource's timeout."""
+
+
+class InvalidReading(RuntimeError):
+    """The meter's output message is not a valid measurement in the mode
+    asked for.  `status` and `mode` are the message's."""
+
+    def __init__(
+        self,
+        resource_name: str,
+        status: "HP436A.StatusOutput",
+        mode: "HP436A.ModeOutput",
+        wanted: "HP436A.ModeOutput | None",
+    ) -> None:
+        asked = "" if wanted is None else f", {wanted.name} asked"
+        super().__init__(
+            f"{resource_name}: status {status.name}, mode {mode.name}{asked}"
+        )
+        self.status = status
+        self.mode = mode
 
 
 class HP436A(Connection):
@@ -111,22 +134,26 @@ class HP436A(Connection):
             if time.time() >= timeout_at:
                 raise TimeoutError()
             self.write_bytes(b"Z1T")
-            (_, _, _, _, mantissa, _) = self.reading()
+            (_, _, _, _, mantissa, _) = self._reading()
             if abs(mantissa) <= 2:
                 break
         while True:
             if time.time() >= timeout_at:
                 raise TimeoutError()
             self.write_bytes(b"9+AI")
-            (_, status, _, _, _, _) = self.reading()
+            (_, status, _, _, _, _) = self._reading()
             if status < self.StatusOutput.AutoZeroNormalRange1:
                 break
 
     def read_with_settling_dBm(self, timeout_seconds: float = 100.0) -> float:
+        """A reading in dBm, once two in a row are within one count.  Raises
+        TimeoutError if none are in time, InvalidReading if the settled one
+        is not a valid measurement in dBm.  A reading on the way that is
+        not valid (the meter changing range) is not an error."""
         timeout_at = time.time() + timeout_seconds
         # Following Figure 3-8 of 436A Power Meter Operating and Service Manual.
         self.write_bytes(b"9D+V")
-        (_, _, range_, _, mantissa, _) = self.reading()
+        (_, _, range_, _, mantissa, _) = self._reading()
         while True:
             last_mantissa = mantissa
             if time.time() >= timeout_at:
@@ -134,8 +161,10 @@ class HP436A(Connection):
             self.write_bytes(b"9D+V")
             if range_ == self.RangeOutput.Range1:
                 time.sleep(4.0)
-            (value, _, range_, _, mantissa, _) = self.reading()
+            settled = self._reading()
+            (value, _, range_, _, mantissa, _) = settled
             if abs(last_mantissa - mantissa) <= 1:
+                self._check(settled, self.ModeOutput.dBm)
                 return value
 
     def set_range(self, range: Range) -> None:
@@ -150,9 +179,22 @@ class HP436A(Connection):
     def set_rate(self, rate: Rate) -> None:
         self._write_byte(rate.value)
 
-    def reading(self) -> "Reading":
-        """The next output message, parsed."""
+    def reading(self, mode: "HP436A.ModeOutput | None" = None) -> "Reading":
+        """The next output message, parsed.  Raises InvalidReading unless
+        its status is "measurement valid" and, with `mode`, it is in that
+        mode."""
+        reading = self._reading()
+        self._check(reading, mode)
+        return reading
+
+    def _reading(self) -> "Reading":
+        """The next output message, parsed, whatever its status."""
         return self.ParseMessage(self._read())
+
+    def _check(self, reading: "Reading", mode: "HP436A.ModeOutput | None") -> None:
+        (_, status, _, has, _, _) = reading
+        if status != self.StatusOutput.MeasurementValid or mode not in (None, has):
+            raise InvalidReading(self.resource_name, status, has, mode)
 
     @classmethod
     def ParseMessage(cls, b: bytes) -> "Reading":

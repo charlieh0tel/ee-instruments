@@ -4,7 +4,8 @@ from pathlib import Path
 import pytest
 
 from ee_instruments import cal_rf_sensor
-from ee_instruments.cal_rf_sensor import run_record
+from ee_instruments.cal_rf_sensor import measure_point, run_record
+from ee_instruments.hp_436a import HP436A, InvalidReading
 from ee_instruments.rf_sensor import SensorInfo, load_sensor, toml_text
 
 SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
@@ -54,3 +55,45 @@ def test_every_run_record_names_a_sensor_file(path: Path) -> None:
         record = tomllib.load(file)
     assert (SENSORS / f"{record['sensor']}.toml").exists()
     assert path.with_suffix(".csv").exists()
+
+
+class Meter(HP436A):
+    """An HP436A, never opened, whose settled reading is `outcome`: dBm, or
+    the error reading it raises."""
+
+    def __init__(self, outcome: float | Exception) -> None:
+        self.outcome = outcome
+
+    def read_with_settling_dBm(self, timeout_seconds: float = 100.0) -> float:
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
+
+
+def test_a_point_is_its_settled_reading(capsys: pytest.CaptureFixture[str]) -> None:
+    assert measure_point(Meter(-10.02), -10.0, 50e6) == -10.02
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (TimeoutError(), "did not settle"),
+        (
+            InvalidReading(
+                "meter",
+                HP436A.StatusOutput.UnderRangeOndB,
+                HP436A.ModeOutput.dBm,
+                HP436A.ModeOutput.dBm,
+            ),
+            "UnderRangeOndB",
+        ),
+    ],
+)
+def test_a_point_not_settled_or_not_valid_is_skipped_and_logged(
+    error: Exception, reason: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert measure_point(Meter(error), -55.0, 18e9) is None
+    err = capsys.readouterr().err
+    assert "skipped -55.0 dBm at 18000000000.0 Hz" in err
+    assert reason in err
