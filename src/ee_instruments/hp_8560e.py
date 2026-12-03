@@ -53,6 +53,8 @@ Tried on an 8560E (options 002 and 007, firmware 971024) through an E5810A:
   to -10.8 dBm at every resolution bandwidth, attenuation and reference
   level tried.
 
+- dump_state(): none of its queries changes a setting or lists an error;
+  `MBIAS?`, once among them, left the analyzer tuned from 18 to 26.5 GHz;
 - read_memory(): the configuration memory, 8192 bytes in 86 s, read three
   times, the same each time from the serial number on.  An answer left
   unread made the analyzer take no further command until it was read.
@@ -297,8 +299,9 @@ READS_PER_MESSAGE = 8
 DIAGNOSTIC_QUERIES = tuple(
     f"FDIAG {what},?" for what in ("LO", "SMP", "HARM", "MROLL", "RAWOSC", "POSTSC")
 )
-# The state: the settings whose query takes no argument and measures
-# nothing.
+# The state: the settings whose query takes no argument, measures nothing
+# and changes nothing.  MBIAS? is left out: it selects the external mixer's
+# band, 18 to 26.5 GHz.  PWRBW? is left out: it lists error 111.
 STATE_MNEMONICS = (
     "CF",
     "SP",
@@ -341,7 +344,6 @@ STATE_MNEMONICS = (
     "TDF",
     "RQS",
     "MXRMODE",
-    "MBIAS",
     "HNLOCK",
     "NRL",
     "NRPOS",
@@ -349,7 +351,6 @@ STATE_MNEMONICS = (
     "PLOTORG",
     "PLOTSRC",
     "PSTATE",
-    "PWRBW",
 )
 STATE_QUERIES = tuple(f"{mnemonic}?" for mnemonic in STATE_MNEMONICS)
 # Answered 1 once every command before it is done.

@@ -745,3 +745,9 @@ def test_read_memory_interrupted_reads_the_answers_still_waiting() -> None:
     with pytest.raises(KeyboardInterrupt):
         spectrum.read_memory(range(16))
     assert not resource.output
+
+
+def test_dump_state_leaves_out_the_queries_that_change_or_fail() -> None:
+    """MBIAS? selects the external mixer's band; PWRBW? lists an error."""
+    assert "MBIAS?" not in STATE_QUERIES
+    assert "PWRBW?" not in STATE_QUERIES
