@@ -223,6 +223,15 @@ def test_main_find_submits_the_form(
     assert gateway.requests == [(url, e5810a.FIND_HTTP_TIMEOUT_S)]
 
 
+def test_find_waits_for_the_form_s_timeout_at_every_address(
+    gateway: FakeGateway,
+) -> None:
+    e5810a.find(HOST, 60)
+    ((_, waited),) = gateway.requests
+    assert waited == 60 * e5810a.FIND_ADDRESSES + e5810a.HTTP_TIMEOUT_S
+    assert waited > e5810a.FIND_HTTP_TIMEOUT_S
+
+
 def test_main_find_with_a_bad_timeout_asks_nothing(
     gateway: FakeGateway, capsys: pytest.CaptureFixture[str]
 ) -> None:
