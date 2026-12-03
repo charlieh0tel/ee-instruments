@@ -203,8 +203,11 @@ imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
   changes no setting but aborts the measurement in progress and zeroes a
   totalize count
 - **hp_8753a** -- HP 8753A vector network analyzer, a `NetworkAnalyzer`
-  by its HP-IB mnemonics (not SCPI).  Written from the manual; not tried
-  on an instrument, and its docstring lists what to check on one.  A
+  by its HP-IB mnemonics (not SCPI).  Written from the manual; tried on
+  an 8753A but for calibration, a two-port Touchstone file and the
+  registers: its docstring says what was and what is still to check.  The
+  analyzer's "CAUTION: SWEEP TIME INCREASED" (error 11) is logged and is
+  no refusal.  A
   setter sends, waits (`OPC?;NOOP;`) and raises if the error queue
   (`OUTPERRO`) or the event status register reports an error; nothing is
   read back.  `preset()`; `set_channel()`; `set_stimulus()`,
@@ -690,7 +693,8 @@ trigger window is derived, what was verified on the scope) and
 
 - **hp_8753a** -- the HP 8753A from the command line, by HP-IB
   (`--analyzer RESOURCE`, by default `TCPIP::e5810a::gpib0,16::INSTR`, 16
-  being its factory address).  Not tried on an instrument.  Settings are
+  being its factory address).  Tried on an 8753A but for `cal`, `cal-save`,
+  `cal-restore`, a kit file, a `.s2p`, and the registers.  Settings are
   of the active channel (`channel 1|2`):
   - `identify`, `errors` (print the error queue; opening has already
     emptied it of what was queued before), `preset`, `state` (the
