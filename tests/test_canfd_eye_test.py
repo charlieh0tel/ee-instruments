@@ -3,18 +3,30 @@ import random
 from pathlib import Path
 
 import pytest
+from fake_scope import FakeScope
+from fake_scpi import FakeManager
 
 from ee_instruments import canfd_eye_test
 from ee_instruments.canfd_eye_test import (
     Window,
     brs_window,
+    build_mask,
+    crc_delimiter,
     parse_rate,
     parse_window,
+    poll,
     rate_label,
+    region_lines,
+    same,
     save_run,
+    tokens,
+    upload,
+    us,
+    verify,
     window_conflict,
 )
 from ee_instruments.canfd_frame_gen import durations_ps, frame_bits
+from ee_instruments.keysight_mso import KeysightMSO
 
 PS_PER_S = 1e12
 # Random frames tried against a window.
@@ -214,3 +226,207 @@ def test_save_run_does_not_overwrite(tmp_path: Path) -> None:
     assert (tmp_path / "run.png").read_bytes() == b"png"
     with pytest.raises(FileExistsError):
         save_run(stem, ["a"], [(2,)], lambda: b"other")
+
+
+def test_brs_window_is_the_brs_bit_over_the_sample_points() -> None:
+    # 70 to 80 % of a 1 us bit, and 25 % of a 500 ns one.
+    assert brs_window(1e6, 2e6, 0.7, 0.8, 0.75) == pytest.approx((825e-9, 925e-9))
+    # Keysight's 500k windows: 75 to 87.5 %, the data-phase tail left out.
+    assert brs_window(500e3, 5e6, 0.75, 0.875, 1.0) == pytest.approx((1.5e-6, 1.75e-6))
+
+
+def test_crc_delimiter_is_longest_at_the_lowest_sample_point() -> None:
+    # 75 % of a 500 ns bit, and the rest of a 1 us one.
+    assert crc_delimiter(1e6, 2e6, 0.75, 0.75) == pytest.approx(625e-9)
+    assert crc_delimiter(1e6, 2e6, 0.7, 0.75) == pytest.approx(675e-9)
+    assert crc_delimiter(1e6, 2e6, 0.8, 0.75) == pytest.approx(575e-9)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "text"),
+    [
+        (1.5e-6, "1.50E-06"),
+        (1.75e-6, "1.75E-06"),
+        (0.875e-6, "0.875E-06"),
+        (10e-6, "10.00E-06"),
+        (0.8125e-6, "0.8125E-06"),
+    ],
+)
+def test_us_writes_microseconds_as_keysights_files_do(
+    seconds: float, text: str
+) -> None:
+    assert us(seconds) == text
+
+
+def setup_lines(mask: str) -> list[str]:
+    """The setup section's commands."""
+    lines = mask.split("\r\n")
+    return lines[lines.index("setup") + 1 : lines.index("end_setup")]
+
+
+def test_build_mask_for_dominant_low() -> None:
+    name, mask = build_mask(1_000_000, 2_000_000, "L-H", 0.7, 0.8, 0.75)
+    assert name == "CAN-FD(L-H) 1M-2Mbps.msk"
+    lines = mask.split("\r\n")
+    assert lines[:3] == ["MASK_FILE_548XX", "", '"CAN-FD(L-H) 1M-2Mbps"']
+    assert "\n" not in mask.replace("\r\n", "")
+    setup = setup_lines(mask)
+    assert ":MTES:SCAL:XDEL 5E-6" in setup  # ten 500 ns bits
+    assert ":MTES:SCAL:Y1 -9.0E-01" in setup
+    assert ":MTES:SCAL:Y2 -5.0E-01" in setup
+    assert ":CHAN%d:OFFS -1.6E-0" in setup
+    # The longest pulse first, as the scope's query answers.
+    assert ":TRIGger:GLITch:RANGe 0.925E-06,0.825E-06" in setup
+    assert ":TRIGger:GLITch:POLarity POSitive" in setup
+    assert ":TRIGger:GLITch:LEVel -0.7,CHAN%d" in setup
+    # The sequence starts last, the scope running.
+    assert setup[-2:] == [":RUN", ":MTES:TSEQ:CAN:FD 2000000"]
+
+
+def test_build_mask_for_dominant_high_with_a_window_and_level() -> None:
+    name, mask = build_mask(
+        500_000, 5_000_000, "H-L", 0.75, 0.875, 0.75, (700e-9, 897e-9), 1.4
+    )
+    assert name == "CAN-FD(H-L) 500k-5Mbps.msk"
+    setup = setup_lines(mask)
+    assert ":MTES:SCAL:XDEL 2E-6" in setup
+    assert ":MTES:SCAL:Y1 5.0E-01" in setup
+    assert ":MTES:SCAL:Y2 9.0E-01" in setup
+    assert ":CHAN%d:OFFS 600E-03" in setup
+    assert ":TRIGger:GLITch:RANGe 0.897E-06,0.70E-06" in setup
+    assert ":TRIGger:GLITch:POLarity NEGative" in setup
+    assert ":TRIGger:GLITch:LEVel 1.4,CHAN%d" in setup
+
+
+def test_the_mask_has_a_region_for_each_pair_of_bits() -> None:
+    _, mask = build_mask(1_000_000, 2_000_000, "L-H", 0.7, 0.8, 0.75)
+    numbers = tokens(mask.split("setup")[0])
+    # File type, then per region: its number, 16 vertices, 16 (x, y) pairs.
+    assert len(numbers) == 1 + 5 * (2 + 32)
+    assert [numbers[1 + 34 * pair] for pair in range(5)] == [1.0, 2.0, 3.0, 4.0, 5.0]
+
+
+def test_a_region_keeps_out_30_to_80_percent_of_each_bit() -> None:
+    lines = region_lines(1)  # bits 3 and 4: 0.2 to 0.4 of the mask's span
+    assert lines[:3] == [
+        "/* Bit3,4 */",
+        "/* Region Number         */  2",
+        "/* Number of vertices    */  16",
+    ]
+    vertices = [tuple(line.replace(",", " ").split()) for line in lines[3:19]]
+    xs = sorted({float(x) for x, _ in vertices})
+    assert xs == pytest.approx([0.230, 0.235, 0.275, 0.280, 0.330, 0.335, 0.375, 0.380])
+    assert {y for _, y in vertices} == {"0.000", "0.500", "1.000", "MIN"}
+    assert vertices[0] == ("0.2300", "0.500")
+    assert vertices[1] == ("0.2350", "1.000")
+
+
+def test_tokens_drop_comments_and_titles_and_same_compares_numbers() -> None:
+    a = tokens('"title" /* note */ :MTES:SCAL:XDEL 2.50E-06\r\n 0.0300, .500')
+    assert a == [":MTES:SCAL:XDEL", 2.5e-6, 0.03, 0.5]
+    assert same(a, tokens(":MTES:SCAL:XDEL 2.5E-6 0.03 0.5000"))
+    assert not same(a, tokens(":MTES:SCAL:XDEL 2.6E-6 0.03 0.5"))
+    assert not same(a, tokens(":MTES:SCAL:XDEL 2.5E-6 0.03"))
+
+
+def test_verify_compares_with_the_files_of_a_directory(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert verify(str(tmp_path)) == 1  # none found
+    # Keysight's own arguments: 500k, 75 to 87.5 %, no data-phase tail.
+    name, mask = build_mask(500_000, 4_000_000, "L-H", 0.75, 0.875, 1.0)
+    assert name == "CAN-FD(L-H) 500k-4Mbps.msk"
+    (tmp_path / name).write_bytes(mask.encode("ascii"))
+    capsys.readouterr()
+    assert verify(str(tmp_path)) == 0
+    assert capsys.readouterr().out == f"OK    {name}\n"
+    other = mask.replace("1.75E-06", "1.80E-06")
+    assert other != mask
+    (tmp_path / name).write_bytes(other.encode("ascii"))
+    assert verify(str(tmp_path)) == 1
+    assert capsys.readouterr().out == f"DIFF  {name}\n"
+
+
+def test_poll_samples_each_interval_until_the_time_is_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0.0
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+
+    monkeypatch.setattr("time.monotonic", lambda: now)
+    monkeypatch.setattr("time.sleep", sleep)
+    rows = poll(2.5, 1.0, lambda wall_s: (wall_s, "line"))
+    # The last interval is cut short at the end.
+    assert rows == [1.0, 2.0, 2.5]
+
+
+class Blocks:
+    """pyvisa's binary-block write, recording each (message, values)."""
+
+    def __init__(self) -> None:
+        self.written: list[tuple[str, bytes]] = []
+
+    def write_binary_values(self, message: str, values: bytes, datatype: str) -> None:
+        self.written.append((message, values))
+
+
+def loaded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, start: bool
+) -> tuple[FakeScope, str]:
+    """upload() a 1M/2M mask to channel 2 of a fake scope with no probe
+    identified: the scope, and the mask block it was sent."""
+    resource = FakeScope()
+    resource.answers |= {
+        ":MTESt:ENABle?": "0",
+        ":CHANnel2:PROBe:ID?": "NONE",
+        ":CHANnel2:PROBe?": "+1.00E+00",
+        ":CHANnel2:IMPedance?": "ONEM",
+    }
+    blocks = Blocks()
+    manager = FakeManager(resource)
+    monkeypatch.setattr("pyvisa.ResourceManager", lambda _: manager)
+    monkeypatch.setattr(KeysightMSO, "message_based", lambda self: blocks)
+    _, mask = build_mask(1_000_000, 2_000_000, "L-H", 0.7, 0.8, 0.75)
+    upload(
+        "TCPIP::scope::5025::SOCKET",
+        mask,
+        channel=2,
+        impedance="50",
+        attenuation=10.0,
+        data=2_000_000,
+        start=start,
+        reset=True,
+        collect_s=None,
+        stem=tmp_path / "run",
+        interval=1.0,
+    )
+    ((message, block),) = blocks.written
+    assert message == ":MTESt:DATA "
+    return resource, block.decode("ascii")
+
+
+def test_upload_holds_the_sequence_line_back_from_the_mask(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource, block = loaded(monkeypatch, tmp_path, start=False)
+    # Sent inside the mask, the line wedged the scope.
+    assert "TSEQ" not in block
+    assert ":RUN\nend_setup" in block
+    assert "\r" not in block
+    # The channel filled in for the file's placeholder.
+    assert "%d" not in block
+    assert ":TRIGger:GLITch:SOURce CHAN2" in block
+    assert not any("TSEQ" in command for command in resource.written)
+    assert "*RST" in resource.written
+
+
+def test_upload_starts_the_sequence_on_its_own(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource, block = loaded(monkeypatch, tmp_path, start=True)
+    assert "TSEQ" not in block
+    commands = [c for c in resource.written if not c.endswith("?")]
+    assert commands[-2:] == [":MTESt:ENABle ON", ":MTES:TSEQ:CAN:FD 2000000"]
