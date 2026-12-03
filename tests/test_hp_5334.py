@@ -73,6 +73,8 @@ PPS_COMMANDS = [
     "BT+1.00",
     "TR1",
 ]
+# What configure() sends after its codes.
+RESTARTED = ["RE", "TE"]
 # What every setup's gate and arming send when neither is given.
 PRESETS = ["GS0", "GV0", "XA2", "XO2"]
 
@@ -181,7 +183,7 @@ def test_configure_sends_the_function_first_and_reads_nothing_back() -> None:
     universal, resource = counter()
     sent = len(resource.written)
     universal.configure(Setup(function=Function.TIME_INTERVAL, inputs=PPS))
-    assert resource.written[sent:] == ["FN5", *PPS_COMMANDS, *PRESETS, *CHECKED]
+    assert resource.written[sent:] == ["FN5", *PPS_COMMANDS, *PRESETS, *RESTARTED]
 
 
 def test_each_function_has_its_number() -> None:
@@ -408,6 +410,54 @@ def test_the_error_is_the_first_number_te_answers(answer: str, error: str) -> No
     assert parse_error(answer) == error
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        FREQUENCY,
+        ONE_SECOND,
+        OVERFLOW,
+        "F             0E+00",
+        "A +2.30,B -2.00",
+        "H +40.4,L +2.1",
+    ],
+)
+def test_a_measurement_is_no_error_number(answer: str) -> None:
+    """Its first number would be error 4.58, 1.0, 9.9 or none."""
+    with pytest.raises(ValueError, match="a measurement, not an error number"):
+        parse_error(answer)
+
+
+def test_a_measurement_read_in_the_error_s_place_is_dropped() -> None:
+    universal, resource = counter()
+    clears = resource.clears
+    # One that waited to be read when TE was sent.
+    resource.output.append(ONE_SECOND)
+    universal.set_hold(True)
+    assert not resource.output
+    assert resource.clears == clears
+    resource.output.append(FREQUENCY)
+    resource.refused.add("WA")
+    with pytest.raises(InstrumentError, match="4.0 mnemonic not recognizable"):
+        universal.set_hold(False)
+
+
+def test_two_measurements_in_the_error_s_place_raise() -> None:
+    universal, resource = counter()
+    resource.output.extend([ONE_SECOND, ONE_SECOND])
+    with pytest.raises(ValueError, match="a measurement, not an error number"):
+        universal.set_hold(True)
+
+
+@pytest.mark.parametrize("function", [Function.TOTALIZE_START, Function.TOTALIZE_STOP])
+def test_configure_does_not_restart_a_totalize(function: Function) -> None:
+    """A restart would zero the count TOTALIZE_STOP holds."""
+    universal, resource = counter()
+    sent = len(resource.written)
+    universal.configure(Setup(function=function))
+    assert "RE" not in resource.written[sent:]
+    assert resource.written[-1] == "TE"
+
+
 def test_te_answering_no_number_raises() -> None:
     universal, resource = counter()
     resource.error = "?"
@@ -619,7 +669,7 @@ def test_the_5334b_sets_trigger_levels_as_the_5334a_does() -> None:
     universal, resource = counter(HP5334B)
     sent = len(resource.written)
     universal.configure(Setup(function=Function.TIME_INTERVAL, inputs=PPS))
-    assert resource.written[sent:] == ["FN5", *PPS_COMMANDS, *PRESETS, *CHECKED]
+    assert resource.written[sent:] == ["FN5", *PPS_COMMANDS, *PRESETS, *RESTARTED]
 
 
 @pytest.mark.parametrize(
@@ -714,7 +764,7 @@ def test_cli_configure_a_time_interval(monkeypatch: pytest.MonkeyPatch) -> None:
         "--impedance-b",
         "50",
     )
-    assert resource.written == ["FN5", *PPS_COMMANDS, *PRESETS, *CHECKED]
+    assert resource.written == ["FN5", *PPS_COMMANDS, *PRESETS, *RESTARTED]
 
 
 def test_cli_configure_every_option(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -756,7 +806,7 @@ def test_cli_configure_every_option(monkeypatch: pytest.MonkeyPatch) -> None:
         "GV1",
         "XA1",
         "XO3",
-        *CHECKED,
+        *RESTARTED,
     ]
 
 
@@ -770,7 +820,7 @@ def test_cli_configure_channel_c_sends_no_inputs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     resource = cli(monkeypatch, "configure", "frequency-c")
-    assert resource.written == ["FN3", *PRESETS, *CHECKED]
+    assert resource.written == ["FN3", *PRESETS, *RESTARTED]
 
 
 def test_cli_configure_refuses_what_the_model_has_not(
