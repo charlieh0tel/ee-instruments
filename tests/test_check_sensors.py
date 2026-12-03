@@ -59,6 +59,20 @@ def test_one_sensor_apart_is_suspect_alone() -> None:
     assert found["a"][1] == found["b"][1] == TRUSTED
 
 
+def test_a_sensor_with_several_runs_counts_once_in_the_consensus() -> None:
+    sensors = {name: sensor(name) for name in "abc"}
+    # Three runs of a, apart from b and c: by runs the median would be a's.
+    runs = [
+        *(Residual(f"run_a{i}", "a", "source", 10 * GHZ, -0.85) for i in range(3)),
+        Residual("run_b", "b", "source", 10 * GHZ, -0.3),
+        Residual("run_c", "c", "source", 10 * GHZ, -0.35),
+    ]
+    found = check(sensors, {"source": SOURCE}, runs)
+    assert found["a"][1]["verdict"] == SUSPECT
+    assert "from the sensors' median" in str(found["a"][1]["why"])
+    assert found["b"][1]["verdict"] == found["c"][1]["verdict"] == TRUSTED
+
+
 def test_a_partial_point_that_passes_is_consistent_not_trusted() -> None:
     sensors = {name: sensor(name) for name in "abc"}
     point = sensors["a"].cal_points[1]
