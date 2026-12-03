@@ -214,6 +214,7 @@ def _capture_scope(
         "dsp": 75.0,
         "segments": 500,
         "wait": 0.01,
+        "reset": False,
     }
     return scope, resource, argparse.Namespace(**(defaults | options))
 
@@ -643,3 +644,12 @@ def test_dominant_levels_by_sender(tmp_path: Path) -> None:
     t, v = frame_trace("sof")
     save_capture(path, t, np.array([v]), np.array([0.0]), META | {"trigger": "sof"})
     assert dominant_levels([str(path)]) == {0x123: pytest.approx(2.0)}
+
+
+def test_setup_capture_presets_unless_told_not_to() -> None:
+    scope, resource, args = capture_scope(reset=True)
+    setup_capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
+    assert "*RST" in sent(resource)
+    scope, resource, args = capture_scope()
+    setup_capture(scope, args, -1, trigger_setup(args, -1, WINDOW))
+    assert "*RST" not in sent(resource)

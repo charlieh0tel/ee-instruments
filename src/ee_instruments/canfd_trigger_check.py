@@ -179,11 +179,11 @@ def setup_capture(
     trigger: GlitchTrigger | CanFdBus,
 ) -> None:
     """Channel, timebase, trigger (trigger_setup()) and segmented
-    acquisition. No *RST."""
+    acquisition, after Default Setup (*RST) unless args.reset is false."""
     scope.stop()
     probe = scope.prepare_channel(
         args.channel,
-        reset=False,
+        reset=args.reset,
         input=IMPEDANCES[args.impedance],
         attenuation=args.probe,
     )
@@ -966,6 +966,14 @@ def main() -> int:
     sg.add_argument("--channel", type=int, default=1)
     sg.add_argument("--impedance", choices=list(IMPEDANCES), default="50")
     sg.add_argument("--probe", type=float, default=10.0)
+    sg.add_argument(
+        "--no-reset",
+        dest="reset",
+        action="store_false",
+        help="skip the Default Setup (*RST) done first; it turns the wavegen"
+        " off, so give this for the wavegen's frame.  The scope must then be"
+        " on its main timebase, not zoomed",
+    )
     sg.add_argument("--segments", type=int, default=500)
     sg.add_argument("--wait", type=float, default=20.0, help="capture timeout, s")
     sg.add_argument("--scope", required=True, metavar="RESOURCE")
