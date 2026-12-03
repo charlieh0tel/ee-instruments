@@ -6,9 +6,8 @@ uv run python bench/hp_8662a.py [RESOURCE]
 import sys
 import time
 
-import pyvisa
-
 from ee_instruments.hp_8662a import HP8662A
+from ee_instruments.scpi import resource_manager
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -16,7 +15,7 @@ def main(argv: list[str] | None = None) -> int:
         argv = sys.argv
     resource_name = argv[1] if len(argv) >= 2 else "TCPIP::e5810a::gpib0,25::INSTR"
 
-    with HP8662A(pyvisa.ResourceManager("@py"), resource_name) as siggen:
+    with HP8662A(resource_manager(resource_name), resource_name) as siggen:
         siggen.reset()
         siggen.system_preset()
         freq_hz = 150e6

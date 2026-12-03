@@ -27,8 +27,6 @@ import math
 import sys
 from pathlib import Path
 
-import pyvisa
-
 from ee_instruments.canfd_eye_test import (
     IMPEDANCES,
     parse_rate,
@@ -38,6 +36,7 @@ from ee_instruments.canfd_eye_test import (
     save_run,
 )
 from ee_instruments.keysight_mso import CanFdBus, CanTrigger, KeysightMSO
+from ee_instruments.scpi import resource_manager
 
 # The faults --trigger takes, as a 4054A (fw 07.60) accepts them.
 ERROR_TRIGGERS = [
@@ -148,7 +147,7 @@ def main() -> int:
     outdir.mkdir(parents=True, exist_ok=True)
     stem = run_stem(outdir, f"CAN-FD({args.polarity}) {rates} monitor")
 
-    with KeysightMSO(pyvisa.ResourceManager("@py"), args.scope) as scope:
+    with KeysightMSO(resource_manager(args.scope), args.scope) as scope:
         probe = scope.prepare_channel(
             args.channel,
             reset=args.reset,

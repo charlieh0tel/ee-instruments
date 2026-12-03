@@ -12,9 +12,8 @@ uv run python bench/hp_8753a.py [RESOURCE]
 
 import sys
 
-import pyvisa
-
 from ee_instruments.hp_8753a import DEFAULT_RESOURCE, HP8753A, Search
+from ee_instruments.scpi import resource_manager
 
 # The longest to wait for the sweep.
 SWEEP_WAIT_S = 30.0
@@ -25,11 +24,10 @@ MARKER = 1
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
-    rm = pyvisa.ResourceManager("@py")
     # 16 is the address it ships with.
     resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
 
-    with HP8753A(rm, resource_name) as analyzer:
+    with HP8753A(resource_manager(resource_name), resource_name) as analyzer:
         print(analyzer.identity())
         state = analyzer.stimulus()
         print(state)

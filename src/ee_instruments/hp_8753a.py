@@ -310,6 +310,7 @@ from ee_instruments.scpi import (
     MessageInstrument,
     Parameter,
     SettingsMismatch,
+    resource_manager,
 )
 from ee_instruments.touchstone import check_frequencies, ports_of, touchstone
 
@@ -2841,7 +2842,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if (prepare := getattr(args, "prepare", None)) is not None:
         prepare(parser, args)
-    with HP8753A(pyvisa.ResourceManager("@py"), args.analyzer) as vna:
+    with HP8753A(resource_manager(args.analyzer), args.analyzer) as vna:
         args.act(vna, args)
     return 0
 

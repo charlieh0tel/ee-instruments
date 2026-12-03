@@ -26,6 +26,7 @@ from ee_instruments.scpi import (
     SettingsMismatch,
     keyword,
     on_off,
+    resource_manager,
     same_boolean,
     same_keyword,
     same_text,
@@ -582,3 +583,77 @@ def test_expect_passes_on_the_value_and_raises_on_another() -> None:
     instrument.expect(COUPLING, Coupling.GROUND)
     with pytest.raises(SettingsMismatch, match="INP1:COUP: expected DC, read GRO"):
         instrument.expect(COUPLING, Coupling.DC)
+
+
+class Managers:
+    """Stands in for pyvisa.ResourceManager: one manager a backend, as
+    pyvisa keeps them, and each backend asked for."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+        # Backend -> its manager.
+        self.made: dict[str, object] = {}
+
+    def __call__(self, backend: str) -> object:
+        self.asked.append(backend)
+        return self.made.setdefault(backend, FakeManager(FakeResource()))
+
+
+@pytest.fixture
+def managers(monkeypatch: pytest.MonkeyPatch) -> Managers:
+    made = Managers()
+    monkeypatch.setattr(pyvisa, "ResourceManager", made)
+    return made
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "GPIB0::22::INSTR",
+        "GPIB1::11::INSTR",
+        "GPIB::22",
+        "gpib0::22::instr",
+        "GPIB0::INTFC",
+        "GPIB12::9::1::INSTR",
+    ],
+)
+def test_a_gpib_boards_resource_is_the_82357_backends(
+    managers: Managers, name: str
+) -> None:
+    assert resource_manager(name) is managers.made["@agilent82357"]
+    assert managers.asked == ["@agilent82357"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "TCPIP::e5810a::gpib0,16::INSTR",
+        "TCPIP::gateway::GPIB0,16::INSTR",
+        "TCPIP::scope::5025::SOCKET",
+        "USB0::0x0957::0x17B2::MY1::0::INSTR",
+        "ASRL1::INSTR",
+        "GPIB0",
+        "counter",
+        "",
+    ],
+)
+def test_any_other_resource_is_pyvisa_pys(managers: Managers, name: str) -> None:
+    assert resource_manager(name) is managers.made["@py"]
+    assert managers.asked == ["@py"]
+
+
+def test_resources_of_one_backend_share_its_manager(managers: Managers) -> None:
+    gateway = resource_manager("TCPIP::e5810a::gpib0,16::INSTR")
+    adapter = resource_manager("GPIB0::22::INSTR")
+    assert resource_manager("TCPIP::e5810a::gpib0,13::INSTR") is gateway
+    assert resource_manager("GPIB1::11::INSTR") is adapter
+    assert gateway is not adapter
+    assert len(managers.made) == 2
+
+
+def test_pyvisa_keeps_one_manager_a_backend_until_it_is_closed() -> None:
+    first = resource_manager(RESOURCE)
+    try:
+        assert resource_manager(SOCKET) is first
+    finally:
+        first.close()

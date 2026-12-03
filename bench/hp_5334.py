@@ -8,8 +8,6 @@ uv run python bench/hp_5334.py [RESOURCE [MODEL]]
 
 import sys
 
-import pyvisa
-
 from ee_instruments.hp_5334 import (
     DEFAULT_RESOURCE,
     HP5334A,
@@ -19,6 +17,7 @@ from ee_instruments.hp_5334 import (
     Inputs,
     Setup,
 )
+from ee_instruments.scpi import resource_manager
 
 LEVEL_V = 1.0
 IMPEDANCE_OHM = 50.0
@@ -30,12 +29,11 @@ TIMEOUT_S = 5.0
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
-    rm = pyvisa.ResourceManager("@py")
     resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
     model = argv[2] if len(argv) >= 3 else HP5334A.MODEL
     channel = Channel(level_v=LEVEL_V, impedance_ohm=IMPEDANCE_OHM)
 
-    with MODELS[model](rm, resource_name) as counter:
+    with MODELS[model](resource_manager(resource_name), resource_name) as counter:
         print(counter.identity())
         print(counter.status())
         counter.configure(

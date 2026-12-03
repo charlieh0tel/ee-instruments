@@ -55,6 +55,7 @@ from ee_instruments.scpi import (
     ScpiInstrument,
     SettingsMismatch,
     keyword,
+    resource_manager,
     same_keyword,
     same_text,
 )
@@ -1626,7 +1627,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_restore)
     args = parser.parse_args(argv)
-    with KeysightMSO(pyvisa.ResourceManager("@py"), args.scope) as scope:
+    with KeysightMSO(resource_manager(args.scope), args.scope) as scope:
         args.act(scope, args)
     return 0
 
