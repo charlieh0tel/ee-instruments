@@ -16,6 +16,8 @@ from ee_instruments.hp_8560e import (
     DIAGNOSTIC_QUERIES,
     HP8560E,
     MARKER_AMPLITUDE,
+    PROGRAM_ROM,
+    ROM_CHUNK,
     STATE_QUERIES,
     TERMINATOR,
     TRACE_A,
@@ -665,9 +667,15 @@ def test_read_memory_reads_eight_bytes_a_message_and_every_answer() -> None:
 
 @pytest.mark.parametrize(
     "addresses",
-    [range(16), range(0xFEFFFF, 0xFF0010), range(0xFF1FF0, 0xFF2001), range(0)],
+    [
+        range(0x17FFF0, 0x180001),
+        range(0x180000, 0x180010),
+        range(0xFEFFFF, 0xFF0010),
+        range(0xFF1FF0, 0xFF2001),
+        range(0),
+    ],
 )
-def test_read_memory_refuses_addresses_outside_the_configuration_memory(
+def test_read_memory_refuses_addresses_outside_the_rom_and_configuration(
     addresses: range,
 ) -> None:
     spectrum, resource = analyzer()
@@ -695,3 +703,45 @@ def test_cli_dumpcal_writes_the_configuration_memory(
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
     assert hp_8560e.main(["dumpcal", str(tmp_path / "cal.bin")]) == 0
     assert (tmp_path / "cal.bin").read_bytes() == image
+
+
+def test_read_memory_reads_the_program_rom() -> None:
+    spectrum, resource = analyzer()
+    resource.memory = {address: address % 7 for address in range(16)}
+    assert spectrum.read_memory(range(16)) == bytes(a % 7 for a in range(16))
+
+
+def test_cli_dumprom_resumes_a_file_already_there(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = Fake8560E()
+    image = bytes(address % 253 for address in PROGRAM_ROM)
+    resource.memory = dict(zip(PROGRAM_ROM, image, strict=True))
+    manager = FakeManager(resource)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    file = tmp_path / "rom.bin"
+    # All but the last chunk and a half, as a dump cut short left it.
+    done = len(PROGRAM_ROM) - ROM_CHUNK - ROM_CHUNK // 2
+    file.write_bytes(image[:done])
+    assert hp_8560e.main(["dumprom", str(file)]) == 0
+    assert file.read_bytes() == image
+    assert f"ZSETADDR {done};" in resource.written
+    assert "ZSETADDR 0;" not in resource.written
+
+
+def test_read_memory_interrupted_reads_the_answers_still_waiting() -> None:
+    spectrum, resource = analyzer()
+    resource.memory = dict.fromkeys(range(16), 0)
+    read, reads = resource.read, 0
+
+    def interrupted() -> str:
+        nonlocal reads
+        reads += 1
+        if reads == 3:
+            raise KeyboardInterrupt
+        return read()
+
+    resource.read = interrupted  # type: ignore[method-assign]
+    with pytest.raises(KeyboardInterrupt):
+        spectrum.read_memory(range(16))
+    assert not resource.output

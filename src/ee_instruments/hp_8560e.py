@@ -271,6 +271,17 @@ SERIAL_QUERY = "SER?"
 # of which changes from one reading to the next; the EEROM's contents start
 # with the serial number, halfway.
 CONFIGURATION_MEMORY = range(0xFF0000, 0xFF2000)
+# The program ROM, as the processor addresses it: the firmware.  It starts
+# with the 68000's vectors, the stack pointer and the entry point; the top
+# of the range is for an option module's code (EEVblog, "HP856xE hackers'
+# corner").
+PROGRAM_ROM = range(0x180000)
+# The memory read_memory() reads: elsewhere are device registers, where a
+# read may do something.
+READABLE_MEMORY = (PROGRAM_ROM, CONFIGURATION_MEMORY)
+# Bytes dumprom reads and writes at a time, so that a dump cut short
+# resumes near where it stopped.
+ROM_CHUNK = 4096
 # Undocumented commands: ZSETADDR sets an address, in decimal, and ZRDWR?
 # answers the byte there, in decimal, and advances the address (EEVblog,
 # "HP856xE hackers' corner"; tried on this 8560E).  ZRDWR with a value
@@ -551,29 +562,41 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             resource.timeout = saved
 
     def read_memory(self, addresses: range) -> bytes:
-        """The bytes at `addresses`, which must be within
-        CONFIGURATION_MEMORY: elsewhere are device registers, where a read
-        may do something.  Raises TimeoutError, after a device clear, which
-        presets, if an answer does not come."""
-        allowed = CONFIGURATION_MEMORY
+        """The bytes at `addresses`, which must be within one of
+        READABLE_MEMORY.  Raises TimeoutError, after a device clear, which
+        presets, if an answer does not come.  Interrupted, it reads the
+        answers still waiting first; killed, it cannot, and the analyzer
+        then takes no command until they are read."""
         if (
             addresses.step != 1
             or not addresses
-            or addresses.start not in allowed
-            or addresses[-1] not in allowed
+            or not any(
+                addresses.start in allowed and addresses[-1] in allowed
+                for allowed in READABLE_MEMORY
+            )
         ):
             raise ValueError(
-                f"addresses must be within {allowed.start:#x} to {allowed.stop:#x}"
+                "addresses must be within "
+                + " or ".join(f"{m.start:#x} to {m.stop:#x}" for m in READABLE_MEMORY)
             )
         self.set(f"{SET_ADDRESS} {addresses.start}{TERMINATOR}")
         data = bytearray()
+        # Answers asked for and not yet read.
+        waiting = 0
         try:
             while (left := len(addresses) - len(data)) > 0:
-                count = min(left, READS_PER_MESSAGE)
-                self.write(f"{READ_BYTE}{TERMINATOR}" * count)
-                data += bytes(int(self.read()) for _ in range(count))
+                waiting = min(left, READS_PER_MESSAGE)
+                self.write(f"{READ_BYTE}{TERMINATOR}" * waiting)
+                while waiting:
+                    data.append(int(self.read()))
+                    waiting -= 1
         except TimeoutError:
             self.settle()
+            raise
+        except KeyboardInterrupt:
+            # An answer left waiting would stop the analyzer taking commands.
+            for _ in range(waiting):
+                self.read()
             raise
         self.check_errors("memory read failed")
         return bytes(data)
@@ -728,6 +751,21 @@ def _dumpcal(analyzer: HP8560E, args: argparse.Namespace) -> None:
     args.file.write_bytes(analyzer.read_memory(CONFIGURATION_MEMORY))
 
 
+def _dumprom(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """The program ROM, appended to the file a chunk at a time: a file
+    already there is taken for the start of the dump, and the rest is
+    read."""
+    done = args.file.stat().st_size if args.file.exists() else 0
+    if done > len(PROGRAM_ROM):
+        raise ValueError(f"{args.file} is longer than the ROM")
+    with args.file.open("ab") as file:
+        for start in range(PROGRAM_ROM.start + done, PROGRAM_ROM.stop, ROM_CHUNK):
+            stop = min(start + ROM_CHUNK, PROGRAM_ROM.stop)
+            file.write(analyzer.read_memory(range(start, stop)))
+            file.flush()
+            print(f"{stop:#08x} of {PROGRAM_ROM.stop:#08x}", file=sys.stderr)
+
+
 def _grab(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """The raw HP-GL is written first: it is kept even if it cannot be
     drawn."""
@@ -802,6 +840,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_dumpcal)
+    verb = verbs.add_parser(
+        "dumprom",
+        help="write the program ROM, 1.5 MiB (takes hours); a file already"
+        " there is resumed",
+    )
+    verb.add_argument("file", type=Path)
+    verb.set_defaults(act=_dumprom)
     verb = verbs.add_parser("grab", help="write the screen, an SVG drawn from HP-GL")
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.add_argument("--hpgl", type=Path, metavar="FILE", help="the raw HP-GL too")

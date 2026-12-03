@@ -335,6 +335,8 @@ trigger window is derived, what was verified on the scope) and
     (the frequency response correction); it is read a byte at a time with
     the undocumented `ZSETADDR` and `ZRDWR?`, and takes 80 s:
     `uv run hp_8560e dumpcal cal_backups/8560E_SN<serial>_<yyyymmdd>_eerom.bin`
+  - `dumprom FILE` writes the program ROM, the firmware, 1.5 MiB, read the
+    same way; it takes hours, and a file already there is resumed
 
 ## Network Analyzer Tools
 
