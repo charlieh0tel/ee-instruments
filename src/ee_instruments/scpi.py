@@ -9,7 +9,10 @@ Resources: a raw socket is `TCPIP::<host>::5025::SOCKET`; a GPIB instrument
 behind a LAN gateway is `TCPIP::<gateway>::gpib0,<address>::INSTR`.
 
 On open: a device clear, then any stale output read and dropped, then the
-error queue drained and cleared.  A 53132A behind an E5810A has handed an old
+error queue drained and cleared.  The read of stale output (flush()) is for
+an instrument that speaks only when asked: it gives up, raising
+EndlessOutput, on one that answers every read, which a driver must not
+flush.  A 53132A behind an E5810A has handed an old
 reading to the first query, and later queries then failed with I/O errors.
 
 A query that gets no answer in time raises `TimeoutError`, whatever the
@@ -37,6 +40,7 @@ gets no abort channel and no go to local.
 import importlib
 import logging
 import math
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -58,6 +62,10 @@ MS_PER_S = 1000
 NO_ANSWER = (StatusCode.error_timeout, StatusCode.error_io)
 # How long a read on open waits for stale output.
 FLUSH_TIMEOUT_S = 0.5
+# Bounds flush(), against an instrument that answers every read: the most
+# messages it drops, and how long it reads for.
+MAX_STALE = 100
+FLUSH_LIMIT_S = 10.0
 # Bounds the error-queue drain, against an instrument that never says no error.
 MAX_ERRORS = 100
 # SCPI's code for an empty error queue, the number before the comma.
@@ -273,6 +281,10 @@ class SettingsMismatch(InstrumentError):
     """Settings read back differently from how they were set."""
 
 
+class EndlessOutput(RuntimeError):
+    """The instrument answered every read of a flush()."""
+
+
 class Connection:
     """An instrument's resource, open: messages written and read, a read
     that gets no answer raised as TimeoutError, device clear.  Use as a
@@ -419,12 +431,20 @@ class Connection:
 
     def flush(self) -> list[str]:
         """Read and return output nobody asked for, until none comes; the
-        last read times out, so then settle()."""
+        last read times out, so then settle().  Raises EndlessOutput, with
+        no settle(), after MAX_STALE messages or FLUSH_LIMIT_S: not for an
+        instrument that answers every read."""
         resource = self._resource()
         saved, resource.timeout = resource.timeout, FLUSH_TIMEOUT_S * MS_PER_S
-        stale = []
+        stale: list[str] = []
+        deadline = time.monotonic() + FLUSH_LIMIT_S
         try:
             while True:
+                if len(stale) >= MAX_STALE or time.monotonic() >= deadline:
+                    raise EndlessOutput(
+                        f"{self.resource_name}: still output after"
+                        f" {len(stale)} messages dropped; the last {stale[-1:]}"
+                    )
                 try:
                     stale.append(self.read())
                 except TimeoutError:
