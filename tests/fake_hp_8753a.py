@@ -20,6 +20,9 @@ BLOCK_MARK = b"#A"
 MEASUREMENTS = ("S11", "S21", "S12", "S22", "AR", "BR", "AB", "MEASA", "MEASB", "MEASR")
 # What begins a calibration, and reads as 1 for the one in use.
 CALIBRATIONS = ("CALIRESP", "CALIRAI", "CALIS111", "CALIS221", "CALIFUL2", "CALIONE2")
+# What begins the editing of the frequency list and of a limit table.
+EDIT_LIST = "EDITLIST"
+EDIT_LIMITS = "EDITLIML"
 # The mnemonics that are interrogated and answer 1 or 0 (appendix A; TESS
 # from appendix B), 0 until `answers` says otherwise.  One that answers a
 # number has no answer until `answers` holds it.
@@ -33,6 +36,14 @@ FLAGS = frozenset(
         *CALIBRATIONS,
     }
 )
+
+
+def _points(segment: list[str]) -> int:
+    """A frequency list segment's points: POIN's, or one frequency's."""
+    for command in segment:
+        if command.startswith("POIN "):
+            return int(command.split()[1])
+    return 1
 
 
 class Fake8753A:
@@ -51,7 +62,10 @@ class Fake8753A:
     with one of `unknown` queues a syntax error and sets its status bit,
     which a device clear clears.  One in `silent` outputs nothing and never
     completes.  A message starting with one of `stalled` is not taken:
-    its write times out.  One in `effects` changes `answers` when it is done.  A
+    its write times out.  EDITLIST and EDITLIML edit `tables`, a segment
+    being the commands between its SADD and its SDON; EDITDONE of the
+    frequency list makes POIN? answer its points in all.  One in `effects`
+    changes `answers` when it is done.  A
     message written as bytes is commands, then, from the first `#A`, a
     block, kept in `received`.
     """
@@ -91,6 +105,12 @@ class Fake8753A:
         self.stalled: set[str] = set()
         # Command -> the answers it changes.
         self.effects: dict[str, dict[str, str]] = {}
+        # What is edited, EDITLIST or EDITLIML; None for neither.
+        self.editing: str | None = None
+        # Table -> its segments, each the commands that defined it.
+        self.tables: dict[str, list[list[str]]] = {EDIT_LIST: [], EDIT_LIMITS: []}
+        # The index of the segment edited, in the table edited.
+        self.segment = 0
         # OPC? has been sent and the command it waits for has not.
         self.waiting = False
         self.clears = 0
@@ -135,6 +155,7 @@ class Fake8753A:
                 self.form = command
             if command in MEASUREMENTS:
                 self.measurement = command
+            self._edit(command)
             if any(command.startswith(mnemonic) for mnemonic in self.unknown):
                 self.errors.append(SYNTAX_ERROR)
                 self.status |= SYNTAX_BIT
@@ -142,6 +163,27 @@ class Fake8753A:
             if self.waiting:
                 self.output.append("1")
             self.waiting = False
+
+    def _edit(self, command: str) -> None:
+        """A table's editing, as p. 3-11 and 7-12 have it."""
+        if command in self.tables:
+            self.editing, self.segment = command, 0
+        if self.editing is None:
+            return
+        table = self.tables[self.editing]
+        if command == "EDITDONE":
+            if self.editing == EDIT_LIST:
+                self.answers["POIN"] = str(sum(map(_points, table)))
+            self.editing = None
+        elif command == "SADD":
+            table.append([])
+            self.segment = len(table) - 1
+        elif command.startswith("SEDI "):
+            self.segment = int(command.split()[1]) - 1
+        elif command == "SDEL":
+            del table[self.segment : self.segment + 1]
+        elif command != "SDON" and self.segment < len(table):
+            table[self.segment].append(command)
 
     def _answer(self, mnemonic: str) -> str:
         if self.calibrations is not None:
