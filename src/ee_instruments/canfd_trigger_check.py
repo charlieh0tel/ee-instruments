@@ -6,7 +6,9 @@ save them, and classify each one offline.
                     is every trigger a real BRS?
   --trigger sof     CAN start of frame, any frame: the BRS width of every
                     frame, whether or not it falls in the window.
-analyze: re-run the classification on a saved .npz.
+analyze: re-run the classification on a saved .npz. A capture's metadata
+         is JSON text; an older capture's, pickled, is still read, and
+         nothing else in a file is unpickled.
 suggest: from sof captures, propose a BRS window (--window LO-HI) that clears
          the other recessive pulses, optionally at another --level.
 
@@ -32,10 +34,13 @@ import argparse
 import contextlib
 import csv
 import io
+import json
 import math
+import pickle
 import signal
 import sys
 import time
+import zipfile
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from types import FrameType
@@ -482,10 +487,78 @@ def classify_glitch(
     return ("brs" if is_brs else "wrong"), width, why
 
 
+# The globals the pickled metadata of an older capture names: what rebuilds
+# a numpy array or scalar, under numpy 1's and numpy 2's module names.
+PICKLED_META_GLOBALS = frozenset(
+    (module, name)
+    for module in ("numpy.core.multiarray", "numpy._core.multiarray")
+    for name in ("_reconstruct", "scalar")
+) | {("numpy", "ndarray"), ("numpy", "dtype")}
+
+
+class MetaUnpickler(pickle.Unpickler):
+    """Unpickles an older capture's metadata, a dict in a numpy object
+    array, and nothing that names any other global: raises
+    pickle.UnpicklingError for one."""
+
+    def find_class(self, module: str, name: str) -> Any:
+        if (module, name) not in PICKLED_META_GLOBALS:
+            raise pickle.UnpicklingError(f"metadata names {module}.{name}")
+        return super().find_class(module, name)
+
+
+def _pickled_meta(path: str | Path) -> Any:
+    """The metadata of a capture saved as a pickled object array."""
+    with zipfile.ZipFile(path) as archive, archive.open("meta.npy") as file:
+        version = np.lib.format.read_magic(file)
+        if version == (1, 0):
+            np.lib.format.read_array_header_1_0(file)
+        else:
+            np.lib.format.read_array_header_2_0(file)
+        return MetaUnpickler(file).load().item()
+
+
+def save_capture(
+    path: str | Path,
+    t: FloatArray,
+    segs: FloatArray,
+    tags: FloatArray,
+    meta: dict[str, Any],
+) -> None:
+    """Write a capture: its times, volts per segment and time tags as
+    arrays, its metadata as JSON text."""
+    np.savez_compressed(
+        path, t=t, segs=segs, tags=tags, meta=np.array(json.dumps(meta))
+    )
+
+
+def load_capture(
+    path: str | Path,
+) -> tuple[FloatArray, FloatArray, FloatArray, dict[str, Any]]:
+    """(times, volts per segment, time tags, metadata) of a saved capture.
+
+    Nothing is unpickled but the metadata of a capture saved before it was
+    JSON, and of that only a dict in a numpy array (MetaUnpickler).  Raises
+    ValueError for a file that is not a capture, pickle.UnpicklingError for
+    metadata naming anything else.
+    """
+    with np.load(path) as d:
+        t, segs, tags = d["t"], d["segs"], d["tags"]
+        try:
+            text = d["meta"]
+        except ValueError:
+            # An object array, which numpy does not load unpickled.
+            meta = _pickled_meta(path)
+        else:
+            meta = json.loads(str(text[()]))
+    if not isinstance(meta, dict):
+        raise ValueError(f"{path}: metadata is not a dict")
+    meta["window"] = tuple(meta["window"])
+    return t, segs, tags, meta
+
+
 def analyze(path: str | Path) -> int:
-    d = np.load(path, allow_pickle=True)
-    meta = d["meta"].item()
-    t, segs, tags = d["t"], d["segs"], d["tags"]
+    t, segs, tags, meta = load_capture(path)
     sign, window = meta["sign"], meta["window"]
     level = meta.get("level", THRESHOLD)  # older captures: always 0.7
     lo, hi = window
@@ -587,11 +660,10 @@ def dominant_levels(paths: Iterable[str]) -> dict[int, float]:
     """
     by_id: dict[int, list[float]] = {}
     for path in paths:
-        d = np.load(path, allow_pickle=True)
-        meta = d["meta"].item()
+        t, segs, _, meta = load_capture(path)
         timing = (meta["nominal"], meta["data"], meta["sp"] / 100, meta["dsp"] / 100)
-        t, sign = d["t"], meta["sign"]
-        for v in d["segs"]:
+        sign = meta["sign"]
+        for v in segs:
             ps = pulses(t, v, sign, meta.get("level", THRESHOLD))
             hdr = decode_header(ps, *timing, t_from=-SOF_SEARCH_BITS / timing[0])
             if not hdr or hdr["brs_end"] is None:
@@ -660,8 +732,7 @@ def suggest_at(args: argparse.Namespace) -> int:
     others: list[float] = []
     skipped = no_brs = passive = 0
     for path in args.npz:
-        d = np.load(path, allow_pickle=True)
-        meta = d["meta"].item()
+        t, segs, _, meta = load_capture(path)
         if meta["trigger"] != "sof":
             print(f"{path}: not a --trigger sof capture", file=sys.stderr)
             return 2
@@ -672,8 +743,7 @@ def suggest_at(args: argparse.Namespace) -> int:
             print(f"{path}: bit rates or sample points differ", file=sys.stderr)
             return 2
         level = args.level or meta.get("level", THRESHOLD)
-        t = d["t"]
-        for v in d["segs"]:
+        for v in segs:
             ps = pulses(t, v, meta["sign"], level)
             hdr = decode_header(ps, *timing, t_from=-SOF_SEARCH_BITS / timing[0])
             if hdr is None or (hdr["brs"] and hdr["esi"] is None):
@@ -860,7 +930,7 @@ def segments(args: argparse.Namespace) -> int:
         "channel": args.channel,
         "note": args.note,
     }
-    np.savez_compressed(path, t=t, segs=segs, tags=tags, meta=np.array(meta))
+    save_capture(path, t, segs, tags, meta)
     print(path)
     return analyze(path)
 

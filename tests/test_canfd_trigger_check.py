@@ -4,12 +4,16 @@ fake scope."""
 
 import argparse
 import contextlib
+import os
+import pickle
 import signal
 from collections import deque
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import numpy as np
 import pytest
+from canfd_traces import trace
 from fake_scope import FakeScope
 from fake_scpi import FakeBlocks, FakeManager, FakeResource, like_a_scope
 
@@ -24,10 +28,12 @@ from ee_instruments.canfd_trigger_check import (
     classify_glitch,
     fetch,
     interrupt_flag,
+    load_capture,
+    save_capture,
     setup_capture,
     trigger_setup,
 )
-from ee_instruments.keysight_mso import KeysightMSO
+from ee_instruments.keysight_mso import FloatArray, KeysightMSO
 
 WINDOW = (807e-9, 913e-9)
 T_END = 6e-6
@@ -418,3 +424,83 @@ def test_segments_refuses_a_trigger_before_opening_the_scope(
     args.sp_min, args.sp_max, args.scope = 70.0, 80.0, "TCPIP::scope::5025::SOCKET"
     assert canfd_trigger_check.segments(args) == 2
     assert "sample point 20 % not in 30..90 %" in capsys.readouterr().err
+
+
+# A capture's metadata, as segments() saves it.
+META = {
+    "trigger": "glitch",
+    "sign": -1,
+    "window": (825e-9, 925e-9),
+    "level": 0.7,
+    "nominal": 1_000_000,
+    "data": 2_000_000,
+    "sp": 75.0,
+    "dsp": 75.0,
+    "resource": "TCPIP::scope::5025::SOCKET",
+    "channel": 1,
+    "note": "",
+}
+
+
+def frame_trace(
+    trigger: str, can_id: int = 0x123, *, esi: int = 0, sign: int = -1
+) -> tuple[FloatArray, FloatArray]:
+    """canfd_traces.trace() of an 8-byte frame on META's bus."""
+    return trace(
+        can_id,
+        bytes(range(1, 9)),
+        nominal=1e6,
+        data=2e6,
+        sp=0.75,
+        dsp=0.75,
+        trigger=trigger,
+        sign=sign,
+        esi=esi,
+    )
+
+
+def glitch_capture() -> tuple[FloatArray, FloatArray, FloatArray]:
+    """Two frames caught at the end of their BRS bits: times, volts per
+    segment, time tags."""
+    t, first = frame_trace("glitch")
+    _, second = frame_trace("glitch")
+    return t, np.array([first, second]), np.array([0.0, 1.5e-3])
+
+
+def test_a_capture_is_saved_without_pickling_and_read_back(tmp_path: Path) -> None:
+    path = tmp_path / "trig.npz"
+    t, segs, tags = glitch_capture()
+    save_capture(path, t, segs, tags, META)
+    with np.load(path) as saved:  # numpy refuses a pickled array here
+        assert sorted(saved) == ["meta", "segs", "t", "tags"]
+        assert saved["meta"].dtype.kind == "U"
+    read_t, read_segs, read_tags, meta = load_capture(path)
+    assert meta == META
+    assert read_t == pytest.approx(t)
+    assert read_segs == pytest.approx(segs)
+    assert read_tags.tolist() == [0.0, 1.5e-3]
+
+
+def test_an_older_capture_with_pickled_metadata_is_read(tmp_path: Path) -> None:
+    path = tmp_path / "old.npz"
+    t, segs, tags = glitch_capture()
+    older = META | {"sp": np.float64(75.0)}
+    np.savez_compressed(path, t=t, segs=segs, tags=tags, meta=np.array(older))
+    assert load_capture(path)[3] == META
+
+
+class Hostile:
+    """What a capture from elsewhere could have pickled as its metadata."""
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        return os.getenv, ("HOME",)
+
+
+def test_pickled_metadata_naming_anything_else_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "hostile.npz"
+    t, segs, tags = glitch_capture()
+    meta = np.empty((), dtype=object)
+    meta[()] = Hostile()
+    np.savez_compressed(path, t=t, segs=segs, tags=tags, meta=meta)
+    with pytest.raises(pickle.UnpicklingError, match="metadata names os.getenv"):
+        load_capture(path)
