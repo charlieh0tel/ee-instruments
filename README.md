@@ -64,6 +64,39 @@ imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
   `usb.core.USBError`.  Primary addresses only; no service requests, one
   adapter.  `parse_intel_hex()` reads a firmware file; `find_adapters()`
   and `load_firmware()` are the command's verbs
+- **pyvisa_agilent82357** -- the same adapters as a pyvisa backend, a
+  package beside `ee_instruments` that imports nothing of it:
+  `pyvisa.ResourceManager("@agilent82357")` opens
+  `GPIB<board>::<address>::INSTR` as pyvisa's `GPIBInstrument` and
+  `GPIB<board>::INTFC` as its `GPIBInterface`.  Run only against the fake
+  adapter; not tried on an adapter.  `highlevel.py`'s docstring has what
+  each call sends, the attributes, the errors and what is not there
+  (secondary addresses, locks, events and service requests,
+  `control_atn`, `pass_control`).
+  - The board number names an adapter: the adapters are numbered from 0 in
+    the order of their USB serial numbers, those alike by USB port.  Or
+    each board is given its serial number before the `@`,
+    `"GPIB0=MY64433027,GPIB1=US12345678@agilent82357"`, or in
+    `AGILENT_82357_BOARDS` when nothing is before it.
+  - An adapter without firmware has no serial number, so before the
+    boards are numbered (a board's first open, and `list_resources()`)
+    firmware is uploaded to every adapter that has none.
+  - The first session on a board brings the adapter up as the opener
+    does; the board's sessions share it; closing the last idles it and
+    gives up the USB device.
+  - `list_resources("?*")` lists each board's `GPIB<n>::INTFC`, and no
+    instrument: nothing looks for listeners.  The default query,
+    `?*::INSTR`, so matches nothing.
+  - A timeout is `VisaIOError` `VI_ERROR_TMO`; an infinite timeout is a
+    wait of 24.8 days; an attribute that is not supported is
+    `VI_ERROR_NSUP_ATTR`.
+  - An INSTR has `write`, `read`, `query`, `read_raw`, `read_bytes`,
+    `write_raw`, `clear` (SDC), `read_stb` (a serial poll),
+    `assert_trigger` (GET), `control_ren` (all modes, go to local among
+    them), `timeout`, the terminations and `send_end`.  An INTFC has
+    `send_ifc`, `control_ren` (assert, deassert, local lockout),
+    `send_command`, `group_execute_trigger`, and `primary_address`, the
+    adapter's own.
 - **calibration_file** -- `SavedCalibration`, a network analyzer's
   calibration as read from it: the identity, the date, the type, the
   measurement it was made on, a response calibration's standard if
