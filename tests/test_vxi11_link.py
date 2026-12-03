@@ -1,0 +1,203 @@
+import logging
+import socket
+from collections.abc import Iterator
+
+import pytest
+import pyvisa
+from fake_scpi import FakeResource
+from fake_vxi11 import (
+    ASYNC,
+    CORE,
+    CREATE_LINK,
+    DESTROY_LINK,
+    DEVICE_ABORT,
+    DEVICE_CLEAR,
+    DEVICE_LOCAL,
+    DEVICE_READ,
+    LOOPBACK,
+    Call,
+    FakeGateway,
+)
+from pyvisa.constants import StatusCode
+
+from ee_instruments.scpi import Connection
+from ee_instruments.vxi11_link import GatewayLink, gateway_link, local
+
+# A gateway's device, and an instrument's own.
+DEVICE = "gpib0,5"
+OWN_DEVICE = "inst0"
+# The first link the fake gateway makes: the resource's.
+LINK = 1
+# What opening makes of the core channel: the resource's link, then one more,
+# made and destroyed, for the abort port.
+OPENING = [CREATE_LINK, CREATE_LINK, DESTROY_LINK]
+
+
+@pytest.fixture
+def manager() -> Iterator[pyvisa.ResourceManager]:
+    manager = pyvisa.ResourceManager("@py")
+    yield manager
+    manager.close()
+
+
+def timed_out(manager: pyvisa.ResourceManager, gateway: FakeGateway) -> Connection:
+    """A connection to the gateway's device whose read just timed out."""
+    connection = Connection(manager, gateway.resource_name(DEVICE)).open()
+    with pytest.raises(TimeoutError):
+        connection.read()
+    return connection
+
+
+def test_settle_aborts_the_link_and_the_first_clear_works(
+    manager: pyvisa.ResourceManager, caplog: pytest.LogCaptureFixture
+) -> None:
+    with FakeGateway(stalls=True) as gateway, caplog.at_level(logging.INFO):
+        connection = timed_out(manager, gateway)
+        assert gateway.stalled == {LINK}
+        connection.settle()
+        connection.close()
+        assert gateway.links == {}
+    assert Call(ASYNC, DEVICE_ABORT, LINK) in gateway.calls
+    assert gateway.procedures(ASYNC) == [DEVICE_ABORT]
+    assert gateway.procedures() == [*OPENING, DEVICE_READ, DEVICE_CLEAR, DESTROY_LINK]
+    assert "clearing again" not in caplog.text
+
+
+def test_the_second_link_is_to_the_same_device(
+    manager: pyvisa.ResourceManager,
+) -> None:
+    with FakeGateway() as gateway:
+        seen: list[dict[int, str]] = []
+        connection = Connection(manager, gateway.resource_name(DEVICE)).open()
+        seen.append(dict(gateway.links))
+        connection.close()
+    assert seen == [{LINK: DEVICE}]
+    assert gateway.procedures() == [*OPENING, DESTROY_LINK]
+
+
+def test_a_gateway_without_an_abort_port_gets_two_clears(
+    manager: pyvisa.ResourceManager, caplog: pytest.LogCaptureFixture
+) -> None:
+    with (
+        FakeGateway(stalls=True, abort_channel=False) as gateway,
+        caplog.at_level(logging.INFO),
+    ):
+        connection = timed_out(manager, gateway)
+        connection.settle()
+        connection.close()
+    assert "no VXI-11 abort port" in caplog.text
+    assert gateway.procedures(ASYNC) == []
+    assert gateway.procedures()[len(OPENING) :] == [
+        DEVICE_READ,
+        DEVICE_CLEAR,
+        DEVICE_CLEAR,
+        DESTROY_LINK,
+    ]
+    assert "clearing again" in caplog.text
+
+
+def test_an_instrument_s_own_device_gets_no_second_link_and_no_abort(
+    manager: pyvisa.ResourceManager,
+) -> None:
+    with FakeGateway() as gateway:
+        connection = Connection(manager, gateway.resource_name(OWN_DEVICE)).open()
+        with pytest.raises(TimeoutError):
+            connection.read()
+        connection.settle()
+        connection.close()
+    assert gateway.procedures(ASYNC) == []
+    assert gateway.procedures() == [
+        CREATE_LINK,
+        DEVICE_READ,
+        DEVICE_CLEAR,
+        DESTROY_LINK,
+    ]
+
+
+@pytest.mark.parametrize("device", [DEVICE, OWN_DEVICE])
+def test_local_is_device_local_on_the_resource_s_link(
+    manager: pyvisa.ResourceManager, device: str
+) -> None:
+    with FakeGateway() as gateway:
+        connection = Connection(manager, gateway.resource_name(device)).open()
+        connection.local()
+        connection.close()
+    assert gateway.calls[-2:] == [
+        Call(CORE, DEVICE_LOCAL, LINK),
+        Call(CORE, DESTROY_LINK, LINK),
+    ]
+
+
+def test_local_raises_what_the_gateway_answers(
+    manager: pyvisa.ResourceManager,
+) -> None:
+    with FakeGateway(stalls=True) as gateway:
+        connection = timed_out(manager, gateway)
+        with pytest.raises(pyvisa.errors.VisaIOError) as raised:
+            connection.local()
+        connection.close()
+    assert raised.value.error_code == StatusCode.error_io
+
+
+def test_a_driver_that_never_settles_makes_no_second_link(
+    manager: pyvisa.ResourceManager,
+) -> None:
+    class Plain(Connection):
+        ABORT_CHANNEL = False
+
+    with FakeGateway(stalls=True) as gateway:
+        connection = Plain(manager, gateway.resource_name(DEVICE)).open()
+        with pytest.raises(TimeoutError):
+            connection.read()
+        connection.settle()
+        connection.close()
+    assert gateway.procedures(ASYNC) == []
+    assert gateway.procedures() == [
+        CREATE_LINK,
+        DEVICE_READ,
+        DEVICE_CLEAR,
+        DEVICE_CLEAR,
+        DESTROY_LINK,
+    ]
+
+
+def test_another_resource_is_not_sent_to_local() -> None:
+    assert local(FakeResource()) is False
+    assert local(object()) is False
+
+
+def test_another_resource_has_no_gateway_link() -> None:
+    assert gateway_link(FakeResource()) is None
+    assert gateway_link(object()) is None
+
+
+def test_abort_of_a_link_the_gateway_does_not_have_raises() -> None:
+    with FakeGateway() as gateway:
+        link = GatewayLink(LOOPBACK, gateway.abort_port, LINK)
+        with pytest.raises(pyvisa.errors.VisaIOError) as raised:
+            link.abort()
+    assert raised.value.error_code == StatusCode.error_invalid_access_key
+    assert gateway.calls == [Call(ASYNC, DEVICE_ABORT, LINK)]
+
+
+def test_abort_with_nothing_listening_raises_oserror() -> None:
+    with socket.socket() as unused:
+        unused.bind((LOOPBACK, 0))
+        port = unused.getsockname()[1]
+    with pytest.raises(OSError):
+        GatewayLink(LOOPBACK, port, LINK).abort()
+
+
+def test_a_failed_abort_is_logged_and_the_clears_follow(
+    manager: pyvisa.ResourceManager, caplog: pytest.LogCaptureFixture
+) -> None:
+    with FakeGateway(stalls=True) as gateway, caplog.at_level(logging.INFO):
+        connection = timed_out(manager, gateway)
+        aborter = connection._aborter
+        assert isinstance(aborter, GatewayLink)
+        aborter.link = LINK + 1
+        connection.settle()
+        connection.close()
+    assert "abort after a timeout failed" in caplog.text
+    assert "clearing again" in caplog.text
+    assert gateway.procedures().count(DEVICE_CLEAR) == 2

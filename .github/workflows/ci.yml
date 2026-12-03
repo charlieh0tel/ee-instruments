@@ -13,9 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         # Without a matrix, CI silently tests whatever interpreter it happens to
-        # find, which is how the python-vxi11/xdrlib breakage on 3.13 went
-        # unnoticed. 3.11 is the declared floor; 3.13 is where xdrlib was
-        # removed, so it is the case the standard-xdrlib marker exists to cover.
+        # find. 3.11 is the declared floor.
         python-version: ["3.11", "3.12", "3.13"]
     # @v1, not @main: at the tag the workflow's own composite actions are
     # pinned to @v1 too, so this pins the whole tree rather than just the entry

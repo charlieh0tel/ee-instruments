@@ -15,6 +15,8 @@ import argparse
 import sys
 from pathlib import Path
 
+import pyvisa
+
 from ee_instruments import hp_436a
 from ee_instruments.check_sensors import SUSPECT, load_checks
 from ee_instruments.rf_sensor import (
@@ -83,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     for problem in problems:
         print(f"warning: {problem}", file=sys.stderr)
 
-    with hp_436a.HP436A(args.meter) as pm:
+    with hp_436a.HP436A(pyvisa.ResourceManager("@py"), args.meter) as pm:
         pm.set_range(pm.Range.Auto)
         pm.set_mode(pm.Mode.dBm)
         pm.set_cal_factor(pm.CalFactor.Disable)

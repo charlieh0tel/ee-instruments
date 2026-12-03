@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Self
 
 import pytest
+import pyvisa
 
 from ee_instruments import hp_436a, measure_power
 from ee_instruments.hp_436a import HP436A
@@ -17,7 +18,7 @@ class FakeMeter:
     CalFactor = HP436A.CalFactor
     readings: list[float] = []
 
-    def __init__(self, resource_name: str) -> None:
+    def __init__(self, resource_manager: object, resource_name: str) -> None:
         # The range and mode set, in order.
         self.calls: list[HP436A.Range | HP436A.Mode] = []
 
@@ -46,6 +47,7 @@ class FakeMeter:
 @pytest.fixture
 def meter(monkeypatch: pytest.MonkeyPatch) -> type[FakeMeter]:
     monkeypatch.setattr(hp_436a, "HP436A", FakeMeter)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: object())
     return FakeMeter
 
 

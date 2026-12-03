@@ -50,9 +50,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   resets it, takes system control (address 21 unless `address=` says
   otherwise), pulses IFC and asserts REN.  A resource writes with EOI on
   the last byte, reads to EOI or the read termination or a count, and
-  clears with a selected device clear; a read or write that times out is
+  clears with a selected device clear; `read_stb()` is a serial poll; a
+  read or write that times out is
   aborted and raises pyvisa's timeout error.  Primary addresses only; no
-  service requests, no serial poll, one adapter.  `parse_intel_hex()`
+  service requests, one adapter.  `parse_intel_hex()`
   reads a firmware file; `find_adapters()` and `load_firmware()` are the
   command's verbs
 - **calibration_file** -- `SavedCalibration`, a network analyzer's
@@ -126,12 +127,27 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   analyzer without an error, so the checks before sending are the only
   ones.  Tried on an 8560E; the module's docstring says what was
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
-  (nothing read back)
+  (nothing read back), each a `Connection`:
+  `HP8662A(resource_manager, resource_name)`, as every driver here (it
+  took a resource name alone, and python-vxi11 made the connection).
+  Opening sends nothing, `reset()` is a device clear and closing returns
+  the generator to local.  The resource's `::INSTR` is in capitals, as
+  pyvisa takes it.  Used on generators through python-vxi11; not tried
+  through pyvisa
 - **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`);
   noise rejection is its hysteresis percentage, read back as on at the
   most and off at the least, `ValueError` at one between; `continuous()` and `reference_check()` read `INIT:CONT` and
   `ROSC:EXT:CHEC`
-- **hp_436a** -- HP 436A power meter
+- **hp_436a** -- HP 436A power meter, a `Connection` by its single-character
+  program codes: `HP436A(resource_manager, resource_name)`, as every
+  driver here (it took a resource name alone, and python-vxi11 made the
+  connection).  Opening sends a device clear and closing returns the
+  meter to local; `zero_meter()`, `read_with_settling_dBm()` and
+  `reading()` (it was `read()`), a 14-byte output message read by count.
+  A reading that does not come raises `NoReading`; `TimeoutError` is a
+  zero or a reading that did not settle in the time given.  The
+  resource's `::INSTR` is in capitals, as pyvisa takes it.  Used on a
+  meter through python-vxi11; not tried through pyvisa
 - **hp_5334** -- HP 5334A and 5334B universal counters, 100 MHz, by HP-IB
   program codes (`FN`, `AT`, `GA`, `XA`), from the operating and
   programming manual, 05334-90028.  Written from the manual; not tried on
@@ -285,15 +301,21 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 - **signal_generator** -- `SignalGenerator`, the interface every generator
   implements: frequency, power, output and internal FM, each model's ranges checked
   before anything is sent
-- **scpi** -- `MessageInstrument`, the base for a message-based instrument
+- **scpi** -- `Connection`, an instrument's open resource, the base for
+  one with no error report to read; `MessageInstrument`, the base for a
+  message-based instrument
   of any command language, which supplies `errors()` and `wait()`, and
   `ScpiInstrument`, the base for SCPI drivers: device clear,
   stale-output flush and error-queue drain on open; `reset()` (`*RST`,
-  waited for); `settle()`, a device
-  clear after a timed-out read, tried twice for an E5810A gateway;
+  waited for); `settle()`, after a timed-out read, aborts the pending
+  operation where the resource can (its own `abort()`, or `vxi11_link`),
+  then a device
+  clear, tried twice for an E5810A gateway;
   `read_bytes()` reads a count of bytes as they come and
   `write_bytes()` sends bytes as they are; `serial_poll()` reads the
-  status byte of a resource that has one; `set()`
+  status byte of a resource that has one; `local()` returns the instrument
+  to its front panel (the resource's `local()`, or VXI-11's
+  `device_local`), logged and not done where the resource cannot; `set()`
   sends commands, waits and raises on a refusal, with nothing read back; a
   `Parameter` is a
   header and a `Codec` (`FLOAT`, `INT`, `BOOL`, `keyword(Enum)`) that makes
@@ -303,6 +325,14 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `check_errors()` raises on reported errors (`InstrumentError`; a SCPI
   instrument's are `ScpiError`; or a subclass
   given), `clear_errors()` logs and drops them
+- **vxi11_link** -- what pyvisa-py's VXI-11 session leaves out.  `local()`
+  is `device_local` for a resource's link.  The abort channel is for a
+  resource behind
+  a LAN/GPIB gateway (`TCPIP::<gateway>::gpib0,<address>::INSTR`): unless
+  the driver's `ABORT_CHANNEL` is false, opening such a resource makes a second link to
+  the device, destroyed at once, to learn the abort port, and
+  `GatewayLink.abort()` calls `device_abort` for the resource's link.
+  **The abort is not tried on a gateway**; the module's docstring lists what to check
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface every swept
   analyzer implements: `set_sweep()` takes a `Sweep` (frequencies as a
   `CenterSpan` or a `StartStop`, reference level, detector, and
@@ -346,6 +376,22 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 
 Manuals are in [third_party/](third_party/); see its
 [NOTICE](third_party/NOTICE) for sources and licensing.
+
+## Agilent E5810A LAN/GPIB Gateway
+
+- **e5810a** -- the gateway itself, by its web pages (`urllib`; nothing
+  goes over VXI-11).  `--host HOST`, default `e5810a`:
+  - `status` prints the firmware revision, I/O timeout, LAN keepalive,
+    GPIB address and the clients connected, from the status and
+    configuration pages
+  - `list` prints the instruments the gateway found last, each as its SICL
+    address and its VISA resource name, from the instruments page; no scan
+  - `find [--timeout S]` submits that page's Find, and prints the same.
+    **Not tried**: it makes the gateway address every address of its bus
+
+  `status()`, `listed()` and `find()` are the same from Python.  Read from
+  a gateway with firmware A.01.10, whose pages are in `tests/e5810a/`; the
+  module's docstring says what to check.
 
 ## Agilent 82357 USB/GPIB Adapter
 
