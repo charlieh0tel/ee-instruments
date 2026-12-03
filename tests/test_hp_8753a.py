@@ -1003,7 +1003,7 @@ def swept() -> Fake8753A:
     """An analyzer with a test set and a three-point sweep of 1 to 2 MHz."""
     resource = Fake8753A()
     resource.answers.update({**PRESET_ANSWERS, "STAR": "1E6", "STOP": "2E6"})
-    resource.answers["TESS"] = "1"
+    resource.answers.update({"TESS": "1", "S11": "1", "LOGM": "1"})
     points(resource, "0.5,-0.25", "0.25,0", "0,0.125")
     return resource
 
@@ -1020,6 +1020,7 @@ def test_cli_touchstone_two_port_by_its_suffix(
         "S21;",
         "S12;",
         "S22;",
+        "S11;",
     ]
     assert resource.written.count("OPC?;SING;") == 4
     lines = file.read_text().splitlines()
@@ -1050,8 +1051,8 @@ def test_cli_touchstone_one_port_of_a_measurement_averaged(
         *("touchstone", str(file), "--measurement", "S22", "--count", "8"),
         resource=resource,
     )
-    assert "S22;" in resource.written
-    assert "S11;" not in resource.written
+    selected = [m for m in resource.written if m in ("S11;", "S22;")]
+    assert selected == ["S22;", "S11;"]
     assert resource.written.count("OPC?;NUMG 8;") == 1
     lines = file.read_text().splitlines()
     assert lines[4:6] == [
@@ -1129,6 +1130,72 @@ def test_cli_touchstone_leaves_the_analyzer_sweeping_if_it_was(
     cli(monkeypatch, "touchstone", str(tmp_path / "dut.s1p"), resource=resource)
     assert "CONT;" not in resource.written
     assert resource.written.index("HOLD;") > resource.written.index("OPC?;SING;")
+
+
+def selections(resource: Fake8753A) -> list[str]:
+    """The measurements and display formats written, in order."""
+    mnemonics = (*hp_8753a.MEASUREMENTS.values(), *hp_8753a.FORMATS.values())
+    selecting = {f"{mnemonic};" for mnemonic in mnemonics}
+    return [message for message in resource.written if message in selecting]
+
+
+def test_cli_touchstone_puts_back_the_measurement_and_format_it_found(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = swept()
+    resource.answers.update({"S11": "0", "S21": "1", "LOGM": "0", "PHAS": "1"})
+    cli(
+        monkeypatch,
+        *("touchstone", str(tmp_path / "dut.s2p"), "--uncorrected"),
+        resource=resource,
+    )
+    assert selections(resource) == ["S11;", "S21;", "S12;", "S22;", "S21;", "PHAS;"]
+    written = resource.written
+    assert written.index("PHAS;") < written.index("HOLD;")
+    assert len(written) - written[::-1].index("OPC?;SING;") < written.index("PHAS;")
+
+
+def test_cli_touchstone_puts_back_the_measurement_and_format_when_it_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s2p"
+    resource = swept()
+    resource.answers.update({"S11": "0", "S22": "1", "LOGM": "0", "SMIC": "1"})
+    # Correction is on for S11 alone, so S21 is refused after S11's sweep.
+    resource.calibrations = {"S11": "CALIFUL2"}
+    with pytest.raises(SystemExit, match="error correction is off for S21"):
+        cli(monkeypatch, "touchstone", str(file), resource=resource)
+    assert resource.written.count("OPC?;SING;") == 1
+    assert selections(resource) == ["S11;", "S21;", "S22;", "SMIC;"]
+    assert resource.written.index("SMIC;") < resource.written.index("HOLD;")
+    assert not file.exists()
+
+
+def test_cli_touchstone_does_not_put_back_a_measurement_it_cannot_name(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
+    resource = swept()
+    resource.answers.update({"S11": "0", "CORR": "1"})
+    cli(
+        monkeypatch,
+        *("touchstone", str(tmp_path / "dut.s1p"), "--measurement", "S22"),
+        resource=resource,
+    )
+    assert selections(resource) == ["S22;", "LOGM;"]
+    assert "none of S11, S21" in caplog.text
+    assert "the measurement is not put back" in caplog.text
+
+
+def test_measure_columns_leaves_the_last_measurement_selected() -> None:
+    resource = swept()
+    vna = HP8753A(FakeManager(resource), RESOURCE).open()
+    since = len(resource.written)
+    vna.measure_columns(TWO_PORT, wait_s=1.0, uncorrected=True)
+    resource.written = sent(resource, since)
+    assert selections(resource) == ["S11;", "S21;", "S12;", "S22;"]
+    assert "HOLD;" not in resource.written
 
 
 def test_cli_touchstone_says_how_many_sweeps_an_average_is_of(

@@ -795,7 +795,9 @@ trigger window is derived, what was verified on the scope) and
     Its comments give the instrument, the date and the settings, with
     whether correction was on for each column and how many sweeps an
     average is of; the analyzer is left sweeping or holding as found, on
-    the last measurement
+    the measurement and display format it was found on, whether or not
+    the sweeps succeed (`measure_columns()`, the library's, leaves the
+    last measurement selected)
   - `list-sweep SEGMENT... --existing N` replaces the frequency list
     and selects the list sweep; a segment is `HZ` or `START:STOP:POINTS`,
     and `--existing`, required, is how many segments the list has (0
