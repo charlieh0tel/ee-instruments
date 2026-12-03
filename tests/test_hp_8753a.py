@@ -15,11 +15,14 @@ from ee_instruments.hp_8753a import (
     DECIMAL,
     HP8753A,
     PRESET_WAIT_S,
+    ListSegment,
     MarkerState,
     Search,
     block_points,
     block_size,
     comments,
+    frequency_list_commands,
+    list_frequencies_hz,
     numbers,
     stimulus_commands,
 )
@@ -1040,3 +1043,143 @@ def test_comments_say_what_the_data_were_taken_with() -> None:
         "averaging factor 4, error correction on",
         "columns: frequency, then S21, each from a sweep of its own",
     ]
+
+
+# The list of the manual's example (p. 11-18).
+SEGMENTS = [
+    ListSegment.cw(119e6),
+    ListSegment(start_hz=124e6, stop_hz=144e6, points=3),
+    ListSegment.cw(149e6),
+]
+LIST_COMMANDS = [
+    "EDITLIST",
+    *("SADD", "CWFREQ 119000000.0", "SDON"),
+    *("SADD", "STAR 124000000.0", "STOP 144000000.0", "POIN 3", "SDON"),
+    *("SADD", "CWFREQ 149000000.0", "SDON"),
+    "EDITDONE",
+    "LISFREQ",
+]
+
+
+def test_a_frequency_list_is_edited_segment_by_segment_then_selected() -> None:
+    assert frequency_list_commands(SEGMENTS) == LIST_COMMANDS
+
+
+def test_a_frequency_lists_existing_segments_are_deleted_first() -> None:
+    assert frequency_list_commands(SEGMENTS[:1], existing=2) == [
+        "EDITLIST",
+        *("SEDI 1", "SDEL") * 2,
+        *("SADD", "CWFREQ 119000000.0", "SDON"),
+        "EDITDONE",
+        "LISFREQ",
+    ]
+
+
+def test_set_frequency_list_sends_waits_and_checks() -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    vna.set_frequency_list(SEGMENTS)
+    assert sent(resource, since) == [f"{c};" for c in LIST_COMMANDS] + CHECKED
+
+
+def test_a_segment_by_center_and_span_or_by_step() -> None:
+    wanted = ListSegment(start_hz=1e6, stop_hz=3e6, points=5)
+    assert ListSegment.centered(center_hz=2e6, span_hz=2e6, points=5) == wanted
+    assert ListSegment.stepped(start_hz=1e6, stop_hz=3e6, step_hz=0.5e6) == wanted
+    assert ListSegment.stepped(start_hz=1e6, stop_hz=1e6, step_hz=1.0).points == 1
+
+
+@pytest.mark.parametrize(
+    ("segment", "match"),
+    [
+        ({"start_hz": 2e6, "stop_hz": 1e6, "points": 3}, "above stop"),
+        ({"start_hz": 1e6, "stop_hz": 2e6, "points": 0}, "fewer than 1"),
+        ({"start_hz": 1e6, "stop_hz": 2e6, "points": 1}, "1 points from"),
+        ({"start_hz": 1e6, "stop_hz": 1e6, "points": 2}, "2 points from"),
+    ],
+)
+def test_a_segment_that_is_not_one_raises(segment: dict[str, Any], match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        ListSegment(**segment)
+
+
+@pytest.mark.parametrize(
+    ("step_hz", "match"), [(0.3e6, "not a whole number"), (0.0, "not positive")]
+)
+def test_a_step_that_does_not_fit_raises(step_hz: float, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        ListSegment.stepped(start_hz=1e6, stop_hz=2e6, step_hz=step_hz)
+
+
+def test_a_lists_frequencies_are_sorted_and_duplicates_kept() -> None:
+    segments = [
+        ListSegment(start_hz=2e6, stop_hz=4e6, points=3),
+        ListSegment.cw(3e6),
+        ListSegment.cw(1e6),
+    ]
+    assert list_frequencies_hz(segments) == [1e6, 2e6, 3e6, 3e6, 4e6]
+
+
+@pytest.mark.parametrize(
+    ("segments", "existing", "match"),
+    [
+        ([], 0, "0 segments"),
+        ([ListSegment.cw(1e6)] * 31, 0, "31 segments"),
+        ([ListSegment.cw(299e3)], 0, "not within"),
+        ([ListSegment(start_hz=1e6, stop_hz=3.1e9, points=2)], 0, "not within"),
+        ([ListSegment(start_hz=1e6, stop_hz=2e6, points=1633)], 0, "1633 points"),
+        ([ListSegment(start_hz=1e6, stop_hz=2e6, points=817)] * 2, 0, "1634 points"),
+        ([ListSegment.cw(1e6)], -1, "existing"),
+        ([ListSegment.cw(1e6)], 31, "existing"),
+    ],
+)
+def test_a_frequency_list_the_analyzer_would_not_take_raises_before_sending(
+    segments: list[ListSegment], existing: int, match: str
+) -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    with pytest.raises(ValueError, match=match):
+        vna.set_frequency_list(segments, existing=existing)
+    assert sent(resource, since) == []
+
+
+def test_a_frequency_list_at_its_limits_is_taken() -> None:
+    vna, _ = analyzer()
+    vna.set_frequency_list([ListSegment.cw(300e3)] * 30, existing=30)
+    vna.set_frequency_list(
+        [
+            ListSegment(start_hz=300e3, stop_hz=3e9, points=1631),
+            ListSegment.cw(3e9),
+        ]
+    )
+
+
+def test_frequencies_of_a_list_set_here_are_read_from_the_analyzer() -> None:
+    vna, resource = analyzer()
+    vna.set_frequency_list(SEGMENTS)
+    resource.answers.update({**PRESET_ANSWERS, "LINFREQ": "0", "LISFREQ": "1"})
+    resource.answers["POIN"] = "5"
+    resource.outputs["OUTPLIML"] = [
+        "\n".join(f"{hz:E},-1,0,0" for hz in list_frequencies_hz(SEGMENTS))
+    ]
+    assert vna.frequencies_hz() == [119e6, 124e6, 134e6, 144e6, 149e6]
+
+
+def test_cli_list_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = cli(
+        monkeypatch, "list-sweep", "119e6", "124e6:144e6:3", "149e6", "--existing", "0"
+    )
+    assert resource.written == [f"{c};" for c in LIST_COMMANDS] + CHECKED
+    resource = cli(monkeypatch, "list-sweep", "1e6", "--existing", "1")
+    assert resource.written[:3] == ["EDITLIST;", "SEDI 1;", "SDEL;"]
+
+
+@pytest.mark.parametrize("segment", ["1e6:2e6", "2e6:1e6:3", "1e6:2e6:x", "hz"])
+def test_cli_list_sweep_refuses_a_segment_it_cannot_read(
+    monkeypatch: pytest.MonkeyPatch, segment: str
+) -> None:
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(Fake8753A())
+    )
+    with pytest.raises(SystemExit):
+        hp_8753a.main(["list-sweep", segment])

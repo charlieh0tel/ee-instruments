@@ -35,6 +35,14 @@ manual's valid characters (p. 11-11) do not include.
 - plot() is OUTPPLOT, the display as HP-GL for a plotter, read to its
   end (p. 11-37, 11-38); there is no bitmap dump.  ee_instruments.hpgl
   draws it.
+- set_frequency_list() defines the frequency list and selects the list
+  sweep, by the edit list keys (p. 11-18): EDITLIST, then SADD, the
+  segment's STAR, STOP and POIN (CWFREQ for one frequency) and SDON a
+  segment, then EDITDONE and LISFREQ.  A list has 30 segments and 1632
+  points at most (p. 3-10) and is common to both channels.  No command
+  empties the list or reads its length, so the caller says how many
+  segments it has, to be deleted first (`SEDI 1;SDEL;` each); a preset
+  empties it (table A-1).
 - S11, S21, S12 and S22 switch an HP 85046A/B S-parameter test set, which
   TESS? reports (appendix B).  With another test set S12 and S22 are for
   a device reversed by hand (p. 4-5), so measure_each() refuses forward
@@ -67,12 +75,16 @@ The manual does not say, so to check on an instrument:
 - whether OUTPLIML answers with limit testing off, and with how many
   points, in a list frequency sweep;
 - whether the reads on open, which find the analyzer with nothing to say,
-  leave anything but a queued error behind.
+  leave anything but a queued error behind;
+- what SDEL does to an empty frequency list, and whether SEDI of a segment
+  there is not queues an error; whether POIN? in a list sweep answers the
+  list's total (p. 3-4 says the points displayed are the total).
 
 As a command, `hp_8753a VERB`: see main().
 """
 
 import argparse
+import math
 import re
 import struct
 import sys
@@ -83,7 +95,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
-from typing import TypeVar
+from typing import Self, TypeVar
 
 import pyvisa
 
@@ -342,6 +354,106 @@ def block_points(block: bytes) -> list[complex]:
             f"block of {size} bytes: not whole points of {BLOCK_POINT.size}"
         )
     return [complex(*pair) for pair in BLOCK_POINT.iter_unpack(payload)]
+
+
+# The list frequency sweep (p. 3-10 to 3-13, 11-18; appendix A, MENU).
+# The most segments a frequency list has, and points in all of them
+# (p. 3-10).
+MAX_LIST_SEGMENTS = 30
+MAX_LIST_POINTS = 1632
+EDIT_LIST = "EDITLIST"
+# These edit a limit table as they do a frequency list (p. 11-19).
+ADD_SEGMENT = "SADD"
+SEGMENT_DONE = "SDON"
+DELETE_SEGMENT = "SDEL"
+EDIT_DONE = "EDITDONE"
+# The segment edited, from 1.
+SEGMENT = Parameter(header="SEDI", codec=INT)
+CW_FREQUENCY_HZ = Parameter(header="CWFREQ", codec=DECIMAL)
+# What deletes a table's first segment.
+DELETE_FIRST = (SEGMENT.command(1), DELETE_SEGMENT)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ListSegment:
+    """A segment of a frequency list: `points` frequencies evenly from
+    `start_hz` to `stop_hz`, or one frequency (p. 3-12).  Raises ValueError
+    for one that goes down, or whose points do not suit its ends."""
+
+    start_hz: float
+    stop_hz: float
+    points: int
+
+    def __post_init__(self) -> None:
+        if not self.start_hz <= self.stop_hz:
+            raise ValueError(f"start {self.start_hz} Hz above stop {self.stop_hz} Hz")
+        if self.points < 1:
+            raise ValueError(f"{self.points} points: fewer than 1")
+        if (self.points == 1) != (self.start_hz == self.stop_hz):
+            raise ValueError(
+                f"{self.points} points from {self.start_hz} to {self.stop_hz} Hz"
+            )
+
+    @classmethod
+    def centered(cls, *, center_hz: float, span_hz: float, points: int) -> Self:
+        """The segment of `span_hz` about `center_hz`."""
+        return cls(
+            start_hz=center_hz - span_hz / 2,
+            stop_hz=center_hz + span_hz / 2,
+            points=points,
+        )
+
+    @classmethod
+    def stepped(cls, *, start_hz: float, stop_hz: float, step_hz: float) -> Self:
+        """The segment in steps of `step_hz`.  Raises ValueError unless
+        its span is a whole number of them."""
+        if not step_hz > 0:
+            raise ValueError(f"a step of {step_hz} Hz: not positive")
+        steps = (stop_hz - start_hz) / step_hz
+        if not math.isclose(steps, round(steps)):
+            raise ValueError(
+                f"{start_hz} to {stop_hz} Hz: not a whole number of steps of"
+                f" {step_hz} Hz"
+            )
+        return cls(start_hz=start_hz, stop_hz=stop_hz, points=round(steps) + 1)
+
+    @classmethod
+    def cw(cls, frequency_hz: float) -> Self:
+        """The segment of one frequency."""
+        return cls(start_hz=frequency_hz, stop_hz=frequency_hz, points=1)
+
+    def frequencies_hz(self) -> list[float]:
+        if self.points == 1:
+            return [self.start_hz]
+        return spaced(Sweep.LINEAR, self.start_hz, self.stop_hz, self.points)
+
+
+def list_frequencies_hz(segments: Sequence[ListSegment]) -> list[float]:
+    """The frequencies a list sweep of these segments measures: every
+    segment's, in order of frequency, one given twice measured twice
+    (p. 3-10)."""
+    return sorted(hz for segment in segments for hz in segment.frequencies_hz())
+
+
+def frequency_list_commands(
+    segments: Sequence[ListSegment], *, existing: int = 0
+) -> list[str]:
+    """What replaces a frequency list of `existing` segments and selects
+    the list sweep (p. 11-18).  A segment added is a copy of another
+    (p. 3-11), so each is given its ends and its points."""
+    sent = [EDIT_LIST, *DELETE_FIRST * existing]
+    for segment in segments:
+        sent.append(ADD_SEGMENT)
+        if segment.points == 1:
+            sent.append(CW_FREQUENCY_HZ.command(segment.start_hz))
+        else:
+            sent += [
+                START.command(segment.start_hz),
+                STOP.command(segment.stop_hz),
+                POINT_COUNT.command(segment.points),
+            ]
+        sent.append(SEGMENT_DONE)
+    return [*sent, EDIT_DONE, SWEEPS[Sweep.LIST]]
 
 
 class HP8753A(MessageInstrument, NetworkAnalyzer):
@@ -631,6 +743,38 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                 self.settle()
                 raise
 
+    def check_frequency_list(self, segments: Sequence[ListSegment]) -> None:
+        """Raises ValueError for a frequency list outside the analyzer's
+        limits (p. 3-10)."""
+        if not 1 <= len(segments) <= MAX_LIST_SEGMENTS:
+            raise ValueError(
+                f"{len(segments)} segments: not from 1 to {MAX_LIST_SEGMENTS}"
+            )
+        low, high = self.FREQUENCY_RANGE_HZ
+        for segment in segments:
+            if not low <= segment.start_hz <= segment.stop_hz <= high:
+                raise ValueError(
+                    f"segment from {segment.start_hz} to {segment.stop_hz} Hz"
+                    f" not within {low} to {high}"
+                )
+        if (total := sum(segment.points for segment in segments)) > MAX_LIST_POINTS:
+            raise ValueError(f"{total} points: more than {MAX_LIST_POINTS}")
+
+    def set_frequency_list(
+        self, segments: Sequence[ListSegment], *, existing: int = 0
+    ) -> None:
+        """Replace the frequency list, which both channels share, and
+        select the list sweep.  `existing` is how many segments the list
+        has, deleted first: none after a preset; no query reads it.
+        Raises ValueError outside the analyzer's limits, before anything
+        is sent."""
+        self.check_frequency_list(segments)
+        if not 0 <= existing <= MAX_LIST_SEGMENTS:
+            raise ValueError(
+                f"{existing} existing segments: not from 0 to {MAX_LIST_SEGMENTS}"
+            )
+        self.set(*frequency_list_commands(segments, existing=existing))
+
 
 def comments(
     *,
@@ -783,6 +927,25 @@ def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
     )
 
 
+def _list_segment(text: str) -> ListSegment:
+    """A list-sweep segment as the command takes it: HZ, or
+    START:STOP:POINTS."""
+    fields = text.split(":")
+    try:
+        if len(fields) == 1:
+            return ListSegment.cw(float(text))
+        start_hz, stop_hz, points = fields
+        return ListSegment(
+            start_hz=float(start_hz), stop_hz=float(stop_hz), points=int(points)
+        )
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"{text!r}: {error}") from error
+
+
+def _list_sweep(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.set_frequency_list(args.segments, existing=args.existing)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 8753A network analyzer, by HP-IB.  Settings are"
@@ -898,6 +1061,27 @@ def main(argv: list[str] | None = None) -> int:
             metavar="S",
             help="the longest to wait for them (default %(default)s)",
         )
+
+    verb = verbs.add_parser(
+        "list-sweep", help="replace the frequency list and select the list sweep"
+    )
+    verb.add_argument(
+        "segments",
+        nargs="+",
+        type=_list_segment,
+        metavar="SEGMENT",
+        help="HZ, one frequency, or START:STOP:POINTS",
+    )
+    verb.add_argument(
+        "--existing",
+        type=int,
+        default=0,
+        metavar="N",
+        help="segments the list has, deleted first (default %(default)s,"
+        " as after a preset)",
+    )
+    verb.set_defaults(act=_list_sweep)
+
     args = parser.parse_args(argv)
     with HP8753A(pyvisa.ResourceManager("@py"), args.analyzer) as vna:
         args.act(vna, args)

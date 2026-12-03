@@ -127,7 +127,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `frequencies_hz()` is worked out from the stimulus; `measure_each()`
   refuses forward and reverse S-parameters together without an 85046A/B
   test set; `plot()` reads the display as HP-GL (`OUTPPLOT`), which
-  `hpgl.svg()` draws
+  `hpgl.svg()` draws.  `set_frequency_list()` replaces the frequency
+  list (`ListSegment`s: 30 segments and 1632 points at most) and selects
+  the list sweep; the caller says how many segments the list has, which
+  no query reads
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (THD, THD+N, SINAD, with its filters), nothing read back; refuses an
   integration time or aperture outside its limits; `configure_trigger()` also
@@ -372,6 +375,10 @@ trigger window is derived, what was verified on the scope) and
     Its comments give the instrument, the date and the settings; the
     data are corrected only if correction is on, and read in binary
     unless `--ascii`
+  - `list-sweep SEGMENT... [--existing N]` replaces the frequency list
+    and selects the list sweep; a segment is `HZ` or `START:STOP:POINTS`,
+    and `--existing` is how many segments the list has (none after a
+    preset), which are deleted first
 
 ## RF Sensor Calibration
 
