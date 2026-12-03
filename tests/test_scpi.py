@@ -149,6 +149,21 @@ def test_read_bytes_takes_the_count_asked_and_leaves_the_rest() -> None:
     assert instrument.read_bytes(3) == b"\x00\n\xff"
 
 
+def test_write_bytes_sends_the_bytes_as_they_are() -> None:
+    resource = FakeResource()
+    instrument = opened(resource)
+    since = len(resource.written)
+    instrument.write_bytes(b"#A\x00\x03\x00\n\xff")
+    assert resource.written_raw == [b"#A\x00\x03\x00\n\xff"]
+    assert resource.written[since:] == []
+
+
+def test_write_bytes_needs_an_open_resource() -> None:
+    instrument = ScpiInstrument(FakeManager(FakeResource()), RESOURCE)
+    with pytest.raises(RuntimeError, match="not open"):
+        instrument.write_bytes(b"#A")
+
+
 @pytest.mark.parametrize("status", [StatusCode.error_timeout, StatusCode.error_io])
 def test_too_few_bytes_is_a_timeout(status: StatusCode) -> None:
     resource = FakeResource(timeout_status=status)

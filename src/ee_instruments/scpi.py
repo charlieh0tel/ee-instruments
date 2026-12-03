@@ -60,6 +60,8 @@ class Resource(Protocol):
 
     def write(self, message: str) -> int: ...
 
+    def write_raw(self, message: bytes) -> int: ...
+
     def read(self) -> str: ...
 
     def read_bytes(self, count: int) -> bytes: ...
@@ -282,6 +284,11 @@ class MessageInstrument(ABC):
 
     def write(self, command: str) -> None:
         self._resource().write(command)
+
+    def write_bytes(self, message: bytes) -> None:
+        """A message of exactly these bytes: nothing is encoded and no
+        termination is added."""
+        self._resource().write_raw(message)
 
     @contextmanager
     def _answered(self) -> Iterator[None]:

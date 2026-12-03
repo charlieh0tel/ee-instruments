@@ -12,6 +12,8 @@ SYNTAX_BIT = 32
 # The array formats: the one at power on, binary, and the ASCII one.
 DEFAULT_FORM = "FORM1"
 ASCII_FORM = "FORM4"
+# What a binary block starts with.
+BLOCK_MARK = b"#A"
 
 
 class Fake8753A:
@@ -23,7 +25,9 @@ class Fake8753A:
     answers 1 at the next command that is not a query.  A command starting
     with one of `unknown` queues a syntax error and sets its status bit,
     which a device clear clears.  One in `silent` outputs nothing and never
-    completes.  One in `effects` changes `answers` when it is done.
+    completes.  One in `effects` changes `answers` when it is done.  A
+    message written as bytes is commands, then, from the first `#A`, a
+    block, kept in `received`.
     """
 
     def __init__(self) -> None:
@@ -34,6 +38,8 @@ class Fake8753A:
         self.written: list[str] = []
         # The resource's timeout, ms, when each message was written.
         self.timeouts: list[float] = []
+        # The block of each message written as bytes, in order.
+        self.received: list[bytes] = []
         # Replies waiting to be read.
         self.output: deque[str] = deque()
         # Bytes waiting to be read by count.
@@ -64,6 +70,12 @@ class Fake8753A:
         self.timeouts.append(self.timeout)
         for command in filter(None, message.split(";")):
             self._do(command)
+        return len(message)
+
+    def write_raw(self, message: bytes) -> int:
+        commands, mark, block = message.partition(BLOCK_MARK)
+        self.write(commands.decode("ascii"))
+        self.received.append(mark + block)
         return len(message)
 
     def _do(self, command: str) -> None:
