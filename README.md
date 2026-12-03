@@ -82,8 +82,11 @@ imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
     boards are numbered (a board's first open, and `list_resources()`)
     firmware is uploaded to every adapter that has none.
   - The first session on a board brings the adapter up as the opener
-    does; the board's sessions share it; closing the last idles it and
-    gives up the USB device.
+    does (IFC pulsed, REN asserted).  It stays up, shared by every
+    session on the board, until the resource manager is closed: closing a
+    resource sends nothing, and opening one again sends no bring-up and
+    no IFC.  Closing the manager idles every adapter brought up (REN
+    falls) and gives up the USB devices; so does interpreter exit.
   - `list_resources("?*")` lists each board's `GPIB<n>::INTFC`, and no
     instrument: nothing looks for listeners.  The default query,
     `?*::INSTR`, so matches nothing.
