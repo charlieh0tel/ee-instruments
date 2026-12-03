@@ -1,0 +1,91 @@
+"""A fake HP 8753A behind a fake pyvisa resource, for tests."""
+
+from collections import deque
+
+import pyvisa
+from pyvisa.constants import StatusCode
+
+NO_ERRORS = '0,"NO ERRORS"'
+SYNTAX_ERROR = '8,"SYNTAX ERROR"'
+# The event status register's syntax error bit.
+SYNTAX_BIT = 32
+
+
+class Fake8753A:
+    """Takes messages of commands ended by semicolons.
+
+    `MNEMONIC?` is answered from `answers`, by mnemonic, or with 0.  An
+    `OUTP...` command outputs each message of its `outputs` entry.  OPC?
+    answers 1 at the next command that is not a query.  A command starting
+    with one of `unknown` queues a syntax error and sets its status bit,
+    which a device clear clears.  One in `silent` outputs nothing and never
+    completes.
+    """
+
+    def __init__(self) -> None:
+        self.timeout = 2000.0
+        self.read_termination = ""
+        self.write_termination = ""
+        # Every message written, in order.
+        self.written: list[str] = []
+        # The resource's timeout, ms, when each message was written.
+        self.timeouts: list[float] = []
+        # Replies waiting to be read.
+        self.output: deque[str] = deque()
+        # Mnemonic -> what its query answers.
+        self.answers: dict[str, str] = {}
+        # Output command -> the messages it outputs.
+        self.outputs: dict[str, list[str]] = {}
+        self.errors: deque[str] = deque()
+        # The event status register.
+        self.status = 0
+        self.unknown: set[str] = set()
+        self.silent: set[str] = set()
+        # OPC? has been sent and the command it waits for has not.
+        self.waiting = False
+        self.clears = 0
+        self.closed = False
+
+    def write(self, message: str) -> int:
+        assert message.endswith(";"), message
+        self.written.append(message)
+        self.timeouts.append(self.timeout)
+        for command in filter(None, message.split(";")):
+            self._do(command)
+        return len(message)
+
+    def _do(self, command: str) -> None:
+        if command in self.silent:
+            self.waiting = False
+        elif command == "OPC?":
+            self.waiting = True
+        elif command == "ESR?":
+            self.output.append(str(self.status))
+            self.status &= SYNTAX_BIT
+        elif command.endswith("?"):
+            self.output.append(self.answers.get(command[:-1], "0"))
+        elif command == "OUTPERRO":
+            self.output.append(self.errors.popleft() if self.errors else NO_ERRORS)
+        elif command.startswith("OUTP"):
+            self.output.extend(self.outputs[command])
+        else:
+            if any(command.startswith(mnemonic) for mnemonic in self.unknown):
+                self.errors.append(SYNTAX_ERROR)
+                self.status |= SYNTAX_BIT
+            if self.waiting:
+                self.output.append("1")
+            self.waiting = False
+
+    def read(self) -> str:
+        if not self.output:
+            raise pyvisa.errors.VisaIOError(StatusCode.error_timeout)
+        return self.output.popleft() + "\n"
+
+    def clear(self) -> None:
+        self.clears += 1
+        self.output.clear()
+        self.waiting = False
+        self.status &= ~SYNTAX_BIT
+
+    def close(self) -> None:
+        self.closed = True

@@ -1,0 +1,521 @@
+"""HP 8753A 300 kHz to 3 GHz vector network analyzer, by its HP-IB mnemonics.
+
+Not tried on an instrument: written from the Operating and Programming
+Manual, 08753-99001, July 1988 (third_party/hp/), chapter 11 and its
+appendixes A (key select codes) and B (HP-IB only commands).  Pages below
+are that manual's.
+
+The language is not SCPI.  A command is a key's mnemonic, a number or ON
+or OFF after it where it takes one, and a semicolon; `?` after a mnemonic
+reads it (p. 11-14).  Numbers are sent without an exponent, which the
+manual's valid characters (p. 11-11) do not include.
+
+- wait() is `OPC?;NOOP;`: OPC? before one of the commands that can be
+  waited for, of which NOOP is one, answers 1 when it is done (p. 11-13,
+  table 11-1).  preset() and sweep() wait the same way on PRES, SING and
+  NUMG, for no longer than a time given.
+- errors() reads the error queue with OUTPERRO until it answers error 0
+  (p. 11-32), then the event status register with ESR?, and reports its
+  query, execution and syntax error bits (table 11-5).  A syntax error is
+  cleared only by a device clear (p. 11-9), which errors() then sends.
+- data() is `FORM4;OUTPDATA;`: the active channel's trace, error
+  corrected if correction is on, a real and an imaginary part a point,
+  before the display format is applied (p. 11-28, appendix B).  FORM4 is
+  ASCII with no header (p. 11-16); the other forms are binary behind a
+  `#A` header and a two-byte length, which pyvisa's block reader does
+  not take, and FORM2 is 32-bit.
+- frequencies_hz() is worked out from the start, stop, number of points
+  and sweep type read back: the 8753A has no command for the list.  In a
+  list frequency sweep it is the first of the four numbers a point that
+  OUTPLIML gives (appendix B).
+- plot() is OUTPPLOT, the display as HP-GL for a plotter, read to its
+  end (p. 11-37, 11-38); there is no bitmap dump.  ee_instruments.hpgl
+  draws it.
+- S11, S21, S12 and S22 switch an HP 85046A/B S-parameter test set, which
+  TESS? reports (appendix B).  With another test set S12 and S22 are for
+  a device reversed by hand (p. 4-5), so measure_each() refuses forward
+  and reverse parameters together without one.
+
+Settings are for the active channel, which set_channel() selects and no
+query reads.  Calibration is not done here; set_correction() turns an
+existing one on or off (CORR, appendix A).
+
+The manual does not say, so to check on an instrument:
+- whether the answer to OUTPERRO is one message, number then text, and
+  what separates them; errors() takes the first number in what it reads;
+- what separates the numbers of an ASCII array, and whether each line ends
+  the message; arrays are read message by message until all the numbers
+  are in, and split wherever a number ends;
+- whether a query sent after settings is answered only once they are
+  done, as wait() assumes of `OPC?;NOOP;`;
+- whether an unknown mnemonic queues an error or only sets the syntax
+  error bit, and whether reading ESR clears that bit;
+- whether OUTPPLOT asks the plotter anything before it sends, and how
+  long a plot takes: ARRAY_TIMEOUT_S bounds it;
+- what SEAMAX, SEAMIN and OUTPMARK do with no marker on;
+- whether OUTPLIML answers with limit testing off, and with how many
+  points, in a list frequency sweep;
+- whether the reads on open, which find the analyzer with nothing to say,
+  leave anything but a queued error behind.
+"""
+
+import re
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import StrEnum
+from typing import TypeVar
+
+from ee_instruments.network_analyzer import (
+    REVERSE,
+    AveragingState,
+    Format,
+    Measurement,
+    NetworkAnalyzer,
+    Stimulus,
+    StimulusState,
+    Sweep,
+    spaced,
+)
+from ee_instruments.scpi import (
+    BOOL,
+    FLOAT,
+    INT,
+    MAX_ERRORS,
+    MS_PER_S,
+    Codec,
+    MessageInstrument,
+    Parameter,
+    ScpiError,
+)
+
+# The address it ships with (p. 11-8).
+FACTORY_ADDRESS = 16
+# What ends a command (p. 11-12).
+TERMINATOR = ";"
+# The error number OUTPERRO answers when the queue is empty (p. 11-32).
+NO_ERROR = 0
+# Event status register bit -> the error it reports (table 11-5).
+EVENT_ERRORS = {4: "query error", 16: "execution error", 32: "syntax error"}
+SYNTAX_ERROR = "syntax error"
+# What OPC? answers when the command after it is done (p. 11-13).
+COMPLETE = 1
+# A command that does nothing and can be waited for (table 11-1).
+NO_OPERATION = "NOOP"
+PRESET = "PRES"
+# How long a preset may take.
+PRESET_WAIT_S = 30.0
+# How long each message of an array or a plot may take to come.
+ARRAY_TIMEOUT_S = 60.0
+# ASCII array transfers (p. 11-16).
+ASCII_FORMAT = "FORM4"
+OUTPUT_DATA = "OUTPDATA"
+OUTPUT_ERROR = "OUTPERRO"
+OUTPUT_MARKER = "OUTPMARK"
+OUTPUT_LIMITS = "OUTPLIML"
+OUTPUT_PLOT = "OUTPPLOT"
+# OUTPLIML's numbers a point, the first the stimulus (appendix B).
+LIMIT_FIELDS = 4
+# OUTPMARK's numbers (appendix B).
+MARKER_FIELDS = 3
+SINGLE = "SING"
+HOLD = "HOLD"
+CONTINUOUS = "CONT"
+AUTOSCALE = "AUTO"
+MARKERS_OFF = "MARKOFF"
+RESTART_AVERAGING = "AVERREST"
+# The sweep time that asks for the fastest sweep (p. 11-17).
+FASTEST_S = 0.0
+# A log sweep of less than this ratio of stop to start reverts to linear:
+# two octaves (p. 3-9).
+MIN_LOG_RATIO = 4.0
+MARKERS = range(1, 5)
+CHANNELS = (1, 2)
+# The most sweeps NUMG takes (appendix A).
+MAX_SWEEPS = 999
+# A number as the analyzer writes one, its exponent of two digits at most
+# so that numbers run together still part.
+NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d{1,2})?")
+
+# Mnemonics, appendix A: MEAS.
+MEASUREMENTS = {
+    Measurement.S11: "S11",
+    Measurement.S21: "S21",
+    Measurement.S12: "S12",
+    Measurement.S22: "S22",
+    Measurement.A_R: "AR",
+    Measurement.B_R: "BR",
+    Measurement.A_B: "AB",
+    Measurement.A: "MEASA",
+    Measurement.B: "MEASB",
+    Measurement.R: "MEASR",
+}
+# FORMAT.
+FORMATS = {
+    Format.LOG_MAGNITUDE: "LOGM",
+    Format.PHASE: "PHAS",
+    Format.DELAY: "DELA",
+    Format.SMITH: "SMIC",
+    Format.POLAR: "POLA",
+    Format.LINEAR_MAGNITUDE: "LINM",
+    Format.REAL: "REAL",
+    Format.SWR: "SWR",
+}
+# MENU (stimulus), sweep type.
+SWEEPS = {
+    Sweep.LINEAR: "LINFREQ",
+    Sweep.LOG: "LOGFREQ",
+    Sweep.LIST: "LISFREQ",
+    Sweep.POWER: "POWS",
+    Sweep.CW_TIME: "CWTIME",
+}
+
+
+class Search(StrEnum):
+    """Where a marker search puts the active marker."""
+
+    MAXIMUM = "max"
+    MINIMUM = "min"
+
+
+# MKR FCTN.
+SEARCHES = {Search.MAXIMUM: "SEAMAX", Search.MINIMUM: "SEAMIN"}
+
+# An enumeration with a mnemonic a member.
+E = TypeVar("E", bound=StrEnum)
+
+
+def _format_decimal(value: float) -> str:
+    """Without an exponent, however small or large."""
+    return format(Decimal(FLOAT.format(value)), "f")
+
+
+def _parse_flag(answer: str) -> bool:
+    """1 or 0, in any number form."""
+    number = float(answer)
+    if number not in (0, 1):
+        raise ValueError(f"not 0 or 1: {answer!r}")
+    return bool(number)
+
+
+DECIMAL = Codec(_format_decimal, float)
+FLAG = Codec(BOOL.format, _parse_flag)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Switch(Parameter[bool]):
+    """A function turned on or off by ON or OFF straight after its
+    mnemonic, and read as 1 or 0."""
+
+    codec: Codec[bool] = FLAG
+
+    def command(self, value: bool) -> str:
+        return self.header + self.codec.format(value)
+
+
+START = Parameter(header="STAR", codec=DECIMAL)
+STOP = Parameter(header="STOP", codec=DECIMAL)
+POINT_COUNT = Parameter(header="POIN", codec=INT)
+POWER_DBM = Parameter(header="POWE", codec=DECIMAL)
+SWEEP_TIME_S = Parameter(header="SWET", codec=DECIMAL)
+IF_BANDWIDTH_HZ = Parameter(header="IFBW", codec=INT)
+AVERAGING_FACTOR = Parameter(header="AVERFACT", codec=INT)
+AVERAGING = Switch(header="AVERO")
+CORRECTION = Switch(header="CORR")
+# The softkey labels in a plot (appendix B).
+PLOT_SOFTKEYS = Switch(header="PSOFT")
+# Whether an 85046A/B S-parameter test set is there; read only.
+TEST_SET = Parameter(header="TESS", codec=FLAG)
+# Sweeping continuously, not held; read only.
+SWEEPING = Parameter(header=CONTINUOUS, codec=FLAG)
+# Sweeps to take, then hold.
+GROUPS = Parameter(header="NUMG", codec=INT)
+# The event status register, which reading clears; read only.
+EVENT_STATUS = Parameter(header="ESR", codec=INT)
+
+
+@dataclass(frozen=True, kw_only=True)
+class MarkerState:
+    """The active marker as the analyzer has it.  What `value` and
+    `auxiliary` are depends on the display format (table 11-4): dB and
+    nothing for log magnitude, a real and an imaginary part for a Smith
+    chart."""
+
+    value: float
+    auxiliary: float
+    # Hz in a frequency sweep.
+    stimulus: float
+
+
+def stimulus_commands(stimulus: Stimulus) -> list[str]:
+    """A linear sweep first, in which start and stop are frequencies; a log
+    sweep after its ends, since one of less than two octaves reverts to
+    linear; the sweep time last, since the others lengthen it."""
+    sent = [
+        SWEEPS[Sweep.LINEAR],
+        POINT_COUNT.command(stimulus.points),
+        IF_BANDWIDTH_HZ.command(stimulus.if_bandwidth_hz),
+        POWER_DBM.command(stimulus.power_dbm),
+        START.command(stimulus.start_hz),
+        STOP.command(stimulus.stop_hz),
+    ]
+    if stimulus.sweep is not Sweep.LINEAR:
+        sent.append(SWEEPS[stimulus.sweep])
+    time_s = FASTEST_S if stimulus.sweep_time_s is None else stimulus.sweep_time_s
+    return [*sent, SWEEP_TIME_S.command(time_s)]
+
+
+def numbers(text: str) -> list[float]:
+    """Every number in an answer, however they are separated."""
+    return [float(number) for number in NUMBER.findall(text)]
+
+
+class HP8753A(MessageInstrument, NetworkAnalyzer):
+    # Appendix A's ranges.
+    FREQUENCY_RANGE_HZ = (300e3, 3e9)
+    POWER_RANGE_DBM = (-10.0, 25.0)
+    POINTS = (3, 11, 26, 51, 101, 201, 401, 801, 1601)
+    IF_BANDWIDTHS_HZ = (10, 30, 100, 300, 1000, 3000)
+    SWEEP_TIME_RANGE_S = (0.01, 86400.0)
+    AVERAGING_FACTOR_RANGE = (0, 999)
+
+    def _cleared(self) -> None:
+        self.write("CLES")
+
+    def write(self, command: str) -> None:
+        super().write(command + TERMINATOR)
+
+    @contextmanager
+    def _timeout(self, seconds: float) -> Iterator[None]:
+        """The resource's timeout, for what is done within."""
+        resource = self._resource()
+        saved, resource.timeout = resource.timeout, seconds * MS_PER_S
+        try:
+            yield
+        finally:
+            resource.timeout = saved
+
+    def _complete(self, command: str, wait_s: float) -> None:
+        """Send a command that can be waited for (table 11-1) and wait for
+        it.  Raises TimeoutError, after a device clear, if it is not done
+        within `wait_s`: the analyzer may then still be at it."""
+        with self._timeout(wait_s):
+            try:
+                answer = self.query(f"OPC?{TERMINATOR}{command}")
+            except TimeoutError:
+                self.settle()
+                raise
+        if numbers(answer) != [COMPLETE]:
+            raise ValueError(f"{self.resource_name}: OPC? answered {answer!r}")
+
+    def wait(self) -> None:
+        self._complete(NO_OPERATION, self.TIMEOUT_S)
+
+    def errors(self) -> list[str]:
+        """Empty the error queue and read the event status register;
+        returns the queue's entries, then the register's error bits.  A
+        syntax error is followed by the device clear that clears it."""
+        found: list[str] = []
+        for _ in range(MAX_ERRORS):
+            error = self.query(OUTPUT_ERROR)
+            if not (number := numbers(error)):
+                raise ValueError(
+                    f"{self.resource_name}: {OUTPUT_ERROR} answered {error!r}"
+                )
+            if number[0] == NO_ERROR:
+                break
+            found.append(error)
+        else:
+            raise ScpiError("error queue never emptied", found)
+        status = self.get(EVENT_STATUS)
+        events = [name for bit, name in EVENT_ERRORS.items() if status & bit]
+        if SYNTAX_ERROR in events:
+            self.clear()
+        return found + [f"event status: {event}" for event in events]
+
+    def identity(self) -> str:
+        return self.query("IDN?")
+
+    def preset(self) -> None:
+        """The preset state (appendix A, table A-1), waited for.  It
+        empties the error queue, turns correction off and leaves the
+        analyzer sweeping."""
+        self._complete(PRESET, PRESET_WAIT_S)
+
+    def test_set(self) -> bool:
+        """Whether an HP 85046A/B S-parameter test set is connected."""
+        return self.get(TEST_SET)
+
+    def set_channel(self, channel: int) -> None:
+        """Make a channel the active one, which every setting and reading
+        here is of."""
+        if channel not in CHANNELS:
+            raise ValueError(f"channel {channel}: not one of {CHANNELS}")
+        self.set(f"CHAN{channel}")
+
+    def check_stimulus(self, stimulus: Stimulus) -> None:
+        """As NetworkAnalyzer's, and a log sweep's two octaves."""
+        super().check_stimulus(stimulus)
+        if (
+            stimulus.sweep is Sweep.LOG
+            and stimulus.stop_hz < MIN_LOG_RATIO * stimulus.start_hz
+        ):
+            raise ValueError(
+                f"log sweep from {stimulus.start_hz} to {stimulus.stop_hz} Hz:"
+                " less than two octaves"
+            )
+
+    def _set_stimulus(self, stimulus: Stimulus) -> None:
+        self.set(*stimulus_commands(stimulus))
+
+    def _selected(self, mnemonics: Mapping[E, str]) -> E:
+        """The member whose mnemonic reads as 1.  Raises ValueError if none
+        does: something selected that is not among them."""
+        for member, mnemonic in mnemonics.items():
+            if self.get(Parameter(header=mnemonic, codec=FLAG)):
+                return member
+        raise ValueError(
+            f"{self.resource_name}: none of {', '.join(mnemonics.values())} selected"
+        )
+
+    def stimulus(self) -> StimulusState:
+        return StimulusState(
+            sweep=self._selected(SWEEPS),
+            start=self.get(START),
+            stop=self.get(STOP),
+            points=self.get(POINT_COUNT),
+            power_dbm=self.get(POWER_DBM),
+            if_bandwidth_hz=self.get(IF_BANDWIDTH_HZ),
+            sweep_time_s=self.get(SWEEP_TIME_S),
+        )
+
+    def set_measurement(self, measurement: Measurement) -> None:
+        self.set(MEASUREMENTS[measurement])
+
+    def measurement(self) -> Measurement:
+        """Raises ValueError for the analog input, which is not a
+        Measurement."""
+        return self._selected(MEASUREMENTS)
+
+    def set_display_format(self, display_format: Format) -> None:
+        self.set(FORMATS[display_format])
+
+    def display_format(self) -> Format:
+        return self._selected(FORMATS)
+
+    def autoscale(self) -> None:
+        """Fit the display's scale and reference to the trace."""
+        self.set(AUTOSCALE)
+
+    def _set_averaging(self, *, on: bool, factor: int | None) -> None:
+        sent = [] if factor is None else [AVERAGING_FACTOR.command(factor)]
+        self.set(*sent, AVERAGING.command(on))
+
+    def averaging(self) -> AveragingState:
+        return AveragingState(on=self.get(AVERAGING), factor=self.get(AVERAGING_FACTOR))
+
+    def restart_averaging(self) -> None:
+        self.set(RESTART_AVERAGING)
+
+    def set_correction(self, on: bool) -> None:
+        """Error correction, by a calibration the analyzer has.  Raises
+        ScpiError if it reports an error, as it may with none."""
+        self.set(CORRECTION.command(on))
+
+    def correction(self) -> bool:
+        return self.get(CORRECTION)
+
+    def set_continuous(self, on: bool) -> None:
+        """Sweep continuously, or hold."""
+        self.set(CONTINUOUS if on else HOLD)
+
+    def continuous(self) -> bool:
+        return self.get(SWEEPING)
+
+    def _sweep(self, *, wait_s: float, count: int) -> None:
+        """One sweep is SING; more are NUMG, which restarts averaging
+        (p. 3-8).  Either leaves the analyzer holding.  Raises ScpiError
+        if the analyzer reports an error."""
+        if count > MAX_SWEEPS:
+            raise ValueError(f"{count} sweeps: more than {MAX_SWEEPS}")
+        self._complete(SINGLE if count == 1 else GROUPS.command(count), wait_s)
+        self.check_errors("sweep failed")
+
+    def _numbers(self, command: str, count: int) -> list[float]:
+        """What a command outputs, `count` numbers in one message or
+        several.  Raises TimeoutError, after a device clear, if they stop
+        coming; ValueError for more numbers than expected."""
+        found: list[float] = []
+        with self._timeout(ARRAY_TIMEOUT_S):
+            self.write(command)
+            while len(found) < count:
+                try:
+                    found += numbers(self.read())
+                except TimeoutError as error:
+                    self.settle()
+                    raise TimeoutError(
+                        f"{self.resource_name}: {command}: {len(found)} of"
+                        f" {count} numbers"
+                    ) from error
+        if len(found) != count:
+            raise ValueError(
+                f"{self.resource_name}: {command}: {len(found)} numbers, not {count}"
+            )
+        return found
+
+    def data(self) -> list[complex]:
+        count = self.get(POINT_COUNT)
+        found = self._numbers(f"{ASCII_FORMAT}{TERMINATOR}{OUTPUT_DATA}", 2 * count)
+        return [complex(*pair) for pair in zip(found[::2], found[1::2], strict=True)]
+
+    def frequencies_hz(self) -> list[float]:
+        """Raises ValueError in a power or CW time sweep, which has one
+        frequency."""
+        state = self.stimulus()
+        if state.sweep is Sweep.LIST:
+            found = self._numbers(OUTPUT_LIMITS, LIMIT_FIELDS * state.points)
+            return found[::LIMIT_FIELDS]
+        return spaced(state.sweep, state.start, state.stop, state.points)
+
+    def measure_each(
+        self, measurements: Sequence[Measurement], *, wait_s: float, count: int = 1
+    ) -> list[list[complex]]:
+        """As NetworkAnalyzer's.  Raises RuntimeError for forward and
+        reverse S-parameters together with no S-parameter test set: the
+        device has to be reversed by hand between them."""
+        reverse = [m in REVERSE for m in measurements]
+        if any(reverse) and not all(reverse) and not self.test_set():
+            raise RuntimeError(
+                f"{self.resource_name}: no S-parameter test set to reverse the device"
+            )
+        return super().measure_each(measurements, wait_s=wait_s, count=count)
+
+    def set_marker(self, marker: int, *, stimulus: float) -> None:
+        """Turn a marker on, make it the active one and put it at a
+        stimulus value, Hz in a frequency sweep."""
+        if marker not in MARKERS:
+            raise ValueError(f"marker {marker}: not from {MARKERS[0]} to {MARKERS[-1]}")
+        self.set(Parameter(header=f"MARK{marker}", codec=DECIMAL).command(stimulus))
+
+    def markers_off(self) -> None:
+        self.set(MARKERS_OFF)
+
+    def search(self, target: Search) -> None:
+        """Move the active marker to the trace's maximum or minimum."""
+        self.set(SEARCHES[target])
+
+    def marker(self) -> MarkerState:
+        value, auxiliary, stimulus = self._numbers(OUTPUT_MARKER, MARKER_FIELDS)
+        return MarkerState(value=value, auxiliary=auxiliary, stimulus=stimulus)
+
+    def plot(self, *, softkeys: bool = False) -> str:
+        """The display as HP-GL, with or without the softkey labels.
+        Raises TimeoutError, after a device clear, if none comes."""
+        self.set(PLOT_SOFTKEYS.command(softkeys))
+        with self._timeout(ARRAY_TIMEOUT_S):
+            try:
+                return self.query(OUTPUT_PLOT)
+            except TimeoutError:
+                self.settle()
+                raise
