@@ -192,7 +192,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `ScpiInstrument`, the base for SCPI drivers: device clear,
   stale-output flush and error-queue drain on open; `reset()` (`*RST`,
   waited for); `settle()`, a device
-  clear after a timed-out read, tried twice for an E5810A gateway; `set()`
+  clear after a timed-out read, tried twice for an E5810A gateway;
+  `read_bytes()` reads a count of bytes as they come; `set()`
   sends commands, waits and raises on a refusal, with nothing read back; a
   `Parameter` is a
   header and a `Codec` (`FLOAT`, `INT`, `BOOL`, `keyword(Enum)`) that makes

@@ -32,6 +32,8 @@ class Fake8753A:
         self.timeouts: list[float] = []
         # Replies waiting to be read.
         self.output: deque[str] = deque()
+        # Bytes waiting to be read by count.
+        self.raw = bytearray()
         # Mnemonic -> what its query answers.
         self.answers: dict[str, str] = {}
         # Output command -> the messages it outputs.
@@ -81,9 +83,16 @@ class Fake8753A:
             raise pyvisa.errors.VisaIOError(StatusCode.error_timeout)
         return self.output.popleft() + "\n"
 
+    def read_bytes(self, count: int) -> bytes:
+        if len(self.raw) < count:
+            raise pyvisa.errors.VisaIOError(StatusCode.error_timeout)
+        taken, self.raw = bytes(self.raw[:count]), self.raw[count:]
+        return taken
+
     def clear(self) -> None:
         self.clears += 1
         self.output.clear()
+        self.raw.clear()
         self.waiting = False
         self.status &= ~SYNTAX_BIT
 

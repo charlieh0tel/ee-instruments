@@ -137,6 +137,25 @@ def test_another_visa_error_is_raised_as_it_is() -> None:
     resource.timeout_status = StatusCode.error_resource_not_found
     with pytest.raises(pyvisa.errors.VisaIOError):
         instrument.read()
+    with pytest.raises(pyvisa.errors.VisaIOError):
+        instrument.read_bytes(1)
+
+
+def test_read_bytes_takes_the_count_asked_and_leaves_the_rest() -> None:
+    resource = FakeResource()
+    instrument = opened(resource)
+    resource.raw += b"#A\x00\n\xff"
+    assert instrument.read_bytes(2) == b"#A"
+    assert instrument.read_bytes(3) == b"\x00\n\xff"
+
+
+@pytest.mark.parametrize("status", [StatusCode.error_timeout, StatusCode.error_io])
+def test_too_few_bytes_is_a_timeout(status: StatusCode) -> None:
+    resource = FakeResource(timeout_status=status)
+    instrument = opened(resource)
+    resource.raw += b"#"
+    with pytest.raises(TimeoutError):
+        instrument.read_bytes(2)
 
 
 def test_errors_drains_the_queue() -> None:
