@@ -300,6 +300,36 @@ See [canfd_eye_testing.md](canfd_eye_testing.md) (eye masks: usage, how the
 trigger window is derived, what was verified on the scope) and
 [canfd_monitoring.md](canfd_monitoring.md) (traffic and error counting).
 
+## Network Analyzer Tools
+
+- **hp_8753a** -- the HP 8753A from the command line, by HP-IB
+  (`--analyzer RESOURCE`, by default `TCPIP::e5810a::gpib0,16::INSTR`, 16
+  being its factory address).  Not tried on an instrument.  Settings are
+  of the active channel (`channel 1|2`):
+  - `identify`, `errors` (print and empty the error queue), `preset`,
+    `state` (the settings read back)
+  - `stimulus --start HZ --stop HZ` or `--center HZ --span HZ`, with
+    `--points`, `--power DBM`, `--if-bandwidth HZ`, `--sweep-time S`
+    (the fastest when not given) and `--log`; what is not given is the
+    preset's (201 points, 0 dBm, 3000 Hz)
+  - `measure WHAT [--format FORMAT]` (S11, S21, S12, S22, A/R, B/R, A/B,
+    A, B, R; log-magnitude, phase, delay, smith, polar, linear-magnitude,
+    real, swr), `autoscale`, `average FACTOR|off`, `correction on|off`
+    (an existing calibration), `trigger continuous|hold`
+  - `sweep [--count N] [--wait S]` takes sweeps and waits for them, 60 s
+    at most unless told
+  - `marker [--marker N] [--at HZ] [--search max|min]` prints the active
+    marker; `marker --off`
+  - `grab [FILE] [--hpgl FILE] [--softkeys]` writes the display as an
+    SVG picture, drawn from the HP-GL plot the analyzer sends, to the
+    file or stdout; `--hpgl` keeps the plot as read
+  - `touchstone FILE [--ports 1|2] [--measurement WHAT] [--count N]
+    [--wait S]` sweeps and writes a Touchstone file: `.s2p`, the four
+    S-parameters each from a sweep of its own (an 85046A/B S-parameter
+    test set is needed), or `.s1p`, one measurement (S11 unless told).
+    Its comments give the instrument, the date and the settings; the
+    data are corrected only if correction is on
+
 ## RF Sensor Calibration
 
 - **cal_rf_sensor** -- calibrates a sensor on the 436A against a generator:

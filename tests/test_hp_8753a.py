@@ -1,9 +1,14 @@
+import re
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
+import pyvisa
 from fake_hp_8753a import SYNTAX_ERROR, Fake8753A
 from fake_scpi import FakeManager
 
+from ee_instruments import hp_8753a
 from ee_instruments.hp_8753a import (
     ARRAY_TIMEOUT_S,
     DECIMAL,
@@ -11,9 +16,11 @@ from ee_instruments.hp_8753a import (
     PRESET_WAIT_S,
     MarkerState,
     Search,
+    comments,
     numbers,
     stimulus_commands,
 )
+from ee_instruments.hpgl import svg
 from ee_instruments.network_analyzer import (
     TWO_PORT,
     AveragingState,
@@ -29,6 +36,8 @@ RESOURCE = "TCPIP::gateway::gpib0,16::INSTR"
 # What set() sends after its commands: the wait, then the error queue and
 # the event status register.
 CHECKED = ["OPC?;NOOP;", "OUTPERRO;", "ESR?;"]
+# What open() sends.
+OPENED = ["OUTPERRO;", "ESR?;", "CLES;"]
 # The preset sweep, but for its span.
 SWEEP: dict[str, Any] = {
     "start_hz": 1e6,
@@ -63,7 +72,7 @@ def test_open_clears_the_device_drains_the_errors_and_clears_the_status() -> Non
     resource.errors.append('31,"ADDRESSED TO TALK WITH NOTHING TO SAY"')
     HP8753A(FakeManager(resource), RESOURCE).open()
     assert resource.clears >= 1
-    assert resource.written == ["OUTPERRO;", "OUTPERRO;", "ESR?;", "CLES;"]
+    assert resource.written == ["OUTPERRO;", *OPENED]
 
 
 def test_a_setting_is_sent_waited_for_and_checked_and_nothing_is_read_back() -> None:
@@ -586,3 +595,312 @@ def test_a_plot_that_does_not_come_times_out_and_settles() -> None:
         vna.plot()
     assert resource.clears == clears + 1
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
+
+
+def cli(
+    monkeypatch: pytest.MonkeyPatch, *argv: str, resource: Fake8753A | None = None
+) -> Fake8753A:
+    """Run the command against a fake analyzer; returns it with only what
+    the verb wrote."""
+    resource = resource or Fake8753A()
+    resource.answers.setdefault("IDN", "HEWLETT PACKARD,8753A,0,1.00")
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    opened = len(resource.written) + len(OPENED)
+    assert hp_8753a.main(list(argv)) == 0
+    resource.written = resource.written[opened:]
+    return resource
+
+
+def test_cli_identify(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli(monkeypatch, "identify")
+    assert capsys.readouterr().out == "HEWLETT PACKARD,8753A,0,1.00\n"
+
+
+def test_cli_opens_the_analyzer_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    manager = FakeManager(Fake8753A())
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    hp_8753a.main(["--analyzer", "GPIB0::16::INSTR", "identify"])
+    hp_8753a.main(["identify"])
+    assert [name for name, _ in manager.opened] == [
+        "GPIB0::16::INSTR",
+        "TCPIP::e5810a::gpib0,16::INSTR",
+    ]
+
+
+def test_cli_prints_the_error_queue(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = Fake8753A()
+    original = HP8753A.open
+
+    def open_then_queue(self: HP8753A) -> HP8753A:
+        vna = original(self)
+        resource.errors.append(SYNTAX_ERROR)
+        return vna
+
+    monkeypatch.setattr(HP8753A, "open", open_then_queue)
+    cli(monkeypatch, "errors", resource=resource)
+    assert capsys.readouterr().out == SYNTAX_ERROR + "\n"
+
+
+def test_cli_preset(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert cli(monkeypatch, "preset").written == ["OPC?;PRES;"]
+
+
+def test_cli_state_prints_the_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = Fake8753A()
+    resource.answers.update({**PRESET_ANSWERS, "S11": "1", "LOGM": "1", "CONT": "1"})
+    resource.answers.update({"AVERFACT": "16", "TESS": "1"})
+    cli(monkeypatch, "state", resource=resource)
+    stimulus = StimulusState(
+        sweep=Sweep.LINEAR,
+        start=300e3,
+        stop=3e9,
+        points=201,
+        power_dbm=0.0,
+        if_bandwidth_hz=3000,
+        sweep_time_s=0.1,
+    )
+    assert capsys.readouterr().out.splitlines() == [
+        str(stimulus),
+        "measurement S11, format log-magnitude",
+        "AveragingState(on=False, factor=16)",
+        "correction off",
+        "sweeping",
+        "S-parameter test set: yes",
+    ]
+
+
+def test_cli_stimulus_by_its_ends_with_the_presets_other_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = cli(monkeypatch, "stimulus", "--start", "1e6", "--stop", "2e6")
+    assert resource.written == [
+        "LINFREQ;",
+        "POIN 201;",
+        "IFBW 3000;",
+        "POWE 0.0;",
+        "STAR 1000000.0;",
+        "STOP 2000000.0;",
+        "SWET 0.0;",
+        *CHECKED,
+    ]
+
+
+def test_cli_stimulus_by_center_and_span(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = cli(
+        monkeypatch,
+        "stimulus",
+        *("--center", "1e9", "--span", "1.8e9", "--points", "401", "--power", "-5"),
+        *("--if-bandwidth", "300", "--sweep-time", "2", "--log"),
+    )
+    assert resource.written[:-3] == [
+        "LINFREQ;",
+        "POIN 401;",
+        "IFBW 300;",
+        "POWE -5.0;",
+        "STAR 100000000.0;",
+        "STOP 1900000000.0;",
+        "LOGFREQ;",
+        "SWET 2.0;",
+    ]
+
+
+def test_cli_stimulus_needs_its_ends_or_center_and_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(Fake8753A())
+    )
+    with pytest.raises(SystemExit, match="--start and --stop"):
+        hp_8753a.main(["stimulus", "--start", "1e6", "--span", "1e6"])
+
+
+@pytest.mark.parametrize(
+    ("argv", "commands"),
+    [
+        (["measure", "S21"], ["S21;"]),
+        (["measure", "A/R", "--format", "smith"], ["AR;", *CHECKED, "SMIC;"]),
+        (["average", "16"], ["AVERFACT 16;", "AVEROON;"]),
+        (["average", "off"], ["AVEROOFF;"]),
+        (["correction", "on"], ["CORRON;"]),
+        (["correction", "off"], ["CORROFF;"]),
+        (["channel", "2"], ["CHAN2;"]),
+        (["trigger", "hold"], ["HOLD;"]),
+        (["trigger", "continuous"], ["CONT;"]),
+        (["autoscale"], ["AUTO;"]),
+        (["marker", "--off"], ["MARKOFF;"]),
+    ],
+)
+def test_cli_settings(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], commands: list[str]
+) -> None:
+    assert cli(monkeypatch, *argv).written == [*commands, *CHECKED]
+
+
+def test_cli_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = cli(monkeypatch, "sweep", "--count", "8", "--wait", "5")
+    assert resource.written[0] == "OPC?;NUMG 8;"
+    assert 5000.0 in resource.timeouts
+    assert cli(monkeypatch, "sweep").written[0] == "OPC?;SING;"
+
+
+def test_cli_marker_places_searches_and_prints(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = Fake8753A()
+    resource.outputs["OUTPMARK"] = ["-3.5,0,1.5E+09"]
+    cli(
+        monkeypatch,
+        *("marker", "--marker", "3", "--at", "1e9", "--search", "min"),
+        resource=resource,
+    )
+    assert [m for m in resource.written if m not in CHECKED] == [
+        "MARK3 1000000000.0;",
+        "SEAMIN;",
+        "OUTPMARK;",
+    ]
+    assert capsys.readouterr().out == (
+        "MarkerState(value=-3.5, auxiliary=0.0, stimulus=1500000000.0)\n"
+    )
+
+
+HPGL = "IN;SP1;PA0,0;PD;PA100,100;PU;LBCH1\x03;SP0;"
+
+
+def test_cli_grab_writes_the_svg_and_the_hpgl(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resource = Fake8753A()
+    resource.outputs["OUTPPLOT"] = [HPGL]
+    files = tmp_path / "screen.svg", tmp_path / "screen.hpgl"
+    cli(monkeypatch, "grab", str(files[0]), "--hpgl", str(files[1]), resource=resource)
+    assert files[0].read_text() == svg(HPGL)
+    assert files[1].read_text() == HPGL
+    assert resource.written[0] == "PSOFTOFF;"
+    assert capsys.readouterr().out == ""
+    cli(monkeypatch, "grab", "--softkeys", resource=resource)
+    assert resource.written[0] == "PSOFTON;"
+    assert capsys.readouterr().out == svg(HPGL)
+
+
+def test_cli_grab_keeps_the_hpgl_it_cannot_draw(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = Fake8753A()
+    resource.outputs["OUTPPLOT"] = ["IN;SP1;PU;"]
+    with pytest.raises(ValueError, match="draws nothing"):
+        cli(monkeypatch, "grab", "--hpgl", str(tmp_path / "p.hpgl"), resource=resource)
+    assert (tmp_path / "p.hpgl").read_text() == "IN;SP1;PU;"
+
+
+def swept() -> Fake8753A:
+    """An analyzer with a test set and a three-point sweep of 1 to 2 MHz."""
+    resource = Fake8753A()
+    resource.answers.update({**PRESET_ANSWERS, "STAR": "1E6", "STOP": "2E6"})
+    resource.answers["TESS"] = "1"
+    points(resource, "0.5,-0.25", "0.25,0", "0,0.125")
+    return resource
+
+
+def test_cli_touchstone_two_port_by_its_suffix(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s2p"
+    resource = cli(monkeypatch, "touchstone", str(file), resource=swept())
+    assert [m for m in resource.written if m in ("S11;", "S21;", "S12;", "S22;")] == [
+        "S11;",
+        "S21;",
+        "S12;",
+        "S22;",
+    ]
+    assert resource.written.count("OPC?;SING;") == 4
+    lines = file.read_text().splitlines()
+    assert lines[0] == "! HEWLETT PACKARD,8753A,0,1.00"
+    assert re.fullmatch(r"! \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", lines[1])
+    assert lines[2:6] == [
+        "! linear sweep, 1000000.0 to 2000000.0 Hz, 3 points",
+        "! source power 0.0 dBm, IF bandwidth 3000 Hz, sweep time 0.1 s",
+        "! averaging off, error correction off",
+        "! columns: frequency, then S11 S21 S12 S22, each from a sweep of its own",
+    ]
+    assert lines[6:] == [
+        "# HZ S RI R 50.0",
+        "1000000.0" + " 0.5 -0.25" * 4,
+        "1500000.0" + " 0.25 0.0" * 4,
+        "2000000.0" + " 0.0 0.125" * 4,
+    ]
+
+
+def test_cli_touchstone_one_port_of_a_measurement_averaged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s1p"
+    resource = swept()
+    resource.answers.update({"AVERO": "1", "AVERFACT": "8", "CORR": "1"})
+    cli(
+        monkeypatch,
+        *("touchstone", str(file), "--measurement", "S22", "--count", "8"),
+        resource=resource,
+    )
+    assert "S22;" in resource.written
+    assert "S11;" not in resource.written
+    assert resource.written.count("OPC?;NUMG 8;") == 1
+    lines = file.read_text().splitlines()
+    assert lines[4:6] == [
+        "! averaging factor 8, error correction on",
+        "! columns: frequency, then S22, each from a sweep of its own",
+    ]
+    assert lines[-1] == "2000000.0 0.0 0.125"
+
+
+def test_cli_touchstone_ports_given_override_the_suffix(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.txt"
+    cli(monkeypatch, "touchstone", str(file), "--ports", "1", resource=swept())
+    assert file.read_text().splitlines()[-1] == "2000000.0 0.0 0.125"
+
+
+def test_cli_touchstone_refuses_another_suffix_before_sweeping(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = swept()
+    with pytest.raises(ValueError, match="not one of .s1p, .s2p"):
+        cli(monkeypatch, "touchstone", str(tmp_path / "dut.txt"), resource=resource)
+    assert "OPC?;SING;" not in resource.written
+
+
+def test_comments_say_what_the_data_were_taken_with() -> None:
+    lines = comments(
+        identity="HEWLETT PACKARD,8753A,0,1.00",
+        when=datetime(2026, 12, 2, 20, 30, tzinfo=UTC),
+        stimulus=StimulusState(
+            sweep=Sweep.LOG,
+            start=300e3,
+            stop=3e9,
+            points=401,
+            power_dbm=-10.0,
+            if_bandwidth_hz=100,
+            sweep_time_s=4.5,
+        ),
+        measurements=[Measurement.S21],
+        averaging=AveragingState(on=True, factor=4),
+        correction=True,
+    )
+    assert lines == [
+        "HEWLETT PACKARD,8753A,0,1.00",
+        "2026-12-02T20:30:00+00:00",
+        "log sweep, 300000.0 to 3000000000.0 Hz, 401 points",
+        "source power -10.0 dBm, IF bandwidth 100 Hz, sweep time 4.5 s",
+        "averaging factor 4, error correction on",
+        "columns: frequency, then S21, each from a sweep of its own",
+    ]
