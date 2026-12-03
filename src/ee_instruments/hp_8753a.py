@@ -26,8 +26,10 @@ manual's valid characters (p. 11-11) do not include.
   pyvisa's block reader does not take.  The header is read, then the
   bytes it counts, then a device clear empties the output buffer
   (p. 11-9).  `FORM4;OUTPDATA;`, ASCII with no header (p. 11-16), is
-  the fallback: data(binary=False), or `binary_data` false.  The format
-  stays as data() set it; OUTPLIML is FORM4 whatever it is (appendix B).
+  the fallback: data(binary=False).  The format stays as data() set it,
+  which changes no transfer but an array's: OUTPLIML is FORM4 whatever
+  it is (appendix B), and a marker's output is not an array's
+  (p. 11-16).
 - frequencies_hz() is worked out from the start, stop, number of points
   and sweep type read back: the 8753A has no command for the list.  In a
   list frequency sweep it is the first of the four numbers a point that
@@ -225,7 +227,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
-from typing import Self, TypeVar
+from typing import Self
 
 import pyvisa
 
@@ -251,7 +253,9 @@ from ee_instruments.scpi import (
     INT,
     MAX_ERRORS,
     MS_PER_S,
+    NO_ERROR,
     Codec,
+    E,
     InstrumentError,
     MessageInstrument,
     Parameter,
@@ -270,8 +274,7 @@ PRESET_IF_BANDWIDTH_HZ = 3000
 SWEEP_WAIT_S = 60.0
 # What ends a command (p. 11-12).
 TERMINATOR = ";"
-# The error number OUTPERRO answers when the queue is empty (p. 11-32).
-NO_ERROR = 0
+
 # Event status register bit -> the error it reports (table 11-5).
 EVENT_ERRORS = {4: "query error", 16: "execution error", 32: "syntax error"}
 SYNTAX_ERROR = "syntax error"
@@ -364,9 +367,6 @@ class Search(StrEnum):
 # MKR FCTN.
 SEARCHES = {Search.MAXIMUM: "SEAMAX", Search.MINIMUM: "SEAMIN"}
 
-# An enumeration with a mnemonic a member.
-E = TypeVar("E", bound=StrEnum)
-
 
 def _format_decimal(value: float) -> str:
     """Without an exponent, however small or large."""
@@ -430,6 +430,11 @@ class MarkerState:
     stimulus: float
 
 
+def _sweep_time_command(sweep_time_s: float | None) -> str:
+    """None is the fastest: SWET 0 (p. 11-17)."""
+    return SWEEP_TIME_S.command(FASTEST_S if sweep_time_s is None else sweep_time_s)
+
+
 def stimulus_commands(stimulus: Stimulus) -> list[str]:
     """A linear sweep first, in which start and stop are frequencies; a log
     sweep after its ends, since one of less than two octaves reverts to
@@ -444,13 +449,18 @@ def stimulus_commands(stimulus: Stimulus) -> list[str]:
     ]
     if stimulus.sweep is not Sweep.LINEAR:
         sent.append(SWEEPS[stimulus.sweep])
-    time_s = FASTEST_S if stimulus.sweep_time_s is None else stimulus.sweep_time_s
-    return [*sent, SWEEP_TIME_S.command(time_s)]
+    return [*sent, _sweep_time_command(stimulus.sweep_time_s)]
 
 
 def numbers(text: str) -> list[float]:
     """Every number in an answer, however they are separated."""
     return [float(number) for number in NUMBER.findall(text)]
+
+
+def pairs(found: Sequence[float]) -> list[complex]:
+    """An array's numbers, a real and an imaginary part a point, as
+    complex numbers.  Raises ValueError for an odd number of them."""
+    return [complex(*pair) for pair in zip(found[::2], found[1::2], strict=True)]
 
 
 # What a binary array starts with (p. 11-16).
@@ -517,6 +527,12 @@ CW_FREQUENCY_HZ = Parameter(header="CWFREQ", codec=DECIMAL)
 DELETE_FIRST = (SEGMENT.command(1), DELETE_SEGMENT)
 
 
+def _check_existing(existing: int, most: int) -> None:
+    """Raises ValueError for a number of segments a table cannot have."""
+    if not 0 <= existing <= most:
+        raise ValueError(f"{existing} existing segments: not from 0 to {most}")
+
+
 @dataclass(frozen=True, kw_only=True)
 class ListSegment:
     """A segment of a frequency list: `points` frequencies evenly from
@@ -569,13 +585,6 @@ class ListSegment:
         if self.points == 1:
             return [self.start_hz]
         return spaced(Sweep.LINEAR, self.start_hz, self.stop_hz, self.points)
-
-
-def list_frequencies_hz(segments: Sequence[ListSegment]) -> list[float]:
-    """The frequencies a list sweep of these segments measures: every
-    segment's, in order of frequency, one given twice measured twice
-    (p. 3-10)."""
-    return sorted(hz for segment in segments for hz in segment.frequencies_hz())
 
 
 def frequency_list_commands(
@@ -638,10 +647,6 @@ class CwTimeSweep:
     if_bandwidth_hz: int
     # None is the fastest the analyzer can make it.
     sweep_time_s: float | None = None
-
-
-def _sweep_time_command(sweep_time_s: float | None) -> str:
-    return SWEEP_TIME_S.command(FASTEST_S if sweep_time_s is None else sweep_time_s)
 
 
 def power_sweep_commands(sweep: PowerSweep) -> list[str]:
@@ -1207,12 +1212,17 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         super().write(command + TERMINATOR)
 
     @contextmanager
-    def _timeout(self, seconds: float) -> Iterator[None]:
-        """The resource's timeout, for what is done within."""
+    def _bounded(self, seconds: float) -> Iterator[None]:
+        """The resource's timeout, for what is done within; a
+        TimeoutError raised within is followed by settle(), a device
+        clear, before the timeout is put back."""
         resource = self._resource()
         saved, resource.timeout = resource.timeout, seconds * MS_PER_S
         try:
             yield
+        except TimeoutError:
+            self.settle()
+            raise
         finally:
             resource.timeout = saved
 
@@ -1220,12 +1230,8 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         """Send a command that can be waited for (table 11-1) and wait for
         it.  Raises TimeoutError, after a device clear, if it is not done
         within `wait_s`: the analyzer may then still be at it."""
-        with self._timeout(wait_s):
-            try:
-                answer = self.query(f"OPC?{TERMINATOR}{command}")
-            except TimeoutError:
-                self.settle()
-                raise
+        with self._bounded(wait_s):
+            answer = self.query(f"OPC?{TERMINATOR}{command}")
         if numbers(answer) != [COMPLETE]:
             raise ValueError(f"{self.resource_name}: OPC? answered {answer!r}")
 
@@ -1371,13 +1377,12 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         several.  Raises TimeoutError, after a device clear, if they stop
         coming; ValueError for more numbers than expected."""
         found: list[float] = []
-        with self._timeout(ARRAY_TIMEOUT_S):
+        with self._bounded(ARRAY_TIMEOUT_S):
             self.write(command)
             while len(found) < count:
                 try:
                     found += numbers(self.read())
                 except TimeoutError as error:
-                    self.settle()
                     raise TimeoutError(
                         f"{self.resource_name}: {command}: {len(found)} of"
                         f" {count} numbers"
@@ -1388,9 +1393,6 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             )
         return found
 
-    # Whether data() reads in binary when not told.
-    binary_data = True
-
     def _block(self, command: str) -> bytes:
         """What a command outputs in a binary form, header and all: the
         header is read, then the bytes it counts, 65535 at most.  A device
@@ -1398,13 +1400,12 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         the analyzer sends after the array.  Raises TimeoutError, after a
         device clear, if the bytes stop coming; ValueError, after one, for
         a bad header."""
-        with self._timeout(ARRAY_TIMEOUT_S):
+        with self._bounded(ARRAY_TIMEOUT_S):
             self.write(command)
             try:
                 header = self.read_bytes(BLOCK_HEADER.size)
                 block = header + self.read_bytes(block_size(header))
             except TimeoutError as error:
-                self.settle()
                 raise TimeoutError(
                     f"{self.resource_name}: {command}: block cut short"
                 ) from error
@@ -1414,12 +1415,12 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self.clear()
         return block
 
-    def data(self, *, binary: bool | None = None) -> list[complex]:
+    def data(self, *, binary: bool = True) -> list[complex]:
         """As NetworkAnalyzer's, read in binary (FORM2) or in ASCII
-        (FORM4); as `binary_data` says when not told.  Raises ValueError
-        for a binary array that is malformed or not of the sweep's points."""
+        (FORM4).  Raises ValueError for a binary array that is malformed
+        or not of the sweep's points."""
         count = self.get(POINT_COUNT)
-        if self.binary_data if binary is None else binary:
+        if binary:
             command = f"{BINARY_FORMAT}{TERMINATOR}{OUTPUT_DATA}"
             points = block_points(self._block(command))
             if len(points) != count:
@@ -1428,8 +1429,9 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                     f" not {count}"
                 )
             return points
-        found = self._numbers(f"{ASCII_FORMAT}{TERMINATOR}{OUTPUT_DATA}", 2 * count)
-        return [complex(*pair) for pair in zip(found[::2], found[1::2], strict=True)]
+        return pairs(
+            self._numbers(f"{ASCII_FORMAT}{TERMINATOR}{OUTPUT_DATA}", 2 * count)
+        )
 
     def frequencies_hz(self) -> list[float]:
         """Raises ValueError in a power or CW time sweep, which has one
@@ -1441,17 +1443,28 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         return spaced(state.sweep, state.start, state.stop, state.points)
 
     def measure_each(
-        self, measurements: Sequence[Measurement], *, wait_s: float, count: int = 1
+        self,
+        measurements: Sequence[Measurement],
+        *,
+        wait_s: float,
+        count: int = 1,
+        binary: bool = True,
     ) -> list[list[complex]]:
-        """As NetworkAnalyzer's.  Raises RuntimeError for forward and
-        reverse S-parameters together with no S-parameter test set: the
-        device has to be reversed by hand between them."""
+        """As NetworkAnalyzer's, each trace read as data() reads it.
+        Raises RuntimeError for forward and reverse S-parameters together
+        with no S-parameter test set: the device has to be reversed by
+        hand between them."""
         reverse = [m in REVERSE for m in measurements]
         if any(reverse) and not all(reverse) and not self.test_set():
             raise RuntimeError(
                 f"{self.resource_name}: no S-parameter test set to reverse the device"
             )
-        return super().measure_each(measurements, wait_s=wait_s, count=count)
+        return self._measure_each(
+            measurements,
+            wait_s=wait_s,
+            count=count,
+            read=lambda: self.data(binary=binary),
+        )
 
     def set_marker(self, marker: int, *, stimulus: float) -> None:
         """Turn a marker on, make it the active one and put it at a
@@ -1475,12 +1488,8 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         """The display as HP-GL, with or without the softkey labels.
         Raises TimeoutError, after a device clear, if none comes."""
         self.set(PLOT_SOFTKEYS.command(softkeys))
-        with self._timeout(ARRAY_TIMEOUT_S):
-            try:
-                return self.query(OUTPUT_PLOT)
-            except TimeoutError:
-                self.settle()
-                raise
+        with self._bounded(ARRAY_TIMEOUT_S):
+            return self.query(OUTPUT_PLOT)
 
     def check_frequency_list(self, segments: Sequence[ListSegment]) -> None:
         """Raises ValueError for a frequency list outside the analyzer's
@@ -1508,10 +1517,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         Raises ValueError outside the analyzer's limits, before anything
         is sent."""
         self.check_frequency_list(segments)
-        if not 0 <= existing <= MAX_LIST_SEGMENTS:
-            raise ValueError(
-                f"{existing} existing segments: not from 0 to {MAX_LIST_SEGMENTS}"
-            )
+        _check_existing(existing, MAX_LIST_SEGMENTS)
         self.set(*frequency_list_commands(segments, existing=existing))
 
     def _check_one_frequency(
@@ -1528,22 +1534,12 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         low, high = self.FREQUENCY_RANGE_HZ
         if not low <= cw_hz <= high:
             raise ValueError(f"CW frequency {cw_hz} Hz not from {low} to {high}")
-        least, most = self.POWER_RANGE_DBM
-        for power_dbm in powers_dbm:
-            if not least <= power_dbm <= most:
-                raise ValueError(f"power {power_dbm} dBm not from {least} to {most}")
-        if points not in self.POINTS:
-            raise ValueError(f"{points} points: not one of {sorted(self.POINTS)}")
-        if if_bandwidth_hz not in self.IF_BANDWIDTHS_HZ:
-            raise ValueError(
-                f"IF bandwidth {if_bandwidth_hz} Hz: not one of"
-                f" {sorted(self.IF_BANDWIDTHS_HZ)}"
-            )
-        shortest, longest = self.SWEEP_TIME_RANGE_S
-        if sweep_time_s is not None and not shortest <= sweep_time_s <= longest:
-            raise ValueError(
-                f"sweep time {sweep_time_s} s not from {shortest} to {longest}"
-            )
+        self.check_source(
+            powers_dbm=powers_dbm,
+            points=points,
+            if_bandwidth_hz=if_bandwidth_hz,
+            sweep_time_s=sweep_time_s,
+        )
 
     def set_power_sweep(self, sweep: PowerSweep) -> None:
         """Raises ValueError outside the analyzer's limits, before
@@ -1656,10 +1652,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         first: none after a preset; no query reads it.  Raises ValueError
         outside the analyzer's limits, before anything is sent."""
         self.check_limit_table(segments)
-        if not 0 <= existing <= MAX_LIMIT_SEGMENTS:
-            raise ValueError(
-                f"{existing} existing segments: not from 0 to {MAX_LIMIT_SEGMENTS}"
-            )
+        _check_existing(existing, MAX_LIMIT_SEGMENTS)
         self.set(*limit_table_commands(segments, existing=existing))
 
     def set_limit_lines(self, on: bool) -> None:
@@ -1806,9 +1799,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         arrays = []
         for number in range(1, COEFFICIENT_ARRAYS[calibration] + 1):
             command = f"{ASCII_FORMAT}{TERMINATOR}{OUTPUT_COEFFICIENTS}{number:02d}"
-            found = self._numbers(command, 2 * stimulus.points)
-            pairs = zip(found[::2], found[1::2], strict=True)
-            arrays.append(tuple(complex(*pair) for pair in pairs))
+            arrays.append(tuple(pairs(self._numbers(command, 2 * stimulus.points))))
         return SavedCalibration(
             identity=self.identity(),
             when=when,
@@ -2016,14 +2007,16 @@ def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
     uncorrected."""
     ports = args.ports if args.ports is not None else ports_of(args.file.suffix)
     measurements = TWO_PORT if ports == 2 else (args.measurement,)
-    vna.binary_data = not args.ascii
+
     if not (args.uncorrected or vna.correction()):
         raise SystemExit(
             "touchstone: error correction is off; calibrate (cal, cal-restore"
             " or correction on), or give --uncorrected"
         )
     frequencies_hz = vna.frequencies_hz()
-    traces = vna.measure_each(measurements, wait_s=args.wait, count=args.count)
+    traces = vna.measure_each(
+        measurements, wait_s=args.wait, count=args.count, binary=not args.ascii
+    )
     described = comments(
         identity=vna.identity(),
         when=datetime.now(UTC),

@@ -13,7 +13,7 @@ measurements in turn, as a two-port Touchstone file needs.
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Self
@@ -224,6 +224,34 @@ class NetworkAnalyzer(ABC):
         """The trace last swept, a ratio a point, corrected if the
         analyzer's error correction is on, whatever the display format."""
 
+    def check_source(
+        self,
+        *,
+        powers_dbm: Sequence[float],
+        points: int,
+        if_bandwidth_hz: int,
+        sweep_time_s: float | None,
+    ) -> None:
+        """Raises ValueError for what any sweep has outside the model's
+        limits: its powers, number of points, IF bandwidth or sweep
+        time."""
+        if points not in self.POINTS:
+            raise ValueError(f"{points} points: not one of {sorted(self.POINTS)}")
+        least, most = self.POWER_RANGE_DBM
+        for power_dbm in powers_dbm:
+            if not least <= power_dbm <= most:
+                raise ValueError(f"power {power_dbm} dBm not from {least} to {most}")
+        if if_bandwidth_hz not in self.IF_BANDWIDTHS_HZ:
+            raise ValueError(
+                f"IF bandwidth {if_bandwidth_hz} Hz: not one of"
+                f" {sorted(self.IF_BANDWIDTHS_HZ)}"
+            )
+        shortest, longest = self.SWEEP_TIME_RANGE_S
+        if sweep_time_s is not None and not shortest <= sweep_time_s <= longest:
+            raise ValueError(
+                f"sweep time {sweep_time_s} s not from {shortest} to {longest}"
+            )
+
     def check_stimulus(self, stimulus: Stimulus) -> None:
         """Raises ValueError for a stimulus outside the model's limits."""
         low, high = self.FREQUENCY_RANGE_HZ
@@ -232,27 +260,12 @@ class NetworkAnalyzer(ABC):
                 f"sweep from {stimulus.start_hz} to {stimulus.stop_hz} Hz not"
                 f" within {low} to {high}"
             )
-        if stimulus.points not in self.POINTS:
-            raise ValueError(
-                f"{stimulus.points} points: not one of {sorted(self.POINTS)}"
-            )
-        least, most = self.POWER_RANGE_DBM
-        if not least <= stimulus.power_dbm <= most:
-            raise ValueError(
-                f"power {stimulus.power_dbm} dBm not from {least} to {most}"
-            )
-        if stimulus.if_bandwidth_hz not in self.IF_BANDWIDTHS_HZ:
-            raise ValueError(
-                f"IF bandwidth {stimulus.if_bandwidth_hz} Hz: not one of"
-                f" {sorted(self.IF_BANDWIDTHS_HZ)}"
-            )
-        if stimulus.sweep_time_s is not None:
-            shortest, longest = self.SWEEP_TIME_RANGE_S
-            if not shortest <= stimulus.sweep_time_s <= longest:
-                raise ValueError(
-                    f"sweep time {stimulus.sweep_time_s} s not from {shortest}"
-                    f" to {longest}"
-                )
+        self.check_source(
+            powers_dbm=(stimulus.power_dbm,),
+            points=stimulus.points,
+            if_bandwidth_hz=stimulus.if_bandwidth_hz,
+            sweep_time_s=stimulus.sweep_time_s,
+        )
 
     def set_stimulus(self, stimulus: Stimulus) -> None:
         """Raises ValueError outside the model's limits, before anything is
@@ -279,15 +292,28 @@ class NetworkAnalyzer(ABC):
             raise ValueError(f"a wait of {wait_s} s: not positive")
         self._sweep(wait_s=wait_s, count=count)
 
+    def _measure_each(
+        self,
+        measurements: Sequence[Measurement],
+        *,
+        wait_s: float,
+        count: int,
+        read: Callable[[], list[complex]],
+    ) -> list[list[complex]]:
+        """measure_each(), each trace read by `read`."""
+        traces = []
+        for measurement in measurements:
+            self.set_measurement(measurement)
+            self.sweep(wait_s=wait_s, count=count)
+            traces.append(read())
+        return traces
+
     def measure_each(
         self, measurements: Sequence[Measurement], *, wait_s: float, count: int = 1
     ) -> list[list[complex]]:
         """Each measurement's trace, each swept anew and waited for no
         longer than `wait_s`.  TWO_PORT gives a Touchstone two-port
         file's columns."""
-        traces = []
-        for measurement in measurements:
-            self.set_measurement(measurement)
-            self.sweep(wait_s=wait_s, count=count)
-            traces.append(self.data())
-        return traces
+        return self._measure_each(
+            measurements, wait_s=wait_s, count=count, read=self.data
+        )
