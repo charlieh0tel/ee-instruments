@@ -954,7 +954,9 @@ def test_cli_touchstone_two_port_by_its_suffix(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     file = tmp_path / "dut.s2p"
-    resource = cli(monkeypatch, "touchstone", str(file), resource=swept())
+    resource = cli(
+        monkeypatch, "touchstone", str(file), "--uncorrected", resource=swept()
+    )
     assert [m for m in resource.written if m in ("S11;", "S21;", "S12;", "S22;")] == [
         "S11;",
         "S21;",
@@ -1005,10 +1007,16 @@ def test_cli_touchstone_reads_in_binary_or_with_ascii_in_ascii(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     file = tmp_path / "dut.s1p"
-    resource = cli(monkeypatch, "touchstone", str(file), resource=swept())
+    resource = cli(
+        monkeypatch, "touchstone", str(file), "--uncorrected", resource=swept()
+    )
     assert "FORM2;OUTPDATA;" in resource.written
     binary = file.read_text().splitlines()[6:]
-    resource = cli(monkeypatch, "touchstone", str(file), "--ascii", resource=swept())
+    resource = cli(
+        monkeypatch,
+        *("touchstone", str(file), "--ascii", "--uncorrected"),
+        resource=swept(),
+    )
     assert "FORM4;OUTPDATA;" in resource.written
     assert "FORM2;OUTPDATA;" not in resource.written
     assert file.read_text().splitlines()[6:] == binary
@@ -1018,7 +1026,11 @@ def test_cli_touchstone_ports_given_override_the_suffix(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     file = tmp_path / "dut.txt"
-    cli(monkeypatch, "touchstone", str(file), "--ports", "1", resource=swept())
+    cli(
+        monkeypatch,
+        *("touchstone", str(file), "--ports", "1", "--uncorrected"),
+        resource=swept(),
+    )
     assert file.read_text().splitlines()[-1] == "2000000.0 0.0 0.125"
 
 
@@ -1029,6 +1041,27 @@ def test_cli_touchstone_refuses_another_suffix_before_sweeping(
     with pytest.raises(ValueError, match="not one of .s1p, .s2p"):
         cli(monkeypatch, "touchstone", str(tmp_path / "dut.txt"), resource=resource)
     assert "OPC?;SING;" not in resource.written
+
+
+def test_cli_touchstone_refuses_uncorrected_data_before_sweeping(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s1p"
+    resource = swept()
+    with pytest.raises(SystemExit, match="error correction is off.*--uncorrected"):
+        cli(monkeypatch, "touchstone", str(file), resource=resource)
+    assert "OPC?;SING;" not in resource.written
+    assert not file.exists()
+
+
+def test_cli_touchstone_with_correction_on_needs_no_flag(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s1p"
+    resource = swept()
+    resource.answers["CORR"] = "1"
+    cli(monkeypatch, "touchstone", str(file), resource=resource)
+    assert "! averaging off, error correction on" in file.read_text().splitlines()
 
 
 def test_comments_say_what_the_data_were_taken_with() -> None:
@@ -1430,7 +1463,7 @@ def test_cli_touchstone_refuses_a_sweep_at_one_frequency_before_sweeping(
     resource = one_frequency(mnemonic, "0", "2")
     file = tmp_path / "dut.s1p"
     with pytest.raises(ValueError, match="not a sweep over a frequency range"):
-        cli(monkeypatch, "touchstone", str(file), resource=resource)
+        cli(monkeypatch, "touchstone", str(file), "--uncorrected", resource=resource)
     assert "OPC?;SING;" not in resource.written
     assert not file.exists()
 

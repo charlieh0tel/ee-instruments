@@ -23,7 +23,7 @@ class Fake8753A:
     answers 1 at the next command that is not a query.  A command starting
     with one of `unknown` queues a syntax error and sets its status bit,
     which a device clear clears.  One in `silent` outputs nothing and never
-    completes.
+    completes.  One in `effects` changes `answers` when it is done.
     """
 
     def __init__(self) -> None:
@@ -51,6 +51,8 @@ class Fake8753A:
         self.status = 0
         self.unknown: set[str] = set()
         self.silent: set[str] = set()
+        # Command -> the answers it changes.
+        self.effects: dict[str, dict[str, str]] = {}
         # OPC? has been sent and the command it waits for has not.
         self.waiting = False
         self.clears = 0
@@ -86,6 +88,7 @@ class Fake8753A:
             if any(command.startswith(mnemonic) for mnemonic in self.unknown):
                 self.errors.append(SYNTAX_ERROR)
                 self.status |= SYNTAX_BIT
+            self.answers.update(self.effects.get(command, {}))
             if self.waiting:
                 self.output.append("1")
             self.waiting = False

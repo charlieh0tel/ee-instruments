@@ -1,0 +1,70 @@
+# An example calibration kit definition for `hp_8753a cal-kit`.
+#
+# EVERY NUMBER BELOW IS A PLACEHOLDER.  Replace each with the value
+# supplied with the kit before using this file: a calibration made with
+# placeholder values is wrong.
+#
+# The format and the units are in src/ee_instruments/calibration_kit.py.
+# The standard numbers and types are those the kit's maker gives for a kit
+# entered over the analyzer's built-in type-N 50 ohm kit: 1 and 2 are the
+# short and the open for one test-port sex, 7 and 8 those for the other.
+# Check them against the kit's own instructions.
+
+label = "PLACEHOLDR"
+base = "n50"
+
+[standard.1]
+type = "short"
+offset_delay_s = 0.0           # PLACEHOLDER
+offset_loss_ohm_per_s = 0.0    # PLACEHOLDER
+offset_z0_ohm = 50.0           # PLACEHOLDER
+min_frequency_hz = 0.0         # PLACEHOLDER
+max_frequency_hz = 3e9         # PLACEHOLDER
+
+[standard.2]
+type = "open"
+c0 = 0.0                       # PLACEHOLDER, 1e-15 F
+c1 = 0.0                       # PLACEHOLDER, 1e-27 F/Hz
+c2 = 0.0                       # PLACEHOLDER, 1e-36 F/Hz^2
+c3 = 0.0                       # PLACEHOLDER, 1e-45 F/Hz^3
+offset_delay_s = 0.0           # PLACEHOLDER
+offset_loss_ohm_per_s = 0.0    # PLACEHOLDER
+offset_z0_ohm = 50.0           # PLACEHOLDER
+min_frequency_hz = 0.0         # PLACEHOLDER
+max_frequency_hz = 3e9         # PLACEHOLDER
+
+[standard.3]
+type = "load"
+offset_delay_s = 0.0           # PLACEHOLDER
+offset_loss_ohm_per_s = 0.0    # PLACEHOLDER
+offset_z0_ohm = 50.0           # PLACEHOLDER
+min_frequency_hz = 0.0         # PLACEHOLDER
+max_frequency_hz = 3e9         # PLACEHOLDER
+
+[standard.4]
+type = "thru"
+offset_delay_s = 0.0           # PLACEHOLDER
+offset_loss_ohm_per_s = 0.0    # PLACEHOLDER
+offset_z0_ohm = 50.0           # PLACEHOLDER
+min_frequency_hz = 0.0         # PLACEHOLDER
+max_frequency_hz = 3e9         # PLACEHOLDER
+
+[standard.7]
+type = "short"
+offset_delay_s = 0.0           # PLACEHOLDER
+offset_loss_ohm_per_s = 0.0    # PLACEHOLDER
+offset_z0_ohm = 50.0           # PLACEHOLDER
+min_frequency_hz = 0.0         # PLACEHOLDER
+max_frequency_hz = 3e9         # PLACEHOLDER
+
+[standard.8]
+type = "open"
+c0 = 0.0                       # PLACEHOLDER, 1e-15 F
+c1 = 0.0                       # PLACEHOLDER, 1e-27 F/Hz
+c2 = 0.0                       # PLACEHOLDER, 1e-36 F/Hz^2
+c3 = 0.0                       # PLACEHOLDER, 1e-45 F/Hz^3
+offset_delay_s = 0.0           # PLACEHOLDER
+offset_loss_ohm_per_s = 0.0    # PLACEHOLDER
+offset_z0_ohm = 50.0           # PLACEHOLDER
+min_frequency_hz = 0.0         # PLACEHOLDER
+max_frequency_hz = 3e9         # PLACEHOLDER
