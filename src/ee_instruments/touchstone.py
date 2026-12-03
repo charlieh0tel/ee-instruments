@@ -42,6 +42,13 @@ def _number(value: float) -> str:
     return repr(float(value))
 
 
+def check_frequencies(frequencies_hz: Sequence[float]) -> None:
+    """Raises ValueError unless each frequency is above the one before:
+    a file has each frequency once, lowest first."""
+    if any(b <= a for a, b in zip(frequencies_hz, frequencies_hz[1:], strict=False)):
+        raise ValueError("frequencies not rising")
+
+
 def touchstone(
     frequencies_hz: Sequence[float],
     parameters: Sequence[Sequence[complex]],
@@ -64,8 +71,7 @@ def touchstone(
             raise ValueError(
                 f"{len(parameter)} values for {len(frequencies_hz)} frequencies"
             )
-    if any(b <= a for a, b in zip(frequencies_hz, frequencies_hz[1:], strict=False)):
-        raise ValueError("frequencies not rising")
+    check_frequencies(frequencies_hz)
     if any("\n" in comment or "\r" in comment for comment in comments):
         raise ValueError("a comment of more than one line")
     lines = [f"{COMMENT} {comment}".rstrip() for comment in comments]
