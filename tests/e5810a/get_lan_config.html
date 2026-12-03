@@ -1,0 +1,373 @@
+<HTML>
+<HEAD>
+<TITLE>Current E5810 Configuration </TITLE>
+<script language="JavaScript">
+<!--hide
+var tabName="config";
+chkPswdWindow = null;
+confHelpWindow = null;
+function getHelp() {
+  if (!confHelpWindow || confHelpWindow.closed)
+    confHelpWindow=window.open('/webhelp/View_Current_Configuration.htm', 'help', 'scrollbars=yes,toolbar=yes,resizable=yes,width=800,height=600,screenX=100,screenY=100,left=100,top=100');
+  if(confHelpWindow) confHelpWindow.focus();
+}
+//-------------------------------------------------------------------
+// passWordOKed(pwReturnVal)
+//   reopens welcome page if password not OK,
+//   called from password.html
+//-------------------------------------------------------------------
+function passWordOKed(pwReturnVal) {
+  if (pwReturnVal == 'pwok') {
+    window.parent.content.location='config_lan.html';
+  }
+  if(chkPswdWindow) chkPswdWindow.close();
+}
+function EditConfigPassword() {
+  if (!chkPswdWindow || chkPswdWindow.closed)
+    chkPswdWindow=window.open('password.html', 'password', 'menubar=no,scrollbars=no,resizable=yes,status=no,width=300,height=200,screenX=250,screenY=250,left=250,top=250,modal=yes');
+  if(chkPswdWindow) {
+    chkPswdWindow.focus();
+    if (!chkPswdWindow.opener) chkPswdWindow.opener = self;
+  }
+}
+//-->
+</script>
+</HEAD>
+<BODY
+  BGCOLOR="#ffffff" TOPMARGIN="0" LEFTMARGIN="0" MARGINWIDTH="0" MARGINHEIGHT="0" ALINK="#003399" LINK="#003399" VLINK="#003399" onload="document.curconf.Conf.focus();">
+<BASEFONT FACE="Verdana, Arial, Helvetica" SIZE="2">
+<CENTER>
+  <h1>
+    <font face="Helvetica,Arial,Times" size="5" color="#336699" >
+       <B>Current Configuration of E5810 LAN/GPIB Gateway</B>
+    </font>
+  </h1>
+</CENTER>
+<form method="POST" name="curconf" action="get_lan_config.html" onsubmit="EditConfigPassword(); return false;">
+<table width="100%" border="0" cellspacing="0" cellpadding="0" hspace="0">
+  <tr align="center" valign="top">
+   <td bgcolor="#FFFFFF" valign="top" align="center">
+   <font face="Helvetica,Arial,Times" size="2"; color="#000000" >
+     <INPUT TYPE="SUBMIT" NAME="Conf" VALUE="Modify Configuration"
+                  onMouseOver="window.status='Go to web page to modify E5810 configuration'; return true;"
+                   onMouseOut="window.status=''; return true;">
+   </font>
+   </td>
+  </tr>
+</table>
+<table width="100%" border="0" cellspacing="0" cellpadding="10">
+  <tr align="center" valign="top">
+    <td valign="top" align="center">
+      <table width="92%" border="0" cellspacing="0" cellpadding="0">
+      <tr align="center" valign="top">
+      <td valign="top" align="center" colspan="4">
+        <table width="100%" border="2" cellspacing="0" cellpadding="5" bgcolor="#cccccc">
+        <tr align="center" valign="top">
+          <td align="center" valign="top">
+             <table width="100%" border="1" cellspacing="1" cellpadding="4">
+               <font face="Arial,Helvetica, sans-serif" size="2">
+               <tr>
+                  <th align="left" bgcolor="#CCCCCC" width="50%">
+                    <font color="#000000" size="2">
+                    <b>Parameter</b>
+                    </font>
+                  </th>
+                  <th nowrap align="left" bgcolor="#CCCCCC" width="50%">
+                     <font color="#000000" size="2">
+                       <b>Currently in use</b>
+                     </font>
+                  </th>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>DHCP:</b><br>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#FFFFFF">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+ON                     </font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>IP Address:</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#CCCCCC">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+192.0.2.10                     </font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>Subnet Mask:</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#FFFFFF">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+255.255.255.0                     </font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>Default Gateway:</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#CCCCCC">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+192.0.2.1                     </font>
+                  </td>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>DNS Server(s):</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#FFFFFF">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+192.0.2.2                     &nbsp;</font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>Hostname:</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#CCCCCC">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+gateway                     &nbsp;</font>
+                  </td>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>Description:</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#FFFFFF">
+                    <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+Agilent E5810 (00-00-5E-00-53-01)                    </font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>Universal Plug and Play:</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#CCCCCC">
+                    <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+OFF                    </font>
+                  </td>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>LAN Keepalive&nbsp;&nbsp;(sec):</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#FFFFFF">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+7200                     &nbsp;</font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>I/O Timeout&nbsp;&nbsp;(sec):</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#CCCCCC">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+120                     &nbsp;</font>
+                  </td>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>GPIB SICL Interface Name:</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#FFFFFF">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+gpib0                     &nbsp;</font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>GPIB Address:</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#CCCCCC">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+21                     &nbsp;</font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                     <b>GPIB Logical Unit:</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#FFFFFF">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+7                     &nbsp;</font>
+                  </td>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>RS-232 SICL Interface Name:</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#CCCCCC">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+COM1               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>RS-232 SICL Logical Unit:</b>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#FFFFFF">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+1                     &nbsp;</font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>RS-232 Baud Rate:</b><br>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#CCCCCC">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+9600                       </font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>RS-232 Parity:</b><br>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#FFFFFF">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+NONE                     </font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>RS-232 Bits:</b><br>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#CCCCCC">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+8                     </font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>RS-232 Stop Bits:</b><br>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#FFFFFF">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+1                     </font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>RS-232 Flow Control:</b><br>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#CCCCCC">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+NONE                     </font>
+                  </td>
+               </tr>
+               <tr>
+                  <td bgcolor="#336699" width="50%">
+                    <font face="Arial,Helvetica, sans-serif", color="#FFFFFF" size="2">
+                    <b>RS-232 SRQ:</b><br>
+                    </font>
+                  </td>
+                  <td width="50%" bgcolor="#FFFFFF">
+                     <font face="Arial,Helvetica, sans-serif", color="#000000" size="2">
+RI                     </font>
+                  </td>
+              </tr>
+              </font>
+            </table>
+          </td>
+        </tr>
+      </table>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+<table width="100%" border="0" cellspacing="0" cellpadding="0" hspace="0">
+  <tr align="center" valign="top">
+   <td bgcolor="#FFFFFF" valign="top" align="center">
+   <font face="Helvetica,Arial,Times" size="2"; color="#000000" >
+     <INPUT TYPE="SUBMIT" NAME="Conf2" VALUE="Modify Configuration"
+                  onMouseOver="window.status='Go to web page to modify E5810 configuration'; return true;"
+                   onMouseOut="window.status=''; return true;">
+   </font>
+   </td>
+  </tr>
+</table>
+</form><br>&nbsp;
+</BODY>
+</HTML>

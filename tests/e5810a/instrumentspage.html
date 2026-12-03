@@ -1,0 +1,324 @@
+<html>
+<head>
+<script language="JavaScript">
+<!--hide
+var tabName="instruments";
+instrHelpWindow = null;
+var selectdev;
+var instr="";
+function CheckFrames() {
+  if (!(window.parent.isIndex))
+  {
+    window.location="../default.html";
+  }
+  else
+  {
+    SetForm(document.deviceform);
+  }
+}
+function getHelp() {
+  if (!instrHelpWindow || instrHelpWindow.closed)
+    instrHelpWindow = window.open('/webhelp/Find_and_Query_Instruments.htm', 'help', 'scrollbars=yes,toolbar=yes,resizable=yes,width=800,height=600,screenX=100,screenY=100,left=100,top=100');
+  if(instrHelpWindow) instrHelpWindow.focus();
+}
+//-----------------------------------------------------------
+// removes leading and trailing spaces
+function RemoveSpaces(theValue) {
+  // remove leading spaces
+  while(''+ theValue.charAt(0) == ' ')
+  theValue= theValue.substring(1,theValue.length);
+  // remove trailing spaces
+  while(''+theValue.charAt(theValue.length-1) == ' ')
+  theValue= theValue.substring(0,theValue.length-1);
+  return theValue;
+}
+// scrutinize the timeout entry: all digits must
+// be digits, contains only [0-9], and timeout  >= 1
+function CheckTO(formObj) {
+  formObj.timeout.value = RemoveSpaces(formObj.timeout.value);
+  var val = parseFloat(formObj.timeout.value, 10);
+  if (isNaN(val)) {
+    alert ('Timeout: '+formObj.timeout.value+' is not a valid number.');
+    formObj.timeout.select(); formObj.timeout.focus();
+    return false;
+  } else {
+    if(val < 1 || val > 60) {
+      alert ('Value for Timeout (sec) must be >= 1 and <= 60');
+      formObj.timeout.select(); formObj.timeout.focus();
+      return false;
+    } else {
+    	formObj.timeout.value = parseInt(val + 0.5);
+    }
+  }
+  return true;
+}
+// make sure a device is selected from the list
+function TestSelect(form) {
+  selectdev = form.devices.selectedIndex;
+  if (selectdev == -1) {
+    alert ('Please select a SICL address from the list');
+    return false;
+  }
+  else { instr = form.devices.options[selectdev].value;
+  }
+  return true;
+}
+// gWhichButton values: 'n'one |'f'ind |'w'rite|'r'ead|'q'uery|
+//             'd'evclear|'s'tbread|'i'dn?|'e'rror|'c'learhist|'t'oexpire
+function FindDevices(form) {
+  form.responsearea.value = "\n  Looking for instruments...";
+  form.whichbutton.value = 'find';
+  form.submit();
+}
+function ClearClick(form) {
+  form.whichbutton.value = 'clearhist';
+  form.responsearea.value='';
+  form.submit();
+}
+function DevClearClick(form) {
+  if(TestSelect(form) && CheckTO(form)) {
+    form.whichbutton.value = 'devclear';
+    form.responsearea.value='';
+    form.submit();
+  }
+}
+function ReadSTBClick(form) {
+  if(TestSelect(form) && CheckTO(form)) {
+    form.whichbutton.value = 'stbread';
+    form.responsearea.value='';
+    form.submit();
+  }
+}
+function SendClick(form) {
+  if(TestSelect(form) && CheckTO(form)) {
+    var cmd = form.instrcmd.value;
+    if(cmd != '') {
+      form.whichbutton.value = 'write';
+      form.responsearea.value='';
+      form.submit();
+    }
+  }
+}
+function EnterClick(form) {
+  if(TestSelect(form) && CheckTO(form)) {
+    form.whichbutton.value = 'read';
+      form.responsearea.value='';
+      form.submit();
+  }
+}
+function QueryClick(form) {
+  if(TestSelect(form) && CheckTO(form)) {
+    var cmd = form.instrcmd.value;
+    if(cmd != '') {
+      form.whichbutton.value = 'query';
+      form.responsearea.value='';
+      form.submit();
+    }
+  }
+}
+function IdnClick(form) {
+  if(TestSelect(form) && CheckTO(form)) {
+    form.whichbutton.value = 'idn';
+      form.responsearea.value='';
+      form.submit();
+  }
+}
+function ErrClick(form) {
+  if(TestSelect(form) && CheckTO(form)) {
+    form.whichbutton.value = 'error';
+      form.responsearea.value='';
+      form.submit();
+  }
+}
+function SetForm(form) {
+  if(form.responsearea) {
+    form.responsearea.scrollTop = form.responsearea.scrollHeight;
+  }
+  if(form.devices) {
+    form.devices.scrollTop = 0;
+  }
+}
+function ClrAllTOClick(form) {
+  form.whichbutton.value = 'toexpire';
+  if (confirm("Are you sure you want to clear all pending operations on instruments connected to the E5810 " +
+  "(all timeouts will expire immediately)? This may affect others who are using the E5810.") ) {
+    form.responsearea.value='';
+    form.submit();
+  } else {
+    return;
+  }
+}
+//-->
+</script>
+<style>
+<!--
+ input.redbuttontext {color : #cc0000}
+-->
+</style>
+<title>Find and Control Instruments</title>
+</head>
+<BODY onload="CheckFrames();" onUnload="document.deviceform.whichbutton.value='none';"
+  BGCOLOR="#ffffff" TOPMARGIN="0" LEFTMARGIN="0" MARGINWIDTH="0"
+  MARGINHEIGHT="0" ALINK="#003399" LINK="#003399" VLINK="#003399">
+<BASEFONT FACE="Verdana,Arial,Helvetica" SIZE="3">
+<CENTER>
+  <h1>
+    <font face="Helvetica,Arial,Times" size="5" color="#336699" >
+       <B>Find and Control Instruments<br>Connected to your E5810</B>
+    </font>
+  </h1>
+</CENTER>
+<form method="GET" name="deviceform">
+<table width="100%" border="0" cellspacing="0" cellpadding="10">
+  <tr align="center" valign="top">
+  <td valign="top" align="center">
+  <table width="92%" border="0" cellspacing="0" cellpadding="0">
+    <tr align="center" valign="top">
+    <td valign="top" align="center" colspan="3">
+    <table width="100%" border="2" cellspacing="0" cellpadding="2" bgcolor="#cccccc">
+      <tr align="center" valign="top">
+      <td valign="top" align="center">
+      <table width="98%" border="0" cellspacing="0" cellpadding="2" bgcolor="#cccccc">
+        <tr valign="top">
+         <td>
+           <table width="100%" border="2" cellspacing="1" cellpadding="5">
+             <font face="Arial,Helvetica, sans-serif", size="3">
+               <tr>
+                 <th bgcolor="#336699" width="25%">
+                   <font color="#FFFFFF" size="3">
+                    Instruments<br>Connected
+                   </font>
+                 </th>
+                 <th bgcolor="#336699" width="75%">
+                   <font color="#FFFFFF" size="3">
+                    Control Panel for<br>Selected Instrument
+                   </font>
+                  <INPUT TYPE="HIDDEN"
+                    NAME="whichbutton"
+                    VALUE="idn">
+                 </th>
+                </tr>
+                <tr valign="top">
+                  <td rowspan="2">
+                   <table width="100%" border="0" cellspacing="3" cellpadding="5">
+                     <font face="Arial,Helvetica, sans-serif", size="3">
+                       <tr valign="top">
+                         <td align="center">
+                           <b>(SICL Addresses)</b></td>
+                       </tr>
+                       <tr valign="top">
+                         <td align="center">
+                           <select name="devices" size="14">
+                       <option style="font-family:monospace">COM1,488
+                       <option style="font-family:monospace">gpib0,3
+                       <option style="font-family:monospace" SELECTED>gpib0,11
+                           </select>
+                         </td>
+                       </tr>
+                       <tr valign="top">
+                         <td align="center">
+                            <input type="button" name="find" value="   Find   "
+                              onClick="FindDevices(document.deviceform);"
+                              onMouseOver="window.status='Find instruments connected to E5810 via GPIB or RS-232'; return true;"
+                              onMouseOut="window.status=''; return true;">
+                          </td>
+                       </tr>
+                     </table>
+                    </td>
+                    <td align="center">
+                     <table width="100%" border="0" cellspacing="0" cellpadding="3" valign="top">
+      <font face="Arial,Helvetica, sans-serif", size="2">
+        <tr align="center">
+          <td nowrap width="34%" align="right" valign="top">
+          Timeout (sec)&nbsp;
+                 <input type="text" size="4" maxlength="4" name="timeout" value="2">
+          </td>
+          <td width="33%" nowrap align="center">
+                              <input type="button" name="cleardev"  value="Device Clear"
+               onClick="DevClearClick(document.deviceform);"
+                                onMouseOver="window.status='Send Device Clear to selected instrument'; return true;"
+               onMouseOut="window.status=''; return true;">
+          </td>
+          <td nowrap align="left">
+                              <input type="button" name="idn"  value="   *IDN?  "
+               onClick="IdnClick(document.deviceform);"
+                                onMouseOver="window.status='Send *IDN? query to selected instrument'; return true;"
+               onMouseOut="window.status=''; return true;">
+          </td>
+        </tr>
+        <tr align="center">
+          <td nowrap align="right">
+                             <input type="button" name="clearhist" value="Clear History"
+               onClick="ClearClick(document.deviceform);"
+                                onMouseOver="window.status='Clear history window'; return true;"
+               onMouseOut="window.status=''; return true;">
+          </td>
+          <td width="33%" nowrap align="center">
+                             <input type="button" name="readstb"  value="  Read STB   "
+               onClick="ReadSTBClick(document.deviceform);"
+                                onMouseOver="window.status='Read status byte of selected instrument'; return true;"
+               onMouseOut="window.status=''; return true;">
+          </td>
+          <td nowrap align="left">
+                             <input type="button" name="err"  value="SYST:ERR?"
+               onClick="ErrClick(document.deviceform);"
+                                onMouseOver="window.status='Send :SYST:ERR? query to selected instrument'; return true;"
+               onMouseOut="window.status=''; return true;">
+           </td>
+          </tr>
+         <tr>
+                           <td align="center" colspan="3" bgcolor="#cccccc">
+                              <textarea name="responsearea" rows="10" cols="40" wrap="OFF">
+>*IDN?
+<Timeout occurred
+
+                              </textarea>
+                           </td>
+                         </tr>
+                         <tr>
+                           <td colspan="2" nowrap align="center">
+                             <b>Instrument Command</b></td>
+                         </tr>
+                         <tr>
+                           <td colspan="3" align="center">
+                     <input type="text" size="42" maxlength="38" name="instrcmd" value="">
+                           </td>
+                         </tr>
+                         <tr>
+                           <td nowrap align="center" colspan="3">
+                             <input type="button" name="sendcmd" value="  Send   "
+                                onClick="SendClick(document.deviceform);"
+                                onMouseOver="window.status='Send command to selected instrument'; return true;"
+                                onMouseOut="window.status=''; return true;">
+                             &nbsp;&nbsp;
+                             <input type="button" name="readcmd" value="Receive"
+                                onClick="EnterClick(document.deviceform);"
+                                onMouseOver="window.status='Enter response from instrument'; return true;"
+                                onMouseOut="window.status=''; return true;">
+                             &nbsp;&nbsp;
+                             <input type="button" name="querycmd" value="  Query  "
+                                onClick="QueryClick(document.deviceform);"
+                                onMouseOver="window.status='Query selected instrument'; return true;"
+                                onMouseOut="window.status=''; return true;"><br><br>
+                           </td>
+                         </tr>
+                       </font>
+                     </table>
+                    </td>
+                   </tr>
+        <tr align="center">
+          <td colspan="3" align="center">
+            <input type="button" class="redbuttontext" name="toclear" value="Clear ALL Pending Operations"
+               onClick="ClrAllTOClick(document.deviceform);"
+                                onMouseOver="window.status='Clear pending operations on instruments connected to E5810'; return true;"
+               onMouseOut="window.status=''; return true;">
+          </td>
+        </tr>
+               </table>
+         </td></tr></table>
+   </td></tr></table>
+   </td></tr></table>
+   </td></tr></table>
+</form>
+</body>
+</html>
