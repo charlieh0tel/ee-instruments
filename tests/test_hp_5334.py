@@ -1,0 +1,627 @@
+import logging
+import re
+from collections import deque
+
+import pytest
+from fake_scpi import FakeManager, FakeResource
+
+from ee_instruments import hp_5334
+from ee_instruments.hp_5334 import (
+    DATA_READY,
+    HP5334A,
+    HP5334B,
+    LOCAL,
+    NO_OSCILLATOR,
+    READ_TERMINATION,
+    WRITE_TERMINATION,
+    Arming,
+    Channel,
+    Function,
+    Gate,
+    Inputs,
+    Kind,
+    Levels,
+    Peaks,
+    Reading,
+    Setup,
+    Status,
+    commands,
+    describe,
+    input_commands,
+    parse_error,
+    parse_levels,
+    parse_peaks,
+    parse_reading,
+)
+from ee_instruments.scpi import MS_PER_S, InstrumentError
+from ee_instruments.tic import Attenuation, Coupling, Slope
+
+RESOURCE = "TCPIP::gateway::gpib0,3::INSTR"
+# What a setter sends after its codes.
+CHECKED = ["TE"]
+# The manual's example of a frequency A measurement of 458.341265 kHz (3-338).
+FREQUENCY = "F   +4.58341265E+05"
+# Its overflow (3-339).
+OVERFLOW = "O+9.99999999999E+99"
+ONE_SECOND = "S   +1.00000002E+00"
+# What separates codes in a message (3-307).
+SEPARATORS = re.compile("[ ,;]+")
+# The errors of Table 3-3 the fake raises.
+UNRECOGNIZED = "4.0"
+DISALLOWED = "1.0"
+# The 1 PPS setup: 50 ohm lines, levels of 1 V.
+PPS = Inputs(
+    a=Channel(level_v=1.0, impedance_ohm=50.0),
+    b=Channel(level_v=1.0, impedance_ohm=50.0),
+)
+# What input_commands() sends for PPS, in order.
+PPS_COMMANDS = [
+    "CO0",
+    "AA0",
+    "AS0",
+    "AZ1",
+    "BA0",
+    "BS0",
+    "BZ1",
+    "FI0",
+    "AU0",
+    "SE0",
+    "AX0",
+    "BX0",
+    "AT+1.00",
+    "BT+1.00",
+    "TR1",
+]
+# What every setup's gate and arming send when neither is given.
+PRESETS = ["GS0", "GV0", "XA2", "XO2"]
+
+
+class Fake5334(FakeResource):
+    """A 5334: TE answers the error it is in, 0.0 for none; ID answers the
+    model.  A code whose mnemonic is in `refused` is not recognized, and one
+    in `disallowed` is disallowed.  In an error it takes only IN, TE and
+    ID, until IN or a device clear, which do not clear `kept` errors.  A
+    read with no answer waiting takes the next of `readings`."""
+
+    def __init__(self) -> None:
+        super().__init__(idn="HP5334A")
+        self.error = "0.0"
+        # Measurements, in the order read.
+        self.readings: deque[str] = deque()
+        # Every code taken, in order.
+        self.taken: list[str] = []
+        self.disallowed: set[str] = set()
+        # The resource's timeout, ms, at each read.
+        self.read_timeouts: list[float] = []
+
+    def _clear_error(self) -> None:
+        if float(self.error) < hp_5334.FIRST_KEPT_ERROR:
+            self.error = "0.0"
+
+    def _write(self, message: str) -> None:
+        self.written.append(message)
+        for code in SEPARATORS.split(message.strip()):
+            if code in self.silent:
+                continue
+            if code == "IN":
+                self._clear_error()
+            elif code == "ID":
+                self.output.append(self.idn)
+            elif code == "TE":
+                self.output.append(self.error)
+            elif float(self.error):
+                continue
+            elif code[:2] in self.refused:
+                self.error = UNRECOGNIZED
+            elif code in self.disallowed:
+                self.error = DISALLOWED
+            else:
+                self.taken.append(code)
+
+    def read(self) -> str:
+        self.read_timeouts.append(self.timeout)
+        if not self.output and self.readings:
+            self.output.append(self.readings.popleft())
+        return super().read()
+
+    def clear(self) -> None:
+        super().clear()
+        self._clear_error()
+
+
+def counter(
+    cls: type[HP5334A] = HP5334A,
+) -> tuple[HP5334A, Fake5334]:
+    resource = Fake5334()
+    return cls(FakeManager(resource), RESOURCE).open(), resource
+
+
+def test_open_sends_a_device_clear_and_reads_the_error_but_no_output() -> None:
+    _, resource = counter()
+    assert resource.clears == 1
+    assert resource.written == ["TE"]
+    assert resource.write_termination == WRITE_TERMINATION
+    assert resource.read_termination == READ_TERMINATION
+    assert resource.timeout == HP5334A.TIMEOUT_S * MS_PER_S
+
+
+def test_open_leaves_measurements_unread() -> None:
+    resource = Fake5334()
+    resource.readings.extend([FREQUENCY, FREQUENCY])
+    HP5334A(FakeManager(resource), RESOURCE).open()
+    assert len(resource.readings) == 2
+
+
+def test_open_logs_a_failure_left_from_before(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    resource = Fake5334()
+    resource.error = "7.0"
+    with caplog.at_level(logging.INFO):
+        HP5334A(FakeManager(resource), RESOURCE).open()
+    assert "7.0 internal ROM (U29) or RAM (U29) failure" in caplog.text
+
+
+def test_initialize_and_restart_send_their_codes_and_check() -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    universal.initialize()
+    universal.restart()
+    assert resource.written[sent:] == ["IN", *CHECKED, "RE", *CHECKED]
+
+
+def test_identity_is_what_id_answers() -> None:
+    universal, resource = counter()
+    assert universal.identity() == resource.idn
+    assert resource.written[-1] == "ID"
+
+
+def test_configure_sends_the_function_first_and_reads_nothing_back() -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    universal.configure(Setup(function=Function.TIME_INTERVAL, inputs=PPS))
+    assert resource.written[sent:] == ["FN5", *PPS_COMMANDS, *PRESETS, *CHECKED]
+
+
+def test_each_function_has_its_number() -> None:
+    assert [commands(Setup(function=function))[0] for function in Function] == [
+        f"FN{n}" for n in range(1, 16)
+    ]
+
+
+def test_without_inputs_none_are_sent() -> None:
+    assert commands(Setup(function=Function.FREQUENCY_C)) == ["FN3", *PRESETS]
+
+
+def test_a_channel_goes_as_its_codes() -> None:
+    inputs = Inputs(
+        a=Channel(
+            level_v=-2.34,
+            slope=Slope.NEGATIVE,
+            coupling=Coupling.AC,
+            impedance_ohm=1e6,
+            attenuation=Attenuation.X10,
+        ),
+        b=Channel(level_v=1.56, slope=Slope.NEGATIVE, coupling=Coupling.AC),
+        low_pass_a=True,
+    )
+    assert input_commands(inputs) == [
+        "CO0",
+        "AA1",
+        "AS1",
+        "AZ0",
+        "BA1",
+        "BS1",
+        "BZ0",
+        "FI1",
+        "AU0",
+        "SE0",
+        "AX1",
+        "BX0",
+        "AT-2.34",
+        "BT+1.56",
+        "TR1",
+    ]
+
+
+def test_auto_trigger_sends_no_attenuation_or_level() -> None:
+    inputs = Inputs(auto_trigger=True)
+    assert input_commands(inputs)[-2:] == ["FI0", "AU1"]
+    assert not any(
+        c[:2] in ("AX", "BX", "AT", "BT", "TR") for c in input_commands(inputs)
+    )
+
+
+def test_common_inputs_send_input_b_its_slope_alone() -> None:
+    codes = input_commands(Inputs(common=True, b=Channel(slope=Slope.NEGATIVE)))
+    assert codes[0] == "CO1"
+    assert [c for c in codes if c[0] == "B" and c[1] in "ASZ"] == ["BS1"]
+
+
+def test_rise_time_sends_input_b_nothing_of_its_own() -> None:
+    setup = Setup(
+        function=Function.RISE_FALL_TIME_A,
+        inputs=Inputs(auto_trigger=True, common=True),
+    )
+    assert commands(setup) == [
+        "FN11",
+        "CO1",
+        "AA0",
+        "AS0",
+        "AZ0",
+        "FI0",
+        "AU1",
+        *PRESETS,
+    ]
+
+
+def test_gate_and_arming_go_after_the_inputs() -> None:
+    setup = Setup(
+        function=Function.TIME_INTERVAL_DELAY,
+        gate=Gate(time_s=0.4, single_cycle=True, average_100=True),
+        arming=Arming(start=Slope.POSITIVE, stop=Slope.NEGATIVE),
+    )
+    assert commands(setup) == ["FN6", "GA0.400", "GS1", "GV1", "XA1", "XO3"]
+
+
+def test_a_totalize_is_armed_after_it_starts() -> None:
+    setup = Setup(function=Function.TOTALIZE_START, arming=Arming(start=Slope.NEGATIVE))
+    codes = commands(setup)
+    assert codes.index("FN9") < codes.index("XA3")
+
+
+@pytest.mark.parametrize(
+    ("setup", "refused"),
+    [
+        (
+            Setup(function=Function.PULSE_WIDTH_A, inputs=Inputs()),
+            "auto trigger off",
+        ),
+        (
+            Setup(function=Function.TOTALIZE_START, inputs=Inputs(auto_trigger=True)),
+            "auto trigger",
+        ),
+        (
+            Setup(function=Function.RISE_FALL_TIME_A, inputs=Inputs(auto_trigger=True)),
+            "separate inputs",
+        ),
+        (
+            Setup(
+                function=Function.RISE_FALL_TIME_A,
+                inputs=Inputs(auto_trigger=True, common=True, low_pass_a=True),
+            ),
+            "the filter",
+        ),
+        (Setup(function=Function.PEAKS_A, gate=Gate(time_s=1.0)), "a gate time"),
+        (
+            Setup(function=Function.TRIGGER_LEVELS, gate=Gate(average_100=True)),
+            "a 100-gate average",
+        ),
+        (
+            Setup(function=Function.TOTALIZE_STOP, gate=Gate(single_cycle=True)),
+            "single cycle",
+        ),
+        (
+            Setup(function=Function.VOLTAGE, arming=Arming(stop=Slope.POSITIVE)),
+            "external arming",
+        ),
+    ],
+)
+def test_what_a_function_disallows_is_refused_before_sending(
+    setup: Setup, refused: str
+) -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match=f"does not take {refused}$"):
+        universal.configure(setup)
+    assert resource.written[sent:] == []
+
+
+@pytest.mark.parametrize(
+    ("inputs", "message"),
+    [
+        (Inputs(a=Channel(level_v=5.12)), "input A level"),
+        (Inputs(b=Channel(level_v=-5.12)), "input B level"),
+        (Inputs(a=Channel(impedance_ohm=75.0)), "input A impedance 75 ohm"),
+    ],
+)
+def test_an_input_out_of_range_is_refused_before_sending(
+    inputs: Inputs, message: str
+) -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match=message):
+        universal.set_inputs(inputs)
+    with pytest.raises(ValueError, match=message):
+        universal.configure(Setup(function=Function.FREQUENCY_A, inputs=inputs))
+    assert resource.written[sent:] == []
+
+
+def test_a_level_is_not_checked_under_auto_trigger() -> None:
+    universal, _ = counter()
+    universal.set_inputs(Inputs(a=Channel(level_v=40.0), auto_trigger=True))
+
+
+@pytest.mark.parametrize("time_s", [0.0009, 100.0])
+def test_a_gate_time_out_of_range_is_refused_before_sending(time_s: float) -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="gate time"):
+        universal.set_gate(Gate(time_s=time_s))
+    assert resource.written[sent:] == []
+
+
+def test_the_groups_go_alone() -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    universal.set_inputs(PPS)
+    universal.set_gate(Gate(time_s=99.999))
+    universal.set_arming(Arming(start=Slope.POSITIVE))
+    assert resource.written[sent:] == [
+        *PPS_COMMANDS,
+        *CHECKED,
+        "GA99.999",
+        "GS0",
+        "GV0",
+        *CHECKED,
+        "XA1",
+        "XO2",
+        *CHECKED,
+    ]
+
+
+def test_a_refused_code_raises_and_a_device_clear_ends_the_error() -> None:
+    universal, resource = counter()
+    resource.refused.add("TR")
+    clears = resource.clears
+    with pytest.raises(InstrumentError, match="4.0 mnemonic not recognizable$"):
+        universal.set_inputs(PPS)
+    assert resource.clears == clears + 1
+    assert universal.errors() == []
+
+
+def test_a_disallowed_code_raises() -> None:
+    universal, resource = counter()
+    resource.disallowed.add("AU1")
+    with pytest.raises(InstrumentError, match="1.0 parameter disallowed"):
+        universal.set_inputs(Inputs(auto_trigger=True))
+
+
+def test_a_failure_is_listed_until_the_key_is_pressed() -> None:
+    universal, resource = counter()
+    resource.error = "9.4"
+    expected = [
+        "9.4 inter-processor handshake failure; cleared only by the RESET/LOCAL key"
+    ]
+    assert universal.errors() == expected
+    assert universal.errors() == expected
+    with pytest.raises(InstrumentError):
+        universal.restart()
+
+
+@pytest.mark.parametrize(
+    ("answer", "error"),
+    [("0.0", "0.0"), ("4", "4.0"), ("Error 4.3", "4.3"), (" 5.07\r", "5.07")],
+)
+def test_the_error_is_the_first_number_te_answers(answer: str, error: str) -> None:
+    assert parse_error(answer) == error
+
+
+def test_te_answering_no_number_raises() -> None:
+    universal, resource = counter()
+    resource.error = "?"
+    with pytest.raises(ValueError, match="not an error number"):
+        universal.errors()
+
+
+def test_a_memory_error_is_described_by_its_kind() -> None:
+    assert describe("5.07") == (
+        "5.07 store instrument setup operation failed;"
+        " cleared only by the RESET/LOCAL key"
+    )
+    assert describe("3.9") == "3.9 unknown error"
+
+
+@pytest.mark.parametrize(
+    ("answer", "reading"),
+    [
+        (FREQUENCY, Reading(kind=Kind.FREQUENCY, value=458341.265)),
+        (OVERFLOW, Reading(kind=Kind.OVERFLOW, value=9.99999999999e99)),
+        ("S 0E+00", Reading(kind=Kind.TIME, value=0.0)),
+        ("S      -1.0E-09", Reading(kind=Kind.TIME, value=-1e-9)),
+        ("R   +1.00000000E+00", Reading(kind=Kind.RATIO, value=1.0)),
+        ("V        +1.234E+00", Reading(kind=Kind.VOLTAGE, value=1.234)),
+        ("t            +12E+00", Reading(kind=Kind.TOTALIZE_INTERIM, value=12.0)),
+        ("T            +15E+00", Reading(kind=Kind.TOTALIZE_FINAL, value=15.0)),
+    ],
+)
+def test_a_reading_is_a_letter_and_a_number(answer: str, reading: Reading) -> None:
+    assert parse_reading(answer) == reading
+
+
+@pytest.mark.parametrize("answer", ["", "X +1E+00", "F", "F one", "HP5334A"])
+def test_what_is_no_measurement_raises(answer: str) -> None:
+    with pytest.raises(ValueError, match="not a measurement"):
+        parse_reading(answer)
+
+
+def test_reading_reads_the_next_measurement_within_its_bound() -> None:
+    universal, resource = counter()
+    resource.readings.append(FREQUENCY)
+    sent = len(resource.written)
+    assert universal.reading(timeout_s=2.5).kind is Kind.FREQUENCY
+    assert resource.written[sent:] == []
+    assert resource.read_timeouts[-1] == 2.5 * MS_PER_S
+    assert resource.timeout == HP5334A.TIMEOUT_S * MS_PER_S
+
+
+def test_no_measurement_in_time_raises_after_a_device_clear() -> None:
+    universal, resource = counter()
+    clears = resource.clears
+    with pytest.raises(TimeoutError):
+        universal.reading(timeout_s=0.1)
+    assert resource.clears == clears + 1
+    assert resource.timeout == HP5334A.TIMEOUT_S * MS_PER_S
+
+
+def test_reading_through_a_gateway_that_stalls_after_a_timeout() -> None:
+    universal, resource = counter()
+    resource.stalls = True
+    with pytest.raises(TimeoutError):
+        universal.reading()
+    resource.readings.append(ONE_SECOND)
+    assert universal.read_ti() == pytest.approx(1.00000002)
+
+
+def test_read_ti_is_seconds() -> None:
+    universal, resource = counter()
+    resource.readings.append(ONE_SECOND)
+    assert universal.read_ti() == pytest.approx(1.00000002)
+
+
+@pytest.mark.parametrize("readings", [[], [OVERFLOW]])
+def test_read_ti_is_none_for_no_measurement_or_an_overflow(
+    readings: list[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    universal, resource = counter()
+    resource.readings.extend(readings)
+    assert universal.read_ti(timeout_s=0.1) is None
+    assert caplog.records
+
+
+def test_read_ti_refuses_a_reading_that_is_no_time() -> None:
+    universal, resource = counter()
+    resource.readings.append(FREQUENCY)
+    with pytest.raises(ValueError, match="not a time"):
+        universal.read_ti()
+
+
+def test_levels_selects_the_function_and_reads_both() -> None:
+    universal, resource = counter()
+    resource.readings.append("A +2.30,B -2.00")
+    sent = len(resource.written)
+    assert universal.levels() == Levels(a_v=2.3, b_v=-2.0)
+    assert resource.written[sent:] == ["FN13", *CHECKED]
+
+
+@pytest.mark.parametrize(
+    "answer", ["H +40.4,L +2.1", "A +2.30", "A +2.30,B", FREQUENCY]
+)
+def test_what_is_no_trigger_levels_raises(answer: str) -> None:
+    with pytest.raises(ValueError, match="not"):
+        parse_levels(answer)
+
+
+@pytest.mark.parametrize(
+    ("function", "code"), [("PEAKS_A", "FN14"), ("PEAKS_B", "FN15")]
+)
+def test_peaks_selects_the_function_and_reads_both(function: str, code: str) -> None:
+    universal, resource = counter()
+    resource.readings.append("H +40.4,L +2.1")
+    sent = len(resource.written)
+    peaks = universal.peaks(Function[function])
+    assert peaks == Peaks(upper_v=40.4, lower_v=2.1, overflow=False)
+    assert resource.written[sent:] == [code, *CHECKED]
+
+
+def test_peaks_that_overflow_say_so() -> None:
+    assert parse_peaks("O+9999999,O+9999999") == Peaks(
+        upper_v=9999999.0, lower_v=9999999.0, overflow=True
+    )
+    with pytest.raises(ValueError, match="not peaks"):
+        parse_peaks("A +2.30,B -2.00")
+
+
+def test_peaks_takes_a_peaks_function_only() -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="not a peaks function"):
+        universal.peaks(Function.FREQUENCY_A)
+    assert resource.written[sent:] == []
+
+
+def test_status_is_the_status_byte_by_a_serial_poll() -> None:
+    universal, resource = counter()
+    resource.status_byte = DATA_READY | LOCAL | NO_OSCILLATOR
+    sent = len(resource.written)
+    assert universal.status() == Status(
+        data_ready=True,
+        error=False,
+        failure=False,
+        local=True,
+        no_oscillator=True,
+        service_request=False,
+    )
+    assert resource.written[sent:] == []
+
+
+def test_math_sets_its_constants_then_enables() -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    universal.set_math(normalize=5.55, offset=-2.0)
+    universal.disable_math()
+    assert resource.written[sent:] == [
+        "MN+5.550000000E+00",
+        "MO-2.000000000E+00",
+        "MD0",
+        *CHECKED,
+        "MD1",
+        *CHECKED,
+    ]
+
+
+@pytest.mark.parametrize(
+    "constants",
+    [{"normalize": 0.0}, {"normalize": 1e10}, {"offset": 1e-11}, {"offset": -1e10}],
+)
+def test_a_math_constant_out_of_range_is_refused_before_sending(
+    constants: dict[str, float],
+) -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="magnitude"):
+        universal.set_math(**constants)
+    assert resource.written[sent:] == []
+
+
+def test_hold_is_the_wait_to_be_addressed_mode() -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    universal.set_hold(True)
+    universal.set_hold(False)
+    assert resource.written[sent:] == ["WA1", *CHECKED, "WA0", *CHECKED]
+
+
+def test_the_5334a_stores_and_recalls_a_register() -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    universal.store(9)
+    universal.recall(0)
+    assert resource.written[sent:] == ["MS9", *CHECKED, "MR0", *CHECKED]
+    with pytest.raises(ValueError, match="register 10"):
+        universal.store(10)
+
+
+def test_the_5334b_has_no_memory_and_no_voltmeter() -> None:
+    universal, resource = counter(HP5334B)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="the 5334B has 0 registers"):
+        universal.store(0)
+    with pytest.raises(ValueError, match="the 5334B has 0 registers"):
+        universal.recall(0)
+    with pytest.raises(ValueError, match="the 5334B has no such function"):
+        universal.configure(Setup(function=Function.VOLTAGE))
+    assert resource.written[sent:] == []
+
+
+def test_the_5334b_sets_trigger_levels_as_the_5334a_does() -> None:
+    universal, resource = counter(HP5334B)
+    sent = len(resource.written)
+    universal.configure(Setup(function=Function.TIME_INTERVAL, inputs=PPS))
+    assert resource.written[sent:] == ["FN5", *PPS_COMMANDS, *PRESETS, *CHECKED]
+
+
+def test_the_5334a_takes_the_voltmeter_function() -> None:
+    universal, resource = counter()
+    universal.configure(Setup(function=Function.VOLTAGE))
+    assert "FN12" in resource.taken

@@ -132,6 +132,25 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   most and off at the least, `ValueError` at one between; `continuous()` and `reference_check()` read `INIT:CONT` and
   `ROSC:EXT:CHEC`
 - **hp_436a** -- HP 436A power meter
+- **hp_5334** -- HP 5334A and 5334B universal counters, 100 MHz, by HP-IB
+  program codes (`FN`, `AT`, `GA`, `XA`), from the operating and
+  programming manual, 05334-90028.  Written from the manual; not tried on
+  an instrument, and its docstring lists what to check on one and how the
+  5334B differs.  It stands apart from `tic`, which is SCPI, and shares its
+  `Slope`, `Coupling` and `Attenuation`.  `configure()` takes a `Setup` (a
+  `Function`, and optionally `Inputs`, a `Gate` and `Arming`), checked
+  against the model's limits and what the function disallows before
+  anything is sent, the function first; `set_inputs()`, `set_gate()` and
+  `set_arming()` send one group.  A setter asks for the error (`TE`) and
+  raises if there is one, after a device clear, which ends the error state;
+  nothing is read back, the counter having no query of a setting.
+  `reading()` is the next measurement, with a bound, as a `Reading` (its
+  kind and value; an overflow is a kind); `read_ti()` is seconds, or `None`
+  for none in time; `levels()` and `peaks()` select the read-levels
+  functions; `status()` is the status byte by a serial poll;
+  `initialize()` is `IN`, `restart()` `RE`; `set_math()`, `set_hold()`
+  (`WA`), `store()` and `recall()` (5334A).  Opening it sends a device
+  clear, which changes no setting
 - **hp_8753a** -- HP 8753A vector network analyzer, a `NetworkAnalyzer`
   by its HP-IB mnemonics (not SCPI).  Written from the manual; not tried
   on an instrument, and its docstring lists what to check on one.  A
