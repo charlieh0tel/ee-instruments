@@ -1,5 +1,6 @@
 import logging
 import math
+import time
 from collections.abc import Callable
 from enum import StrEnum
 
@@ -11,8 +12,12 @@ from pyvisa.constants import StatusCode
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
+    FLUSH_LIMIT_S,
     INT,
     MAX_ERRORS,
+    MAX_STALE,
+    Connection,
+    EndlessOutput,
     Parameter,
     ScpiError,
     ScpiInstrument,
@@ -147,6 +152,40 @@ def test_flush_settles_after_its_last_read() -> None:
     assert instrument.flush() == ["+1.0E-03"]
     assert resource.clears == clears + 1
     assert resource.timeout == ScpiInstrument.TIMEOUT_S * 1000
+
+
+class Chatty(FakeResource):
+    """An instrument that answers every read."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads = 0
+
+    def read(self) -> str:
+        self.reads += 1
+        return "+1.23E+00\n"
+
+
+def test_flush_gives_up_on_an_instrument_that_answers_every_read() -> None:
+    resource = Chatty()
+    connection = Connection(FakeManager(resource), RESOURCE).open()
+    with pytest.raises(EndlessOutput, match=f"{MAX_STALE} messages"):
+        connection.flush()
+    assert resource.reads == MAX_STALE
+    assert resource.clears == 0
+    assert resource.timeout == Connection.TIMEOUT_S * 1000
+
+
+def test_flush_gives_up_when_its_time_is_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = Chatty()
+    connection = Connection(FakeManager(resource), RESOURCE).open()
+    # Each look at the clock is a third of the limit later.
+    clock = (step * FLUSH_LIMIT_S / 3 for step in range(1000))
+    monkeypatch.setattr(time, "monotonic", lambda: next(clock))
+    with pytest.raises(EndlessOutput):
+        connection.flush()
+    assert resource.reads == 2
+    assert resource.timeout == Connection.TIMEOUT_S * 1000
 
 
 def test_settle_raises_when_the_second_clear_fails_too() -> None:
