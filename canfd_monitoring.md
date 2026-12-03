@@ -69,7 +69,7 @@ the self-test loopback nothing is listening, so only spec errors appear there.
   After a Default Setup the threshold is 0 V, right on the recessive level, and
   the decoder sees nothing (0 frames, 100 % utilization), so it is always set.
 - `--impedance` and `--probe` set the input for the differential probe: 50 Ω
-  and 10:1 by default; `--impedance 1M --probe 1` for the wavegen self-test
+  (DC coupled, as is 1M) and 10:1 by default; `--impedance 1M --probe 1` for the wavegen self-test
   below.
 - `--channel`, `-o`, and `--no-reset` work as in `canfd_eye_test`: it exits
   any eye test, does a Default Setup unless `--no-reset`, turns the other

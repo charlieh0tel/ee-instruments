@@ -140,7 +140,7 @@ def main() -> int:
         probe = scope.prepare_channel(
             args.channel,
             reset=args.reset,
-            impedance=IMPEDANCES[args.impedance],
+            input=IMPEDANCES[args.impedance],
             attenuation=args.probe,
         )
         bus = CanFdBus(
