@@ -932,6 +932,13 @@ def test_a_number_of_more_than_one_digit_is_no_error_number(answer: str) -> None
         parse_error(answer)
 
 
+def test_cli_help_says_what_opening_does(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        hp_5334.main(["--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "aborts the measurement in progress and zeroes a totalize count" in text
+
+
 def test_cli_store_and_recall(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cli(monkeypatch, "store", "3").written == ["MS3", *CHECKED]
     assert cli(monkeypatch, "recall", "3").written == ["MR3", *CHECKED]

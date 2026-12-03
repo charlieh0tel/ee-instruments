@@ -36,8 +36,11 @@ reported at every setter until it is pressed.
 
 A device clear aborts the measurement, starts a new one and clears errors
 1.0 to 4.4 (3-276, 3-291); the manual lists no setting it changes.  So
-open() sends one, and the setup made at the front panel stays, but for a
-totalize count, which a reset zeroes.  Before it, open() asks for the
+open() sends one, and the setup made at the front panel stays.  Every
+open, and so every run of the command, thereby aborts the measurement in
+progress, however long its gate, and zeroes a totalize count: a count
+started by one run of the command cannot be read by the next.  Before
+the device clear, open() asks for the
 error (`TE`) and keeps it, described, as `error_at_open`.  open() does not
 read stale output: the counter measures continuously and sends its next
 measurement whenever it is read.
@@ -562,7 +565,9 @@ class HP5334A(MessageInstrument):
     def open(self) -> Self:
         """Open, read the error the counter is in (`error_at_open`), send a
         device clear, which ends an error state and an answer left unread
-        and changes no setting, and drop the error left after it."""
+        and changes no setting, and drop the error left after it.  The
+        device clear aborts the measurement in progress and zeroes a
+        totalize count."""
         super().open()
         resource = self._resource()
         resource.write_termination = WRITE_TERMINATION
@@ -977,7 +982,8 @@ def _add_configure(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 5334A or 5334B universal counter, by HP-IB.  Opening"
-        " it sends a device clear, which keeps the front panel's setup."
+        " it sends a device clear, which keeps the front panel's setup, aborts"
+        " the measurement in progress and zeroes a totalize count."
     )
     parser.add_argument(
         "--counter",
