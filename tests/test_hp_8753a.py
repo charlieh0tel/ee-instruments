@@ -58,6 +58,10 @@ RESOURCE = "TCPIP::gateway::gpib0,16::INSTR"
 # What set() sends after its commands: the wait, then the error queue and
 # the event status register.
 CHECKED = ["OPC?;NOOP;", "OUTPERRO;", "ESR?;"]
+# The event status register's execution error bit.
+EXECUTION_BIT = 16
+# An error that is not a notice.
+PHASE_LOCK_LOST = '7,"PHASE LOCK LOST"'
 # What open() sends.
 OPENED = ["OUTPERRO;", "ESR?;", "CLES;"]
 # The preset sweep, but for its span.
@@ -96,6 +100,24 @@ def test_open_clears_the_device_drains_the_errors_and_clears_the_status() -> Non
     HP8753A(FakeManager(resource), RESOURCE).open()
     assert resource.clears >= 1
     assert resource.written == ["OUTPERRO;", *OPENED]
+
+
+def test_open_keeps_the_errors_it_read() -> None:
+    resource = Fake8753A()
+    resource.errors.append(PHASE_LOCK_LOST)
+    resource.errors.append('11 ,"CAUTION: SWEEP TIME INCREASED"')
+    resource.status = EXECUTION_BIT
+    vna = HP8753A(FakeManager(resource), RESOURCE).open()
+    assert vna.errors_at_open == [PHASE_LOCK_LOST, "event status: execution error"]
+    assert analyzer()[0].errors_at_open == []
+
+
+def test_open_closes_the_resource_if_reading_the_errors_fails() -> None:
+    resource = Fake8753A()
+    resource.errors.append("NO ERRORS")
+    with pytest.raises(ValueError, match="OUTPERRO answered"):
+        HP8753A(FakeManager(resource), RESOURCE).open()
+    assert resource.closed
 
 
 def test_a_setting_is_sent_waited_for_and_checked_and_nothing_is_read_back() -> None:
@@ -795,10 +817,11 @@ def test_cli_opens_the_analyzer_given(monkeypatch: pytest.MonkeyPatch) -> None:
     ]
 
 
-def test_cli_prints_the_error_queue(
+def test_cli_errors_prints_those_queued_when_opened_then_those_since(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     resource = Fake8753A()
+    resource.errors.append(PHASE_LOCK_LOST)
     original = HP8753A.open
 
     def open_then_queue(self: HP8753A) -> HP8753A:
@@ -807,8 +830,21 @@ def test_cli_prints_the_error_queue(
         return vna
 
     monkeypatch.setattr(HP8753A, "open", open_then_queue)
-    cli(monkeypatch, "errors", resource=resource)
-    assert capsys.readouterr().out == SYNTAX_ERROR + "\n"
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    opening = len(resource.written)
+    assert hp_8753a.main(["errors"]) == 0
+    assert capsys.readouterr().out.splitlines() == [PHASE_LOCK_LOST, SYNTAX_ERROR]
+    # The queue is read to its end twice, at open and by the verb.
+    assert sent(resource, opening).count("OUTPERRO;") == 4
+
+
+def test_cli_errors_prints_nothing_with_none_queued(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli(monkeypatch, "errors")
+    assert capsys.readouterr().out == ""
 
 
 def test_cli_preset(monkeypatch: pytest.MonkeyPatch) -> None:
