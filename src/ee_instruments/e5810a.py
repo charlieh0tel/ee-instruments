@@ -276,7 +276,7 @@ def _find_http_timeout_s(*, timeout_s: int) -> float:
 
 
 def fetch(
-    host: str, path: str, query: str = "", *, timeout_s: float = HTTP_TIMEOUT_S
+    host: str, path: str, *, query: str = "", timeout_s: float = HTTP_TIMEOUT_S
 ) -> str:
     """A page of the gateway.  Raises OSError if it cannot be had."""
     url = f"http://{host}{path}" + (f"?{query}" if query else "")
@@ -303,7 +303,7 @@ def find(
     page = fetch(
         host,
         INSTRUMENTS_PAGE,
-        _find_query(timeout_s=timeout_s),
+        query=_find_query(timeout_s=timeout_s),
         timeout_s=_find_http_timeout_s(timeout_s=timeout_s),
     )
     return _parse_instruments(page, host)

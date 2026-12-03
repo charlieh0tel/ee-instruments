@@ -575,7 +575,7 @@ class MessageInstrument(Connection, ABC):
             logger.info("%s: cleared queued error %s", self.resource_name, error)
 
     def check_errors(
-        self, context: str, raises: type[InstrumentError] | None = None
+        self, context: str, *, raises: type[InstrumentError] | None = None
     ) -> None:
         """Read the errors; raises `raises`, or the language's ERROR, with
         context, if there were any."""

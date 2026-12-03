@@ -465,10 +465,10 @@ def upload(
             input=IMPEDANCES[impedance],
             attenuation=attenuation,
         )
-        scope.load_mask(body, channel)
+        scope.load_mask(body, channel=channel)
         print(f"loaded mask on {resource} CHAN{channel}")
         print("probe {}, {:g}:1, {}".format(*probe))
-        scope.check_probe(channel, probe)
+        scope.check_probe(channel, before=probe)
         if start:
             scope.start_canfd_eye(data)
             print(f"started CAN FD eye test at {rate_label(data)}bps")

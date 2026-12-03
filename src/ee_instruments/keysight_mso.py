@@ -371,7 +371,7 @@ class Timebase:
     reference: TimeReference = TimeReference.CENTER
 
     @classmethod
-    def spanning(cls, start_s: float, end_s: float) -> Self:
+    def spanning(cls, *, start_s: float, end_s: float) -> Self:
         """The screen from start_s to end_s, seconds from the trigger."""
         return cls(
             scale_s=(end_s - start_s) / DIVISIONS, position_s=(start_s + end_s) / 2
@@ -887,7 +887,7 @@ class KeysightMSO(ScpiInstrument):
     # stop_mask_test), and a clear has not been tried there.
     CLEAR_ON_OPEN = False
 
-    def open(self, attempts: int = 3) -> Self:
+    def open(self, *, attempts: int = 3) -> Self:
         # The 4054A's VXI-11 server now and then refuses connections, for
         # seconds at a time; raw SCPI on port 5025 has been reliable.
         for attempt in range(attempts):
@@ -1170,7 +1170,7 @@ class KeysightMSO(ScpiInstrument):
                 f"{self.resource_name}: CHAN{channel}", [str(m) for m in mismatches]
             )
 
-    def check_probe(self, channel: int, before: ProbeInfo) -> None:
+    def check_probe(self, channel: int, *, before: ProbeInfo) -> None:
         if (after := self.probe_info(channel)) != before:
             raise RuntimeError(
                 f"CHAN{channel} probe settings changed: {before} -> {after}"
@@ -1246,7 +1246,7 @@ class KeysightMSO(ScpiInstrument):
         lister = self._query_block(":LISTer:DATA?")
         return lister.decode("ascii", errors="replace")
 
-    def load_mask(self, mask_text: str, channel: int = 1) -> None:
+    def load_mask(self, mask_text: str, *, channel: int = 1) -> None:
         """Load .msk file contents over SCPI, as recalling it from USB would.
 
         Front-panel recall substitutes the source channel for %d in the setup

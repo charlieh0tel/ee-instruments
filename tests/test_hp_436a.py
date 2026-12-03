@@ -173,9 +173,9 @@ def test_a_reading_that_is_not_valid_raises_with_its_status(
 def test_a_reading_in_another_mode_than_asked_raises() -> None:
     meter = Meter(VALID_WATT, VALID_WATT)
     with HP436A(FakeManager(meter), RESOURCE) as pm:
-        assert pm.reading(pm.ModeOutput.Watt)[0] == pytest.approx(1e-6)
+        assert pm.reading(mode=pm.ModeOutput.Watt)[0] == pytest.approx(1e-6)
         with pytest.raises(InvalidReading, match="dBm asked") as raised:
-            pm.reading(pm.ModeOutput.dBm)
+            pm.reading(mode=pm.ModeOutput.dBm)
         assert raised.value.mode is pm.ModeOutput.Watt
 
 

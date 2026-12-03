@@ -194,7 +194,7 @@ class HP436A(Connection):
     def set_rate(self, rate: Rate) -> None:
         self._write_byte(rate.value)
 
-    def reading(self, mode: "HP436A.ModeOutput | None" = None) -> "Reading":
+    def reading(self, *, mode: "HP436A.ModeOutput | None" = None) -> "Reading":
         """The next output message, parsed.  Raises InvalidReading unless
         its status is "measurement valid" and, with `mode`, it is in that
         mode."""
