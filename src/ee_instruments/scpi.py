@@ -43,7 +43,7 @@ import math
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from types import ModuleType
@@ -304,20 +304,33 @@ class Connection:
         self._aborter: Abortable | None = None
 
     def __enter__(self) -> Self:
-        return self.open()
+        # For what a subclass's open() does after this class's.
+        with self._closed_on_failure():
+            return self.open()
 
     def __exit__(self, *args: object) -> None:
         self.close()
 
+    @contextmanager
+    def _closed_on_failure(self) -> Iterator[None]:
+        """Whatever is raised within closes the resource on its way out."""
+        with ExitStack() as stack:
+            stack.callback(self.close)
+            yield
+            stack.pop_all()
+
     def open(self) -> Self:
+        """Open the resource; if the rest of opening fails, it is closed
+        again and the error raised."""
         assert self.inst is None
         self.inst = self._open_resource()
-        if isinstance(self.inst, Abortable):
-            self._aborter = self.inst
-        elif self.ABORT_CHANNEL and (link := _vxi11_link()) is not None:
-            aborter: Abortable | None = link.gateway_link(self.inst)
-            self._aborter = aborter
-        self.inst.timeout = self.TIMEOUT_S * MS_PER_S
+        with self._closed_on_failure():
+            if isinstance(self.inst, Abortable):
+                self._aborter = self.inst
+            elif self.ABORT_CHANNEL and (link := _vxi11_link()) is not None:
+                aborter: Abortable | None = link.gateway_link(self.inst)
+                self._aborter = aborter
+            self.inst.timeout = self.TIMEOUT_S * MS_PER_S
         return self
 
     def _open_resource(self) -> Resource:
@@ -467,13 +480,16 @@ class MessageInstrument(Connection, ABC):
     def open(self) -> Self:
         super().open()
         if self.CLEAR_ON_OPEN:
-            self.clear()
-            for stale in self.flush():
-                logger.warning("%s: dropped stale output %r", self.resource_name, stale)
-            # Info, not warning: on GPIB the flush's own read queues a query
-            # error (-420) when there was nothing to read.
-            self.clear_errors()
-            self._cleared()
+            with self._closed_on_failure():
+                self.clear()
+                for stale in self.flush():
+                    logger.warning(
+                        "%s: dropped stale output %r", self.resource_name, stale
+                    )
+                # Info, not warning: on GPIB the flush's own read queues a
+                # query error (-420) when there was nothing to read.
+                self.clear_errors()
+                self._cleared()
         return self
 
     @abstractmethod
