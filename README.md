@@ -100,6 +100,25 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   most and off at the least, `ValueError` at one between; `continuous()` and `reference_check()` read `INIT:CONT` and
   `ROSC:EXT:CHEC`
 - **hp_436a** -- HP 436A power meter
+- **hp_8753a** -- HP 8753A vector network analyzer, a `NetworkAnalyzer`
+  by its HP-IB mnemonics (not SCPI).  Written from the manual; not tried
+  on an instrument, and its docstring lists what to check on one.  A
+  setter sends, waits (`OPC?;NOOP;`) and raises if the error queue
+  (`OUTPERRO`) or the event status register reports an error; nothing is
+  read back.  `preset()`; `set_channel()`; `set_stimulus()`,
+  `set_measurement()`, `set_display_format()`, `set_averaging()`,
+  `restart_averaging()`, `set_correction()` (an existing calibration on
+  or off; none is made), `set_continuous()`, `autoscale()`;
+  `set_marker()`, `search()` (maximum or minimum), `markers_off()`.
+  Getters read what the active channel has: `stimulus()`, `measurement()`,
+  `display_format()`, `averaging()`, `correction()`, `continuous()`,
+  `marker()` (a `MarkerState`), `test_set()`, `identity()`.  `sweep()`
+  waits on `OPC?;SING;` (or `NUMG`) for no longer than it is told;
+  `data()` reads the trace in ASCII (`FORM4;OUTPDATA;`);
+  `frequencies_hz()` is worked out from the stimulus; `measure_each()`
+  refuses forward and reverse S-parameters together without an 85046A/B
+  test set; `plot()` reads the display as HP-GL (`OUTPPLOT`), which
+  `hpgl.svg()` draws
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (THD, THD+N, SINAD, with its filters), nothing read back; refuses an
   integration time or aperture outside its limits; `configure_trigger()` also
@@ -145,6 +164,17 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   times and volts, scaled by its `Preamble`, and refuses a zoomed timebase;
   `measure_channel()` makes a
   `Measurement`, infinite when the scope cannot measure it
+- **network_analyzer** -- `NetworkAnalyzer`, the interface a vector
+  network analyzer implements: `set_stimulus()` takes a `Stimulus` (a
+  linear or log frequency sweep by start and stop, or `Stimulus.centered()`
+  by center and span; points, source power, IF bandwidth, sweep time),
+  checked against the model's limits before anything is sent, and
+  `stimulus()` reads what the analyzer has; `set_measurement()` (S11, S21,
+  S12, S22, or A/R, B/R, A/B, A, B, R), `set_display_format()`,
+  `set_averaging()` and their getters; `sweep()` takes one sweep or
+  several and waits no longer than it is told; `data()` is the trace as
+  complex numbers at `frequencies_hz()`; `measure_each()` sweeps each of
+  several measurements, `TWO_PORT` being a Touchstone two-port file's
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; a
   setter raises if the generator queues an error and reads nothing back;
   `output()`, `frequency_hz()`, `power_dBm()` and `fm()` read what it has
