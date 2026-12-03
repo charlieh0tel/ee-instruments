@@ -8,6 +8,7 @@ from ee_instruments.dmm import (
     Dmm,
     Function,
     Terminals,
+    Trigger,
     TriggerSource,
     same_function,
 )
@@ -62,17 +63,62 @@ def test_a_functions_header_is_its_short_form(function: Function, header: str) -
     assert function.header == header
 
 
-def test_configure_sets_and_verifies_a_function_auto_ranged() -> None:
+def test_configure_sets_a_function_auto_ranged_and_reads_nothing_back() -> None:
     dmm, resource = meter()
+    sent = len(resource.written)
     dmm.configure(Function.DC_VOLTS, nplc=10)
-    assert ":SENS:FUNC 'VOLTage:DC'" in resource.written
-    assert ":SENS:VOLT:DC:RANG:AUTO ON" in resource.written
-    assert ":SENS:VOLT:DC:NPLC 10" in resource.written
-    assert resource.written[-3:] == [
-        ":SENS:FUNC?",
-        ":SENS:VOLT:DC:RANG:AUTO?",
-        ":SENS:VOLT:DC:NPLC?",
+    assert resource.written[sent:] == [
+        ":SENS:FUNC 'VOLTage:DC'",
+        ":SENS:VOLT:DC:RANG:AUTO ON",
+        ":SENS:VOLT:DC:NPLC 10.0",
+        "*OPC?",
+        "SYST:ERR?",
     ]
+
+
+def test_a_refused_setting_raises() -> None:
+    dmm, resource = meter()
+    resource.refused.add(":SENS:VOLT:DC:NPLC")
+    with pytest.raises(ScpiError, match="Undefined header"):
+        dmm.configure(Function.DC_VOLTS, nplc=10)
+
+
+@pytest.mark.parametrize(
+    "answer, function",
+    [
+        ('"VOLT"', Function.DC_VOLTS),
+        ('"VOLT:DC"', Function.DC_VOLTS),
+        ('"VOLT:AC"', Function.AC_VOLTS),
+        ('"FRES"', Function.FOUR_WIRE_RESISTANCE),
+    ],
+)
+def test_function_reads_the_one_selected(answer: str, function: Function) -> None:
+    dmm, resource = meter()
+    resource.answers[":SENS:FUNC?"] = answer
+    assert dmm.function() is function
+
+
+def test_function_raises_on_one_it_does_not_know() -> None:
+    dmm, resource = meter()
+    resource.answers[":SENS:FUNC?"] = '"DIST"'
+    with pytest.raises(ValueError, match="DIST"):
+        dmm.function()
+
+
+def test_getters_read_a_functions_settings() -> None:
+    dmm, resource = meter()
+    resource.answers.update(
+        {
+            ":SENS:VOLT:DC:RANG?": "+1.00000000E+01",
+            ":SENS:VOLT:DC:RANG:AUTO?": "0",
+            ":SENS:VOLT:DC:NPLC?": "+1.00000000E+01",
+            ":SENS:FREQ:APER?": "+1.00000000E-01",
+        }
+    )
+    assert dmm.range_(Function.DC_VOLTS) == 10.0
+    assert dmm.auto_range(Function.DC_VOLTS) is False
+    assert dmm.nplc(Function.DC_VOLTS) == 10.0
+    assert dmm.aperture_s(Function.FREQUENCY) == 0.1
 
 
 def test_a_given_range() -> None:
@@ -95,7 +141,6 @@ def test_an_aperture() -> None:
     dmm.configure(Function.PERIOD, aperture_s=0.1)
     assert ":SENS:FUNC 'PERiod'" in resource.written
     assert ":SENS:PER:APER 0.1" in resource.written
-    assert resource.written[-1] == ":SENS:PER:APER?"
 
 
 @pytest.mark.parametrize(
@@ -114,12 +159,6 @@ def test_a_setting_the_function_lacks_raises_before_sending(
     with pytest.raises(ValueError, match=match):
         dmm.configure(function, **settings)
     assert len(resource.written) == sent
-
-
-def test_a_function_that_did_not_take_raises() -> None:
-    dmm, _ = meter(echo=lambda header, value: '"VOLT:AC"')
-    with pytest.raises(ScpiError, match="function"):
-        dmm.configure(Function.DC_VOLTS)
 
 
 @pytest.mark.parametrize(
@@ -153,13 +192,14 @@ def test_triggering_by_default() -> None:
         ":TRIG:DEL:AUTO ON",
     ):
         assert command in resource.written
-    assert not any(w.startswith(":TRIG:DEL ") for w in resource.written)
-    assert resource.written[-1] == ":TRIG:DEL:AUTO?"
+    assert not any(
+        w.startswith(":TRIG:DEL") and "AUTO" not in w for w in resource.written
+    )
 
 
 def test_triggering_with_a_delay() -> None:
     dmm, resource = meter()
-    dmm.configure_trigger(TriggerSource.BUS, delay_s=0.5, count=3, samples=4)
+    dmm.configure_trigger(source=TriggerSource.BUS, delay_s=0.5, count=3, samples=4)
     for command in (
         ":TRIG:SOUR BUS",
         ":TRIG:COUN 3",
@@ -174,20 +214,24 @@ def test_triggering_with_a_delay() -> None:
     )
 
 
-def test_a_trigger_source_read_back_in_its_short_form() -> None:
-    dmm, _ = meter(
-        echo=lambda header, value: "EXT" if header == ":TRIG:SOUR" else value
+def test_trigger_state_reads_short_forms_and_scientific_counts() -> None:
+    dmm, resource = meter()
+    resource.answers.update(
+        {
+            ":TRIG:SOUR?": "EXT",
+            ":TRIG:COUN?": "+2.00000000E+00",
+            ":SAMP:COUN?": "+3",
+            ":TRIG:DEL:AUTO?": "0",
+            ":TRIG:DEL?": "+1.23460000E-02",
+        }
     )
-    dmm.configure_trigger(TriggerSource.EXTERNAL)
-
-
-def test_a_count_read_back_in_scientific_form() -> None:
-    dmm, _ = meter(
-        echo=lambda header, value: (
-            f"{float(value):+.8E}" if header in (":TRIG:COUN", ":SAMP:COUN") else value
-        )
+    assert dmm.trigger_state() == Trigger(
+        source=TriggerSource.EXTERNAL,
+        count=2,
+        samples=3,
+        auto_delay=False,
+        delay_s=0.012346,
     )
-    dmm.configure_trigger(count=2, samples=3)
 
 
 @pytest.mark.parametrize(
@@ -248,7 +292,6 @@ def test_keithley_2015_turns_continuous_initiation_off_first() -> None:
     sent = len(resource.written)
     k.configure_trigger()
     assert resource.written[sent] == ":INIT:CONT OFF"
-    assert ":INIT:CONT?" in resource.written
 
 
 @pytest.mark.parametrize(
@@ -266,13 +309,8 @@ def test_autozero(cls: type[Dmm], header: str, on: bool, state: str) -> None:
     )
     dmm.set_autozero(on)
     assert f"{header} {state}" in resource.written
+    assert dmm.autozero() is on
     assert resource.written[-1] == f"{header}?"
-
-
-def test_autozero_that_did_not_take_raises() -> None:
-    dmm, _ = meter(echo=lambda header, value: "1")
-    with pytest.raises(ScpiError, match="autozero"):
-        dmm.set_autozero(False)
 
 
 @pytest.mark.parametrize(
@@ -425,23 +463,14 @@ def test_hp_34401a_input_impedance(on: bool, state: str) -> None:
     )
     dmm.set_high_impedance(on)
     assert f":INP:IMP:AUTO {state}" in resource.written
-    assert resource.written[-1] == ":INP:IMP:AUTO?"
+    assert dmm.high_impedance() is on
 
 
 def test_hp_34401a_starts_statistics() -> None:
-    dmm, resource = opened(
-        HP34401A, echo=lambda header, value: "AVER" if value == "AVERage" else "1"
-    )
+    dmm, resource = opened(HP34401A)
+    sent = len(resource.written)
     dmm.start_statistics()
-    assert ":CALC:FUNC AVERage" in resource.written
-    assert ":CALC:STAT ON" in resource.written
-    assert resource.written[-2:] == [":CALC:FUNC?", ":CALC:STAT?"]
-
-
-def test_hp_34401a_statistics_that_did_not_start_raise() -> None:
-    dmm, _ = opened(HP34401A, echo=lambda header, value: "NULL")
-    with pytest.raises(ScpiError, match="math function"):
-        dmm.start_statistics()
+    assert resource.written[sent : sent + 2] == [":CALC:FUNC AVERage", ":CALC:STAT ON"]
 
 
 def test_hp_34401a_statistics() -> None:
@@ -457,31 +486,3 @@ def test_hp_34401a_statistics() -> None:
     assert dmm.statistics() == Statistics(
         minimum=-1e-3, maximum=2e-3, mean=5e-4, count=109846
     )
-
-
-def rounding_the_delay(digits: int) -> Callable[[str, str], str]:
-    """An echo that rounds a trigger delay to `digits` decimal places."""
-
-    def echo(header: str, value: str) -> str:
-        if header == ":TRIG:DEL":
-            return f"{round(float(value), digits):+.8E}"
-        return short_forms(header, value)
-
-    return echo
-
-
-@pytest.mark.parametrize(
-    "cls, digits, delay_s",
-    [(HP34401A, 6, 0.0123456), (Keithley2015, 3, 0.0126)],
-)
-def test_a_delay_rounded_to_the_meters_resolution_verifies(
-    cls: type[Dmm], digits: int, delay_s: float
-) -> None:
-    dmm, _ = opened(cls, rounding_the_delay(digits))
-    dmm.configure_trigger(delay_s=delay_s)
-
-
-def test_a_delay_rounded_further_is_a_mismatch() -> None:
-    dmm, _ = opened(HP34401A, rounding_the_delay(3))
-    with pytest.raises(ScpiError, match="delay"):
-        dmm.configure_trigger(delay_s=0.0123456)

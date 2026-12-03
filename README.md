@@ -39,14 +39,18 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 
 ## Instruments
 
-- **dmm** -- `Dmm`, a SCPI multimeter: a function, its range (or auto) and
-  integration time, or for frequency and period its aperture, set and
-  verified; a setting the function lacks raises `ValueError` before anything
-  is sent.  `configure_trigger()` sets and verifies the trigger source
-  (immediate, bus, external), delay (or automatic), trigger count and sample
-  count, each checked against the model's limits first; `set_autozero()`
-  sets and verifies autozero; `terminals()` is the front or rear inputs in
-  use.  `read_value()` is one reading, `read_values()` all of them
+- **dmm** -- `Dmm`, a SCPI multimeter.  Setters send their commands and
+  raise if the meter queues an error; nothing is read back, so a value the
+  meter rounds or coerces is taken (a 3 V range becomes the 10 V range).
+  `configure()` sets a function, its range (or auto) and integration time,
+  or for frequency and period its aperture; a setting the function lacks
+  raises `ValueError` before anything is sent.  `configure_trigger()` sets
+  the trigger source (immediate, bus, external), delay (or automatic),
+  trigger count and sample count, each checked against the model's limits
+  first; `set_autozero()`.  Getters read what the meter has: `function()`,
+  `range_()`, `auto_range()`, `nplc()`, `aperture_s()`, `trigger_state()`
+  (a `Trigger`), `autozero()`, and `terminals()`, the front or rear inputs
+  in use.  `read_value()` is one reading, `read_values()` all of them
   (`READ?`); with a bus trigger, `initiate()`, `trigger()` (`*TRG`), then
   `fetch_values()` (`FETCh?`).  The resource's timeout must cover every
   reading
@@ -55,7 +59,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   aperture it lacks, or an integration time on a function without one (only
   DC volts, DC current and resistance take one); `initiate()` stores up to
   512 readings; `set_high_impedance()` sets DC volts' input resistance to
-  >10 Gohm on the 100 mV to 10 V ranges, or 10 Mohm; `start_statistics()`
+  >10 Gohm on the 100 mV to 10 V ranges, or 10 Mohm, and `high_impedance()`
+  reads it; `start_statistics()`
   (the min-max math function) and `statistics()`, the minimum, maximum, mean
   and count of the readings since
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
@@ -63,7 +68,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 - **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`)
 - **hp_436a** -- HP 436A power meter
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
-  (THD, THD+N, SINAD, with its filters); every setting read back; refuses an
+  (THD, THD+N, SINAD, with its filters), every distortion setting read
+  back; refuses an
   integration time or aperture outside its limits; `configure_trigger()` also
   turns continuous initiation off
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter

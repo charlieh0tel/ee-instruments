@@ -1,27 +1,36 @@
 """A SCPI digital multimeter: a function, its range and integration time (or
 aperture), triggering, and readings.
 
-configure() and configure_trigger() set and verify every setting they are
-given.  Commands follow the SENSe and TRIGger subsystems common to SCPI meters
-(the Keithley 2015 manual, 2015-900-01, sections 3 and 5).
+A setter sends its commands and raises ScpiError if the meter queues an
+error; nothing is read back, so a value the meter rounds or coerces (a range
+of 3 V becomes the 10 V range) is taken without complaint.  The getters read
+what the meter has.  Commands follow the SENSe and TRIGger subsystems common
+to SCPI meters (the Keithley 2015 manual, 2015-900-01, sections 3 and 5).
 """
 
 import math
+from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar
+from typing import ClassVar, TypeVar
 
 from ee_instruments.scpi import (
-    EXACT,
+    BOOL,
+    FLOAT,
+    INT,
+    Codec,
     Numeric,
+    Parameter,
     ScpiInstrument,
     Setting,
-    same_boolean,
+    keyword,
     same_keyword,
 )
 
-# Ranges and integration times read back rounded.
-REL_TOLERANCE = 1e-6
-ROUNDED = Numeric(rel_tol=REL_TOLERANCE)
+# A parameter's value.
+T = TypeVar("T")
+
+# A value set and verified reads back rounded.
+ROUNDED = Numeric(rel_tol=1e-6)
 # A function's default last node, which a meter may leave out of its answer:
 # the 34401A family reads back "VOLT" for VOLTage:DC.
 DEFAULT_NODE = ":DC"
@@ -85,10 +94,62 @@ def readings(answer: str) -> list[float]:
 
 
 def function_setting(function: str) -> Setting:
-    """Selects a SENSe function, named in SCPI's mixed case."""
+    """Selects a SENSe function, named in SCPI's mixed case, and checks it."""
     return Setting(
         "function", f":SENS:FUNC '{function}'", ":SENS:FUNC?", function, same_function
     )
+
+
+def _quoted(function: Function) -> str:
+    return f"'{function.value}'"
+
+
+def _function(answer: str) -> Function:
+    for function in Function:
+        if same_function(function.value, answer):
+            return function
+    raise ValueError(f"not a Function: {answer!r}")
+
+
+FUNCTION = Parameter(header=":SENS:FUNC", codec=Codec(_quoted, _function))
+TRIGGER_SOURCE = Parameter(header=":TRIG:SOUR", codec=keyword(TriggerSource))
+TRIGGER_COUNT = Parameter(header=":TRIG:COUN", codec=INT)
+SAMPLE_COUNT = Parameter(header=":SAMP:COUN", codec=INT)
+AUTO_DELAY = Parameter(header=":TRIG:DEL:AUTO", codec=BOOL)
+TRIGGER_DELAY_S = Parameter(header=":TRIG:DEL", codec=FLOAT)
+
+
+def _sense(function: Function, node: str, codec: Codec[T]) -> Parameter[T]:
+    """A setting of one function: `:SENS:<function>:<node>`."""
+    return Parameter(header=f":SENS:{function.header}:{node}", codec=codec)
+
+
+def _range(function: Function) -> Parameter[float]:
+    return _sense(function, "RANG", FLOAT)
+
+
+def _auto_range(function: Function) -> Parameter[bool]:
+    return _sense(function, "RANG:AUTO", BOOL)
+
+
+def _nplc(function: Function) -> Parameter[float]:
+    return _sense(function, "NPLC", FLOAT)
+
+
+def _aperture(function: Function) -> Parameter[float]:
+    return _sense(function, "APER", FLOAT)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Trigger:
+    """Triggering as the meter has it.  The delay is the one in use, the
+    meter's own when `auto_delay`."""
+
+    source: TriggerSource
+    count: int
+    samples: int
+    auto_delay: bool
+    delay_s: float
 
 
 class Dmm(ScpiInstrument):
@@ -99,60 +160,79 @@ class Dmm(ScpiInstrument):
     MAX_TRIGGER_COUNT: ClassVar[float] = math.inf
     MAX_SAMPLE_COUNT: ClassVar[float] = math.inf
     MAX_TRIGGER_DELAY_S: ClassVar[float] = math.inf
-    # The step the meter rounds a trigger delay to; it reads back rounded.
-    TRIGGER_DELAY_RESOLUTION_S: ClassVar[float] = 0.0
-    # The autozero state's header.
-    AUTOZERO: ClassVar[str] = ":SENS:ZERO:AUTO"
+    # Autozero: a zero reading with every reading, or none.
+    AUTOZERO: ClassVar[Parameter[bool]] = Parameter(
+        header=":SENS:ZERO:AUTO", codec=BOOL
+    )
 
-    def function_settings(
+    def function_commands(
         self,
         function: Function,
+        *,
         range_: float | None = None,
         nplc: float | None = None,
         aperture_s: float | None = None,
-    ) -> list[Setting]:
+    ) -> list[str]:
         """The function; then its range (None for auto) and integration time,
         in power-line cycles, or for frequency and period its aperture (gate
         time); None leaves either.  Raises ValueError for a setting the
         function lacks."""
-        settings = [function_setting(function.value)]
-        prefix = f":SENS:{function.header}"
+        commands = [FUNCTION.command(function)]
         if function in COUNTED:
             if range_ is not None or nplc is not None:
                 raise ValueError(f"{function}: no range or NPLC.")
             if aperture_s is not None:
-                settings.append(
-                    Setting.scpi("aperture", f"{prefix}:APER", aperture_s, ROUNDED)
-                )
-            return settings
+                commands.append(_aperture(function).command(aperture_s))
+            return commands
         if aperture_s is not None:
             raise ValueError(f"{function}: no aperture.")
         if range_ is None:
-            settings.append(
-                Setting.scpi("auto range", f"{prefix}:RANG:AUTO", "ON", same_boolean)
-            )
+            commands.append(_auto_range(function).command(True))
         else:
-            settings.append(Setting.scpi("range", f"{prefix}:RANG", range_, ROUNDED))
+            commands.append(_range(function).command(range_))
         if nplc is not None:
-            settings.append(Setting.scpi("NPLC", f"{prefix}:NPLC", nplc, ROUNDED))
-        return settings
+            commands.append(_nplc(function).command(nplc))
+        return commands
 
     def configure(
         self,
         function: Function,
+        *,
         range_: float | None = None,
         nplc: float | None = None,
         aperture_s: float | None = None,
     ) -> None:
-        self.set_and_verify(self.function_settings(function, range_, nplc, aperture_s))
+        self.set(
+            *self.function_commands(
+                function, range_=range_, nplc=nplc, aperture_s=aperture_s
+            )
+        )
 
-    def autozero_settings(self, on: bool) -> list[Setting]:
-        """Autozero: a zero reading with every reading, or none."""
-        state = "ON" if on else "OFF"
-        return [Setting.scpi("autozero", self.AUTOZERO, state, same_boolean)]
+    def function(self) -> Function:
+        """The function selected; raises ValueError for one that is not a
+        Function (the Keithley 2015's distortion)."""
+        return self.get(FUNCTION)
+
+    def range_(self, function: Function) -> float:
+        """A function's range, as the meter rounds it up to one it has."""
+        return self.get(_range(function))
+
+    def auto_range(self, function: Function) -> bool:
+        return self.get(_auto_range(function))
+
+    def nplc(self, function: Function) -> float:
+        """A function's integration time, in power-line cycles."""
+        return self.get(_nplc(function))
+
+    def aperture_s(self, function: Function) -> float:
+        """The aperture (gate time) of frequency or period."""
+        return self.get(_aperture(function))
 
     def set_autozero(self, on: bool) -> None:
-        self.set_and_verify(self.autozero_settings(on))
+        self.set(self.AUTOZERO.command(on))
+
+    def autozero(self) -> bool:
+        return self.get(self.AUTOZERO)
 
     def terminals(self) -> Terminals:
         """Raises ValueError for an answer naming neither."""
@@ -162,13 +242,14 @@ class Dmm(ScpiInstrument):
                 return terminals
         raise ValueError(f"{self.resource_name}: terminals {answer!r}")
 
-    def trigger_settings(
+    def trigger_commands(
         self,
+        *,
         source: TriggerSource = TriggerSource.IMMEDIATE,
         delay_s: float | None = None,
         count: int = 1,
         samples: int = 1,
-    ) -> list[Setting]:
+    ) -> list[str]:
         """`count` triggers from `source`, each taking `samples` readings, each
         after the delay (None for the meter's automatic one).  Raises
         ValueError outside the model's limits."""
@@ -182,32 +263,39 @@ class Dmm(ScpiInstrument):
             raise ValueError(
                 f"Trigger delay {delay_s} s not from 0 to {self.MAX_TRIGGER_DELAY_S}."
             )
-        settings = [
-            Setting.scpi("trigger source", ":TRIG:SOUR", source.value, same_keyword),
-            Setting.scpi("trigger count", ":TRIG:COUN", count, EXACT),
-            Setting.scpi("sample count", ":SAMP:COUN", samples, EXACT),
-            Setting.scpi(
-                "auto delay",
-                ":TRIG:DEL:AUTO",
-                "ON" if delay_s is None else "OFF",
-                same_boolean,
-            ),
+        commands = [
+            TRIGGER_SOURCE.command(source),
+            TRIGGER_COUNT.command(count),
+            SAMPLE_COUNT.command(samples),
+            AUTO_DELAY.command(delay_s is None),
         ]
+        # After auto delay is off.
         if delay_s is not None:
-            rounded = Numeric(
-                rel_tol=REL_TOLERANCE, abs_tol=self.TRIGGER_DELAY_RESOLUTION_S / 2
-            )
-            settings.append(Setting.scpi("delay", ":TRIG:DEL", delay_s, rounded))
-        return settings
+            commands.append(TRIGGER_DELAY_S.command(delay_s))
+        return commands
 
     def configure_trigger(
         self,
+        *,
         source: TriggerSource = TriggerSource.IMMEDIATE,
         delay_s: float | None = None,
         count: int = 1,
         samples: int = 1,
     ) -> None:
-        self.set_and_verify(self.trigger_settings(source, delay_s, count, samples))
+        self.set(
+            *self.trigger_commands(
+                source=source, delay_s=delay_s, count=count, samples=samples
+            )
+        )
+
+    def trigger_state(self) -> Trigger:
+        return Trigger(
+            source=self.get(TRIGGER_SOURCE),
+            count=self.get(TRIGGER_COUNT),
+            samples=self.get(SAMPLE_COUNT),
+            auto_delay=self.get(AUTO_DELAY),
+            delay_s=self.get(TRIGGER_DELAY_S),
+        )
 
     def initiate(self) -> None:
         """Wait for triggers; fetch_values() then returns the readings."""
