@@ -20,7 +20,9 @@ and read_ti() answers as `tic`'s does: seconds, or None.
 configure() checks a Setup against the limits below and Table 3-13, then
 sends the function first, since selecting one presets the gate, the arming
 and the math (and for some the triggering), then the inputs, the gate and
-the arming.  set_inputs(), set_gate() and set_arming() send one group
+the arming, then a restart (`RE`; not in a totalize), which drops the
+measurement begun with the settings from before.  set_inputs(),
+set_gate() and set_arming() send one group
 alone; they check ranges only, not knowing the function, and the counter
 refuses what the function disallows.  A setter then asks for the error
 (`TE`, answered after the codes before it) and raises InstrumentError if
@@ -87,7 +89,8 @@ To check on an instrument (the manual is silent or says two things):
   "HP5334A" and "HP5334B" (Table 4-4);
 - what `TE` answers: a number an HP-85 reads as 4 after error 4.0
   (Table 4-4, checkpoint 13) and 0.0 for no error (Table 3-3); the first
-  number in the answer is taken;
+  number in the answer is taken, unless the answer is a measurement (a
+  letter of 3-335, then a number), which is dropped and the next read;
 - that `TE` is answered only after the codes before it are done, and that
   a device clear ends the error state and changes no setting;
 - whether the number `AT` and `BT` take is the level at the connector or a
@@ -100,8 +103,11 @@ To check on an instrument (the manual is silent or says two things):
   Table 3-13 disallows only the other state of each.  `XA` and `XO` it
   disallows in every state, `XA2` and `XO2` (off) too, in VOLTAGE,
   TRIGGER_LEVELS, PEAKS_A and PEAKS_B: configure() sends neither there;
-- that a read after a function or setting changed gets a measurement made
-  with it, not one from before;
+- that a read after configure() gets a measurement made with the setup:
+  configure() ends with `RE`, which "clears the current measurement and
+  restarts a new measurement" (3-326); whether it also drops one already
+  complete and waiting to be read, the manual does not say.  set_inputs(),
+  set_gate() and set_arming() send no `RE`;
 - what a reading is when no signal comes: a read that times out is
   assumed;
 - the totalize outputs, `t` while counting and `T` once stopped (3-342);
@@ -493,9 +499,23 @@ def parse_peaks(answer: str) -> Peaks:
     return Peaks(upper_v=upper_v, lower_v=lower_v, overflow=letters != PEAK_LETTERS)
 
 
+def is_measurement(answer: str) -> bool:
+    """Whether an answer is a measurement, of one number or of two."""
+    for parse in (parse_reading, _parse_pair):
+        try:
+            parse(answer)
+        except ValueError:
+            continue
+        return True
+    return False
+
+
 def parse_error(answer: str) -> str:
     """The error number in TE's answer, as the display shows it (`4.0`).
-    Raises ValueError for an answer with no number."""
+    Raises ValueError for an answer with no number, and for a
+    measurement, whose number is no error's."""
+    if is_measurement(answer):
+        raise ValueError(f"a measurement, not an error number: {answer!r}")
     if (match := ERROR_NUMBER.search(answer)) is None:
         raise ValueError(f"not an error number: {answer!r}")
     number = match.group()
@@ -555,8 +575,14 @@ class HP5334A(MessageInstrument):
     def errors(self) -> list[str]:
         """The error or failure the counter is in, if any, described, and
         a device clear to end the error state.  One a device clear does
-        not clear is listed again at every call."""
-        if float(error := parse_error(self.query(ERROR))) == float(NO_ERROR):
+        not clear is listed again at every call.  A measurement read in
+        the answer's place is dropped and the answer read after it; raises
+        ValueError if that is a measurement too."""
+        if is_measurement(answer := self.query(ERROR)):
+            # One that waited to be read; TE's answer is the next.
+            logger.info("%s: dropped measurement %r", self.resource_name, answer)
+            answer = self.read()
+        if float(error := parse_error(answer)) == float(NO_ERROR):
             return []
         self.clear()
         return [describe(error)]
@@ -585,11 +611,15 @@ class HP5334A(MessageInstrument):
         self.set(RESTART)
 
     def configure(self, setup: Setup) -> None:
-        """Set a measurement up.  Raises ValueError, before anything is
-        sent, for what the model or the function does not take, and
-        InstrumentError if the counter reports an error."""
+        """Set a measurement up, then restart (`RE`, 3-326), so that the
+        measurement in progress, made with the settings from before, is
+        dropped; not in a totalize, whose count a restart would zero.
+        Raises ValueError, before anything is sent, for what the model or
+        the function does not take, and InstrumentError if the counter
+        reports an error."""
         self._check(setup)
-        self.set(*commands(setup))
+        restart = [] if setup.function in _TOTALIZE else [RESTART]
+        self.set(*commands(setup), *restart)
 
     def set_inputs(self, inputs: Inputs) -> None:
         """The inputs alone.  Raises as configure() does; what the
