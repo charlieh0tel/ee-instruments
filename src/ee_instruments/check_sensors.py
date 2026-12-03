@@ -13,7 +13,8 @@ A factory point is:
              mismatch between generator and sensor, or the sensor sits apart
              from the other sensors run on the same generator at the same
              frequency (a shared offset is the generator's; one sensor's alone
-             is the sensor's);
+             is the sensor's), each sensor counting once there, by the mean
+             of its runs;
   trusted    if every run of it is within both;
   consistent if so, but its CF% was not fully legible: the runs agree with the
              value, but are too coarse to prove it;
@@ -157,11 +158,17 @@ def check(
             reasons.append(
                 f"{residual.dB:+.2f} dB beyond {generator.name}'s {limit:.2f}"
             )
-        # The median of all the sensors there, this one included: with three,
-        # one sensor apart cannot drag it.
+        # The median of all the sensors there, this one included, each
+        # sensor counted once however many runs it has (the mean of them):
+        # with three, one sensor apart cannot drag it.
         here = by_place[residual.generator, residual.hz]
-        if len({r.sensor for r in here}) >= CONSENSUS_SENSORS:
-            apart = residual.dB - statistics.median(r.dB for r in here)
+        by_sensor = defaultdict(list)
+        for r in here:
+            by_sensor[r.sensor].append(r.dB)
+        if len(by_sensor) >= CONSENSUS_SENSORS:
+            apart = residual.dB - statistics.median(
+                statistics.fmean(values) for values in by_sensor.values()
+            )
             theirs = max(
                 mismatch_dB(generator, rhos[r.sensor].get(r.hz, math.nan))
                 for r in here
