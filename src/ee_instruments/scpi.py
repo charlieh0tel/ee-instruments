@@ -1,5 +1,9 @@
 """A SCPI instrument over pyvisa, with its settings as typed parameters.
 
+MessageInstrument is the part that is not SCPI: the resource, its timeouts,
+and settings sent, waited for and checked through errors() and wait(), which
+a command language supplies.  ScpiInstrument supplies SCPI's.
+
 Resources: a raw socket is `TCPIP::<host>::5025::SOCKET`; a GPIB instrument
 behind a LAN gateway is `TCPIP::<gateway>::gpib0,<address>::INSTR`.
 
@@ -18,6 +22,7 @@ device clear, tried a second time if it fails (settle()).
 
 import logging
 import math
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -208,8 +213,10 @@ class SettingsMismatch(ScpiError):
     """Settings read back differently from how they were set."""
 
 
-class ScpiInstrument:
-    """A SCPI instrument.  Use as a context manager, or open() and close()."""
+class MessageInstrument(ABC):
+    """An instrument spoken to in messages, whatever its command language,
+    which says how its errors are read and how it is waited for.  Use as a
+    context manager, or open() and close()."""
 
     TIMEOUT_S: ClassVar[float] = 10.0
     # Clear the device and drop stale output on open.
@@ -237,8 +244,12 @@ class ScpiInstrument:
             # Info, not warning: on GPIB the flush's own read queues a query
             # error (-420) when there was nothing to read.
             self.clear_errors()
-            self.write("*CLS")
+            self._cleared()
         return self
+
+    @abstractmethod
+    def _cleared(self) -> None:
+        """What the language does once the errors found on open are read."""
 
     def _open_resource(self) -> Resource:
         kwargs = {}
@@ -311,15 +322,13 @@ class ScpiInstrument:
         self.settle()
         return stale
 
+    @abstractmethod
     def errors(self) -> list[str]:
-        """Drain the error queue; returns the entries other than no error."""
-        found: list[str] = []
-        for _ in range(MAX_ERRORS):
-            error = self.query("SYST:ERR?")
-            if int(error.split(",", 1)[0]) == NO_ERROR:
-                return found
-            found.append(error)
-        raise ScpiError("error queue never emptied", found)
+        """Read every error the instrument holds, leaving none."""
+
+    @abstractmethod
+    def wait(self) -> None:
+        """Until the commands sent so far have finished."""
 
     def clear_errors(self) -> None:
         """Drain the error queue, logging what it held."""
@@ -331,18 +340,6 @@ class ScpiInstrument:
         any."""
         if errors := self.errors():
             raise raises(f"{self.resource_name}: {context}", errors)
-
-    def identity(self) -> str:
-        return self.query("*IDN?")
-
-    def wait(self) -> None:
-        """Until the commands sent so far have finished."""
-        self.query("*OPC?")
-
-    def reset(self) -> None:
-        """*RST, the instrument's default settings, and wait for it."""
-        self.write("*RST")
-        self.wait()
 
     def set(self, *commands: str) -> None:
         """Send each command and wait; raises ScpiError if any was refused.
@@ -371,3 +368,32 @@ class ScpiInstrument:
         if (actual := self.get(parameter)) != value:
             mismatch = Mismatch(parameter.header, str(value), str(actual))
             raise SettingsMismatch(self.resource_name, [str(mismatch)])
+
+
+class ScpiInstrument(MessageInstrument):
+    """A SCPI instrument."""
+
+    def _cleared(self) -> None:
+        self.write("*CLS")
+
+    def errors(self) -> list[str]:
+        """Drain the error queue; returns the entries other than no error."""
+        found: list[str] = []
+        for _ in range(MAX_ERRORS):
+            error = self.query("SYST:ERR?")
+            if int(error.split(",", 1)[0]) == NO_ERROR:
+                return found
+            found.append(error)
+        raise ScpiError("error queue never emptied", found)
+
+    def identity(self) -> str:
+        return self.query("*IDN?")
+
+    def wait(self) -> None:
+        """Until the commands sent so far have finished."""
+        self.query("*OPC?")
+
+    def reset(self) -> None:
+        """*RST, the instrument's default settings, and wait for it."""
+        self.write("*RST")
+        self.wait()
