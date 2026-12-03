@@ -16,12 +16,27 @@ ASCII_FORM = "FORM4"
 LEARN_STRING = "OUTPLEAS"
 # What a binary block starts with.
 BLOCK_MARK = b"#A"
+# The mnemonics that are interrogated and answer 1 or 0 (appendix A; TESS
+# from appendix B), 0 until `answers` says otherwise.  One that answers a
+# number has no answer until `answers` holds it.
+FLAGS = frozenset(
+    {
+        *("S11", "S21", "S12", "S22", "AR", "BR", "AB", "MEASA", "MEASB", "MEASR"),
+        *("LOGM", "PHAS", "DELA", "SMIC", "POLA", "LINM", "REAL", "SWR"),
+        *("LINFREQ", "LOGFREQ", "LISFREQ", "POWS", "CWTIME"),
+        *("AVERO", "CORR", "CONT", "TESS", "PSOFT", "LIMILINE", "LIMITEST"),
+        *("CALK7MM", "CALK35MM", "CALKN50", "CALKN75", "CALKUSED"),
+        *("CALIRESP", "CALIRAI", "CALIS111", "CALIS221", "CALIFUL2", "CALIONE2"),
+    }
+)
 
 
 class Fake8753A:
     """Takes messages of commands ended by semicolons.
 
-    `MNEMONIC?` is answered from `answers`, by mnemonic, or with 0.  An
+    `MNEMONIC?` is answered from `answers`, by mnemonic; a FLAGS mnemonic
+    not there answers 0, and any other raises AssertionError: the driver
+    asked what the manual has no answer for, or the test set none.  An
     `OUTP...` command outputs each message of its `outputs` entry, or, in
     another format than FORM4, its `blocks` entry if it has one; OUTPLEAS
     outputs its `blocks` entry in any format.  OPC?
@@ -90,7 +105,7 @@ class Fake8753A:
             self.output.append(str(self.status))
             self.status &= SYNTAX_BIT
         elif command.endswith("?"):
-            self.output.append(self.answers.get(command[:-1], "0"))
+            self.output.append(self._answer(command[:-1]))
         elif command == "OUTPERRO":
             self.output.append(self.errors.popleft() if self.errors else NO_ERRORS)
         elif command in self.blocks and (
@@ -109,6 +124,12 @@ class Fake8753A:
             if self.waiting:
                 self.output.append("1")
             self.waiting = False
+
+    def _answer(self, mnemonic: str) -> str:
+        if mnemonic in self.answers:
+            return self.answers[mnemonic]
+        assert mnemonic in FLAGS, f"{mnemonic}? has no answer"
+        return "0"
 
     def read(self) -> str:
         if not self.output:

@@ -76,6 +76,7 @@ PRESET_ANSWERS = {
     "POWE": "  0.000000000000000E+00",
     "IFBW": "  3.000000000000000E+03",
     "SWET": "  1.000000000000000E-01",
+    "AVERFACT": "  1.600000000000000E+01",
 }
 
 
@@ -768,7 +769,9 @@ def test_cli_identify(
 
 
 def test_cli_opens_the_analyzer_given(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = FakeManager(Fake8753A())
+    resource = Fake8753A()
+    resource.answers["IDN"] = "HEWLETT PACKARD,8753A,0,1.00"
+    manager = FakeManager(resource)
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
     hp_8753a.main(["--analyzer", "GPIB0::16::INSTR", "identify"])
     hp_8753a.main(["identify"])
