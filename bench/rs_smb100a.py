@@ -6,14 +6,14 @@ uv run python bench/rs_smb100a.py [RESOURCE]
 import sys
 import time
 
-from ee_instruments.rs_smb100a import RhodeSchwarzSMB100A
+from ee_instruments.rs_smb100a import DEFAULT_RESOURCE, RhodeSchwarzSMB100A
 from ee_instruments.scpi import resource_manager
 
 
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
-    resource_name = argv[1] if len(argv) >= 2 else "TCPIP::rssmb100a180609.local::INSTR"
+    resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
 
     with RhodeSchwarzSMB100A(resource_manager(resource_name), resource_name) as siggen:
         siggen.reset()

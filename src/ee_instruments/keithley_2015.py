@@ -25,6 +25,8 @@ from typing import ClassVar
 from ee_instruments.dmm import Dmm, Function, Terminals, TriggerSource
 from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, keyword, same_boolean
 
+# The bench's meter, behind its gateway.
+DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,22::INSTR"
 # The resource's timeout covers a distortion reading.
 TIMEOUT_S = 10.0
 # The limits, from the user's manual, "Measuring distortion": a set

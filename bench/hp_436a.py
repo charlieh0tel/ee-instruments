@@ -5,14 +5,14 @@ uv run python bench/hp_436a.py [RESOURCE]
 
 import sys
 
-from ee_instruments.hp_436a import HP436A
+from ee_instruments.hp_436a import DEFAULT_RESOURCE, HP436A
 from ee_instruments.scpi import resource_manager
 
 
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
-    resource_name = argv[1] if len(argv) >= 2 else "TCPIP::e5810a::gpib0,13::INSTR"
+    resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
 
     with HP436A(resource_manager(resource_name), resource_name) as pm:
         input("turn off power and hit return -> ")

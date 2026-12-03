@@ -6,7 +6,7 @@ frequency, until interrupted.
 
 import sys
 
-from ee_instruments.keithley_2015 import Distortion, Keithley2015
+from ee_instruments.keithley_2015 import DEFAULT_RESOURCE, Distortion, Keithley2015
 from ee_instruments.scpi import resource_manager
 
 # The SINAD loop's high cutoff.
@@ -17,7 +17,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
 
-    resource_name = argv[1] if len(argv) >= 2 else "TCPIP::e5810a::gpib0,22::INSTR"
+    resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
 
     with Keithley2015(resource_manager(resource_name), resource_name) as meter:
         print(meter.identity())

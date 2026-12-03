@@ -6,14 +6,14 @@ uv run python bench/hp_8662a.py [RESOURCE]
 import sys
 import time
 
-from ee_instruments.hp_8662a import HP8662A
+from ee_instruments.hp_8662a import DEFAULT_RESOURCE, HP8662A
 from ee_instruments.scpi import resource_manager
 
 
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
-    resource_name = argv[1] if len(argv) >= 2 else "TCPIP::e5810a::gpib0,25::INSTR"
+    resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
 
     with HP8662A(resource_manager(resource_name), resource_name) as siggen:
         siggen.reset()

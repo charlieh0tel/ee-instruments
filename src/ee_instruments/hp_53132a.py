@@ -38,6 +38,9 @@ from ee_instruments.tic import (
     attenuation_codec,
 )
 
+# The address a counter ships at (third_party/hp/53131-90055.pdf, "To Set
+# the HP-IB Mode and Address"), behind the bench's gateway.
+DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,3::INSTR"
 # The least and the most hysteresis, percent, as current firmware has them.
 LEAST_HYSTERESIS_PCT = 0
 MOST_HYSTERESIS_PCT = 100
