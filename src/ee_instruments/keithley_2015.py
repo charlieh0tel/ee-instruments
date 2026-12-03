@@ -8,6 +8,8 @@ external trigger sources, and each frequency and period aperture.  A range
 of 3 V takes the 10 V range with no error; 2000 V is refused (-222), as is
 a fundamental of 1 MHz.  configure_distortion() was tried with a set
 fundamental and with one acquired before every reading, and each cutoff.
+Not tried: the highest harmonic, a shaping filter other than none, and
+what the meter queues when an acquisition finds no signal.
 
 With a trigger count above 1, FETCh? returned the last trigger's samples
 only; the manual calls its answer "the latest reading".  READ? with a sample
@@ -21,10 +23,16 @@ from enum import StrEnum
 from typing import ClassVar
 
 from ee_instruments.dmm import Dmm, Function, Terminals, TriggerSource
-from ee_instruments.scpi import BOOL, FLOAT, Parameter, keyword, same_boolean
+from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, keyword, same_boolean
 
 # The resource's timeout covers a distortion reading.
 TIMEOUT_S = 10.0
+# The limits, from the user's manual, "Measuring distortion": a set
+# fundamental's frequency, the band-pass filter's cutoffs, and the highest
+# harmonic a THD takes in; each (least, most).
+FUNDAMENTAL_LIMITS_HZ = (20.0, 20e3)
+CUTOFF_LIMITS_HZ = (20.0, 50e3)
+HARMONIC_LIMITS = (2, 64)
 # Off, as READ? and initiate() need.
 INIT_CONTINUOUS = Parameter(header=":INIT:CONT", codec=BOOL)
 
@@ -42,6 +50,17 @@ class DistortionUnit(StrEnum):
     PERCENT = "PERCent"
 
 
+class Shaping(StrEnum):
+    """A shaping filter, as SCPI names it: none, or a weighting."""
+
+    NONE = "NONE"
+    C_MESSAGE = "C"
+    CCITT = "CCITT"
+    CCIR_ARM = "CCIRARM"
+    A_WEIGHTING = "A"
+    CCIR = "CCIR"
+
+
 class Fundamental(StrEnum):
     """How the fundamental's frequency is found, when not set."""
 
@@ -53,6 +72,9 @@ class Fundamental(StrEnum):
 
 DISTORTION_TYPE = Parameter(header=":SENS:DIST:TYPE", codec=keyword(Distortion))
 DISTORTION_UNIT = Parameter(header=":UNIT:DIST", codec=keyword(DistortionUnit))
+SHAPING = Parameter(header=":SENS:DIST:SFIL", codec=keyword(Shaping))
+# The highest harmonic a THD takes in.
+HIGHEST_HARMONIC = Parameter(header=":SENS:DIST:HARM", codec=INT)
 DISTORTION_AUTO_RANGE = Parameter(header=":SENS:DIST:RANG:AUTO", codec=BOOL)
 # The fundamental's frequency, and whether it is acquired before every
 # reading.
@@ -127,23 +149,45 @@ class Keithley2015(Dmm):
         *,
         unit: DistortionUnit = DistortionUnit.DB,
         fundamental: float | Fundamental = Fundamental.ACQUIRE,
-        shaping: str = "NONE",
+        shaping: Shaping = Shaping.NONE,
         low_cutoff_hz: float | None = None,
         high_cutoff_hz: float | None = None,
+        highest_harmonic: int | None = None,
     ) -> list[str]:
         """Distortion of the given kind and unit, auto ranged, with a shaping
         filter and optional band-pass cutoffs (None turns one off).  The
         fundamental is a frequency in Hz, or how to find it (acquired once
-        by configure_distortion(), or before every reading)."""
+        by configure_distortion(), or before every reading).
+        `highest_harmonic` is the last one a THD takes in; None leaves it as
+        the meter has it (2 after a reset), and the other kinds ignore it.
+
+        Raises ValueError, before anything is sent, for a fundamental,
+        cutoff or harmonic outside the meter's limits, and for SINAD in
+        percent: it is in dB only."""
+        if kind is Distortion.SINAD and unit is not DistortionUnit.DB:
+            raise ValueError(f"{kind} is in {DistortionUnit.DB} only.")
+        for name, value, (least, most) in (
+            (
+                "Fundamental",
+                None if isinstance(fundamental, Fundamental) else fundamental,
+                FUNDAMENTAL_LIMITS_HZ,
+            ),
+            ("Low cutoff", low_cutoff_hz, CUTOFF_LIMITS_HZ),
+            ("High cutoff", high_cutoff_hz, CUTOFF_LIMITS_HZ),
+            ("Highest harmonic", highest_harmonic, HARMONIC_LIMITS),
+        ):
+            if value is not None and not least <= value <= most:
+                raise ValueError(f"{name} {value} not from {least} to {most}.")
         commands = [
             ":SENS:FUNC 'DISTortion'",
             DISTORTION_TYPE.command(kind),
-            # SINAD forces dB, so the unit follows the type.
             DISTORTION_UNIT.command(unit),
-            f":SENS:DIST:SFIL {shaping}",
+            SHAPING.command(shaping),
             DISTORTION_AUTO_RANGE.command(True),
             FUNDAMENTAL_AUTO.command(fundamental is Fundamental.AUTO),
         ]
+        if highest_harmonic is not None:
+            commands.append(HIGHEST_HARMONIC.command(highest_harmonic))
         if not isinstance(fundamental, Fundamental):
             commands.append(FUNDAMENTAL_HZ.command(fundamental))
         for frequency, state, cutoff in (
@@ -161,10 +205,14 @@ class Keithley2015(Dmm):
         *,
         unit: DistortionUnit = DistortionUnit.DB,
         fundamental: float | Fundamental = Fundamental.ACQUIRE,
-        shaping: str = "NONE",
+        shaping: Shaping = Shaping.NONE,
         low_cutoff_hz: float | None = None,
         high_cutoff_hz: float | None = None,
+        highest_harmonic: int | None = None,
     ) -> None:
+        """Set what distortion_commands() gives, then acquire the
+        fundamental if it is to be acquired once.  Raises ScpiError if the
+        meter queues an error for a setting or for the acquisition."""
         self.set(
             *self.distortion_commands(
                 kind,
@@ -173,11 +221,11 @@ class Keithley2015(Dmm):
                 shaping=shaping,
                 low_cutoff_hz=low_cutoff_hz,
                 high_cutoff_hz=high_cutoff_hz,
+                highest_harmonic=highest_harmonic,
             )
         )
         if fundamental is Fundamental.ACQUIRE:
-            self.write(":SENS:DIST:FREQ:ACQ")
-            self.wait()
+            self.set(":SENS:DIST:FREQ:ACQ")
 
     def fundamental_hz(self) -> float:
         """The fundamental's frequency the distortion is measured against."""
