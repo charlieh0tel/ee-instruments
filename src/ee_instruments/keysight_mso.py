@@ -1432,9 +1432,9 @@ class KeysightMSO(ScpiInstrument):
         return RunState(self.query(":RSTate?"))
 
     def acquire_single(
-        self, wait_s: float, *, cancelled: Callable[[], bool] | None = None
+        self, *, timeout_s: float, cancelled: Callable[[], bool] | None = None
     ) -> bool:
-        """:SINGle, then wait up to wait_s for it to trigger and finish.
+        """:SINGle, then wait up to timeout_s for it to trigger and finish.
 
         Polls :TER? and :OPERegister:CONDition?, which answer at once: over
         USB a query left waiting, as *OPC? would be, wedges the scope.
@@ -1446,7 +1446,7 @@ class KeysightMSO(ScpiInstrument):
         """
         self.triggered()  # clear the trigger event latch
         self.single()
-        deadline = time.monotonic() + wait_s
+        deadline = time.monotonic() + timeout_s
         triggered = False
         while time.monotonic() < deadline:
             if cancelled is not None and cancelled():
@@ -1466,7 +1466,7 @@ class KeysightMSO(ScpiInstrument):
         which clears its latch); answers at once, running or not."""
         return bool(int(self.query(":TER?")))
 
-    def end_acquisition(self, wait_s: float = END_ACQUISITION_S) -> None:
+    def end_acquisition(self, *, timeout_s: float = END_ACQUISITION_S) -> None:
         """Stop acquiring, and wait until the scope takes commands again.
 
         :STOP, sent once the remote interface is enabled (while it is
@@ -1475,9 +1475,9 @@ class KeysightMSO(ScpiInstrument):
         the interface is enabled: stopped with segments acquired, the scope
         works on them with the interface disabled.  Only that status query
         is sent: it answers whatever the scope is doing, and *OPC? may not.
-        Raises TimeoutError if the scope is not so within wait_s.
+        Raises TimeoutError if the scope is not so within timeout_s.
         """
-        deadline = time.monotonic() + wait_s
+        deadline = time.monotonic() + timeout_s
         self._await_condition(REMOTE_BIT, REMOTE_BIT, deadline)
         self.stop()
         time.sleep(STOP_SETTLE_S)

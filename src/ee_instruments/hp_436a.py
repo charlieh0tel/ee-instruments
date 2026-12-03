@@ -140,8 +140,8 @@ class HP436A(Connection):
         except TimeoutError as error:
             raise NoReading(self.resource_name) from error
 
-    def zero_meter(self, timeout_seconds: float = 20.0) -> None:
-        timeout_at = time.time() + timeout_seconds
+    def zero_meter(self, *, timeout_s: float = 20.0) -> None:
+        timeout_at = time.time() + timeout_s
         # Following Figure 3-8 of 436A Power Meter Operating and Service Manual.
         while True:
             if time.time() >= timeout_at:
@@ -158,12 +158,12 @@ class HP436A(Connection):
             if status < self.StatusOutput.AutoZeroNormalRange1:
                 break
 
-    def read_with_settling_dBm(self, timeout_seconds: float = 100.0) -> float:
+    def read_with_settling_dBm(self, *, timeout_s: float = 100.0) -> float:
         """A reading in dBm, once two in a row are within one count.  Raises
         TimeoutError if none are in time, InvalidReading if the settled one
         is not a valid measurement in dBm.  A reading on the way that is
         not valid (the meter changing range) is not an error."""
-        timeout_at = time.time() + timeout_seconds
+        timeout_at = time.time() + timeout_s
         # Following Figure 3-8 of 436A Power Meter Operating and Service Manual.
         self.write_bytes(b"9D+V")
         (_, _, range_, _, mantissa, _) = self._reading()

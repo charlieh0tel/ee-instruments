@@ -15,10 +15,10 @@ from ee_instruments.hp_8753a import (
     ARRAY_TIMEOUT_S,
     DECIMAL,
     HP8753A,
-    LEARN_WAIT_S,
+    LEARN_TIMEOUT_S,
     MAX_LEARN_BYTES,
-    PRESET_WAIT_S,
-    REGISTER_WAIT_S,
+    PRESET_TIMEOUT_S,
+    REGISTER_TIMEOUT_S,
     CwTimeSweep,
     LimitPoint,
     LimitResult,
@@ -275,7 +275,7 @@ def test_preset_is_waited_for_within_its_bound() -> None:
     since = len(resource.written)
     vna.preset()
     assert sent(resource, since) == ["OPC?;PRES;"]
-    assert resource.timeouts[-1] == PRESET_WAIT_S * 1000
+    assert resource.timeouts[-1] == PRESET_TIMEOUT_S * 1000
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
 
 
@@ -422,7 +422,7 @@ def test_test_set() -> None:
 def test_a_single_sweep_is_waited_for_within_the_bound_given() -> None:
     vna, resource = analyzer()
     since = len(resource.written)
-    vna.sweep(wait_s=42.0)
+    vna.sweep(timeout_s=42.0)
     assert sent(resource, since) == ["OPC?;SING;", "OUTPERRO;", "ESR?;"]
     assert resource.timeouts[since] == 42000.0
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
@@ -430,7 +430,7 @@ def test_a_single_sweep_is_waited_for_within_the_bound_given() -> None:
 
 def test_several_sweeps_are_a_number_of_groups() -> None:
     vna, resource = analyzer()
-    vna.sweep(wait_s=1.0, count=16)
+    vna.sweep(timeout_s=1.0, count=16)
     assert "OPC?;NUMG 16;" in resource.written
 
 
@@ -439,7 +439,7 @@ def test_a_sweep_that_does_not_finish_times_out_and_settles() -> None:
     resource.silent.add("SING")
     clears = resource.clears
     with pytest.raises(TimeoutError, match="SING"):
-        vna.sweep(wait_s=0.5)
+        vna.sweep(timeout_s=0.5)
     assert resource.clears == clears + 1
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
 
@@ -448,20 +448,20 @@ def test_an_error_in_a_sweep_raises() -> None:
     vna, resource = analyzer()
     resource.errors.append('7,"PHASE LOCK LOST"')
     with pytest.raises(InstrumentError, match="sweep failed.*PHASE LOCK LOST"):
-        vna.sweep(wait_s=1.0)
+        vna.sweep(timeout_s=1.0)
 
 
 @pytest.mark.parametrize(
-    ("wait_s", "count", "match"),
+    ("timeout_s", "count", "match"),
     [(1.0, 0, "fewer than 1"), (1.0, 1000, "more than 999"), (0.0, 1, "not positive")],
 )
 def test_a_sweep_that_cannot_be_asked_for_raises_before_sending(
-    wait_s: float, count: int, match: str
+    timeout_s: float, count: int, match: str
 ) -> None:
     vna, resource = analyzer()
     since = len(resource.written)
     with pytest.raises(ValueError, match=match):
-        vna.sweep(wait_s=wait_s, count=count)
+        vna.sweep(timeout_s=timeout_s, count=count)
     assert sent(resource, since) == []
 
 
@@ -682,7 +682,7 @@ def test_measure_each_sweeps_each_measurement_anew() -> None:
     resource.answers["TESS"] = "1"
     points(resource, "1,2")
     since = len(resource.written)
-    traces = vna.measure_each(TWO_PORT, wait_s=5.0)
+    traces = vna.measure_each(TWO_PORT, timeout_s=5.0)
     assert traces == [[1 + 2j]] * 4
     acts = [m for m in sent(resource, since) if m not in CHECKED]
     assert acts == [
@@ -699,7 +699,7 @@ def test_forward_and_reverse_together_need_an_s_parameter_test_set() -> None:
     vna, resource = analyzer()
     since = len(resource.written)
     with pytest.raises(RuntimeError, match="no S-parameter test set"):
-        vna.measure_each(TWO_PORT, wait_s=5.0)
+        vna.measure_each(TWO_PORT, timeout_s=5.0)
     assert sent(resource, since) == ["TESS?;"]
 
 
@@ -710,7 +710,7 @@ def test_forward_and_reverse_together_need_an_s_parameter_test_set() -> None:
 def test_one_direction_needs_no_test_set(measurements: list[Measurement]) -> None:
     vna, resource = analyzer()
     points(resource, "1,2")
-    assert len(vna.measure_each(measurements, wait_s=5.0)) == len(measurements)
+    assert len(vna.measure_each(measurements, timeout_s=5.0)) == len(measurements)
 
 
 def test_a_marker_is_put_at_a_stimulus_value() -> None:
@@ -945,7 +945,7 @@ def test_cli_settings(
 
 
 def test_cli_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
-    resource = cli(monkeypatch, "sweep", "--count", "8", "--wait", "5")
+    resource = cli(monkeypatch, "sweep", "--count", "8", "--timeout", "5")
     assert resource.written[0] == "OPC?;NUMG 8;"
     assert 5000.0 in resource.timeouts
     assert cli(monkeypatch, "sweep").written[0] == "OPC?;SING;"
@@ -1228,7 +1228,7 @@ def test_measure_columns_leaves_the_last_measurement_selected() -> None:
     resource = swept()
     vna = HP8753A(FakeManager(resource), RESOURCE).open()
     since = len(resource.written)
-    vna.measure_columns(TWO_PORT, wait_s=1.0, uncorrected=True)
+    vna.measure_columns(TWO_PORT, timeout_s=1.0, uncorrected=True)
     resource.written = sent(resource, since)
     assert selections(resource) == ["S11;", "S21;", "S12;", "S22;"]
     assert "HOLD;" not in resource.written
@@ -1326,7 +1326,7 @@ def test_measure_columns_reads_correction_once_each_measurement_is_selected() ->
     vna = HP8753A(FakeManager(resource), RESOURCE).open()
     since = len(resource.written)
     forward = [Measurement.S11, Measurement.S21]
-    columns = vna.measure_columns(forward, wait_s=5.0, binary=False)
+    columns = vna.measure_columns(forward, timeout_s=5.0, binary=False)
     assert [(c.measurement, c.corrected) for c in columns] == [
         (Measurement.S11, True),
         (Measurement.S21, True),
@@ -1335,8 +1335,8 @@ def test_measure_columns_reads_correction_once_each_measurement_is_selected() ->
     written = sent(resource, since)
     assert written.index("S21;") < written.index("CORR?;", written.index("S21;"))
     with pytest.raises(hp_8753a.Uncorrected, match="off for S12"):
-        vna.measure_columns([Measurement.S12], wait_s=5.0)
-    assert not vna.measure_columns([Measurement.S12], wait_s=5.0, uncorrected=True)[
+        vna.measure_columns([Measurement.S12], timeout_s=5.0)
+    assert not vna.measure_columns([Measurement.S12], timeout_s=5.0, uncorrected=True)[
         0
     ].corrected
 
@@ -1851,7 +1851,7 @@ def test_a_register_is_saved_and_waited_for_within_its_bound(
     since = len(resource.written)
     vna.save_register(register)
     assert sent(resource, since) == [f"OPC?;{command};", "OUTPERRO;", "ESR?;"]
-    assert resource.timeouts[since] == REGISTER_WAIT_S * 1000
+    assert resource.timeouts[since] == REGISTER_TIMEOUT_S * 1000
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
 
 
@@ -1861,7 +1861,7 @@ def test_a_recall_is_waited_for_and_leaves_the_channel_not_known() -> None:
     since = len(resource.written)
     vna.recall_register(3)
     assert sent(resource, since) == ["OPC?;RECA3;", "OUTPERRO;", "ESR?;"]
-    assert resource.timeouts[since] == REGISTER_WAIT_S * 1000
+    assert resource.timeouts[since] == REGISTER_TIMEOUT_S * 1000
     assert vna.channel() is None
 
 
@@ -1997,7 +1997,7 @@ def test_a_learn_string_is_sent_as_read_waited_for_and_checked() -> None:
     vna.restore_learn_string(learned())
     assert sent(resource, since) == [RESTORE, *CHECKED]
     assert resource.received == [learned()]
-    assert resource.timeouts[since + 1] == LEARN_WAIT_S * 1000
+    assert resource.timeouts[since + 1] == LEARN_TIMEOUT_S * 1000
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
     assert vna.channel() is None
 
@@ -2005,7 +2005,7 @@ def test_a_learn_string_is_sent_as_read_waited_for_and_checked() -> None:
 def test_a_learn_string_read_is_the_one_restored() -> None:
     vna, resource = analyzer()
     resource.blocks["OUTPLEAS"] = learned(MAX_LEARN_BYTES)
-    vna.restore_learn_string(vna.learn_string(), wait_s=5)
+    vna.restore_learn_string(vna.learn_string(), timeout_s=5)
     assert resource.received == [learned(MAX_LEARN_BYTES)]
     assert resource.timeouts[-3] == 5000
 
@@ -2024,14 +2024,14 @@ def test_what_is_not_a_learn_string_raises_before_sending(
     assert vna.channel() == 2
 
 
-@pytest.mark.parametrize("wait_s", [0.0, -1.0, float("nan")])
-def test_a_learn_string_wait_that_is_not_positive_raises_before_sending(
-    wait_s: float,
+@pytest.mark.parametrize("timeout_s", [0.0, -1.0, float("nan")])
+def test_a_learn_string_timeout_that_is_not_positive_raises_before_sending(
+    timeout_s: float,
 ) -> None:
     vna, resource = analyzer()
     since = len(resource.written)
-    with pytest.raises(ValueError, match="wait"):
-        vna.restore_learn_string(learned(), wait_s=wait_s)
+    with pytest.raises(ValueError, match="timeout"):
+        vna.restore_learn_string(learned(), timeout_s=timeout_s)
     assert sent(resource, since) == []
     assert resource.received == []
 
@@ -2042,7 +2042,7 @@ def test_a_learn_string_not_taken_in_time_times_out_and_settles() -> None:
     resource.silent.add("NOOP")
     since, clears = len(resource.written), resource.clears
     with pytest.raises(TimeoutError, match="NOOP"):
-        vna.restore_learn_string(learned(), wait_s=2)
+        vna.restore_learn_string(learned(), timeout_s=2)
     assert sent(resource, since) == [RESTORE, "OPC?;NOOP;"]
     assert resource.timeouts[since + 1] == 2000
     assert resource.clears == clears + 1
@@ -2081,7 +2081,7 @@ def test_cli_restore_state_sends_the_file_and_says_so(
 ) -> None:
     file = tmp_path / "state.bin"
     file.write_bytes(learned())
-    resource = cli(monkeypatch, "restore-state", str(file), "--wait", "7")
+    resource = cli(monkeypatch, "restore-state", str(file), "--timeout", "7")
     assert resource.written == [RESTORE, *CHECKED]
     assert resource.received == [learned()]
     assert resource.timeouts[-3] == 7000

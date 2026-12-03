@@ -78,7 +78,7 @@ class Meter(HP436A):
     def __init__(self, outcome: float | Exception) -> None:
         self.outcome = outcome
 
-    def read_with_settling_dBm(self, timeout_seconds: float = 100.0) -> float:
+    def read_with_settling_dBm(self, *, timeout_s: float = 100.0) -> float:
         if isinstance(self.outcome, Exception):
             raise self.outcome
         return self.outcome

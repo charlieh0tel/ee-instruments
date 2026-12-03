@@ -654,7 +654,7 @@ The listings are not in the repository; the annotation files
     `--stop-arm positive|negative`); what the function disallows is
     refused before anything is sent, as is a level off its 20 mV step or
     a gate time off 1 ms; it ends with a restart (`RE`), but in a totalize
-  - `read [--count N] [--wait S]` prints readings, one a line (hertz,
+  - `read [--count N] [--timeout S]` prints readings, one a line (hertz,
     seconds, volts, a ratio or a count; `overflow` for one)
   - `levels` prints the trigger levels of A and B and `peaks peaks-a|peaks-b`
     an input's upper and lower peaks; each selects that function
@@ -663,7 +663,7 @@ The listings are not in the repository; the annotation files
   1 PPS from input A to input B, 50 ohm, 1 V:
   `uv run hp_5334 configure time-interval --level-a 1 --level-b 1
   --impedance-a 50 --impedance-b 50`, then `uv run hp_5334 read --count 10
-  --wait 5`
+  --timeout 5`
 
 ## Keysight MSO Tools
 
@@ -739,7 +739,7 @@ trigger window is derived, what was verified on the scope) and
     `--reference-level DBM`, `--detector` (`normal`, `"positive peak"`,
     `"negative peak"`, `sample`), `--attenuation DB`, `--rbw HZ`,
     `--vbw HZ`, `--sweep-time S` (each coupled when not given) and
-    `--wait S`: sets the sweep, takes it and prints its peak; `peak` prints
+    `--timeout S`: sets the sweep, takes it and prints its peak; `peak` prints
     the trace's highest point
   - `trace [FILE]` writes trace A as CSV, a frequency and an amplitude a
     line
@@ -783,7 +783,7 @@ trigger window is derived, what was verified on the scope) and
     A, B, R; log-magnitude, phase, delay, smith, polar, linear-magnitude,
     real, swr), `autoscale`, `average FACTOR|off`, `correction on|off`
     (an existing calibration), `trigger continuous|hold`
-  - `sweep [--count N] [--wait S]` takes sweeps and waits for them, 60 s
+  - `sweep [--count N] [--timeout S]` takes sweeps and waits for them, 60 s
     at most unless told
   - `marker [--marker N] [--at HZ] [--search max|min]` prints the active
     marker; `marker --off`
@@ -794,7 +794,7 @@ trigger window is derived, what was verified on the scope) and
     `.hpgl`, else `hp_8753a_plot.hpgl`) and the command exits saying
     where
   - `touchstone FILE [--ports 1|2] [--measurement WHAT] [--count N]
-    [--wait S] [--ascii] [--uncorrected]` sweeps and writes a Touchstone
+    [--timeout S] [--ascii] [--uncorrected]` sweeps and writes a Touchstone
     file: `.s2p`, the four S-parameters each from a sweep of its own (an
     85046A/B S-parameter test set is needed), or `.s1p`, one measurement
     (S11 unless told).  It refuses a measurement no calibration corrects,
@@ -823,7 +823,7 @@ trigger window is derived, what was verified on the scope) and
     to 5
   - `dump-state FILE` writes the instrument state, the learn string as
     read: the settings, the frequency list and the limit tables, and no
-    calibration, calibration kit or trace.  `restore-state FILE [--wait
+    calibration, calibration kit or trace.  `restore-state FILE [--timeout
     S]` sends it back, refusing before sending a file that is not a
     learn string, and prints what it did
   - `limit-table [SEGMENT...]` replaces the active channel's limit
@@ -841,7 +841,7 @@ trigger window is derived, what was verified on the scope) and
     (`COAX`, `FIXE`, as the manual's example).  A preset selects the 7 mm
     kit, so select the kit again after one
   - `cal TYPE [--sex male|female] [--port2-sex male|female] [--standard
-    short|open|thru] [--isolation] [--wait S]` prints the stimulus and the
+    short|open|thru] [--isolation] [--timeout S]` prints the stimulus and the
     kit the calibration is made with, then makes it
     (`response`, `s11-1-port`, `s22-1-port`, `full-2-port`,
     `one-path-2-port`), asking on stderr for each standard to be connected
@@ -861,7 +861,7 @@ trigger window is derived, what was verified on the scope) and
     kit selected, the stimulus and each error coefficient array as
     `[real, imaginary]` pairs.  It refuses, writing nothing, a
     calibration made in a list, power or CW-time sweep.  `cal-restore
-    FILE [--wait S] [--measurement WHAT]` sets the file's stimulus,
+    FILE [--timeout S] [--measurement WHAT]` sets the file's stimulus,
     selects its measurement, sends its calibration and turns correction
     on, leaving the analyzer holding; it refuses, before sending, a type
     or a number of points the analyzer does not take.  A file without a

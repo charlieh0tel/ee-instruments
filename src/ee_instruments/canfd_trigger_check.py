@@ -227,16 +227,17 @@ def interrupt_flag() -> Iterator[Callable[[], bool]]:
 def acquire(
     scope: KeysightMSO,
     nseg: int,
-    wait_s: float,
+    *,
+    timeout_s: float,
     cancelled: Callable[[], bool] | None = None,
 ) -> int:
     """A single acquisition (KeysightMSO.acquire_single).
 
     Returns the number of segments captured: 0 if they did not all trigger
-    within wait_s, or `cancelled` answered True (the acquisition is then
+    within timeout_s, or `cancelled` answered True (the acquisition is then
     ended and nothing is fetched).
     """
-    if not scope.acquire_single(wait_s, cancelled=cancelled):
+    if not scope.acquire_single(timeout_s=timeout_s, cancelled=cancelled):
         return 0
     n = scope.segment_count()
     if n != nseg:
@@ -862,7 +863,9 @@ def capture(
     with interrupt_flag() as interrupted:
         try:
             setup_capture(scope, args, sign, trigger)
-            n = acquire(scope, args.segments, args.wait, interrupted)
+            n = acquire(
+                scope, args.segments, timeout_s=args.timeout, cancelled=interrupted
+            )
             if interrupted():
                 raise KeyboardInterrupt
             if not n:
@@ -908,7 +911,7 @@ def segments(args: argparse.Namespace) -> int:
         captured = capture(scope, args, sign, trigger)
         if captured is None:
             print(
-                f"no capture in {args.wait:g} s: fewer than {args.segments} "
+                f"no capture in {args.timeout:g} s: fewer than {args.segments} "
                 "segments triggered"
             )
             return 2
@@ -975,7 +978,9 @@ def main() -> int:
         " on its main timebase, not zoomed",
     )
     sg.add_argument("--segments", type=int, default=500)
-    sg.add_argument("--wait", type=float, default=20.0, help="capture timeout, s")
+    sg.add_argument(
+        "--timeout", type=float, default=20.0, metavar="S", help="capture timeout, s"
+    )
     sg.add_argument("--scope", required=True, metavar="RESOURCE")
     sg.add_argument("--note", default="", help="saved with the data")
     sg.add_argument("-o", "--outdir", default=".")

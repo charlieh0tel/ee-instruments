@@ -165,13 +165,13 @@ def test_a_page_without_the_list_raises() -> None:
 
 def test_find_query_is_the_form_s_fields() -> None:
     assert find_query() == "whichbutton=find&timeout=2&responsearea=&instrcmd="
-    assert find_query(60).startswith("whichbutton=find&timeout=60&")
+    assert find_query(timeout_s=60).startswith("whichbutton=find&timeout=60&")
 
 
 @pytest.mark.parametrize("timeout_s", [0, 61])
 def test_find_refuses_a_timeout_the_page_would(timeout_s: int) -> None:
     with pytest.raises(ValueError, match="1 to 60"):
-        find_query(timeout_s)
+        find_query(timeout_s=timeout_s)
 
 
 def test_the_saved_form_has_the_fields_find_sends() -> None:
@@ -226,7 +226,7 @@ def test_main_find_submits_the_form(
 def test_find_waits_for_the_form_s_timeout_at_every_address(
     gateway: FakeGateway,
 ) -> None:
-    e5810a.find(HOST, 60)
+    e5810a.find(HOST, timeout_s=60)
     ((_, waited),) = gateway.requests
     assert waited == 60 * e5810a.FIND_ADDRESSES + e5810a.HTTP_TIMEOUT_S
     assert waited > e5810a.FIND_HTTP_TIMEOUT_S

@@ -213,7 +213,7 @@ def _capture_scope(
         "sp": 75.0,
         "dsp": 75.0,
         "segments": 500,
-        "wait": 0.01,
+        "timeout": 0.01,
         "reset": False,
     }
     return scope, resource, argparse.Namespace(**(defaults | options))
@@ -319,7 +319,7 @@ def test_acquire_counts_the_segments(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("ee_instruments.keysight_mso.POLL_S", 0)
     scope, resource, _ = capture_scope()
     triggered(resource, "+500")
-    assert acquire(scope, 500, wait_s=60) == 500
+    assert acquire(scope, 500, timeout_s=60) == 500
 
 
 def test_acquire_raises_on_another_number_of_segments(
@@ -329,7 +329,7 @@ def test_acquire_raises_on_another_number_of_segments(
     scope, resource, _ = capture_scope()
     triggered(resource, "+250")
     with pytest.raises(RuntimeError, match="asked for 500 segments, scope has 250"):
-        acquire(scope, 500, wait_s=60)
+        acquire(scope, 500, timeout_s=60)
 
 
 @pytest.fixture
@@ -365,7 +365,7 @@ def test_capture_interrupted_ends_the_acquisition(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     scope, resource, args = acquiring_scope()
-    args.wait = 60
+    args.timeout = 60
 
     @contextlib.contextmanager
     def interrupted() -> Iterator[Callable[[], bool]]:
@@ -386,7 +386,7 @@ def test_capture_failing_leaves_segmented_memory(
 ) -> None:
     scope, resource, args = acquiring_scope()
 
-    def fail(wait_s: float, cancelled: object = None) -> bool:
+    def fail(*, timeout_s: float, cancelled: object = None) -> bool:
         scope.single()
         raise RuntimeError("failed while armed")
 

@@ -16,7 +16,7 @@ from ee_instruments.hp_8753a import DEFAULT_RESOURCE, HP8753A, Search
 from ee_instruments.scpi import resource_manager
 
 # The longest to wait for the sweep.
-SWEEP_WAIT_S = 30.0
+SWEEP_TIMEOUT_S = 30.0
 # The marker moved.
 MARKER = 1
 
@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"correction {'on' if analyzer.correction() else 'off'}")
         sweeping = analyzer.continuous()
         try:
-            analyzer.sweep(wait_s=SWEEP_WAIT_S)
+            analyzer.sweep(timeout_s=SWEEP_TIMEOUT_S)
             values, trace = analyzer.stimulus_values(), analyzer.data()
             for index in (0, -1):
                 print(values[index], trace[index])
