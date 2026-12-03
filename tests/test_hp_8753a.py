@@ -825,7 +825,6 @@ def test_cli_state_prints_the_settings(
         "correction off",
         "sweeping",
         "S-parameter test set: yes",
-        "active channel as last set here: not known",
     ]
 
 

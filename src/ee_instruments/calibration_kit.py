@@ -26,7 +26,8 @@ The offset delay is one way, in seconds; the offset loss is in ohm/s at
 1 GHz; an open's capacitance is C0 + C1*F + C2*F^2 + C3*F^3 at the
 frequency F, its terms in the units above, which are those of the HP
 standard definitions table (HP 8753A manual, 08753-99001, table 5-2).  An
-open has all four terms and no other standard has any.
+open has all four terms and no other standard has any.  Every standard is
+coaxial and a load is fixed, not sliding: the file has no key for either.
 
 parse() checks a file's form: its keys, their types, that numbers are
 finite.  What values and which base kits an analyzer takes is its

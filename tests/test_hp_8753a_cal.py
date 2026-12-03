@@ -45,6 +45,7 @@ KIT_COMMANDS = [
     "OFSZ 50.0",
     "MINF 0.0",
     "MAXF 3000000000.0",
+    "COAX",
     'LABS"SHORT (M)"',
     "STDD",
     "DEFS 2",
@@ -58,6 +59,7 @@ KIT_COMMANDS = [
     "OFSZ 50.0",
     "MINF 0.0",
     "MAXF 3000000000.0",
+    "COAX",
     "STDD",
     'LABK"MYKIT"',
     "KITD",
@@ -105,6 +107,12 @@ def test_kit_commands_give_each_standard_its_type(
         "DEFS 3",
         mnemonic,
     ]
+
+
+def test_kit_commands_say_a_load_is_fixed_and_each_standard_coaxial() -> None:
+    assert kit_commands(kit(type=StandardType.LOAD))[-6:-3] == ["FIXE", "COAX", "STDD"]
+    assert kit_commands(kit(type=StandardType.SHORT))[-5:-3] == ["COAX", "STDD"]
+    assert "FIXE" not in kit_commands(kit(type=StandardType.SHORT))
 
 
 @pytest.mark.parametrize(
@@ -175,6 +183,7 @@ def test_a_kit_at_its_limits_is_taken() -> None:
         "OFSZ 500.0",
         "MINF 0.0",
         "MAXF 1000000000000.0",
+        "COAX",
         'LABS"TEN CHARS."',
         "STDD",
     ]

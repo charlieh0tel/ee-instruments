@@ -100,9 +100,14 @@ manual's valid characters (p. 11-11) do not include.
   TESS? reports (appendix B).  With another test set S12 and S22 are for
   a device reversed by hand (p. 4-5), so measure_each() refuses forward
   and reverse parameters together without one.
-- define_kit() defines the user calibration kit as the example on
-  p. 11-25 does: a built-in kit selected, MODI1, each standard by DEFS,
-  its type and its values, STDD, then LABK, KITD and SAVEUSEK.  A number
+- define_kit() defines the user calibration kit by modifying a built-in
+  one, which is first selected (p. 5-28, step 1), then as the example on
+  p. 11-25 goes on: MODI1, each standard by DEFS, its type and its
+  values, FIXE for a load, COAX, STDD, then LABK, KITD and SAVEUSEK.
+  The example itself starts from the user kit (CALKUSED, after a
+  preset) and assigns every class (SPECS11A and the rest, LABES11A);
+  here the classes stay the built-in kit's.  A kit file's standards are
+  coaxial and its loads fixed, as the example's are.  A number
   is in basic units (p. 11-12): OFSD seconds, MINF and MAXF hertz, OFSZ
   ohms, OFSL taken to be ohm/s; C0 to C3 are in table 5-2's units, as the
   example's `C0 79.4` is.  A preset selects the 7 mm kit (table A-1), so
@@ -142,7 +147,9 @@ query reads.  set_correction() turns an existing calibration on or off
 channel() is the active channel as this driver last made it, not as the
 analyzer reports it: 1 after preset() (table A-1), what set_channel() set,
 and None when not known, as on open or after recall_register() or
-restore_learn_string().  The front panel can change it unseen.
+restore_learn_string().  The front panel can change it unseen.  The
+command opens the analyzer anew each run, so it never knows the channel
+and `state` does not print one.
 
 The manual does not say, so to check on an instrument:
 - whether the answer to OUTPERRO is one message, number then text, and
@@ -207,8 +214,8 @@ The manual does not say, so to check on an instrument:
 - which standard numbers a built-in kit has, of what type and in which
   classes: the manual does not list them, and a kit file gives a type for
   each standard it defines;
-- whether sending a standard's type again changes what is not sent: fixed
-  or sliding, coax or waveguide, its label;
+- whether sending a standard's type again changes what is not sent: its
+  label;
 - whether the kit modified is still the one selected after KITD and
   SAVEUSEK; define_kit() selects the user kit after them;
 - whether STANA is the male test port's open and short in a type N kit,
@@ -936,6 +943,9 @@ STANDARD_TYPES = {
 }
 MODIFY_KIT = "MODI1"
 STANDARD_DONE = "STDD"
+# What the example on p. 11-25 says of each standard, and of its load.
+COAXIAL = "COAX"
+FIXED_LOAD = "FIXE"
 LABEL_STANDARD = "LABS"
 LABEL_KIT = "LABK"
 KIT_DONE = "KITD"
@@ -977,10 +987,11 @@ def _label(mnemonic: str, label: str) -> str:
 
 
 def kit_commands(kit: Kit) -> list[str]:
-    """What defines a kit as the user kit (p. 11-25): the built-in kit it
-    modifies selected, each standard's type and values, the kit's label,
-    then the kit saved.  Only what the Kit holds is sent: classes, fixed
-    or sliding and coax or waveguide stay the base kit's.  Raises
+    """What defines a kit as the user kit: the built-in kit it modifies
+    selected (p. 5-28), each standard's type and values, the kit's
+    label, then the kit saved (p. 11-25).  Each standard is said to be
+    coaxial, and a load fixed, as the example's are; classes are not
+    sent, and stay the base kit's.  Raises
     ValueError for a base that is not a CalKit, a standard number, a
     value or a label the analyzer does not take, an open with no
     capacitance or another standard with one."""
@@ -1014,6 +1025,9 @@ def kit_commands(kit: Kit) -> list[str]:
                     f"standard {number}: {field} {value} not from {least} to {most}"
                 )
             sent.append(parameter.command(value))
+        if standard.type is StandardType.LOAD:
+            sent.append(FIXED_LOAD)
+        sent.append(COAXIAL)
         if standard.label is not None:
             sent.append(_label(LABEL_STANDARD, standard.label))
         sent.append(STANDARD_DONE)
@@ -2120,8 +2134,6 @@ def _state(vna: HP8753A, args: argparse.Namespace) -> None:
     print(f"correction {'on' if vna.correction() else 'off'}")
     print("sweeping" if vna.continuous() else "holding")
     print(f"S-parameter test set: {'yes' if vna.test_set() else 'no'}")
-    channel = "not known" if vna.channel() is None else vna.channel()
-    print(f"active channel as last set here: {channel}")
 
 
 def _stimulus(vna: HP8753A, args: argparse.Namespace) -> None:
