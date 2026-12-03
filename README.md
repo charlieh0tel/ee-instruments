@@ -511,19 +511,23 @@ Manuals are in [third_party/](third_party/); see its
 ## Agilent 82357 USB/GPIB Adapter
 
 - **agilent_82357** -- an Agilent 82357A or 82357B from the command line.
-  Tried on both models, `query` with one instrument:
+  `find` and `load-firmware` were tried on both models, before `find` read
+  serial numbers; `query` was tried as it was before it went through the
+  pyvisa backend, and not since:
   - `find` lists the adapters, each with or without firmware, with its
     USB serial number (which it has only with firmware) and port
   - `load-firmware [FILE] [--model 82357A|82357B]` uploads the firmware to
     an adapter that has none (twice to an 82357B, which takes two uploads)
     and waits for it to come back
-  - `query ADDRESS COMMAND [--firmware FILE] [--timeout S]
-    [--model 82357A|82357B]` sends one command to one primary address and
-    prints the answer; a command nobody takes, or no answer, is a line on
-    stderr and exit status 1.  It resets the bus (IFC) and sends no device
-    clear
-  - one adapter of a model at a time; with one of each, `--model` (or
-    `Agilent82357(model=...)`) says which
+  - `query ADDRESS COMMAND [--board N] [--timeout S]` sends one command
+    to one primary address and prints the answer; a command nobody takes,
+    or no answer, is a line on stderr and exit status 1.  It goes through
+    the pyvisa backend (`pyvisa_agilent82357`): `--board` is the backend's
+    board number (default 0), firmware is uploaded to every adapter
+    without it, the bus is reset (IFC) and no device clear is sent
+  - `load-firmware` and `Agilent82357` take one adapter of a model at a
+    time; with one of each, `--model` (or `Agilent82357(model=...)`) says
+    which
 
 The adapter has no firmware until it is uploaded, at every power-up.  The
 files are package data of `pyvisa_agilent82357`, in
@@ -532,7 +536,7 @@ files are package data of `pyvisa_agilent82357`, in
 <https://github.com/fmhess/linux_gpib_firmware>, directory
 `agilent_82357a/`: `82357a_fw.hex` for the 82357A,
 `measat_releaseX1.8.hex` for the 82357B.  The file is the one given
-(`load-firmware FILE`, `--firmware FILE`, `Agilent82357(firmware=...)`),
+(`load-firmware FILE`, `Agilent82357(firmware=...)`),
 else what `AGILENT_82357_FIRMWARE` names, else the package's own, else
 the one in `/usr/local/share/usb/agilent_82357a/` or
 `/usr/share/usb/agilent_82357a/`; a directory stands for the file of that
