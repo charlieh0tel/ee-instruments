@@ -11,7 +11,8 @@ within the time given, which callers catch to skip a point.  A reading
 whose status is not "measurement valid" (under or over range, a zero in
 progress), or whose mode is not the one asked for, raises InvalidReading,
 which carries the status and the mode: reading() for any message,
-read_with_settling_dBm() for the settled one.
+read_with_settling_dBm() for the settled one.  Bytes that are not an
+output message raise BadMessage, which carries them.
 
 Used on a meter through an E5810A gateway with python-vxi11; this
 connection, through pyvisa, is not tried on one.  To check: open, zero,
@@ -19,7 +20,6 @@ settled readings and close (bench/hp_436a.py); that the meter is in local
 after close; that a reading read by count of 14 comes as before.
 """
 
-import sys
 import time
 from enum import IntEnum
 from typing import Self
@@ -28,10 +28,26 @@ from ee_instruments.scpi import Connection
 
 # Bytes of an output message.
 MESSAGE_LENGTH = 14
+# Where in it the mantissa, the exponent (after its "E") and the terminator
+# start.
+MANTISSA_AT = 3
+EXPONENT_AT = 9
+TERMINATOR_AT = 12
+# The "E" and the exponent's sign: only a minus is taken.
+EXPONENT_MARK = b"E-"
+TERMINATOR = b"\r\n"
 
 
 class NoReading(RuntimeError):
     """The meter sent no output message within the resource's timeout."""
+
+
+class BadMessage(ValueError):
+    """What the meter sent is not an output message."""
+
+    def __init__(self, message: bytes) -> None:
+        super().__init__(f"not a 436A output message: {message!r}")
+        self.message = message
 
 
 class InvalidReading(RuntimeError):
@@ -198,22 +214,25 @@ class HP436A(Connection):
 
     @classmethod
     def ParseMessage(cls, b: bytes) -> "Reading":
+        """An output message's fields: a status, range and mode character,
+        a signed four-digit mantissa, "E", a signed two-digit exponent, CR
+        LF.  Raises BadMessage for anything else."""
+        if (
+            len(b) != MESSAGE_LENGTH
+            or b[EXPONENT_AT - 1 : EXPONENT_AT + 1] != EXPONENT_MARK
+            or b[TERMINATOR_AT:] != TERMINATOR
+        ):
+            raise BadMessage(b)
         try:
-            assert len(b) == MESSAGE_LENGTH
             status = cls.StatusOutput(b[0])
             range_ = cls.RangeOutput(b[1])
             mode = cls.ModeOutput(b[2])
-            assert b[8] == ord("E")
-            assert b[9] == ord("-")
-            mantissa = float(b[3:8])
-            exponent = float(b[9:12])
-            value = mantissa * (10**exponent)
-            assert b[12] == ord("\r")
-            assert b[13] == ord("\n")
-            return (value, status, range_, mode, mantissa, exponent)
-        except:
-            print(f"failed to parse {b!r}", file=sys.stderr)
-            raise
+            mantissa = float(b[MANTISSA_AT : EXPONENT_AT - 1])
+            exponent = float(b[EXPONENT_AT:TERMINATOR_AT])
+        except ValueError as error:
+            raise BadMessage(b) from error
+        value = mantissa * (10**exponent)
+        return (value, status, range_, mode, mantissa, exponent)
 
 
 # A parsed output message: (value, status, range, mode, mantissa, exponent).
