@@ -40,18 +40,19 @@ TO_LISTEN = bytes([UNLISTEN, TALK | DEFAULT_ADDRESS, LISTEN | ADDRESS])
 CR_LF = b"\r\n"
 
 
-def on_gpib(resource: FakeResource) -> FakeInstrument:
+def on_gpib(resource: FakeResource, ending: bytes = CR_LF) -> FakeInstrument:
     """A fake pyvisa resource's instrument as an instrument on the fake
-    GPIB: each message heard goes to it without the CR LF pyvisa ended it
-    with, and what it then has to say is said, a line feed after it; a
-    device clear is its clear().  Messages not ended with CR LF, a driver's
-    write_bytes(), are kept in its `written_raw`."""
+    GPIB: each message heard goes to it without the `ending` its writer
+    ended it with, pyvisa's CR LF unless given, and what it then has to
+    say is said, a line feed after it; a device clear is its clear().
+    Messages not so ended, a driver's write_bytes(), are kept in its
+    `written_raw`."""
 
     def answer(message: bytes) -> bytes | None:
-        if not message.endswith(CR_LF):
+        if not message.endswith(ending):
             resource.write_raw(message)
             return None
-        resource.write(message.removesuffix(CR_LF).decode())
+        resource.write(message.removesuffix(ending).decode())
         return resource.output.popleft().encode() + b"\n" if resource.output else None
 
     instrument = FakeInstrument(answer)
