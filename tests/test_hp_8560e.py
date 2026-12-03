@@ -107,8 +107,10 @@ class Fake8560E(FakeResource):
         return self.answers[query]
 
 
-def analyzer() -> tuple[HP8560E, Fake8560E]:
+def analyzer(*persistent: str) -> tuple[HP8560E, Fake8560E]:
+    """An analyzer opened, `persistent` its hardware errors then."""
     resource = Fake8560E()
+    resource.persistent = list(persistent)
     return HP8560E(FakeManager(resource), RESOURCE).open(), resource
 
 
@@ -451,22 +453,53 @@ def test_identity_serial_number_and_firmware_revision() -> None:
     assert spectrum.firmware_revision() == "941028"
 
 
-def test_a_hardware_error_is_logged_once_and_does_not_raise(
+def test_a_hardware_error_there_at_open_is_logged_once_and_does_not_raise(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """As an 8560E with a dead battery answers: 718 at every ERR?."""
-    spectrum, resource = analyzer()
-    resource.persistent = ["718"]
     with caplog.at_level(logging.WARNING):
+        spectrum, resource = analyzer("718")
         spectrum.set_sweep(Sweep(**SWEEP))
-        spectrum.set_sweep(Sweep(**SWEEP))
+        spectrum.take_sweep(timeout_s=1.0)
         resource.refused.add("RB")
         with pytest.raises(InstrumentError, match="settings refused: 112$"):
             spectrum.set_sweep(Sweep(**SWEEP, resolution_bandwidth_hz=1e3))
     assert [r.getMessage() for r in caplog.records] == [
-        f"{RESOURCE}: hardware error 718"
+        f"{RESOURCE}: hardware error 718, there when opened"
     ]
     assert spectrum.hardware_errors() == [718]
+
+
+def test_a_hardware_error_appearing_during_a_sweep_raises() -> None:
+    """ERR 300, YTO UNLK: the sweep's data is not to be trusted."""
+    spectrum, resource = analyzer("718")
+    resource.persistent.append("300")
+    with pytest.raises(InstrumentError, match="sweep failed: 300 "):
+        spectrum.take_sweep(timeout_s=1.0)
+    # It persists, and so does the refusal.
+    with pytest.raises(InstrumentError, match="sweep failed: 300 "):
+        spectrum.take_sweep(timeout_s=1.0)
+    assert spectrum.hardware_errors() == [718, 300]
+
+
+def test_a_user_error_after_a_command_raises() -> None:
+    """ERR 902, BAD NORM: a command refused, though not a programming
+    error."""
+    spectrum, resource = analyzer()
+    resource.errors.append("902")
+    with pytest.raises(
+        InstrumentError, match="settings refused: 902 .a hardware or user error.$"
+    ):
+        spectrum.set("NORMLIZE ON;")
+
+
+def test_a_programming_error_left_from_before_is_not_the_baseline() -> None:
+    resource = Fake8560E()
+    resource.errors.append(UNRECOGNIZED)
+    spectrum = HP8560E(FakeManager(resource), RESOURCE).open()
+    resource.errors.append(UNRECOGNIZED)
+    with pytest.raises(InstrumentError, match="112"):
+        spectrum.set("XYZZY 1;")
 
 
 def test_plot_asks_once_and_reads_the_hpgl() -> None:
