@@ -202,7 +202,7 @@ The manual does not say, so still to check on an instrument:
   ranges; whether a power sweep can go down, which set_power_sweep()
   refuses; whether STAR above the stop it replaces is taken;
 - what RECAn of a register never saved does, and how long a save or a
-  recall with a calibration takes: REGISTER_WAIT_S bounds each;
+  recall with a calibration takes: REGISTER_TIMEOUT_S bounds each;
 - which of event status register B's bits 3 and 4 is which channel's
   limit failure; whether OUTPLIMM answers four numbers, and what with no
   marker on; whether LIMTSL, LIMTFL and LIMTSP are taken while a segment
@@ -213,7 +213,7 @@ The manual does not say, so still to check on an instrument:
   the count as OUTPLEAS sent them, in the message that names it, ended
   by EOI with no semicolon after; whether FORM1 before it is needed, or
   harmless; whether `OPC?;NOOP;` after it is answered only once the
-  state is in place, and how long that takes: LEARN_WAIT_S bounds it;
+  state is in place, and how long that takes: LEARN_TIMEOUT_S bounds it;
   whether one that is not taken queues an error; whether a state sent
   presets the analyzer first, restarts the sweep, turns correction off
   or changes the format; and whether one read from other firmware is
@@ -323,7 +323,7 @@ PRESET_POINTS = 201
 PRESET_POWER_DBM = 0.0
 PRESET_IF_BANDWIDTH_HZ = 3000
 # How long the command waits for a sweep when not told.
-SWEEP_WAIT_S = 60.0
+SWEEP_TIMEOUT_S = 60.0
 # What ends a command (p. 11-12).
 TERMINATOR = ";"
 
@@ -343,7 +343,7 @@ COMPLETE = 1
 NO_OPERATION = "NOOP"
 PRESET = "PRES"
 # How long a preset may take.
-PRESET_WAIT_S = 30.0
+PRESET_TIMEOUT_S = 30.0
 # How long each message of an array or a plot may take to come.
 ARRAY_TIMEOUT_S = 60.0
 # ASCII array transfers (p. 11-16).
@@ -749,7 +749,7 @@ REGISTERS = range(1, 6)
 SAVE_REGISTER = "SAVE"
 RECALL_REGISTER = "RECA"
 # How long a save or a recall may take.
-REGISTER_WAIT_S = 30.0
+REGISTER_TIMEOUT_S = 30.0
 
 
 # The learn string (p. 11-33, 11-34; appendix B).
@@ -760,7 +760,7 @@ INTERNAL_FORMAT = "FORM1"
 # The most bytes a learn string has after its header (p. 11-33).
 MAX_LEARN_BYTES = 3000
 # How long the analyzer may take over a learn string sent to it.
-LEARN_WAIT_S = 30.0
+LEARN_TIMEOUT_S = 30.0
 
 
 def check_learn_string(block: bytes) -> None:
@@ -1326,12 +1326,12 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         super().write(command + TERMINATOR)
 
     @contextmanager
-    def _bounded(self, seconds: float) -> Iterator[None]:
+    def _bounded(self, timeout_s: float) -> Iterator[None]:
         """The resource's timeout, for what is done within; a
         TimeoutError raised within is followed by settle(), a device
         clear, before the timeout is put back."""
         resource = self._resource()
-        saved, resource.timeout = resource.timeout, seconds * MS_PER_S
+        saved, resource.timeout = resource.timeout, timeout_s * MS_PER_S
         try:
             yield
         except TimeoutError:
@@ -1340,11 +1340,11 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         finally:
             resource.timeout = saved
 
-    def _complete(self, command: str, wait_s: float) -> None:
+    def _complete(self, command: str, timeout_s: float) -> None:
         """Send a command that can be waited for (table 11-1) and wait for
         it.  Raises TimeoutError, after a device clear, if it is not done
-        within `wait_s`: the analyzer may then still be at it."""
-        with self._bounded(wait_s):
+        within `timeout_s`: the analyzer may then still be at it."""
+        with self._bounded(timeout_s):
             answer = self.query(f"OPC?{TERMINATOR}{command}")
         if numbers(answer) != [COMPLETE]:
             raise ValueError(f"{self.resource_name}: OPC? answered {answer!r}")
@@ -1386,7 +1386,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         empties the error queue, turns correction off and leaves the
         analyzer sweeping."""
         self._channel = None
-        self._complete(PRESET, PRESET_WAIT_S)
+        self._complete(PRESET, PRESET_TIMEOUT_S)
         self._channel = PRESET_CHANNEL
 
     def test_set(self) -> bool:
@@ -1481,13 +1481,13 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
     def continuous(self) -> bool:
         return self.get(SWEEPING)
 
-    def _sweep(self, *, wait_s: float, count: int) -> None:
+    def _sweep(self, *, timeout_s: float, count: int) -> None:
         """One sweep is SING; more are NUMG, which restarts averaging
         (p. 3-8).  Either leaves the analyzer holding.  Raises InstrumentError
         if the analyzer reports an error."""
         if count > MAX_SWEEPS:
             raise ValueError(f"{count} sweeps: more than {MAX_SWEEPS}")
-        self._complete(SINGLE if count == 1 else GROUPS.command(count), wait_s)
+        self._complete(SINGLE if count == 1 else GROUPS.command(count), timeout_s)
         self.check_errors("sweep failed")
 
     def _numbers(self, command: str, count: int) -> list[float]:
@@ -1564,7 +1564,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self,
         measurements: Sequence[Measurement],
         *,
-        wait_s: float,
+        timeout_s: float,
         count: int = 1,
         binary: bool = True,
     ) -> list[list[complex]]:
@@ -1575,7 +1575,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self._check_reversible(measurements)
         return self._measure_each(
             measurements,
-            wait_s=wait_s,
+            timeout_s=timeout_s,
             count=count,
             read=lambda: self.data(binary=binary),
         )
@@ -1591,7 +1591,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self,
         measurements: Sequence[Measurement],
         *,
-        wait_s: float,
+        timeout_s: float,
         count: int = 1,
         binary: bool = True,
         uncorrected: bool = False,
@@ -1626,7 +1626,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                             f"{self.resource_name}: a {calibration} calibration"
                             f" is not of {', '.join(measurements)}"
                         )
-            self.sweep(wait_s=wait_s, count=count)
+            self.sweep(timeout_s=timeout_s, count=count)
             columns.append(
                 Column(
                     measurement=measurement,
@@ -1759,9 +1759,9 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
     def save_register(self, register: int) -> None:
         """Save the instrument state in an internal register, replacing
         what it held.  Raises InstrumentError if the analyzer reports an
-        error, TimeoutError if it is not done in REGISTER_WAIT_S."""
+        error, TimeoutError if it is not done in REGISTER_TIMEOUT_S."""
         self._check_register(register)
-        self._complete(f"{SAVE_REGISTER}{register}", REGISTER_WAIT_S)
+        self._complete(f"{SAVE_REGISTER}{register}", REGISTER_TIMEOUT_S)
         self.check_errors("save failed")
 
     def recall_register(self, register: int) -> None:
@@ -1769,7 +1769,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         channel is then not known.  Raises as save_register() does."""
         self._check_register(register)
         self._channel = None
-        self._complete(f"{RECALL_REGISTER}{register}", REGISTER_WAIT_S)
+        self._complete(f"{RECALL_REGISTER}{register}", REGISTER_TIMEOUT_S)
         self.check_errors("recall failed")
 
     def learn_string(self) -> bytes:
@@ -1789,22 +1789,22 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         return block
 
     def restore_learn_string(
-        self, data: bytes, *, wait_s: float = LEARN_WAIT_S
+        self, data: bytes, *, timeout_s: float = LEARN_TIMEOUT_S
     ) -> None:
         """Make a state read by learn_string() the analyzer's: FORM1 and
         INPULEAS (appendix B), then the block as it was read, in one
         message; the active channel is then not known.  Raises
         ValueError, before anything is sent, for a block
-        check_learn_string() refuses or a wait that is not positive;
+        check_learn_string() refuses or a timeout that is not positive;
         InstrumentError if the analyzer reports an error; TimeoutError if
-        it is not done in `wait_s`."""
+        it is not done in `timeout_s`."""
         check_learn_string(data)
-        if not wait_s > 0:
-            raise ValueError(f"a wait of {wait_s} s: not positive")
+        if not timeout_s > 0:
+            raise ValueError(f"a timeout of {timeout_s} s: not positive")
         self._channel = None
         command = f"{INTERNAL_FORMAT}{TERMINATOR}{INPUT_LEARN}{TERMINATOR}"
         self.write_bytes(command.encode("ascii") + data)
-        self._complete(NO_OPERATION, wait_s)
+        self._complete(NO_OPERATION, timeout_s)
         self.check_errors("learn string refused")
 
     def check_limit_table(self, segments: Sequence[LimitSegment]) -> None:
@@ -1908,7 +1908,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         calibration: CalibrationType,
         *,
         prompt: Callable[[str], None],
-        wait_s: float,
+        timeout_s: float,
         sex: Sex | None = None,
         port2_sex: Sex | None = None,
         standard: ResponseStandard | None = None,
@@ -1918,7 +1918,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         the kit selected: calibration_steps(), `prompt` called with what to
         connect before each standard is measured and returning when it is,
         then the calibration saved and correction turned on.  Each
-        measurement is waited for no longer than `wait_s`.  A response
+        measurement is waited for no longer than `timeout_s`.  A response
         calibration is of the measurement selected (p. 5-9).
 
         Raises ValueError, before anything is sent, for arguments that do
@@ -1934,8 +1934,8 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             standard=standard,
             isolation=isolation,
         )
-        if not wait_s > 0:
-            raise ValueError(f"a wait of {wait_s} s: not positive")
+        if not timeout_s > 0:
+            raise ValueError(f"a timeout of {timeout_s} s: not positive")
         if calibration is not CalibrationType.RESPONSE:
             kit = self.kit()
             if kit in SEXED_KITS and sex is None:
@@ -1951,7 +1951,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             if step.connect is not None:
                 prompt(f"connect {step.connect}")
             if step.held:
-                self._complete(step.command, wait_s)
+                self._complete(step.command, timeout_s)
                 self.check_errors(f"{step.command} failed")
             else:
                 self.write(step.command)
@@ -2034,14 +2034,14 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self,
         saved: SavedCalibration,
         *,
-        wait_s: float,
+        timeout_s: float,
         measurement: Measurement | None = None,
     ) -> None:
         """Give the active channel a calibration read earlier (appendix B,
         INPUCALC): its stimulus set, its measurement selected, its type
         begun, each array sent in ASCII, SAVC, a sweep, then correction
         turned on.  SAVC and the sweep are each waited for no longer than
-        `wait_s`; the analyzer is left holding.  The arrays are sent in
+        `timeout_s`; the analyzer is left holding.  The arrays are sent in
         ASCII; FORM2 or FORM3 blocks, a fifth of the bytes, sent as the
         learn string is, are not tried.
 
@@ -2092,8 +2092,8 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                     f"an array of {len(array)} points: the sweep has {state.points}"
                 )
         messages = coefficient_messages(saved.arrays)
-        if not wait_s > 0:
-            raise ValueError(f"a wait of {wait_s} s: not positive")
+        if not timeout_s > 0:
+            raise ValueError(f"a timeout of {timeout_s} s: not positive")
         if calibration in NEED_TEST_SET and not self.test_set():
             raise RuntimeError(
                 f"{self.resource_name}: {calibration} takes an S-parameter test set"
@@ -2107,9 +2107,9 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self._send_arrays(messages)
         self._complete(NO_OPERATION, ARRAY_TIMEOUT_S)
         self.check_errors("coefficients refused")
-        self._complete(SAVE_COEFFICIENTS, wait_s)
+        self._complete(SAVE_COEFFICIENTS, timeout_s)
         self.check_errors(f"{SAVE_COEFFICIENTS} failed")
-        self.sweep(wait_s=wait_s)
+        self.sweep(timeout_s=timeout_s)
         self.set(CORRECTION.command(True))
         self.expect(CORRECTION, True)
 
@@ -2226,7 +2226,7 @@ def _trigger(vna: HP8753A, args: argparse.Namespace) -> None:
 
 
 def _sweep(vna: HP8753A, args: argparse.Namespace) -> None:
-    vna.sweep(wait_s=args.wait, count=args.count)
+    vna.sweep(timeout_s=args.timeout, count=args.count)
 
 
 def _autoscale(vna: HP8753A, args: argparse.Namespace) -> None:
@@ -2303,7 +2303,7 @@ def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
     try:
         columns = vna.measure_columns(
             measurements,
-            wait_s=args.wait,
+            timeout_s=args.timeout,
             count=args.count,
             binary=not args.ascii,
             uncorrected=args.uncorrected,
@@ -2412,7 +2412,7 @@ def _dump_state(vna: HP8753A, args: argparse.Namespace) -> None:
 
 def _restore_state(vna: HP8753A, args: argparse.Namespace) -> None:
     block = args.file.read_bytes()
-    vna.restore_learn_string(block, wait_s=args.wait)
+    vna.restore_learn_string(block, timeout_s=args.timeout)
     print(f"learn string of {len(block)} bytes restored from {args.file}")
 
 
@@ -2492,7 +2492,7 @@ def _cal(vna: HP8753A, args: argparse.Namespace) -> None:
         vna.calibrate(
             args.type,
             prompt=_ask,
-            wait_s=args.wait,
+            timeout_s=args.timeout,
             sex=args.sex,
             port2_sex=args.port2_sex,
             standard=args.standard,
@@ -2533,7 +2533,7 @@ def _cal_restore(vna: HP8753A, args: argparse.Namespace) -> None:
             " measurement was saved does not, and such a calibration"
             " corrects that measurement only: give --measurement WHAT"
         )
-    vna.restore_calibration(saved, wait_s=args.wait, measurement=args.measurement)
+    vna.restore_calibration(saved, timeout_s=args.timeout, measurement=args.measurement)
     print(f"{saved.type} calibration of {saved.when.isoformat()} restored,")
     print(f"correction on, kit then {saved.kit}; now {vna.stimulus()}")
 
@@ -2655,9 +2655,9 @@ def main(argv: list[str] | None = None) -> int:
             "--count", type=int, default=1, help="sweeps, as for averaging"
         )
         verb.add_argument(
-            "--wait",
+            "--timeout",
             type=float,
-            default=SWEEP_WAIT_S,
+            default=SWEEP_TIMEOUT_S,
             metavar="S",
             help="the longest to wait for them (default %(default)s)",
         )
@@ -2721,9 +2721,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("file", type=Path)
     verb.add_argument(
-        "--wait",
+        "--timeout",
         type=float,
-        default=LEARN_WAIT_S,
+        default=LEARN_TIMEOUT_S,
         metavar="S",
         help="the longest to wait for it (default %(default)s)",
     )
@@ -2798,9 +2798,9 @@ def main(argv: list[str] | None = None) -> int:
         "--isolation", action="store_true", help="measure isolation, with loads"
     )
     verb.add_argument(
-        "--wait",
+        "--timeout",
         type=float,
-        default=SWEEP_WAIT_S,
+        default=SWEEP_TIMEOUT_S,
         metavar="S",
         help="the longest to wait for each standard (default %(default)s)",
     )
@@ -2825,9 +2825,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("file", type=Path)
     verb.add_argument(
-        "--wait",
+        "--timeout",
         type=float,
-        default=SWEEP_WAIT_S,
+        default=SWEEP_TIMEOUT_S,
         metavar="S",
         help="the longest to wait for the sweep after it (default %(default)s)",
     )

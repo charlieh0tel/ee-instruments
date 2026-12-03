@@ -930,7 +930,7 @@ def _sweep(analyzer: HP8560E, args: argparse.Namespace) -> None:
             sweep_time_s=args.sweep_time,
         )
     )
-    analyzer.take_sweep(timeout_s=args.wait)
+    analyzer.take_sweep(timeout_s=args.timeout)
     _peak(analyzer, args)
 
 
@@ -1057,7 +1057,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("--vbw", type=float, metavar="HZ", help="default: auto")
     verb.add_argument("--sweep-time", type=float, metavar="S", help="default: auto")
     verb.add_argument(
-        "--wait", type=float, metavar="S", help="default: the sweep time and 10 s"
+        "--timeout", type=float, metavar="S", help="default: the sweep time and 10 s"
     )
     verb.set_defaults(act=_sweep)
     verb = verbs.add_parser("peak", help="print the highest point of the trace")

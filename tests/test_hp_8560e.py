@@ -662,7 +662,7 @@ def test_cli_sweep_sets_takes_and_prints_the_peak(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     resource = cli(
-        monkeypatch, "sweep", "--center", "300e6", "--span", "1e6", "--wait", "5"
+        monkeypatch, "sweep", "--center", "300e6", "--span", "1e6", "--timeout", "5"
     )
     assert "CF 300000000.0HZ;" in resource.written
     assert resource.written.index("TS;") < resource.written.index("MKPK HI;")

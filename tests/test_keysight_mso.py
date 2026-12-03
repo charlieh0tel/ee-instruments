@@ -828,7 +828,7 @@ def test_acquire_single_waits_for_the_trigger_then_the_end() -> None:
     # then enabled again.
     resource.sequences[":TER?"] = deque(["+1", "+0", "+1", "+0"])
     resource.sequences[":OPERegister:CONDition?"] = deque(["+24", "+32", "+48"])
-    assert scope.acquire_single(wait_s=60)
+    assert scope.acquire_single(timeout_s=60)
     assert resource.written.count(":OPERegister:CONDition?") == 3
     assert ":SING" in resource.written
     assert ":STOP" not in resource.written
@@ -837,7 +837,7 @@ def test_acquire_single_waits_for_the_trigger_then_the_end() -> None:
 
 def test_acquire_single_stops_when_nothing_triggers() -> None:
     scope, resource = acquiring()
-    assert not scope.acquire_single(wait_s=0.01)
+    assert not scope.acquire_single(timeout_s=0.01)
     assert not resource.armed
     assert resource.written[-2:] == [":STOP", CONDITION]
     assert "*OPC?" not in resource.written
@@ -849,7 +849,7 @@ def test_acquire_single_ends_a_part_of_the_segments_before_returning() -> None:
     # is not answered.
     scope, resource = acquiring(work_polls=3)
     resource.triggers_once = True
-    assert not scope.acquire_single(wait_s=0.01)
+    assert not scope.acquire_single(timeout_s=0.01)
     assert SETTINGS_CONFLICT not in resource.errors
     assert resource.disabled_polls == 0
     scope.set_real_time()
@@ -859,7 +859,7 @@ def test_acquire_single_ends_a_part_of_the_segments_before_returning() -> None:
 
 def test_acquire_single_cancelled_ends_the_acquisition() -> None:
     scope, resource = acquiring()
-    assert not scope.acquire_single(wait_s=60, cancelled=lambda: True)
+    assert not scope.acquire_single(timeout_s=60, cancelled=lambda: True)
     assert not resource.armed
     assert ":STOP" in resource.written
 
@@ -892,7 +892,7 @@ def test_end_acquisition_is_bounded() -> None:
     scope, resource = opened()
     resource.answers[CONDITION] = f"+{RUN}"
     with pytest.raises(TimeoutError, match="acquisition not ended.*condition 8"):
-        scope.end_acquisition(wait_s=0.01)
+        scope.end_acquisition(timeout_s=0.01)
     assert ":STOP" not in resource.written
     assert "*OPC?" not in resource.written
 

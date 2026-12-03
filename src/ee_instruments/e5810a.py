@@ -254,7 +254,7 @@ def parse_instruments(html: str, host: str) -> tuple[Instrument, ...]:
     )
 
 
-def find_query(timeout_s: int = DEFAULT_FIND_TIMEOUT_S) -> str:
+def find_query(*, timeout_s: int = DEFAULT_FIND_TIMEOUT_S) -> str:
     """The query string the page's form makes of its Find button."""
     low, high = FIND_TIMEOUT_RANGE_S
     if not low <= timeout_s <= high:
@@ -269,14 +269,14 @@ def find_query(timeout_s: int = DEFAULT_FIND_TIMEOUT_S) -> str:
     )
 
 
-def find_http_timeout_s(timeout_s: int) -> float:
+def find_http_timeout_s(*, timeout_s: int) -> float:
     """How long a find's answer is waited for: the form's timeout at every
     address and a page's own time, and FIND_HTTP_TIMEOUT_S at least."""
     return max(FIND_HTTP_TIMEOUT_S, timeout_s * FIND_ADDRESSES + HTTP_TIMEOUT_S)
 
 
 def fetch(
-    host: str, path: str, query: str = "", timeout_s: float = HTTP_TIMEOUT_S
+    host: str, path: str, query: str = "", *, timeout_s: float = HTTP_TIMEOUT_S
 ) -> str:
     """A page of the gateway.  Raises OSError if it cannot be had."""
     url = f"http://{host}{path}" + (f"?{query}" if query else "")
@@ -296,12 +296,15 @@ def listed(host: str = DEFAULT_HOST) -> tuple[Instrument, ...]:
 
 
 def find(
-    host: str = DEFAULT_HOST, timeout_s: int = DEFAULT_FIND_TIMEOUT_S
+    host: str = DEFAULT_HOST, *, timeout_s: int = DEFAULT_FIND_TIMEOUT_S
 ) -> tuple[Instrument, ...]:
     """Have the gateway scan its bus, and the instruments it then lists.
     A scan addresses every address of the bus."""
     page = fetch(
-        host, INSTRUMENTS_PAGE, find_query(timeout_s), find_http_timeout_s(timeout_s)
+        host,
+        INSTRUMENTS_PAGE,
+        find_query(timeout_s=timeout_s),
+        timeout_s=find_http_timeout_s(timeout_s=timeout_s),
     )
     return parse_instruments(page, host)
 
@@ -331,7 +334,7 @@ def _list(args: argparse.Namespace) -> int:
 
 
 def _find(args: argparse.Namespace) -> int:
-    return _print_instruments(find(args.host, args.timeout))
+    return _print_instruments(find(args.host, timeout_s=args.timeout))
 
 
 def main(argv: list[str] | None = None) -> int:

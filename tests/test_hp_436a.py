@@ -236,7 +236,7 @@ def test_zero_meter_follows_the_manual_s_flowchart() -> None:
 def test_zero_meter_out_of_time_sends_nothing() -> None:
     meter = Meter()
     with HP436A(FakeManager(meter), RESOURCE) as pm, pytest.raises(TimeoutError):
-        pm.zero_meter(timeout_seconds=0.0)
+        pm.zero_meter(timeout_s=0.0)
     assert meter.written_raw == []
 
 

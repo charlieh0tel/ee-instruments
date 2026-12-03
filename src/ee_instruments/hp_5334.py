@@ -919,7 +919,7 @@ def _configure(counter: HP5334A, args: argparse.Namespace) -> None:
 def _read(counter: HP5334A, args: argparse.Namespace) -> None:
     """Each reading's value on a line; an overflow is `overflow`."""
     for _ in range(args.count):
-        reading = counter.reading(timeout_s=args.wait)
+        reading = counter.reading(timeout_s=args.timeout)
         overflow = reading.kind is Kind.OVERFLOW
         print("overflow" if overflow else repr(reading.value), flush=True)
 
@@ -1032,7 +1032,7 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser("read", help="print readings, one a line")
     verb.add_argument("--count", type=int, default=1, metavar="N")
     verb.add_argument(
-        "--wait", type=float, metavar="S", help="for each reading (default 10)"
+        "--timeout", type=float, metavar="S", help="for each reading (default 10)"
     )
     verb.set_defaults(act=_read)
     verb = verbs.add_parser("restart", help="start a new measurement (RE)")

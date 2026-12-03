@@ -212,7 +212,7 @@ class NetworkAnalyzer(ABC):
     def averaging(self) -> AveragingState: ...
 
     @abstractmethod
-    def _sweep(self, *, wait_s: float, count: int) -> None: ...
+    def _sweep(self, *, timeout_s: float, count: int) -> None: ...
 
     @abstractmethod
     def frequencies_hz(self) -> list[float]:
@@ -282,21 +282,21 @@ class NetworkAnalyzer(ABC):
             raise ValueError(f"averaging factor {factor} not from {least} to {most}")
         self._set_averaging(on=on, factor=factor)
 
-    def sweep(self, *, wait_s: float, count: int = 1) -> None:
+    def sweep(self, *, timeout_s: float, count: int = 1) -> None:
         """Take `count` sweeps, then hold.  Raises TimeoutError if they
-        are not done within `wait_s`, ValueError for a count or wait that
+        are not done within `timeout_s`, ValueError for a count or timeout that
         is not positive."""
         if count < 1:
             raise ValueError(f"{count} sweeps: fewer than 1")
-        if not wait_s > 0:
-            raise ValueError(f"a wait of {wait_s} s: not positive")
-        self._sweep(wait_s=wait_s, count=count)
+        if not timeout_s > 0:
+            raise ValueError(f"a timeout of {timeout_s} s: not positive")
+        self._sweep(timeout_s=timeout_s, count=count)
 
     def _measure_each(
         self,
         measurements: Sequence[Measurement],
         *,
-        wait_s: float,
+        timeout_s: float,
         count: int,
         read: Callable[[], list[complex]],
     ) -> list[list[complex]]:
@@ -304,16 +304,16 @@ class NetworkAnalyzer(ABC):
         traces = []
         for measurement in measurements:
             self.set_measurement(measurement)
-            self.sweep(wait_s=wait_s, count=count)
+            self.sweep(timeout_s=timeout_s, count=count)
             traces.append(read())
         return traces
 
     def measure_each(
-        self, measurements: Sequence[Measurement], *, wait_s: float, count: int = 1
+        self, measurements: Sequence[Measurement], *, timeout_s: float, count: int = 1
     ) -> list[list[complex]]:
         """Each measurement's trace, each swept anew and waited for no
-        longer than `wait_s`.  TWO_PORT gives a Touchstone two-port
+        longer than `timeout_s`.  TWO_PORT gives a Touchstone two-port
         file's columns."""
         return self._measure_each(
-            measurements, wait_s=wait_s, count=count, read=self.data
+            measurements, timeout_s=timeout_s, count=count, read=self.data
         )

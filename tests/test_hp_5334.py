@@ -840,7 +840,7 @@ def test_cli_read_prints_a_reading_a_line(
         "read",
         "--count",
         "3",
-        "--wait",
+        "--timeout",
         "2",
         readings=(ONE_SECOND, OVERFLOW, FREQUENCY),
     )
@@ -853,7 +853,7 @@ def test_cli_read_with_no_measurement_times_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with pytest.raises(TimeoutError):
-        cli(monkeypatch, "read", "--wait", "0.1")
+        cli(monkeypatch, "read", "--timeout", "0.1")
 
 
 def test_cli_levels_and_peaks(
