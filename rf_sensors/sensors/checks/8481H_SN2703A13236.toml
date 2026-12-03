@@ -15,8 +15,8 @@ points = [
     { mhz = 12400.0, verdict = "trusted", residuals_dB = [-0.693], runs = ["sensor_8481H_SN2703A13236_rssmb100a_20250513"] },
     { mhz = 13000.0, verdict = "trusted", residuals_dB = [-0.166], runs = ["sensor_8481H_SN2703A13236_rssmb100a_20250513"] },
     { mhz = 14000.0, verdict = "trusted", residuals_dB = [-0.28], runs = ["sensor_8481H_SN2703A13236_rssmb100a_20250513"] },
-    { mhz = 15000.0, verdict = "suspect", residuals_dB = [-0.99], runs = ["sensor_8481H_SN2703A13236_rssmb100a_20250513"], why = "-0.66 dB from the sensors' median, beyond 0.61; above 14000 MHz: zigzags 0.3-1.45 dB from the other sensors; poor match?" },
+    { mhz = 15000.0, verdict = "suspect", residuals_dB = [-0.99], runs = ["sensor_8481H_SN2703A13236_rssmb100a_20250513"], why = "-0.66 dB from the sensors' median, beyond 0.63; above 14000 MHz: zigzags 0.3-1.45 dB from the other sensors; poor match?" },
     { mhz = 16000.0, verdict = "suspect", residuals_dB = [0.092], runs = ["sensor_8481H_SN2703A13236_rssmb100a_20250513"], why = "above 14000 MHz: zigzags 0.3-1.45 dB from the other sensors; poor match?" },
-    { mhz = 17000.0, verdict = "suspect", residuals_dB = [-1.65], runs = ["sensor_8481H_SN2703A13236_rssmb100a_20250513"], why = "-1.65 dB beyond rssmb100a's 1.08; -1.41 dB from the sensors' median, beyond 0.67; above 14000 MHz: zigzags 0.3-1.45 dB from the other sensors; poor match?" },
+    { mhz = 17000.0, verdict = "suspect", residuals_dB = [-1.65], runs = ["sensor_8481H_SN2703A13236_rssmb100a_20250513"], why = "-1.65 dB beyond rssmb100a's 1.08; -1.41 dB from the sensors' median, beyond 0.69; above 14000 MHz: zigzags 0.3-1.45 dB from the other sensors; poor match?" },
     { mhz = 18000.0, verdict = "suspect", residuals_dB = [-0.512], runs = ["sensor_8481H_SN2703A13236_rssmb100a_20250513"], why = "above 14000 MHz: zigzags 0.3-1.45 dB from the other sensors; poor match?" },
 ]

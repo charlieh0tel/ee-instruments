@@ -87,9 +87,11 @@ def test_beyond_the_spec_is_suspect() -> None:
 
 
 def test_the_spec_allows_for_mismatch() -> None:
+    # The low side, the larger of the two.
     assert check_sensors.mismatch_dB(SOURCE, 0.1) == pytest.approx(
-        20 * math.log10(1 + 0.6 / 2.6 * 0.1)
+        -20 * math.log10(1 - 0.6 / 2.6 * 0.1)
     )
+    assert check_sensors.mismatch_dB(SOURCE, 0.1) > 20 * math.log10(1 + 0.6 / 2.6 * 0.1)
     # A label without Rho is assumed poorly matched.
     assert check_sensors.mismatch_dB(SOURCE, math.nan) > check_sensors.mismatch_dB(
         SOURCE, 0.123
