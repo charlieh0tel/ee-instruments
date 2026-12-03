@@ -518,9 +518,11 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         except BaseException:
             self.close()
             raise
-        # The hardware error codes listed when the connection opened.
+        # Every error code listed when the connection opened, and the
+        # hardware ones among them.
+        self.errors_at_open: list[int] = self._error_codes()
         self._baseline: frozenset[int] = frozenset()
-        for code in self._error_codes():
+        for code in self.errors_at_open:
             if code in PROGRAMMING_ERRORS:
                 logger.info("%s: cleared queued error %d", self.resource_name, code)
             else:
@@ -821,8 +823,10 @@ def _identify(analyzer: HP8560E, args: argparse.Namespace) -> None:
 
 
 def _errors(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    """Every error code listed, the hardware's and the programming ones."""
-    for code in analyzer._error_codes():
+    """Every error code listed when the connection opened, which opening
+    read and so cleared, and any listed since: the hardware's and the
+    programming ones."""
+    for code in dict.fromkeys([*analyzer.errors_at_open, *analyzer._error_codes()]):
         print(code)
 
 
@@ -959,7 +963,9 @@ def main(argv: list[str] | None = None) -> int:
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the model, serial and firmware")
     verb.set_defaults(act=_identify)
-    verb = verbs.add_parser("errors", help="print and clear the error codes")
+    verb = verbs.add_parser(
+        "errors", help="print the error codes listed, which reading clears"
+    )
     verb.set_defaults(act=_errors)
     verb = verbs.add_parser(
         "drain",

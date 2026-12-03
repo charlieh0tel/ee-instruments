@@ -73,6 +73,8 @@ PPS_COMMANDS = [
     "BT+1.00",
     "TR1",
 ]
+# What open() sends: TE before its device clear, and after.
+OPENED = ["TE", "TE"]
 # What configure() sends after its codes.
 RESTARTED = ["RE", "TE"]
 # What every setup's gate and arming send when neither is given.
@@ -142,7 +144,7 @@ def counter(
 def test_open_sends_a_device_clear_and_reads_the_error_but_no_output() -> None:
     _, resource = counter()
     assert resource.clears == 1
-    assert resource.written == ["TE"]
+    assert resource.written == OPENED
     assert resource.write_termination == WRITE_TERMINATION
     assert resource.read_termination == READ_TERMINATION
     assert resource.timeout == HP5334A.TIMEOUT_S * MS_PER_S
@@ -709,8 +711,8 @@ def cli(
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
     assert hp_5334.main(list(argv)) == 0
     assert resource.closed
-    assert resource.written[0] == "TE"
-    del resource.written[0]
+    assert resource.written[:2] == OPENED
+    del resource.written[:2]
     return resource
 
 
@@ -876,6 +878,58 @@ def test_cli_errors_prints_the_error(
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
     assert hp_5334.main(["errors"]) == 0
     assert capsys.readouterr().out.startswith("9.0 executive processor")
+
+
+def test_cli_errors_prints_an_error_that_opening_cleared(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Opening's device clear clears errors 1.0 to 4.4."""
+    resource = Fake5334()
+    resource.error = "4.0"
+    manager = FakeManager(resource)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    assert hp_5334.main(["errors"]) == 0
+    assert capsys.readouterr().out == "4.0 mnemonic not recognizable\n"
+    assert resource.error == "0.0"
+
+
+def test_cli_errors_prints_a_kept_error_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = Fake5334()
+    resource.error = "9.0"
+    manager = FakeManager(resource)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    assert hp_5334.main(["errors"]) == 0
+    assert len(capsys.readouterr().out.splitlines()) == 1
+
+
+def test_open_keeps_the_error_the_counter_was_in() -> None:
+    resource = Fake5334()
+    resource.error = "1.0"
+    universal = HP5334A(FakeManager(resource), RESOURCE).open()
+    assert universal.error_at_open == "1.0 parameter disallowed in present mode"
+    assert counter()[0].error_at_open is None
+
+
+def test_open_takes_an_answer_left_unread_for_no_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """ID's answer, which the counter waits to have read (3-323)."""
+    resource = Fake5334()
+    resource.output.append("HP 5334A")
+    with caplog.at_level(logging.WARNING):
+        universal = HP5334A(FakeManager(resource), RESOURCE).open()
+    assert universal.error_at_open is None
+    assert "not an error number: 'HP 5334A'" in caplog.text
+    assert resource.clears == 1
+    assert not resource.output
+
+
+@pytest.mark.parametrize("answer", ["HP 5334A", "HP5334B", "C 123,045,067,089", "12.0"])
+def test_a_number_of_more_than_one_digit_is_no_error_number(answer: str) -> None:
+    with pytest.raises(ValueError, match="not an error number"):
+        parse_error(answer)
 
 
 def test_cli_store_and_recall(monkeypatch: pytest.MonkeyPatch) -> None:
