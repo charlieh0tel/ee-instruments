@@ -28,6 +28,11 @@ What is in it:
                      00 0A 0F, ...), as the thread describes the flatness
                      data: a band byte and a two-byte DAC value
   0xFF1FFE           one byte
+Read again an hour later, three bytes differed, all below 0xFF1000
+(0xFF0FD1, 0xFF0FE3 and 0xFF0FF5, each 0x9C then 0xA1); everything from
+the serial number at 0xFF1000 on was the same.  So the part below 0xFF1000
+is working memory, and the part from 0xFF1000 the EEROM's contents.
+
 The EEROM holds the frequency response correction (RF gain DAC values), the
 LO distribution amplifier's DAC values, the elapsed time, focus and
 intensity, and the serial number, model and options (service guide

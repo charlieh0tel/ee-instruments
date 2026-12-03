@@ -53,6 +53,10 @@ Tried on an 8560E (options 002 and 007, firmware 971024) through an E5810A:
   to -10.8 dBm at every resolution bandwidth, attenuation and reference
   level tried.
 
+- read_memory(): the configuration memory, 8192 bytes in 86 s, read three
+  times, the same each time from the serial number on.  An answer left
+  unread made the analyzer take no further command until it was read.
+
 Not tried: an amplitude unit other than dBm, a sweep
 waiting for an external trigger.
 
@@ -228,7 +232,7 @@ PLOT = "PLOT 250,279,10250,7479;"
 # How long the plot may take to start coming; it took 4.5 s.
 PLOT_TIMEOUT_S = 30.0
 
-# What dump_calibration() asks.  The calibration first: the reference level
+# What dump_state() asks.  The calibration first: the reference level
 # calibration, the elapsed time in hours, the reference, the preselector
 # DAC number, amplitude correction, the external mixer's conversion loss
 # and the tracking generator's tracking adjusts and level (Option 002).
@@ -260,6 +264,23 @@ CALIBRATION_QUERIES = (
 # it (user's guide, RLCAL).
 RESTORED_UNITS = {"RLCAL": "", "SRCCRSTK": "", "SRCFINTK": "", "CNVLOSS": "DB"}
 SERIAL_QUERY = "SER?"
+
+# The configuration memory, as the processor addresses it: the serial
+# number, the model and options, and the calibration constants (the
+# frequency response correction).  The first half is working memory, some
+# of which changes from one reading to the next; the EEROM's contents start
+# with the serial number, halfway.
+CONFIGURATION_MEMORY = range(0xFF0000, 0xFF2000)
+# Undocumented commands: ZSETADDR sets an address, in decimal, and ZRDWR?
+# answers the byte there, in decimal, and advances the address (EEVblog,
+# "HP856xE hackers' corner"; tried on this 8560E).  ZRDWR with a value
+# writes, and is never sent.
+SET_ADDRESS = "ZSETADDR"
+READ_BYTE = "ZRDWR?"
+# Queries in a message, which the 64-character input buffer holds.  Each is
+# answered in a message of its own, and every answer must be read: the
+# analyzer takes no command while one waits.
+READS_PER_MESSAGE = 8
 
 # The frequency diagnostics an 8560E answers.
 DIAGNOSTIC_QUERIES = tuple(
@@ -529,7 +550,35 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         finally:
             resource.timeout = saved
 
-    def dump_calibration(self) -> dict[str, str | None]:
+    def read_memory(self, addresses: range) -> bytes:
+        """The bytes at `addresses`, which must be within
+        CONFIGURATION_MEMORY: elsewhere are device registers, where a read
+        may do something.  Raises TimeoutError, after a device clear, which
+        presets, if an answer does not come."""
+        allowed = CONFIGURATION_MEMORY
+        if (
+            addresses.step != 1
+            or not addresses
+            or addresses.start not in allowed
+            or addresses[-1] not in allowed
+        ):
+            raise ValueError(
+                f"addresses must be within {allowed.start:#x} to {allowed.stop:#x}"
+            )
+        self.set(f"{SET_ADDRESS} {addresses.start}{TERMINATOR}")
+        data = bytearray()
+        try:
+            while (left := len(addresses) - len(data)) > 0:
+                count = min(left, READS_PER_MESSAGE)
+                self.write(f"{READ_BYTE}{TERMINATOR}" * count)
+                data += bytes(int(self.read()) for _ in range(count))
+        except TimeoutError:
+            self.settle()
+            raise
+        self.check_errors("memory read failed")
+        return bytes(data)
+
+    def dump_state(self) -> dict[str, str | None]:
         """Each of CALIBRATION_QUERIES, DIAGNOSTIC_QUERIES and STATE_QUERIES
         and its answer as received; None, after a device clear, which
         presets, for one not answered.  It is not the calibration constants
@@ -545,8 +594,8 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         self.clear_errors()
         return answers
 
-    def restore_calibration(self, dumped: Mapping[str, str | None]) -> None:
-        """Set the values of RESTORED_UNITS as a dump_calibration() has
+    def restore_state(self, dumped: Mapping[str, str | None]) -> None:
+        """Set the values of RESTORED_UNITS as a dump_state() has
         them.  Raises ValueError, before anything is sent, for a dump of
         another analyzer, by its serial number, or one lacking a value."""
         if (serial := self.serial_number()) != dumped.get(SERIAL_QUERY):
@@ -651,15 +700,15 @@ def _trace(analyzer: HP8560E, args: argparse.Namespace) -> None:
         args.file.write_text(text, encoding="ascii")
 
 
-def _dumpcal(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    text = json.dumps(analyzer.dump_calibration(), indent=1) + "\n"
+def _dumpstate(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    text = json.dumps(analyzer.dump_state(), indent=1) + "\n"
     if args.file is None:
         sys.stdout.write(text)
     else:
         args.file.write_text(text, encoding="ascii")
 
 
-def _restorecal(analyzer: HP8560E, args: argparse.Namespace) -> None:
+def _restorestate(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """Print each value the analyzer has and the dump's; with --confirm,
     set them."""
     dumped = json.loads(args.file.read_text(encoding="ascii"))
@@ -670,8 +719,13 @@ def _restorecal(analyzer: HP8560E, args: argparse.Namespace) -> None:
     if not args.confirm:
         print("nothing sent: give --confirm to set them")
         return
-    analyzer.restore_calibration(dumped)
+    analyzer.restore_state(dumped)
     print("set; store RLCAL at the front panel: CAL, REF LVL ADJ, STORE REF LVL")
+
+
+def _dumpcal(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """The configuration memory, which holds the calibration constants."""
+    args.file.write_bytes(analyzer.read_memory(CONFIGURATION_MEMORY))
 
 
 def _grab(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -729,18 +783,25 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.set_defaults(act=_trace)
     verb = verbs.add_parser(
-        "dumpcal", help="write the calibration values and the state, as JSON"
+        "dumpstate", help="write the state and the values a query reads, as JSON"
     )
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
-    verb.set_defaults(act=_dumpcal)
+    verb.set_defaults(act=_dumpstate)
     verb = verbs.add_parser(
-        "restorecal",
-        help="compare a dumpcal file's calibration values with the analyzer's;"
+        "restorestate",
+        help="compare a dumpstate file's adjustable values with the analyzer's;"
         " with --confirm, set them",
     )
     verb.add_argument("file", type=Path)
     verb.add_argument("--confirm", action="store_true", help="set the values")
-    verb.set_defaults(act=_restorecal)
+    verb.set_defaults(act=_restorestate)
+    verb = verbs.add_parser(
+        "dumpcal",
+        help="write the configuration memory, 8 KiB: the serial number and the"
+        " calibration constants (takes 80 s)",
+    )
+    verb.add_argument("file", type=Path)
+    verb.set_defaults(act=_dumpcal)
     verb = verbs.add_parser("grab", help="write the screen, an SVG drawn from HP-GL")
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.add_argument("--hpgl", type=Path, metavar="FILE", help="the raw HP-GL too")

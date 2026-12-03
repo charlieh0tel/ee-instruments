@@ -91,9 +91,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   bounded wait; `peak()` is `MKPK HI`, `MKF?` and `MKA?`; `trace()` is 601
   points in format P (`TDF P`, `TRA?`), in the analyzer's amplitude unit;
   `preset()` is `IP`; `identity()`, `serial_number()` and
-  `firmware_revision()`; `plot()` is the display as HP-GL and `dump_calibration()`
-  the calibration values and state that have a query;
-  `restore_calibration()` sets those of them a command sets.  A device clear presets the analyzer, so opening
+  `firmware_revision()`; `plot()` is the display as HP-GL and `dump_state()`
+  the state and the values that have a query; `restore_state()` sets those
+  of them a command sets; `read_memory()` reads the configuration memory,
+  which holds the calibration constants, by undocumented commands.  A device clear presets the analyzer, so opening
   it sends none and keeps the front panel's setup; a sweep that timed out
   is cleared, and so preset.  A value out of range is clamped by the
   analyzer without an error, so the checks before sending are the only
@@ -321,16 +322,19 @@ trigger window is derived, what was verified on the scope) and
     line
   - `grab [FILE] [--hpgl FILE]` writes the screen as an SVG drawn from the
     HP-GL the analyzer plots (`PLOT`)
-  - `restorecal FILE [--confirm]` prints, for each calibration value a
+  - `restorestate FILE [--confirm]` prints, for each adjustable value a
     command sets (`RLCAL`, `SRCCRSTK`, `SRCFINTK`, `CNVLOSS`), what the
-    analyzer has and what a `dumpcal` file has; with `--confirm` it sets
+    analyzer has and what a `dumpstate` file has; with `--confirm` it sets
     them, refusing a file of another serial number.  `RLCAL` is then
     stored only at the front panel (CAL, REF LVL ADJ, STORE REF LVL)
-  - `dumpcal [FILE]` writes, as JSON, the calibration values that have a
-    query (`RLCAL`, the tracking generator's adjusts, the conversion loss,
-    the elapsed time), the frequency diagnostics and the state; not the
-    calibration constants the analyzer keeps inside, which have none:
-    `uv run hp_8560e dumpcal cal_backups/8560E_SN<serial>_<yyyymmdd>_cal_data.json`
+  - `dumpstate [FILE]` writes, as JSON, the state, the frequency
+    diagnostics and the values a query reads (`RLCAL`, the tracking
+    generator's adjusts, the conversion loss, the elapsed time)
+  - `dumpcal FILE` writes the configuration memory, 8 KiB, which holds the
+    serial number, the model and options and the calibration constants
+    (the frequency response correction); it is read a byte at a time with
+    the undocumented `ZSETADDR` and `ZRDWR?`, and takes 80 s:
+    `uv run hp_8560e dumpcal cal_backups/8560E_SN<serial>_<yyyymmdd>_eerom.bin`
 
 ## Network Analyzer Tools
 
