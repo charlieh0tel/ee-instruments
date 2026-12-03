@@ -50,6 +50,15 @@ manual's valid characters (p. 11-11) do not include.
   preset's start time is 0 (table A-1).  stimulus_values() is then each
   point's dBm or seconds, worked out from STAR?, STOP? and POIN?;
   frequencies_hz() refuses both sweeps, and so does the Touchstone file.
+- save_register() and recall_register() are SAVEn and RECAn, n from 1 to
+  5, each waited for (table 11-1).  A register holds the instrument
+  state with its frequency list, limit tables and titles, in memory kept
+  72 hours at least without power; a calibration that is on and the
+  memory traces are saved with it in memory lost at power off (p. 10-1,
+  10-2, 11-33).  A recall leaves the active channel not known.
+- The learn string, the state as one block (OUTPLEAS, INPULEAS;
+  p. 11-33), is not read or written here: it is in FORM1, binary behind
+  a header, which this driver cannot read.
 - S11, S21, S12 and S22 switch an HP 85046A/B S-parameter test set, which
   TESS? reports (appendix B).  With another test set S12 and S22 are for
   a device reversed by hand (p. 4-5), so measure_each() refuses forward
@@ -61,8 +70,8 @@ existing one on or off (CORR, appendix A).
 
 channel() is the active channel as this driver last made it, not as the
 analyzer reports it: 1 after preset() (table A-1), what set_channel() set,
-and None when not known, as on open.  The front panel can change it
-unseen.
+and None when not known, as on open or after recall_register().  The
+front panel can change it unseen.
 
 The manual does not say, so to check on an instrument:
 - whether the answer to OUTPERRO is one message, number then text, and
@@ -94,7 +103,9 @@ The manual does not say, so to check on an instrument:
 - whether STAR? and STOP? answer dBm in a power sweep and seconds, from 0
   to the sweep time, in a CW time sweep, as appendix A's note 2 has their
   ranges; whether a power sweep can go down, which set_power_sweep()
-  refuses; whether STAR above the stop it replaces is taken.
+  refuses; whether STAR above the stop it replaces is taken;
+- what RECAn of a register never saved does, and how long a save or a
+  recall with a calibration takes: REGISTER_WAIT_S bounds each.
 
 As a command, `hp_8753a VERB`: see main().
 """
@@ -547,6 +558,15 @@ def cw_time_commands(sweep: CwTimeSweep) -> list[str]:
     ]
 
 
+# The internal save/recall registers (p. 11-33; appendix A, SAVE/RECALL).
+REGISTERS = range(1, 6)
+# Each is followed by its register's number.
+SAVE_REGISTER = "SAVE"
+RECALL_REGISTER = "RECA"
+# How long a save or a recall may take.
+REGISTER_WAIT_S = 30.0
+
+
 class HP8753A(MessageInstrument, NetworkAnalyzer):
     # Appendix A's ranges.
     FREQUENCY_RANGE_HZ = (300e3, 3e9)
@@ -932,10 +952,33 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         """The frequency of a power or CW time sweep."""
         return self.get(CW_FREQUENCY_HZ)
 
+    def _check_register(self, register: int) -> None:
+        if register not in REGISTERS:
+            raise ValueError(
+                f"register {register}: not from {REGISTERS[0]} to {REGISTERS[-1]}"
+            )
+
+    def save_register(self, register: int) -> None:
+        """Save the instrument state in an internal register, replacing
+        what it held.  Raises InstrumentError if the analyzer reports an
+        error, TimeoutError if it is not done in REGISTER_WAIT_S."""
+        self._check_register(register)
+        self._complete(f"{SAVE_REGISTER}{register}", REGISTER_WAIT_S)
+        self.check_errors("save failed")
+
+    def recall_register(self, register: int) -> None:
+        """Make an internal register's state the analyzer's; the active
+        channel is then not known.  Raises as save_register() does."""
+        self._check_register(register)
+        self._channel = None
+        self._complete(f"{RECALL_REGISTER}{register}", REGISTER_WAIT_S)
+        self.check_errors("recall failed")
+
     def channel(self) -> int | None:
         """The active channel as last made here, by preset() or
-        set_channel(); None when not known.  Not read from the analyzer,
-        which has no query for it: the front panel can change it unseen."""
+        set_channel(); None when not known, as after recall_register().
+        Not read from the analyzer, which has no query for it: the front
+        panel can change it unseen."""
         return self._channel
 
     def stimulus_values(self) -> list[float]:
@@ -1154,6 +1197,14 @@ def _trace(vna: HP8753A, args: argparse.Namespace) -> None:
         print(value, point.real, point.imag)
 
 
+def _save_register(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.save_register(args.register)
+
+
+def _recall_register(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.recall_register(args.register)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 8753A network analyzer, by HP-IB.  Settings are"
@@ -1315,6 +1366,18 @@ def main(argv: list[str] | None = None) -> int:
         " in a power sweep, s in a CW time sweep), real and imaginary parts",
     )
     verb.set_defaults(act=_trace)
+    verb = verbs.add_parser(
+        "save-register", help="save the instrument state in an internal register"
+    )
+    verb.set_defaults(act=_save_register)
+    registers = [verb]
+    verb = verbs.add_parser(
+        "recall-register", help="recall the instrument state an internal register holds"
+    )
+    verb.set_defaults(act=_recall_register)
+    registers.append(verb)
+    for verb in registers:
+        verb.add_argument("register", type=int, choices=REGISTERS, metavar="N")
 
     args = parser.parse_args(argv)
     with HP8753A(pyvisa.ResourceManager("@py"), args.analyzer) as vna:
