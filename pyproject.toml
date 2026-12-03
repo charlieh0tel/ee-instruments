@@ -35,6 +35,7 @@ grab = ["beautifulsoup4", "requests"]
 plot = ["matplotlib", "pandas", "pyarrow"]
 
 [project.scripts]
+agilent_82357 = "ee_instruments.agilent_82357:main"
 cal_rf_sensor = "ee_instruments.cal_rf_sensor:main"
 check_sensors = "ee_instruments.check_sensors:main"
 canfd_eye_test = "ee_instruments.canfd_eye_test:main"
