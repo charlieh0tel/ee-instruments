@@ -1077,6 +1077,21 @@ def test_cli_cal_save_writes_the_calibration_with_the_date(
     )
 
 
+@pytest.mark.parametrize("sweep", ["LISFREQ", "POWS", "CWTIME"])
+def test_cli_cal_save_refuses_a_calibration_cal_restore_could_not_restore(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sweep: str
+) -> None:
+    file = tmp_path / "cal.json"
+    resource = holding()
+    resource.answers.update({"LINFREQ": "0", sweep: "1"})
+    with pytest.raises(
+        SystemExit, match="could not be restored: .*not a sweep over a frequency range"
+    ):
+        cli(monkeypatch, "cal-save", str(file), resource=resource)
+    assert not any("OUTPCALC" in message for message in resource.written)
+    assert not file.exists()
+
+
 def test_cli_cal_save_notes_a_response_standard(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
