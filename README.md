@@ -141,7 +141,14 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   most) save and recall the instrument state with its frequency list
   and limit tables; a calibration saved with it is lost at power off,
   and a recall leaves `channel()` `None`.  The learn string (`OUTPLEAS`)
-  is binary and is not read
+  is binary and is not read.  `set_limit_table()` replaces the active
+  channel's limit table (`LimitSegment`s: a stimulus value, upper and
+  lower limits and a `LimitType`, sloping, flat or point; 15 at most);
+  `set_limit_lines()`, `set_limit_test()` and `limits()` (a
+  `LimitState`); `limit_results()` (`OUTPLIML`: a `LimitPoint` a point,
+  pass, fail or untested, which `verdict()` sums up),
+  `limit_at_marker()` (`OUTPLIMM`) and `limit_failed()` (`ESB?`, either
+  channel, latched, cleared by the read)
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (THD, THD+N, SINAD, with its filters), nothing read back; refuses an
   integration time or aperture outside its limits; `configure_trigger()` also
@@ -400,6 +407,13 @@ trigger window is derived, what was verified on the scope) and
     and imaginary parts
   - `save-register N` and `recall-register N`, the internal registers 1
     to 5
+  - `limit-table [SEGMENT...] [--existing N]` replaces the active
+    channel's limit table; a segment is `STIMULUS:UPPER:LOWER[:TYPE]`
+    (sloping, flat or point; sloping unless told), none empties the
+    table, and `--existing` is as for `list-sweep`; `limit-lines on|off`
+    and `limit-test on|off`; `limit-results [--failures]` prints the
+    verdict (pass, fail or untested), then each point's stimulus value,
+    result and limits
 
 ## RF Sensor Calibration
 

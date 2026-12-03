@@ -59,6 +59,21 @@ manual's valid characters (p. 11-11) do not include.
 - The learn string, the state as one block (OUTPLEAS, INPULEAS;
   p. 11-33), is not read or written here: it is in FORM1, binary behind
   a header, which this driver cannot read.
+- set_limit_table() replaces the active channel's limit table by the
+  edit limits keys (p. 11-19, 11-20): EDITLIML, then SADD, the segment's
+  type (LIMTSL, LIMTFL or LIMTSP), LIMS, LIMU, LIML and SDON a segment,
+  then EDITDONE.  A table has 15 segments at most (p. 7-8); as with the
+  frequency list, the caller says how many it has.  A limit is within
+  +/-500 of the format's unit (appendix A, note 3); the stimulus value,
+  in the sweep's unit, is left to the analyzer to refuse.
+- limit_results() is OUTPLIML, a point's stimulus value, result (1 pass,
+  0 fail, -1 not tested) and upper and lower limits (appendix B);
+  limit_at_marker() is OUTPLIMM, the same at the active marker.
+  OUTPLIMF, the failed points only, is not read: nothing says how many
+  it sends.  limit_failed() is ESB?, event status register B, bits 3
+  and 4 (p. 11-20), which latch a failure and which reading clears; the
+  two are not told apart, since table 11-5 has bit 3 as channel 1 and
+  figure 11-6 has it as channel 2.
 - S11, S21, S12 and S22 switch an HP 85046A/B S-parameter test set, which
   TESS? reports (appendix B).  With another test set S12 and S22 are for
   a device reversed by hand (p. 4-5), so measure_each() refuses forward
@@ -105,7 +120,12 @@ The manual does not say, so to check on an instrument:
   ranges; whether a power sweep can go down, which set_power_sweep()
   refuses; whether STAR above the stop it replaces is taken;
 - what RECAn of a register never saved does, and how long a save or a
-  recall with a calibration takes: REGISTER_WAIT_S bounds each.
+  recall with a calibration takes: REGISTER_WAIT_S bounds each;
+- which of event status register B's bits 3 and 4 is which channel's
+  limit failure; whether OUTPLIMM answers four numbers, and what with no
+  marker on; whether LIMTSL, LIMTFL and LIMTSP are taken while a segment
+  is edited, as the example of p. 11-20 sends them, and whether a
+  stimulus value outside the sweep queues an error.
 
 As a command, `hp_8753a VERB`: see main().
 """
@@ -567,6 +587,160 @@ RECALL_REGISTER = "RECA"
 REGISTER_WAIT_S = 30.0
 
 
+# Limit lines and limit testing (p. 7-8 to 7-15, 11-19, 11-20; appendix A,
+# SYSTEM; appendix B).
+# The most segments a channel's limit table has (p. 7-8).
+MAX_LIMIT_SEGMENTS = 15
+# Lowest and highest limit, in the display format's unit (appendix A,
+# note 3).
+LIMIT_RANGE = (-500.0, 500.0)
+EDIT_LIMITS = "EDITLIML"
+# A segment's starting stimulus value, in the sweep's unit.
+LIMIT_STIMULUS = Parameter(header="LIMS", codec=DECIMAL)
+UPPER_LIMIT = Parameter(header="LIMU", codec=DECIMAL)
+LOWER_LIMIT = Parameter(header="LIML", codec=DECIMAL)
+LIMIT_LINES = Switch(header="LIMILINE")
+LIMIT_TEST = Switch(header="LIMITEST")
+OUTPUT_LIMIT_AT_MARKER = "OUTPLIMM"
+# Event status register B, which reading clears; read only.
+EVENT_STATUS_B = Parameter(header="ESB", codec=INT)
+# Its bits for a limit test failed, one a channel (p. 11-20).
+LIMIT_FAILED = 8 | 16
+
+
+class LimitType(StrEnum):
+    """How a limit segment runs to the next one (p. 7-15)."""
+
+    # Straight to the next segment's limits; flat if it is the last.
+    SLOPING = "sloping"
+    # At its own limits as far as the next segment.
+    FLAT = "flat"
+    # At its stimulus value only; it can end the segment before it.
+    POINT = "point"
+
+
+LIMIT_TYPES = {
+    LimitType.SLOPING: "LIMTSL",
+    LimitType.FLAT: "LIMTFL",
+    LimitType.POINT: "LIMTSP",
+}
+
+
+class LimitResult(StrEnum):
+    """What a limit test made of a point."""
+
+    PASS = "pass"
+    FAIL = "fail"
+    UNTESTED = "untested"
+
+
+# OUTPLIML's second number a point -> its result (appendix B).
+LIMIT_RESULTS = {1: LimitResult.PASS, 0: LimitResult.FAIL, -1: LimitResult.UNTESTED}
+
+
+@dataclass(frozen=True, kw_only=True)
+class LimitSegment:
+    """A segment of a limit table: the limits from a stimulus value, in
+    the sweep's unit, as far as the next segment's (p. 7-12).  Raises
+    ValueError for an upper limit below the lower: the analyzer would
+    make them the same (p. 7-14)."""
+
+    stimulus: float
+    # In the display format's unit.
+    upper: float
+    lower: float
+    # The preset's type (table A-1).
+    type: LimitType = LimitType.SLOPING
+
+    def __post_init__(self) -> None:
+        if self.upper < self.lower:
+            raise ValueError(f"upper limit {self.upper} below lower {self.lower}")
+
+    @classmethod
+    def about(
+        cls,
+        *,
+        stimulus: float,
+        middle: float,
+        delta: float,
+        type: LimitType = LimitType.SLOPING,
+    ) -> Self:
+        """The segment whose limits are `delta` above and below `middle`,
+        as the delta limits and middle value keys enter them (p. 7-14)."""
+        return cls(
+            stimulus=stimulus, upper=middle + delta, lower=middle - delta, type=type
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class LimitPoint:
+    """A point's limit test as the analyzer has it."""
+
+    # In the sweep's unit.
+    stimulus: float
+    result: LimitResult
+    upper: float
+    lower: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class LimitState:
+    """Whether the limit lines are displayed and the trace is tested
+    against them: either can be on without the other (p. 7-8)."""
+
+    lines: bool
+    test: bool
+
+
+def limit_table_commands(
+    segments: Sequence[LimitSegment], *, existing: int = 0
+) -> list[str]:
+    """What replaces a limit table of `existing` segments (p. 11-20).  A
+    segment added is a copy of another (p. 7-12), so each is given its
+    type and values; the upper limit before the lower, which then is
+    never above it."""
+    sent = [EDIT_LIMITS, *DELETE_FIRST * existing]
+    for segment in segments:
+        sent += [
+            ADD_SEGMENT,
+            LIMIT_TYPES[segment.type],
+            LIMIT_STIMULUS.command(segment.stimulus),
+            UPPER_LIMIT.command(segment.upper),
+            LOWER_LIMIT.command(segment.lower),
+            SEGMENT_DONE,
+        ]
+    return [*sent, EDIT_DONE]
+
+
+def limit_points(found: Sequence[float]) -> list[LimitPoint]:
+    """OUTPLIML's numbers, four a point, as points.  Raises ValueError
+    for a result that is not 1, 0 or -1."""
+    points = []
+    for stimulus, result, upper, lower in zip(
+        *(found[field::LIMIT_FIELDS] for field in range(LIMIT_FIELDS)), strict=True
+    ):
+        if result not in LIMIT_RESULTS:
+            raise ValueError(f"limit result {result}: not 1, 0 or -1")
+        points.append(
+            LimitPoint(
+                stimulus=stimulus,
+                result=LIMIT_RESULTS[int(result)],
+                upper=upper,
+                lower=lower,
+            )
+        )
+    return points
+
+
+def verdict(points: Sequence[LimitPoint]) -> LimitResult:
+    """Fail if any point failed; pass if none did and one passed."""
+    results = {point.result for point in points}
+    for result in (LimitResult.FAIL, LimitResult.PASS):
+        if result in results:
+            return result
+    return LimitResult.UNTESTED
+
+
 class HP8753A(MessageInstrument, NetworkAnalyzer):
     # Appendix A's ranges.
     FREQUENCY_RANGE_HZ = (300e3, 3e9)
@@ -974,6 +1148,65 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self._complete(f"{RECALL_REGISTER}{register}", REGISTER_WAIT_S)
         self.check_errors("recall failed")
 
+    def check_limit_table(self, segments: Sequence[LimitSegment]) -> None:
+        """Raises ValueError for a limit table outside the analyzer's
+        limits (p. 7-8, 7-13; appendix A, note 3)."""
+        if len(segments) > MAX_LIMIT_SEGMENTS:
+            raise ValueError(
+                f"{len(segments)} segments: more than {MAX_LIMIT_SEGMENTS}"
+            )
+        least, most = LIMIT_RANGE
+        for segment in segments:
+            if not least <= segment.lower <= segment.upper <= most:
+                raise ValueError(
+                    f"limits {segment.lower} to {segment.upper} not within"
+                    f" {least} to {most}"
+                )
+        stimuli = [segment.stimulus for segment in segments]
+        if len(set(stimuli)) != len(stimuli):
+            raise ValueError("more than one segment at a stimulus value")
+
+    def set_limit_table(
+        self, segments: Sequence[LimitSegment], *, existing: int = 0
+    ) -> None:
+        """Replace the active channel's limit table; no segments empty
+        it.  `existing` is how many segments the table has, deleted
+        first: none after a preset; no query reads it.  Raises ValueError
+        outside the analyzer's limits, before anything is sent."""
+        self.check_limit_table(segments)
+        if not 0 <= existing <= MAX_LIMIT_SEGMENTS:
+            raise ValueError(
+                f"{existing} existing segments: not from 0 to {MAX_LIMIT_SEGMENTS}"
+            )
+        self.set(*limit_table_commands(segments, existing=existing))
+
+    def set_limit_lines(self, on: bool) -> None:
+        """Display the active channel's limit lines, or not."""
+        self.set(LIMIT_LINES.command(on))
+
+    def set_limit_test(self, on: bool) -> None:
+        """Test the active channel's trace against its limits, or not."""
+        self.set(LIMIT_TEST.command(on))
+
+    def limits(self) -> LimitState:
+        return LimitState(lines=self.get(LIMIT_LINES), test=self.get(LIMIT_TEST))
+
+    def limit_results(self) -> list[LimitPoint]:
+        """Each point's limit test, of the active channel's trace."""
+        count = self.get(POINT_COUNT)
+        return limit_points(self._numbers(OUTPUT_LIMITS, LIMIT_FIELDS * count))
+
+    def limit_at_marker(self) -> LimitPoint:
+        """The limit test at the active marker."""
+        (point,) = limit_points(self._numbers(OUTPUT_LIMIT_AT_MARKER, LIMIT_FIELDS))
+        return point
+
+    def limit_failed(self) -> bool:
+        """Whether a limit test has failed, on either channel, since
+        this was last asked: event status register B latches it, and
+        reading the register clears all of it."""
+        return bool(self.get(EVENT_STATUS_B) & LIMIT_FAILED)
+
     def channel(self) -> int | None:
         """The active channel as last made here, by preset() or
         set_channel(); None when not known, as after recall_register().
@@ -1205,6 +1438,44 @@ def _recall_register(vna: HP8753A, args: argparse.Namespace) -> None:
     vna.recall_register(args.register)
 
 
+def _limit_segment(text: str) -> LimitSegment:
+    """A limit segment as the command takes it:
+    STIMULUS:UPPER:LOWER[:TYPE]."""
+    fields = text.split(":")
+    try:
+        stimulus, upper, lower = (float(field) for field in fields[:3])
+        (limit_type,) = fields[3:] or [LimitType.SLOPING]
+        return LimitSegment(
+            stimulus=stimulus, upper=upper, lower=lower, type=LimitType(limit_type)
+        )
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"{text!r}: {error}") from error
+
+
+def _limit_table(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.set_limit_table(args.segments, existing=args.existing)
+
+
+def _limit_lines(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.set_limit_lines(args.state == "on")
+
+
+def _limit_test(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.set_limit_test(args.state == "on")
+
+
+def _limit_results(vna: HP8753A, args: argparse.Namespace) -> None:
+    """The verdict is of every point, whichever are printed."""
+    state, points = vna.limits(), vna.limit_results()
+    print(
+        f"limit lines {'on' if state.lines else 'off'},"
+        f" limit test {'on' if state.test else 'off'}: {verdict(points)}"
+    )
+    for point in points:
+        if not args.failures or point.result is LimitResult.FAIL:
+            print(point.stimulus, point.result, point.upper, point.lower)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 8753A network analyzer, by HP-IB.  Settings are"
@@ -1378,6 +1649,44 @@ def main(argv: list[str] | None = None) -> int:
     registers.append(verb)
     for verb in registers:
         verb.add_argument("register", type=int, choices=REGISTERS, metavar="N")
+    verb = verbs.add_parser(
+        "limit-table", help="replace the active channel's limit table"
+    )
+    verb.add_argument(
+        "segments",
+        nargs="*",
+        type=_limit_segment,
+        metavar="SEGMENT",
+        help="STIMULUS:UPPER:LOWER[:TYPE], the type one of"
+        f" {', '.join(LimitType)} (default {LimitType.SLOPING}); none"
+        " empties the table; after -- if one starts with a minus",
+    )
+    verb.add_argument(
+        "--existing",
+        type=int,
+        default=0,
+        metavar="N",
+        help="segments the table has, deleted first (default %(default)s,"
+        " as after a preset)",
+    )
+    verb.set_defaults(act=_limit_table)
+    verb = verbs.add_parser("limit-lines", help="display the limit lines, or not")
+    verb.add_argument("state", choices=["on", "off"])
+    verb.set_defaults(act=_limit_lines)
+    verb = verbs.add_parser(
+        "limit-test", help="test the trace against its limits, or not"
+    )
+    verb.add_argument("state", choices=["on", "off"])
+    verb.set_defaults(act=_limit_test)
+    verb = verbs.add_parser(
+        "limit-results",
+        help="print pass, fail or untested, then a point's stimulus value,"
+        " result and upper and lower limits",
+    )
+    verb.add_argument(
+        "--failures", action="store_true", help="only the points that failed"
+    )
+    verb.set_defaults(act=_limit_results)
 
     args = parser.parse_args(argv)
     with HP8753A(pyvisa.ResourceManager("@py"), args.analyzer) as vna:
