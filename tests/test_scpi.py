@@ -1,5 +1,6 @@
 import logging
 import math
+from collections.abc import Callable
 from enum import StrEnum
 
 import pytest
@@ -12,20 +13,15 @@ from ee_instruments.scpi import (
     FLOAT,
     INT,
     MAX_ERRORS,
-    Comparison,
-    Mismatch,
-    Numeric,
     Parameter,
     ScpiError,
     ScpiInstrument,
-    Setting,
     SettingsMismatch,
     keyword,
     on_off,
     same_boolean,
     same_keyword,
     same_text,
-    starts_with,
 )
 
 RESOURCE = "TCPIP::instrument::inst0::INSTR"
@@ -187,18 +183,6 @@ def test_clear_errors_logs_what_it_drops(caplog: pytest.LogCaptureFixture) -> No
     assert not resource.errors
 
 
-SETTINGS = [
-    Setting.scpi("impedance", "INP1:IMP", "1e6", Numeric()),
-    Setting.scpi("coupling", "INP1:COUP", "DC", same_text),
-    Setting.scpi("filter", "INP1:FILT", "OFF", same_boolean),
-]
-
-
-def instrument_echo(header: str, value: str) -> str:
-    """How the instrument answers: numbers in scientific form, OFF as 0."""
-    return {"INP1:IMP": SCIENTIFIC, "INP1:FILT": "0"}.get(header, value)
-
-
 def test_set_sends_waits_and_checks_errors() -> None:
     resource = FakeResource()
     instrument = opened(resource)
@@ -219,50 +203,19 @@ def test_set_raises_on_a_refused_command() -> None:
         instrument.set("INP1:COUP DC", "INP1:FILT OFF")
 
 
-def test_apply_then_verify_matches() -> None:
-    resource = FakeResource(echo=instrument_echo)
-    instrument = opened(resource)
-    instrument.apply(SETTINGS)
-    assert [s.command for s in SETTINGS] == resource.written[-5:-2]
-    assert instrument.verify(SETTINGS) == []
-
-
-def test_verify_reports_a_mismatch() -> None:
-    resource = FakeResource(echo=instrument_echo)
-    instrument = opened(resource)
-    instrument.apply(SETTINGS)
-    resource.answers["INP1:COUP?"] = "AC"
-    assert instrument.verify(SETTINGS) == [Mismatch("coupling", "DC", "AC")]
-
-
-def test_apply_raises_on_a_refused_setting() -> None:
-    resource = FakeResource()
-    resource.refused.add("INP1:FILT")
-    instrument = opened(resource)
-    with pytest.raises(ScpiError, match="Undefined header"):
-        instrument.apply(SETTINGS)
-
-
 @pytest.mark.parametrize(
     ("compare", "expected", "actual", "same"),
     [
-        (Numeric(), "1e6", SCIENTIFIC, True),
-        (Numeric(), "1e6", "50", False),
-        (Numeric(), "1e6", "fast", False),
-        (Numeric(abs_tol=0.0025), "1.437", "+1.43500E+000", True),
-        (Numeric(abs_tol=0.0025), "1.437", "+1.44000E+000", False),
         (same_text, "POS", "pos\n", True),
         (same_text, "TINT 1,2", '"TINT 1,2"', True),
         (same_text, "POS", "NEG", False),
         (same_boolean, "OFF", "0", True),
         (same_boolean, "ON", "0", False),
         (same_boolean, "OFF", "maybe", False),
-        (starts_with, "TINT", '"TINT (@1),(@2)"', True),
-        (starts_with, "TINT", '"FREQ (@1)"', False),
     ],
 )
 def test_comparisons(
-    compare: Comparison, expected: str, actual: str, same: bool
+    compare: Callable[[str, str], bool], expected: str, actual: str, same: bool
 ) -> None:
     assert compare(expected, actual) == same
 
@@ -282,58 +235,6 @@ def test_comparisons(
 )
 def test_same_keyword(expected: str, actual: str, same: bool) -> None:
     assert same_keyword(expected, actual) is same
-
-
-# A setting of each kind, as the instrument already has them: AUTO ON,
-# MODE FAST.
-AUTO_ON = Setting.scpi("auto", "AUTO", "ON", same_boolean)
-MODE_FAST = Setting.scpi("mode", "MODE", "FAST", same_text)
-
-
-def test_set_changed_and_verify_writes_nothing_already_set() -> None:
-    resource = FakeResource()
-    resource.answers.update({"AUTO?": "1", "MODE?": "fast"})
-    instrument = opened(resource)
-    first = len(resource.written)
-    instrument.set_changed_and_verify([AUTO_ON, MODE_FAST])
-    assert resource.written[first:] == ["AUTO?", "MODE?", "AUTO?", "MODE?"]
-
-
-def test_set_changed_and_verify_writes_only_what_differs() -> None:
-    resource = FakeResource()
-    resource.answers.update({"AUTO?": "0", "MODE?": "FAST"})
-    instrument = opened(resource)
-    first = len(resource.written)
-    instrument.set_changed_and_verify([AUTO_ON, MODE_FAST])
-    commands = [w for w in resource.written[first:] if not w.endswith("?")]
-    assert commands == ["AUTO ON"]
-    # Read first, then written, then the queue checked, then all verified.
-    assert resource.written[first : first + 2] == ["AUTO?", "AUTO ON"]
-    assert resource.written[-2:] == ["AUTO?", "MODE?"]
-
-
-def test_set_changed_and_verify_raises_on_a_mismatch() -> None:
-    resource = FakeResource(echo=lambda header, value: "OFF")
-    resource.answers["AUTO?"] = "OFF"
-    instrument = opened(resource)
-    with pytest.raises(SettingsMismatch, match="auto: expected ON, read OFF"):
-        instrument.set_changed_and_verify([AUTO_ON])
-
-
-def test_set_changed_and_verify_raises_on_a_refusal() -> None:
-    resource = FakeResource()
-    resource.answers["AUTO?"] = "0"
-    resource.refused.add("AUTO")
-    instrument = opened(resource)
-    with pytest.raises(ScpiError, match="settings refused"):
-        instrument.set_changed_and_verify([AUTO_ON])
-
-
-def test_set_and_verify_raises_on_a_mismatch() -> None:
-    resource = FakeResource(echo=lambda header, value: "OFF")
-    instrument = ScpiInstrument(FakeManager(resource), SOCKET).open()
-    with pytest.raises(SettingsMismatch, match="auto: expected ON, read OFF"):
-        instrument.set_and_verify([Setting.scpi("auto", "AUTO", "ON", same_text)])
 
 
 @pytest.mark.parametrize("on", [False, True])

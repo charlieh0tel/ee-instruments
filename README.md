@@ -124,12 +124,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 - **scpi** -- `ScpiInstrument`, the base for SCPI drivers: device clear,
   stale-output flush and error-queue drain on open; `reset()` (`*RST`,
   waited for); `settle()`, a device
-  clear after a timed-out read, tried twice for an E5810A gateway; settings
-  as data, with `apply()`, `verify()` (a list of mismatches) and
-  `set_and_verify()` (raises `SettingsMismatch` on a difference), and
-  `set_changed_and_verify()`, which reads each setting first and sends only
-  those that differ, for non-volatile settings; `set()` sends commands,
-  waits and raises on a refusal, with nothing read back; a `Parameter` is a
+  clear after a timed-out read, tried twice for an E5810A gateway; `set()`
+  sends commands, waits and raises on a refusal, with nothing read back; a
+  `Parameter` is a
   header and a `Codec` (`FLOAT`, `INT`, `BOOL`, `keyword(Enum)`) that makes
   a typed value's command and parses its answer, read with `get()`;
   `expect()` reads one back and raises `SettingsMismatch` unless it is

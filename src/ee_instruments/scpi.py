@@ -1,4 +1,4 @@
-"""A SCPI instrument over pyvisa, with its settings as data.
+"""A SCPI instrument over pyvisa, with its settings as typed parameters.
 
 Resources: a raw socket is `TCPIP::<host>::5025::SOCKET`; a GPIB instrument
 behind a LAN gateway is `TCPIP::<gateway>::gpib0,<address>::INSTR`.
@@ -18,7 +18,7 @@ device clear, tried a second time if it fails (settle()).
 
 import logging
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, ClassVar, Generic, Protocol, Self, TypeVar, runtime_checkable
@@ -67,31 +67,6 @@ class ResourceOpener(Protocol):
     def open_resource(self, resource_name: str, **kwargs: Any) -> object: ...
 
 
-class Comparison(Protocol):
-    """Whether an instrument's answer matches the value expected."""
-
-    def __call__(self, expected: str, actual: str) -> bool: ...
-
-
-@dataclass(frozen=True)
-class Numeric:
-    """Numbers, in any SCPI format: +1.00000E+006 matches 1e6."""
-
-    abs_tol: float = 0.0
-    rel_tol: float = 1e-9
-
-    def __call__(self, expected: str, actual: str) -> bool:
-        try:
-            return math.isclose(
-                float(expected),
-                float(actual),
-                rel_tol=self.rel_tol,
-                abs_tol=self.abs_tol,
-            )
-        except ValueError:
-            return False
-
-
 def _text(value: str) -> str:
     return value.strip().strip('"').strip().upper()
 
@@ -99,11 +74,6 @@ def _text(value: str) -> str:
 def same_text(expected: str, actual: str) -> bool:
     """Case-insensitive, quotes and surrounding blanks ignored."""
     return _text(expected) == _text(actual)
-
-
-def starts_with(expected: str, actual: str) -> bool:
-    """The answer begins with the expected text, as same_text compares."""
-    return _text(actual).startswith(_text(expected))
 
 
 def _short_form(mnemonic: str) -> str:
@@ -137,9 +107,6 @@ def same_boolean(expected: str, actual: str) -> bool:
     """OFF matches 0 and ON matches 1."""
     want, got = _BOOLEANS.get(_text(expected)), _BOOLEANS.get(_text(actual))
     return want is not None and want == got
-
-
-EXACT = Numeric()
 
 
 @dataclass(frozen=True)
@@ -218,24 +185,8 @@ class Parameter(Generic[T]):
 
 
 @dataclass(frozen=True)
-class Setting:
-    """One instrument setting: how to set it and how to check it."""
-
-    name: str
-    command: str
-    query: str
-    expected: str
-    compare: Comparison
-
-    @classmethod
-    def scpi(cls, name: str, header: str, value: object, compare: Comparison) -> Self:
-        """The usual form: `HEADER VALUE` sets it, `HEADER?` reads it back."""
-        return cls(name, f"{header} {value}", f"{header}?", str(value), compare)
-
-
-@dataclass(frozen=True)
 class Mismatch:
-    """A setting whose read-back differs from what was set."""
+    """A setting that reads back otherwise than expected."""
 
     name: str
     expected: str
@@ -420,37 +371,3 @@ class ScpiInstrument:
         if (actual := self.get(parameter)) != value:
             mismatch = Mismatch(parameter.header, str(value), str(actual))
             raise SettingsMismatch(self.resource_name, [str(mismatch)])
-
-    def apply(self, settings: Iterable[Setting]) -> None:
-        """Send each setting; raises ScpiError if any was refused."""
-        self.set(*(setting.command for setting in settings))
-
-    def verify(self, settings: Iterable[Setting]) -> list[Mismatch]:
-        """Read each setting back; returns those that differ."""
-        mismatches = []
-        for setting in settings:
-            actual = self.query(setting.query)
-            if not setting.compare(setting.expected, actual):
-                mismatches.append(Mismatch(setting.name, setting.expected, actual))
-        return mismatches
-
-    def set_and_verify(self, settings: list[Setting]) -> None:
-        """apply() then verify(); raises ScpiError if any setting is refused,
-        SettingsMismatch if any reads back otherwise."""
-        self.apply(settings)
-        self._check_settings(settings)
-
-    def set_changed_and_verify(self, settings: list[Setting]) -> None:
-        """As set_and_verify(), but each setting is read first, in order, and
-        sent only if it differs: for settings kept in non-volatile memory."""
-        for setting in settings:
-            if not setting.compare(setting.expected, self.query(setting.query)):
-                self.apply([setting])
-        self._check_settings(settings)
-
-    def _check_settings(self, settings: list[Setting]) -> None:
-        """Raises SettingsMismatch if any setting reads back otherwise."""
-        if mismatches := self.verify(settings):
-            raise SettingsMismatch(
-                f"{self.resource_name}: settings differ", [str(m) for m in mismatches]
-            )
