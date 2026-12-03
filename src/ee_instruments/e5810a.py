@@ -12,7 +12,8 @@ tests/e5810a/ has copies.  Nothing here uses VXI-11.
   (I/O timeout, LAN keepalive, GPIB address).  Plain GETs.
 - list: the SICL addresses in the `devices` list of
   `/html/instrumentspage.html`, which is what the gateway found last; a
-  plain GET, and no scan.
+  plain GET, with no query, so no button of the page is pressed.  That
+  the gateway then drives nothing on the bus is not checked (below).
 - find: that page's Find button.  Its form (`deviceform`, method GET, no
   action, so the page's own address) is submitted with the hidden field
   `whichbutton` set to `find`; the other fields are `devices` (the address
@@ -288,7 +289,8 @@ def status(host: str = DEFAULT_HOST) -> Status:
 
 
 def listed(host: str = DEFAULT_HOST) -> tuple[Instrument, ...]:
-    """The instruments the gateway found last; nothing is scanned."""
+    """The instruments the gateway found last, by a plain GET of the
+    instruments page: no scan is asked for."""
     return parse_instruments(fetch(host, INSTRUMENTS_PAGE), host)
 
 
@@ -342,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_status)
     verb = verbs.add_parser(
-        "list", help="the instruments the gateway found last; no scan"
+        "list", help="the instruments the gateway found last; asks for no scan"
     )
     verb.set_defaults(act=_list)
     verb = verbs.add_parser(
