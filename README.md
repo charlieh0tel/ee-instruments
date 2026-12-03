@@ -737,8 +737,8 @@ trigger window is derived, what was verified on the scope) and
     `drain` (print the answers left unread from before, which opening
     read), `preset`, `state` (the sweep read back)
   - `sweep --center HZ --span HZ` or `--start HZ --stop HZ`, with
-    `--reference-level DBM`, `--detector` (`normal`, `"positive peak"`,
-    `"negative peak"`, `sample`), `--attenuation DB`, `--rbw HZ`,
+    `--reference-level DBM`, `--detector` (`normal`, `positive-peak`,
+    `negative-peak`, `sample`), `--attenuation DB`, `--rbw HZ`,
     `--vbw HZ`, `--sweep-time S` (each coupled when not given) and
     `--timeout S`: sets the sweep, takes it and prints its peak; `peak` prints
     the trace's highest point

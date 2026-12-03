@@ -670,6 +670,27 @@ def test_cli_sweep_sets_takes_and_prints_the_peak(
 
 
 @pytest.mark.parametrize(
+    ("detector", "sent"),
+    [("positive-peak", "DET POS;"), ("negative-peak", "DET NEG;")],
+)
+def test_cli_sweep_takes_a_detector_hyphenated(
+    monkeypatch: pytest.MonkeyPatch, detector: str, sent: str
+) -> None:
+    frequencies = ["--center", "300e6", "--span", "1e6", "--timeout", "5"]
+    assert (
+        sent in cli(monkeypatch, "sweep", *frequencies, "--detector", detector).written
+    )
+    with pytest.raises(SystemExit):
+        cli(
+            monkeypatch, "sweep", *frequencies, "--detector", detector.replace("-", " ")
+        )
+
+
+def test_no_detector_has_a_blank_or_an_underscore() -> None:
+    assert not [d for d in Detector if " " in d or "_" in d]
+
+
+@pytest.mark.parametrize(
     "arguments",
     [["--center", "300e6"], ["--start", "1e6", "--span", "1e6"], []],
 )
