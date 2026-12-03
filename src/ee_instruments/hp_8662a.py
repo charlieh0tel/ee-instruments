@@ -28,6 +28,10 @@ class HP8662A(Connection, SignalGenerator):
     ABORT_CHANNEL = False
 
     FREQUENCY_RANGE_HZ = (10e3, 1280e6)
+    # Not the data sheet's, which gives the 8662A's level range as +13 to
+    # -139.9 dBm (third_party/hp/8662a-8663a-data-sheet.pdf, "Level
+    # Range"): this takes levels to +19.9 dBm, which the data sheet does not
+    # specify, and refuses those below -129.9 dBm, which it does.
     POWER_RANGE_DBM = (-129.9, 19.9)
     # Internal FM rate, Hz -> its program code: the only two the 8662A has
     # (quick reference guide, "HP-IB Program Codes").
