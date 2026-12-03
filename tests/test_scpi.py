@@ -360,6 +360,15 @@ def test_errors_drains_the_queue() -> None:
     assert instrument.errors() == []
 
 
+@pytest.mark.parametrize("answer", ["", "No error", "+1.0E-03"])
+def test_an_error_answer_without_a_code_names_the_resource(answer: str) -> None:
+    resource = FakeResource()
+    instrument = opened(resource)
+    resource.errors.append(answer)
+    with pytest.raises(ValueError, match=f"{RESOURCE}: SYST:ERR. answered"):
+        instrument.errors()
+
+
 def test_an_endless_error_queue_raises() -> None:
     resource = FakeResource()
     instrument = opened(resource)
