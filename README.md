@@ -389,6 +389,10 @@ linux-gpib's own udev rules, if installed, upload the firmware with
 `fxload`, and the kernel's `agilent_82357a` module then holds the adapter;
 this module detaches it.
 
+[docs/agilent_82357_protocol.md](docs/agilent_82357_protocol.md) is the
+adapters' USB protocol and hardware model as read from the two firmware
+images, with what to check on an adapter and what follows for the driver.
+
 [tools/agilent_82357_listing.py](tools/agilent_82357_listing.py) prints an
 annotated disassembly of either firmware image.  It runs `dis51` (Debian
 package `dis51`) from the entry points in an annotation file and applies
