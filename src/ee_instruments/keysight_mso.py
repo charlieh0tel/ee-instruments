@@ -113,16 +113,18 @@ CAN_BIT_RATE_RANGE = (10_000, 4_000_000)
 CAN_BIT_RATE_ALSO = 5_000_000
 CAN_FD_BIT_RATE_RANGE = (10_000, 10_000_000)
 # Sample points the decoder takes, percent of a bit (pp. 933 and 935).  The
-# guide gives the data phase's as even percentages; a 4054A took 75.
+# guide gives the data phase's as even percentages; a 4054A queued no error
+# for 75.
 CAN_SAMPLE_POINT_RANGE_PCT = (30.0, 90.0)
 # Points of an arbitrary waveform the generator uses (p. 858).
 WGEN_MAX_POINTS = 8192
 # The serial bus the CAN decoder runs on, of two.
 CAN_BUS = "SBUS1"
-# A CAN channel's volts per division, and the magnitude of its offset, as the
-# eye-test masks set them: the dominant level on screen.  *RST leaves 5 V/div
-# times the probe ratio: at 10:1 an ADC step is ~1.6 V and the decoder sees
-# nothing.
+# A CAN channel's volts per division, as the eye-test masks set it, and the
+# magnitude of its offset, which puts the dominant level on screen: the
+# dominant-high mask's offset, and not the dominant-low mask's -1.6 V.  *RST
+# leaves 5 V/div times the probe ratio: at 10:1 an ADC step is ~1.6 V and
+# the decoder sees nothing.
 CAN_SCALE_V = 0.6
 # Rise times from 10% to 90% of the swing: the scope's standard thresholds.
 THRESHOLDS = ":MEAS:DEF THR,STAN"
@@ -1070,9 +1072,10 @@ class KeysightMSO(ScpiInstrument):
         )
 
     def set_canfd_channel(self, *, channel: int, dominant_high: bool) -> None:
-        """A differential probe on a CAN bus, as the eye-test masks set the
-        channel: 600 mV/div, the dominant level on screen, no bandwidth
-        limit."""
+        """A differential probe on a CAN bus: 600 mV/div and no bandwidth
+        limit, as the eye-test masks set the channel, and an offset of 600 mV
+        toward the dominant level, which is then on screen (the dominant-low
+        mask's own offset is -1.6 V)."""
         self.set(
             *_can_vertical_commands(channel, dominant_high),
             _bandwidth_limit(channel).command(False),

@@ -24,7 +24,7 @@ Everything runs from the repo root (`/home/ch/src/ee-instruments`) with
   tool defaults (L-H, `--impedance 50`, `--probe 10`)
 - Probe: Keysight N2792A differential probe, the one normally used. 10:1,
   high impedance at the bus (it is what loads the CAN bus); its output needs
-  the scope's 50 Ω input. It has no AutoProbe, so the scope reports probe
+  the scope's 50 ohm input. It has no AutoProbe, so the scope reports probe
   `NONE` and the tools set ratio and impedance; it takes its own power. If
   the user names a different probe, set `--probe` and `--impedance` to suit
   it and describe that probe in the report instead.
@@ -118,8 +118,8 @@ running eye test is turned off over SCPI. So:
    End with what to check next. Always consider: finding which node sends
    the failing frames (stop on mask failure, read the ID from the decoder
    list), capturing one failing waveform to confirm BRS alignment,
-   termination (about 60 Ω across CAN_H/CAN_L, bus off; if the user
-   measured it, use the value instead of suggesting it: at 60 Ω look to
+   termination (about 60 ohm across CAN_H/CAN_L, bus off; if the user
+   measured it, use the value instead of suggesting it: at 60 ohm look to
    stubs, connectors and bus capacitance for ringing and slow recessive
    edges) and stubs, and
    single-ended CAN_H and CAN_L measurements to tell a slow edge on one wire
@@ -140,7 +140,7 @@ running eye test is turned off over SCPI. So:
        --param "Nominal sample point=70-80 %" --param "Data sample point=75 %" \
        --param "Polarity=L-H (dominant low)" \
        --param "Probe=N2792A differential, 10:1, high impedance at the bus" \
-       --param "Scope input=50 Ω (terminates the probe output)" \
+       --param "Scope input=50 ohm (terminates the probe output)" \
        --param "Mask=<the .msk file name>" --param "Duration=<seconds> s" \
        --param "Trigger=<LO-HI> ns at <L> V, set from measured BRS widths" \
        --param "Trigger check=<brs> of <N> on BRS, <wrong> wrong" \
@@ -148,7 +148,7 @@ running eye test is turned off over SCPI. So:
    ```
    Set the `--param` values to what was actually run, and add one per bench
    measurement the user gave, e.g.
-   `--param "Termination=60 Ω measured (CAN_H to CAN_L, bus off)"`.
+   `--param "Termination=60 ohm measured (CAN_H to CAN_L, bus off)"`.
 
 6. **Publish.** Call the Artifact tool with `action: "quickstart"` and
    `intent: "other"` first, as its rules require for a new artifact. The
