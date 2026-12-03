@@ -230,20 +230,9 @@ def report_channel(counter: TimeIntervalCounter, c: int, wanted: Channel) -> Non
         logger.warning("%s CH%d: %s", counter.MODEL, c, difference)
 
 
-def report_reference(counter: TimeIntervalCounter, wanted: Reference) -> None:
-    """Print the timebase as read back, and warn if it is not `wanted` or
-    the counter selects it itself."""
-    actual = counter.reference()
-    print(f"{counter.MODEL} has timebase {actual.name.lower()}")
-    if actual is not wanted:
-        logger.warning(
-            "%s: timebase %s, not %s",
-            counter.MODEL,
-            actual.name.lower(),
-            wanted.name.lower(),
-        )
-    if counter.reference_auto():
-        logger.warning("%s: automatic timebase selection on", counter.MODEL)
+def report_reference(counter: TimeIntervalCounter) -> None:
+    """Print the timebase as read back; the driver has checked it."""
+    print(f"{counter.MODEL} has timebase {counter.reference().name.lower()}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -317,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
         if not (function := counter.function()).startswith(TIME_INTERVAL):
             logger.warning("%s: function %s", args.model, function)
         if reference is not None:
-            report_reference(counter, reference)
+            report_reference(counter)
         for c, wanted in measurement.channels().items():
             report_channel(counter, c, wanted)
         for _ in range(args.readings):

@@ -8,6 +8,8 @@ raises ScpiError if the counter queues an error; nothing is read back, so a
 value the counter rounds (a level, to its step) is taken without complaint.
 The getters read what the counter has: channel_state(), arm(), function(),
 reference(), reference_auto().
+The timebase is the exception: it is set once and every reading depends on
+it, so it is read back and a difference raises SettingsMismatch.
 
 A measurement's timebase, when given, is set explicitly with automatic
 selection off: an external reference that fails would otherwise go unnoticed.
@@ -345,8 +347,9 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
             self._set_reference(measurement.reference)
 
     def set_reference(self, reference: Reference) -> None:
-        """Set the timebase alone, with no abort or reset, then check an
-        external reference; raises as configure() does.  After
+        """Set the timebase alone, with no abort or reset, read it back
+        (SettingsMismatch if it is otherwise), then check an external
+        reference; raises as configure() does.  After
         NoExternalReference the counter is still on the external timebase,
         and measures nothing until a signal is there."""
         self._check_model()
@@ -359,7 +362,12 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
                 # Read to spare the non-volatile memory a write, not to
                 # verify one.
                 for target in targets:
-                    if self.get(target.parameter) != target.value:
+                    # Under automatic selection the source read is the
+                    # counter's choice, and turning the selection off goes
+                    # back to the source last set: so the source is then
+                    # written whatever it reads.
+                    chosen = target.parameter is REFERENCE and self.reference_auto()
+                    if chosen or self.get(target.parameter) != target.value:
                         self.set(target.command())
             else:
                 self.set(*(target.command() for target in targets))
@@ -371,6 +379,9 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
                     f"{self.resource_name}: {NO_REFERENCE}", error.errors
                 ) from error
             raise
+        # Set once, and every reading after depends on it: so read back.
+        for target in targets:
+            self.expect(target.parameter, target.value)
         if reference is Reference.EXTERNAL:
             self.check_reference()
 
