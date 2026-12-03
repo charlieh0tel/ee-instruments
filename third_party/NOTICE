@@ -134,6 +134,12 @@ In `keysight/`.
                              number 08560-90171, May 2010, as
                              keysight.com serves it (asset 9018-01029).
                              SHA-256 3c95262f7f5ac6fdc86502382c0a19e5d1828fdccdb92a4258c6370699cbbf5b.
+  08560-90157.pdf            "HP 8560E and 8560EC Spectrum Analyzers
+                             Service Guide", manufacturing part number
+                             08560-90157, December 1999.  What the
+                             EEROM and the battery-backed RAM hold, the
+                             error codes, the battery (BT1).
+                             SHA-256 a2828dbddd40529d9331a18cc1c2caeebd3c434949fe1f29cb91165d2d812acd.
   5991-2367EN.pdf            "Compatibility and Differences: 34461A and
                              34401A Digital Multimeters", application
                              note 5991-2367EN, June 26, 2019.
