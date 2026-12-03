@@ -1,0 +1,40 @@
+HP 8560E configuration memory backup
+
+Instrument:   HP8560E,002,007,UK6  (ID?); serial number 3517A01898 (SER?);
+              firmware 971024 (REV?)
+Interface:    E5810 LAN/GPIB gateway 10.0.1.162, gpib0,11 (VXI-11)
+Read:         2026-12-02, addresses 0xFF0000 to 0xFF1FFF, with the undocumented
+              commands ZSETADDR and ZRDWR?: "ZSETADDR 16711680;" (the address,
+              in decimal) once, then "ZRDWR?;" 8192 times, each answering one
+              byte in decimal and advancing the address.  Read twice, 4.5
+              minutes a pass; the two passes are identical.  ERR? listed only
+              718 (battery) before and after.
+File:         8560E_SN3517A01898_20261202_eerom.bin, the 8192 bytes in address
+              order
+sha256:       88a1e0cb55fd1aa68e0de2de0d14cf83f48889812c3782daa1c5a704564064f9
+
+The commands and the address range are not in HP's manuals.  They are from
+the EEVblog thread "HP856xE hackers' corner" (kirill_ka, 2018), which found
+them on an 8561E and calls 0xFF0000-0xFF2000 the "Config EEPROM": serial
+number, options and calibration constants.  That thread's author was not sure
+whether the range is the EEROM itself or the processor's copy of it; this
+backup does not settle it.
+
+What is in it:
+  0xFF0000-0xFF0012  19 bytes of data, the rest of the first 3.7 KiB 0xFF
+  0xFF0EB4-0xFF101F  data including the text "FREE"; at 0xFF1000 the serial
+                     number "3517A01898" and at 0xFF100C "HP8560E,002,007,UK6"
+  0xFF1058-0xFF18CF  data including runs of three-byte entries (00 0A 1A,
+                     00 0A 0F, ...), as the thread describes the flatness
+                     data: a band byte and a two-byte DAC value
+  0xFF1FFE           one byte
+The EEROM holds the frequency response correction (RF gain DAC values), the
+LO distribution amplifier's DAC values, the elapsed time, focus and
+intensity, and the serial number, model and options (service guide
+08560-90157, chapters 6 and 9).
+
+Restore: not tried, and no procedure is known.  The thread says ZRDWR with a
+value writes a byte and treats EEROM addresses specially; the EEROM is write
+protected by the WR PROT/WR ENA jumper on the A2 controller (service guide,
+"Service Cal Data Softkey Menus").  The values can be entered at the front
+panel with that jumper at WR ENA: CAL, MORE 1 OF 2, SERVICE CAL DATA.
