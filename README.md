@@ -96,6 +96,10 @@ imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
   - A timeout is `VisaIOError` `VI_ERROR_TMO`; an infinite timeout is a
     wait of 24.8 days; an attribute that is not supported is
     `VI_ERROR_NSUP_ATTR`.
+  - `write()` and `query()` end what they send with CR LF, pyvisa's
+    default `write_termination`, where `Agilent82357`'s resources add
+    nothing: a driver sets `write_termination` itself.  `read()` strips
+    nothing unless `read_termination` is set.
   - An INSTR has `write`, `read`, `query`, `read_raw`, `read_bytes`,
     `write_raw`, `clear` (SDC), `read_stb` (a serial poll),
     `assert_trigger` (GET), `control_ren` (all modes, go to local among
@@ -520,17 +524,21 @@ Manuals are in [third_party/](third_party/); see its
   `find` and `load-firmware` were tried on both models, before `find` read
   serial numbers; `query` was tried as it was before it went through the
   pyvisa backend, and not since:
-  - `find` lists the adapters, each with or without firmware, with its
-    USB serial number (which it has only with firmware) and port
+  - `find` lists the adapters: for each that has firmware its board
+    number as the pyvisa backend numbers them by default, then model,
+    state, USB serial number (the firmware's placeholder and one not read
+    are said to be so) and USB port; one without firmware has no board
+    number yet, and nothing is uploaded
   - `load-firmware [FILE] [--model 82357A|82357B]` uploads the firmware to
     an adapter that has none (twice to an 82357B, which takes two uploads)
     and waits for it to come back
-  - `query ADDRESS COMMAND [--board N] [--timeout S]` sends one command
-    to one primary address and prints the answer; a command nobody takes,
-    or no answer, is a line on stderr and exit status 1.  It goes through
-    the pyvisa backend (`pyvisa_agilent82357`): `--board` is the backend's
-    board number (default 0), firmware is uploaded to every adapter
-    without it, the bus is reset (IFC) and no device clear is sent
+  - `query ADDRESS COMMAND [--board N | --serial S] [--timeout S]` sends
+    one command to one primary address and prints the answer; a command
+    nobody takes, or no answer, is a line on stderr and exit status 1.  It
+    goes through the pyvisa backend (`pyvisa_agilent82357`): `--board` is
+    the backend's board number (default 0) and `--serial` the adapter's
+    serial number instead, firmware is uploaded to every adapter without
+    it, the bus is reset (IFC) and no device clear is sent
   - `load-firmware` and `Agilent82357` take one adapter of a model at a
     time; with one of each, `--model` (or `Agilent82357(model=...)`) says
     which
