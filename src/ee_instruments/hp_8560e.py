@@ -30,30 +30,32 @@ the 8564E and 8565E have 60 dB of attenuation.  Option 103 has no resolution
 bandwidth below 10 Hz.  An 8560E whose serial number prefix is below 3424A
 sweeps a span in 100 s at most.
 
-Not tried on an instrument.  To check on one:
+Tried on an 8560E (options 002 and 007, firmware 971024) through an E5810A:
 
-- that it answers at all through an E5810A, and the form of its numbers;
-- that a device clear presets it, and how long it is deaf after one;
-- that `ERR?` after a refused command lists a code, and what it lists after
-  a device clear or a preset (persistent errors are listed again);
-- that `DONE?` after `TS` is answered only once the sweep is done, and
-  that a device clear ends a sweep that waits for a trigger;
-- that `RL` with `DBM` sets dBm whatever the amplitude unit;
-- that a number with a decimal point and an exponent (`ST 5E-05S`) is taken;
-- that `DET` after a video bandwidth below 300 Hz, which selects the sample
-  detector, sets the detector asked for;
-- that `FA?` and `FB?` leave the frequencies as they were (`SP?` selects
-  center and span; the manual does not say what these do);
-- that `TRA?` answers 601 numbers, comma separated, in one message, and
-  what it answers for a sweep time below 30 ms, which without Option 007
-  is not digitized (the manual says the answer is then an older trace);
-- `MKF?` in zero span.
+- every command and getter here; a sweep, its peak and its 601-point trace,
+  which takes 1.1 s to read; zero span, where `FA?` and `FB?` both answer
+  the center frequency;
+- a value out of range is taken without an error and clamped or rounded
+  (`CF 5GHZ` gives 2.9 GHz, `RL 50DBM` 30 dBm, `RB 12345HZ` 10 kHz,
+  `AT 15DB` 20 dB), so the checks made before sending are the only ones;
+  `ST 5000S` is taken as it is;
+- an unknown command lists error 112;
+- `ERR?` lists a hardware error that persists at every reading (this
+  analyzer's is 718, its battery), so errors() reports only the programming
+  errors, 100 to 199, and logs the others once;
+- `DET NRM` after a video bandwidth of 100 Hz leaves the normal detector;
+- a sweep that timed out is ended by the device clear, which presets the
+  analyzer.
+
+Not tried: a signal at the input, an amplitude unit other than dBm, a sweep
+waiting for an external trigger.
 
 The manual has no query for whether the attenuation, a bandwidth or the sweep
 time is coupled (AUTO) or manual, so sweep() does not say.  It gives no
 least span but zero; 100 Hz is from its description of `FB`.
 """
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Self, TypeVar
@@ -77,13 +79,19 @@ from ee_instruments.spectrum_analyzer import (
     Trace,
 )
 
-# The address it ships with (user's guide, "GPIB Address Selection").
-DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,18::INSTR"
+logger = logging.getLogger(__name__)
+
+# The bench's analyzer; one ships at address 18 (user's guide, "GPIB Address
+# Selection").
+DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,11::INSTR"
 # Ends a command; any of five characters does, and the manual recommends
 # this one.
 TERMINATOR = ";"
 # What ERR? answers when there is no error.
 NO_ERROR = 0
+# Error codes 100 to 199 are programming errors (user's guide, chapter 9);
+# the others are of the analyzer's hardware.
+PROGRAMMING_ERRORS = range(100, 200)
 # What separates the codes in ERR?'s answer and the points in TRA?'s.
 SEPARATOR = ","
 # The points of a trace, always (chapter 5, "Data Transfer to Computer").
@@ -284,6 +292,8 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     def open(self) -> Self:
         """Open without a device clear, and drop the errors left from
         before, which a setter would take for its own."""
+        # The hardware error codes already logged.
+        self._reported: set[int] = set()
         super().open()
         self.clear_errors()
         return self
@@ -291,11 +301,30 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     def _cleared(self) -> None:
         """Nothing: ERR? clears the errors it lists."""
 
+    def _error_codes(self) -> list[int]:
+        """Read and clear the error codes, but for no error."""
+        codes = (int(code) for code in self.query(ERRORS).split(SEPARATOR))
+        return [code for code in codes if code != NO_ERROR]
+
     def errors(self) -> list[str]:
-        """Read and clear the error codes; returns those other than no
-        error."""
-        codes = (code.strip() for code in self.query(ERRORS).split(SEPARATOR))
-        return [code for code in codes if int(code) != NO_ERROR]
+        """The programming errors, which are a command refused.  The
+        analyzer's other errors are of its hardware, and one that persists
+        is listed at every ERR?: each is logged once, and
+        hardware_errors() reads them."""
+        refused = []
+        for code in self._error_codes():
+            if code in PROGRAMMING_ERRORS:
+                refused.append(str(code))
+            elif code not in self._reported:
+                self._reported.add(code)
+                logger.warning("%s: hardware error %d", self.resource_name, code)
+        return refused
+
+    def hardware_errors(self) -> list[int]:
+        """The error codes that are not programming errors (user's guide,
+        chapter 9, says what each is).  Reading them clears the list, the
+        programming errors with it; one that persists is listed again."""
+        return [c for c in self._error_codes() if c not in PROGRAMMING_ERRORS]
 
     def wait(self) -> None:
         """Until the commands sent so far have finished."""

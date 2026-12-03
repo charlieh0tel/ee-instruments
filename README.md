@@ -84,15 +84,18 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 - **hp_8560e** -- HP 8560E spectrum analyzer, 30 Hz to 2.9 GHz, a
   `SpectrumAnalyzer` by its own commands, not SCPI (`CF`, `SP`, `FA`, `FB`,
   `RL`, `AT`, `RB`, `VB`, `ST`, `DET`), from the user's guide, 08560-90158:
-  a setter waits (`DONE?`) and raises if the analyzer lists an error
-  (`ERR?`), with nothing read back; `take_sweep()` is `SNGLS`, `TS` and a
+  a setter waits (`DONE?`) and raises if the analyzer lists a programming
+  error (`ERR?`, codes 100 to 199), with nothing read back; its hardware
+  errors, which can persist, are logged once and read with
+  `hardware_errors()`; `take_sweep()` is `SNGLS`, `TS` and a
   bounded wait; `peak()` is `MKPK HI`, `MKF?` and `MKA?`; `trace()` is 601
   points in format P (`TDF P`, `TRA?`), in the analyzer's amplitude unit;
   `preset()` is `IP`; `identity()`, `serial_number()` and
   `firmware_revision()`.  A device clear presets the analyzer, so opening
   it sends none and keeps the front panel's setup; a sweep that timed out
-  is cleared, and so preset.  The module's docstring
-  lists what to check on an instrument.  Not tried on an instrument
+  is cleared, and so preset.  A value out of range is clamped by the
+  analyzer without an error, so the checks before sending are the only
+  ones.  Tried on an 8560E; the module's docstring says what was
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back)
 - **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`);
