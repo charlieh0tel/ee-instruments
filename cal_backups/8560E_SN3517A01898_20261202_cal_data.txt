@@ -1,0 +1,33 @@
+HP 8560E calibration data backup
+
+Instrument:   HP8560E,002,007,UK6  (ID?); serial number 3517A01898 (SER?);
+              firmware 971024 (REV?)
+Interface:    E5810 LAN/GPIB gateway 10.0.1.162, gpib0,11 (VXI-11)
+Read:         2026-12-02T21:16:59-08:00, each value with its query, no device
+              clear before (one presets the analyzer)
+Errors:       ERR? = 718 before and after every query: "BATTERY? Nonvolatile
+              RAM is not working; check battery" (user's guide 08560-90158,
+              chapter 9).  This is why the backup was taken.
+File:         8560E_SN3517A01898_20261202_cal_data.json, each query and its
+              answer exactly as received; null for the two the analyzer did
+              not answer (FDIAG OROLL and XROLL, errors 111 and 112)
+
+What it holds of calibration:
+  RLCAL?      -25       reference level calibration (-528 to 528)
+  SRCCRSTK?   32        tracking generator coarse tracking adjust (Option 002)
+  SRCFINTK?   128       tracking generator fine tracking adjust
+  PSDAC?      0         preselector DAC number
+  CNVLOSS?    3.0000E1  external mixer conversion loss, dB
+  AMPCOR?     0         amplitude correction off; AMPCORSIZE? 0, no points
+  ET?         19099     elapsed time, hours
+The rest is the analyzer's state, as preset, and its frequency diagnostics
+(FDIAG).
+
+What it does not hold: the calibration constants the analyzer keeps
+internally (the frequency response correction and the like).  The user's
+guide has no query for them.  Saved states and traces were not read either:
+reading one means recalling it.
+
+Restore RLCAL by hand: the user's guide says it is stored only from the front
+panel (CAL, REF LVL ADJ, STORE REF LVL).  SRCCRSTK and SRCFINTK are set with
+the same commands and a number.
