@@ -480,7 +480,7 @@ Manuals are in [third_party/](third_party/); see its
 - **agilent_82357** -- an Agilent 82357A or 82357B from the command line.
   Tried on both models, `query` with one instrument:
   - `find` lists the adapters, each with or without firmware
-  - `load-firmware FILE [--model 82357A|82357B]` uploads the firmware to
+  - `load-firmware [FILE] [--model 82357A|82357B]` uploads the firmware to
     an adapter that has none (twice to an 82357B, which takes two uploads)
     and waits for it to come back
   - `query ADDRESS COMMAND [--firmware FILE] [--timeout S]
@@ -492,15 +492,17 @@ Manuals are in [third_party/](third_party/); see its
     `Agilent82357(model=...)`) says which
 
 The adapter has no firmware until it is uploaded, at every power-up.  The
-files are in [third_party/keysight/](third_party/keysight/), from
-linux-gpib's <https://github.com/fmhess/linux_gpib_firmware>, directory
+files are package data of `pyvisa_agilent82357`, in
+[src/pyvisa_agilent82357/firmware/](src/pyvisa_agilent82357/firmware/)
+(its NOTICE has their source and checksums), from linux-gpib's
+<https://github.com/fmhess/linux_gpib_firmware>, directory
 `agilent_82357a/`: `82357a_fw.hex` for the 82357A,
-`measat_releaseX1.8.hex` for the 82357B
-(`AGILENT_82357_FIRMWARE=third_party/keysight`).  The file is the one given
+`measat_releaseX1.8.hex` for the 82357B.  The file is the one given
 (`load-firmware FILE`, `--firmware FILE`, `Agilent82357(firmware=...)`),
-else what `AGILENT_82357_FIRMWARE` names, else the one in
-`/usr/local/share/usb/agilent_82357a/` or `/usr/share/usb/agilent_82357a/`;
-a directory stands for the file of that name in it.
+else what `AGILENT_82357_FIRMWARE` names, else the package's own, else
+the one in `/usr/local/share/usb/agilent_82357a/` or
+`/usr/share/usb/agilent_82357a/`; a directory stands for the file of that
+name in it.
 
 USB IDs, vendor `0957`: an 82357A is `0007` without firmware and `0107`
 with; an 82357B is `0518` and `0718`.  On Linux a user other than root
