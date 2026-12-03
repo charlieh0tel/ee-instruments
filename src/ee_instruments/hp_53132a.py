@@ -19,11 +19,11 @@ on at the most hysteresis and off at any other.
 
 Tried on a 53132A (firmware 4613) with no external reference connected:
 configure(), read_ti(), each timebase, x10 attenuation and a level at it, the
-low-pass filter, noise rejection, external arming on each slope and the
-timeouts, each setting then read back and compared.  It refused ROSC:SOUR EXT
-itself with +2009 and stayed on external.  Not tried: a valid external
-reference; the getters; an impedance sent as 50.0 or 1000000.0 (it took 50
-and 1e+06).
+low-pass filter, noise rejection, external arming on each slope, the
+timeouts and every getter.  It refused ROSC:SOUR EXT itself with +2009 and
+stayed on external.  An impedance of 75 ohm becomes 50 ohm and a level of
+0.333 V at x10 becomes 0.35 V, with no error.  Not tried: a valid external
+reference.
 """
 
 from ee_instruments.scpi import BOOL, Codec, Parameter, keyword
