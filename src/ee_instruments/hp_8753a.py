@@ -57,18 +57,28 @@ The manual does not say, so to check on an instrument:
   points, in a list frequency sweep;
 - whether the reads on open, which find the analyzer with nothing to say,
   leave anything but a queued error behind.
+
+As a command, `hp_8753a VERB`: see main().
 """
 
+import argparse
 import re
+import sys
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
+from pathlib import Path
 from typing import TypeVar
 
+import pyvisa
+
+from ee_instruments.hpgl import svg
 from ee_instruments.network_analyzer import (
     REVERSE,
+    TWO_PORT,
     AveragingState,
     Format,
     Measurement,
@@ -89,9 +99,18 @@ from ee_instruments.scpi import (
     Parameter,
     ScpiError,
 )
+from ee_instruments.touchstone import ports_of, touchstone
 
 # The address it ships with (p. 11-8).
 FACTORY_ADDRESS = 16
+# Behind the bench's HP-IB gateway.
+DEFAULT_RESOURCE = f"TCPIP::e5810a::gpib0,{FACTORY_ADDRESS}::INSTR"
+# What the command takes when not told: the preset's (table A-1).
+PRESET_POINTS = 201
+PRESET_POWER_DBM = 0.0
+PRESET_IF_BANDWIDTH_HZ = 3000
+# How long the command waits for a sweep when not told.
+SWEEP_WAIT_S = 60.0
 # What ends a command (p. 11-12).
 TERMINATOR = ";"
 # The error number OUTPERRO answers when the queue is empty (p. 11-32).
@@ -519,3 +538,273 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             except TimeoutError:
                 self.settle()
                 raise
+
+
+def comments(
+    *,
+    identity: str,
+    when: datetime,
+    stimulus: StimulusState,
+    measurements: Sequence[Measurement],
+    averaging: AveragingState,
+    correction: bool,
+) -> list[str]:
+    """A Touchstone file's comment lines: the instrument, the date and the
+    settings its data were taken with."""
+    averaged = f"factor {averaging.factor}" if averaging.on else "off"
+    corrected = "on" if correction else "off"
+    swept = (
+        f"{stimulus.sweep} sweep, {stimulus.start} to {stimulus.stop} Hz,"
+        f" {stimulus.points} points"
+    )
+    source = (
+        f"source power {stimulus.power_dbm} dBm, IF bandwidth"
+        f" {stimulus.if_bandwidth_hz} Hz, sweep time {stimulus.sweep_time_s} s"
+    )
+    columns = (
+        f"columns: frequency, then {' '.join(measurements)}, each from a"
+        " sweep of its own"
+    )
+    return [
+        identity,
+        when.isoformat(timespec="seconds"),
+        swept,
+        source,
+        f"averaging {averaged}, error correction {corrected}",
+        columns,
+    ]
+
+
+def _identify(vna: HP8753A, args: argparse.Namespace) -> None:
+    print(vna.identity())
+
+
+def _errors(vna: HP8753A, args: argparse.Namespace) -> None:
+    for error in vna.errors():
+        print(error)
+
+
+def _preset(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.preset()
+
+
+def _state(vna: HP8753A, args: argparse.Namespace) -> None:
+    print(vna.stimulus())
+    print(f"measurement {vna.measurement()}, format {vna.display_format()}")
+    print(vna.averaging())
+    print(f"correction {'on' if vna.correction() else 'off'}")
+    print("sweeping" if vna.continuous() else "holding")
+    print(f"S-parameter test set: {'yes' if vna.test_set() else 'no'}")
+
+
+def _stimulus(vna: HP8753A, args: argparse.Namespace) -> None:
+    settings = {
+        "points": args.points,
+        "power_dbm": args.power,
+        "if_bandwidth_hz": args.if_bandwidth,
+        "sweep_time_s": args.sweep_time,
+        "sweep": Sweep.LOG if args.log else Sweep.LINEAR,
+    }
+    if args.start is not None and args.stop is not None:
+        stimulus = Stimulus(start_hz=args.start, stop_hz=args.stop, **settings)
+    elif args.center is not None and args.span is not None:
+        stimulus = Stimulus.centered(
+            center_hz=args.center, span_hz=args.span, **settings
+        )
+    else:
+        raise SystemExit("stimulus: give --start and --stop, or --center and --span")
+    vna.set_stimulus(stimulus)
+
+
+def _measure(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.set_measurement(args.measurement)
+    if args.format is not None:
+        vna.set_display_format(args.format)
+
+
+def _average(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.set_averaging(on=args.factor is not None, factor=args.factor)
+
+
+def _correction(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.set_correction(args.state == "on")
+
+
+def _channel(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.set_channel(args.channel)
+
+
+def _trigger(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.set_continuous(args.mode == "continuous")
+
+
+def _sweep(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.sweep(wait_s=args.wait, count=args.count)
+
+
+def _autoscale(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.autoscale()
+
+
+def _marker(vna: HP8753A, args: argparse.Namespace) -> None:
+    if args.off:
+        vna.markers_off()
+        return
+    if args.at is not None:
+        vna.set_marker(args.marker, stimulus=args.at)
+    if args.search is not None:
+        vna.search(args.search)
+    print(vna.marker())
+
+
+def _grab(vna: HP8753A, args: argparse.Namespace) -> None:
+    """The raw HP-GL is written first: it is kept even if it cannot be
+    drawn."""
+    hpgl = vna.plot(softkeys=args.softkeys)
+    if args.hpgl is not None:
+        args.hpgl.write_text(hpgl, encoding="ascii")
+    picture = svg(hpgl)
+    if args.file is None:
+        sys.stdout.write(picture)
+    else:
+        args.file.write_text(picture, encoding="ascii")
+
+
+def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
+    """One port is the measurement given; two are the four S-parameters,
+    each from its own sweep, in a Touchstone file's order."""
+    ports = args.ports if args.ports is not None else ports_of(args.file.suffix)
+    measurements = TWO_PORT if ports == 2 else (args.measurement,)
+    frequencies_hz = vna.frequencies_hz()
+    traces = vna.measure_each(measurements, wait_s=args.wait, count=args.count)
+    described = comments(
+        identity=vna.identity(),
+        when=datetime.now(UTC),
+        stimulus=vna.stimulus(),
+        measurements=measurements,
+        averaging=vna.averaging(),
+        correction=vna.correction(),
+    )
+    args.file.write_text(
+        touchstone(frequencies_hz, traces, comments=described), encoding="ascii"
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="An HP 8753A network analyzer, by HP-IB.  Settings are"
+        " of the active channel."
+    )
+    parser.add_argument(
+        "--analyzer",
+        metavar="RESOURCE",
+        default=DEFAULT_RESOURCE,
+        help=f"VISA resource (default {DEFAULT_RESOURCE})",
+    )
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print the analyzer's IDN? answer")
+    verb.set_defaults(act=_identify)
+    verb = verbs.add_parser("errors", help="print and empty the error queue")
+    verb.set_defaults(act=_errors)
+    verb = verbs.add_parser("preset", help="the preset state")
+    verb.set_defaults(act=_preset)
+    verb = verbs.add_parser("state", help="print the settings read back")
+    verb.set_defaults(act=_state)
+
+    verb = verbs.add_parser(
+        "stimulus", help="set a frequency sweep, by its ends or center and span"
+    )
+    for name in ("start", "stop", "center", "span"):
+        verb.add_argument(f"--{name}", type=float, metavar="HZ")
+    verb.add_argument("--points", type=int, default=PRESET_POINTS)
+    verb.add_argument("--power", type=float, default=PRESET_POWER_DBM, metavar="DBM")
+    verb.add_argument(
+        "--if-bandwidth", type=int, default=PRESET_IF_BANDWIDTH_HZ, metavar="HZ"
+    )
+    verb.add_argument(
+        "--sweep-time", type=float, metavar="S", help="default: the fastest"
+    )
+    verb.add_argument("--log", action="store_true", help="a log sweep")
+    verb.set_defaults(act=_stimulus)
+
+    verb = verbs.add_parser("measure", help="select what is measured")
+    verb.add_argument(
+        "measurement", type=Measurement, choices=list(Measurement), metavar="WHAT"
+    )
+    verb.add_argument("--format", type=Format, choices=list(Format))
+    verb.set_defaults(act=_measure)
+
+    verb = verbs.add_parser("average", help="averaging on with a factor, or off")
+    verb.add_argument(
+        "factor",
+        type=lambda text: None if text == "off" else int(text),
+        metavar="FACTOR|off",
+    )
+    verb.set_defaults(act=_average)
+    verb = verbs.add_parser(
+        "correction", help="error correction by an existing calibration"
+    )
+    verb.add_argument("state", choices=["on", "off"])
+    verb.set_defaults(act=_correction)
+    verb = verbs.add_parser("channel", help="make a channel the active one")
+    verb.add_argument("channel", type=int, choices=CHANNELS)
+    verb.set_defaults(act=_channel)
+    verb = verbs.add_parser("trigger", help="sweep continuously, or hold")
+    verb.add_argument("mode", choices=["continuous", "hold"])
+    verb.set_defaults(act=_trigger)
+    verb = verbs.add_parser("sweep", help="take sweeps, wait for them, then hold")
+    verb.set_defaults(act=_sweep)
+    sweepers = [verb]
+    verb = verbs.add_parser("autoscale", help="fit the display to the trace")
+    verb.set_defaults(act=_autoscale)
+
+    verb = verbs.add_parser(
+        "marker", help="place or search with a marker, and print the active one"
+    )
+    verb.add_argument("--marker", type=int, choices=MARKERS, default=MARKERS[0])
+    verb.add_argument("--at", type=float, metavar="HZ", help="put --marker here")
+    verb.add_argument("--search", type=Search, choices=list(Search))
+    verb.add_argument("--off", action="store_true", help="all markers off")
+    verb.set_defaults(act=_marker)
+
+    verb = verbs.add_parser("grab", help="write the display, an SVG of its plot")
+    verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
+    verb.add_argument("--hpgl", type=Path, metavar="FILE", help="the plot as read")
+    verb.add_argument("--softkeys", action="store_true", help="with softkey labels")
+    verb.set_defaults(act=_grab)
+
+    verb = verbs.add_parser(
+        "touchstone", help="sweep and write a .s1p or .s2p file of S-parameters"
+    )
+    verb.add_argument("file", type=Path)
+    verb.add_argument(
+        "--ports", type=int, choices=[1, 2], help="default: by the file's suffix"
+    )
+    verb.add_argument(
+        "--measurement",
+        type=Measurement,
+        choices=list(Measurement),
+        default=Measurement.S11,
+        help="what a one-port file is of (default %(default)s)",
+    )
+    verb.set_defaults(act=_touchstone)
+    sweepers.append(verb)
+    for verb in sweepers:
+        verb.add_argument(
+            "--count", type=int, default=1, help="sweeps, as for averaging"
+        )
+        verb.add_argument(
+            "--wait",
+            type=float,
+            default=SWEEP_WAIT_S,
+            metavar="S",
+            help="the longest to wait for them (default %(default)s)",
+        )
+    args = parser.parse_args(argv)
+    with HP8753A(pyvisa.ResourceManager("@py"), args.analyzer) as vna:
+        args.act(vna, args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
