@@ -41,9 +41,11 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 
 - **agilent_82357** -- Agilent 82357A and 82357B USB/GPIB adapters in user
   space, on pyusb: no kernel module, no linux-gpib library.  **Not tried
-  on hardware**: written from the linux-gpib `agilent_82357a` driver's use
-  of the protocol and run only against a fake adapter; the module's
-  docstring lists what to check.  `Agilent82357` stands where a pyvisa
+  with an instrument**: on an 82357A and an 82357B with nothing on the
+  bus, the firmware upload, the bring-up, and a timeout at an address
+  nobody is at were; the rest is from the linux-gpib `agilent_82357a`
+  driver's use of the protocol and run only against a fake adapter; the
+  module's docstring lists what to check.  `Agilent82357` stands where a pyvisa
   resource manager does, so every driver here works through it:
   `HP8560E(Agilent82357(), "GPIB0::11::INSTR")`.  The first resource
   opened finds the one adapter, uploads its firmware if it has none,
@@ -396,7 +398,7 @@ Manuals are in [third_party/](third_party/); see its
 ## Agilent 82357 USB/GPIB Adapter
 
 - **agilent_82357** -- an Agilent 82357A or 82357B from the command line.
-  Not tried on hardware:
+  Not tried with an instrument (`find` and the upload were, on both):
   - `find` lists the adapters, each with or without firmware
   - `load-firmware FILE` uploads the firmware to an adapter that has none
     (twice to an 82357B, which takes two uploads) and waits for it to come
