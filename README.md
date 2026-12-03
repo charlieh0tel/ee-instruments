@@ -444,7 +444,8 @@ imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
   `read_bytes()` reads a count of bytes as they come and
   `write_bytes()` sends bytes as they are; `serial_poll()` reads the
   status byte of a resource that has one; `local()` returns the instrument
-  to its front panel (the resource's `local()`, or VXI-11's
+  to its front panel (the resource's `local()`, pyvisa's
+  `control_ren()` with go to local for a GPIB instrument, or VXI-11's
   `device_local`), logged and not done where the resource cannot; `set()`
   sends commands, waits and raises on a refusal, with nothing read back; a
   `Parameter` is a

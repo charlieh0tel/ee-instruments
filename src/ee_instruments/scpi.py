@@ -6,7 +6,14 @@ sent, waited for and checked through errors() and wait(), which a command
 language supplies.  ScpiInstrument supplies SCPI's.
 
 Resources: a raw socket is `TCPIP::<host>::5025::SOCKET`; a GPIB instrument
-behind a LAN gateway is `TCPIP::<gateway>::gpib0,<address>::INSTR`.
+behind a LAN gateway is `TCPIP::<gateway>::gpib0,<address>::INSTR`; one on
+an Agilent 82357 adapter is `GPIB0::<address>::INSTR`, of
+`pyvisa.ResourceManager("@agilent82357")` (pyvisa_agilent82357).
+
+Terminations are pyvisa's unless a driver sets its own: write() ends a
+message with CR LF, on GPIB with EOI on the line feed, and read() reads to
+the end of the message (EOI) and strips blanks; a raw socket gets a line
+feed for both.  write_bytes() adds nothing.
 
 On open: a device clear, then any stale output read and dropped, then the
 error queue drained and cleared.  The read of stale output (flush()) is for
@@ -58,7 +65,8 @@ from types import ModuleType
 from typing import Any, ClassVar, Generic, Protocol, Self, TypeVar, runtime_checkable
 
 import pyvisa
-from pyvisa.constants import StatusCode
+from pyvisa.constants import RENLineOperation, StatusCode
+from pyvisa.resources import GPIBInstrument
 
 logger = logging.getLogger(__name__)
 
@@ -438,12 +446,15 @@ class Connection:
 
     def local(self) -> None:
         """The instrument back to its front panel (GPIB's go to local),
-        by the resource's local() if it has one, or VXI-11's device_local
-        for a pyvisa-py VXI-11 resource.  Any other resource cannot: that
-        is logged and nothing is sent."""
+        by the resource's local() if it has one, by pyvisa's control_ren()
+        for a GPIB instrument (the instrument addressed, then GTL; REN
+        stays), or VXI-11's device_local for a pyvisa-py VXI-11 resource.
+        Any other resource cannot: that is logged and nothing is sent."""
         resource = self._resource()
         if isinstance(resource, Localizable):
             resource.local()
+        elif isinstance(resource, GPIBInstrument):
+            resource.control_ren(RENLineOperation.address_gtl)
         elif (link := _vxi11_link()) is None or not link.local(resource):
             logger.warning(
                 "%s: the resource cannot go to local; left as it is",
