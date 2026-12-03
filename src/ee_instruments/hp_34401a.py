@@ -8,7 +8,9 @@ from the 34401A in application note 5991-2367EN.
 Tried on a 34461A (firmware A.03.03): every Function at auto and fixed range,
 each aperture, triggering (immediate, bus and external sources, delays,
 several readings by READ? and by INIT, *TRG and FETCh?), autozero, input
-impedance, terminals() and statistics.
+impedance, terminals() and statistics.  It rounds a trigger delay to 1 us:
+0.0123456 s reads back as 0.012346 s.  A range of 3 V takes the 10 V range
+and one of -1 V the 1 V range, with no error; 2000 V is refused (-222).
 
 A 34401A stores up to 512 readings after INITiate; with more configured (the
 trigger count times the sample count) INITiate is a memory error (user's
@@ -20,9 +22,15 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from ee_instruments.dmm import Dmm, Function
-from ee_instruments.scpi import Setting, same_boolean, same_keyword
+from ee_instruments.scpi import BOOL, Parameter
 
 DEFAULT_RESOURCE = "TCPIP::a-34461a-09553.local::INSTR"
+
+# DC volts' input resistance: >10 Gohm on the 100 mV, 1 V and 10 V ranges
+# when on, 10 Mohm on every range when off.
+HIGH_IMPEDANCE = Parameter(header=":INP:IMP:AUTO", codec=BOOL)
+# The math function, on or off.
+MATH = Parameter(header=":CALC:STAT", codec=BOOL)
 
 
 @dataclass(frozen=True)
@@ -39,8 +47,6 @@ class HP34401A(Dmm):
     MAX_TRIGGER_COUNT = 50000
     MAX_SAMPLE_COUNT = 50000
     MAX_TRIGGER_DELAY_S = 3600.0
-    # As a 34461A rounds it: 0.0123456 s read back as 0.012346 s.
-    TRIGGER_DELAY_RESOLUTION_S = 1e-6
     # The integration times it takes, in power-line cycles.
     NPLC_CHOICES: ClassVar[tuple[float, ...]] = (0.02, 0.2, 1.0, 10.0, 100.0)
     # The apertures (gate times) it takes, in seconds.
@@ -55,13 +61,14 @@ class HP34401A(Dmm):
         }
     )
 
-    def function_settings(
+    def function_commands(
         self,
         function: Function,
+        *,
         range_: float | None = None,
         nplc: float | None = None,
         aperture_s: float | None = None,
-    ) -> list[Setting]:
+    ) -> list[str]:
         """As Dmm's; raises ValueError for an integration time or aperture it
         lacks, or an integration time for a function without one."""
         if nplc is not None:
@@ -73,27 +80,20 @@ class HP34401A(Dmm):
             raise ValueError(
                 f"Aperture {aperture_s} s not one of {self.APERTURE_CHOICES_S}."
             )
-        return super().function_settings(function, range_, nplc, aperture_s)
-
-    def high_impedance_settings(self, on: bool) -> list[Setting]:
-        """DC volts' input resistance: >10 Gohm on the 100 mV, 1 V and 10 V
-        ranges, or 10 Mohm on every range."""
-        state = "ON" if on else "OFF"
-        return [Setting.scpi("high impedance", ":INP:IMP:AUTO", state, same_boolean)]
+        return super().function_commands(
+            function, range_=range_, nplc=nplc, aperture_s=aperture_s
+        )
 
     def set_high_impedance(self, on: bool) -> None:
-        self.set_and_verify(self.high_impedance_settings(on))
+        self.set(HIGH_IMPEDANCE.command(on))
 
-    def statistics_settings(self) -> list[Setting]:
-        """The min-max math function, on; turning it on clears it.  It is the
-        one math function, and a change of function turns it off."""
-        return [
-            Setting.scpi("math function", ":CALC:FUNC", "AVERage", same_keyword),
-            Setting.scpi("math", ":CALC:STAT", "ON", same_boolean),
-        ]
+    def high_impedance(self) -> bool:
+        return self.get(HIGH_IMPEDANCE)
 
     def start_statistics(self) -> None:
-        self.set_and_verify(self.statistics_settings())
+        """The min-max math function, on; turning it on clears it.  It is the
+        one math function, and a change of function turns it off."""
+        self.set(":CALC:FUNC AVERage", MATH.command(True))
 
     def statistics(self) -> Statistics:
         return Statistics(

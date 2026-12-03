@@ -4,7 +4,11 @@ Commands are from the user's manual, 2015-900-01.
 
 Tried on a 2015 (firmware B15): terminals(), autozero, trigger delays (read
 back to 1 ms), several readings by READ? and by INIT and FETCh?, bus and
-external trigger sources, and each frequency and period aperture.
+external trigger sources, and each frequency and period aperture.  A range
+of 3 V takes the 10 V range with no error; 2000 V is refused (-222).
+
+configure_distortion() reads every setting back and raises on a mismatch;
+the settings inherited from Dmm are not read back.
 
 With a trigger count above 1, FETCh? returned the last trigger's samples
 only; the manual calls its answer "the latest reading".  READ? with a sample
@@ -25,10 +29,12 @@ from ee_instruments.dmm import (
     TriggerSource,
     function_setting,
 )
-from ee_instruments.scpi import Setting, same_boolean, same_keyword
+from ee_instruments.scpi import BOOL, Parameter, Setting, same_boolean, same_keyword
 
 # The resource's timeout covers a distortion reading.
 TIMEOUT_S = 10.0
+# Off, as READ? and initiate() need.
+INIT_CONTINUOUS = Parameter(header=":INIT:CONT", codec=BOOL)
 
 
 class Distortion(StrEnum):
@@ -58,20 +64,20 @@ class Keithley2015(Dmm):
     MAX_TRIGGER_COUNT = 9999
     MAX_SAMPLE_COUNT = 1024
     MAX_TRIGGER_DELAY_S = 999999.999
-    TRIGGER_DELAY_RESOLUTION_S = 0.001
-    AUTOZERO = ":SYST:AZER:STAT"
+    AUTOZERO = Parameter(header=":SYST:AZER:STAT", codec=BOOL)
     # The integration times it takes, in power-line cycles: (least, most).
     NPLC_LIMITS: ClassVar[tuple[float, float]] = (0.01, 10.0)
     # The apertures (gate times) it takes, in seconds: (least, most).
     APERTURE_LIMITS_S: ClassVar[tuple[float, float]] = (0.01, 1.0)
 
-    def function_settings(
+    def function_commands(
         self,
         function: Function,
+        *,
         range_: float | None = None,
         nplc: float | None = None,
         aperture_s: float | None = None,
-    ) -> list[Setting]:
+    ) -> list[str]:
         """As Dmm's; raises ValueError for an integration time or aperture
         outside its limits."""
         for name, value, (least, most) in (
@@ -80,7 +86,9 @@ class Keithley2015(Dmm):
         ):
             if value is not None and not least <= value <= most:
                 raise ValueError(f"{name} {value} not from {least} to {most}.")
-        return super().function_settings(function, range_, nplc, aperture_s)
+        return super().function_commands(
+            function, range_=range_, nplc=nplc, aperture_s=aperture_s
+        )
 
     def terminals(self) -> Terminals:
         """As Dmm's, from the INPUTS switch: 1 for the front, 0 the rear."""
@@ -91,18 +99,20 @@ class Keithley2015(Dmm):
             return Terminals.REAR
         raise ValueError(f"{self.resource_name}: INPUTS switch {answer!r}")
 
-    def trigger_settings(
+    def trigger_commands(
         self,
+        *,
         source: TriggerSource = TriggerSource.IMMEDIATE,
         delay_s: float | None = None,
         count: int = 1,
         samples: int = 1,
-    ) -> list[Setting]:
-        """As Dmm's, with continuous initiation off, as READ? and initiate()
-        need."""
+    ) -> list[str]:
+        """As Dmm's, with continuous initiation off first."""
         return [
-            Setting.scpi("continuous initiation", ":INIT:CONT", "OFF", same_boolean),
-            *super().trigger_settings(source, delay_s, count, samples),
+            INIT_CONTINUOUS.command(False),
+            *super().trigger_commands(
+                source=source, delay_s=delay_s, count=count, samples=samples
+            ),
         ]
 
     def distortion_settings(
