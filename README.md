@@ -210,7 +210,9 @@ imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
   Opening sends nothing, `reset()` is a device clear and closing returns
   the generator to local.  `set_power()` keeps the level for
   `set_output(True)` while the output is off and sends it at once while
-  it is on.  The resource's `::INSTR` is in capitals, as pyvisa takes it.
+  it is on.  The level limits are the data sheet's: +13 to -139.9 dBm on
+  the 8662A (not tried on a generator), +16 to -129.9 dBm on the 8663A.
+  The resource's `::INSTR` is in capitals, as pyvisa takes it.
   Used on generators through python-vxi11; not tried through pyvisa
 - **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`);
   noise rejection is its hysteresis percentage, read back as on at the

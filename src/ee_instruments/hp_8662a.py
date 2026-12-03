@@ -14,6 +14,10 @@ Used on generators through an E5810A gateway with python-vxi11; this
 connection, through pyvisa, is not tried on one.  To check: reset, preset,
 frequency, level and output on and off (bench/hp_8662a.py); that the
 generator is in local after close; on an 8663A, status() and set_fm().
+
+The level limits are the data sheet's (8662A +13 to -139.9 dBm, 8663A +16
+to -129.9 dBm); the 8662A's are not tried on a generator.  To check: a
+level at each limit is taken without a front-panel error.
 """
 
 import time
@@ -25,11 +29,9 @@ from ee_instruments.signal_generator import SignalGenerator
 
 class HP8662A(Connection, SignalGenerator):
     FREQUENCY_RANGE_HZ = (10e3, 1280e6)
-    # Not the data sheet's, which gives the 8662A's level range as +13 to
-    # -139.9 dBm (third_party/hp/8662a-8663a-data-sheet.pdf, "Level
-    # Range"): this takes levels to +19.9 dBm, which the data sheet does not
-    # specify, and refuses those below -129.9 dBm, which it does.
-    POWER_RANGE_DBM = (-129.9, 19.9)
+    # Data sheet (third_party/hp/8662a-8663a-data-sheet.pdf), 8662A "Level
+    # Range": +13 to -139.9 dBm.
+    POWER_RANGE_DBM = (-139.9, 13.0)
     # Internal FM rate, Hz -> its program code: the only two the 8662A has
     # (quick reference guide, "HP-IB Program Codes").
     INTERNAL_FM_RATES_HZ: ClassVar[dict[float, str]] = {400.0: "M1", 1000.0: "M2"}
@@ -108,7 +110,7 @@ class HP8663A(HP8662A):
     STB_ENTRY_ERROR = 0x02
 
     FREQUENCY_RANGE_HZ = (100e3, 2560e6)
-    # Data sheet, "Absolute Level Accuracy": +16 to -119.9 dBm specified.
+    # Data sheet, 8663A "Level Range": +16 to -129.9 dBm.
     POWER_RANGE_DBM = (-129.9, 16.0)
     # The internal modulation oscillator's rates, Hz (data sheet).
     INTERNAL_FM_RATE_RANGE_HZ = (10.0, 99.9e3)

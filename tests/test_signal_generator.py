@@ -132,7 +132,12 @@ def test_hp_8662a_a_level_set_while_the_output_is_on_is_sent_at_once(
 
 @pytest.mark.parametrize(
     "cls, hz, dBm",
-    [(HP8662A, 1280e6, 19.9), (HP8663A, 2560e6, 16.0)],
+    [
+        (HP8662A, 1280e6, 13.0),
+        (HP8662A, 10e3, -139.9),
+        (HP8663A, 2560e6, 16.0),
+        (HP8663A, 100e3, -129.9),
+    ],
 )
 def test_each_model_takes_its_whole_range(
     hp: FakeHp, cls: type[HP8662A], hz: float, dBm: float
@@ -144,7 +149,12 @@ def test_each_model_takes_its_whole_range(
 
 @pytest.mark.parametrize(
     "cls, hz, dBm",
-    [(HP8662A, 1281e6, 20.0), (HP8663A, 50e3, 16.1)],
+    [
+        (HP8662A, 1281e6, 13.1),
+        (HP8662A, 9e3, -140.0),
+        (HP8663A, 50e3, 16.1),
+        (HP8663A, 2561e6, -130.0),
+    ],
 )
 def test_out_of_range_is_refused_before_sending(
     hp: FakeHp, cls: type[HP8662A], hz: float, dBm: float
