@@ -1221,6 +1221,25 @@ SAVE_COEFFICIENTS = "SAVC"
 SEPARATOR = ","
 
 
+class NotRestorable(ValueError):
+    """A calibration restore_calibration() could not restore."""
+
+
+def calibration_stimulus(state: StimulusState) -> Stimulus:
+    """The stimulus that restores a calibration made at `state`.  Raises
+    ValueError for a list, power or CW time sweep: a Stimulus is a linear
+    or log sweep, and a calibration file holds no frequency list."""
+    return Stimulus(
+        start_hz=state.start,
+        stop_hz=state.stop,
+        points=state.points,
+        power_dbm=state.power_dbm,
+        if_bandwidth_hz=round(state.if_bandwidth_hz),
+        sweep_time_s=state.sweep_time_s,
+        sweep=state.sweep,
+    )
+
+
 def coefficient_messages(arrays: Sequence[Sequence[complex]]) -> list[str]:
     """What sends each error coefficient array: its INPUCALC, then its
     numbers, a real and an imaginary part a point.  Raises ValueError for
@@ -1891,7 +1910,9 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         which the analyzer does not say.  Raises RuntimeError with
         correction off: the stimulus may then not be the calibration's
         (p. 5-9); ValueError, before an array is read, for a standard
-        given for a calibration that is not a response one."""
+        given for a calibration that is not a response one; NotRestorable,
+        before an array is read, at a stimulus restore_calibration()
+        would refuse, as a list, power or CW time sweep's."""
         if not self.correction():
             raise RuntimeError(
                 f"{self.resource_name}: correction is off: no calibration in use"
@@ -1901,6 +1922,13 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             raise ValueError(f"{calibration}: a standard is for a response calibration")
         measurement = self.measurement()
         stimulus = self.stimulus()
+        try:
+            self.check_stimulus(calibration_stimulus(stimulus))
+        except ValueError as error:
+            raise NotRestorable(
+                f"{self.resource_name}: a calibration at this stimulus could"
+                f" not be restored: {error}"
+            ) from error
         arrays = []
         for number in range(1, COEFFICIENT_ARRAYS[calibration] + 1):
             command = f"{ASCII_FORMAT}{TERMINATOR}{OUTPUT_COEFFICIENTS}{number:02d}"
@@ -1991,15 +2019,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                 f" {COEFFICIENT_ARRAYS[calibration]}"
             )
         state = saved.stimulus
-        stimulus = Stimulus(
-            start_hz=state.start,
-            stop_hz=state.stop,
-            points=state.points,
-            power_dbm=state.power_dbm,
-            if_bandwidth_hz=round(state.if_bandwidth_hz),
-            sweep_time_s=state.sweep_time_s,
-            sweep=state.sweep,
-        )
+        stimulus = calibration_stimulus(state)
         self.check_stimulus(stimulus)
         for array in saved.arrays:
             if len(array) != state.points:
@@ -2349,7 +2369,10 @@ def _cal(vna: HP8753A, args: argparse.Namespace) -> None:
 
 
 def _cal_save(vna: HP8753A, args: argparse.Namespace) -> None:
-    saved = vna.read_calibration(when=datetime.now(UTC), standard=args.standard)
+    try:
+        saved = vna.read_calibration(when=datetime.now(UTC), standard=args.standard)
+    except NotRestorable as error:
+        raise SystemExit(f"cal-save: {error}; nothing written") from error
     args.file.write_text(saved.json(), encoding="ascii")
     print(
         f"{saved.type} calibration of {saved.measurement},"
