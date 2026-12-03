@@ -66,13 +66,13 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# The plotting scripts in rf_sensors/runs are top-level modules, not
-# part of the package.
-pythonpath = ["rf_sensors/runs", "bench"]
+# The plotting scripts in rf_sensors/runs and the scripts in bench and
+# tools are top-level modules, not part of the package.
+pythonpath = ["rf_sensors/runs", "bench", "tools"]
 testpaths = ["tests"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "bench", ".claude/skills"]
+files = ["src", "tests", "bench", "tools", ".claude/skills"]
 # pyvisa-py, python-vxi11 and others ship no type hints.
 ignore_missing_imports = true
