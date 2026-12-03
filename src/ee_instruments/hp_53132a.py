@@ -15,7 +15,8 @@ turns the setting OFF, so check_reference() turns it back on.
 Noise rejection is EVEN:HYST:REL, a percentage of the hysteresis there is:
 100 is the most.  Firmware revisions 3317, 3335 and 3402 invert it, so 0 is
 the most there; the revision is the last field of *IDN?.  It reads back as
-on at the most hysteresis and off at any other.
+on at the most hysteresis and off at the least; the front panel's medium
+sensitivity, 50, is neither, and channel_state() raises ValueError for it.
 
 Tried on a 53132A (firmware 4613): configure(), read_ti(), each timebase,
 x10 attenuation and a level at it, the low-pass filter, noise rejection,
@@ -53,8 +54,8 @@ REFERENCE_CHECK = Parameter(header="ROSC:EXT:CHEC", codec=BOOL)
 
 def noise_rejection_codec(inverted: bool) -> Codec[bool]:
     """Noise rejection as a hysteresis percentage: on is the most, which
-    firmware with it `inverted` has at the least percentage.  Any other
-    percentage reads as off."""
+    firmware with it `inverted` has at the least percentage, and off the
+    least.  Parsing any other percentage raises ValueError."""
     most = LEAST_HYSTERESIS_PCT if inverted else MOST_HYSTERESIS_PCT
     least = MOST_HYSTERESIS_PCT + LEAST_HYSTERESIS_PCT - most
 
@@ -62,7 +63,10 @@ def noise_rejection_codec(inverted: bool) -> Codec[bool]:
         return str(most if on else least)
 
     def parse(answer: str) -> bool:
-        return float(answer) == most
+        percent = float(answer)
+        if percent not in (least, most):
+            raise ValueError(f"hysteresis {answer!r}: neither least nor most")
+        return percent == most
 
     return Codec(format_, parse)
 

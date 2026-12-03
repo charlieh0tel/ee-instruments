@@ -410,7 +410,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
     def channel_state(self, c: int) -> ChannelState:
         """Input `c` as the counter has it.  Raises WrongModel for another
         model, ValueError for an answer Channel has no value for (an
-        attenuation of neither x1 nor x10)."""
+        attenuation of neither x1 nor x10, a 53132A's medium sensitivity)."""
         self._check_channel(c)
         self._check_model()
         return ChannelState(
