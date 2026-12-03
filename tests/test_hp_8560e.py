@@ -473,15 +473,15 @@ def test_a_plot_that_does_not_come_raises_and_clears_the_device() -> None:
 
 
 def every_query_answered(resource: Fake8560E) -> None:
-    """Each of dump()'s queries answers its own text."""
+    """Each of dump_calibration()'s queries answers its own text."""
     for query in (*CALIBRATION_QUERIES, *DIAGNOSTIC_QUERIES, *STATE_QUERIES):
         resource.answers[query] = f"answer to {query}"
 
 
-def test_dump_asks_the_calibration_first_and_keeps_each_answer() -> None:
+def test_dump_calibration_asks_the_calibration_first_and_keeps_each_answer() -> None:
     spectrum, resource = analyzer()
     every_query_answered(resource)
-    dumped = spectrum.dump()
+    dumped = spectrum.dump_calibration()
     assert list(dumped)[:5] == ["ID?", "SER?", "REV?", "ERR?", "RLCAL?"]
     assert dumped["RLCAL?"] == "answer to RLCAL?"
     assert dumped["FDIAG LO,?"] == "answer to FDIAG LO,?"
@@ -490,11 +490,11 @@ def test_dump_asks_the_calibration_first_and_keeps_each_answer() -> None:
     )
 
 
-def test_dump_records_a_query_not_answered_and_goes_on() -> None:
+def test_dump_calibration_records_a_query_not_answered_and_goes_on() -> None:
     spectrum, resource = analyzer()
     every_query_answered(resource)
     resource.silent.add("PSDAC?")
-    dumped = spectrum.dump()
+    dumped = spectrum.dump_calibration()
     assert dumped["PSDAC?"] is None
     assert dumped["CNVLOSS?"] == "answer to CNVLOSS?"
 
@@ -559,8 +559,10 @@ def test_cli_trace_writes_csv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     assert lines[1].endswith(",-50.0")
 
 
-def test_cli_dump_writes_json(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    cli(monkeypatch, "dump", str(tmp_path / "dump.json"))
+def test_cli_dumpcal_writes_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cli(monkeypatch, "dumpcal", str(tmp_path / "dump.json"))
     dumped = json.loads((tmp_path / "dump.json").read_text())
     assert dumped["RLCAL?"] == "answer to RLCAL?"
 

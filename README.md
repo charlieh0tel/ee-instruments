@@ -91,7 +91,7 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   bounded wait; `peak()` is `MKPK HI`, `MKF?` and `MKA?`; `trace()` is 601
   points in format P (`TDF P`, `TRA?`), in the analyzer's amplitude unit;
   `preset()` is `IP`; `identity()`, `serial_number()` and
-  `firmware_revision()`; `plot()` is the display as HP-GL and `dump()`
+  `firmware_revision()`; `plot()` is the display as HP-GL and `dump_calibration()`
   the calibration values and state that have a query.  A device clear presets the analyzer, so opening
   it sends none and keeps the front panel's setup; a sweep that timed out
   is cleared, and so preset.  A value out of range is clamped by the
@@ -320,11 +320,11 @@ trigger window is derived, what was verified on the scope) and
     line
   - `grab [FILE] [--hpgl FILE]` writes the screen as an SVG drawn from the
     HP-GL the analyzer plots (`PLOT`)
-  - `dump [FILE]` writes, as JSON, the calibration values that have a
+  - `dumpcal [FILE]` writes, as JSON, the calibration values that have a
     query (`RLCAL`, the tracking generator's adjusts, the conversion loss,
     the elapsed time), the frequency diagnostics and the state; not the
     calibration constants the analyzer keeps inside, which have none:
-    `uv run hp_8560e dump cal_backups/8560E_SN<serial>_<yyyymmdd>_cal_data.json`
+    `uv run hp_8560e dumpcal cal_backups/8560E_SN<serial>_<yyyymmdd>_cal_data.json`
 
 ## Network Analyzer Tools
 
