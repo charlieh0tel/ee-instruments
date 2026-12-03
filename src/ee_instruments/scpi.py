@@ -21,14 +21,20 @@ even a write it delivers.  So after a timed-out read (settle()) the pending
 operation is aborted, where the resource can, and the next operation is a
 device clear, tried a second time if it fails.
 
-A resource can abort if it has an abort() (Abortable), or is pyvisa-py's for
-a gateway's device, by VXI-11's abort channel (vxi11_link).  The VXI-11
-abort is not tried on a gateway: vxi11_link's docstring says what to check.
-A raw socket, a USB resource, an instrument's own LAN port and the 82357
-adapter, which aborts a timed-out read itself, have none, and get the
-device clears alone.
+A resource can abort if it has an abort() (Abortable), or, for a driver
+whose ABORT_CHANNEL is true, is pyvisa-py's for a gateway's device, by
+VXI-11's abort channel (vxi11_link).  The VXI-11 abort is not tried on a
+gateway, so ABORT_CHANNEL is false until a driver is tried with it:
+vxi11_link's docstring says what to check.  A raw socket, a USB resource,
+an instrument's own LAN port and the 82357 adapter, which aborts a
+timed-out read itself, have none, and get the device clears alone.
+
+vxi11_link is written against pyvisa-py's internals, so it is imported only
+when it is used; if it cannot be imported, that is logged and the resource
+gets no abort channel and no go to local.
 """
 
+import importlib
 import logging
 import math
 from abc import ABC, abstractmethod
@@ -36,14 +42,16 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
+from types import ModuleType
 from typing import Any, ClassVar, Generic, Protocol, Self, TypeVar, runtime_checkable
 
 import pyvisa
 from pyvisa.constants import StatusCode
 
-from ee_instruments import vxi11_link
-
 logger = logging.getLogger(__name__)
+
+# The module written against pyvisa-py's internals.
+VXI11_LINK = "ee_instruments.vxi11_link"
 
 MS_PER_S = 1000
 # VISA errors meaning the instrument gave no answer.
@@ -108,6 +116,16 @@ class ResourceOpener(Protocol):
     """A pyvisa resource manager."""
 
     def open_resource(self, resource_name: str, **kwargs: Any) -> object: ...
+
+
+def _vxi11_link() -> ModuleType | None:
+    """vxi11_link, or None, logged, if this pyvisa-py is not one it can be
+    imported with."""
+    try:
+        return importlib.import_module(VXI11_LINK)
+    except ImportError as error:
+        logger.warning("%s cannot be imported (%r)", VXI11_LINK, error)
+        return None
 
 
 def _text(value: str) -> str:
@@ -262,9 +280,9 @@ class Connection:
 
     TIMEOUT_S: ClassVar[float] = 10.0
     # Look for a gateway's abort channel on open, for settle(): a second
-    # VXI-11 link, made and destroyed.  False for a driver that never
-    # settles.
-    ABORT_CHANNEL: ClassVar[bool] = True
+    # VXI-11 link, made and destroyed.  Not tried on a gateway: true only
+    # for a driver that has been tried with it.
+    ABORT_CHANNEL: ClassVar[bool] = False
 
     def __init__(self, resource_manager: ResourceOpener, resource_name: str) -> None:
         self.resource_manager = resource_manager
@@ -284,8 +302,9 @@ class Connection:
         self.inst = self._open_resource()
         if isinstance(self.inst, Abortable):
             self._aborter = self.inst
-        elif self.ABORT_CHANNEL:
-            self._aborter = vxi11_link.gateway_link(self.inst)
+        elif self.ABORT_CHANNEL and (link := _vxi11_link()) is not None:
+            aborter: Abortable | None = link.gateway_link(self.inst)
+            self._aborter = aborter
         self.inst.timeout = self.TIMEOUT_S * MS_PER_S
         return self
 
@@ -366,7 +385,7 @@ class Connection:
         resource = self._resource()
         if isinstance(resource, Localizable):
             resource.local()
-        elif not vxi11_link.local(resource):
+        elif (link := _vxi11_link()) is None or not link.local(resource):
             logger.warning(
                 "%s: the resource cannot go to local; left as it is",
                 self.resource_name,
