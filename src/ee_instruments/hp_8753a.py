@@ -113,9 +113,13 @@ manual's valid characters (p. 11-11) do not include.
   chosen with STANA or STANB where a class has one for each sex of test
   port, a two-port's three parts each closed (REFD, TRAD, ISOD), then
   SAV1, SAV2 or RESPDONE, which work the coefficients out and turn
-  correction on.  A class of one standard measures it when called; that,
-  or the STAN, is waited for with OPC? (appendix A's note 1), as on
-  p. 11-22.  Response and isolation is not made: the manual gives its
+  correction on.  One that stops part way, at a timeout, an error or
+  the operator's leaving, leaves the analyzer in the sequence, which
+  RESC resumes from the front panel (p. 5-11).  A class of one standard
+  measures it when called; that, or the STAN, is waited for with OPC?
+  (appendix A's note 1), as on p. 11-22.  The manual's text has SAVE2
+  (p. 11-20); SAV2 is appendix A's and table 11-1's.  Response and
+  isolation is not made: the manual gives its
   mnemonics (RAIRESP, RAIISOL, RAID) but not their order.  A calibration
   is of the stimulus it was made at (p. 5-9), and a preset clears it.
 - read_calibration() is `FORM4;OUTPCALCnn;` for each error coefficient
@@ -282,6 +286,7 @@ from ee_instruments.scpi import (
     InstrumentError,
     MessageInstrument,
     Parameter,
+    SettingsMismatch,
 )
 from ee_instruments.touchstone import ports_of, touchstone
 
@@ -2343,6 +2348,17 @@ def _cal_kit(vna: HP8753A, args: argparse.Namespace) -> None:
     print(f"calibration kit: {vna.kit()}")
 
 
+# What the operator is told when a calibration stops part way.
+CAL_UNFINISHED = (
+    "No calibration was saved.  If the calibration had begun, the analyzer is"
+    " still in its sequence: RESUME CAL SEQUENCE under CAL goes back to"
+    " where it stopped (RESC, p. 5-11), and any standard can be measured"
+    " again before the calibration is saved (p. 5-9); or run cal again from"
+    " the start.  A calibration made earlier is turned on again, if the"
+    " analyzer still has it, by `correction on`."
+)
+
+
 def _ask(message: str) -> None:
     """Ask the operator on standard error, and wait for Enter.  Raises
     EOFError if standard input has ended: nobody is there."""
@@ -2356,15 +2372,23 @@ def _cal(vna: HP8753A, args: argparse.Namespace) -> None:
     make it."""
     print(vna.stimulus())
     print(f"calibration kit: {vna.kit()}")
-    vna.calibrate(
-        args.type,
-        prompt=_ask,
-        wait_s=args.wait,
-        sex=args.sex,
-        port2_sex=args.port2_sex,
-        standard=args.standard,
-        isolation=args.isolation,
-    )
+    try:
+        vna.calibrate(
+            args.type,
+            prompt=_ask,
+            wait_s=args.wait,
+            sex=args.sex,
+            port2_sex=args.port2_sex,
+            standard=args.standard,
+            isolation=args.isolation,
+        )
+    except SettingsMismatch:
+        raise
+    except (KeyboardInterrupt, EOFError, TimeoutError, InstrumentError) as error:
+        reason = "interrupted" if isinstance(error, KeyboardInterrupt) else error
+        raise SystemExit(
+            f"cal: {args.type} calibration not finished: {reason}\n{CAL_UNFINISHED}"
+        ) from error
     print(f"{args.type} calibration made, correction on")
 
 
