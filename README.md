@@ -322,20 +322,20 @@ trigger window is derived, what was verified on the scope) and
     line
   - `grab [FILE] [--hpgl FILE]` writes the screen as an SVG drawn from the
     HP-GL the analyzer plots (`PLOT`)
-  - `restorestate FILE [--confirm]` prints, for each adjustable value a
+  - `restore-state FILE [--confirm]` prints, for each adjustable value a
     command sets (`RLCAL`, `SRCCRSTK`, `SRCFINTK`, `CNVLOSS`), what the
-    analyzer has and what a `dumpstate` file has; with `--confirm` it sets
+    analyzer has and what a `dump-state` file has; with `--confirm` it sets
     them, refusing a file of another serial number.  `RLCAL` is then
     stored only at the front panel (CAL, REF LVL ADJ, STORE REF LVL)
-  - `dumpstate [FILE]` writes, as JSON, the state, the frequency
+  - `dump-state [FILE]` writes, as JSON, the state, the frequency
     diagnostics and the values a query reads (`RLCAL`, the tracking
     generator's adjusts, the conversion loss, the elapsed time)
-  - `dumpcal FILE` writes the configuration memory, 8 KiB, which holds the
+  - `dump-cal FILE` writes the configuration memory, 8 KiB, which holds the
     serial number, the model and options and the calibration constants
     (the frequency response correction); it is read a byte at a time with
     the undocumented `ZSETADDR` and `ZRDWR?`, and takes 80 s:
-    `uv run hp_8560e dumpcal cal_backups/8560E_SN<serial>_<yyyymmdd>_eerom.bin`
-  - `dumprom FILE` writes the program ROM, the firmware, 1.5 MiB, read the
+    `uv run hp_8560e dump-cal cal_backups/8560E_SN<serial>_<yyyymmdd>_eerom.bin`
+  - `dump-rom FILE` writes the program ROM, the firmware, 1.5 MiB, read the
     same way; it takes hours, and a file already there is resumed
 
 ## Network Analyzer Tools

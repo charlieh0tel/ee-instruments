@@ -281,7 +281,7 @@ PROGRAM_ROM = range(0x180000)
 # The memory read_memory() reads: elsewhere are device registers, where a
 # read may do something.
 READABLE_MEMORY = (PROGRAM_ROM, CONFIGURATION_MEMORY)
-# Bytes dumprom reads and writes at a time, so that a dump cut short
+# Bytes dump-rom reads and writes at a time, so that a dump cut short
 # resumes near where it stopped.
 ROM_CHUNK = 4096
 # Undocumented commands: ZSETADDR sets an address, in decimal, and ZRDWR?
@@ -822,27 +822,27 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.set_defaults(act=_trace)
     verb = verbs.add_parser(
-        "dumpstate", help="write the state and the values a query reads, as JSON"
+        "dump-state", help="write the state and the values a query reads, as JSON"
     )
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.set_defaults(act=_dumpstate)
     verb = verbs.add_parser(
-        "restorestate",
-        help="compare a dumpstate file's adjustable values with the analyzer's;"
+        "restore-state",
+        help="compare a dump-state file's adjustable values with the analyzer's;"
         " with --confirm, set them",
     )
     verb.add_argument("file", type=Path)
     verb.add_argument("--confirm", action="store_true", help="set the values")
     verb.set_defaults(act=_restorestate)
     verb = verbs.add_parser(
-        "dumpcal",
+        "dump-cal",
         help="write the configuration memory, 8 KiB: the serial number and the"
         " calibration constants (takes 80 s)",
     )
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_dumpcal)
     verb = verbs.add_parser(
-        "dumprom",
+        "dump-rom",
         help="write the program ROM, 1.5 MiB (takes hours); a file already"
         " there is resumed",
     )
