@@ -11,7 +11,7 @@ tests/e5810a/ has copies.  Nothing here uses VXI-11.
   clients connected, one row per session) and `/html/get_lan_config.html`
   (I/O timeout, LAN keepalive, GPIB address).  Plain GETs.
 - list: the SICL addresses in the `devices` list of
-  `/html/instrumentspage.html`, which is what the gateway found last; a
+  `/html/instrumentspage.html`, which is what the gateway lists; a
   plain GET, with no query, so no button of the page is pressed.  That
   the gateway then drives nothing on the bus is not checked (below).
 - find: that page's Find button.  Its form (`deviceform`, method GET, no
@@ -21,13 +21,14 @@ tests/e5810a/ has copies.  Nothing here uses VXI-11.
   the page), `responsearea` (the history shown; empty here) and `instrcmd`
   (empty).  The answer is the same page with the list filled in.
 
-FIND IS NOT TRIED.  It makes the gateway address every address of its
-bus, which disturbs whatever else is using it.  To check on a gateway:
-that the request above is what starts the scan (the page's JavaScript
-also writes "Looking for instruments..." into `responsearea` first); how
-long the answer takes, which find_http_timeout_s() takes to be at most the
-form's timeout for each of the bus's addresses; that the answer lists the
-instruments; what the list is when none is found.
+Tried on a gateway with two instruments on its bus, an hour after a
+third had been unplugged: listed() and find() each answered within 0.3 s
+with the two.  So the list is of the bus as it is, not as a scan once left
+it, and whether find()'s request starts a scan of its own is not
+established (the page's JavaScript also writes "Looking for
+instruments..." into `responsearea` first).  A scan addresses every
+address of the bus, which disturbs whatever else is using it.  Not tried:
+a bus with no instrument on it.
 
 Also to check: the client table with no client, with several, and with a
 lock held (one row, with an empty lock, is all that was seen); that a
@@ -289,8 +290,8 @@ def status(host: str = DEFAULT_HOST) -> Status:
 
 
 def listed(host: str = DEFAULT_HOST) -> tuple[Instrument, ...]:
-    """The instruments the gateway found last, by a plain GET of the
-    instruments page: no scan is asked for."""
+    """The instruments the gateway lists, by a plain GET of the
+    instruments page."""
     return parse_instruments(fetch(host, INSTRUMENTS_PAGE), host)
 
 
@@ -298,7 +299,7 @@ def find(
     host: str = DEFAULT_HOST, timeout_s: int = DEFAULT_FIND_TIMEOUT_S
 ) -> tuple[Instrument, ...]:
     """Have the gateway scan its bus, and the instruments it then lists.
-    Not tried; it addresses every address of the bus."""
+    A scan addresses every address of the bus."""
     page = fetch(
         host, INSTRUMENTS_PAGE, find_query(timeout_s), find_http_timeout_s(timeout_s)
     )
@@ -343,14 +344,12 @@ def main(argv: list[str] | None = None) -> int:
         "status", help="firmware revision, timeouts, GPIB address and clients"
     )
     verb.set_defaults(act=_status)
-    verb = verbs.add_parser(
-        "list", help="the instruments the gateway found last; asks for no scan"
-    )
+    verb = verbs.add_parser("list", help="the instruments the gateway lists on its bus")
     verb.set_defaults(act=_list)
     verb = verbs.add_parser(
         "find",
         help="scan the bus and list the instruments: the gateway addresses"
-        " every bus address.  Not tried",
+        " every bus address",
     )
     verb.add_argument(
         "--timeout",

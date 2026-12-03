@@ -148,9 +148,9 @@ imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
   before if it does not (`InstrumentError` if that does not help), then
   reads the errors; a sweep that timed out is cleared, and so preset.  A
   value out of range is clamped by the analyzer without an error, so the
-  checks before sending are the only ones.  Tried on an 8560E; the
-  module's docstring says what was and what was not (among it `drain()`,
-  opening with an answer left waiting, and an error that is not a
+  checks before sending are the only ones.  Tried on an 8560E, `drain()` and
+  opening with an answer left waiting included; the module's docstring
+  says what was and what was not (among it an error that is not a
   programming error raising)
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back), each a `Connection`:
@@ -455,14 +455,15 @@ Manuals are in [third_party/](third_party/); see its
   - `status` prints the firmware revision, I/O timeout, LAN keepalive,
     GPIB address and the clients connected, from the status and
     configuration pages
-  - `list` prints the instruments the gateway found last, each as its SICL
+  - `list` prints the instruments the gateway lists, each as its SICL
     address and its VISA resource name, by a plain GET of the instruments
-    page, which asks for no scan.  **Not tried**; that the gateway then
-    drives nothing is not checked
+    page.  Tried: it lists the bus as it is, without an instrument
+    unplugged since, so the gateway looks at the bus for it
   - `find [--timeout S]` submits that page's Find, and prints the same;
     the answer is waited for the timeout at each of 31 addresses plus
-    15 s, 180 s at least.
-    **Not tried**: it makes the gateway address every address of its bus
+    15 s, 180 s at least.  Tried with two instruments on the bus: the same
+    answer as `list`, within 0.3 s; a scan addresses every address of the
+    bus
 
   `status()`, `listed()` and `find()` are the same from Python.  Read from
   a gateway with firmware A.01.10, whose pages are in `tests/e5810a/`; the
@@ -682,8 +683,8 @@ trigger window is derived, what was verified on the scope) and
     the undocumented `ZSETADDR` and `ZRDWR?`, and takes 80 s:
     `uv run hp_8560e dump-cal cal_backups/8560E_SN<serial>_<yyyymmdd>_eerom.bin`
   - `dump-rom FILE` writes the program ROM, the firmware, 1.5 MiB, read the
-    same way; it takes hours, and a file already there is resumed.  Not
-    yet run to its end
+    same way; it takes hours (4 h 24 min on the 8560E tried), and a file already
+    there is resumed
 
 ## Network Analyzer Tools
 
