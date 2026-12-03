@@ -657,3 +657,28 @@ def test_pyvisa_keeps_one_manager_a_backend_until_it_is_closed() -> None:
         assert resource_manager(SOCKET) is first
     finally:
         first.close()
+
+
+def test_a_resource_with_no_device_clear_still_opens(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # As pyvisa-py's USB instrument answers a clear.
+    class NoClear(FakeResource):
+        def clear(self) -> None:
+            raise pyvisa.errors.VisaIOError(StatusCode.error_nonsupported_operation)
+
+    resource = NoClear()
+    with caplog.at_level(logging.INFO):
+        instrument = ScpiInstrument(FakeManager(resource), RESOURCE).open()
+    assert "no device clear" in caplog.text
+    assert instrument.identity()
+    instrument.settle()
+
+
+def test_a_clear_that_fails_otherwise_raises() -> None:
+    class Broken(FakeResource):
+        def clear(self) -> None:
+            raise pyvisa.errors.VisaIOError(StatusCode.error_connection_lost)
+
+    with pytest.raises(pyvisa.errors.VisaIOError):
+        ScpiInstrument(FakeManager(Broken()), RESOURCE).open()
