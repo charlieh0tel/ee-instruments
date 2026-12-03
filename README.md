@@ -389,6 +389,19 @@ linux-gpib's own udev rules, if installed, upload the firmware with
 `fxload`, and the kernel's `agilent_82357a` module then holds the adapter;
 this module detaches it.
 
+[tools/agilent_82357_listing.py](tools/agilent_82357_listing.py) prints an
+annotated disassembly of either firmware image.  It runs `dis51` (Debian
+package `dis51`) from the entry points in an annotation file and applies
+the file's names and comments:
+
+```sh
+uv run python tools/agilent_82357_listing.py tools/agilent_82357a.toml
+uv run python tools/agilent_82357_listing.py tools/agilent_82357b.toml
+```
+
+The listings are not in the repository; the annotation files
+(`tools/agilent_82357a.toml`, `tools/agilent_82357b.toml`) are.
+
 ## Time-Interval Counter Tools
 
 - **tic_setup** -- sets a 53230A or 53132A up for a 1 PPS time interval from
