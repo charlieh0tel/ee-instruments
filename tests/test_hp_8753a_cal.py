@@ -18,6 +18,7 @@ from ee_instruments import hp_8753a
 from ee_instruments.calibration_file import SavedCalibration
 from ee_instruments.calibration_kit import Kit, Standard, StandardType, parse
 from ee_instruments.hp_8753a import (
+    ARRAY_TIMEOUT_S,
     HP8753A,
     CalibrationType,
     CalKit,
@@ -869,6 +870,20 @@ def test_restore_calibration_sets_the_stimulus_sends_the_arrays_and_corrects() -
     ]
     waits = dict(zip(resource.written, resource.timeouts, strict=True))
     assert waits["OPC?;SAVC;"] == waits["OPC?;SING;"] == 30_000
+    assert {waits[message] for message in INPUT} == {ARRAY_TIMEOUT_S * 1000}
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
+
+
+def test_an_array_the_analyzer_does_not_take_times_out_and_is_cleared() -> None:
+    resource = restoring()
+    resource.stalled.add(INPUT[3])
+    vna = opened(resource)
+    clears = resource.clears
+    with pytest.raises(TimeoutError, match="INPUCALC02: array not taken in 60.0 s"):
+        vna.restore_calibration(SAVED, wait_s=30.0)
+    assert resource.clears == clears + 1
+    assert resource.written[-1] == INPUT[3]
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
 
 
 def test_a_read_calibration_restores_as_it_was_read() -> None:

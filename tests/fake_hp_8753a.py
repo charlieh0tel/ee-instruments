@@ -50,7 +50,8 @@ class Fake8753A:
     measurement selected, whatever `answers` holds.  A command starting
     with one of `unknown` queues a syntax error and sets its status bit,
     which a device clear clears.  One in `silent` outputs nothing and never
-    completes.  One in `effects` changes `answers` when it is done.  A
+    completes.  A message starting with one of `stalled` is not taken:
+    its write times out.  One in `effects` changes `answers` when it is done.  A
     message written as bytes is commands, then, from the first `#A`, a
     block, kept in `received`.
     """
@@ -87,6 +88,7 @@ class Fake8753A:
         self.status = 0
         self.unknown: set[str] = set()
         self.silent: set[str] = set()
+        self.stalled: set[str] = set()
         # Command -> the answers it changes.
         self.effects: dict[str, dict[str, str]] = {}
         # OPC? has been sent and the command it waits for has not.
@@ -98,6 +100,8 @@ class Fake8753A:
         assert message.endswith(";"), message
         self.written.append(message)
         self.timeouts.append(self.timeout)
+        if any(message.startswith(start) for start in self.stalled):
+            raise pyvisa.errors.VisaIOError(StatusCode.error_timeout)
         for command in filter(None, message.split(";")):
             self._do(command)
         return len(message)

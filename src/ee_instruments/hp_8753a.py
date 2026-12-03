@@ -216,8 +216,10 @@ The manual does not say, so to check on an instrument:
   disturbs it;
 - how an ASCII array is sent, which the manual does not say: each is sent
   as INPUCALCnn, then in a message of its own its numbers parted by
-  commas, without exponents, ended by a semicolon; and whether a message
-  of a 1601-point array, some 60 kB, is taken;
+  commas, without exponents, ended by a semicolon; whether a message
+  of a 1601-point array, some 60 kB, is taken, and in how long:
+  ARRAY_TIMEOUT_S bounds each; and whether the device clear after one
+  that is not ends the transfer;
 - whether CALIS111? and the rest answer 1 only for the calibration in use
   (p. 11-23), and whether the stimulus read with correction on is always
   the calibration's;
@@ -265,6 +267,7 @@ from ee_instruments.scpi import (
     INT,
     MAX_ERRORS,
     MS_PER_S,
+    NO_ANSWER,
     NO_ERROR,
     Codec,
     E,
@@ -1900,6 +1903,27 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             standard=None if standard is None else standard.value,
         )
 
+    def _send_arrays(self, messages: Sequence[str]) -> None:
+        """Write coefficient_messages(), each no longer than
+        ARRAY_TIMEOUT_S in the taking: the analyzer holds the bus off
+        while it works through its 16-character input buffer (p. 11-12),
+        and a 1601-point array is some 60 kB.  Raises TimeoutError, after
+        a device clear, which empties the analyzer's input buffer
+        (p. 11-9), for an array not taken in that time: no calibration
+        has then been made of the arrays."""
+        with self._bounded(ARRAY_TIMEOUT_S):
+            for header, array in zip(messages[::2], messages[1::2], strict=True):
+                try:
+                    self.write(header)
+                    self.write(array)
+                except pyvisa.errors.VisaIOError as error:
+                    if error.error_code not in NO_ANSWER:
+                        raise
+                    raise TimeoutError(
+                        f"{self.resource_name}: {header}: array not taken in"
+                        f" {ARRAY_TIMEOUT_S} s; calibration not restored"
+                    ) from error
+
     def restore_calibration(
         self,
         saved: SavedCalibration,
@@ -1911,7 +1935,9 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         INPUCALC): its stimulus set, its measurement selected, its type
         begun, each array sent in ASCII, SAVC, a sweep, then correction
         turned on.  SAVC and the sweep are each waited for no longer than
-        `wait_s`; the analyzer is left holding.
+        `wait_s`; the analyzer is left holding.  The arrays are sent in
+        ASCII; FORM2 or FORM3 blocks, a fifth of the bytes, sent as the
+        learn string is, are not tried.
 
         `measurement` is what the calibration was made on, for a file
         that does not say, as one of version 1 does not.  A response or
@@ -1926,7 +1952,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         points, or a number not finite; RuntimeError for a type that takes
         an S-parameter test set with none; SettingsMismatch if the
         analyzer does not then have the number of points, or correction is
-        not on at the end."""
+        not on at the end; TimeoutError as _send_arrays() does."""
         try:
             calibration = CalibrationType(saved.type)
         except ValueError as error:
@@ -1978,7 +2004,11 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self.expect(POINT_COUNT, state.points)
         if selected is not None:
             self.set_measurement(selected)
-        self.set(ASCII_FORMAT, CALIBRATIONS[calibration], *messages)
+        self.write(ASCII_FORMAT)
+        self.write(CALIBRATIONS[calibration])
+        self._send_arrays(messages)
+        self._complete(NO_OPERATION, ARRAY_TIMEOUT_S)
+        self.check_errors("coefficients refused")
         self._complete(SAVE_COEFFICIENTS, wait_s)
         self.check_errors(f"{SAVE_COEFFICIENTS} failed")
         self.sweep(wait_s=wait_s)
