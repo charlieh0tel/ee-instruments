@@ -8,12 +8,14 @@ Tried on an 8753A (`IDN?` revision 1.00, with an S-parameter test set)
 through an E5810A: identify, errors, state, stimulus (linear, by center
 and span, log), measure, average, sweep, marker (search and placing),
 autoscale, trace (a FORM2 array), grab, touchstone of one port without
-correction and its refusal with correction off, list-sweep, power-sweep,
-cw-time, limit-table, limit-lines, limit-test, limit-results,
-`cal-kit --select`, dump-state and restore-state (the learn string read
-after the restore was the one sent).  Not tried: any calibration (cal,
-cal-save, cal-restore, a kit definition, correction on), a two-port
-Touchstone file, the save and recall registers, channel 2, and a timeout.
+correction and its refusal with correction off, power-sweep, cw-time,
+limit-lines, limit-test, limit-results, `cal-kit --select`, dump-state
+and restore-state (the learn string read after the restore was the one
+sent).  Not tried: any calibration (cal, cal-save, cal-restore, a kit
+definition, correction on), a two-port Touchstone file, the save and
+recall registers, channel 2, a timeout, and list-sweep and limit-table
+with the table's segments counted by SEDI? (the count itself was seen,
+and both verbs tried with the number given).
 
 The language is not SCPI.  A command is a key's mnemonic, a number or ON
 or OFF after it where it takes one, and a semicolon; `?` after a mnemonic
@@ -56,11 +58,15 @@ manual's valid characters (p. 11-11) do not include.
   segment's STAR, STOP and POIN (CWFREQ for one frequency) and SDON a
   segment, then EDITDONE and LISFREQ.  A list has 30 segments and 1632
   points at most (p. 3-10) and is common to both channels.  No command
-  empties the list or reads its length, so the caller says how many
-  segments it has, to be deleted first (`SEDI 1;SDEL;` each); a preset
-  empties it (table A-1).  POIN? is then read, the points displayed
-  being the list's total (p. 3-4), and a total that is not the new
-  segments' raises: segments were left in the list.
+  empties the list, so its segments are counted and deleted first
+  (`SEDI 1;SDEL;` each).  The count is `SEDI 30;SEDI?;`: SEDI of a
+  number above the last segment's edits the last, and SEDI? answers its
+  number; a list with none answers 1 as a list of one does, so 1 is
+  deleted once, and SDEL in an empty table queues no error (seen on an
+  8753A's limit table with 0, 1 and 3 segments; its frequency list
+  answered 1 with none or one).  POIN? is then read, the points
+  displayed being the list's total (p. 3-4), and a total that is not
+  the new segments' raises: segments were left in the list.
 - set_power_sweep() and set_cw_time_sweep() select POWS or CWTIME before
   CWFREQ, which would itself select the CW time sweep (p. 3-5).  In a
   power sweep STAR and STOP are powers, dBm (p. 3-10); in a CW time sweep
@@ -89,8 +95,9 @@ manual's valid characters (p. 11-11) do not include.
 - set_limit_table() replaces the active channel's limit table by the
   edit limits keys (p. 11-19, 11-20): EDITLIML, then SADD, the segment's
   type (LIMTSL, LIMTFL or LIMTSP), LIMS, LIMU, LIML and SDON a segment,
-  then EDITDONE.  A table has 15 segments at most (p. 7-8); as with the
-  frequency list, the caller says how many it has.  A limit is within
+  then EDITDONE.  A table has 15 segments at most (p. 7-8); they are
+  counted (`SEDI 15;SEDI?;`) and deleted first, as the frequency list's
+  are.  A limit is within
   +/-500 of the format's unit (appendix A, note 3); the stimulus value,
   in the sweep's unit, is left to the analyzer to refuse.  Nothing read
   back shows a segment left in a limit table: OUTPLIML is by point, not
@@ -184,13 +191,12 @@ The manual does not say, so still to check on an instrument:
 - what SEAMAX, SEAMIN and OUTPMARK do with no marker on;
 - whether OUTPLIML answers with limit testing off, and with how many
   points, in a list frequency sweep;
-- what SDEL does to an empty frequency list, and whether SEDI of a segment
-  there is not queues an error; whether POIN? in a list sweep answers the
-  list's total (p. 3-4 says the points displayed are the total), as
-  set_frequency_list() expects; what SEDI? answers after SEDI of a
-  number above the last segment's (appendix A gives SEDI an answer): if
-  the last segment's number, it counts a table's segments and `existing`
-  is not needed;
+- whether `SEDI 30;SEDI?;` answers 1 for a frequency list of no segments
+  as well as for one of one, as a limit table's does (1 was seen, of a
+  list with none or one), and what SDEL does to an empty frequency
+  list; whether POIN? in a list sweep answers the list's total (p. 3-4
+  says the points displayed are the total), as set_frequency_list()
+  expects;
 - whether STAR? and STOP? answer dBm in a power sweep and seconds, from 0
   to the sweep time, in a CW time sweep, as appendix A's note 2 has their
   ranges; whether a power sweep can go down, which set_power_sweep()
@@ -593,12 +599,6 @@ CW_FREQUENCY_HZ = Parameter(header="CWFREQ", codec=DECIMAL)
 DELETE_FIRST = (SEGMENT.command(1), DELETE_SEGMENT)
 
 
-def _check_existing(existing: int, most: int) -> None:
-    """Raises ValueError for a number of segments a table cannot have."""
-    if not 0 <= existing <= most:
-        raise ValueError(f"{existing} existing segments: not from 0 to {most}")
-
-
 @dataclass(frozen=True, kw_only=True)
 class ListSegment:
     """A segment of a frequency list: `points` frequencies evenly from
@@ -653,13 +653,12 @@ class ListSegment:
         return spaced(Sweep.LINEAR, self.start_hz, self.stop_hz, self.points)
 
 
-def frequency_list_commands(
-    segments: Sequence[ListSegment], *, existing: int
-) -> list[str]:
-    """What replaces a frequency list of `existing` segments and selects
-    the list sweep (p. 11-18).  A segment added is a copy of another
-    (p. 3-11), so each is given its ends and its points."""
-    sent = [EDIT_LIST, *DELETE_FIRST * existing]
+def frequency_list_commands(segments: Sequence[ListSegment]) -> list[str]:
+    """What fills a frequency list that is being edited (EDITLIST) and
+    empty, and selects the list sweep (p. 11-18).  A segment added is a
+    copy of another (p. 3-11), so each is given its ends and its
+    points."""
+    sent = []
     for segment in segments:
         sent.append(ADD_SEGMENT)
         if segment.points == 1:
@@ -879,14 +878,12 @@ class LimitState:
     test: bool
 
 
-def limit_table_commands(
-    segments: Sequence[LimitSegment], *, existing: int
-) -> list[str]:
-    """What replaces a limit table of `existing` segments (p. 11-20).  A
-    segment added is a copy of another (p. 7-12), so each is given its
-    type and values; the upper limit before the lower, which then is
-    never above it."""
-    sent = [EDIT_LIMITS, *DELETE_FIRST * existing]
+def limit_table_commands(segments: Sequence[LimitSegment]) -> list[str]:
+    """What fills a limit table that is being edited (EDITLIML) and
+    empty (p. 11-20).  A segment added is a copy of another (p. 7-12), so
+    each is given its type and values; the upper limit before the lower,
+    which then is never above it."""
+    sent = []
     for segment in segments:
         sent += [
             ADD_SEGMENT,
@@ -1680,19 +1677,27 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         if (total := sum(segment.points for segment in segments)) > MAX_LIST_POINTS:
             raise ValueError(f"{total} points: more than {MAX_LIST_POINTS}")
 
-    def set_frequency_list(
-        self, segments: Sequence[ListSegment], *, existing: int
-    ) -> None:
+    def _edit(self, table: str, most: int) -> int:
+        """Begin editing a table (EDIT_LIST or EDIT_LIMITS) of `most`
+        segments at most; returns how many deletions empty it.  SEDI of
+        a number above the last segment's edits the last, whose number
+        SEDI? then answers: the table's segments, but 1 for a table with
+        none, where a deletion does nothing."""
+        self.write(table)
+        self.write(SEGMENT.command(most))
+        return self.get(SEGMENT)
+
+    def set_frequency_list(self, segments: Sequence[ListSegment]) -> None:
         """Replace the frequency list, which both channels share, and
-        select the list sweep.  `existing` is how many segments the list
-        has, deleted first: none after a preset; no query reads it.
-        Raises ValueError outside the analyzer's limits, before anything
-        is sent; SettingsMismatch if the sweep does not then have the
-        segments' points in all, as it does not when `existing` was too
-        few and segments were left in the list."""
+        select the list sweep.  The segments the list has are counted
+        and deleted first.  Raises ValueError outside the analyzer's
+        limits, before anything is sent; SettingsMismatch if the sweep
+        does not then have the segments' points in all: segments were
+        left in the list."""
         self.check_frequency_list(segments)
-        _check_existing(existing, MAX_LIST_SEGMENTS)
-        self.set(*frequency_list_commands(segments, existing=existing))
+        commands = frequency_list_commands(segments)
+        existing = self._edit(EDIT_LIST, MAX_LIST_SEGMENTS)
+        self.set(*DELETE_FIRST * existing, *commands)
         self.expect(POINT_COUNT, sum(segment.points for segment in segments))
 
     def _check_one_frequency(
@@ -1819,18 +1824,16 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         if len(set(stimuli)) != len(stimuli):
             raise ValueError("more than one segment at a stimulus value")
 
-    def set_limit_table(
-        self, segments: Sequence[LimitSegment], *, existing: int
-    ) -> None:
+    def set_limit_table(self, segments: Sequence[LimitSegment]) -> None:
         """Replace the active channel's limit table; no segments empty
-        it.  `existing` is how many segments the table has, deleted
-        first: none after a preset; no query reads it, and nothing read
-        afterwards shows a segment left behind, so it has no default.
-        Raises ValueError outside the analyzer's limits, before anything
-        is sent."""
+        it.  The segments the table has are counted and deleted first;
+        nothing read afterwards shows a segment left behind.  Raises
+        ValueError outside the analyzer's limits, before anything is
+        sent."""
         self.check_limit_table(segments)
-        _check_existing(existing, MAX_LIMIT_SEGMENTS)
-        self.set(*limit_table_commands(segments, existing=existing))
+        commands = limit_table_commands(segments)
+        existing = self._edit(EDIT_LIMITS, MAX_LIMIT_SEGMENTS)
+        self.set(*DELETE_FIRST * existing, *commands)
 
     def set_limit_lines(self, on: bool) -> None:
         """Display the active channel's limit lines, or not."""
@@ -2357,7 +2360,7 @@ def _list_segment(text: str) -> ListSegment:
 
 
 def _list_sweep(vna: HP8753A, args: argparse.Namespace) -> None:
-    vna.set_frequency_list(args.segments, existing=args.existing)
+    vna.set_frequency_list(args.segments)
 
 
 def _power_sweep(vna: HP8753A, args: argparse.Namespace) -> None:
@@ -2427,7 +2430,7 @@ def _limit_segment(text: str) -> LimitSegment:
 
 
 def _limit_table(vna: HP8753A, args: argparse.Namespace) -> None:
-    vna.set_limit_table(args.segments, existing=args.existing)
+    vna.set_limit_table(args.segments)
 
 
 def _limit_lines(vna: HP8753A, args: argparse.Namespace) -> None:
@@ -2668,13 +2671,6 @@ def main(argv: list[str] | None = None) -> int:
         metavar="SEGMENT",
         help="HZ, one frequency, or START:STOP:POINTS",
     )
-    verb.add_argument(
-        "--existing",
-        type=int,
-        required=True,
-        metavar="N",
-        help="segments the list has, deleted first: 0 after a preset",
-    )
     verb.set_defaults(act=_list_sweep)
     verb = verbs.add_parser(
         "power-sweep", help="set a sweep of source power at one frequency"
@@ -2742,13 +2738,6 @@ def main(argv: list[str] | None = None) -> int:
         help="STIMULUS:UPPER:LOWER[:TYPE], the type one of"
         f" {', '.join(LimitType)} (default {LimitType.SLOPING}); none"
         " empties the table; after -- if one starts with a minus",
-    )
-    verb.add_argument(
-        "--existing",
-        type=int,
-        required=True,
-        metavar="N",
-        help="segments the table has, deleted first: 0 after a preset",
     )
     verb.set_defaults(act=_limit_table)
     verb = verbs.add_parser("limit-lines", help="display the limit lines, or not")

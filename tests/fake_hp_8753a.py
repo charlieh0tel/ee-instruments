@@ -63,7 +63,9 @@ class Fake8753A:
     which a device clear clears.  One in `silent` outputs nothing and never
     completes.  A message starting with one of `stalled` is not taken:
     its write times out.  EDITLIST and EDITLIML edit `tables`, a segment
-    being the commands between its SADD and its SDON; EDITDONE of the
+    being the commands between its SADD and its SDON; SEDI of a number
+    above the last segment's edits the last, and SEDI? answers the number
+    of the segment edited, 1 in an empty table, where SDEL does nothing; EDITDONE of the
     frequency list makes POIN? answer its points in all.  One in `effects`
     changes `answers` when it is done.  A
     message written as bytes is commands, then, from the first `#A`, a
@@ -179,9 +181,10 @@ class Fake8753A:
             table.append([])
             self.segment = len(table) - 1
         elif command.startswith("SEDI "):
-            self.segment = int(command.split()[1]) - 1
+            self.segment = min(int(command.split()[1]), max(len(table), 1)) - 1
         elif command == "SDEL":
             del table[self.segment : self.segment + 1]
+            self.segment = min(self.segment, max(len(table), 1) - 1)
         elif command != "SDON" and self.segment < len(table):
             table[self.segment].append(command)
 
@@ -194,6 +197,9 @@ class Fake8753A:
                 return str(int(calibration == mnemonic))
         if mnemonic in self.answers:
             return self.answers[mnemonic]
+        if mnemonic == "SEDI":
+            assert self.editing is not None, "SEDI? with no table edited"
+            return f"{self.segment + 1:.15E}"
         assert mnemonic in FLAGS, f"{mnemonic}? has no answer"
         return "0"
 

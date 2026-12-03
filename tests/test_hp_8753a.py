@@ -1369,6 +1369,10 @@ def test_comments_say_what_the_data_were_taken_with() -> None:
     ]
 
 
+# What counts a table's segments, and what empties one that answers 1.
+LIST_COUNTED = ["EDITLIST;", "SEDI 30;", "SEDI?;"]
+LIMITS_COUNTED = ["EDITLIML;", "SEDI 15;", "SEDI?;"]
+EMPTIED = ["SEDI 1;", "SDEL;"]
 # The list of the manual's example (p. 11-18).
 SEGMENTS = [
     ListSegment.cw(119e6),
@@ -1376,7 +1380,6 @@ SEGMENTS = [
     ListSegment.cw(149e6),
 ]
 LIST_COMMANDS = [
-    "EDITLIST",
     *("SADD", "CWFREQ 119000000.0", "SDON"),
     *("SADD", "STAR 124000000.0", "STOP 144000000.0", "POIN 3", "SDON"),
     *("SADD", "CWFREQ 149000000.0", "SDON"),
@@ -1386,47 +1389,84 @@ LIST_COMMANDS = [
 
 
 def test_a_frequency_list_is_edited_segment_by_segment_then_selected() -> None:
-    assert frequency_list_commands(SEGMENTS, existing=0) == LIST_COMMANDS
-
-
-def test_a_frequency_lists_existing_segments_are_deleted_first() -> None:
-    assert frequency_list_commands(SEGMENTS[:1], existing=2) == [
-        "EDITLIST",
-        *("SEDI 1", "SDEL") * 2,
-        *("SADD", "CWFREQ 119000000.0", "SDON"),
-        "EDITDONE",
-        "LISFREQ",
-    ]
+    assert frequency_list_commands(SEGMENTS) == LIST_COMMANDS
 
 
 def test_set_frequency_list_sends_waits_and_checks() -> None:
     vna, resource = analyzer()
     since = len(resource.written)
-    vna.set_frequency_list(SEGMENTS, existing=0)
+    vna.set_frequency_list(SEGMENTS)
     assert sent(resource, since) == [
+        *LIST_COUNTED,
+        *EMPTIED,
         *(f"{c};" for c in LIST_COMMANDS),
         *CHECKED,
         "POIN?;",
     ]
 
 
+@pytest.mark.parametrize(
+    ("table", "most"), [("EDITLIST", 30), ("EDITLIML", 15)], ids=["list", "limits"]
+)
+@pytest.mark.parametrize(
+    ("segments", "deletions"), [(0, 1), (1, 1), (2, 2), (3, 3)], ids=str
+)
+def test_a_tables_segments_are_counted_and_all_deleted(
+    table: str, most: int, segments: int, deletions: int
+) -> None:
+    vna, resource = analyzer()
+    resource.tables[table] = [[f"LEFT {n}"] for n in range(segments)]
+    since = len(resource.written)
+    if table == "EDITLIST":
+        vna.set_frequency_list([ListSegment.cw(2e6)])
+        left = [["CWFREQ 2000000.0"]]
+    else:
+        vna.set_limit_table([])
+        left = []
+    assert sent(resource, since)[: 3 + 2 * deletions] == [
+        f"{table};",
+        f"SEDI {most};",
+        "SEDI?;",
+        *("SEDI 1;", "SDEL;") * deletions,
+    ]
+    assert sent(resource, since)[3 + 2 * deletions] != "SEDI 1;"
+    assert resource.tables[table] == left
+
+
+def test_a_full_table_is_counted_and_emptied() -> None:
+    vna, resource = analyzer()
+    resource.tables["EDITLIML"] = [[f"LEFT {n}"] for n in range(15)]
+    since = len(resource.written)
+    vna.set_limit_table([])
+    assert sent(resource, since).count("SDEL;") == 15
+    assert resource.tables["EDITLIML"] == []
+
+
+def test_a_count_that_is_not_a_number_raises_before_anything_is_deleted() -> None:
+    vna, resource = analyzer()
+    resource.answers["SEDI"] = "?"
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="SEDI\\? answered"):
+        vna.set_limit_table([])
+    assert "SDEL;" not in sent(resource, since)
+
+
 def test_a_frequency_list_with_segments_left_in_it_raises() -> None:
     vna, resource = analyzer()
-    vna.set_frequency_list(SEGMENTS, existing=0)
+    # The analyzer has six points after the edit: segments were left.
+    resource.effects["LISFREQ"] = {"POIN": "6"}
     with pytest.raises(SettingsMismatch, match="POIN: expected 1, read 6"):
-        vna.set_frequency_list([ListSegment.cw(1e6)], existing=0)
-    vna.set_frequency_list([ListSegment.cw(2e6)], existing=4)
-    assert resource.tables["EDITLIST"] == [["CWFREQ 2000000.0"]]
+        vna.set_frequency_list([ListSegment.cw(1e6)])
 
 
-def test_a_table_is_not_replaced_without_saying_what_it_has(
+def test_cli_tables_take_no_count(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     for verb, segment in (("list-sweep", "1e6"), ("limit-table", "1e6:1:-1")):
         resource = Fake8753A()
         with pytest.raises(SystemExit):
-            cli(monkeypatch, verb, segment, resource=resource)
-        assert "required: --existing" in capsys.readouterr().err
+            cli(monkeypatch, verb, segment, "--existing", "0", resource=resource)
+        assert "unrecognized arguments: --existing" in capsys.readouterr().err
         assert resource.written == []
 
 
@@ -1460,43 +1500,42 @@ def test_a_step_that_does_not_fit_raises(step_hz: float, match: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("segments", "existing", "match"),
+    ("segments", "match"),
     [
-        ([], 0, "0 segments"),
-        ([ListSegment.cw(1e6)] * 31, 0, "31 segments"),
-        ([ListSegment.cw(299e3)], 0, "not within"),
-        ([ListSegment(start_hz=1e6, stop_hz=3.1e9, points=2)], 0, "not within"),
-        ([ListSegment(start_hz=1e6, stop_hz=2e6, points=1633)], 0, "1633 points"),
-        ([ListSegment(start_hz=1e6, stop_hz=2e6, points=817)] * 2, 0, "1634 points"),
-        ([ListSegment.cw(1e6)], -1, "existing"),
-        ([ListSegment.cw(1e6)], 31, "existing"),
+        ([], "0 segments"),
+        ([ListSegment.cw(1e6)] * 31, "31 segments"),
+        ([ListSegment.cw(299e3)], "not within"),
+        ([ListSegment(start_hz=1e6, stop_hz=3.1e9, points=2)], "not within"),
+        ([ListSegment(start_hz=1e6, stop_hz=2e6, points=1633)], "1633 points"),
+        ([ListSegment(start_hz=1e6, stop_hz=2e6, points=817)] * 2, "1634 points"),
     ],
 )
 def test_a_frequency_list_the_analyzer_would_not_take_raises_before_sending(
-    segments: list[ListSegment], existing: int, match: str
+    segments: list[ListSegment], match: str
 ) -> None:
     vna, resource = analyzer()
     since = len(resource.written)
     with pytest.raises(ValueError, match=match):
-        vna.set_frequency_list(segments, existing=existing)
+        vna.set_frequency_list(segments)
     assert sent(resource, since) == []
 
 
 def test_a_frequency_list_at_its_limits_is_taken() -> None:
-    vna, _ = analyzer()
-    vna.set_frequency_list([ListSegment.cw(300e3)] * 30, existing=30)
+    vna, resource = analyzer()
+    vna.set_frequency_list([ListSegment.cw(300e3)] * 30)
+    assert len(resource.tables["EDITLIST"]) == 30
     vna.set_frequency_list(
         [
             ListSegment(start_hz=300e3, stop_hz=3e9, points=1631),
             ListSegment.cw(3e9),
-        ],
-        existing=30,
+        ]
     )
+    assert len(resource.tables["EDITLIST"]) == 2
 
 
 def test_frequencies_of_a_list_set_here_are_read_from_the_analyzer() -> None:
     vna, resource = analyzer()
-    vna.set_frequency_list(SEGMENTS, existing=0)
+    vna.set_frequency_list(SEGMENTS)
     resource.answers.update({**PRESET_ANSWERS, "LINFREQ": "0", "LISFREQ": "1"})
     resource.answers["POIN"] = "5"
     resource.outputs["OUTPLIML"] = [
@@ -1506,16 +1545,14 @@ def test_frequencies_of_a_list_set_here_are_read_from_the_analyzer() -> None:
 
 
 def test_cli_list_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
-    resource = cli(
-        monkeypatch, "list-sweep", "119e6", "124e6:144e6:3", "149e6", "--existing", "0"
-    )
+    resource = cli(monkeypatch, "list-sweep", "119e6", "124e6:144e6:3", "149e6")
     assert resource.written == [
+        *LIST_COUNTED,
+        *EMPTIED,
         *(f"{c};" for c in LIST_COMMANDS),
         *CHECKED,
         "POIN?;",
     ]
-    resource = cli(monkeypatch, "list-sweep", "1e6", "--existing", "1")
-    assert resource.written[:3] == ["EDITLIST;", "SEDI 1;", "SDEL;"]
 
 
 @pytest.mark.parametrize("segment", ["1e6:2e6", "2e6:1e6:3", "1e6:2e6:x", "hz"])
@@ -2076,7 +2113,6 @@ LIMITS = [
     LimitSegment(stimulus=129e6, upper=-21.0, lower=-25.0, type=LimitType.POINT),
 ]
 LIMIT_COMMANDS = [
-    "EDITLIML",
     *("SADD", "LIMTFL", "LIMS 119000000.0", "LIMU -67.0", "LIML -73.0", "SDON"),
     *("SADD", "LIMTSL", "LIMS 123000000.0", "LIMU -67.0", "LIML -73.0", "SDON"),
     *("SADD", "LIMTSP", "LIMS 129000000.0", "LIMU -21.0", "LIML -25.0", "SDON"),
@@ -2095,24 +2131,25 @@ LIMIT_POINTS = [
 
 
 def test_a_limit_table_is_edited_segment_by_segment() -> None:
-    assert limit_table_commands(LIMITS, existing=0) == LIMIT_COMMANDS
+    assert limit_table_commands(LIMITS) == LIMIT_COMMANDS
 
 
-def test_a_limit_tables_existing_segments_are_deleted_first_and_none_empty_it() -> None:
-    assert limit_table_commands([], existing=2) == [
-        "EDITLIML",
-        *("SEDI 1", "SDEL") * 2,
-        "EDITDONE",
-    ]
+def test_no_limit_segments_only_end_the_editing() -> None:
+    assert limit_table_commands([]) == ["EDITDONE"]
 
 
 def test_set_limit_table_sends_waits_and_checks() -> None:
     vna, resource = analyzer()
     since = len(resource.written)
-    vna.set_limit_table(LIMITS, existing=0)
-    assert sent(resource, since) == [f"{c};" for c in LIMIT_COMMANDS] + CHECKED
-    vna.set_limit_table(LIMITS[:1], existing=3)
-    assert resource.tables["EDITLIML"] == [LIMIT_COMMANDS[2:6]]
+    vna.set_limit_table(LIMITS)
+    assert sent(resource, since) == [
+        *LIMITS_COUNTED,
+        *EMPTIED,
+        *(f"{c};" for c in LIMIT_COMMANDS),
+        *CHECKED,
+    ]
+    vna.set_limit_table(LIMITS[:1])
+    assert resource.tables["EDITLIML"] == [LIMIT_COMMANDS[1:5]]
 
 
 def test_a_limit_segment_with_its_upper_limit_below_its_lower_is_not_one() -> None:
@@ -2124,45 +2161,41 @@ def test_a_limit_segment_with_its_upper_limit_below_its_lower_is_not_one() -> No
 
 
 @pytest.mark.parametrize(
-    ("segments", "existing", "match"),
+    ("segments", "match"),
     [
         (
             [LimitSegment(stimulus=hz, upper=1.0, lower=0.0) for hz in range(16)],
-            0,
             "16 segments",
         ),
-        ([LimitSegment(stimulus=1e9, upper=500.1, lower=0.0)], 0, "not within"),
-        ([LimitSegment(stimulus=1e9, upper=0.0, lower=-500.1)], 0, "not within"),
-        ([LimitSegment(stimulus=1e9, upper=1.0, lower=0.0)] * 2, 0, "more than one"),
-        ([], -1, "existing"),
-        ([], 16, "existing"),
+        ([LimitSegment(stimulus=1e9, upper=500.1, lower=0.0)], "not within"),
+        ([LimitSegment(stimulus=1e9, upper=0.0, lower=-500.1)], "not within"),
+        ([LimitSegment(stimulus=1e9, upper=1.0, lower=0.0)] * 2, "more than one"),
     ],
 )
 def test_a_limit_table_the_analyzer_would_not_take_raises_before_sending(
-    segments: list[LimitSegment], existing: int, match: str
+    segments: list[LimitSegment], match: str
 ) -> None:
     vna, resource = analyzer()
     since = len(resource.written)
     with pytest.raises(ValueError, match=match):
-        vna.set_limit_table(segments, existing=existing)
+        vna.set_limit_table(segments)
     assert sent(resource, since) == []
 
 
 def test_a_limit_table_at_its_limits_is_taken() -> None:
-    vna, _ = analyzer()
+    vna, resource = analyzer()
     segments = [
         LimitSegment(stimulus=hz, upper=500.0, lower=-500.0) for hz in range(15)
     ]
-    vna.set_limit_table(segments, existing=15)
+    vna.set_limit_table(segments)
+    assert len(resource.tables["EDITLIML"]) == 15
 
 
 def test_a_stimulus_value_that_is_not_a_number_raises_before_sending() -> None:
     vna, resource = analyzer()
     since = len(resource.written)
     with pytest.raises(ValueError, match="not a finite number"):
-        vna.set_limit_table(
-            [LimitSegment(stimulus=float("nan"), upper=1.0, lower=0.0)], existing=0
-        )
+        vna.set_limit_table([LimitSegment(stimulus=float("nan"), upper=1.0, lower=0.0)])
     assert sent(resource, since) == []
 
 
@@ -2255,17 +2288,24 @@ def test_cli_limit_table(monkeypatch: pytest.MonkeyPatch) -> None:
     resource = cli(
         monkeypatch,
         *("limit-table", "119e6:-67:-73:flat", "123e6:-67:-73"),
-        *("129e6:-21:-25:point", "--existing", "0"),
+        "129e6:-21:-25:point",
     )
-    assert resource.written == [f"{c};" for c in LIMIT_COMMANDS] + CHECKED
-    resource = cli(monkeypatch, "limit-table", "--existing", "3")
     assert resource.written == [
-        "EDITLIML;",
+        *LIMITS_COUNTED,
+        *EMPTIED,
+        *(f"{c};" for c in LIMIT_COMMANDS),
+        *CHECKED,
+    ]
+    resource = Fake8753A()
+    resource.tables["EDITLIML"] = [["LIMTFL"], ["LIMTSL"], ["LIMTSP"]]
+    cli(monkeypatch, "limit-table", resource=resource)
+    assert resource.written == [
+        *LIMITS_COUNTED,
         *("SEDI 1;", "SDEL;") * 3,
         "EDITDONE;",
         *CHECKED,
     ]
-    resource = cli(monkeypatch, "limit-table", "--existing", "0", "--", "-10:1:-1")
+    resource = cli(monkeypatch, "limit-table", "--", "-10:1:-1")
     assert "LIMS -10.0;" in resource.written
 
 
