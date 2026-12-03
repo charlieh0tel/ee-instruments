@@ -20,16 +20,18 @@ the counters are not matched, so it says nothing of the offsets between them.
 
 Then, unless --dry-run, configures the counter for a time interval from
 channel 1 to channel 2 at those levels, rising edges, DC coupling and each
-channel's input impedance, verifies every setting, prints each channel's
-settings, and takes a few readings.  The impedances have no default: each
-depends on how the line is cabled and terminated, so every run states them.
+channel's input impedance, prints each channel's settings, and takes a few
+readings.  A setting the counter refuses is an error; none is read back.
+The impedances have no default: each depends on how the line is cabled and
+terminated, so every run states them.
 --reference sets the timebase too, and checks an external reference; without
 it the counter's timebase is left as it is.
 --levels gives the levels instead, for lines the scope does not see.
 
 --channel C measures and sets counter channel C alone: its settings only, no
 abort or reset, so the other channel and a running measurement stay as they
-are; it reports what the counter reads back of them, and takes no readings.
+are; it prints that channel as the counter then has it, and takes no
+readings.
 """
 
 import argparse
@@ -43,11 +45,13 @@ import pyvisa
 from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keysight_53230a import Keysight53230A
 from ee_instruments.keysight_mso import Edge, KeysightMSO
+from ee_instruments.scpi import on_off
 from ee_instruments.tic import (
     CHANNELS,
     IMPEDANCES_OHM,
     MAX_LEVEL_V,
     Channel,
+    ChannelState,
     Coupling,
     Measurement,
     Reference,
@@ -174,12 +178,21 @@ def channel(level_v: float, impedance_ohm: float) -> Channel:
     return Channel(level_v, Slope.POSITIVE, Coupling.DC, impedance_ohm)
 
 
+def describe(c: int, channel: Channel | ChannelState) -> str:
+    """Counter channel `c`'s settings on a line."""
+    return (
+        f"CH{c} {channel.level_v:.3f} V, {channel.impedance_ohm:g} ohm,"
+        f" {channel.slope.name.lower()} edge, {channel.coupling} coupled,"
+        f" x{channel.attenuation} attenuation,"
+        f" low-pass {on_off(channel.low_pass).lower()},"
+        f" noise rejection {on_off(channel.noise_rejection).lower()}"
+    )
+
+
 def set_channel(counter: TimeIntervalCounter, c: int, wanted: Channel) -> None:
-    """Set and verify counter channel `c` alone, and print what it reads back."""
+    """Set counter channel `c` alone, and print it as the counter has it."""
     counter.set_channel(c, wanted)
-    print(f"{counter.MODEL}: CH{c} every setting verified")
-    for setting in counter.channel_settings(c, wanted):
-        print(f"{setting.name}: {counter.query(setting.query)}")
+    print(f"{counter.MODEL} has {describe(c, counter.channel_state(c))}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -248,14 +261,11 @@ def main(argv: list[str] | None = None) -> int:
         reference = None if args.reference is None else REFERENCES[args.reference]
         measurement = Measurement(start, stop, reference)
         counter.configure(measurement)
-        print(f"{args.model}: every setting verified")
+        print(f"{args.model} set to")
         if reference is not None:
             print(f"timebase {reference.name.lower()}")
         for c, wanted in measurement.channels().items():
-            print(
-                f"CH{c} {wanted.level_v:.3f} V, {wanted.impedance_ohm:g} ohm,"
-                f" {wanted.slope.name.lower()} edge, {wanted.coupling} coupled"
-            )
+            print(describe(c, wanted))
         for _ in range(args.readings):
             ti = counter.read_ti()
             print("no measurement" if ti is None else f"TI {ti:.12e} s")
