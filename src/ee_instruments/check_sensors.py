@@ -107,10 +107,11 @@ def load_generator(path: Path) -> Generator:
 
 
 def mismatch_dB(generator: Generator, rho: float) -> float:
-    """The mismatch limit between generator and sensor."""
+    """The mismatch limit between generator and sensor, as a magnitude:
+    the larger of its two sides, the reading low by 1 - rho*rho."""
     if math.isnan(rho):
         rho = UNKNOWN_RHO
-    return 20 * math.log10(1 + generator.rho * rho)
+    return -20 * math.log10(1 - generator.rho * rho)
 
 
 def run_residuals(record_path: Path, sensors: dict[str, SensorInfo]) -> list[Residual]:
