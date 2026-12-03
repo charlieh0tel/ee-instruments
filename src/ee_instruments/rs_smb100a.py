@@ -71,7 +71,10 @@ class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
 
     def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
         """Frequency modulates from the internal LF generator.  FM is an
-        option, and the deviation limit depends on the carrier."""
+        option, and the deviation limit depends on the carrier.  No rate is
+        refused here: the operating manual gives the LF generator's range
+        as "full frequency range" (LFOutput:FREQuency), so a rate it cannot
+        make is the generator's to refuse, as ScpiError."""
         self.set(
             FM_SOURCE.command(FmSource.INTERNAL),
             LF_FREQUENCY_HZ.command(rate_hz),
