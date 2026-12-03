@@ -932,6 +932,50 @@ def test_a_number_of_more_than_one_digit_is_no_error_number(answer: str) -> None
         parse_error(answer)
 
 
+@pytest.mark.parametrize("level_v", [0.005, 0.01, 1.501, -0.03])
+def test_a_level_off_the_20_mv_step_raises_before_sending(level_v: float) -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="level .* not a multiple of 0.02 V"):
+        universal.set_inputs(Inputs(a=Channel(level_v=level_v)))
+    with pytest.raises(ValueError, match="input B level"):
+        universal.configure(
+            Setup(
+                function=Function.TIME_INTERVAL,
+                inputs=Inputs(b=Channel(level_v=level_v)),
+            )
+        )
+    assert len(resource.written) == sent
+
+
+@pytest.mark.parametrize("level_v", [0.0, 0.02, 0.3, 1.5, -2.34, 5.1, -5.1])
+def test_a_level_on_the_20_mv_step_is_taken(level_v: float) -> None:
+    universal, resource = counter()
+    universal.set_inputs(Inputs(a=Channel(level_v=level_v)))
+    assert f"AT{level_v:+.2f}" in resource.written
+
+
+def test_a_level_off_the_step_is_taken_with_auto_trigger() -> None:
+    universal, _ = counter()
+    universal.set_inputs(Inputs(a=Channel(level_v=0.005), auto_trigger=True))
+
+
+@pytest.mark.parametrize("time_s", [0.0014, 1.0005, 99.9985])
+def test_a_gate_time_off_the_millisecond_raises_before_sending(time_s: float) -> None:
+    universal, resource = counter()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="gate time .* not a multiple of 0.001 s"):
+        universal.set_gate(Gate(time_s=time_s))
+    assert len(resource.written) == sent
+
+
+@pytest.mark.parametrize("time_s", [0.001, 0.3, 1.1, 99.999])
+def test_a_gate_time_on_the_millisecond_is_taken(time_s: float) -> None:
+    universal, resource = counter()
+    universal.set_gate(Gate(time_s=time_s))
+    assert f"GA{time_s:.3f}" in resource.written
+
+
 def test_cli_help_says_what_opening_does(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         hp_5334.main(["--help"])

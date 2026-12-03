@@ -197,6 +197,10 @@ ERRORS = {
 # What follows the description of an error a device clear does not clear.
 KEPT = "cleared only by the RESET/LOCAL key"
 
+# How far from a whole number of steps a value may be, in steps, and still
+# be on a step: the error of a decimal fraction held in binary.
+STEP_TOLERANCE = 1e-6
+
 # The status byte's bits (Table 3-11).
 DATA_READY = 1
 ERROR_BIT = 4
@@ -534,6 +538,13 @@ def describe(error: str) -> str:
     return f"{error} {text}{kept}"
 
 
+def _on_step(value: float, step: float) -> bool:
+    """Whether a value is a whole number of steps, within STEP_TOLERANCE
+    of a step: 0.3 is not three times 0.1 exactly."""
+    steps = value / step
+    return abs(steps - round(steps)) <= STEP_TOLERANCE
+
+
 def parse_status(byte: int) -> Status:
     return Status(
         data_ready=bool(byte & DATA_READY),
@@ -556,9 +567,11 @@ class HP5334A(MessageInstrument):
     # What AT and BT take, in 20 mV steps (Table 1-1, "Hewlett-Packard
     # Interface Bus").
     LEVEL_RANGE_V: ClassVar[tuple[float, float]] = (-5.1, 5.1)
+    LEVEL_STEP_V: ClassVar[float] = 0.02
     IMPEDANCES_OHM: ClassVar[tuple[float, ...]] = (FIFTY_OHM, HIGH_IMPEDANCE_OHM)
     # What GA takes, in 1 ms steps (Table 3-12).
     GATE_TIME_RANGE_S: ClassVar[tuple[float, float]] = (0.001, 99.999)
+    GATE_TIME_STEP_S: ClassVar[float] = 0.001
     # The magnitude MN and MO take (Table 3-12); MO takes zero too.
     MATH_RANGE: ClassVar[tuple[float, float]] = (1e-10, 9.999999999e9)
 
@@ -770,11 +783,23 @@ class HP5334A(MessageInstrument):
                 raise ValueError(
                     f"input {name} level {channel.level_v} V: not {least} to {most} V"
                 )
+            if not inputs.auto_trigger and not _on_step(
+                channel.level_v, self.LEVEL_STEP_V
+            ):
+                raise ValueError(
+                    f"input {name} level {channel.level_v} V: not a multiple of"
+                    f" {self.LEVEL_STEP_V} V"
+                )
 
     def _check_gate(self, gate: Gate) -> None:
         least, most = self.GATE_TIME_RANGE_S
         if gate.time_s is not None and not least <= gate.time_s <= most:
             raise ValueError(f"gate time {gate.time_s} s: not {least} to {most} s")
+        if gate.time_s is not None and not _on_step(gate.time_s, self.GATE_TIME_STEP_S):
+            raise ValueError(
+                f"gate time {gate.time_s} s: not a multiple of"
+                f" {self.GATE_TIME_STEP_S} s"
+            )
 
     def _check(self, setup: Setup) -> None:
         """Raises ValueError for what the model has not or Table 3-13
