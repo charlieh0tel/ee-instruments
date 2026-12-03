@@ -71,6 +71,13 @@ class Resource(Protocol):
     def close(self) -> None: ...
 
 
+@runtime_checkable
+class PolledResource(Protocol):
+    """A resource that answers a serial poll, as a GPIB instrument's does."""
+
+    def read_stb(self) -> int: ...
+
+
 class ResourceOpener(Protocol):
     """A pyvisa resource manager."""
 
@@ -309,6 +316,15 @@ class MessageInstrument(ABC):
         the rest stays unread."""
         with self._answered():
             return self._resource().read_bytes(count)
+
+    def serial_poll(self) -> int:
+        """The status byte, by a serial poll: nothing is sent to the
+        instrument's parser and no output of its is read.  Raises TypeError
+        for a resource that has no serial poll."""
+        resource = self._resource()
+        if not isinstance(resource, PolledResource):
+            raise TypeError(f"{self.resource_name}: no serial poll")
+        return resource.read_stb()
 
     def query(self, command: str) -> str:
         self.write(command)

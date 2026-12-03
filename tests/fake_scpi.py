@@ -75,7 +75,8 @@ class FakeResource:
     in `silent` get no answer.  With `stalls`, the operation after a read that
     timed out fails, as through an E5810A gateway: a write is delivered all
     the same, a device clear is not.  read_bytes() takes its bytes from `raw`;
-    write_raw() keeps its message in `written_raw`.
+    write_raw() keeps its message in `written_raw`.  read_stb() answers
+    `status_byte`.
     """
 
     def __init__(
@@ -111,6 +112,8 @@ class FakeResource:
         self.stalled = False
         self.clears = 0
         self.closed = False
+        # What a serial poll answers.
+        self.status_byte = 0
 
     def _unstall(self, error: Exception) -> None:
         """Raise `error` if a read timed out just before."""
@@ -168,6 +171,9 @@ class FakeResource:
             raise pyvisa.errors.VisaIOError(self.timeout_status)
         taken, self.raw = bytes(self.raw[:count]), self.raw[count:]
         return taken
+
+    def read_stb(self) -> int:
+        return self.status_byte
 
     def clear(self) -> None:
         self._unstall(TimeoutError("socket.timeout"))
