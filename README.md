@@ -54,6 +54,13 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   (`READ?`); with a bus trigger, `initiate()`, `trigger()` (`*TRG`), then
   `fetch_values()` (`FETCh?`).  The resource's timeout must cover every
   reading
+- **hp_33120a** -- HP 33120A function / arbitrary waveform generator, by
+  SCPI: `set_output()` takes an `Output` (function, the load it drives,
+  frequency, amplitude in Vpp, Vrms or dBm, offset, a square wave's duty
+  cycle), which checks itself against the generator's limits when made, and
+  sends it with one `APPLy`; nothing is read back.  `output()` reads what
+  the generator has; `set_sync()` and `sync()` are the SYNC terminal.  Not
+  tried on an instrument
 - **hp_34401a** -- HP 34401A multimeter, and the Keysight 34461A, which
   answers its commands the same: a `Dmm` that refuses an integration time or
   aperture it lacks, or an integration time on a function without one (only
