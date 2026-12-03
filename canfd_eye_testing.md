@@ -63,12 +63,28 @@ data-phase sample point. Keysight's files use 75-87.5 % and ignore the data
 term, which is only 25 ns at 10 Mbps; at 2 Mbps it is 125 ns, enough to miss
 the pulse entirely.
 
-The window must stay clear of two other recessive pulses, and the generator
-refuses one that doesn't:
+The window must stay clear of every other recessive pulse. The generator
+refuses a window, computed or given with `--window`, that can contain one,
+naming the pulse and its width:
 
-- a lone nominal recessive bit, 1 µs at 1 Mbps: `--sp-max` too high;
-- the CRC delimiter, dsp × t_data + (1 − sp) × t_nominal = 625 ns here:
-  `--sp-min` too low.
+- a lone nominal recessive bit, 1 us at 1 Mbps: `--sp-max` too high;
+- a run of 1 to 5 recessive data-phase bits (the stuff rule allows no
+  longer): 500, 1000, ... 2500 ns at 2 Mbps;
+- the CRC delimiter, dsp x t_data + (1 - sp) x t_nominal, 575-675 ns here
+  over the sample-point range, alone or run into by 1 or 2 recessive
+  data-phase bits (the last CRC bit, and the fixed stuff bit before it).
+
+So some rates have no window at some sample points:
+
+| rates | arguments | window | pulse in it |
+|---|---|---|---|
+| 500k/2M | defaults | 1625-1875 ns | CRC delimiter after 2 bits, 1625-1875 ns |
+| 250k/1M | defaults | 3250-3750 ns | CRC delimiter after 2 bits, 3250-3750 ns |
+| 500k/2.5M | defaults | 1600-1850 ns | 4 data-phase bits, 1600 ns |
+| 1M/4M | `--sp-min 70 --sp-max 80 --dsp 80` | 750-850 ns | 3 data-phase bits, 750 ns |
+| 1M/5M | `--sp-min 75 --sp-max 85` | 800-900 ns | 4 data-phase bits, 800 ns |
+
+1M/2M at 70-80 %, 500k/4M, 500k/5M and 1M/8M are clear.
 
 | bus sample points | arguments | BRS | window |
 |---|---|---|---|

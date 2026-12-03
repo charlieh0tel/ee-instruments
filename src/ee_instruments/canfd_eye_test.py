@@ -17,6 +17,11 @@ Only three things in those files depend on bit rate:
                          1.50-1.75 us at 500k = 75-87.5 % sp, ignoring the
                          data-phase tail (25 ns at 10M, but 125 ns at 2M).
 
+A window, computed or given with --window, that can contain another
+recessive pulse is refused (window_conflict): a lone nominal bit, a run of 1
+to 5 data-phase bits, or the CRC delimiter alone or after 1 or 2 recessive
+data-phase bits, over --sp-min to --sp-max.
+
 Mask geometry (30-80 % of each bit, 0.5-0.9 V thresholds) is rate independent
 and copied unchanged.
 
@@ -58,6 +63,15 @@ from ee_instruments.keysight_mso import Input, KeysightMSO
 
 GLITCH_LEVEL = 0.7  # default glitch trigger level magnitude, V (Keysight's)
 NUM_BITS = 10  # sequencer tests the first 10 data-phase bits
+# Longest run of equal bits the stuff rule allows.
+MAX_RUN_BITS = 5
+# Most recessive data-phase bits that run into the CRC delimiter: the last
+# CRC bit and the fixed stuff bit before it, which is the complement of the
+# bit before that.
+MAX_CRC_TAIL_BITS = 2
+# Two pulse widths this close are the same, s: a pulse on the window's edge
+# is in it.
+WIDTH_TOLERANCE_S = 1e-12
 # --impedance choices -> the scope's inputs, DC coupled.
 IMPEDANCES = {"50": Input.DC_FIFTY, "1M": Input.DC_ONE_MEG}
 
@@ -178,9 +192,62 @@ def brs_window(
     return sp_min / nominal + tail, sp_max / nominal + tail
 
 
-def crc_delimiter(nominal: float, data: float, sp_min: float, dsp: float) -> float:
-    """Longest recessive CRC delimiter (the rate switches back at its sp)."""
-    return dsp / data + (1 - sp_min) / nominal
+def crc_delimiter(nominal: float, data: float, sp: float, dsp: float) -> float:
+    """The recessive CRC delimiter, s, at a nominal sample point (the rate
+    switches back at its sample point): longest at the lowest."""
+    return dsp / data + (1 - sp) / nominal
+
+
+def _ns(*seconds: float) -> str:
+    """A width, or a range of widths, in whole nanoseconds."""
+    return "-".join(f"{s * 1e9:.0f}" for s in seconds) + " ns"
+
+
+def window_conflict(
+    nominal: float,
+    data: float,
+    sp_min: float,
+    sp_max: float,
+    dsp: float,
+    window: Window,
+) -> str | None:
+    """What is wrong with a BRS trigger window, (shortest, longest) pulse in
+    s: the first recessive pulse other than BRS that it can contain, on a
+    bus whose nominal sample points are sp_min to sp_max.  None for a window
+    clear of them all:
+
+    - a lone recessive nominal bit;
+    - a run of 1 to MAX_RUN_BITS recessive data-phase bits;
+    - the CRC delimiter, alone or run into by up to MAX_CRC_TAIL_BITS
+      recessive data-phase bits.
+    """
+    low, high = window
+    low, high = low - WIDTH_TOLERANCE_S, high + WIDTH_TOLERANCE_S
+    span = f"BRS window {_ns(*window)}"
+    if high >= 1 / nominal:
+        return (
+            f"{span} reaches a whole nominal bit, {_ns(1 / nominal)}: it would "
+            "trigger on any lone recessive bit"
+        )
+    for bits in range(1, MAX_RUN_BITS + 1):
+        if low <= (width := bits / data) <= high:
+            return (
+                f"{span} holds a run of {bits} recessive data-phase bits, "
+                f"{_ns(width)}: it would trigger inside the data phase"
+            )
+    for bits in range(MAX_CRC_TAIL_BITS + 1):
+        shortest = crc_delimiter(nominal, data, sp_max, dsp) + bits / data
+        longest = crc_delimiter(nominal, data, sp_min, dsp) + bits / data
+        # The bare delimiter is the shortest of these pulses: the window
+        # starts above it.
+        if (bits == 0 and low <= longest) or (shortest <= high and low <= longest):
+            after = f" after {bits} recessive data-phase bits" if bits else ""
+            return (
+                f"{span} holds the CRC delimiter{after}, "
+                f"{_ns(shortest, longest)}: it would trigger at the "
+                "end of a frame"
+            )
+    return None
 
 
 def build_mask(
@@ -532,23 +599,18 @@ def main() -> int:
     brs_min, brs_max = window or brs_window(
         args.nominal, args.data, sp_min, sp_max, dsp
     )
-    if brs_max >= 1 / args.nominal:
+    conflict = window_conflict(
+        args.nominal, args.data, sp_min, sp_max, dsp, (brs_min, brs_max)
+    )
+    if conflict:
         ap.error(
-            f"BRS window reaches {brs_max * 1e9:.0f} ns, a whole nominal bit: it "
-            "would trigger on any lone recessive bit. "
-            + ("Lower HI in --window." if window else "Lower --sp-max.")
+            f"{conflict}. "
+            + (
+                "Give another --window."
+                if window
+                else "Change --sp-min, --sp-max or --dsp, or the rates."
+            )
         )
-    crc_del = crc_delimiter(args.nominal, args.data, sp_min, dsp)
-    if brs_min <= crc_del:
-        msg = (
-            f"BRS window starts at {brs_min * 1e9:.0f} ns, at or below the "
-            f"{crc_del * 1e9:.0f} ns CRC delimiter (nominal)"
-        )
-        if not window:
-            ap.error(msg + ". Raise --sp-min.")
-        # Measured pulses on a slow bus are all shorter than nominal, the CRC
-        # delimiter too: trust the measurement, but say so.
-        print(f"warning: {msg}; check it against measured widths", file=sys.stderr)
     if args.polarity is None:
         args.polarity = "L-H" if args.scope else "both"
     if args.scope and args.polarity == "both":
