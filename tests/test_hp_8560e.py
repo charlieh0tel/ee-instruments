@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 import pytest
@@ -43,12 +44,14 @@ COUPLED = ["RL 0.0DBM;", "AT AUTO;", "RB AUTO;", "VB AUTO;", "ST AUTO;", "DET NR
 class Fake8560E(FakeResource):
     """An 8560E: every message ends with the terminator; ERR? answers the
     error codes and clears them, 0 for none; DONE? answers 1; a header in
-    `refused` lists an unrecognized command."""
+    `refused` lists an unrecognized command, after those in `persistent`."""
 
     def __init__(self) -> None:
         super().__init__(idn="HP8560E,002,H03")
         # The resource's timeout, ms, when each DONE? was written.
         self.done_timeouts: list[float] = []
+        # Hardware error codes listed at every ERR?.
+        self.persistent: list[str] = []
 
     def _write(self, message: str) -> None:
         self.written.append(message)
@@ -69,7 +72,7 @@ class Fake8560E(FakeResource):
 
     def _answer(self, query: str) -> str:
         if query == "ERR?":
-            answer = ",".join(self.errors) or "0"
+            answer = ",".join([*self.persistent, *self.errors]) or "0"
             self.errors.clear()
             return answer
         if query == "DONE?":
@@ -421,3 +424,21 @@ def test_identity_serial_number_and_firmware_revision() -> None:
     assert spectrum.identity() == "HP8560E,002,H03"
     assert spectrum.serial_number() == "3424A01234"
     assert spectrum.firmware_revision() == "941028"
+
+
+def test_a_hardware_error_is_logged_once_and_does_not_raise(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """As an 8560E with a dead battery answers: 718 at every ERR?."""
+    spectrum, resource = analyzer()
+    resource.persistent = ["718"]
+    with caplog.at_level(logging.WARNING):
+        spectrum.set_sweep(Sweep(**SWEEP))
+        spectrum.set_sweep(Sweep(**SWEEP))
+        resource.refused.add("RB")
+        with pytest.raises(InstrumentError, match="settings refused: 112$"):
+            spectrum.set_sweep(Sweep(**SWEEP, resolution_bandwidth_hz=1e3))
+    assert [r.getMessage() for r in caplog.records] == [
+        f"{RESOURCE}: hardware error 718"
+    ]
+    assert spectrum.hardware_errors() == [718]
