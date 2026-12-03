@@ -39,6 +39,22 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 
 ## Instruments
 
+- **agilent_82357** -- Agilent 82357A and 82357B USB/GPIB adapters in user
+  space, on pyusb: no kernel module, no linux-gpib library.  **Not tried
+  on hardware**: written from the linux-gpib `agilent_82357a` driver's use
+  of the protocol and run only against a fake adapter; the module's
+  docstring lists what to check.  `Agilent82357` stands where a pyvisa
+  resource manager does, so every driver here works through it:
+  `HP8560E(Agilent82357(), "GPIB0::11::INSTR")`.  The first resource
+  opened finds the one adapter, uploads its firmware if it has none,
+  resets it, takes system control (address 21 unless `address=` says
+  otherwise), pulses IFC and asserts REN.  A resource writes with EOI on
+  the last byte, reads to EOI or the read termination or a count, and
+  clears with a selected device clear; a read or write that times out is
+  aborted and raises pyvisa's timeout error.  Primary addresses only; no
+  service requests, no serial poll, one adapter.  `parse_intel_hex()`
+  reads a firmware file; `find_adapters()` lists the adapters and
+  `load_firmware()` uploads to one that has none
 - **calibration_file** -- `SavedCalibration`, a network analyzer's
   calibration as read from it: the identity, the date, the type, the kit,
   the stimulus and the error coefficient arrays; `json()` is its file's
@@ -310,6 +326,37 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 
 Manuals are in [third_party/](third_party/); see its
 [NOTICE](third_party/NOTICE) for sources and licensing.
+
+## Agilent 82357 USB/GPIB Adapter
+
+The adapter has no firmware until it is uploaded, at every power-up.  The
+files are not in this repository.  linux-gpib distributes them in
+<https://github.com/fmhess/linux_gpib_firmware>, directory
+`agilent_82357a/`: `82357a_fw.hex` for the 82357A,
+`measat_releaseX1.8.hex` for the 82357B.  The file is the one given
+(`Agilent82357(firmware=...)`),
+else what `AGILENT_82357_FIRMWARE` names, else the one in
+`/usr/local/share/usb/agilent_82357a/` or `/usr/share/usb/agilent_82357a/`;
+a directory stands for the file of that name in it.
+
+USB IDs, vendor `0957`: an 82357A is `0007` without firmware and `0107`
+with; an 82357B is `0518` and `0718`.  On Linux a user other than root
+needs a udev rule, in `/etc/udev/rules.d/99-agilent-82357.rules`:
+
+```
+SUBSYSTEM=="usb", ATTR{idVendor}=="0957", ATTR{idProduct}=="0007", MODE="0666"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0957", ATTR{idProduct}=="0107", MODE="0666"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0957", ATTR{idProduct}=="0518", MODE="0666"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0957", ATTR{idProduct}=="0718", MODE="0666"
+```
+
+```sh
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
+linux-gpib's own udev rules, if installed, upload the firmware with
+`fxload`, and the kernel's `agilent_82357a` module then holds the adapter;
+this module detaches it.
 
 ## Time-Interval Counter Tools
 
