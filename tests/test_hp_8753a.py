@@ -1,4 +1,5 @@
 import re
+import struct
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,8 @@ from ee_instruments.hp_8753a import (
     PRESET_WAIT_S,
     MarkerState,
     Search,
+    block_points,
+    block_size,
     comments,
     numbers,
     stimulus_commands,
@@ -407,10 +410,130 @@ def test_a_sweep_that_cannot_be_asked_for_raises_before_sending(
     assert sent(resource, since) == []
 
 
+def block(*values: float, size: int | None = None) -> bytes:
+    """A FORM2 array of the values, its header counting their bytes or
+    giving `size`."""
+    packed = struct.pack(f">{len(values)}f", *values)
+    return struct.pack(">2sH", b"#A", len(packed) if size is None else size) + packed
+
+
 def points(resource: Fake8753A, *lines: str) -> None:
-    """Give the analyzer a trace, as OUTPDATA outputs it."""
+    """Give the analyzer a trace, as OUTPDATA outputs it in ASCII and in
+    binary."""
     resource.answers["POIN"] = str(len(lines))
     resource.outputs["OUTPDATA"] = ["\n".join(lines)]
+    resource.blocks["OUTPDATA"] = block(*numbers("\n".join(lines)))
+
+
+def test_a_block_is_its_points() -> None:
+    assert block_points(block(1.0, -0.5, 0.0, 0.125)) == [1 - 0.5j, 0.125j]
+    assert block_points(block()) == []
+    assert block(1.0, -0.5) == b"#A\x00\x08\x3f\x80\x00\x00\xbf\x00\x00\x00"
+
+
+@pytest.mark.parametrize(
+    ("malformed", "match"),
+    [
+        (b"", "header of 0 bytes, not 4"),
+        (b"#A\x00", "header of 3 bytes, not 4"),
+        (b"#B" + block(1.0, 2.0)[2:], "no b'#A'"),
+        (b" 1.000000000000000E+00", "no b'#A'"),
+        (block(1.0, 2.0)[:-1], "block of 7 bytes, not the 8"),
+        (block(1.0, 2.0) + b"\n", "block of 9 bytes, not the 8"),
+        (block(1.0, 2.0, 3.0), "block of 12 bytes: not whole points of 8"),
+        (block(size=7) + bytes(7), "block of 7 bytes: not whole points of 8"),
+    ],
+)
+def test_a_malformed_block_raises(malformed: bytes, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        block_points(malformed)
+
+
+def test_a_block_header_counts_the_bytes_after_it() -> None:
+    assert block_size(b"#A\x32\x08") == 12808
+    assert block_size(b"#A\xff\xff") == 65535
+
+
+def test_data_is_the_trace_read_in_binary_and_the_output_cleared() -> None:
+    vna, resource = analyzer()
+    points(resource, "1,-0.5", "-0.25,0", "0,0.125")
+    since = len(resource.written)
+    clears = resource.clears
+    assert vna.data() == [1 - 0.5j, -0.25 + 0j, 0.125j]
+    assert sent(resource, since) == ["POIN?;", "FORM2;OUTPDATA;"]
+    assert resource.timeouts[-1] == ARRAY_TIMEOUT_S * 1000
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
+    assert resource.clears == clears + 1
+    assert not resource.raw
+
+
+def test_what_follows_a_block_is_not_left_to_be_read() -> None:
+    vna, resource = analyzer()
+    points(resource, "1,2")
+    resource.blocks["OUTPDATA"] += b"\n"
+    assert vna.data() == [1 + 2j]
+    assert not resource.raw
+
+
+def test_data_is_read_in_ascii_when_binary_data_is_off() -> None:
+    vna, resource = analyzer()
+    points(resource, "1,2")
+    vna.binary_data = False
+    since = len(resource.written)
+    assert vna.data() == [1 + 2j]
+    assert vna.data(binary=True) == [1 + 2j]
+    assert sent(resource, since) == [
+        "POIN?;",
+        "FORM4;OUTPDATA;",
+        "POIN?;",
+        "FORM2;OUTPDATA;",
+    ]
+
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_a_block_of_another_number_of_points_raises(count: int) -> None:
+    vna, resource = analyzer()
+    points(resource, "1,2", "3,4")
+    resource.answers["POIN"] = str(count)
+    with pytest.raises(ValueError, match=f"OUTPDATA: 2 points, not {count}"):
+        vna.data()
+    assert not resource.raw
+
+
+def test_a_block_of_half_a_point_raises() -> None:
+    vna, resource = analyzer()
+    resource.answers["POIN"] = "1"
+    resource.blocks["OUTPDATA"] = block(1.0, 2.0, 3.0)
+    with pytest.raises(ValueError, match="not whole points"):
+        vna.data()
+    assert not resource.raw
+
+
+def test_what_is_not_a_block_raises_and_is_cleared() -> None:
+    vna, resource = analyzer()
+    resource.answers["POIN"] = "1"
+    resource.blocks["OUTPDATA"] = b" 1.000000000000000E+00, 2.000000000000000E+00\n"
+    clears = resource.clears
+    with pytest.raises(ValueError, match="FORM2;OUTPDATA: block header b' 1.0'"):
+        vna.data()
+    assert resource.clears == clears + 1
+    assert not resource.raw
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
+
+
+@pytest.mark.parametrize(
+    "cut_short", [b"", b"#A", block(1.0, 2.0)[:-1], block(1.0, 2.0, size=16)]
+)
+def test_a_block_that_stops_coming_times_out_and_settles(cut_short: bytes) -> None:
+    vna, resource = analyzer()
+    resource.answers["POIN"] = "1"
+    resource.blocks["OUTPDATA"] = cut_short
+    clears = resource.clears
+    with pytest.raises(TimeoutError, match="FORM2;OUTPDATA: block cut short"):
+        vna.data()
+    assert resource.clears == clears + 1
+    assert not resource.raw
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
 
 
 def test_data_is_the_trace_as_ascii_pairs() -> None:
@@ -422,7 +545,7 @@ def test_data_is_the_trace_as_ascii_pairs() -> None:
         "  0.000000000000000E+00,  1.250000000000000E-01",
     )
     since = len(resource.written)
-    assert vna.data() == [1 - 0.5j, -0.25 + 0j, 0.125j]
+    assert vna.data(binary=False) == [1 - 0.5j, -0.25 + 0j, 0.125j]
     assert sent(resource, since) == ["POIN?;", "FORM4;OUTPDATA;"]
     assert resource.timeouts[-1] == ARRAY_TIMEOUT_S * 1000
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
@@ -432,7 +555,7 @@ def test_data_in_a_message_a_point_is_read_to_its_end() -> None:
     vna, resource = analyzer()
     resource.answers["POIN"] = "3"
     resource.outputs["OUTPDATA"] = ["1,2", "3,4", "5,6"]
-    assert vna.data() == [1 + 2j, 3 + 4j, 5 + 6j]
+    assert vna.data(binary=False) == [1 + 2j, 3 + 4j, 5 + 6j]
     assert not resource.output
 
 
@@ -449,7 +572,7 @@ def test_more_data_than_points_raises() -> None:
     points(resource, "1,2", "3,4")
     resource.answers["POIN"] = "1"
     with pytest.raises(ValueError, match="4 numbers, not 2"):
-        vna.data()
+        vna.data(binary=False)
 
 
 def test_data_that_stops_coming_times_out_and_settles() -> None:
@@ -458,7 +581,7 @@ def test_data_that_stops_coming_times_out_and_settles() -> None:
     resource.answers["POIN"] = "3"
     clears = resource.clears
     with pytest.raises(TimeoutError, match="OUTPDATA: 4 of 6 numbers"):
-        vna.data()
+        vna.data(binary=False)
     assert resource.clears == clears + 1
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
 
@@ -506,7 +629,7 @@ def test_measure_each_sweeps_each_measurement_anew() -> None:
         *(
             message
             for name in ("S11", "S21", "S12", "S22")
-            for message in (f"{name};", "OPC?;SING;", "POIN?;", "FORM4;OUTPDATA;")
+            for message in (f"{name};", "OPC?;SING;", "POIN?;", "FORM2;OUTPDATA;")
         ),
     ]
 
@@ -860,6 +983,19 @@ def test_cli_touchstone_one_port_of_a_measurement_averaged(
         "! columns: frequency, then S22, each from a sweep of its own",
     ]
     assert lines[-1] == "2000000.0 0.0 0.125"
+
+
+def test_cli_touchstone_reads_in_binary_or_with_ascii_in_ascii(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s1p"
+    resource = cli(monkeypatch, "touchstone", str(file), resource=swept())
+    assert "FORM2;OUTPDATA;" in resource.written
+    binary = file.read_text().splitlines()[6:]
+    resource = cli(monkeypatch, "touchstone", str(file), "--ascii", resource=swept())
+    assert "FORM4;OUTPDATA;" in resource.written
+    assert "FORM2;OUTPDATA;" not in resource.written
+    assert file.read_text().splitlines()[6:] == binary
 
 
 def test_cli_touchstone_ports_given_override_the_suffix(
