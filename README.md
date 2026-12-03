@@ -522,16 +522,18 @@ Manuals are in [third_party/](third_party/); see its
 
 - **agilent_82357** -- an Agilent 82357A or 82357B from the command line.
   `find` and `load-firmware` were tried on both models, before `find` read
-  serial numbers; `query` was tried as it was before it went through the
-  pyvisa backend, and not since:
+  serial numbers and `load-firmware` took every adapter; `query` was tried
+  as it was before it went through the pyvisa backend, and not since:
   - `find` lists the adapters: for each that has firmware its board
     number as the pyvisa backend numbers them by default, then model,
     state, USB serial number (the firmware's placeholder and one not read
     are said to be so) and USB port; one without firmware has no board
     number yet, and nothing is uploaded
-  - `load-firmware [FILE] [--model 82357A|82357B]` uploads the firmware to
-    an adapter that has none (twice to an 82357B, which takes two uploads)
-    and waits for it to come back
+  - `load-firmware [FILE]` uploads the firmware to every adapter that has
+    none (twice to an 82357B, which takes two uploads), waits for each to
+    come back and prints it, with its serial number.  A file is one
+    model's, and refused when adapters of both models have none; a
+    directory holds both
   - `query ADDRESS COMMAND [--board N | --serial S] [--timeout S]` sends
     one command to one primary address and prints the answer; a command
     nobody takes, or no answer, is a line on stderr and exit status 1.  It
@@ -539,9 +541,10 @@ Manuals are in [third_party/](third_party/); see its
     the backend's board number (default 0) and `--serial` the adapter's
     serial number instead, firmware is uploaded to every adapter without
     it, the bus is reset (IFC) and no device clear is sent
-  - `load-firmware` and `Agilent82357` take one adapter of a model at a
-    time; with one of each, `--model` (or `Agilent82357(model=...)`) says
-    which
+  - an adapter is named by its serial number or its board number;
+    nothing in the command selects by model or by USB port.
+    `Agilent82357` still takes one adapter of a model, with
+    `Agilent82357(model=...)` where there is one of each
 
 The adapter has no firmware until it is uploaded, at every power-up.  The
 files are package data of `pyvisa_agilent82357`, in
