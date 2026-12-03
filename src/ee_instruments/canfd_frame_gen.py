@@ -108,18 +108,21 @@ def frame_bits(
         raw += bits(byte, 8)
     tags = ["n"] * 16 + ["brs"] + ["d"] * (len(raw) - 17)
 
-    # Dynamic stuffing, SOF through data field.
+    # Dynamic stuffing, SOF through data field.  A run of five that ends on
+    # the last data bit gets no stuff bit: the fixed stuff bit that follows
+    # is its opposite and stands for it, uncounted (the scope's decoder
+    # refuses the frame otherwise).
     out: list[int] = []
     out_tags: list[str] = []
     stuffed = 0
     run_bit: int | None = None
     run = 0
-    for b, t in zip(raw, tags, strict=True):
+    for i, (b, t) in enumerate(zip(raw, tags, strict=True)):
         out.append(b)
         out_tags.append(t)
         run = run + 1 if b == run_bit else 1
         run_bit = b
-        if run == 5:
+        if run == 5 and i < len(raw) - 1:
             out.append(1 - b)
             out_tags.append("n" if t == "n" else "d")
             stuffed += 1

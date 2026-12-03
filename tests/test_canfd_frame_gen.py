@@ -41,23 +41,24 @@ def number(bits: list[int]) -> int:
 
 def receive(levels: list[int]) -> tuple[int, bytes, int]:
     """Read a frame as a receiver does: (ID, payload, CRC).  Asserts the
-    stuff rule up to the end of the data field, each fixed stuff bit, the
+    stuff rule up to the end of the data field (no stuff bit after its last
+    bit, where the fixed stuff bit stands), each fixed stuff bit, the
     stuff count and its parity, the CRC, and the bits after it."""
     position = 0
     raw: list[int] = []  # destuffed
     checked: list[int] = []  # what the CRC covers
     run_bit, run, stuffed = -1, 0, 0
 
-    def take(count: int) -> None:
+    def take(count: int, *, last: bool = False) -> None:
         nonlocal position, run_bit, run, stuffed
-        for _ in range(count):
+        for left in reversed(range(count)):
             bit = levels[position]
             position += 1
             raw.append(bit)
             checked.append(bit)
             run = run + 1 if bit == run_bit else 1
             run_bit = bit
-            if run == 5:
+            if run == 5 and not (last and left == 0):
                 stuff = levels[position]
                 position += 1
                 assert stuff == 1 - bit, "stuff bit of the same level"
@@ -65,11 +66,13 @@ def receive(levels: list[int]) -> tuple[int, bytes, int]:
                 stuffed += 1
                 run_bit, run = stuff, 1
 
-    take(ARBITRATION_BITS + 2 + 4)  # through BRS, ESI and the DLC
+    take(ARBITRATION_BITS + 2 + 3)  # through BRS, ESI and three DLC bits
     assert raw[0] == 0, "SOF"
     assert raw[12:16] == [0, 0, 1, 0], "RRS, IDE, FDF, res"
-    length = DLC_LEN[number(raw[18:22])]
-    take(8 * length)
+    # The DLC's last bit ends the field before the CRC if there is no data.
+    length = DLC_LEN[number([*raw[18:21], levels[position]])]
+    take(1, last=length == 0)
+    take(8 * length, last=True)
     tail: list[int] = []
     for i in range(STUFF_COUNT_BITS + CRC_BITS):
         if i % 4 == 0:
@@ -93,7 +96,6 @@ def test_the_default_frame_has_the_crc_the_scope_decoded() -> None:
     assert len(levels) == len(tags) == 131
 
 
-# Payloads end in alternating bits: no run of five ends the data field.
 @pytest.mark.parametrize(
     ("can_id", "payload"),
     [
@@ -103,6 +105,12 @@ def test_the_default_frame_has_the_crc_the_scope_decoded() -> None:
         (0x0F0, b"\x00\xff\x00\xff\x0f\xf0\x00\x00\x00\x00\x00\x55"),
         (0x123, b""),
         (0x7C1, b"\xf8\x3e\x0f\x83\xe0\xf8\x3e\x0f" * 2),
+        # A run of five ends the data field: the scope decoded each of
+        # these, played by the wavegen, without an error.
+        (0x123, b"\x55\x1f"),
+        (0x123, b"\x55\x20"),
+        (0x123, b"\x55\xf0"),
+        (0x123, b"\x00\x00"),
     ],
 )
 def test_a_frame_reads_back_by_a_receivers_rules(can_id: int, payload: bytes) -> None:
@@ -315,3 +323,10 @@ def test_off_turns_the_mask_test_off_before_the_generator(
     assert run(monkeypatch, "1M", "2M", "--off", "--scope", RESOURCE) == 0
     commands = [c for c in scope.written if not c.endswith("?")]
     assert commands == [":MTESt:ENABle OFF", ":WGEN:OUTPut OFF"]
+
+
+def test_a_run_of_five_ending_the_data_field_gets_no_stuff_bit() -> None:
+    levels, _ = frame_bits(DEFAULT_ID, b"\x55\x1f")
+    stuffed, _ = frame_bits(DEFAULT_ID, b"\x55\x1e")
+    # 0x1E ends 11110: nothing to stuff either, so the frames are as long.
+    assert len(levels) == len(stuffed)
