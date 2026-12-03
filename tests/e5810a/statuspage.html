@@ -1,0 +1,115 @@
+<HTML>
+<HEAD>
+<TITLE>Status of The E5810</TITLE>
+<script language="javascript">
+<!--hide
+function RefreshStatus() {
+  window.location.reload();
+}
+function CloseStatus() {
+    window.close();
+}
+//-->
+</script>
+</HEAD>
+<BODY BGCOLOR="#FFFFFF" TOPMARGIN="0" LEFTMARGIN="0" MARGINWIDTH="0" MARGINHEIGHT="0" ALINK="#003399" LINK="#003399" VLINK="#003399">
+<BASEFONT FACE="Verdana, Arial, Helvetica" SIZE="3">
+<CENTER>
+  <h1>
+    <font face="Helvetica,Arial,Times", size="4", color="#336699" >
+       <B>E5810 LAN/GPIB Gateway Status</B>
+    </font>
+  </h1>
+</CENTER>
+<form name="statusForm" method="POST">
+ <table width="100%" border="0" cellspacing="0" cellpadding="0">
+   <font face="Arial,Helvetica, sans-serif" size="3">
+   <tr align="center" valign="top">
+     <td>
+     <table width="30%" border="0" cellspacing="0%" cellpadding="1">
+     <tr>
+      <td bgcolor="#FFFFFF" align="center" nowrap>
+        <font face="Arial,Helvetica, sans-serif" color="#000000" size="3">
+          <INPUT TYPE="BUTTON" NAME="RefreshStat" VALUE="  Refresh  "
+               onclick="RefreshStatus();">
+          <INPUT TYPE="BUTTON" NAME="CloseStat" VALUE="   Close   "
+               onclick="CloseStatus();">
+        </font>
+      </td>
+      </tr>
+      </table>
+      </td>
+   </tr>
+ </font>
+</table>
+</form>
+<table width="100%" border="0" cellspacing="0" cellpadding="10">
+  <tr align="left" valign="top">
+    <td valign="top" align="center">
+      <table width="92%" border="0" cellspacing="0" cellpadding="0">
+        <tr>
+          <td>
+             <table width="100%" border="2" cellspacing="0" cellpadding="5">
+             <tr><td width="100%" bgcolor="#CCCCCC">
+               <table width="100%" border="1" cellspacing="1" cellpadding="4">
+               <font face="Arial,Helvetica, sans-serif" size="2">
+               <tr>
+                  <td align="right" bgcolor="#336699">
+                    <font face="Arial,Helvetica, sans-serif" color="#FFFFFF" size="2">
+                    <b>Firmware Revision:&nbsp;</b>
+                    </font>
+                  </td>
+                  <td bgcolor="#CCCCCC">
+                     <font face="Arial,Helvetica, sans-serif" color="#000000" size="2">
+A.01.10                     </font>
+                  </td>
+               </tr>
+               <tr>
+                  <td align="right" bgcolor="#336699">
+                    <font face="Arial,Helvetica, sans-serif" color="#FFFFFF" size="2">
+                    <b>LAN Speed at Reboot:&nbsp;</b>
+                    </font>
+                  </td>
+                  <td bgcolor="#FFFFFF">
+                     <font face="Arial,Helvetica, sans-serif" color="#000000" size="2">
+100 Mbps
+                     </font>
+                  </td>
+               </tr>
+               <tr>
+                  <td align="right" bgcolor="#336699">
+                    <font face="Arial,Helvetica, sans-serif" color="#FFFFFF" size="2">
+                    <b>Time since Reboot:&nbsp;</b>
+                    </font>
+                  </td>
+                  <td bgcolor="#CCCCCC">
+                     <font face="Arial,Helvetica, sans-serif" color="#000000" size="2">
+23:15:27 dd:hh:mm                     </font>
+                  </td>
+               </tr>
+               <tr>
+                  <td align="center" colspan="2" bgcolor="#336699">
+                    <font face="Arial,Helvetica, sans-serif" color="#FFFFFF" size="3">
+                    <b>Connection Status</b>
+                  </td>
+               </tr>
+               <tr bgcolor="#CCCCCC">
+                 <td align="left" colspan="2">
+<pre width="60">
+Client IP Addr  Session ID Operation Lock Device/Intf
+--------------- ---------- --------- ---- -----------
+192.0.2.21              1  WRITE          gpib0,11
+</pre>
+                 </td>
+               </tr>
+               </font>
+            </table>
+            </td></tr></table>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</BODY>
+</HTML>
