@@ -11,6 +11,7 @@ from ee_instruments import hp_8560e
 from ee_instruments.hp_8560e import (
     ATTENUATION_DB,
     CALIBRATION_QUERIES,
+    CONFIGURATION_MEMORY,
     DETECTOR,
     DIAGNOSTIC_QUERIES,
     HP8560E,
@@ -59,6 +60,9 @@ class Fake8560E(FakeResource):
         self.done_timeouts: list[float] = []
         # Hardware error codes listed at every ERR?.
         self.persistent: list[str] = []
+        # Memory by address, and the address ZRDWR? reads next.
+        self.memory: dict[int, int] = {}
+        self.address = 0
         # The HP-GL a PLOT command makes it talk.
         self.plot = "SP1;PU;PA250,279;PD;PA10250,7479;SP0;"
 
@@ -72,6 +76,13 @@ class Fake8560E(FakeResource):
             return
         if command.startswith("PLOT "):
             self.output.append(self.plot)
+        elif command.startswith("ZSETADDR "):
+            self.address = int(command.split(" ", 1)[1])
+        elif set(command.split(TERMINATOR)) == {"ZRDWR?"}:
+            # Several in a message, each answered in a message of its own.
+            for _ in command.split(TERMINATOR):
+                self.output.append(str(self.memory[self.address]))
+                self.address += 1
         elif command.endswith("?"):
             self.output.append(self._answer(command))
         elif " " in command:
@@ -473,15 +484,15 @@ def test_a_plot_that_does_not_come_raises_and_clears_the_device() -> None:
 
 
 def every_query_answered(resource: Fake8560E) -> None:
-    """Each of dump_calibration()'s queries answers its own text."""
+    """Each of dump_state()'s queries answers its own text."""
     for query in (*CALIBRATION_QUERIES, *DIAGNOSTIC_QUERIES, *STATE_QUERIES):
         resource.answers[query] = f"answer to {query}"
 
 
-def test_dump_calibration_asks_the_calibration_first_and_keeps_each_answer() -> None:
+def test_dump_state_asks_the_calibration_first_and_keeps_each_answer() -> None:
     spectrum, resource = analyzer()
     every_query_answered(resource)
-    dumped = spectrum.dump_calibration()
+    dumped = spectrum.dump_state()
     assert list(dumped)[:5] == ["ID?", "SER?", "REV?", "ERR?", "RLCAL?"]
     assert dumped["RLCAL?"] == "answer to RLCAL?"
     assert dumped["FDIAG LO,?"] == "answer to FDIAG LO,?"
@@ -490,11 +501,11 @@ def test_dump_calibration_asks_the_calibration_first_and_keeps_each_answer() -> 
     )
 
 
-def test_dump_calibration_records_a_query_not_answered_and_goes_on() -> None:
+def test_dump_state_records_a_query_not_answered_and_goes_on() -> None:
     spectrum, resource = analyzer()
     every_query_answered(resource)
     resource.silent.add("PSDAC?")
-    dumped = spectrum.dump_calibration()
+    dumped = spectrum.dump_state()
     assert dumped["PSDAC?"] is None
     assert dumped["CNVLOSS?"] == "answer to CNVLOSS?"
 
@@ -559,10 +570,10 @@ def test_cli_trace_writes_csv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     assert lines[1].endswith(",-50.0")
 
 
-def test_cli_dumpcal_writes_json(
+def test_cli_dumpstate_writes_json(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    cli(monkeypatch, "dumpcal", str(tmp_path / "dump.json"))
+    cli(monkeypatch, "dumpstate", str(tmp_path / "dump.json"))
     dumped = json.loads((tmp_path / "dump.json").read_text())
     assert dumped["RLCAL?"] == "answer to RLCAL?"
 
@@ -589,32 +600,32 @@ DUMPED = {
 RESTORE = ["RLCAL -25;", "SRCCRSTK 32;", "SRCFINTK 128;", "CNVLOSS 3.0000E1DB;"]
 
 
-def test_restore_calibration_sets_the_dumps_values() -> None:
+def test_restore_state_sets_the_dumps_values() -> None:
     spectrum, resource = analyzer()
     resource.answers["SER?"] = SERIAL
     sent = len(resource.written)
-    spectrum.restore_calibration(DUMPED)
+    spectrum.restore_state(DUMPED)
     assert resource.written[sent:] == ["SER?;", *RESTORE, *CHECKED]
 
 
-def test_restore_calibration_refuses_another_analyzers_dump() -> None:
+def test_restore_state_refuses_another_analyzers_dump() -> None:
     spectrum, resource = analyzer()
     resource.answers["SER?"] = "3424A00001"
     with pytest.raises(ValueError, match="not this analyzer's, 3424A00001"):
-        spectrum.restore_calibration(DUMPED)
+        spectrum.restore_state(DUMPED)
     assert not any(w.startswith("RLCAL ") for w in resource.written)
 
 
-def test_restore_calibration_refuses_a_dump_lacking_a_value() -> None:
+def test_restore_state_refuses_a_dump_lacking_a_value() -> None:
     spectrum, resource = analyzer()
     resource.answers["SER?"] = SERIAL
     with pytest.raises(ValueError, match="no SRCFINTK"):
-        spectrum.restore_calibration({**DUMPED, "SRCFINTK?": None})
+        spectrum.restore_state({**DUMPED, "SRCFINTK?": None})
     assert not any(w.startswith("RLCAL ") for w in resource.written)
 
 
 @pytest.mark.parametrize("confirm", [False, True])
-def test_cli_restorecal_sets_nothing_without_confirm(
+def test_cli_restorestate_sets_nothing_without_confirm(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -622,8 +633,65 @@ def test_cli_restorecal_sets_nothing_without_confirm(
 ) -> None:
     file = tmp_path / "dump.json"
     file.write_text(json.dumps({**DUMPED, "SER?": "answer to SER?"}))
-    resource = cli(monkeypatch, "restorecal", str(file), *(["--confirm"] * confirm))
+    resource = cli(monkeypatch, "restorestate", str(file), *(["--confirm"] * confirm))
     printed = capsys.readouterr().out
     assert "RLCAL: has answer to RLCAL?, dump -25" in printed
     assert ("RLCAL -25;" in resource.written) is confirm
     assert ("nothing sent" in printed) is not confirm
+
+
+def with_memory(resource: Fake8560E) -> bytes:
+    """Fill the configuration memory with a pattern; returns it."""
+    image = bytes(address % 251 for address in CONFIGURATION_MEMORY)
+    resource.memory = dict(zip(CONFIGURATION_MEMORY, image, strict=True))
+    return image
+
+
+def test_read_memory_reads_eight_bytes_a_message_and_every_answer() -> None:
+    spectrum, resource = analyzer()
+    image = with_memory(resource)
+    sent = len(resource.written)
+    assert spectrum.read_memory(range(0xFF1000, 0xFF100B)) == image[0x1000:0x100B]
+    assert resource.written[sent:] == [
+        "ZSETADDR 16715776;",
+        *CHECKED,
+        "ZRDWR?;" * 8,
+        "ZRDWR?;" * 3,
+        "ERR?;",
+    ]
+    # No answer is left waiting: the analyzer would take no command.
+    assert not resource.output
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [range(16), range(0xFEFFFF, 0xFF0010), range(0xFF1FF0, 0xFF2001), range(0)],
+)
+def test_read_memory_refuses_addresses_outside_the_configuration_memory(
+    addresses: range,
+) -> None:
+    spectrum, resource = analyzer()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="addresses must be within"):
+        spectrum.read_memory(addresses)
+    assert len(resource.written) == sent
+
+
+def test_read_memory_never_sends_the_write_form() -> None:
+    spectrum, resource = analyzer()
+    with_memory(resource)
+    spectrum.read_memory(CONFIGURATION_MEMORY)
+    assert not any(
+        w.replace("ZRDWR?;", "").startswith("ZRDWR") for w in resource.written
+    )
+
+
+def test_cli_dumpcal_writes_the_configuration_memory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = Fake8560E()
+    image = with_memory(resource)
+    manager = FakeManager(resource)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    assert hp_8560e.main(["dumpcal", str(tmp_path / "cal.bin")]) == 0
+    assert (tmp_path / "cal.bin").read_bytes() == image
