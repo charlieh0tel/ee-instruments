@@ -36,7 +36,6 @@ from ee_instruments.hp_8753a import (
     cw_time_commands,
     frequency_list_commands,
     limit_table_commands,
-    list_frequencies_hz,
     numbers,
     power_sweep_commands,
     stimulus_commands,
@@ -501,13 +500,12 @@ def test_what_follows_a_block_is_not_left_to_be_read() -> None:
     assert not resource.raw
 
 
-def test_data_is_read_in_ascii_when_binary_data_is_off() -> None:
+def test_data_is_read_in_ascii_when_told_and_in_binary_when_not() -> None:
     vna, resource = analyzer()
     points(resource, "1,2")
-    vna.binary_data = False
     since = len(resource.written)
+    assert vna.data(binary=False) == [1 + 2j]
     assert vna.data() == [1 + 2j]
-    assert vna.data(binary=True) == [1 + 2j]
     assert sent(resource, since) == [
         "POIN?;",
         "FORM4;OUTPDATA;",
@@ -1168,15 +1166,6 @@ def test_a_step_that_does_not_fit_raises(step_hz: float, match: str) -> None:
         ListSegment.stepped(start_hz=1e6, stop_hz=2e6, step_hz=step_hz)
 
 
-def test_a_lists_frequencies_are_sorted_and_duplicates_kept() -> None:
-    segments = [
-        ListSegment(start_hz=2e6, stop_hz=4e6, points=3),
-        ListSegment.cw(3e6),
-        ListSegment.cw(1e6),
-    ]
-    assert list_frequencies_hz(segments) == [1e6, 2e6, 3e6, 3e6, 4e6]
-
-
 @pytest.mark.parametrize(
     ("segments", "existing", "match"),
     [
@@ -1217,7 +1206,7 @@ def test_frequencies_of_a_list_set_here_are_read_from_the_analyzer() -> None:
     resource.answers.update({**PRESET_ANSWERS, "LINFREQ": "0", "LISFREQ": "1"})
     resource.answers["POIN"] = "5"
     resource.outputs["OUTPLIML"] = [
-        "\n".join(f"{hz:E},-1,0,0" for hz in list_frequencies_hz(SEGMENTS))
+        "\n".join(f"{hz:E},-1,0,0" for hz in (119e6, 124e6, 134e6, 144e6, 149e6))
     ]
     assert vna.frequencies_hz() == [119e6, 124e6, 134e6, 144e6, 149e6]
 
