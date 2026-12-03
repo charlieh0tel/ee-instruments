@@ -1,5 +1,6 @@
 import argparse
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -102,8 +103,8 @@ class Bench:
         return self.resources[resource_name]
 
 
-def fake_counter() -> FakeResource:
-    resource = FakeResource(idn="Agilent Technologies,53230A,0,1", echo=like_a_counter)
+def fake_counter(echo: Callable[[str, str], str] = like_a_counter) -> FakeResource:
+    resource = FakeResource(idn="Agilent Technologies,53230A,0,1", echo=echo)
     resource.answers["CONF?"] = '"TINT (@1),(@2)"'
     resource.answers["READ?"] = "+1.0E-006"
     resource.answers.update(FACTORY_TIMEBASE)
@@ -139,6 +140,10 @@ def test_main_sets_given_levels_and_reads(
     out = capsys.readouterr().out
     assert "verified" not in out
     assert out.count("TI 1.000000000000e-06 s") == 2
+    # Each channel read back, after the settings and before the readings.
+    for query in ("INP1:LEV?", "INP2:LEV?"):
+        sent, read = counter.written.index("INP2:LEV 1.5"), counter.written.index(query)
+        assert sent < read < counter.written.index("READ?")
 
 
 def test_main_takes_levels_from_the_scope(
@@ -200,19 +205,87 @@ def test_main_sets_and_reports_the_timebase(
     argv = ["--levels", "1.25,1.5", "--counter", "counter", "--impedance", "50,50"]
     argv += ["--reference", reference]
     assert run(monkeypatch, {"counter": counter}, argv) == 0
-    assert "ROSC:SOUR?" in counter.written
-    assert counter.answers["ROSC:SOUR?"] == reference[:3].upper()
-    assert f"timebase {reference}" in capsys.readouterr().out
+    # Read back after it was set.
+    read = max(i for i, w in enumerate(counter.written) if w == "ROSC:SOUR?")
+    assert counter.written.index("ROSC:SOUR:AUTO OFF") < read
+    assert f"53230A has timebase {reference}" in capsys.readouterr().out
 
 
-def test_main_prints_each_channels_settings(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_main_prints_each_channels_settings_as_read_back(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--impedance", "50,1e6"]
-    assert run(monkeypatch, {"counter": fake_counter()}, argv) == 0
+    def rounding(header: str, value: str) -> str:
+        """Levels to a 5 mV step."""
+        if header.endswith(":LEV"):
+            return f"{round(float(value) / 0.005) * 0.005:+.11E}"
+        return like_a_counter(header, value)
+
+    argv = ["--levels", "1.252,1.5", "--counter", "counter", "--impedance", "50,1e6"]
+    assert run(monkeypatch, {"counter": fake_counter(rounding)}, argv) == 0
     out = capsys.readouterr().out
-    assert "CH1 1.250 V, 50 ohm, positive edge, DC coupled" in out
+    assert (
+        "53230A has CH1 1.250 V, 50 ohm, positive edge, DC coupled,"
+        " x1 attenuation, low-pass off, noise rejection off" in out
+    )
     assert "CH2 1.500 V, 1e+06 ohm, positive edge, DC coupled" in out
+    assert not caplog.records
+
+
+def test_main_warns_of_a_setting_the_counter_has_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def stuck(header: str, value: str) -> str:
+        """Channel 2 stays AC coupled, at auto level, 10 mV off."""
+        answers = {"INP2:COUP": "AC", "INP2:LEV:AUTO": "1", "INP2:LEV": "+1.51E+00"}
+        return answers.get(header) or like_a_counter(header, value)
+
+    argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
+    assert run(monkeypatch, {"counter": fake_counter(stuck)}, argv) == 0
+    assert (
+        "CH2 1.510 V, 1e+06 ohm, positive edge, AC coupled" in capsys.readouterr().out
+    )
+    assert [r.getMessage() for r in caplog.records] == [
+        "53230A CH2: auto level on",
+        "53230A CH2: level_v 1.51, not 1.5",
+        "53230A CH2: coupling AC, not DC",
+    ]
+    assert all(r.levelno == logging.WARNING for r in caplog.records)
+
+
+def test_main_warns_of_a_timebase_the_counter_has_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def stuck(header: str, value: str) -> str:
+        """The timebase stays internal, selected automatically."""
+        answers = {"ROSC:SOUR": "INT", "ROSC:SOUR:AUTO": "1"}
+        return answers.get(header) or like_a_counter(header, value)
+
+    argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
+    argv += ["--reference", "external"]
+    assert run(monkeypatch, {"counter": fake_counter(stuck)}, argv) == 0
+    assert "53230A has timebase internal" in capsys.readouterr().out
+    assert [r.getMessage() for r in caplog.records] == [
+        "53230A: timebase internal, not external",
+        "53230A: automatic timebase selection on",
+    ]
+
+
+def test_main_warns_of_another_function(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    counter = fake_counter()
+    counter.answers["CONF?"] = '"FREQ +1.0E+07,(@1)"'
+    argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
+    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    assert [r.getMessage() for r in caplog.records] == [
+        "53230A: function FREQ +1.0E+07,(@1)"
+    ]
 
 
 def test_main_reads_each_channel_from_its_scope_channel(
@@ -247,7 +320,6 @@ def test_main_sets_one_channel_from_its_scope_channel(
     for command in ("ABOR", "*RST", "READ?"):
         assert command not in counter.written
     out = capsys.readouterr().out
-    assert "verified" not in out
     assert "53230A has CH2 1.435 V, 1e+06 ohm, positive edge, DC coupled" in out
     assert "time interval reads" not in out
 
