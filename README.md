@@ -68,8 +68,7 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 - **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`)
 - **hp_436a** -- HP 436A power meter
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
-  (THD, THD+N, SINAD, with its filters), every distortion setting read
-  back; refuses an
+  (THD, THD+N, SINAD, with its filters), nothing read back; refuses an
   integration time or aperture outside its limits; `configure_trigger()` also
   turns continuous initiation off
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter

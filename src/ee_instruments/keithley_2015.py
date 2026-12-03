@@ -5,10 +5,9 @@ Commands are from the user's manual, 2015-900-01.
 Tried on a 2015 (firmware B15): terminals(), autozero, trigger delays (read
 back to 1 ms), several readings by READ? and by INIT and FETCh?, bus and
 external trigger sources, and each frequency and period aperture.  A range
-of 3 V takes the 10 V range with no error; 2000 V is refused (-222).
-
-configure_distortion() reads every setting back and raises on a mismatch;
-the settings inherited from Dmm are not read back.
+of 3 V takes the 10 V range with no error; 2000 V is refused (-222), as is
+a fundamental of 1 MHz.  configure_distortion() was tried with a set
+fundamental and with one acquired before every reading, and each cutoff.
 
 With a trigger count above 1, FETCh? returned the last trigger's samples
 only; the manual calls its answer "the latest reading".  READ? with a sample
@@ -21,15 +20,8 @@ ignored (error -211), and the meter goes on waiting for it.
 from enum import StrEnum
 from typing import ClassVar
 
-from ee_instruments.dmm import (
-    ROUNDED,
-    Dmm,
-    Function,
-    Terminals,
-    TriggerSource,
-    function_setting,
-)
-from ee_instruments.scpi import BOOL, Parameter, Setting, same_boolean, same_keyword
+from ee_instruments.dmm import Dmm, Function, Terminals, TriggerSource
+from ee_instruments.scpi import BOOL, FLOAT, Parameter, keyword, same_boolean
 
 # The resource's timeout covers a distortion reading.
 TIMEOUT_S = 10.0
@@ -57,6 +49,20 @@ class Fundamental(StrEnum):
     ACQUIRE = "ACQUIRE"
     # Acquired before every reading: slower, but follows the signal.
     AUTO = "AUTO"
+
+
+DISTORTION_TYPE = Parameter(header=":SENS:DIST:TYPE", codec=keyword(Distortion))
+DISTORTION_UNIT = Parameter(header=":UNIT:DIST", codec=keyword(DistortionUnit))
+DISTORTION_AUTO_RANGE = Parameter(header=":SENS:DIST:RANG:AUTO", codec=BOOL)
+# The fundamental's frequency, and whether it is acquired before every
+# reading.
+FUNDAMENTAL_HZ = Parameter(header=":SENS:DIST:FREQ", codec=FLOAT)
+FUNDAMENTAL_AUTO = Parameter(header=":SENS:DIST:FREQ:AUTO", codec=BOOL)
+# The band-pass filter's cutoffs, and whether each is in use.
+LOW_CUTOFF_HZ = Parameter(header=":SENS:DIST:LCO", codec=FLOAT)
+LOW_CUTOFF_ON = Parameter(header=":SENS:DIST:LCO:STAT", codec=BOOL)
+HIGH_CUTOFF_HZ = Parameter(header=":SENS:DIST:HCO", codec=FLOAT)
+HIGH_CUTOFF_ON = Parameter(header=":SENS:DIST:HCO:STAT", codec=BOOL)
 
 
 class Keithley2015(Dmm):
@@ -115,64 +121,64 @@ class Keithley2015(Dmm):
             ),
         ]
 
-    def distortion_settings(
+    def distortion_commands(
         self,
         kind: Distortion,
+        *,
         unit: DistortionUnit = DistortionUnit.DB,
         fundamental: float | Fundamental = Fundamental.ACQUIRE,
         shaping: str = "NONE",
         low_cutoff_hz: float | None = None,
         high_cutoff_hz: float | None = None,
-    ) -> list[Setting]:
+    ) -> list[str]:
         """Distortion of the given kind and unit, auto ranged, with a shaping
         filter and optional band-pass cutoffs (None turns one off).  The
         fundamental is a frequency in Hz, or how to find it (acquired once
         by configure_distortion(), or before every reading)."""
-        settings = [
-            function_setting("DISTortion"),
-            Setting.scpi("type", ":SENS:DIST:TYPE", kind.value, same_keyword),
+        commands = [
+            ":SENS:FUNC 'DISTortion'",
+            DISTORTION_TYPE.command(kind),
             # SINAD forces dB, so the unit follows the type.
-            Setting.scpi("unit", ":UNIT:DIST", unit.value, same_keyword),
-            Setting.scpi("shaping filter", ":SENS:DIST:SFIL", shaping, same_keyword),
-            Setting.scpi("auto range", ":SENS:DIST:RANG:AUTO", "ON", same_boolean),
+            DISTORTION_UNIT.command(unit),
+            f":SENS:DIST:SFIL {shaping}",
+            DISTORTION_AUTO_RANGE.command(True),
+            FUNDAMENTAL_AUTO.command(fundamental is Fundamental.AUTO),
         ]
-        auto = "ON" if fundamental is Fundamental.AUTO else "OFF"
-        settings.append(
-            Setting.scpi("auto frequency", ":SENS:DIST:FREQ:AUTO", auto, same_boolean)
-        )
         if not isinstance(fundamental, Fundamental):
-            settings.append(
-                Setting.scpi("frequency", ":SENS:DIST:FREQ", fundamental, ROUNDED)
-            )
-        for name, header, cutoff in (
-            ("low cutoff", ":SENS:DIST:LCO", low_cutoff_hz),
-            ("high cutoff", ":SENS:DIST:HCO", high_cutoff_hz),
+            commands.append(FUNDAMENTAL_HZ.command(fundamental))
+        for frequency, state, cutoff in (
+            (LOW_CUTOFF_HZ, LOW_CUTOFF_ON, low_cutoff_hz),
+            (HIGH_CUTOFF_HZ, HIGH_CUTOFF_ON, high_cutoff_hz),
         ):
             if cutoff is not None:
-                settings.append(Setting.scpi(name, header, cutoff, ROUNDED))
-            state = "OFF" if cutoff is None else "ON"
-            settings.append(
-                Setting.scpi(f"{name} state", f"{header}:STAT", state, same_boolean)
-            )
-        return settings
+                commands.append(frequency.command(cutoff))
+            commands.append(state.command(cutoff is not None))
+        return commands
 
     def configure_distortion(
         self,
         kind: Distortion,
+        *,
         unit: DistortionUnit = DistortionUnit.DB,
         fundamental: float | Fundamental = Fundamental.ACQUIRE,
         shaping: str = "NONE",
         low_cutoff_hz: float | None = None,
         high_cutoff_hz: float | None = None,
     ) -> None:
-        settings = self.distortion_settings(
-            kind, unit, fundamental, shaping, low_cutoff_hz, high_cutoff_hz
+        self.set(
+            *self.distortion_commands(
+                kind,
+                unit=unit,
+                fundamental=fundamental,
+                shaping=shaping,
+                low_cutoff_hz=low_cutoff_hz,
+                high_cutoff_hz=high_cutoff_hz,
+            )
         )
-        self.set_and_verify(settings)
         if fundamental is Fundamental.ACQUIRE:
             self.write(":SENS:DIST:FREQ:ACQ")
             self.wait()
 
     def fundamental_hz(self) -> float:
         """The fundamental's frequency the distortion is measured against."""
-        return float(self.query(":SENS:DIST:FREQ?"))
+        return self.get(FUNDAMENTAL_HZ)
