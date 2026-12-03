@@ -597,12 +597,29 @@ def test_the_53132a_hysteresis_follows_its_firmware(
 
 
 @pytest.mark.parametrize("firmware", ["4613", "3402"])
-def test_the_53132a_reads_hysteresis_short_of_the_most_as_off(firmware: str) -> None:
+def test_the_53132a_raises_on_a_hysteresis_between_least_and_most(
+    firmware: str,
+) -> None:
     instrument, resource = counter(HP53132A)
     resource.idn = f"HEWLETT-PACKARD,53132A,0,{firmware}"
     instrument.configure(INTERNAL)
     resource.answers["EVEN1:HYST:REL?"] = "+50"
-    assert instrument.channel_state(1).noise_rejection is False
+    with pytest.raises(ValueError, match="EVEN1:HYST:REL. answered '\\+50'"):
+        instrument.channel_state(1)
+
+
+@pytest.mark.parametrize(
+    ("firmware", "answer", "on"),
+    [("4613", "+100", True), ("4613", "+0", False), ("3402", "+0", True)],
+)
+def test_the_53132a_reads_noise_rejection_at_either_end(
+    firmware: str, answer: str, on: bool
+) -> None:
+    instrument, resource = counter(HP53132A)
+    resource.idn = f"HEWLETT-PACKARD,53132A,0,{firmware}"
+    instrument.configure(INTERNAL)
+    resource.answers["EVEN1:HYST:REL?"] = answer
+    assert instrument.channel_state(1).noise_rejection is on
 
 
 # How each model spells arming on an external edge, negative-going.

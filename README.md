@@ -66,8 +66,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back)
 - **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`);
-  noise rejection is its hysteresis percentage, read back as on only at the
-  most; `continuous()` and `reference_check()` read `INIT:CONT` and
+  noise rejection is its hysteresis percentage, read back as on at the
+  most and off at the least, `ValueError` at one between; `continuous()` and `reference_check()` read `INIT:CONT` and
   `ROSC:EXT:CHEC`
 - **hp_436a** -- HP 436A power meter
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
