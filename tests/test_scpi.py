@@ -3,6 +3,7 @@ import math
 import time
 from collections.abc import Callable
 from enum import StrEnum
+from typing import Self
 
 import pytest
 import pyvisa
@@ -196,6 +197,27 @@ def test_settle_raises_when_the_second_clear_fails_too() -> None:
     instrument = ScpiInstrument(FakeManager(Stuck()), RESOURCE)
     with pytest.raises(pyvisa.errors.VisaIOError):
         instrument.open()
+
+
+def test_an_open_that_fails_closes_the_resource() -> None:
+    resource = Chatty()
+    instrument = ScpiInstrument(FakeManager(resource), RESOURCE)
+    with pytest.raises(EndlessOutput):
+        instrument.open()
+    assert resource.closed
+    assert instrument.inst is None
+
+
+def test_a_subclass_s_open_that_fails_in_a_with_closes_the_resource() -> None:
+    class Failing(Connection):
+        def open(self) -> Self:
+            super().open()
+            raise LookupError("the wrong instrument")
+
+    resource = FakeResource()
+    with pytest.raises(LookupError), Failing(FakeManager(resource), RESOURCE):
+        pass
+    assert resource.closed
 
 
 def test_open_without_clear() -> None:
