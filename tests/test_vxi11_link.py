@@ -1,5 +1,7 @@
 import logging
 import socket
+import subprocess
+import sys
 from collections.abc import Iterator
 
 import pytest
@@ -20,7 +22,7 @@ from fake_vxi11 import (
 )
 from pyvisa.constants import StatusCode
 
-from ee_instruments.scpi import Connection
+from ee_instruments.scpi import VXI11_LINK, Connection
 from ee_instruments.vxi11_link import GatewayLink, gateway_link, local
 
 # A gateway's device, and an instrument's own.
@@ -40,9 +42,15 @@ def manager() -> Iterator[pyvisa.ResourceManager]:
     manager.close()
 
 
+class Aborting(Connection):
+    """A driver that asks for the gateway's abort channel."""
+
+    ABORT_CHANNEL = True
+
+
 def timed_out(manager: pyvisa.ResourceManager, gateway: FakeGateway) -> Connection:
     """A connection to the gateway's device whose read just timed out."""
-    connection = Connection(manager, gateway.resource_name(DEVICE)).open()
+    connection = Aborting(manager, gateway.resource_name(DEVICE)).open()
     with pytest.raises(TimeoutError):
         connection.read()
     return connection
@@ -68,7 +76,7 @@ def test_the_second_link_is_to_the_same_device(
 ) -> None:
     with FakeGateway() as gateway:
         seen: list[dict[int, str]] = []
-        connection = Connection(manager, gateway.resource_name(DEVICE)).open()
+        connection = Aborting(manager, gateway.resource_name(DEVICE)).open()
         seen.append(dict(gateway.links))
         connection.close()
     assert seen == [{LINK: DEVICE}]
@@ -100,7 +108,7 @@ def test_an_instrument_s_own_device_gets_no_second_link_and_no_abort(
     manager: pyvisa.ResourceManager,
 ) -> None:
     with FakeGateway() as gateway:
-        connection = Connection(manager, gateway.resource_name(OWN_DEVICE)).open()
+        connection = Aborting(manager, gateway.resource_name(OWN_DEVICE)).open()
         with pytest.raises(TimeoutError):
             connection.read()
         connection.settle()
@@ -139,14 +147,11 @@ def test_local_raises_what_the_gateway_answers(
     assert raised.value.error_code == StatusCode.error_io
 
 
-def test_a_driver_that_never_settles_makes_no_second_link(
+def test_a_driver_makes_no_second_link_unless_it_asks(
     manager: pyvisa.ResourceManager,
 ) -> None:
-    class Plain(Connection):
-        ABORT_CHANNEL = False
-
     with FakeGateway(stalls=True) as gateway:
-        connection = Plain(manager, gateway.resource_name(DEVICE)).open()
+        connection = Connection(manager, gateway.resource_name(DEVICE)).open()
         with pytest.raises(TimeoutError):
             connection.read()
         connection.settle()
@@ -201,3 +206,28 @@ def test_a_failed_abort_is_logged_and_the_clears_follow(
     assert "abort after a timeout failed" in caplog.text
     assert "clearing again" in caplog.text
     assert gateway.procedures().count(DEVICE_CLEAR) == 2
+
+
+def test_without_vxi11_link_there_is_no_abort_and_no_local(
+    manager: pyvisa.ResourceManager,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # None in sys.modules makes the import raise ImportError.
+    monkeypatch.setitem(sys.modules, VXI11_LINK, None)
+    with FakeGateway() as gateway:
+        connection = Aborting(manager, gateway.resource_name(DEVICE)).open()
+        connection.local()
+        connection.close()
+    assert gateway.procedures() == [CREATE_LINK, DESTROY_LINK]
+    assert f"{VXI11_LINK} cannot be imported" in caplog.text
+    assert "cannot go to local" in caplog.text
+
+
+def test_scpi_imports_without_pyvisa_py() -> None:
+    code = (
+        "import sys; sys.modules['pyvisa_py'] = None;"
+        " import ee_instruments.scpi;"
+        f" assert {VXI11_LINK!r} not in sys.modules"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)

@@ -33,7 +33,13 @@ an instrument with its own LAN port gets no second link and no abort.
 
 THE ABORT IS NOT TRIED ON A GATEWAY.  Written from the VXI-11 specification and
 pyvisa-py's source, and run only against a fake server
-(tests/fake_vxi11.py).  To check on an E5810A:
+(tests/fake_vxi11.py).  So no driver asks for it: scpi.Connection's
+ABORT_CHANNEL is false, and a driver sets it true once it is tried.
+
+pyproject.toml holds pyvisa-py to the versions this is read against, and
+scpi imports this module only when it uses it.
+
+To check on an E5810A:
 
 - that `create_link` on a second connection answers an abort port, and
   that the second link, created and destroyed, disturbs neither the bus
@@ -46,6 +52,12 @@ pyvisa-py's source, and run only against a fake server
   pyvisa-py drops as a reply to an older call (rpc.py, `do_call`);
 - whether a device clear is still needed after it (settle() sends one);
 - that an abort with nothing pending does nothing.
+
+Another thing to try for a gateway left busy: the "Clear ALL Pending
+Operations" button of the E5810A's instruments page
+(`/html/instrumentspage.html`, the form's `whichbutton` set to `toexpire`),
+which the page says makes all timeouts expire at once, for every client.
+Not tried, and nothing here uses it.
 """
 
 import logging

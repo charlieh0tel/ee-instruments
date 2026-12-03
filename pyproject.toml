@@ -14,7 +14,10 @@ dependencies = [
     # [serial] pulls in pyserial, which nothing imports directly -- it is what
     # enables pyvisa-py's ASRL/serial transport. Declared as an extra so it does
     # not read as an unused dependency and get cleaned up later.
-    "pyvisa-py[serial]",
+    # Held to 0.8: vxi11_link is written against the internals of 0.8.1
+    # (pyvisa_py/tcpip.py and protocols/), which another minor version may
+    # change.
+    "pyvisa-py[serial]>=0.8.1,<0.9",
     "pyusb>=1.3.1",
 ]
 
