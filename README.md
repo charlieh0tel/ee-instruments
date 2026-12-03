@@ -39,6 +39,16 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 
 ## Instruments
 
+- **calibration_file** -- `SavedCalibration`, a network analyzer's
+  calibration as read from it: the identity, the date, the type, the kit,
+  the stimulus and the error coefficient arrays; `json()` is its file's
+  text and `parse()` reads one, refusing what is not of the form
+- **calibration_kit** -- `parse()` reads a calibration kit definition, a
+  TOML file, as a `Kit`: a label, the analyzer's built-in kit it
+  modifies, and by standard number each standard's type, offset delay
+  (s), offset loss (ohm/s), offset Z0 (ohm), minimum and maximum
+  frequency (Hz) and, for an open, C0 to C3 (1e-15 F, 1e-27 F/Hz,
+  1e-36 F/Hz^2, 1e-45 F/Hz^3)
 - **dmm** -- `Dmm`, a SCPI multimeter.  Setters send their commands and
   raise if the meter queues an error; nothing is read back, so a value the
   meter rounds or coerces is taken (a 3 V range becomes the 10 V range).
@@ -113,8 +123,7 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   (`OUTPERRO`) or the event status register reports an error; nothing is
   read back.  `preset()`; `set_channel()`; `set_stimulus()`,
   `set_measurement()`, `set_display_format()`, `set_averaging()`,
-  `restart_averaging()`, `set_correction()` (an existing calibration on
-  or off; none is made), `set_continuous()`, `autoscale()`;
+  `restart_averaging()`, `set_correction()` (a calibration on or off), `set_continuous()`, `autoscale()`;
   `set_marker()`, `search()` (maximum or minimum), `markers_off()`.
   Getters read what the active channel has: `stimulus()`, `measurement()`,
   `display_format()`, `averaging()`, `correction()`, `continuous()`,
@@ -149,6 +158,28 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   pass, fail or untested, which `verdict()` sums up),
   `limit_at_marker()` (`OUTPLIMM`) and `limit_failed()` (`ESB?`, either
   channel, latched, cleared by the read)
+  - Calibration kits: `select_kit()` selects one of the four built in
+    (7 mm, 3.5 mm, type N 50 ohm, type N 75 ohm) or the user kit and
+    checks it is selected; `kit()` reads which is; `define_kit()` sends a
+    `calibration_kit.Kit` as the user kit (`kit_commands()`: the base kit,
+    `MODI1`, each standard's `DEFS`, type, C0 to C3 and offsets, `LABK`,
+    `KITD`, `SAVEUSEK`) and selects it.  A preset selects the 7 mm kit
+  - Calibration: `calibrate()` makes a response, S11 one-port, S22
+    one-port, full two-port or one-path two-port calibration of the
+    active channel at its stimulus (`calibration_steps()`): it calls
+    `prompt` with what to connect, measures each standard and waits for
+    it (`OPC?`) no longer than it is told, saves (`SAV1`, `SAV2`,
+    `RESPDONE`), turns correction on and checks that it is.  `sex` is the
+    test port's, for a kit with an open and a short for each (type N);
+    a full two-port or S22 calibration needs an 85046A/B test set
+  - Saved calibrations: `calibration_type()` reads which calibration
+    the channel has; `read_calibration()` reads it as a
+    `calibration_file.SavedCalibration`, its error coefficient arrays in
+    ASCII (`FORM4;OUTPCALCnn;`), and refuses with correction off;
+    `restore_calibration()` checks the type, the number of arrays and
+    their points before sending, sets the stimulus, checks the number of
+    points, sends the type and each array (`INPUCALCnn`), `SAVC`, takes a
+    sweep, turns correction on and checks that it is
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (THD, THD+N, SINAD, with its filters), nothing read back; refuses an
   integration time or aperture outside its limits; `configure_trigger()` also
@@ -388,12 +419,13 @@ trigger window is derived, what was verified on the scope) and
     SVG picture, drawn from the HP-GL plot the analyzer sends, to the
     file or stdout; `--hpgl` keeps the plot as read
   - `touchstone FILE [--ports 1|2] [--measurement WHAT] [--count N]
-    [--wait S] [--ascii]` sweeps and writes a Touchstone file: `.s2p`, the four
-    S-parameters each from a sweep of its own (an 85046A/B S-parameter
-    test set is needed), or `.s1p`, one measurement (S11 unless told).
-    Its comments give the instrument, the date and the settings; the
-    data are corrected only if correction is on, and read in binary
-    unless `--ascii`
+    [--wait S] [--ascii] [--uncorrected]` sweeps and writes a Touchstone
+    file: `.s2p`, the four S-parameters each from a sweep of its own (an
+    85046A/B S-parameter test set is needed), or `.s1p`, one measurement
+    (S11 unless told).  With error correction off it refuses before any
+    sweep, unless given `--uncorrected`.  The data are read in binary
+    unless `--ascii`.  Its comments give the instrument, the date and the
+    settings, with whether correction was on
   - `list-sweep SEGMENT... [--existing N]` replaces the frequency list
     and selects the list sweep; a segment is `HZ` or `START:STOP:POINTS`,
     and `--existing` is how many segments the list has (none after a
@@ -414,6 +446,30 @@ trigger window is derived, what was verified on the scope) and
     and `limit-test on|off`; `limit-results [--failures]` prints the
     verdict (pass, fail or untested), then each point's stimulus value,
     result and limits
+  - `cal-kit FILE` defines the analyzer's user calibration kit from a
+    kit file ([cal_kits/example.toml](cal_kits/example.toml), all
+    placeholders) and selects it; `cal-kit --select 7mm|3.5mm|n50|n75|user`
+    selects a kit.  A preset selects the 7 mm kit, so select the kit again
+    after one
+  - `cal TYPE [--sex male|female] [--port2-sex male|female] [--standard
+    short|open|thru] [--isolation] [--wait S]` prints the stimulus and the
+    kit a calibration would be made with; with `--confirm` it makes one
+    (`response`, `s11-1-port`, `s22-1-port`, `full-2-port`,
+    `one-path-2-port`), asking on stderr for each standard to be connected
+    and Enter pressed, and ends with correction on.  Set the stimulus and
+    select the kit first: a calibration holds only at the stimulus it was
+    made at.  `--sex` is the test port's and is needed with a type N kit;
+    `--standard` is what a response calibration measures; `--isolation`
+    measures a two-port calibration's isolation with loads, otherwise
+    omitted
+  - `cal-save FILE` writes the calibration in use (correction must be
+    on) as JSON: the analyzer's identity, the date, the calibration's
+    type, the kit selected, the stimulus and each error coefficient array
+    as `[real, imaginary]` pairs.  `cal-restore FILE [--wait S]` sets the
+    file's stimulus, sends its calibration and turns correction on,
+    leaving the analyzer holding; it refuses, before sending, a type or a
+    number of points the analyzer does not take.  A kit's label cannot be
+    read from an 8753A, so the file names the kit selected, not its label
 
 ## RF Sensor Calibration
 

@@ -78,10 +78,35 @@ manual's valid characters (p. 11-11) do not include.
   TESS? reports (appendix B).  With another test set S12 and S22 are for
   a device reversed by hand (p. 4-5), so measure_each() refuses forward
   and reverse parameters together without one.
+- define_kit() defines the user calibration kit as the example on
+  p. 11-25 does: a built-in kit selected, MODI1, each standard by DEFS,
+  its type and its values, STDD, then LABK, KITD and SAVEUSEK.  A number
+  is in basic units (p. 11-12): OFSD seconds, MINF and MAXF hertz, OFSZ
+  ohms, OFSL taken to be ohm/s; C0 to C3 are in table 5-2's units, as the
+  example's `C0 79.4` is.  A preset selects the 7 mm kit (table A-1), so
+  select_kit() follows one.  A kit's label cannot be read: LABK has no
+  query, and OUTPCALK is binary only.
+- calibrate() makes a calibration as p. 11-20 lists it: the type begun
+  (CALIS111 and the rest), each class called (table 11-2), a standard
+  chosen with STANA or STANB where a class has one for each sex of test
+  port, a two-port's three parts each closed (REFD, TRAD, ISOD), then
+  SAV1, SAV2 or RESPDONE, which work the coefficients out and turn
+  correction on.  A class of one standard measures it when called; that,
+  or the STAN, is waited for with OPC? (appendix A's note 1), as on
+  p. 11-22.  Response and isolation is not made: the manual gives its
+  mnemonics (RAIRESP, RAIISOL, RAID) but not their order.  A calibration
+  is of the stimulus it was made at (p. 5-9), and a preset clears it.
+- read_calibration() is `FORM4;OUTPCALCnn;` for each error coefficient
+  array the calibration's type has (table 11-3: one for a response, two
+  for response and isolation, three for a one-port, twelve for a
+  two-port), each read as a data array is.  restore_calibration() is
+  appendix B's sequence for INPUCALC: the type's CALI command, each
+  array, SAVC, then a sweep.  An array is of the active channel's number
+  of points (p. 11-14), so the stimulus is set first.
 
 Settings are for the active channel, which set_channel() selects and no
-query reads.  Calibration is not done here; set_correction() turns an
-existing one on or off (CORR, appendix A).
+query reads.  set_correction() turns an existing calibration on or off
+(CORR, appendix A).
 
 channel() is the active channel as this driver last made it, not as the
 analyzer reports it: 1 after preset() (table A-1), what set_channel() set,
@@ -126,6 +151,45 @@ The manual does not say, so to check on an instrument:
   marker on; whether LIMTSL, LIMTFL and LIMTSP are taken while a segment
   is edited, as the example of p. 11-20 sends them, and whether a
   stimulus value outside the sweep queues an error.
+- whether the user kit is CALKUSED (appendix A, p. 11-25) or CALKUSEK
+  (p. 5-12), and whether the kit queries answer 1 and 0 as appendix A
+  says;
+- whether a number after OFSL is ohm/s: the manual has ohm/ns or Gohm/s
+  (p. 5-34), Mohm/s (table 5-2) and a range to 1000 Tohm/s (appendix A),
+  and its example sends only 0;
+- what limits C1 to C3 have: appendix A's are not in the units sent, and
+  only C0 is checked;
+- which standard numbers a built-in kit has, of what type and in which
+  classes: the manual does not list them, and a kit file gives a type for
+  each standard it defines;
+- whether sending a standard's type again changes what is not sent: fixed
+  or sliding, coax or waveguide, its label;
+- whether the kit modified is still the one selected after KITD and
+  SAVEUSEK; define_kit() selects the user kit after them;
+- whether STANA is the male test port's open and short in a type N kit,
+  STANB being the female's (p. 11-22), and whether every other class of a
+  built-in kit has one standard, as the load's has there;
+- which letters the response class's standards have: the thru is STANC
+  with the type N kit (p. 11-22), and the short and the open are taken to
+  be STANA and STANB from the menu's order (figure 5-13); how a response
+  calibration's short or open is chosen by sex is not said;
+- whether OMII is waited for, and whether ISOD follows it as ISOLATION
+  DONE does on p. 5-24; it is sent with no wait, then ISOD with one;
+- whether a caution such as ADDITIONAL STANDARDS NEEDED is in the error
+  queue, where calibrate() looks after each step;
+- whether SAV1, SAV2 and RESPDONE leave correction on; calibrate() sends
+  CORRON after them and reads CORR? either way;
+- whether reading the error queue and ESR between a calibration's steps
+  disturbs it;
+- how an ASCII array is sent, which the manual does not say: each is sent
+  as INPUCALCnn, then in a message of its own its numbers parted by
+  commas, without exponents, ended by a semicolon; and whether a message
+  of a 1601-point array, some 60 kB, is taken;
+- whether CALIS111? and the rest answer 1 only for the calibration in use
+  (p. 11-23), and whether the stimulus read with correction on is always
+  the calibration's;
+- whether SAVC turns correction on, and whether the sweep appendix B asks
+  for after it must come before CORRON, as restore_calibration() has it.
 
 As a command, `hp_8753a VERB`: see main().
 """
@@ -135,7 +199,7 @@ import math
 import re
 import struct
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -146,6 +210,9 @@ from typing import Self, TypeVar
 
 import pyvisa
 
+from ee_instruments.calibration_file import SavedCalibration
+from ee_instruments.calibration_kit import Kit, StandardType
+from ee_instruments.calibration_kit import parse as parse_kit
 from ee_instruments.hpgl import svg
 from ee_instruments.network_analyzer import (
     REVERSE,
@@ -741,6 +808,337 @@ def verdict(points: Sequence[LimitPoint]) -> LimitResult:
     return LimitResult.UNTESTED
 
 
+# Calibration kits: p. 5-11, 5-12, 5-27 to 5-35, 11-25, 11-26 and
+# appendix A, "CAL-calibration kits".
+
+
+class CalKit(StrEnum):
+    """A calibration kit the analyzer holds: four built in, and one the
+    user defines (p. 5-11)."""
+
+    MM_7 = "7mm"
+    MM_3_5 = "3.5mm"
+    N_50 = "n50"
+    N_75 = "n75"
+    USER = "user"
+
+
+# Appendix A.  Page 5-12 has the user kit as CALKUSEK; appendix A and the
+# example on p. 11-25 have CALKUSED.
+KITS = {
+    CalKit.MM_7: "CALK7MM",
+    CalKit.MM_3_5: "CALK35MM",
+    CalKit.N_50: "CALKN50",
+    CalKit.N_75: "CALKN75",
+    CalKit.USER: "CALKUSED",
+}
+STANDARD_TYPES = {
+    StandardType.SHORT: "STDTSHOR",
+    StandardType.OPEN: "STDTOPEN",
+    StandardType.LOAD: "STDTLOAD",
+    StandardType.THRU: "STDTDELA",
+}
+MODIFY_KIT = "MODI1"
+STANDARD_DONE = "STDD"
+LABEL_STANDARD = "LABS"
+LABEL_KIT = "LABK"
+KIT_DONE = "KITD"
+SAVE_USER_KIT = "SAVEUSEK"
+# A standard's number in its kit (p. 5-30).
+STANDARD_NUMBERS = range(1, 9)
+DEFINE_STANDARD = Parameter(header="DEFS", codec=INT)
+# The most characters a kit's or a standard's label has (p. 5-30, 5-32).
+MAX_LABEL = 10
+# What a label is sent between (p. 11-25); TERMINATOR would end the command.
+QUOTE = '"'
+# An open's capacitance terms, lowest order first, each sent in the units
+# of table 5-2, as the example on p. 11-25 does.
+CAPACITANCES = tuple(Parameter(header=f"C{n}", codec=DECIMAL) for n in range(4))
+# The most C0 is either way, 10e-12 F (appendix A), in table 5-2's 1e-15 F.
+MAX_C0 = 10e3
+# A standard's field -> its mnemonic, and the least and most it takes, in
+# the basic units a number without a suffix is in (p. 11-12; appendix A).
+OFFSETS = {
+    "offset_delay_s": (Parameter(header="OFSD", codec=DECIMAL), -1.0, 1.0),
+    "offset_loss_ohm_per_s": (Parameter(header="OFSL", codec=DECIMAL), 0.0, 1e15),
+    "offset_z0_ohm": (Parameter(header="OFSZ", codec=DECIMAL), 0.1, 500.0),
+    "min_frequency_hz": (Parameter(header="MINF", codec=DECIMAL), 0.0, 1e12),
+    "max_frequency_hz": (Parameter(header="MAXF", codec=DECIMAL), 0.0, 1e12),
+}
+
+
+def _label(mnemonic: str, label: str) -> str:
+    """The command that gives a label.  Raises ValueError for one too
+    long, empty, or with a character that would end it."""
+    if not 0 < len(label) <= MAX_LABEL:
+        raise ValueError(f"label {label!r}: not of 1 to {MAX_LABEL} characters")
+    if not (label.isascii() and label.isprintable()) or set(label) & {
+        QUOTE,
+        TERMINATOR,
+    }:
+        raise ValueError(f"label {label!r}: a character a label cannot have")
+    return f"{mnemonic}{QUOTE}{label}{QUOTE}"
+
+
+def kit_commands(kit: Kit) -> list[str]:
+    """What defines a kit as the user kit (p. 11-25): the built-in kit it
+    modifies selected, each standard's type and values, the kit's label,
+    then the kit saved.  Only what the Kit holds is sent: classes, fixed
+    or sliding and coax or waveguide stay the base kit's.  Raises
+    ValueError for a base that is not a CalKit, a standard number, a
+    value or a label the analyzer does not take, an open with no
+    capacitance or another standard with one."""
+    try:
+        base = CalKit(kit.base)
+    except ValueError as error:
+        raise ValueError(
+            f"base {kit.base!r}: not one of {', '.join(CalKit)}"
+        ) from error
+    sent = [KITS[base], MODIFY_KIT]
+    for number, standard in sorted(kit.standards.items()):
+        if number not in STANDARD_NUMBERS:
+            raise ValueError(
+                f"standard {number}: not from {STANDARD_NUMBERS[0]} to"
+                f" {STANDARD_NUMBERS[-1]}"
+            )
+        sent += [DEFINE_STANDARD.command(number), STANDARD_TYPES[standard.type]]
+        if (standard.type is StandardType.OPEN) != (standard.capacitance is not None):
+            raise ValueError(f"standard {number}: only an open has a capacitance")
+        if standard.capacitance is not None:
+            if abs(standard.capacitance[0]) > MAX_C0:
+                raise ValueError(f"standard {number}: c0 beyond {MAX_C0}")
+            sent += [
+                term.command(value)
+                for term, value in zip(CAPACITANCES, standard.capacitance, strict=True)
+            ]
+        for field, (parameter, least, most) in OFFSETS.items():
+            value = getattr(standard, field)
+            if not least <= value <= most:
+                raise ValueError(
+                    f"standard {number}: {field} {value} not from {least} to {most}"
+                )
+            sent.append(parameter.command(value))
+        if standard.label is not None:
+            sent.append(_label(LABEL_STANDARD, standard.label))
+        sent.append(STANDARD_DONE)
+    return [*sent, _label(LABEL_KIT, kit.label), KIT_DONE, SAVE_USER_KIT]
+
+
+# Calibrations: p. 5-15 to 5-26, 11-20 to 11-23 and appendix A, "CAL-error
+# correction, calibration".
+
+
+class CalibrationType(StrEnum):
+    """The calibrations there are (p. 5-16)."""
+
+    RESPONSE = "response"
+    RESPONSE_ISOLATION = "response-isolation"
+    S11_ONE_PORT = "s11-1-port"
+    S22_ONE_PORT = "s22-1-port"
+    FULL_TWO_PORT = "full-2-port"
+    ONE_PATH_TWO_PORT = "one-path-2-port"
+
+
+# What begins each, and reads as 1 for the one made (appendix A; p. 11-23).
+CALIBRATIONS = {
+    CalibrationType.RESPONSE: "CALIRESP",
+    CalibrationType.RESPONSE_ISOLATION: "CALIRAI",
+    CalibrationType.S11_ONE_PORT: "CALIS111",
+    CalibrationType.S22_ONE_PORT: "CALIS221",
+    CalibrationType.FULL_TWO_PORT: "CALIFUL2",
+    CalibrationType.ONE_PATH_TWO_PORT: "CALIONE2",
+}
+# What works out each one's error coefficients and turns correction on
+# (p. 11-20).
+SAVES = {
+    CalibrationType.RESPONSE: "RESPDONE",
+    CalibrationType.RESPONSE_ISOLATION: "RAID",
+    CalibrationType.S11_ONE_PORT: "SAV1",
+    CalibrationType.S22_ONE_PORT: "SAV1",
+    CalibrationType.FULL_TWO_PORT: "SAV2",
+    CalibrationType.ONE_PATH_TWO_PORT: "SAV2",
+}
+# The one calibration_steps() has no sequence for: p. 11-20 gives its
+# classes' mnemonics but not their order or what closes its response class.
+CALIBRATION_NOT_GUIDED = CalibrationType.RESPONSE_ISOLATION
+# Those that take an 85046A/B S-parameter test set (table 5-1, p. 5-23).
+NEED_TEST_SET = frozenset({CalibrationType.S22_ONE_PORT, CalibrationType.FULL_TWO_PORT})
+# Those of both reflection and transmission, made in three parts.
+TWO_PORT_CALIBRATIONS = frozenset(
+    {CalibrationType.FULL_TWO_PORT, CalibrationType.ONE_PATH_TWO_PORT}
+)
+
+
+class Sex(StrEnum):
+    """A test port's connector: the port's, not the standard's (p. 5-12)."""
+
+    MALE = "male"
+    FEMALE = "female"
+
+
+# The standard within an open or a short class of a kit with one for each
+# sex of test port.  STANB is the female port's (p. 11-22); that STANA is
+# the male port's is taken from there being two.
+SEXED_STANDARDS = {Sex.MALE: "STANA", Sex.FEMALE: "STANB"}
+# The kits whose opens and shorts are by the test port's sex (p. 5-12), and
+# those with one of each.  The user kit is as the kit it was made from.
+SEXED_KITS = frozenset({CalKit.N_50, CalKit.N_75})
+UNSEXED_KITS = frozenset({CalKit.MM_7, CalKit.MM_3_5})
+
+
+class ResponseStandard(StrEnum):
+    """What a response calibration measures (p. 5-18, 5-19)."""
+
+    SHORT = "short"
+    OPEN = "open"
+    THRU = "thru"
+
+
+# The response class's standards, in its menu's order (figure 5-13); the
+# thru is STANC on p. 11-22.
+RESPONSE_STANDARDS = {
+    ResponseStandard.SHORT: "STANA",
+    ResponseStandard.OPEN: "STANB",
+    ResponseStandard.THRU: "STANC",
+}
+# The standard of each reflection class, by the class's letter (appendix A).
+REFLECTION_CLASSES = {"A": "open", "B": "short", "C": "load"}
+# The class of a kit's only load: a type N kit has one, for either sex of
+# port (p. 11-22).
+LOAD_CLASS = "C"
+THRU = "the thru between the two ports"
+ISOLATION_LOADS = "a load to each port"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Step:
+    """One command of a calibration."""
+
+    command: str
+    # What the operator connects before it is sent; None for nothing new.
+    connect: str | None = None
+    # It measures a standard or works coefficients out, and is waited for
+    # (table 11-1; appendix A's note 1).
+    held: bool = False
+
+
+def _reflection_steps(port: int, sex: Sex | None) -> list[Step]:
+    """A port's open, short and load.  A class of one standard measures it
+    when called; one of two calls a menu, and the standard is then chosen
+    (appendix A's note 1)."""
+    steps = []
+    for letter, standard in REFLECTION_CLASSES.items():
+        called = f"CLASS{port}{port}{letter}"
+        connect = f"the {standard} to port {port}"
+        if sex is None or letter == LOAD_CLASS:
+            steps.append(Step(command=called, connect=connect, held=True))
+        else:
+            steps += [
+                Step(command=called),
+                Step(command=SEXED_STANDARDS[sex], connect=connect, held=True),
+            ]
+    return steps
+
+
+def calibration_steps(
+    calibration: CalibrationType,
+    *,
+    sex: Sex | None = None,
+    port2_sex: Sex | None = None,
+    standard: ResponseStandard | None = None,
+    isolation: bool = False,
+) -> list[Step]:
+    """What is sent between a calibration's beginning and its saving
+    (p. 11-20, table 11-2).  `sex` is the test port's when the kit has an
+    open and a short for each, None when it has one of each; `port2_sex`
+    is port 2's when not port 1's.  `standard` is what a response
+    calibration measures.  `isolation` measures a two-port calibration's
+    isolation with loads, where otherwise it is omitted.  Raises
+    ValueError for an argument the calibration has no use for or lacks,
+    and for response and isolation, whose sequence the manual does not
+    give."""
+    full = calibration is CalibrationType.FULL_TWO_PORT
+    if calibration is CALIBRATION_NOT_GUIDED:
+        raise ValueError(f"{calibration}: the manual gives no sequence for it")
+    if (calibration is CalibrationType.RESPONSE) != (standard is not None):
+        raise ValueError(f"{calibration}: a standard is for a response calibration")
+    if calibration is CalibrationType.RESPONSE and sex is not None:
+        raise ValueError(f"{calibration}: no standard is chosen by a port's sex")
+    if isolation and calibration not in TWO_PORT_CALIBRATIONS:
+        raise ValueError(f"{calibration}: isolation is for a two-port calibration")
+    if port2_sex is not None and (sex is None or not full):
+        raise ValueError(
+            f"{calibration}: port 2's sex is for a full two-port calibration"
+            " with port 1's"
+        )
+    if standard is not None:
+        return [
+            Step(
+                command=RESPONSE_STANDARDS[standard],
+                connect=f"the {standard}",
+                held=True,
+            )
+        ]
+    if calibration is CalibrationType.S11_ONE_PORT:
+        return _reflection_steps(1, sex)
+    if calibration is CalibrationType.S22_ONE_PORT:
+        return _reflection_steps(2, sex)
+    steps = [Step(command="REFL"), *_reflection_steps(1, sex)]
+    if full:
+        steps += _reflection_steps(2, port2_sex or sex)
+    steps += [
+        Step(command="REFD", held=True),
+        Step(command="TRAN"),
+        Step(command="FWDT", connect=THRU, held=True),
+        Step(command="FWDM", held=True),
+    ]
+    if full:
+        steps += [Step(command="REVT", held=True), Step(command="REVM", held=True)]
+    steps += [Step(command="TRAD", held=True), Step(command="ISOL")]
+    if isolation:
+        steps.append(Step(command="FWDI", connect=ISOLATION_LOADS, held=True))
+        if full:
+            steps.append(Step(command="REVI", held=True))
+    else:
+        steps.append(Step(command="OMII"))
+    return [*steps, Step(command="ISOD", held=True)]
+
+
+# Saved calibrations: p. 11-14, 11-24 and appendix B.
+
+# How many error coefficient arrays each calibration has (table 11-3); a
+# one-path two-port's reverse arrays are copies of its forward ones.
+COEFFICIENT_ARRAYS = {
+    CalibrationType.RESPONSE: 1,
+    CalibrationType.RESPONSE_ISOLATION: 2,
+    CalibrationType.S11_ONE_PORT: 3,
+    CalibrationType.S22_ONE_PORT: 3,
+    CalibrationType.FULL_TWO_PORT: 12,
+    CalibrationType.ONE_PATH_TWO_PORT: 12,
+}
+# Each is followed by an array's number, of two digits (appendix B).
+OUTPUT_COEFFICIENTS = "OUTPCALC"
+INPUT_COEFFICIENTS = "INPUCALC"
+# What makes a calibration of the arrays sent (p. 11-24).
+SAVE_COEFFICIENTS = "SAVC"
+# What parts the numbers of an array sent.
+SEPARATOR = ","
+
+
+def coefficient_messages(arrays: Sequence[Sequence[complex]]) -> list[str]:
+    """What sends each error coefficient array: its INPUCALC, then its
+    numbers, a real and an imaginary part a point.  Raises ValueError for
+    a number not finite."""
+    sent = []
+    for number, array in enumerate(arrays, start=1):
+        parts = (part for value in array for part in (value.real, value.imag))
+        sent += [
+            f"{INPUT_COEFFICIENTS}{number:02d}",
+            SEPARATOR.join(DECIMAL.format(part) for part in parts),
+        ]
+    return sent
+
+
 class HP8753A(MessageInstrument, NetworkAnalyzer):
     # Appendix A's ranges.
     FREQUENCY_RANGE_HZ = (300e3, 3e9)
@@ -1225,6 +1623,174 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             return spaced(Sweep.LINEAR, state.start, state.stop, state.points)
         return self.frequencies_hz()
 
+    # Calibration kits.
+
+    def select_kit(self, kit: CalKit) -> None:
+        """Make a kit the one calibrations use.  A preset selects the 7 mm
+        kit (table A-1).  Raises SettingsMismatch if the analyzer does not
+        then have it selected."""
+        self.set(KITS[kit])
+        self.expect(Parameter(header=KITS[kit], codec=FLAG), True)
+
+    def kit(self) -> CalKit:
+        return self._selected(KITS)
+
+    def define_kit(self, kit: Kit) -> None:
+        """Define the user kit from a built-in one (kit_commands()) and
+        select it.  Raises ValueError, before anything is sent, for what
+        the analyzer does not take."""
+        self.set(*kit_commands(kit))
+        self.select_kit(CalKit.USER)
+
+    # Calibrations.
+
+    def calibrate(
+        self,
+        calibration: CalibrationType,
+        *,
+        prompt: Callable[[str], None],
+        wait_s: float,
+        sex: Sex | None = None,
+        port2_sex: Sex | None = None,
+        standard: ResponseStandard | None = None,
+        isolation: bool = False,
+    ) -> None:
+        """Make a calibration of the active channel at its stimulus, with
+        the kit selected: calibration_steps(), `prompt` called with what to
+        connect before each standard is measured and returning when it is,
+        then the calibration saved and correction turned on.  Each
+        measurement is waited for no longer than `wait_s`.  A response
+        calibration is of the measurement selected (p. 5-9).
+
+        Raises ValueError, before anything is sent, for arguments that do
+        not go together, a type N kit with no sex or a 7 mm or 3.5 mm kit
+        with one; RuntimeError for a calibration that takes an S-parameter
+        test set with none; TimeoutError or InstrumentError if a step does
+        not finish or is refused, the analyzer then left part way through;
+        SettingsMismatch if correction is not on at the end."""
+        steps = calibration_steps(
+            calibration,
+            sex=sex,
+            port2_sex=port2_sex,
+            standard=standard,
+            isolation=isolation,
+        )
+        if not wait_s > 0:
+            raise ValueError(f"a wait of {wait_s} s: not positive")
+        if calibration is not CalibrationType.RESPONSE:
+            kit = self.kit()
+            if kit in SEXED_KITS and sex is None:
+                raise ValueError(f"the {kit} kit: needs the test port's sex")
+            if kit in UNSEXED_KITS and sex is not None:
+                raise ValueError(f"the {kit} kit: has no standards by sex")
+        if calibration in NEED_TEST_SET and not self.test_set():
+            raise RuntimeError(
+                f"{self.resource_name}: {calibration} takes an S-parameter test set"
+            )
+        self.write(CALIBRATIONS[calibration])
+        for step in [*steps, Step(command=SAVES[calibration], held=True)]:
+            if step.connect is not None:
+                prompt(f"connect {step.connect}")
+            if step.held:
+                self._complete(step.command, wait_s)
+                self.check_errors(f"{step.command} failed")
+            else:
+                self.write(step.command)
+        self.set(CORRECTION.command(True))
+        self.expect(CORRECTION, True)
+
+    # Saved calibrations.
+
+    def calibration_type(self) -> CalibrationType:
+        """The calibration the active channel has.  Raises ValueError if
+        it has none."""
+        return self._selected(CALIBRATIONS)
+
+    def read_calibration(self, *, when: datetime) -> SavedCalibration:
+        """The active channel's calibration: its type, the stimulus, the
+        kit selected and its error coefficient arrays, read in ASCII
+        (`FORM4;OUTPCALCnn;`, table 11-3).  Raises RuntimeError with
+        correction off: the stimulus may then not be the calibration's
+        (p. 5-9)."""
+        if not self.correction():
+            raise RuntimeError(
+                f"{self.resource_name}: correction is off: no calibration in use"
+            )
+        calibration = self.calibration_type()
+        stimulus = self.stimulus()
+        arrays = []
+        for number in range(1, COEFFICIENT_ARRAYS[calibration] + 1):
+            command = f"{ASCII_FORMAT}{TERMINATOR}{OUTPUT_COEFFICIENTS}{number:02d}"
+            found = self._numbers(command, 2 * stimulus.points)
+            pairs = zip(found[::2], found[1::2], strict=True)
+            arrays.append(tuple(complex(*pair) for pair in pairs))
+        return SavedCalibration(
+            identity=self.identity(),
+            when=when,
+            type=calibration.value,
+            kit=self.kit().value,
+            stimulus=stimulus,
+            arrays=tuple(arrays),
+        )
+
+    def restore_calibration(self, saved: SavedCalibration, *, wait_s: float) -> None:
+        """Give the active channel a calibration read earlier (appendix B,
+        INPUCALC): its stimulus set, its type begun, each array sent in
+        ASCII, SAVC, a sweep, then correction turned on.  SAVC and the
+        sweep are each waited for no longer than `wait_s`; the analyzer is
+        left holding.
+
+        Raises ValueError, before anything is sent, for a type that is not
+        a CalibrationType, a number of arrays that is not the type's, a
+        stimulus the analyzer does not take, arrays not of its number of
+        points, or a number not finite; RuntimeError for a type that takes
+        an S-parameter test set with none; SettingsMismatch if the
+        analyzer does not then have the number of points, or correction is
+        not on at the end."""
+        try:
+            calibration = CalibrationType(saved.type)
+        except ValueError as error:
+            raise ValueError(
+                f"calibration type {saved.type!r}: not one of"
+                f" {', '.join(CalibrationType)}"
+            ) from error
+        if len(saved.arrays) != COEFFICIENT_ARRAYS[calibration]:
+            raise ValueError(
+                f"{len(saved.arrays)} arrays: a {calibration} calibration has"
+                f" {COEFFICIENT_ARRAYS[calibration]}"
+            )
+        state = saved.stimulus
+        stimulus = Stimulus(
+            start_hz=state.start,
+            stop_hz=state.stop,
+            points=state.points,
+            power_dbm=state.power_dbm,
+            if_bandwidth_hz=round(state.if_bandwidth_hz),
+            sweep_time_s=state.sweep_time_s,
+            sweep=state.sweep,
+        )
+        self.check_stimulus(stimulus)
+        for array in saved.arrays:
+            if len(array) != state.points:
+                raise ValueError(
+                    f"an array of {len(array)} points: the sweep has {state.points}"
+                )
+        messages = coefficient_messages(saved.arrays)
+        if not wait_s > 0:
+            raise ValueError(f"a wait of {wait_s} s: not positive")
+        if calibration in NEED_TEST_SET and not self.test_set():
+            raise RuntimeError(
+                f"{self.resource_name}: {calibration} takes an S-parameter test set"
+            )
+        self.set_stimulus(stimulus)
+        self.expect(POINT_COUNT, state.points)
+        self.set(ASCII_FORMAT, CALIBRATIONS[calibration], *messages)
+        self._complete(SAVE_COEFFICIENTS, wait_s)
+        self.check_errors(f"{SAVE_COEFFICIENTS} failed")
+        self.sweep(wait_s=wait_s)
+        self.set(CORRECTION.command(True))
+        self.expect(CORRECTION, True)
+
 
 def comments(
     *,
@@ -1360,10 +1926,17 @@ def _grab(vna: HP8753A, args: argparse.Namespace) -> None:
 
 def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
     """One port is the measurement given; two are the four S-parameters,
-    each from its own sweep, in a Touchstone file's order."""
+    each from its own sweep, in a Touchstone file's order.  Refuses,
+    before any sweep, with correction off, unless told the data may be
+    uncorrected."""
     ports = args.ports if args.ports is not None else ports_of(args.file.suffix)
     measurements = TWO_PORT if ports == 2 else (args.measurement,)
     vna.binary_data = not args.ascii
+    if not (args.uncorrected or vna.correction()):
+        raise SystemExit(
+            "touchstone: error correction is off; calibrate (cal, cal-restore"
+            " or correction on), or give --uncorrected"
+        )
     frequencies_hz = vna.frequencies_hz()
     traces = vna.measure_each(measurements, wait_s=args.wait, count=args.count)
     described = comments(
@@ -1476,6 +2049,60 @@ def _limit_results(vna: HP8753A, args: argparse.Namespace) -> None:
             print(point.stimulus, point.result, point.upper, point.lower)
 
 
+def _cal_kit(vna: HP8753A, args: argparse.Namespace) -> None:
+    if (args.file is None) == (args.select is None):
+        raise SystemExit("cal-kit: give a kit file or --select KIT, one of them")
+    if args.select is not None:
+        vna.select_kit(args.select)
+    else:
+        vna.define_kit(parse_kit(args.file.read_text(encoding="ascii")))
+    print(f"calibration kit: {vna.kit()}")
+
+
+def _ask(message: str) -> None:
+    """Ask the operator on standard error, and wait for Enter.  Raises
+    EOFError if standard input has ended: nobody is there."""
+    print(f"{message}, then press Enter: ", end="", file=sys.stderr, flush=True)
+    if not sys.stdin.readline():
+        raise EOFError("standard input has ended: no operator")
+
+
+def _cal(vna: HP8753A, args: argparse.Namespace) -> None:
+    """Print the stimulus and the kit a calibration would be made with;
+    with --confirm, make it."""
+    print(vna.stimulus())
+    print(f"calibration kit: {vna.kit()}")
+    if not args.confirm:
+        print("nothing sent: give --confirm to calibrate at this stimulus")
+        return
+    vna.calibrate(
+        args.type,
+        prompt=_ask,
+        wait_s=args.wait,
+        sex=args.sex,
+        port2_sex=args.port2_sex,
+        standard=args.standard,
+        isolation=args.isolation,
+    )
+    print(f"{args.type} calibration made, correction on")
+
+
+def _cal_save(vna: HP8753A, args: argparse.Namespace) -> None:
+    saved = vna.read_calibration(when=datetime.now(UTC))
+    args.file.write_text(saved.json(), encoding="ascii")
+    print(
+        f"{saved.type} calibration, {saved.stimulus.points} points,"
+        f" {len(saved.arrays)} arrays, kit {saved.kit}"
+    )
+
+
+def _cal_restore(vna: HP8753A, args: argparse.Namespace) -> None:
+    saved = SavedCalibration.parse(args.file.read_text(encoding="ascii"))
+    vna.restore_calibration(saved, wait_s=args.wait)
+    print(f"{saved.type} calibration of {saved.when.isoformat()} restored,")
+    print(f"correction on, kit then {saved.kit}; now {vna.stimulus()}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 8753A network analyzer, by HP-IB.  Settings are"
@@ -1577,6 +2204,11 @@ def main(argv: list[str] | None = None) -> int:
         "--ascii",
         action="store_true",
         help="read the data in ASCII (FORM4), not binary (FORM2)",
+    )
+    verb.add_argument(
+        "--uncorrected",
+        action="store_true",
+        help="write the file even with error correction off",
     )
     verb.set_defaults(act=_touchstone)
     sweepers.append(verb)
@@ -1688,6 +2320,74 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_limit_results)
 
+    verb = verbs.add_parser(
+        "cal-kit",
+        help="define the user calibration kit from a kit file and select it,"
+        " or select a kit",
+    )
+    verb.add_argument("file", nargs="?", type=Path, help="a kit definition, TOML")
+    verb.add_argument("--select", type=CalKit, choices=list(CalKit), metavar="KIT")
+    verb.set_defaults(act=_cal_kit)
+
+    verb = verbs.add_parser(
+        "cal",
+        help="print the stimulus and the kit; with --confirm, make a"
+        " calibration, asking for each standard",
+    )
+    verb.add_argument(
+        "type",
+        type=CalibrationType,
+        choices=[c for c in CalibrationType if c is not CALIBRATION_NOT_GUIDED],
+        metavar="TYPE",
+    )
+    verb.add_argument(
+        "--sex",
+        type=Sex,
+        choices=list(Sex),
+        help="the test port's connector, for a kit with standards by it",
+    )
+    verb.add_argument(
+        "--port2-sex", type=Sex, choices=list(Sex), help="default: as --sex"
+    )
+    verb.add_argument(
+        "--standard",
+        type=ResponseStandard,
+        choices=list(ResponseStandard),
+        help="what a response calibration measures",
+    )
+    verb.add_argument(
+        "--isolation", action="store_true", help="measure isolation, with loads"
+    )
+    verb.add_argument("--confirm", action="store_true", help="make the calibration")
+    verb.add_argument(
+        "--wait",
+        type=float,
+        default=SWEEP_WAIT_S,
+        metavar="S",
+        help="the longest to wait for each standard (default %(default)s)",
+    )
+    verb.set_defaults(act=_cal)
+
+    verb = verbs.add_parser(
+        "cal-save",
+        help="write the calibration in use: its type, stimulus and error coefficients",
+    )
+    verb.add_argument("file", type=Path)
+    verb.set_defaults(act=_cal_save)
+    verb = verbs.add_parser(
+        "cal-restore",
+        help="set a cal-save file's stimulus, send its calibration and turn"
+        " correction on",
+    )
+    verb.add_argument("file", type=Path)
+    verb.add_argument(
+        "--wait",
+        type=float,
+        default=SWEEP_WAIT_S,
+        metavar="S",
+        help="the longest to wait for the sweep after it (default %(default)s)",
+    )
+    verb.set_defaults(act=_cal_restore)
     args = parser.parse_args(argv)
     with HP8753A(pyvisa.ResourceManager("@py"), args.analyzer) as vna:
         args.act(vna, args)
