@@ -182,7 +182,7 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   nothing read back; the hardware errors listed at open, which can
   persist, are logged once then, and `hardware_errors()` reads them all;
   `take_sweep()` is `SNGLS`, `TS` and a bounded wait, and raises
-  likewise; `peak()` is `MKPK HI`, `MKF?` and `MKA?`; `trace()` is 601
+  likewise; `find_peak()` is `MKPK HI`, `MKF?` and `MKA?`; `trace()` is 601
   points in format P (`TDF P`, `TRA?`), in the analyzer's amplitude unit;
   `preset()` is `IP`; `identity()`, `serial_number()` and
   `firmware_revision()`, and `options()`, those `ID?` lists; `plot()` is
@@ -270,7 +270,7 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   `set_marker()`, `search()` (maximum or minimum), `markers_off()`.
   Getters read what the active channel has: `stimulus()`, `measurement()`,
   `display_format()`, `averaging()`, `correction()`, `continuous()`,
-  `marker()` (a `MarkerState`), `test_set()`, `identity()`.  `sweep()`
+  `marker()` (a `MarkerState`), `test_set()`, `identity()`.  `take_sweep()`
   waits on `OPC?;SING;` (or `NUMG`) for no longer than it is told;
   `data()` reads the trace in binary (`FORM2;OUTPDATA;`, 32-bit
   floating point behind a `#A` header and a two-byte length), then
@@ -410,7 +410,7 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   checked against the model's limits before anything is sent, and
   `stimulus()` reads what the analyzer has; `set_measurement()` (S11, S21,
   S12, S22, or A/R, B/R, A/B, A, B, R), `set_display_format()`,
-  `set_averaging()` and their getters; `sweep()` takes one sweep or
+  `set_averaging()` and their getters; `take_sweep()` takes one sweep or
   several and waits no longer than it is told; `data()` is the trace as
   complex numbers at `frequencies_hz()`; `measure_each()` sweeps each of
   several measurements, `TWO_PORT` being a Touchstone two-port file's
@@ -476,7 +476,7 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   attenuation, resolution and video bandwidth and sweep time, each a value
   or left to the analyzer), checked against the model's limits before
   anything is sent; `sweep()` reads what the analyzer has; `take_sweep()`
-  takes one sweep and waits for it, with a bound; `peak()` puts the marker
+  takes one sweep and waits for it, with a bound; `find_peak()` puts the marker
   on the highest point and reads it; `trace()` reads the trace, its
   amplitudes and their frequencies
 - **tic** -- `TimeIntervalCounter`, the base for time-interval counters:

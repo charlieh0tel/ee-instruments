@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"correction {'on' if analyzer.correction() else 'off'}")
         sweeping = analyzer.continuous()
         try:
-            analyzer.sweep(timeout_s=SWEEP_TIMEOUT_S)
+            analyzer.take_sweep(timeout_s=SWEEP_TIMEOUT_S)
             values, trace = analyzer.stimulus_values(), analyzer.data()
             for index in (0, -1):
                 print(values[index], trace[index])

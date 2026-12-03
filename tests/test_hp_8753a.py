@@ -422,7 +422,7 @@ def test_test_set() -> None:
 def test_a_single_sweep_is_waited_for_within_the_bound_given() -> None:
     vna, resource = analyzer()
     since = len(resource.written)
-    vna.sweep(timeout_s=42.0)
+    vna.take_sweep(timeout_s=42.0)
     assert sent(resource, since) == ["OPC?;SING;", "OUTPERRO;", "ESR?;"]
     assert resource.timeouts[since] == 42000.0
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
@@ -430,7 +430,7 @@ def test_a_single_sweep_is_waited_for_within_the_bound_given() -> None:
 
 def test_several_sweeps_are_a_number_of_groups() -> None:
     vna, resource = analyzer()
-    vna.sweep(timeout_s=1.0, count=16)
+    vna.take_sweep(timeout_s=1.0, count=16)
     assert "OPC?;NUMG 16;" in resource.written
 
 
@@ -439,7 +439,7 @@ def test_a_sweep_that_does_not_finish_times_out_and_settles() -> None:
     resource.silent.add("SING")
     clears = resource.clears
     with pytest.raises(TimeoutError, match="SING"):
-        vna.sweep(timeout_s=0.5)
+        vna.take_sweep(timeout_s=0.5)
     assert resource.clears == clears + 1
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
 
@@ -448,7 +448,7 @@ def test_an_error_in_a_sweep_raises() -> None:
     vna, resource = analyzer()
     resource.errors.append('7,"PHASE LOCK LOST"')
     with pytest.raises(InstrumentError, match="sweep failed.*PHASE LOCK LOST"):
-        vna.sweep(timeout_s=1.0)
+        vna.take_sweep(timeout_s=1.0)
 
 
 @pytest.mark.parametrize(
@@ -461,7 +461,7 @@ def test_a_sweep_that_cannot_be_asked_for_raises_before_sending(
     vna, resource = analyzer()
     since = len(resource.written)
     with pytest.raises(ValueError, match=match):
-        vna.sweep(timeout_s=timeout_s, count=count)
+        vna.take_sweep(timeout_s=timeout_s, count=count)
     assert sent(resource, since) == []
 
 

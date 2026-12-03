@@ -55,7 +55,7 @@ class Analyzer(SpectrumAnalyzer):
     def take_sweep(self, *, timeout_s: float | None = None) -> None:
         pass
 
-    def peak(self) -> Marker:
+    def find_peak(self) -> Marker:
         raise NotImplementedError
 
     def trace(self) -> Trace:

@@ -17,7 +17,7 @@ error (900 to 999).  take_sweep() raises likewise.  Nothing is read back.
 sweep() reads what the analyzer has.
 
 take_sweep() selects single sweep (`SNGLS`), takes one (`TS`) and waits for
-it with a bound; the analyzer stays in single sweep.  peak() and trace() read
+it with a bound; the analyzer stays in single sweep.  find_peak() and trace() read
 the trace that sweep left: a setting changed since is not in it.  trace()
 asks for format P (`TDF P`), numbers in the amplitude unit, which the
 analyzer scales itself.
@@ -702,7 +702,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         finally:
             resource.timeout = saved
 
-    def peak(self) -> Marker:
+    def find_peak(self) -> Marker:
         """As SpectrumAnalyzer's.  With no trace point above the peak
         threshold, the marker goes to the center of the trace."""
         self.set(PEAK_SEARCH)
@@ -935,7 +935,7 @@ def _sweep(analyzer: HP8560E, args: argparse.Namespace) -> None:
 
 
 def _peak(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    marker = analyzer.peak()
+    marker = analyzer.find_peak()
     print(f"{marker.frequency_hz:.1f} Hz {marker.amplitude} {marker.unit}")
 
 

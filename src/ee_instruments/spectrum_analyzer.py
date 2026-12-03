@@ -5,7 +5,7 @@ and stop, the reference level, the detector, and the attenuation, bandwidths
 and sweep time, each a value or left to the analyzer.  It refuses, when
 made, frequencies that are no sweep; a model gives its limits as class data,
 checked before anything is sent.  take_sweep() takes one sweep and waits for
-it, with a bound; peak() and trace() read what that sweep left.
+it, with a bound; find_peak() and trace() read what that sweep left.
 """
 
 from abc import ABC, abstractmethod
@@ -196,7 +196,7 @@ class SpectrumAnalyzer(ABC):
         in time, as when its trigger never comes."""
 
     @abstractmethod
-    def peak(self) -> Marker:
+    def find_peak(self) -> Marker:
         """Put the marker on the highest point of the trace and read it."""
 
     @abstractmethod

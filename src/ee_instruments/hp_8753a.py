@@ -24,7 +24,7 @@ manual's valid characters (p. 11-11) do not include.
 
 - wait() is `OPC?;NOOP;`: OPC? before one of the commands that can be
   waited for, of which NOOP is one, answers 1 when it is done (p. 11-13,
-  table 11-1).  preset() and sweep() wait the same way on PRES, SING and
+  table 11-1).  preset() and take_sweep() wait the same way on PRES, SING and
   NUMG, for no longer than a time given.
 - errors() reads the error queue with OUTPERRO until it answers error 0
   (p. 11-32), then the event status register with ESR?, and reports its
@@ -1481,7 +1481,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
     def continuous(self) -> bool:
         return self.get(SWEEPING)
 
-    def _sweep(self, *, timeout_s: float, count: int) -> None:
+    def _take_sweep(self, *, timeout_s: float, count: int) -> None:
         """One sweep is SING; more are NUMG, which restarts averaging
         (p. 3-8).  Either leaves the analyzer holding.  Raises InstrumentError
         if the analyzer reports an error."""
@@ -1626,7 +1626,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                             f"{self.resource_name}: a {calibration} calibration"
                             f" is not of {', '.join(measurements)}"
                         )
-            self.sweep(timeout_s=timeout_s, count=count)
+            self.take_sweep(timeout_s=timeout_s, count=count)
             columns.append(
                 Column(
                     measurement=measurement,
@@ -2109,7 +2109,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self.check_errors("coefficients refused")
         self._complete(SAVE_COEFFICIENTS, timeout_s)
         self.check_errors(f"{SAVE_COEFFICIENTS} failed")
-        self.sweep(timeout_s=timeout_s)
+        self.take_sweep(timeout_s=timeout_s)
         self.set(CORRECTION.command(True))
         self.expect(CORRECTION, True)
 
@@ -2226,7 +2226,7 @@ def _trigger(vna: HP8753A, args: argparse.Namespace) -> None:
 
 
 def _sweep(vna: HP8753A, args: argparse.Namespace) -> None:
-    vna.sweep(timeout_s=args.timeout, count=args.count)
+    vna.take_sweep(timeout_s=args.timeout, count=args.count)
 
 
 def _autoscale(vna: HP8753A, args: argparse.Namespace) -> None:
