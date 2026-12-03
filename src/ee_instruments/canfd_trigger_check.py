@@ -15,7 +15,8 @@ Over USB the scope wedges until power-cycled if a query times out or a
 running eye test is turned off over SCPI. segments refuses to start while the
 mask test is on, waits for the capture by polling status queries that answer
 at once (KeysightMSO.acquire_single), and fetches waveform data only once the
-capture is complete. Every setting is read back after it is set.
+capture is complete. A setting the scope refuses stops the run; none is read
+back.
 
   canfd_trigger_check.py segments 1M 2M --trigger glitch --scope $R -o runs
   canfd_trigger_check.py analyze runs/trig-glitch-....npz

@@ -133,12 +133,12 @@ def sent(resource: FakeResource) -> list[str]:
 
 # What prepare_channel sends with no reset: channel 1 solo, 50 ohm, 10:1.
 PREPARED = [
-    ":CHANnel1:DISPlay 1",
-    ":CHANnel2:DISPlay 0",
-    ":CHANnel3:DISPlay 0",
-    ":CHANnel4:DISPlay 0",
-    ":POD1:DISPlay 0",
-    ":POD2:DISPlay 0",
+    ":CHANnel1:DISPlay ON",
+    ":CHANnel2:DISPlay OFF",
+    ":CHANnel3:DISPlay OFF",
+    ":CHANnel4:DISPlay OFF",
+    ":POD1:DISPlay OFF",
+    ":POD2:DISPlay OFF",
     ":CHANnel1:IMPedance FIFTy",
     ":CHANnel1:PROBe 10.0",
 ]
@@ -152,16 +152,16 @@ def test_setup_capture_for_the_glitch_trigger() -> None:
         *PREPARED,
         ":CHANnel1:SCALe 0.6",
         ":CHANnel1:OFFSet -0.6",
-        ":CHANnel1:BWLimit 0",
+        ":CHANnel1:BWLimit OFF",
         ":LISTer:DISPlay OFF",
-        ":SBUS1:DISPlay 0",
+        ":SBUS1:DISPlay OFF",
         ":TRIGger:MODE GLITch",
         ":TRIGger:GLITch:QUALifier RANGe",
         ":TRIGger:GLITch:RANGe 9.13e-07,8.07e-07",
         ":TRIGger:GLITch:SOURce CHANnel1",
         ":TRIGger:GLITch:POLarity POSitive",
         ":TRIGger:GLITch:LEVel -0.7,CHANnel1",
-        ":TRIGger:NREJect 1",
+        ":TRIGger:NREJect ON",
         ":TRIGger:SWEep NORMal",
         ":TIMebase:MODE MAIN",
         ":TIMebase:REFerence CENTer",
@@ -183,7 +183,7 @@ def test_setup_capture_for_start_of_frame() -> None:
         *PREPARED,
         ":CHANnel1:SCALe 0.6",
         ":CHANnel1:OFFSet 0.6",
-        ":CHANnel1:BWLimit 0",
+        ":CHANnel1:BWLimit OFF",
     ]
     assert ":TRIGger:EDGE:LEVel 1.2" in written
     assert ":SBUS1:CAN:SIGNal:DEFinition DIFH" in written
@@ -192,7 +192,7 @@ def test_setup_capture_for_start_of_frame() -> None:
         ":RUN",
         ":STOP",
         ":LISTer:DISPlay OFF",
-        ":SBUS1:DISPlay 1",
+        ":SBUS1:DISPlay ON",
         ":TIMebase:REFerence CENTer",
         ":TIMebase:SCALe 5.2e-06",
         ":TIMebase:POSition 1.4000000000000001e-05",

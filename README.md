@@ -78,8 +78,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   (`tic`); `timeout_s()`, `probe(c)`, `sample_count()`, `trigger_count()`
   and `reference_frequency_hz()` read what it has
 - **keysight_mso** -- Keysight InfiniiVision 4000 X-Series oscilloscope (a
-  `ScpiInstrument`); each setup is set and read back, raising on a refusal or
-  a mismatch: `set_channel()` (`ChannelSetup`: scale, offset, coupling,
+  `ScpiInstrument`).  Setters send their commands and raise if the scope
+  queues an error; nothing is read back, so a value the scope rounds or
+  clamps is taken (a scale to three digits, an offset to its range):
+  `set_channel()` (`ChannelSetup`: scale, offset, coupling,
   impedance, bandwidth limit, probe ratio, display), `set_timebase()`
   (`Timebase`: scale, position, reference), `set_edge_trigger()`
   (`EdgeTrigger`: channel, level, slope, sweep), `set_glitch_trigger()`
@@ -93,10 +95,19 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `prepare_channel()` (mask test off, `*RST`, the channel solo, its input
   impedance and probe ratio); `setup_canfd_decode()` (`CanFdBus`: bit
   rates, sample points, threshold; a `CanTrigger`); `wgen_arb()` (an
-  arbitrary waveform on the built-in generator, its point count read back)
-  and `wgen_off()`; `mask_test_on()`, `stop_mask_test()` and
-  `start_canfd_eye()` (the eye test's rate has no query: the error queue is
-  checked); `run_state()`;
+  arbitrary waveform on the built-in generator).  A setup raises
+  `ValueError` when made with values the scope would not take.  Getters
+  read what the scope has, as types of their own that take any state:
+  `channel()` (a `ChannelState`), `timebase()` (a `TimebaseState`, with the
+  mode), `trigger_mode()`, `edge_trigger()`, `glitch_trigger()`,
+  `acquire_type()`, `averages()`, `acquire_mode()`, `segments()`,
+  `selected_segment()`, `can_decode()`, `can_trigger()`,
+  `decode_display()`, `wgen_output()`, `wgen_points()`, `mask_test_on()`,
+  `run_state()`.  What starts or stops an acquisition, starts the eye
+  test or switches the generator's output is written without `*OPC?`: `run()`, `single()`,
+  `stop()`, and, the error queue then checked, `wgen_arb()`'s output,
+  `wgen_off()` and `start_canfd_eye()`; `stop_mask_test()` raises if the
+  test is still on afterwards;
   `acquire_single()` waits for a single acquisition by polling status
   queries that answer at once; `waveform()` fetches a channel's record as
   times and volts, scaled by its `Preamble`, and refuses a zoomed timebase;
