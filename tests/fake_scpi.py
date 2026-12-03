@@ -74,7 +74,7 @@ class FakeResource:
     the last one repeated.  Headers in `refused` queue an error instead.  Queries
     in `silent` get no answer.  With `stalls`, the operation after a read that
     timed out fails, as through an E5810A gateway: a write is delivered all
-    the same, a device clear is not.
+    the same, a device clear is not.  read_bytes() takes its bytes from `raw`.
     """
 
     def __init__(
@@ -93,6 +93,8 @@ class FakeResource:
         self.written: list[str] = []
         # Replies waiting to be read.
         self.output: deque[str] = deque()
+        # Bytes waiting to be read by count.
+        self.raw = bytearray()
         # Query -> its answer.
         self.answers: dict[str, str] = {}
         # Query -> its answers, in turn; the last one repeats.
@@ -151,10 +153,19 @@ class FakeResource:
             raise pyvisa.errors.VisaIOError(self.timeout_status)
         return self.output.popleft() + "\n"
 
+    def read_bytes(self, count: int) -> bytes:
+        self._unstall(pyvisa.errors.VisaIOError(StatusCode.error_io))
+        if len(self.raw) < count:
+            self.stalled = self.stalls
+            raise pyvisa.errors.VisaIOError(self.timeout_status)
+        taken, self.raw = bytes(self.raw[:count]), self.raw[count:]
+        return taken
+
     def clear(self) -> None:
         self._unstall(TimeoutError("socket.timeout"))
         self.clears += 1
         self.output.clear()
+        self.raw.clear()
         self.output.extend(self.late)
         self.late.clear()
 

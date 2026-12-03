@@ -23,7 +23,8 @@ device clear, tried a second time if it fails (settle()).
 import logging
 import math
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, ClassVar, Generic, Protocol, Self, TypeVar, runtime_checkable
@@ -60,6 +61,8 @@ class Resource(Protocol):
     def write(self, message: str) -> int: ...
 
     def read(self) -> str: ...
+
+    def read_bytes(self, count: int) -> bytes: ...
 
     def clear(self) -> None: ...
 
@@ -280,13 +283,25 @@ class MessageInstrument(ABC):
     def write(self, command: str) -> None:
         self._resource().write(command)
 
-    def read(self) -> str:
+    @contextmanager
+    def _answered(self) -> Iterator[None]:
+        """A read within that gets no answer raises TimeoutError."""
         try:
-            return self._resource().read().strip()
+            yield
         except pyvisa.errors.VisaIOError as error:
             if error.error_code in NO_ANSWER:
                 raise TimeoutError(self.resource_name) from error
             raise
+
+    def read(self) -> str:
+        with self._answered():
+            return self._resource().read().strip()
+
+    def read_bytes(self, count: int) -> bytes:
+        """Exactly `count` bytes as they come, across the ends of messages;
+        the rest stays unread."""
+        with self._answered():
+            return self._resource().read_bytes(count)
 
     def query(self, command: str) -> str:
         self.write(command)
