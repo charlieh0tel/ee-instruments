@@ -68,6 +68,12 @@ In `hp/`.
                              08663-90071, November 1982, as keysight.com
                              serves it (asset 9018-05864).
                              SHA-256 86f5272494bff228f9d07ca63a3b56076c59ed643e79a93b09f7e256ff52c633.
+  08753-99001.pdf            "8753A Network Analyzer Operating and
+                             Programming Manual", manual part number
+                             08753-99001, July 1988, scanned, as
+                             keysight.com serves it (asset 9018-05720).
+                             HP-IB programming for the 8753A.
+                             SHA-256 6895b2707e2449d93b19e0fd5245ab434f25ee08afb739e56cd968d5589c3e29.
   8662a-quick-reference-guide.pdf
                              "HP 8662A Synthesized Signal Generator
                              Quick Reference Guide", scanned.
@@ -96,6 +102,38 @@ In `keysight/`.
                              2025, as keysight.com serves it (asset
                              9018-03876).
                              SHA-256 837f727ea1be86ee84910e462904957cc55d80fde7cf27b106b0eeacd645bcca.
+  33120-90006.pdf            "Agilent 33120A 15 MHz Function / Arbitrary
+                             Waveform Generator User's Guide",
+                             publication number 33120-90006, edition 6,
+                             March 2002, as keysight.com serves it
+                             (asset 9018-04436).  SCPI commands for the
+                             33120A.
+                             SHA-256 3dd6d075bd05cc8efb86846b826656ba3548aba8c621b7045fb1c3a2a167d668.
+  33120-90017.pdf            "Agilent 33120A 15 MHz Function / Arbitrary
+                             Waveform Generator Service Guide",
+                             publication number 33120-90017, edition 6,
+                             March 2002, as keysight.com serves it
+                             (asset 9018-40999).
+                             SHA-256 f0c7205409594c9359850eccb848b9d4e6a79621f173075e1df3e49ff8a805c6.
+  33120-90022.pdf            "Agilent 33120A Option 001 Phase-Lock
+                             Assembly User's and Service Guide",
+                             publication number 33120-90022, edition 2,
+                             March 2002, as keysight.com serves it
+                             (asset 9018-41000).
+                             SHA-256 9022d0db91a9edcd4308c1e577a6fd47d198471aa99f24563fd4487410da8a8f.
+  08560-90158.pdf            "Agilent Technologies 8560 E-Series and
+                             EC-Series Spectrum Analyzers User's Guide"
+                             (user's and programmer's guide), manual
+                             part number 08560-90158, November 2000, as
+                             keysight.com serves it (asset 9018-01028).
+                             HP-IB programming for the 8560E.
+                             SHA-256 49d649f4affd0e74a08b03fe592ab7abdbdfa6ae00a4e96808e9d4a236e965c9.
+  08560-90171.pdf            "Agilent Technologies 8560 E-Series and
+                             EC-Series Spectrum Analyzers Calibration
+                             Guide", volumes I and II, manual part
+                             number 08560-90171, May 2010, as
+                             keysight.com serves it (asset 9018-01029).
+                             SHA-256 3c95262f7f5ac6fdc86502382c0a19e5d1828fdccdb92a4258c6370699cbbf5b.
   5991-2367EN.pdf            "Compatibility and Differences: 34461A and
                              34401A Digital Multimeters", application
                              note 5991-2367EN, June 26, 2019.
