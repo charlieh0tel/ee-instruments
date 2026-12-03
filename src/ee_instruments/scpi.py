@@ -70,7 +70,9 @@ MAX_STALE = 100
 FLUSH_LIMIT_S = 10.0
 # Bounds the error-queue drain, against an instrument that never says no error.
 MAX_ERRORS = 100
-# SCPI's code for an empty error queue, the number before the comma.
+# SCPI's query for the oldest error, and its code for an empty error queue,
+# the number before the comma.
+ERROR_QUERY = "SYST:ERR?"
 NO_ERROR = 0
 
 # A parameter's value.
@@ -580,11 +582,18 @@ class ScpiInstrument(MessageInstrument):
         self.write("*CLS")
 
     def errors(self) -> list[str]:
-        """Drain the error queue; returns the entries other than no error."""
+        """Drain the error queue; returns the entries other than no error.
+        Raises ValueError for an answer that does not begin with a code."""
         found: list[str] = []
         for _ in range(MAX_ERRORS):
-            error = self.query("SYST:ERR?")
-            if int(error.split(",", 1)[0]) == NO_ERROR:
+            error = self.query(ERROR_QUERY)
+            try:
+                code = int(error.split(",", 1)[0])
+            except ValueError as not_a_code:
+                raise ValueError(
+                    f"{self.resource_name}: {ERROR_QUERY} answered {error!r}"
+                ) from not_a_code
+            if code == NO_ERROR:
                 return found
             found.append(error)
         raise ScpiError("error queue never emptied", found)
