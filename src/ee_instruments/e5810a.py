@@ -24,7 +24,8 @@ FIND IS NOT TRIED.  It makes the gateway address every address of its
 bus, which disturbs whatever else is using it.  To check on a gateway:
 that the request above is what starts the scan (the page's JavaScript
 also writes "Looking for instruments..." into `responsearea` first); how
-long the answer takes (FIND_HTTP_TIMEOUT_S); that the answer lists the
+long the answer takes, which find_http_timeout_s() takes to be at most the
+form's timeout for each of the bus's addresses; that the answer lists the
 instruments; what the list is when none is found.
 
 Also to check: the client table with no client, with several, and with a
@@ -49,9 +50,13 @@ CONFIG_PAGE = "/html/get_lan_config.html"
 INSTRUMENTS_PAGE = "/html/instrumentspage.html"
 # The pages say iso-8859-1.
 ENCODING = "iso-8859-1"
-# How long a page may take, s; a find scans the bus before it answers.
+# How long a page may take, s.
 HTTP_TIMEOUT_S = 15.0
+# A find scans the bus before it answers: the least waited for it, s, and
+# the addresses its timeout is taken to be spent on, the primary addresses
+# of a GPIB.
 FIND_HTTP_TIMEOUT_S = 180.0
+FIND_ADDRESSES = 31
 # The form's timeout, s: the page's default and its limits.
 DEFAULT_FIND_TIMEOUT_S = 2
 FIND_TIMEOUT_RANGE_S = (1, 60)
@@ -262,6 +267,12 @@ def find_query(timeout_s: int = DEFAULT_FIND_TIMEOUT_S) -> str:
     )
 
 
+def find_http_timeout_s(timeout_s: int) -> float:
+    """How long a find's answer is waited for: the form's timeout at every
+    address and a page's own time, and FIND_HTTP_TIMEOUT_S at least."""
+    return max(FIND_HTTP_TIMEOUT_S, timeout_s * FIND_ADDRESSES + HTTP_TIMEOUT_S)
+
+
 def fetch(
     host: str, path: str, query: str = "", timeout_s: float = HTTP_TIMEOUT_S
 ) -> str:
@@ -286,7 +297,9 @@ def find(
 ) -> tuple[Instrument, ...]:
     """Have the gateway scan its bus, and the instruments it then lists.
     Not tried; it addresses every address of the bus."""
-    page = fetch(host, INSTRUMENTS_PAGE, find_query(timeout_s), FIND_HTTP_TIMEOUT_S)
+    page = fetch(
+        host, INSTRUMENTS_PAGE, find_query(timeout_s), find_http_timeout_s(timeout_s)
+    )
     return parse_instruments(page, host)
 
 
