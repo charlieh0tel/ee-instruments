@@ -1,0 +1,255 @@
+"""A swept spectrum analyzer, whatever its command language.
+
+A Sweep is one to set up: the frequencies, as a center and span or a start
+and stop, the reference level, the detector, and the attenuation, bandwidths
+and sweep time, each a value or left to the analyzer.  It refuses, when
+made, frequencies that are no sweep; a model gives its limits as class data,
+checked before anything is sent.  take_sweep() takes one sweep and waits for
+it, with a bound; peak() and trace() read what that sweep left.
+"""
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import ClassVar, Self
+
+
+class Detector(StrEnum):
+    """What a trace point shows of the signal during its part of the sweep."""
+
+    # The peak, and on noise the positive and negative peaks alternately.
+    NORMAL = "normal"
+    POSITIVE_PEAK = "positive peak"
+    NEGATIVE_PEAK = "negative peak"
+    # The value at one instant.
+    SAMPLE = "sample"
+
+
+class AmplitudeUnit(StrEnum):
+    """What an amplitude read from the analyzer is in."""
+
+    DBM = "dBm"
+    DBMV = "dBmV"
+    DBUV = "dBuV"
+    VOLT = "V"
+    WATT = "W"
+
+
+@dataclass(frozen=True, kw_only=True)
+class CenterSpan:
+    """Frequencies to sweep, as a center and a span.  A span of 0 is zero
+    span: the amplitude at the center against time.  Raises ValueError for
+    a negative span."""
+
+    center_hz: float
+    span_hz: float
+
+    def __post_init__(self) -> None:
+        if self.span_hz < 0:
+            raise ValueError(f"span {self.span_hz} Hz is negative")
+
+    @property
+    def start_hz(self) -> float:
+        return self.center_hz - self.span_hz / 2
+
+    @property
+    def stop_hz(self) -> float:
+        return self.center_hz + self.span_hz / 2
+
+
+@dataclass(frozen=True, kw_only=True)
+class StartStop:
+    """Frequencies to sweep, as a start and a stop.  Raises ValueError
+    unless the stop is above the start; zero span is a CenterSpan."""
+
+    start_hz: float
+    stop_hz: float
+
+    def __post_init__(self) -> None:
+        if not self.start_hz < self.stop_hz:
+            raise ValueError(
+                f"stop {self.stop_hz} Hz not above start {self.start_hz} Hz"
+            )
+
+    @property
+    def span_hz(self) -> float:
+        return self.stop_hz - self.start_hz
+
+
+@dataclass(frozen=True, kw_only=True)
+class Sweep:
+    """A sweep to set up.  None leaves a setting to the analyzer, which
+    then couples it to the others."""
+
+    frequency: CenterSpan | StartStop
+    # The top of the display.
+    reference_level_dBm: float
+    detector: Detector
+    # Input attenuation.
+    attenuation_dB: int | None = None
+    resolution_bandwidth_hz: float | None = None
+    video_bandwidth_hz: float | None = None
+    sweep_time_s: float | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class SweepState:
+    """The sweep as the analyzer has it, whether it or a Sweep chose each
+    value."""
+
+    start_hz: float
+    stop_hz: float
+    # In `unit`.
+    reference_level: float
+    unit: AmplitudeUnit
+    detector: Detector
+    attenuation_dB: float
+    resolution_bandwidth_hz: float
+    video_bandwidth_hz: float
+    sweep_time_s: float
+
+    @property
+    def center_hz(self) -> float:
+        return (self.start_hz + self.stop_hz) / 2
+
+    @property
+    def span_hz(self) -> float:
+        return self.stop_hz - self.start_hz
+
+
+@dataclass(frozen=True, kw_only=True)
+class Marker:
+    """A marker's place on the trace."""
+
+    frequency_hz: float
+    # In `unit`.
+    amplitude: float
+    unit: AmplitudeUnit
+
+
+@dataclass(frozen=True, kw_only=True)
+class Trace:
+    """A trace: amplitudes at points evenly spaced from the start frequency
+    to the stop, both included.  In zero span the two are equal and the
+    points are evenly spaced over the sweep time."""
+
+    start_hz: float
+    stop_hz: float
+    # In `unit`, in the order swept.
+    amplitudes: tuple[float, ...]
+    unit: AmplitudeUnit
+
+    @property
+    def frequencies_hz(self) -> tuple[float, ...]:
+        """Each point's frequency."""
+        intervals = max(len(self.amplitudes) - 1, 1)
+        step = (self.stop_hz - self.start_hz) / intervals
+        return tuple(self.start_hz + i * step for i in range(len(self.amplitudes)))
+
+
+class SpectrumAnalyzer(ABC):
+    """A swept analyzer of one input."""
+
+    # Lowest and highest frequency a sweep may reach, Hz.
+    FREQUENCY_RANGE_HZ: ClassVar[tuple[float, float]]
+    # The least span other than zero span, Hz.
+    MIN_SPAN_HZ: ClassVar[float]
+    # Lowest and highest reference level, dBm.
+    REFERENCE_LEVEL_RANGE_DBM: ClassVar[tuple[float, float]]
+    # The input attenuator's steps, dB.
+    ATTENUATIONS_DB: ClassVar[tuple[int, ...]]
+    # The bandwidths there are, Hz.
+    RESOLUTION_BANDWIDTHS_HZ: ClassVar[tuple[float, ...]]
+    VIDEO_BANDWIDTHS_HZ: ClassVar[tuple[float, ...]]
+    # Shortest and longest sweep time, seconds: over a span, and in zero
+    # span.
+    SWEEP_TIME_RANGE_S: ClassVar[tuple[float, float]]
+    ZERO_SPAN_SWEEP_TIME_RANGE_S: ClassVar[tuple[float, float]]
+
+    def __enter__(self) -> Self:
+        return self.open()
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
+
+    @abstractmethod
+    def open(self) -> Self: ...
+
+    @abstractmethod
+    def close(self) -> None: ...
+
+    @abstractmethod
+    def preset(self) -> None:
+        """The analyzer's preset settings."""
+
+    @abstractmethod
+    def _set_sweep(self, sweep: Sweep) -> None: ...
+
+    @abstractmethod
+    def sweep(self) -> SweepState:
+        """The sweep as the analyzer has it."""
+
+    @abstractmethod
+    def take_sweep(self, *, timeout_s: float | None = None) -> None:
+        """Take one sweep and wait for it, `timeout_s` at most; None is the
+        sweep time and a margin.  Raises TimeoutError for a sweep not done
+        in time, as when its trigger never comes."""
+
+    @abstractmethod
+    def peak(self) -> Marker:
+        """Put the marker on the highest point of the trace and read it."""
+
+    @abstractmethod
+    def trace(self) -> Trace:
+        """The trace as the last sweep left it."""
+
+    def check_sweep(self, sweep: Sweep) -> None:
+        """Raises ValueError for a sweep outside the model's limits.  What
+        depends on other settings, as the least reference level on the
+        attenuation, is left to the analyzer."""
+        frequency = sweep.frequency
+        low, high = self.FREQUENCY_RANGE_HZ
+        if not low <= frequency.start_hz <= frequency.stop_hz <= high:
+            raise ValueError(
+                f"sweep from {frequency.start_hz} to {frequency.stop_hz} Hz not"
+                f" within {low} to {high}"
+            )
+        zero_span = frequency.span_hz == 0
+        if not zero_span and frequency.span_hz < self.MIN_SPAN_HZ:
+            raise ValueError(
+                f"span {frequency.span_hz} Hz below {self.MIN_SPAN_HZ}, and not 0"
+            )
+        least, most = self.REFERENCE_LEVEL_RANGE_DBM
+        if not least <= sweep.reference_level_dBm <= most:
+            raise ValueError(
+                f"reference level {sweep.reference_level_dBm} dBm not from"
+                f" {least} to {most}"
+            )
+        for name, value, allowed in (
+            ("attenuation", sweep.attenuation_dB, self.ATTENUATIONS_DB),
+            (
+                "resolution bandwidth",
+                sweep.resolution_bandwidth_hz,
+                self.RESOLUTION_BANDWIDTHS_HZ,
+            ),
+            ("video bandwidth", sweep.video_bandwidth_hz, self.VIDEO_BANDWIDTHS_HZ),
+        ):
+            if value is not None and value not in allowed:
+                raise ValueError(f"{name} {value}: not one of {allowed}")
+        if sweep.sweep_time_s is not None:
+            shortest, longest = (
+                self.ZERO_SPAN_SWEEP_TIME_RANGE_S
+                if zero_span
+                else self.SWEEP_TIME_RANGE_S
+            )
+            if not shortest <= sweep.sweep_time_s <= longest:
+                raise ValueError(
+                    f"sweep time {sweep.sweep_time_s} s not from {shortest} to"
+                    f" {longest}"
+                )
+
+    def set_sweep(self, sweep: Sweep) -> None:
+        """Raises ValueError outside the model's limits, before anything is
+        sent."""
+        self.check_sweep(sweep)
+        self._set_sweep(sweep)
