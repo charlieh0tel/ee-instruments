@@ -96,8 +96,10 @@ To check on an instrument (the manual is silent or says two things):
   levels() reads what the counter has;
 - the order `AT`, `BT`, `TR1` (the verification program's) against `TR1`
   first (its memory test's);
-- that `SE0`, `AU0`, `GS0`, `GV0`, `XA2` and `XO2` are taken in every
-  function: Table 3-13 disallows only the other state of each;
+- that `SE0`, `AU0`, `GS0` and `GV0` are taken in every function:
+  Table 3-13 disallows only the other state of each.  `XA` and `XO` it
+  disallows in every state, `XA2` and `XO2` (off) too, in VOLTAGE,
+  TRIGGER_LEVELS, PEAKS_A and PEAKS_B: configure() sends neither there;
 - that a read after a function or setting changed gets a measurement made
   with it, not one from before;
 - what a reading is when no signal comes: a read that times out is
@@ -251,7 +253,7 @@ _LEVELS = frozenset({Function.TRIGGER_LEVELS, Function.PEAKS_A, Function.PEAKS_B
 NO_GATE_TIME = _TOTALIZE | _LEVELS | {Function.VOLTAGE}
 # Single cycle.
 NO_SINGLE_CYCLE = _TOTALIZE | {Function.VOLTAGE}
-# External arming.
+# External arming, and `XA2` and `XO2`, which turn it off.
 NO_ARMING = _LEVELS | {Function.VOLTAGE}
 
 
@@ -443,12 +445,14 @@ def arming_commands(arming: Arming) -> list[str]:
 def commands(setup: Setup) -> list[str]:
     """The function first: selecting one presets the gate, the arming and
     the math.  The arming last: a totalize must be armed after `FN9`
-    (manual changes, page 3-49)."""
+    (manual changes, page 3-49).  No arming code goes to a function of
+    NO_ARMING, which the function itself leaves off."""
+    arming = [] if setup.function in NO_ARMING else arming_commands(setup.arming)
     return [
         f"FN{FUNCTION_NUMBERS[setup.function]}",
         *([] if setup.inputs is None else input_commands(setup.inputs, setup.function)),
         *gate_commands(setup.gate),
-        *arming_commands(setup.arming),
+        *arming,
     ]
 
 

@@ -622,6 +622,26 @@ def test_the_5334b_sets_trigger_levels_as_the_5334a_does() -> None:
     assert resource.written[sent:] == ["FN5", *PPS_COMMANDS, *PRESETS, *CHECKED]
 
 
+@pytest.mark.parametrize(
+    "function",
+    [
+        Function.VOLTAGE,
+        Function.TRIGGER_LEVELS,
+        Function.PEAKS_A,
+        Function.PEAKS_B,
+    ],
+)
+def test_no_arming_code_goes_to_a_function_that_disallows_them_all(
+    function: Function,
+) -> None:
+    """Table 3-13 disallows XA2 and XO2 too in these (page 3-90)."""
+    universal, resource = counter()
+    resource.disallowed |= {"XA1", "XA2", "XA3", "XO1", "XO2", "XO3"}
+    universal.configure(Setup(function=function))
+    assert not any(code.startswith(("XA", "XO")) for code in resource.written)
+    assert commands(Setup(function=function))[1:] == ["GS0", "GV0"]
+
+
 def test_the_5334a_takes_the_voltmeter_function() -> None:
     universal, resource = counter()
     universal.configure(Setup(function=Function.VOLTAGE))
