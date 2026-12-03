@@ -405,6 +405,37 @@ this module detaches it.
   back.  The scope gives edge shapes only, not offsets between counters:
   `uv run tic_setup --scope RESOURCE --scope-channels 1,3 --counter RESOURCE
   --model 53132A --impedance 50,1e6 --reference external`
+- **hp_5334** -- an HP 5334A or 5334B universal counter from the command
+  line, by HP-IB (`--counter RESOURCE`, by default
+  `TCPIP::e5810a::gpib0,3::INSTR`, 3 being the address one ships at;
+  `--model 5334A|5334B`, by default the 5334A).  Not tried on an
+  instrument.  Opening it sends a device clear, which keeps the front
+  panel's setup:
+  - `identify` (what `ID` answers), `status` (the status byte's bits, by a
+    serial poll), `errors` (print the error, if any, and clear it),
+    `initialize` (the power-on state, `IN`), `restart` (a new measurement,
+    `RE`), `hold on|off` (wait for each reading to be read, `WA`)
+  - `configure FUNCTION` selects a function (`frequency-a`, `frequency-b`,
+    `frequency-c`, `period-a`, `time-interval`, `time-interval-delay`,
+    `ratio`, `totalize-start`, `totalize-stop`, `pulse-width-a`,
+    `rise-fall-time-a`, `voltage`, `trigger-levels`, `peaks-a`, `peaks-b`)
+    and sets the inputs (`--auto-trigger`, or `--level-a V`, `--level-b V`,
+    `--attenuation-a 1|10`, `--attenuation-b`; `--slope-a
+    positive|negative`, `--coupling-a ac|dc`, `--impedance-a OHM` and the
+    same for b; `--common`; `--filter`), the gate (`--gate-time S`,
+    `--single-cycle`, `--average`) and the external arming (`--start-arm`,
+    `--stop-arm positive|negative`); what the function disallows is
+    refused before anything is sent
+  - `read [--count N] [--wait S]` prints readings, one a line (hertz,
+    seconds, volts, a ratio or a count; `overflow` for one)
+  - `levels` prints the trigger levels of A and B and `peaks peaks-a|peaks-b`
+    an input's upper and lower peaks; each selects that function
+  - `store N`, `recall N`: a setup register, 0 to 9 (5334A)
+
+  1 PPS from input A to input B, 50 ohm, 1 V:
+  `uv run hp_5334 configure time-interval --level-a 1 --level-b 1
+  --impedance-a 50 --impedance-b 50`, then `uv run hp_5334 read --count 10
+  --wait 5`
 
 ## Keysight MSO Tools
 

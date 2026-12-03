@@ -3,6 +3,7 @@ import re
 from collections import deque
 
 import pytest
+import pyvisa
 from fake_scpi import FakeManager, FakeResource
 
 from ee_instruments import hp_5334
@@ -625,3 +626,196 @@ def test_the_5334a_takes_the_voltmeter_function() -> None:
     universal, resource = counter()
     universal.configure(Setup(function=Function.VOLTAGE))
     assert "FN12" in resource.taken
+
+
+def cli(
+    monkeypatch: pytest.MonkeyPatch, *argv: str, readings: tuple[str, ...] = ()
+) -> Fake5334:
+    """Run the command against a fake; returns the fake, its codes sent
+    after open in `written`."""
+    resource = Fake5334()
+    resource.readings.extend(readings)
+    manager = FakeManager(resource)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    assert hp_5334.main(list(argv)) == 0
+    assert resource.closed
+    assert resource.written[0] == "TE"
+    del resource.written[0]
+    return resource
+
+
+def test_cli_opens_the_factory_address_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manager = FakeManager(Fake5334())
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    assert hp_5334.main(["restart"]) == 0
+    assert hp_5334.main(["--counter", RESOURCE, "restart"]) == 0
+    assert [name for name, _ in manager.opened] == [
+        "TCPIP::e5810a::gpib0,3::INSTR",
+        RESOURCE,
+    ]
+
+
+def test_cli_identify_and_status(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = cli(monkeypatch, "identify")
+    assert capsys.readouterr().out == f"{resource.idn}\n"
+    cli(monkeypatch, "status")
+    assert capsys.readouterr().out.splitlines() == [
+        "data_ready: False",
+        "error: False",
+        "failure: False",
+        "local: False",
+        "no_oscillator: False",
+        "service_request: False",
+    ]
+
+
+def test_cli_initialize_restart_and_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert cli(monkeypatch, "initialize").written == ["IN", *CHECKED]
+    assert cli(monkeypatch, "restart").written == ["RE", *CHECKED]
+    assert cli(monkeypatch, "hold", "on").written == ["WA1", *CHECKED]
+    assert cli(monkeypatch, "hold", "off").written == ["WA0", *CHECKED]
+
+
+def test_cli_configure_a_time_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = cli(
+        monkeypatch,
+        "configure",
+        "time-interval",
+        "--level-a",
+        "1",
+        "--level-b",
+        "1",
+        "--impedance-a",
+        "50",
+        "--impedance-b",
+        "50",
+    )
+    assert resource.written == ["FN5", *PPS_COMMANDS, *PRESETS, *CHECKED]
+
+
+def test_cli_configure_every_option(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = cli(
+        monkeypatch,
+        "--model",
+        "5334B",
+        "configure",
+        "frequency-a",
+        "--auto-trigger",
+        "--common",
+        "--filter",
+        "--slope-a",
+        "negative",
+        "--coupling-a",
+        "ac",
+        "--slope-b",
+        "negative",
+        "--gate-time",
+        "1.5",
+        "--single-cycle",
+        "--average",
+        "--start-arm",
+        "positive",
+        "--stop-arm",
+        "negative",
+    )
+    assert resource.written == [
+        "FN1",
+        "CO1",
+        "AA1",
+        "AS1",
+        "AZ0",
+        "BS1",
+        "FI1",
+        "AU1",
+        "GA1.500",
+        "GS1",
+        "GV1",
+        "XA1",
+        "XO3",
+        *CHECKED,
+    ]
+
+
+def test_cli_configure_attenuation(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = cli(monkeypatch, "configure", "period-a", "--attenuation-a", "10")
+    assert "AX1" in resource.written
+    assert "BX0" in resource.written
+
+
+def test_cli_configure_channel_c_sends_no_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = cli(monkeypatch, "configure", "frequency-c")
+    assert resource.written == ["FN3", *PRESETS, *CHECKED]
+
+
+def test_cli_configure_refuses_what_the_model_has_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="the 5334B has no such function"):
+        cli(monkeypatch, "--model", "5334B", "configure", "voltage")
+
+
+def test_cli_read_prints_a_reading_a_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = cli(
+        monkeypatch,
+        "read",
+        "--count",
+        "3",
+        "--wait",
+        "2",
+        readings=(ONE_SECOND, OVERFLOW, FREQUENCY),
+    )
+    assert capsys.readouterr().out == "1.00000002\noverflow\n458341.265\n"
+    assert resource.written == []
+    assert resource.read_timeouts[-1] == 2 * MS_PER_S
+
+
+def test_cli_read_with_no_measurement_times_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(TimeoutError):
+        cli(monkeypatch, "read", "--wait", "0.1")
+
+
+def test_cli_levels_and_peaks(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = cli(monkeypatch, "levels", readings=("A +2.30,B -2.00",))
+    assert capsys.readouterr().out == "2.3 -2.0\n"
+    assert resource.written == ["FN13", *CHECKED]
+    resource = cli(monkeypatch, "peaks", "peaks-b", readings=("H +40.4,L +2.1",))
+    assert capsys.readouterr().out == "40.4 2.1\n"
+    assert resource.written == ["FN15", *CHECKED]
+    cli(monkeypatch, "peaks", "peaks-a", readings=("O+9999999,O+9999999",))
+    assert capsys.readouterr().out == "overflow\n"
+
+
+def test_cli_errors_prints_the_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = Fake5334()
+    resource.error = "9.0"
+    manager = FakeManager(resource)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    assert hp_5334.main(["errors"]) == 0
+    assert capsys.readouterr().out.startswith("9.0 executive processor")
+
+
+def test_cli_store_and_recall(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert cli(monkeypatch, "store", "3").written == ["MS3", *CHECKED]
+    assert cli(monkeypatch, "recall", "3").written == ["MR3", *CHECKED]
+    with pytest.raises(ValueError, match="0 registers"):
+        cli(monkeypatch, "--model", "5334B", "store", "3")
+
+
+def test_cli_has_no_confirm_or_dry_run_switch() -> None:
+    for switch in ("--confirm", "--dry-run"):
+        with pytest.raises(SystemExit):
+            hp_5334.main(["initialize", switch])
