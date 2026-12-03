@@ -4,10 +4,11 @@
 # (AGENTS.md).
 #
 # As the hook, Git passes the message file as $1; the commit's author
-# and committer come from `git var`.  CI checks the whole history with
-# `--messages FILE`, every commit's message, and `--identities FILE`,
-# every commit's author and committer, one `Name <address>` a line as
-# `git var` gives them.  scripts/test-commit-msg.sh tests both.
+# and committer come from `git var`.  `--messages FILE` checks a file
+# of messages, as every commit's of a history, and `--identities FILE`
+# a file of authors and committers, one `Name <address>` a line as
+# `git var` gives them.  Nothing in this repository runs either yet:
+# CI has no job for them and they have no test.
 #
 # In a message, lines starting with # are the editor's comments, not
 # the message.  A trailer line, an address, or the footer, rather than
