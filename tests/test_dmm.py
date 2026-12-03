@@ -18,6 +18,7 @@ from ee_instruments.keithley_2015 import (
     DistortionUnit,
     Fundamental,
     Keithley2015,
+    Shaping,
 )
 from ee_instruments.scpi import ScpiError
 
@@ -437,6 +438,79 @@ def test_keithley_2015_distortion() -> None:
     # By default the fundamental is acquired once.
     assert ":SENS:DIST:FREQ:AUTO OFF" in resource.written
     assert ":SENS:DIST:FREQ:ACQ" in resource.written
+
+
+def test_keithley_2015_checks_the_acquisition_for_errors() -> None:
+    k, resource = opened(Keithley2015)
+    resource.refused.add(":SENS:DIST:FREQ:AUTO")
+    with pytest.raises(ScpiError):
+        k.configure_distortion(Distortion.THD)
+    # The acquisition has its own wait and check.
+    k, resource = opened(Keithley2015)
+    k.configure_distortion(Distortion.THD)
+    assert resource.written[-3:] == [":SENS:DIST:FREQ:ACQ", "*OPC?", "SYST:ERR?"]
+
+
+def test_keithley_2015_an_acquisition_that_queues_an_error_raises() -> None:
+    class NoSignal(FakeResource):
+        """Queues an error when told to acquire the fundamental."""
+
+        def _write(self, message: str) -> None:
+            super()._write(message)
+            if message == ":SENS:DIST:FREQ:ACQ":
+                self.errors.append('+900,"Internal System Error"')
+
+    resource = NoSignal(echo=short_forms)
+    k = Keithley2015(FakeManager(resource), RESOURCE).open()
+    with pytest.raises(ScpiError, match="900"):
+        k.configure_distortion(Distortion.THD)
+    # Nothing is left for the next setter to take for its own.
+    k.set_autozero(True)
+
+
+@pytest.mark.parametrize(
+    ("settings", "match"),
+    [
+        ({"fundamental": 19.0}, "Fundamental"),
+        ({"fundamental": 1e6}, "Fundamental"),
+        ({"low_cutoff_hz": 10.0}, "Low cutoff"),
+        ({"high_cutoff_hz": 50001.0}, "High cutoff"),
+        ({"highest_harmonic": 1}, "Highest harmonic"),
+        ({"highest_harmonic": 65}, "Highest harmonic"),
+    ],
+)
+def test_keithley_2015_refuses_distortion_settings_outside_its_limits(
+    settings: dict[str, Any], match: str
+) -> None:
+    k, resource = opened(Keithley2015)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match=match):
+        k.configure_distortion(Distortion.THD, **settings)
+    assert resource.written[sent:] == []
+
+
+def test_keithley_2015_refuses_sinad_in_percent() -> None:
+    k, resource = opened(Keithley2015)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="SINAD is in DB only"):
+        k.configure_distortion(Distortion.SINAD, unit=DistortionUnit.PERCENT)
+    assert resource.written[sent:] == []
+
+
+def test_keithley_2015_sets_the_shaping_filter_and_the_highest_harmonic() -> None:
+    k, resource = opened(Keithley2015)
+    k.configure_distortion(
+        Distortion.THD,
+        fundamental=20e3,
+        shaping=Shaping.A_WEIGHTING,
+        low_cutoff_hz=20.0,
+        high_cutoff_hz=50e3,
+        highest_harmonic=64,
+    )
+    assert ":SENS:DIST:SFIL A" in resource.written
+    assert ":SENS:DIST:HARM 64" in resource.written
+    k.configure_distortion(Distortion.THD, fundamental=1000.0)
+    assert resource.written.count(":SENS:DIST:HARM 64") == 1
 
 
 def test_keithley_2015_at_a_given_frequency_in_percent() -> None:
