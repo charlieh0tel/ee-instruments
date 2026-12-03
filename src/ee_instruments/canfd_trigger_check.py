@@ -9,7 +9,6 @@ save them, and classify each one offline.
 analyze: re-run the classification on a saved .npz.
 suggest: from sof captures, propose a BRS window (--window LO-HI) that clears
          the other recessive pulses, optionally at another --level.
-awg: wavegen cases with the eye test running (see the trigger test plan).
 
 Over USB the scope wedges until power-cycled if a query times out or a
 running eye test is turned off over SCPI. segments refuses to start while the

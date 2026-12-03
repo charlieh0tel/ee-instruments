@@ -12,7 +12,7 @@ exactly 10,152 frames/s: 101,497 frames counted in a 10 s window (expected
 ## Quick start
 
 Same probing as for eye testing (see [canfd_eye_testing.md](canfd_eye_testing.md)):
-a differential probe such as the N2792A (50 Ω, 10:1 by default:
+a differential probe such as the N2792A (50 ohm, 10:1 by default:
 `--impedance`, `--probe`), red lead on CAN_L for `--polarity L-H` (dominant
 low, the default), on CAN_H for `H-L`.
 
@@ -65,11 +65,11 @@ the self-test loopback nothing is listening, so only spec errors appear there.
 - `--trigger` picks the fault the scope triggers (and so screenshots) on:
   `ALLerrors` (default), `ERRor`, `SPECerror`, `CRCerror`, `STUFferror`,
   `FORMerror`, `ACKerror`, `OVERload`. It doesn't affect the counters.
-- `--level` is the decode threshold. The default, ±0.7 V, sits midway between
+- `--level` is the decode threshold. The default, +/-0.7 V, sits midway between
   the receiver thresholds (0.5 and 0.9 V); its sign must match `--polarity`.
   After a Default Setup the threshold is 0 V, right on the recessive level, and
   the decoder sees nothing (0 frames, 100 % utilization), so it is always set.
-- `--impedance` and `--probe` set the input for the differential probe: 50 Ω
+- `--impedance` and `--probe` set the input for the differential probe: 50 ohm
   (DC coupled, as is 1M) and 10:1 by default; `--impedance 1M --probe 1` for the wavegen self-test
   below.
 - `--channel`, `-o`, and `--no-reset` work as in `canfd_eye_test`: it exits

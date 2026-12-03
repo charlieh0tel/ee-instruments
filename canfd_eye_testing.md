@@ -15,9 +15,9 @@ so the whole thing can be checked without a bus.
 ## Quick start: real bus
 
 Probe with a differential probe. The tools set the channel up for it after
-the Default Setup, which leaves 1 MΩ and 1:1: `--impedance` (default 50 Ω, DC coupled either way) and
+the Default Setup, which leaves 1 Mohm and 1:1: `--impedance` (default 50 ohm, DC coupled either way) and
 `--probe` attenuation (default 10 for 10:1). The defaults suit the N2792A
-(10:1, needs 50 Ω), which the scope can't identify (no AutoProbe) and which
+(10:1, needs 50 ohm), which the scope can't identify (no AutoProbe) and which
 takes its own power (9 V battery or USB). Red lead on CAN_L shows dominant
 bits low: `--polarity L-H`, the default (how our fixture is wired). Red lead
 on CAN_H shows them high: `H-L`.
@@ -55,7 +55,7 @@ no probe attached so far.)
 The trigger is a pulse-width trigger on the recessive BRS bit. The rate switches
 at BRS's sample point, so that pulse lasts
 
-    t_BRS = sp × t_nominal + (1 − dsp) × t_data
+    t_BRS = sp x t_nominal + (1 - dsp) x t_data
 
 At 1M/2M with both sample points at 75 %: 750 + 125 = **875 ns**. `--sp-min`
 and `--sp-max` set the window through the nominal sample point, `--dsp` is the
@@ -132,8 +132,8 @@ triggers on BRS and 0 failures.
 ## The mask
 
 Each of the 10 bits gets a hexagon from 30 % to 80 % of the bit time between
-0.5 V and 0.9 V (the ISO 11898-2 receiver thresholds: ≤ 0.5 V must read
-recessive, ≥ 0.9 V dominant). It sits low in a 0-2 V eye because the thresholds
+0.5 V and 0.9 V (the ISO 11898-2 receiver thresholds: 0.5 V or less must read
+recessive, 0.9 V or more dominant). It sits low in a 0-2 V eye because the thresholds
 do; real transmitters drive 1.5-3 V dominant, leaving more margin above. This
 geometry does not depend on bit rate and is copied unchanged from Keysight's
 files; only the mask's time span, the trigger window and the sequencer rate
@@ -143,7 +143,7 @@ and compares them numerically (all match).
 ## Self-test without a bus
 
 Cable the wavegen output (Gen Out) to the channel with a BNC. The wavegen's
-50 Ω source is set for a high-Z load, so the channel must be 1 MΩ
+50 ohm source is set for a high-Z load, so the channel must be 1 Mohm
 (`--impedance 1M`, and `--probe 1`: no probe) for it to deliver 0-2 V; no
 terminator needed for a short
 cable.
