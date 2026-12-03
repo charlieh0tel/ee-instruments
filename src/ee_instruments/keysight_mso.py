@@ -1165,8 +1165,8 @@ class KeysightMSO(ScpiInstrument):
     def get_lister(self, timeout_ms: int = 20000) -> str:
         """The decode lister for the current acquisition, as CSV text.
 
-        Only ask after something has triggered: with no acquisition the query
-        never answers.
+        Only ask after something has triggered (triggered()): with no
+        acquisition the query never answers.
         """
         lister = self._query_block(":LISTer:DATA?", timeout_ms)
         return lister.decode("ascii", errors="replace")
@@ -1360,7 +1360,7 @@ class KeysightMSO(ScpiInstrument):
         between polls, answered True; the acquisition is then ended
         (end_acquisition()), whatever it had acquired.
         """
-        self.query(":TER?")  # clear the trigger event latch
+        self.triggered()  # clear the trigger event latch
         self.single()
         deadline = time.monotonic() + wait_s
         triggered = False
@@ -1368,7 +1368,7 @@ class KeysightMSO(ScpiInstrument):
             if cancelled is not None and cancelled():
                 break
             time.sleep(POLL_S)
-            triggered |= bool(int(self.query(":TER?")))
+            triggered |= self.triggered()
             if not triggered:
                 continue
             condition = self._condition()
@@ -1376,6 +1376,11 @@ class KeysightMSO(ScpiInstrument):
                 return True
         self.end_acquisition()
         return False
+
+    def triggered(self) -> bool:
+        """Whether a trigger has come since this was last asked (:TER?,
+        which clears its latch); answers at once, running or not."""
+        return bool(int(self.query(":TER?")))
 
     def end_acquisition(self, wait_s: float = END_ACQUISITION_S) -> None:
         """Stop acquiring, and wait until the scope takes commands again.

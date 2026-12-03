@@ -34,8 +34,9 @@ clash fails instead):
 - `<stem>.csv`: the totals at every reading (`--interval`, default 1 s);
 - `<stem>.png`: the screen, frozen on the last frame that hit the trigger;
 - `<stem>-lister.csv`: the decoder's frame list for that capture, with the
-  error type per frame. Only written if a fault was seen; with none, nothing
-  triggered and there is nothing to list.
+  error type per frame. Only written if the scope triggered: with no fault
+  of the kind `--trigger` names there is no capture and nothing to list,
+  whatever the counters hold.
 
 The acquisition is left stopped so the last fault stays on screen; press Run to
 resume.
