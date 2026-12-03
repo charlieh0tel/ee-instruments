@@ -89,7 +89,7 @@ def run_record(
 def open_siggen(name: str, rm: pyvisa.ResourceManager) -> SignalGenerator:
     if name == RS_SMB100A:
         return rs_smb100a.RhodeSchwarzSMB100A(rm, DEFAULT_RS_SMB100A_SIG_GEN_RESOURCE)
-    return hp_8662a.HP8663A(DEFAULT_HP_8663A_SIG_GEN_RESOURCE)
+    return hp_8662a.HP8663A(rm, DEFAULT_HP_8663A_SIG_GEN_RESOURCE)
 
 
 def run(
@@ -113,7 +113,7 @@ def run(
         siggen.set_output(False)
 
         try:
-            with hp_436a.HP436A(power_meter_resource) as pm:
+            with hp_436a.HP436A(rm, power_meter_resource) as pm:
                 pm.set_range(pm.Range.Auto)
                 pm.set_mode(pm.Mode.dBm)
                 pm.set_cal_factor(pm.CalFactor.Disable)

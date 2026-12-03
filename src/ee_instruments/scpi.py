@@ -1,8 +1,9 @@
 """A SCPI instrument over pyvisa, with its settings as typed parameters.
 
-MessageInstrument is the part that is not SCPI: the resource, its timeouts,
-and settings sent, waited for and checked through errors() and wait(), which
-a command language supplies.  ScpiInstrument supplies SCPI's.
+Connection is the resource and its timeouts, for an instrument with no
+error report to read.  MessageInstrument adds what is not SCPI: settings
+sent, waited for and checked through errors() and wait(), which a command
+language supplies.  ScpiInstrument supplies SCPI's.
 
 Resources: a raw socket is `TCPIP::<host>::5025::SOCKET`; a GPIB instrument
 behind a LAN gateway is `TCPIP::<gateway>::gpib0,<address>::INSTR`.
@@ -16,8 +17,16 @@ transport: through a GPIB gateway a timeout comes back as an I/O error.
 
 Through an E5810A gateway (VXI-11), a timed-out read leaves the gateway busy
 until about 10 s after the read began; until then the next operation fails,
-even a write it delivers.  So after a timed-out read the next operation is a
-device clear, tried a second time if it fails (settle()).
+even a write it delivers.  So after a timed-out read (settle()) the pending
+operation is aborted, where the resource can, and the next operation is a
+device clear, tried a second time if it fails.
+
+A resource can abort if it has an abort() (Abortable), or is pyvisa-py's for
+a gateway's device, by VXI-11's abort channel (vxi11_link).  The VXI-11
+abort is not tried on a gateway: vxi11_link's docstring says what to check.
+A raw socket, a USB resource, an instrument's own LAN port and the 82357
+adapter, which aborts a timed-out read itself, have none, and get the
+device clears alone.
 """
 
 import logging
@@ -31,6 +40,8 @@ from typing import Any, ClassVar, Generic, Protocol, Self, TypeVar, runtime_chec
 
 import pyvisa
 from pyvisa.constants import StatusCode
+
+from ee_instruments import vxi11_link
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +87,21 @@ class PolledResource(Protocol):
     """A resource that answers a serial poll, as a GPIB instrument's does."""
 
     def read_stb(self) -> int: ...
+
+
+@runtime_checkable
+class Abortable(Protocol):
+    """What ends the operation pending on a resource.  abort() raises
+    OSError or pyvisa.errors.VisaIOError when it cannot."""
+
+    def abort(self) -> None: ...
+
+
+@runtime_checkable
+class Localizable(Protocol):
+    """A resource that returns its instrument to its front panel."""
+
+    def local(self) -> None: ...
 
 
 class ResourceOpener(Protocol):
@@ -229,21 +255,23 @@ class SettingsMismatch(InstrumentError):
     """Settings read back differently from how they were set."""
 
 
-class MessageInstrument(ABC):
-    """An instrument spoken to in messages, whatever its command language,
-    which says how its errors are read and how it is waited for.  Use as a
+class Connection:
+    """An instrument's resource, open: messages written and read, a read
+    that gets no answer raised as TimeoutError, device clear.  Use as a
     context manager, or open() and close()."""
 
     TIMEOUT_S: ClassVar[float] = 10.0
-    # Clear the device and drop stale output on open.
-    CLEAR_ON_OPEN: ClassVar[bool] = True
-    # What a reported error is raised as.
-    ERROR: ClassVar[type[InstrumentError]] = InstrumentError
+    # Look for a gateway's abort channel on open, for settle(): a second
+    # VXI-11 link, made and destroyed.  False for a driver that never
+    # settles.
+    ABORT_CHANNEL: ClassVar[bool] = True
 
     def __init__(self, resource_manager: ResourceOpener, resource_name: str) -> None:
         self.resource_manager = resource_manager
         self.resource_name = resource_name
         self.inst: Resource | None = None
+        # What aborts the resource's pending operation; None if nothing can.
+        self._aborter: Abortable | None = None
 
     def __enter__(self) -> Self:
         return self.open()
@@ -254,20 +282,12 @@ class MessageInstrument(ABC):
     def open(self) -> Self:
         assert self.inst is None
         self.inst = self._open_resource()
+        if isinstance(self.inst, Abortable):
+            self._aborter = self.inst
+        elif self.ABORT_CHANNEL:
+            self._aborter = vxi11_link.gateway_link(self.inst)
         self.inst.timeout = self.TIMEOUT_S * MS_PER_S
-        if self.CLEAR_ON_OPEN:
-            self.clear()
-            for stale in self.flush():
-                logger.warning("%s: dropped stale output %r", self.resource_name, stale)
-            # Info, not warning: on GPIB the flush's own read queues a query
-            # error (-420) when there was nothing to read.
-            self.clear_errors()
-            self._cleared()
         return self
-
-    @abstractmethod
-    def _cleared(self) -> None:
-        """What the language does once the errors found on open are read."""
 
     def _open_resource(self) -> Resource:
         kwargs = {}
@@ -283,6 +303,7 @@ class MessageInstrument(ABC):
         if self.inst:
             self.inst.close()
         self.inst = None
+        self._aborter = None
 
     def _resource(self) -> Resource:
         if self.inst is None:
@@ -337,8 +358,36 @@ class MessageInstrument(ABC):
         """Device clear: ends a pending measurement, empties the output queue."""
         self._resource().clear()
 
+    def local(self) -> None:
+        """The instrument back to its front panel (GPIB's go to local),
+        by the resource's local() if it has one, or VXI-11's device_local
+        for a pyvisa-py VXI-11 resource.  Any other resource cannot: that
+        is logged and nothing is sent."""
+        resource = self._resource()
+        if isinstance(resource, Localizable):
+            resource.local()
+        elif not vxi11_link.local(resource):
+            logger.warning(
+                "%s: the resource cannot go to local; left as it is",
+                self.resource_name,
+            )
+
+    def _abort(self) -> None:
+        """End the pending operation, if the resource can; a failure is
+        logged and left to the device clears."""
+        if self._aborter is None:
+            return
+        try:
+            self._aborter.abort()
+        except (pyvisa.errors.VisaIOError, OSError) as error:
+            logger.warning(
+                "%s: abort after a timeout failed (%r)", self.resource_name, error
+            )
+
     def settle(self) -> None:
-        """After a read timed out: a device clear, a second if the first fails."""
+        """After a read timed out: the pending operation aborted, if the
+        resource can, then a device clear, a second if the first fails."""
+        self._abort()
         try:
             self.clear()
         except (pyvisa.errors.VisaIOError, TimeoutError) as error:
@@ -365,6 +414,32 @@ class MessageInstrument(ABC):
             resource.timeout = saved
         self.settle()
         return stale
+
+
+class MessageInstrument(Connection, ABC):
+    """An instrument spoken to in messages, whatever its command language,
+    which says how its errors are read and how it is waited for."""
+
+    # Clear the device and drop stale output on open.
+    CLEAR_ON_OPEN: ClassVar[bool] = True
+    # What a reported error is raised as.
+    ERROR: ClassVar[type[InstrumentError]] = InstrumentError
+
+    def open(self) -> Self:
+        super().open()
+        if self.CLEAR_ON_OPEN:
+            self.clear()
+            for stale in self.flush():
+                logger.warning("%s: dropped stale output %r", self.resource_name, stale)
+            # Info, not warning: on GPIB the flush's own read queues a query
+            # error (-420) when there was nothing to read.
+            self.clear_errors()
+            self._cleared()
+        return self
+
+    @abstractmethod
+    def _cleared(self) -> None:
+        """What the language does once the errors found on open are read."""
 
     @abstractmethod
     def errors(self) -> list[str]:

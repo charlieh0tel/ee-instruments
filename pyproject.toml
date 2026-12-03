@@ -15,13 +15,6 @@ dependencies = [
     # enables pyvisa-py's ASRL/serial transport. Declared as an extra so it does
     # not read as an unused dependency and get cleaned up later.
     "pyvisa-py[serial]",
-    "python-vxi11",
-    # python-vxi11 does `import xdrlib` (vxi11/rpc.py), but PEP 594 removed
-    # xdrlib from the stdlib in 3.13, so importing hp_436a or hp_8662a there
-    # raises ModuleNotFoundError. standard-xdrlib is the PEP 594 "dead battery"
-    # redistribution of the stdlib module and satisfies that import unchanged.
-    # Remove this once python-vxi11 is gone -- see the pyvisa port issue.
-    "standard-xdrlib; python_version >= '3.13'",
     "pyusb>=1.3.1",
 ]
 
@@ -38,6 +31,7 @@ plot = ["matplotlib", "pandas", "pyarrow"]
 agilent_82357 = "ee_instruments.agilent_82357:main"
 cal_rf_sensor = "ee_instruments.cal_rf_sensor:main"
 check_sensors = "ee_instruments.check_sensors:main"
+e5810a = "ee_instruments.e5810a:main"
 canfd_eye_test = "ee_instruments.canfd_eye_test:main"
 canfd_frame_gen = "ee_instruments.canfd_frame_gen:main"
 canfd_monitor = "ee_instruments.canfd_monitor:main"
@@ -74,5 +68,5 @@ testpaths = ["tests"]
 [tool.mypy]
 strict = true
 files = ["src", "tests", "bench", "tools", ".claude/skills"]
-# pyvisa-py, python-vxi11 and others ship no type hints.
+# pyvisa-py and others ship no type hints.
 ignore_missing_imports = true

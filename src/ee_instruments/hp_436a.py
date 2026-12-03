@@ -1,12 +1,39 @@
+"""HP 436A power meter, by its HP-IB program codes (option 022).
+
+A Connection: the meter reports no errors and has nothing to wait for.
+Program codes are single characters, sent with no terminator; each
+reading is a 14-byte output message, read by count.  Opening sends a
+device clear; closing returns the meter to its front panel (local()).
+
+A reading that does not come within the resource's timeout raises
+NoReading.  TimeoutError is for a zero or a reading that did not settle
+within the time given, which callers catch to skip a point.
+
+Used on a meter through an E5810A gateway with python-vxi11; this
+connection, through pyvisa, is not tried on one.  To check: open, zero,
+settled readings and close (bench/hp_436a.py); that the meter is in local
+after close; that a reading read by count of 14 comes as before.
+"""
+
 import sys
 import time
 from enum import IntEnum
-from typing import Any, Self
+from typing import Self
 
-import vxi11
+from ee_instruments.scpi import Connection
+
+# Bytes of an output message.
+MESSAGE_LENGTH = 14
 
 
-class HP436A:
+class NoReading(RuntimeError):
+    """The meter sent no output message within the resource's timeout."""
+
+
+class HP436A(Connection):
+    # Nothing here settles, so open makes the one link, as before.
+    ABORT_CHANNEL = False
+
     class Range(IntEnum):
         Auto = ord("9")
         Range1 = ord("1")  # Most sensitive
@@ -56,40 +83,26 @@ class HP436A:
         dbRef = ord("C")
         dBm = ord("D")
 
-    def __init__(self, resource_name: str) -> None:
-        self.resource_name = resource_name
-        # vxi11.Instrument, untyped; None until open.
-        self.inst: Any = None
-
-    def __enter__(self) -> Self:
-        return self.open()
-
-    def __exit__(self, *args: object) -> None:
-        self.close()
-
     def open(self) -> Self:
-        assert self.inst is None
-        self.inst = vxi11.Instrument(self.resource_name)
-        self.inst.clear()
+        super().open()
+        self.clear()
         return self
 
     def close(self) -> None:
-        if self.inst:
-            self.inst.local()
-            self.inst.close()
-        self.inst = None
-
-    def _write_bytes(self, b: bytes) -> None:
-        assert self.inst
-        self.inst.write_raw(b)
+        try:
+            if self.inst:
+                self.local()
+        finally:
+            super().close()
 
     def _write_byte(self, b: int) -> None:
-        self._write_bytes(bytes([b]))
+        self.write_bytes(bytes([b]))
 
     def _read(self) -> bytes:
-        assert self.inst
-        message: bytes = self.inst.read_raw(num=14)
-        return message
+        try:
+            return self.read_bytes(MESSAGE_LENGTH)
+        except TimeoutError as error:
+            raise NoReading(self.resource_name) from error
 
     def zero_meter(self, timeout_seconds: float = 20.0) -> None:
         timeout_at = time.time() + timeout_seconds
@@ -97,31 +110,31 @@ class HP436A:
         while True:
             if time.time() >= timeout_at:
                 raise TimeoutError()
-            self._write_bytes(b"Z1T")
-            (_, _, _, _, mantissa, _) = self.read()
+            self.write_bytes(b"Z1T")
+            (_, _, _, _, mantissa, _) = self.reading()
             if abs(mantissa) <= 2:
                 break
         while True:
             if time.time() >= timeout_at:
                 raise TimeoutError()
-            self._write_bytes(b"9+AI")
-            (_, status, _, _, _, _) = self.read()
+            self.write_bytes(b"9+AI")
+            (_, status, _, _, _, _) = self.reading()
             if status < self.StatusOutput.AutoZeroNormalRange1:
                 break
 
     def read_with_settling_dBm(self, timeout_seconds: float = 100.0) -> float:
         timeout_at = time.time() + timeout_seconds
         # Following Figure 3-8 of 436A Power Meter Operating and Service Manual.
-        self._write_bytes(b"9D+V")
-        (_, _, range_, _, mantissa, _) = self.read()
+        self.write_bytes(b"9D+V")
+        (_, _, range_, _, mantissa, _) = self.reading()
         while True:
             last_mantissa = mantissa
             if time.time() >= timeout_at:
                 raise TimeoutError()
-            self._write_bytes(b"9D+V")
+            self.write_bytes(b"9D+V")
             if range_ == self.RangeOutput.Range1:
                 time.sleep(4.0)
-            (value, _, range_, _, mantissa, _) = self.read()
+            (value, _, range_, _, mantissa, _) = self.reading()
             if abs(last_mantissa - mantissa) <= 1:
                 return value
 
@@ -137,13 +150,14 @@ class HP436A:
     def set_rate(self, rate: Rate) -> None:
         self._write_byte(rate.value)
 
-    def read(self) -> "Reading":
+    def reading(self) -> "Reading":
+        """The next output message, parsed."""
         return self.ParseMessage(self._read())
 
     @classmethod
     def ParseMessage(cls, b: bytes) -> "Reading":
         try:
-            assert len(b) == 14
+            assert len(b) == MESSAGE_LENGTH
             status = cls.StatusOutput(b[0])
             range_ = cls.RangeOutput(b[1])
             mode = cls.ModeOutput(b[2])

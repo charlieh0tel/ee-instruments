@@ -1,6 +1,15 @@
 import pytest
-import vxi11
+import pyvisa
 from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
+from fake_vxi11 import (
+    CREATE_LINK,
+    DESTROY_LINK,
+    DEVICE_CLEAR,
+    DEVICE_LOCAL,
+    DEVICE_WRITE,
+    FakeGateway,
+)
+from pyvisa.constants import StatusCode
 
 from ee_instruments.hp_8662a import HP8662A, HP8663A
 from ee_instruments.rs_smb100a import Fm, FmSource, RhodeSchwarzSMB100A
@@ -9,39 +18,94 @@ from ee_instruments.scpi import ScpiError
 RESOURCE = "TCPIP::gateway::gpib0,25::INSTR"
 
 
-class FakeVxi11:
-    """A python-vxi11 Instrument that records what is written."""
+class FakeHp(FakeResource):
+    """An 8662A or 8663A: keeps what is written and what else is done,
+    answers the status message (MS) and a serial poll."""
 
-    def __init__(self, resource_name: str) -> None:
-        # Each write, decoded.
-        self.written: list[str] = []
+    def __init__(self) -> None:
+        super().__init__()
+        # The status message, and the status byte after each program code
+        # other than MS: the last one repeats.
+        self.message = "00,000,0"
+        self.status_bytes = [0]
+        self.status_byte = 0
+        # "clear", "local", "poll" and "close", as they came.
+        self.events: list[str] = []
 
-    def write_raw(self, data: bytes) -> None:
-        self.written.append(data.decode("ascii"))
+    @property
+    def codes(self) -> list[str]:
+        """Each message written, decoded."""
+        return [message.decode("ascii") for message in self.written_raw]
+
+    def write_raw(self, message: bytes) -> int:
+        if message == b"MS\n":
+            self.output.append(self.message)
+        else:
+            self.status_byte = self.status_bytes[0]
+            self.status_bytes = self.status_bytes[1:] or self.status_bytes
+        return super().write_raw(message)
+
+    def read_stb(self) -> int:
+        self.events.append("poll")
+        return self.status_byte
 
     def clear(self) -> None:
-        pass
+        self.events.append("clear")
 
     def local(self) -> None:
-        pass
+        self.events.append("local")
 
     def close(self) -> None:
-        pass
+        self.events.append("close")
 
 
 @pytest.fixture
-def hp(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(vxi11, "Instrument", FakeVxi11)
+def hp() -> FakeHp:
+    return FakeHp()
 
 
-def test_hp_8662a_sends_program_codes(hp: None) -> None:
-    with HP8662A(RESOURCE) as siggen:
+def opened(cls: type[HP8662A], resource: FakeHp) -> HP8662A:
+    return cls(FakeManager(resource), RESOURCE)
+
+
+def test_hp_8662a_opens_silently_and_closes_to_local(hp: FakeHp) -> None:
+    with opened(HP8662A, hp) as siggen:
+        assert hp.events == [] and hp.codes == [] and hp.written == []
+        assert hp.timeout == HP8662A.TIMEOUT_S * 1000
+        siggen.reset()
+        assert hp.events == ["clear"]
+        siggen.system_preset()
+    assert hp.codes == ["SP00\n", "AO\n"]
+    assert hp.events == ["clear", "local", "close"]
+
+
+def test_hp_8662a_close_closes_when_local_fails(hp: FakeHp) -> None:
+    def local() -> None:
+        raise pyvisa.errors.VisaIOError(StatusCode.error_io)
+
+    siggen = opened(HP8662A, hp).open()
+    hp.local = local  # type: ignore[method-assign]
+    with pytest.raises(pyvisa.errors.VisaIOError):
+        siggen.close()
+    assert hp.events == ["close"]
+
+
+def test_hp_8662a_not_open_refuses(hp: FakeHp) -> None:
+    siggen = opened(HP8662A, hp)
+    with pytest.raises(RuntimeError, match="not open"):
+        siggen.set_frequency(150e6)
+    siggen.close()
+    assert hp.events == []
+
+
+def test_hp_8662a_sends_program_codes(hp: FakeHp) -> None:
+    with opened(HP8662A, hp) as siggen:
         siggen.set_frequency(150e6)
         siggen.set_power(-22.0)
         siggen.set_output(True)
         siggen.set_output(False)
         siggen.set_output(True)
-        written = siggen.inst.written
+    written = hp.codes
     assert written[0] == "FR150000000.0HZ\n"
     # The first AP does not take, so it is sent twice; AO turns RF off.
     assert written[1:] == ["AP-22.0DM\n", "AP-22.0DM\n", "AO\n", "AP-22.0DM\n"]
@@ -52,9 +116,9 @@ def test_hp_8662a_sends_program_codes(hp: None) -> None:
     [(HP8662A, 1280e6, 19.9), (HP8663A, 2560e6, 16.0)],
 )
 def test_each_model_takes_its_whole_range(
-    hp: None, cls: type[HP8662A], hz: float, dBm: float
+    hp: FakeHp, cls: type[HP8662A], hz: float, dBm: float
 ) -> None:
-    with cls(RESOURCE) as siggen:
+    with opened(cls, hp) as siggen:
         siggen.set_frequency(hz)
         siggen.set_power(dBm)
 
@@ -64,14 +128,14 @@ def test_each_model_takes_its_whole_range(
     [(HP8662A, 1281e6, 20.0), (HP8663A, 50e3, 16.1)],
 )
 def test_out_of_range_is_refused_before_sending(
-    hp: None, cls: type[HP8662A], hz: float, dBm: float
+    hp: FakeHp, cls: type[HP8662A], hz: float, dBm: float
 ) -> None:
-    with cls(RESOURCE) as siggen:
+    with opened(cls, hp) as siggen:
         with pytest.raises(ValueError, match="Frequency"):
             siggen.set_frequency(hz)
         with pytest.raises(ValueError, match="Power"):
             siggen.set_power(dBm)
-        assert siggen.inst.written == []
+        assert hp.codes == []
 
 
 def smb(
@@ -136,20 +200,62 @@ def test_smb100a_range_is_the_20_ghz_option() -> None:
 
 @pytest.mark.parametrize("rate_hz, source", [(400.0, "M1"), (1000.0, "M2")])
 def test_hp_8662a_fm_from_its_internal_source(
-    hp: None, rate_hz: float, source: str
+    hp: FakeHp, rate_hz: float, source: str
 ) -> None:
-    with HP8662A(RESOURCE) as siggen:
+    with opened(HP8662A, hp) as siggen:
         siggen.set_fm(rate_hz=rate_hz, deviation_hz=5e3)
-        assert siggen.inst.written == [f"FM5KZ{source}\n"]
+        assert hp.codes == [f"FM5KZ{source}\n"]
 
 
 @pytest.mark.parametrize(
     "cls, rate_hz", [(HP8662A, 2e3), (HP8663A, 5.0), (HP8663A, 100e3)]
 )
 def test_fm_rate_the_source_cannot_make_is_refused_before_sending(
-    hp: None, cls: type[HP8662A], rate_hz: float
+    hp: FakeHp, cls: type[HP8662A], rate_hz: float
 ) -> None:
-    with cls(RESOURCE) as siggen:
+    with opened(cls, hp) as siggen:
         with pytest.raises(ValueError, match="FM rate"):
             siggen.set_fm(rate_hz=rate_hz, deviation_hz=5e3)
-        assert siggen.inst.written == []
+        assert hp.codes == []
+
+
+def test_hp_8663a_status_is_the_ms_message(hp: FakeHp) -> None:
+    hp.message = "13,000,0"
+    siggen = HP8663A(FakeManager(hp), RESOURCE).open()
+    assert siggen.status() == "13,000,0"
+    assert hp.codes == ["MS\n"]
+
+
+def test_hp_8663a_fm_clears_a_latched_error_sets_and_checks(hp: FakeHp) -> None:
+    hp.status_byte = HP8663A.STB_ENTRY_ERROR
+    siggen = HP8663A(FakeManager(hp), RESOURCE).open()
+    siggen.set_fm(rate_hz=1e3, deviation_hz=5e3)
+    assert hp.codes == ["MS\n", "FM5KZMF1000HZ\n", "MS\n"]
+    assert hp.events == ["poll", "poll"]
+    assert not hp.output
+
+
+def test_hp_8663a_fm_rejected_raises_with_the_status(hp: FakeHp) -> None:
+    hp.status_bytes = [HP8663A.STB_ENTRY_ERROR]
+    hp.message = "13,000,0"
+    siggen = HP8663A(FakeManager(hp), RESOURCE).open()
+    with pytest.raises(ValueError, match="rejected; status 13,000,0"):
+        siggen.set_fm(rate_hz=1e3, deviation_hz=200e3)
+
+
+def test_hp_8662a_through_vxi11_is_one_link_written_and_sent_to_local() -> None:
+    manager = pyvisa.ResourceManager("@py")
+    with (
+        FakeGateway() as gateway,
+        HP8662A(manager, gateway.resource_name("gpib0,25")) as siggen,
+    ):
+        siggen.reset()
+        siggen.set_frequency(150e6)
+    manager.close()
+    assert gateway.procedures() == [
+        CREATE_LINK,
+        DEVICE_CLEAR,
+        DEVICE_WRITE,
+        DEVICE_LOCAL,
+        DESTROY_LINK,
+    ]

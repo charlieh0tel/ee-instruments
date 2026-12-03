@@ -1,0 +1,190 @@
+import time
+
+import pytest
+import pyvisa
+from fake_scpi import FakeManager, FakeResource
+from fake_vxi11 import (
+    CREATE_LINK,
+    DESTROY_LINK,
+    DEVICE_CLEAR,
+    DEVICE_LOCAL,
+    DEVICE_WRITE,
+    FakeGateway,
+)
+
+from ee_instruments.hp_436a import HP436A, NoReading
+
+RESOURCE = "TCPIP::gateway::gpib0,13::INSTR"
+# Output messages: status, range, mode, a five-character mantissa, the
+# exponent, CR LF.
+VALID_RANGE_3_DBM = b"PKD-1234E-02\r\n"
+VALID_RANGE_1_DBM = b"PID-1235E-02\r\n"
+ZEROING = b"UKA 0050E-06\r\n"
+ZEROED = b"UKA 0002E-06\r\n"
+VALID_WATT = b"PKA 0001E-06\r\n"
+
+
+class Meter(FakeResource):
+    """A FakeResource that goes to local and keeps what happened in order."""
+
+    def __init__(self, *messages: bytes) -> None:
+        super().__init__()
+        self.raw += b"".join(messages)
+        # "clear", "local" and "close", as they came.
+        self.events: list[str] = []
+
+    def clear(self) -> None:
+        # The meter's readings are not output a device clear drops.
+        self.events.append("clear")
+
+    def local(self) -> None:
+        self.events.append("local")
+
+    def close(self) -> None:
+        self.events.append("close")
+
+
+@pytest.fixture
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Each time.sleep() asked for, none of them taken."""
+    slept: list[float] = []
+    monkeypatch.setattr(time, "sleep", slept.append)
+    return slept
+
+
+def test_open_clears_and_close_goes_to_local_first() -> None:
+    meter = Meter()
+    with HP436A(FakeManager(meter), RESOURCE):
+        assert meter.events == ["clear"]
+        assert meter.timeout == HP436A.TIMEOUT_S * 1000
+    assert meter.events == ["clear", "local", "close"]
+    assert meter.written_raw == [] and meter.written == []
+
+
+def test_close_closes_when_local_fails() -> None:
+    class Remote(Meter):
+        def local(self) -> None:
+            raise pyvisa.errors.VisaIOError(pyvisa.constants.StatusCode.error_io)
+
+    meter = Remote()
+    instrument = HP436A(FakeManager(meter), RESOURCE).open()
+    with pytest.raises(pyvisa.errors.VisaIOError):
+        instrument.close()
+    assert meter.events == ["clear", "close"]
+    assert instrument.inst is None
+
+
+def test_close_before_open_does_nothing() -> None:
+    meter = Meter()
+    HP436A(FakeManager(meter), RESOURCE).close()
+    assert meter.events == []
+
+
+def test_each_setting_is_one_byte_with_no_terminator() -> None:
+    meter = Meter()
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        pm.set_range(pm.Range.Auto)
+        pm.set_mode(pm.Mode.dBm)
+        pm.set_cal_factor(pm.CalFactor.Disable)
+        pm.set_rate(pm.Rate.Hold)
+    assert meter.written_raw == [b"9", b"D", b"+", b"H"]
+
+
+def test_reading_is_fourteen_bytes_parsed() -> None:
+    meter = Meter(VALID_RANGE_3_DBM, VALID_WATT)
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        value, *rest = pm.reading()
+        assert value == pytest.approx(-12.34)
+        assert rest == [
+            pm.StatusOutput.MeasurementValid,
+            pm.RangeOutput.Range3,
+            pm.ModeOutput.dBm,
+            -1234.0,
+            -2.0,
+        ]
+        assert meter.raw == VALID_WATT
+        assert pm.reading()[0] == pytest.approx(1e-6)
+
+
+def test_a_message_that_does_not_parse_raises(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    meter = Meter(b"PKD-1234X-02\r\n")
+    with HP436A(FakeManager(meter), RESOURCE) as pm, pytest.raises(AssertionError):
+        pm.reading()
+    assert "failed to parse" in capsys.readouterr().err
+
+
+def test_no_output_message_is_no_reading_not_a_timeout() -> None:
+    meter = Meter(VALID_RANGE_3_DBM[:5])
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        with pytest.raises(NoReading, match="gpib0,13") as raised:
+            pm.reading()
+        assert not isinstance(raised.value, TimeoutError)
+        assert meter.events == ["clear"]
+
+
+def test_settled_reading_is_the_second_within_one_count(sleeps: list[float]) -> None:
+    meter = Meter(b"PKD-1230E-02\r\n", VALID_RANGE_3_DBM, b"PKD-1235E-02\r\n")
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        assert pm.read_with_settling_dBm() == pytest.approx(-12.35)
+    assert meter.written_raw == [b"9D+V"] * 3
+    assert sleeps == []
+
+
+def test_range_1_waits_four_seconds_before_each_further_reading(
+    sleeps: list[float],
+) -> None:
+    meter = Meter(VALID_RANGE_1_DBM, VALID_RANGE_1_DBM)
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        assert pm.read_with_settling_dBm() == pytest.approx(-12.35)
+    assert meter.written_raw == [b"9D+V"] * 2
+    assert sleeps == [4.0]
+
+
+def test_a_reading_that_never_settles_times_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The time at each call; the last repeats.
+    clock = [0.0, 0.0, 200.0]
+    monkeypatch.setattr(
+        time, "time", lambda: clock.pop(0) if len(clock) > 1 else clock[0]
+    )
+    meter = Meter(b"PKD-1230E-02\r\n", VALID_RANGE_3_DBM)
+    with HP436A(FakeManager(meter), RESOURCE) as pm, pytest.raises(TimeoutError):
+        pm.read_with_settling_dBm()
+    assert meter.written_raw == [b"9D+V"] * 2
+
+
+def test_zero_meter_follows_the_manual_s_flowchart() -> None:
+    meter = Meter(ZEROING, ZEROED, ZEROED, VALID_WATT)
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        pm.zero_meter()
+    # Zero until the display is within 2 counts, then auto range in watts
+    # until the meter no longer reports that it is zeroing.
+    assert meter.written_raw == [b"Z1T", b"Z1T", b"9+AI", b"9+AI"]
+    assert meter.raw == b""
+
+
+def test_zero_meter_out_of_time_sends_nothing() -> None:
+    meter = Meter()
+    with HP436A(FakeManager(meter), RESOURCE) as pm, pytest.raises(TimeoutError):
+        pm.zero_meter(timeout_seconds=0.0)
+    assert meter.written_raw == []
+
+
+def test_through_vxi11_it_is_one_link_cleared_written_and_sent_to_local() -> None:
+    manager = pyvisa.ResourceManager("@py")
+    with (
+        FakeGateway() as gateway,
+        HP436A(manager, gateway.resource_name("gpib0,13")) as pm,
+    ):
+        pm.set_mode(pm.Mode.dBm)
+    manager.close()
+    assert gateway.procedures() == [
+        CREATE_LINK,
+        DEVICE_CLEAR,
+        DEVICE_WRITE,
+        DEVICE_LOCAL,
+        DESTROY_LINK,
+    ]
