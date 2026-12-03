@@ -347,6 +347,10 @@ READ_BYTE = "ZRDWR?"
 # answered in a message of its own, and every answer must be read: the
 # analyzer takes no command while one waits.
 READS_PER_MESSAGE = 8
+# How long drain() waits for each answer left waiting, and the most it
+# reads.
+DRAIN_TIMEOUT_S = 0.5
+MAX_DRAINED = 100
 
 # The frequency diagnostics an 8560E answers.
 DIAGNOSTIC_QUERIES = tuple(
@@ -629,9 +633,10 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     def read_memory(self, addresses: range) -> bytes:
         """The bytes at `addresses`, which must be within one of
         READABLE_MEMORY.  Raises TimeoutError, after a device clear, which
-        presets, if an answer does not come.  Interrupted, it reads the
-        answers still waiting first; killed, it cannot, and the analyzer
-        then takes no command until they are read."""
+        presets, if an answer does not come.  Interrupted, or failing
+        otherwise, it reads the answers still waiting first (drain());
+        killed, it cannot, and the analyzer then takes no command until
+        they are read."""
         if (
             addresses.step != 1
             or not addresses
@@ -646,25 +651,48 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             )
         self.set(f"{SET_ADDRESS} {addresses.start}{TERMINATOR}")
         data = bytearray()
-        # Answers asked for and not yet read.
-        waiting = 0
         try:
             while (left := len(addresses) - len(data)) > 0:
-                waiting = min(left, READS_PER_MESSAGE)
-                self.write(f"{READ_BYTE}{TERMINATOR}" * waiting)
-                while waiting:
+                asked = min(left, READS_PER_MESSAGE)
+                self.write(f"{READ_BYTE}{TERMINATOR}" * asked)
+                for _ in range(asked):
                     data.append(int(self.read()))
-                    waiting -= 1
         except TimeoutError:
             self.settle()
             raise
-        except KeyboardInterrupt:
-            # An answer left waiting would stop the analyzer taking commands.
-            for _ in range(waiting):
-                self.read()
+        except BaseException:
+            # An answer left waiting would stop the analyzer taking
+            # commands.  How many wait is not known: a read interrupted
+            # may have taken its answer.
+            self.drain()
             raise
         self.check_errors("memory read failed")
         return bytes(data)
+
+    def drain(self) -> list[str]:
+        """Read the answers left waiting, DRAIN_TIMEOUT_S for each, until
+        none comes, and return them.  No device clear follows, which would
+        preset: the read that timed out is aborted, where the resource
+        can."""
+        resource = self._resource()
+        saved, resource.timeout = resource.timeout, DRAIN_TIMEOUT_S * MS_PER_S
+        answers = []
+        try:
+            for _ in range(MAX_DRAINED):
+                try:
+                    answers.append(self.read())
+                except TimeoutError:
+                    break
+            else:
+                logger.warning(
+                    "%s: still answering after %d answers read",
+                    self.resource_name,
+                    MAX_DRAINED,
+                )
+        finally:
+            resource.timeout = saved
+        self._abort()
+        return answers
 
     def dump_state(self) -> dict[str, str | None]:
         """Each of CALIBRATION_QUERIES, DIAGNOSTIC_QUERIES and STATE_QUERIES

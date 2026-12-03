@@ -1,5 +1,6 @@
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -811,22 +812,75 @@ def test_cli_dumprom_resumes_a_file_already_there(
     assert "ZSETADDR 0;" not in resource.written
 
 
+def failing_read(resource: Fake8560E, at: int, fail: Callable[[], str]) -> None:
+    """Make the resource's read number `at` call `fail` in its place."""
+    read, reads = resource.read, 0
+
+    def failing() -> str:
+        nonlocal reads
+        reads += 1
+        return fail() if reads == at else read()
+
+    resource.read = failing  # type: ignore[method-assign]
+
+
+def interrupt() -> str:
+    raise KeyboardInterrupt
+
+
 def test_read_memory_interrupted_reads_the_answers_still_waiting() -> None:
     spectrum, resource = analyzer()
     resource.memory = dict.fromkeys(range(16), 0)
-    read, reads = resource.read, 0
-
-    def interrupted() -> str:
-        nonlocal reads
-        reads += 1
-        if reads == 3:
-            raise KeyboardInterrupt
-        return read()
-
-    resource.read = interrupted  # type: ignore[method-assign]
+    saved = resource.timeout
+    failing_read(resource, 3, interrupt)
     with pytest.raises(KeyboardInterrupt):
         spectrum.read_memory(range(16))
     assert not resource.output
+    # No device clear: it would preset.
+    assert not resource.clears
+    assert resource.timeout == saved
+
+
+def test_read_memory_interrupted_in_a_read_that_took_its_answer() -> None:
+    """pyvisa-py drops the reply to a call that was interrupted, so one
+    answer fewer waits than was asked for."""
+    spectrum, resource = analyzer()
+    resource.memory = dict.fromkeys(range(16), 0)
+
+    def taken_then_interrupted() -> str:
+        resource.output.popleft()
+        raise KeyboardInterrupt
+
+    failing_read(resource, 3, taken_then_interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        spectrum.read_memory(range(16))
+    assert not resource.output
+    assert not resource.clears
+
+
+def test_read_memory_reads_the_answers_waiting_after_one_that_is_no_number() -> None:
+    spectrum, resource = analyzer()
+    resource.memory = dict.fromkeys(range(16), 0)
+
+    def garbled() -> str:
+        resource.output.popleft()
+        return "\n"
+
+    failing_read(resource, 3, garbled)
+    with pytest.raises(ValueError, match="invalid literal"):
+        spectrum.read_memory(range(16))
+    assert not resource.output
+    assert not resource.clears
+
+
+def test_drain_reads_what_waits_and_restores_the_timeout() -> None:
+    spectrum, resource = analyzer()
+    resource.output.extend(["255", "17"])
+    saved = resource.timeout
+    assert spectrum.drain() == ["255", "17"]
+    assert spectrum.drain() == []
+    assert resource.timeout == saved
+    assert not resource.clears
 
 
 def test_dump_state_leaves_out_the_queries_that_change_or_fail() -> None:
