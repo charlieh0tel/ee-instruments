@@ -34,8 +34,8 @@ uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml
 
 As a library: `from ee_instruments.keysight_mso import KeysightMSO`.  The
 package is typed (`py.typed`) and checked with `mypy --strict`.  Extras
-beyond the core drivers: `cal` (pandas, which no module of the package
-imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
+beyond the core drivers: `grab` (keysight_mso_grab), `plot`
+(rf_sensors/runs/).
 
 ## Instruments
 

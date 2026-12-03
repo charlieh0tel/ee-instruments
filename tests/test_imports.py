@@ -2,7 +2,7 @@
 
 The dependency list in pyproject.toml is derived from what the code imports,
 so importing everything is what verifies it; in particular the two modules
-under rf_sensors/runs are the only consumers of matplotlib and
+under rf_sensors/runs are the only consumers of matplotlib, pandas and
 pyarrow. Every module here is __main__-guarded, so importing them performs
 no I/O.
 """
