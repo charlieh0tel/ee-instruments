@@ -12,7 +12,7 @@ from fake_vxi11 import (
     FakeGateway,
 )
 
-from ee_instruments.hp_436a import HP436A, InvalidReading, NoReading
+from ee_instruments.hp_436a import HP436A, BadMessage, InvalidReading, NoReading
 
 RESOURCE = "TCPIP::gateway::gpib0,13::INSTR"
 # Output messages: status, range, mode, a five-character mantissa, the
@@ -108,13 +108,30 @@ def test_reading_is_fourteen_bytes_parsed() -> None:
         assert pm.reading()[0] == pytest.approx(1e-6)
 
 
-def test_a_message_that_does_not_parse_raises(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    meter = Meter(b"PKD-1234X-02\r\n")
-    with HP436A(FakeManager(meter), RESOURCE) as pm, pytest.raises(AssertionError):
-        pm.reading()
-    assert "failed to parse" in capsys.readouterr().err
+@pytest.mark.parametrize(
+    "message",
+    [
+        b"PKD-1234X-02\r\n",
+        b"PKD-1234E+02\r\n",
+        b"PKD-1234E-02\n\r",
+        b"PKD-12x4E-02\r\n",
+        b"PKD-1234E-0x\r\n",
+        b"XKD-1234E-02\r\n",
+        b"PXD-1234E-02\r\n",
+        b"PKX-1234E-02\r\n",
+    ],
+)
+def test_a_message_that_does_not_parse_raises_with_its_bytes(message: bytes) -> None:
+    meter = Meter(message)
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        with pytest.raises(BadMessage, match="not a 436A output message") as raised:
+            pm.reading()
+        assert raised.value.message == message
+
+
+def test_a_message_of_another_length_is_not_one() -> None:
+    with pytest.raises(BadMessage):
+        HP436A.ParseMessage(VALID_WATT[:-1])
 
 
 def test_no_output_message_is_no_reading_not_a_timeout() -> None:
