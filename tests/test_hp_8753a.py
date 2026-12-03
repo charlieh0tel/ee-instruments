@@ -15,15 +15,19 @@ from ee_instruments.hp_8753a import (
     DECIMAL,
     HP8753A,
     PRESET_WAIT_S,
+    CwTimeSweep,
     ListSegment,
     MarkerState,
+    PowerSweep,
     Search,
     block_points,
     block_size,
     comments,
+    cw_time_commands,
     frequency_list_commands,
     list_frequencies_hz,
     numbers,
+    power_sweep_commands,
     stimulus_commands,
 )
 from ee_instruments.hpgl import svg
@@ -1183,3 +1187,240 @@ def test_cli_list_sweep_refuses_a_segment_it_cannot_read(
     )
     with pytest.raises(SystemExit):
         hp_8753a.main(["list-sweep", segment])
+
+
+POWER_SWEEP: dict[str, Any] = {
+    "cw_hz": 1e9,
+    "start_dbm": -10.0,
+    "stop_dbm": 5.0,
+    "points": 51,
+    "if_bandwidth_hz": 300,
+}
+CW_TIME: dict[str, Any] = {
+    "cw_hz": 1e9,
+    "power_dbm": -5.0,
+    "points": 101,
+    "if_bandwidth_hz": 1000,
+}
+
+
+def test_a_power_sweep_is_selected_before_its_frequency_and_its_powers() -> None:
+    assert power_sweep_commands(PowerSweep(**POWER_SWEEP, sweep_time_s=2.0)) == [
+        "POWS",
+        "CWFREQ 1000000000.0",
+        "POIN 51",
+        "IFBW 300",
+        "STAR -10.0",
+        "STOP 5.0",
+        "SWET 2.0",
+    ]
+
+
+def test_a_cw_time_sweep_is_selected_before_its_frequency() -> None:
+    assert cw_time_commands(CwTimeSweep(**CW_TIME)) == [
+        "CWTIME",
+        "CWFREQ 1000000000.0",
+        "POIN 101",
+        "IFBW 1000",
+        "POWE -5.0",
+        "SWET 0.0",
+    ]
+
+
+def test_set_power_sweep_and_set_cw_time_sweep_send_wait_and_check() -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    vna.set_power_sweep(PowerSweep(**POWER_SWEEP))
+    commands = power_sweep_commands(PowerSweep(**POWER_SWEEP))
+    assert sent(resource, since) == [f"{c};" for c in commands] + CHECKED
+    since = len(resource.written)
+    vna.set_cw_time_sweep(CwTimeSweep(**CW_TIME, sweep_time_s=60.0))
+    assert sent(resource, since)[0] == "CWTIME;"
+    assert sent(resource, since)[-4:] == ["SWET 60.0;", *CHECKED]
+
+
+def test_a_power_sweep_that_does_not_go_up_is_not_one() -> None:
+    with pytest.raises(ValueError, match="not below stop"):
+        PowerSweep(**{**POWER_SWEEP, "start_dbm": 5.0})
+
+
+@pytest.mark.parametrize(
+    ("changes", "match"),
+    [
+        ({"cw_hz": 299e3}, "CW frequency"),
+        ({"cw_hz": 3.1e9}, "CW frequency"),
+        ({"start_dbm": -10.1}, "power"),
+        ({"stop_dbm": 25.1}, "power"),
+        ({"points": 100}, "points"),
+        ({"if_bandwidth_hz": 200}, "IF bandwidth"),
+        ({"sweep_time_s": 0.009}, "sweep time"),
+        ({"sweep_time_s": 86401.0}, "sweep time"),
+    ],
+)
+def test_a_power_sweep_the_analyzer_would_not_take_raises_before_sending(
+    changes: dict[str, Any], match: str
+) -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    with pytest.raises(ValueError, match=match):
+        vna.set_power_sweep(PowerSweep(**{**POWER_SWEEP, **changes}))
+    assert sent(resource, since) == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "match"),
+    [
+        ({"cw_hz": 0.0}, "CW frequency"),
+        ({"power_dbm": -10.1}, "power"),
+        ({"power_dbm": 25.1}, "power"),
+        ({"points": 2}, "points"),
+        ({"if_bandwidth_hz": 0}, "IF bandwidth"),
+        ({"sweep_time_s": 86401.0}, "sweep time"),
+    ],
+)
+def test_a_cw_time_sweep_the_analyzer_would_not_take_raises_before_sending(
+    changes: dict[str, Any], match: str
+) -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    with pytest.raises(ValueError, match=match):
+        vna.set_cw_time_sweep(CwTimeSweep(**{**CW_TIME, **changes}))
+    assert sent(resource, since) == []
+
+
+def test_sweeps_at_one_frequency_at_their_limits_are_taken() -> None:
+    vna, _ = analyzer()
+    limits = {"cw_hz": 300e3, "start_dbm": -10.0, "stop_dbm": 25.0}
+    vna.set_power_sweep(PowerSweep(**{**POWER_SWEEP, **limits}))
+    vna.set_cw_time_sweep(
+        CwTimeSweep(**{**CW_TIME, "cw_hz": 3e9, "power_dbm": 25.0}, sweep_time_s=0.01)
+    )
+    vna.set_cw_time_sweep(CwTimeSweep(**CW_TIME, sweep_time_s=86400.0))
+
+
+def test_cw_frequency() -> None:
+    vna, resource = analyzer()
+    resource.answers["CWFREQ"] = "  1.000000000000000E+09"
+    assert vna.cw_frequency_hz() == 1e9
+
+
+def one_frequency(mnemonic: str, start: str, stop: str) -> Fake8753A:
+    """An analyzer in a three-point sweep at one frequency."""
+    resource = Fake8753A()
+    resource.answers.update({**PRESET_ANSWERS, "LINFREQ": "0", mnemonic: "1"})
+    resource.answers.update({"STAR": start, "STOP": stop})
+    points(resource, "0.5,-0.25", "0.25,0", "0,0.125")
+    return resource
+
+
+@pytest.mark.parametrize(
+    ("mnemonic", "start", "stop", "values"),
+    [
+        ("POWS", "-1.0E+01", "5.0E+00", [-10.0, -2.5, 5.0]),
+        ("CWTIME", "0.0E+00", "2.0E+00", [0.0, 1.0, 2.0]),
+    ],
+)
+def test_stimulus_values_of_a_sweep_at_one_frequency_are_not_frequencies(
+    mnemonic: str, start: str, stop: str, values: list[float]
+) -> None:
+    resource = one_frequency(mnemonic, start, stop)
+    vna = HP8753A(FakeManager(resource), RESOURCE).open()
+    assert vna.stimulus_values() == values
+    with pytest.raises(ValueError, match="not a sweep over a frequency range"):
+        vna.frequencies_hz()
+
+
+def test_stimulus_values_of_a_frequency_sweep_are_its_frequencies() -> None:
+    vna, resource = analyzer()
+    resource.answers.update({**PRESET_ANSWERS, "STAR": "1E6", "STOP": "2E6"})
+    resource.answers["POIN"] = "3"
+    assert vna.stimulus_values() == [1e6, 1.5e6, 2e6]
+    resource.answers.update({"LINFREQ": "0", "LISFREQ": "1", "POIN": "2"})
+    resource.outputs["OUTPLIML"] = ["1.19E+08,-1,0,0\n1.34E+08,-1,0,0"]
+    assert vna.stimulus_values() == [119e6, 134e6]
+
+
+def test_cli_power_sweep_with_the_presets_other_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = cli(
+        monkeypatch, "power-sweep", "--cw", "1e9", "--start", "-10", "--stop", "5"
+    )
+    assert resource.written == [
+        "POWS;",
+        "CWFREQ 1000000000.0;",
+        "POIN 201;",
+        "IFBW 3000;",
+        "STAR -10.0;",
+        "STOP 5.0;",
+        "SWET 0.0;",
+        *CHECKED,
+    ]
+
+
+def test_cli_cw_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = cli(
+        monkeypatch,
+        *("cw-time", "--cw", "5e8", "--power", "-5", "--points", "401"),
+        *("--if-bandwidth", "100", "--sweep-time", "30"),
+    )
+    assert resource.written == [
+        "CWTIME;",
+        "CWFREQ 500000000.0;",
+        "POIN 401;",
+        "IFBW 100;",
+        "POWE -5.0;",
+        "SWET 30.0;",
+        *CHECKED,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("mnemonic", "start", "stop", "lines"),
+    [
+        (
+            "POWS",
+            "-10",
+            "5",
+            ["# stimulus (dBm), real, imaginary", "-10.0 0.5 -0.25", "-2.5 0.25 0.0"],
+        ),
+        (
+            "CWTIME",
+            "0",
+            "2",
+            ["# stimulus (s), real, imaginary", "0.0 0.5 -0.25", "1.0 0.25 0.0"],
+        ),
+        (
+            "LINFREQ",
+            "1E6",
+            "2E6",
+            [
+                "# stimulus (Hz), real, imaginary",
+                "1000000.0 0.5 -0.25",
+                "1500000.0 0.25 0.0",
+            ],
+        ),
+    ],
+)
+def test_cli_trace_prints_each_points_stimulus_value_in_the_sweeps_unit(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mnemonic: str,
+    start: str,
+    stop: str,
+    lines: list[str],
+) -> None:
+    cli(monkeypatch, "trace", resource=one_frequency(mnemonic, start, stop))
+    assert capsys.readouterr().out.splitlines()[:3] == lines
+
+
+@pytest.mark.parametrize("mnemonic", ["POWS", "CWTIME"])
+def test_cli_touchstone_refuses_a_sweep_at_one_frequency_before_sweeping(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mnemonic: str
+) -> None:
+    resource = one_frequency(mnemonic, "0", "2")
+    file = tmp_path / "dut.s1p"
+    with pytest.raises(ValueError, match="not a sweep over a frequency range"):
+        cli(monkeypatch, "touchstone", str(file), resource=resource)
+    assert "OPC?;SING;" not in resource.written
+    assert not file.exists()

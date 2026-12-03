@@ -43,6 +43,13 @@ manual's valid characters (p. 11-11) do not include.
   empties the list or reads its length, so the caller says how many
   segments it has, to be deleted first (`SEDI 1;SDEL;` each); a preset
   empties it (table A-1).
+- set_power_sweep() and set_cw_time_sweep() select POWS or CWTIME before
+  CWFREQ, which would itself select the CW time sweep (p. 3-5).  In a
+  power sweep STAR and STOP are powers, dBm (p. 3-10); in a CW time sweep
+  the points are evenly apart over the sweep time (p. 3-10), and the
+  preset's start time is 0 (table A-1).  stimulus_values() is then each
+  point's dBm or seconds, worked out from STAR?, STOP? and POIN?;
+  frequencies_hz() refuses both sweeps, and so does the Touchstone file.
 - S11, S21, S12 and S22 switch an HP 85046A/B S-parameter test set, which
   TESS? reports (appendix B).  With another test set S12 and S22 are for
   a device reversed by hand (p. 4-5), so measure_each() refuses forward
@@ -78,7 +85,11 @@ The manual does not say, so to check on an instrument:
   leave anything but a queued error behind;
 - what SDEL does to an empty frequency list, and whether SEDI of a segment
   there is not queues an error; whether POIN? in a list sweep answers the
-  list's total (p. 3-4 says the points displayed are the total).
+  list's total (p. 3-4 says the points displayed are the total);
+- whether STAR? and STOP? answer dBm in a power sweep and seconds, from 0
+  to the sweep time, in a CW time sweep, as appendix A's note 2 has their
+  ranges; whether a power sweep can go down, which set_power_sweep()
+  refuses; whether STAR above the stop it replaces is taken.
 
 As a command, `hp_8753a VERB`: see main().
 """
@@ -456,6 +467,79 @@ def frequency_list_commands(
     return [*sent, EDIT_DONE, SWEEPS[Sweep.LIST]]
 
 
+# The power and CW time sweeps (p. 3-5, 3-10; appendix A, MENU).
+# The sweeps at one frequency.
+ONE_FREQUENCY = frozenset({Sweep.POWER, Sweep.CW_TIME})
+# What a sweep's stimulus values are in; Hz for the others.
+STIMULUS_UNITS = {Sweep.POWER: "dBm", Sweep.CW_TIME: "s"}
+FREQUENCY_UNIT = "Hz"
+
+
+@dataclass(frozen=True, kw_only=True)
+class PowerSweep:
+    """A sweep of the source's power at one frequency, to make.  Raises
+    ValueError for one that does not go up."""
+
+    cw_hz: float
+    start_dbm: float
+    stop_dbm: float
+    points: int
+    if_bandwidth_hz: int
+    # None is the fastest the analyzer can make it.
+    sweep_time_s: float | None = None
+
+    def __post_init__(self) -> None:
+        if not self.start_dbm < self.stop_dbm:
+            raise ValueError(
+                f"start {self.start_dbm} dBm not below stop {self.stop_dbm} dBm"
+            )
+
+
+@dataclass(frozen=True, kw_only=True)
+class CwTimeSweep:
+    """A sweep of time at one frequency and power, to make: `points`
+    samples evenly over the sweep time (p. 3-10)."""
+
+    cw_hz: float
+    power_dbm: float
+    points: int
+    if_bandwidth_hz: int
+    # None is the fastest the analyzer can make it.
+    sweep_time_s: float | None = None
+
+
+def _sweep_time_command(sweep_time_s: float | None) -> str:
+    return SWEEP_TIME_S.command(FASTEST_S if sweep_time_s is None else sweep_time_s)
+
+
+def power_sweep_commands(sweep: PowerSweep) -> list[str]:
+    """The power sweep first: CWFREQ in another sweep selects the CW time
+    sweep (p. 3-5), and STAR and STOP are then powers.  The sweep time
+    last, since the others lengthen it."""
+    return [
+        SWEEPS[Sweep.POWER],
+        CW_FREQUENCY_HZ.command(sweep.cw_hz),
+        POINT_COUNT.command(sweep.points),
+        IF_BANDWIDTH_HZ.command(sweep.if_bandwidth_hz),
+        START.command(sweep.start_dbm),
+        STOP.command(sweep.stop_dbm),
+        _sweep_time_command(sweep.sweep_time_s),
+    ]
+
+
+def cw_time_commands(sweep: CwTimeSweep) -> list[str]:
+    """The CW time sweep first, as a power sweep's commands are; the
+    sweep time last."""
+    return [
+        SWEEPS[Sweep.CW_TIME],
+        CW_FREQUENCY_HZ.command(sweep.cw_hz),
+        POINT_COUNT.command(sweep.points),
+        IF_BANDWIDTH_HZ.command(sweep.if_bandwidth_hz),
+        POWER_DBM.command(sweep.power_dbm),
+        _sweep_time_command(sweep.sweep_time_s),
+    ]
+
+
 class HP8753A(MessageInstrument, NetworkAnalyzer):
     # Appendix A's ranges.
     FREQUENCY_RANGE_HZ = (300e3, 3e9)
@@ -775,6 +859,76 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             )
         self.set(*frequency_list_commands(segments, existing=existing))
 
+    def _check_one_frequency(
+        self,
+        *,
+        cw_hz: float,
+        powers_dbm: Sequence[float],
+        points: int,
+        if_bandwidth_hz: int,
+        sweep_time_s: float | None,
+    ) -> None:
+        """Raises ValueError for what a sweep at one frequency has outside
+        appendix A's ranges."""
+        low, high = self.FREQUENCY_RANGE_HZ
+        if not low <= cw_hz <= high:
+            raise ValueError(f"CW frequency {cw_hz} Hz not from {low} to {high}")
+        least, most = self.POWER_RANGE_DBM
+        for power_dbm in powers_dbm:
+            if not least <= power_dbm <= most:
+                raise ValueError(f"power {power_dbm} dBm not from {least} to {most}")
+        if points not in self.POINTS:
+            raise ValueError(f"{points} points: not one of {sorted(self.POINTS)}")
+        if if_bandwidth_hz not in self.IF_BANDWIDTHS_HZ:
+            raise ValueError(
+                f"IF bandwidth {if_bandwidth_hz} Hz: not one of"
+                f" {sorted(self.IF_BANDWIDTHS_HZ)}"
+            )
+        shortest, longest = self.SWEEP_TIME_RANGE_S
+        if sweep_time_s is not None and not shortest <= sweep_time_s <= longest:
+            raise ValueError(
+                f"sweep time {sweep_time_s} s not from {shortest} to {longest}"
+            )
+
+    def set_power_sweep(self, sweep: PowerSweep) -> None:
+        """Raises ValueError outside the analyzer's limits, before
+        anything is sent."""
+        self._check_one_frequency(
+            cw_hz=sweep.cw_hz,
+            powers_dbm=(sweep.start_dbm, sweep.stop_dbm),
+            points=sweep.points,
+            if_bandwidth_hz=sweep.if_bandwidth_hz,
+            sweep_time_s=sweep.sweep_time_s,
+        )
+        self.set(*power_sweep_commands(sweep))
+
+    def set_cw_time_sweep(self, sweep: CwTimeSweep) -> None:
+        """Raises ValueError outside the analyzer's limits, before
+        anything is sent."""
+        self._check_one_frequency(
+            cw_hz=sweep.cw_hz,
+            powers_dbm=(sweep.power_dbm,),
+            points=sweep.points,
+            if_bandwidth_hz=sweep.if_bandwidth_hz,
+            sweep_time_s=sweep.sweep_time_s,
+        )
+        self.set(*cw_time_commands(sweep))
+
+    def cw_frequency_hz(self) -> float:
+        """The frequency of a power or CW time sweep."""
+        return self.get(CW_FREQUENCY_HZ)
+
+    def stimulus_values(self) -> list[float]:
+        """Each point's stimulus value, in the sweep's unit
+        (STIMULUS_UNITS): dBm in a power sweep; seconds in a CW time
+        sweep; Hz, as frequencies_hz(), in the others.  In a power or CW
+        time sweep they are evenly apart from the start to the stop read
+        back."""
+        state = self.stimulus()
+        if state.sweep in ONE_FREQUENCY:
+            return spaced(Sweep.LINEAR, state.start, state.stop, state.points)
+        return self.frequencies_hz()
+
 
 def comments(
     *,
@@ -946,6 +1100,38 @@ def _list_sweep(vna: HP8753A, args: argparse.Namespace) -> None:
     vna.set_frequency_list(args.segments, existing=args.existing)
 
 
+def _power_sweep(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.set_power_sweep(
+        PowerSweep(
+            cw_hz=args.cw,
+            start_dbm=args.start,
+            stop_dbm=args.stop,
+            points=args.points,
+            if_bandwidth_hz=args.if_bandwidth,
+            sweep_time_s=args.sweep_time,
+        )
+    )
+
+
+def _cw_time(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.set_cw_time_sweep(
+        CwTimeSweep(
+            cw_hz=args.cw,
+            power_dbm=args.power,
+            points=args.points,
+            if_bandwidth_hz=args.if_bandwidth,
+            sweep_time_s=args.sweep_time,
+        )
+    )
+
+
+def _trace(vna: HP8753A, args: argparse.Namespace) -> None:
+    unit = STIMULUS_UNITS.get(vna.stimulus().sweep, FREQUENCY_UNIT)
+    print(f"# stimulus ({unit}), real, imaginary")
+    for value, point in zip(vna.stimulus_values(), vna.data(), strict=True):
+        print(value, point.real, point.imag)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 8753A network analyzer, by HP-IB.  Settings are"
@@ -1081,6 +1267,32 @@ def main(argv: list[str] | None = None) -> int:
         " as after a preset)",
     )
     verb.set_defaults(act=_list_sweep)
+    verb = verbs.add_parser(
+        "power-sweep", help="set a sweep of source power at one frequency"
+    )
+    verb.add_argument("--start", type=float, required=True, metavar="DBM")
+    verb.add_argument("--stop", type=float, required=True, metavar="DBM")
+    verb.set_defaults(act=_power_sweep)
+    one_frequency = [verb]
+    verb = verbs.add_parser("cw-time", help="set a sweep of time at one frequency")
+    verb.add_argument("--power", type=float, default=PRESET_POWER_DBM, metavar="DBM")
+    verb.set_defaults(act=_cw_time)
+    one_frequency.append(verb)
+    for verb in one_frequency:
+        verb.add_argument("--cw", type=float, required=True, metavar="HZ")
+        verb.add_argument("--points", type=int, default=PRESET_POINTS)
+        verb.add_argument(
+            "--if-bandwidth", type=int, default=PRESET_IF_BANDWIDTH_HZ, metavar="HZ"
+        )
+        verb.add_argument(
+            "--sweep-time", type=float, metavar="S", help="default: the fastest"
+        )
+    verb = verbs.add_parser(
+        "trace",
+        help="print the trace last swept: a point's stimulus value (Hz, dBm"
+        " in a power sweep, s in a CW time sweep), real and imaginary parts",
+    )
+    verb.set_defaults(act=_trace)
 
     args = parser.parse_args(argv)
     with HP8753A(pyvisa.ResourceManager("@py"), args.analyzer) as vna:
