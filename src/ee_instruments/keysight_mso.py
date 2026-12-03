@@ -233,13 +233,17 @@ class ChannelSetup:
             raise ValueError("no AC coupling at 50 ohm")
 
     def commands(self, channel: int) -> list[str]:
-        """Impedance and probe first: either can change the scale.  Raises
+        """Impedance and probe before the scale, which either can change.  Raises
         ValueError for a channel the scope lacks."""
         probe = [] if self.probe is None else [_probe(channel).command(self.probe)]
+        impedance = _impedance(channel).command(self.impedance)
+        coupling = _coupling(channel).command(self.coupling)
+        # The scope refuses 50 ohm while AC coupled (-221), so DC coupling
+        # goes before 50 ohm, and 1 Mohm before either coupling.
+        fifty = self.impedance == Impedance.FIFTY
         return [
-            _impedance(channel).command(self.impedance),
+            *([coupling, impedance] if fifty else [impedance, coupling]),
             *probe,
-            _coupling(channel).command(self.coupling),
             _bandwidth_limit(channel).command(self.bandwidth_limit),
             _scale(channel).command(self.scale_v),
             _offset(channel).command(self.offset_v),

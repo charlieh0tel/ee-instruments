@@ -439,6 +439,11 @@ def test_refused_thresholds_raise() -> None:
         scope.edge(2)
 
 
+def test_one_megohm_goes_before_the_coupling() -> None:
+    commands = ChannelSetup(scale_v=1.0, coupling=Coupling.AC).commands(1)
+    assert commands[:2] == [":CHANnel1:IMPedance ONEMeg", ":CHANnel1:COUPling AC"]
+
+
 def test_set_channel_sends_each_setting_and_reads_nothing_back() -> None:
     scope, resource = opened()
     setup = ChannelSetup(
@@ -452,9 +457,9 @@ def test_set_channel_sends_each_setting_and_reads_nothing_back() -> None:
     )
     scope.set_channel(setup, channel=3)
     assert resource.written == [
+        ":CHANnel3:COUPling DC",
         ":CHANnel3:IMPedance FIFTy",
         ":CHANnel3:PROBe 10.0",
-        ":CHANnel3:COUPling DC",
         ":CHANnel3:BWLimit ON",
         ":CHANnel3:SCALe 0.123456",
         ":CHANnel3:OFFSet -0.25",
