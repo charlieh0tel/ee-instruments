@@ -6,6 +6,7 @@ from typing import Any
 import numpy as np
 import pytest
 import pyvisa
+from fake_scope import REMOTE, RUN, SETTINGS_CONFLICT, FakeScope
 from fake_scpi import (
     MAX_OFFSET_V,
     UNDEFINED_HEADER,
@@ -77,7 +78,15 @@ def no_waits(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def opened() -> tuple[KeysightMSO, FakeResource]:
+    """A scope stopped, its remote interface enabled."""
     resource = FakeResource(echo=like_a_scope)
+    resource.answers[CONDITION] = f"+{REMOTE}"
+    return KeysightMSO(FakeManager(resource), RESOURCE).open(), resource
+
+
+def acquiring(work_polls: int = 0) -> tuple[KeysightMSO, FakeScope]:
+    """A scope whose state follows its acquisitions."""
+    resource = FakeScope(work_polls)
     return KeysightMSO(FakeManager(resource), RESOURCE).open(), resource
 
 
@@ -93,6 +102,10 @@ def queries(resource: FakeResource) -> list[str]:
 
 # What set() asks after its commands: nothing of the settings.
 SET_QUERIES = ["*OPC?", "SYST:ERR?"]
+CONDITION = ":OPERegister:CONDition?"
+# What end_acquisition() writes to a scope stopped with its remote interface
+# enabled.
+ENDED = [CONDITION, ":STOP", CONDITION]
 
 
 def scope_answering(header: str, answer: str) -> tuple[KeysightMSO, FakeResource]:
@@ -772,12 +785,76 @@ def test_acquire_single_waits_for_the_trigger_then_the_end() -> None:
 
 
 def test_acquire_single_stops_when_nothing_triggers() -> None:
-    scope, resource = opened()
-    resource.answers[":TER?"] = "+0"
+    scope, resource = acquiring()
     assert not scope.acquire_single(wait_s=0.01)
-    assert resource.written[-1] == ":STOP"
-    assert ":OPERegister:CONDition?" not in resource.written
+    assert not resource.armed
+    assert resource.written[-2:] == [":STOP", CONDITION]
     assert "*OPC?" not in resource.written
+
+
+def test_acquire_single_ends_a_part_of_the_segments_before_returning() -> None:
+    # Stopped with segments acquired, the scope works on them with its
+    # remote interface disabled: a command sent then is refused and *OPC?
+    # is not answered.
+    scope, resource = acquiring(work_polls=3)
+    resource.triggers_once = True
+    assert not scope.acquire_single(wait_s=0.01)
+    assert SETTINGS_CONFLICT not in resource.errors
+    assert resource.disabled_polls == 0
+    scope.set_real_time()
+    assert scope.acquire_mode() is AcquireMode.REAL_TIME
+    assert not resource.errors
+
+
+def test_acquire_single_cancelled_ends_the_acquisition() -> None:
+    scope, resource = acquiring()
+    assert not scope.acquire_single(wait_s=60, cancelled=lambda: True)
+    assert not resource.armed
+    assert ":STOP" in resource.written
+
+
+def test_end_acquisition_stops_an_armed_scope_by_status_queries_alone() -> None:
+    scope, resource = acquiring()
+    scope.single()
+    scope.end_acquisition()
+    assert not resource.armed
+    assert resource.written == [":SING", CONDITION, ":STOP", CONDITION]
+
+
+def test_end_acquisition_waits_for_the_remote_interface_before_stopping() -> None:
+    scope, resource = acquiring(work_polls=2)
+    scope.single()
+    resource.finish()
+    scope.end_acquisition()
+    assert resource.written == [
+        ":SING",
+        CONDITION,
+        CONDITION,
+        CONDITION,
+        ":STOP",
+        CONDITION,
+    ]
+    assert SETTINGS_CONFLICT not in resource.errors
+
+
+def test_end_acquisition_is_bounded() -> None:
+    scope, resource = opened()
+    resource.answers[CONDITION] = f"+{RUN}"
+    with pytest.raises(TimeoutError, match="acquisition not ended.*condition 8"):
+        scope.end_acquisition(wait_s=0.01)
+    assert ":STOP" not in resource.written
+    assert "*OPC?" not in resource.written
+
+
+def test_a_mode_change_ends_an_armed_acquisition_first() -> None:
+    # Without it, set()'s *OPC? is left waiting on the acquisition.
+    scope, resource = acquiring()
+    scope.single()
+    scope.set_real_time()
+    assert not resource.armed
+    scope.single()
+    scope.set_segmented(2)
+    assert scope.acquire_mode() is AcquireMode.SEGMENTED
 
 
 # As a 4054A answered, in ASCii format.
@@ -1139,6 +1216,7 @@ def test_set_segmented_sends_each_setting_and_reads_nothing_back() -> None:
     scope, resource = opened()
     scope.set_segmented(500)
     assert resource.written == [
+        *ENDED,
         ":ACQuire:TYPE NORMal",
         ":ACQuire:MODE SEGMented",
         ":ACQuire:SEGMented:COUNt 500",
@@ -1166,7 +1244,7 @@ def test_segments_reads_fewer_than_were_asked_for() -> None:
 def test_set_real_time() -> None:
     scope, resource = opened()
     scope.set_real_time()
-    assert resource.written == [":ACQuire:MODE RTIMe", *SET_QUERIES]
+    assert resource.written == [*ENDED, ":ACQuire:MODE RTIMe", *SET_QUERIES]
     assert resource.answers[":ACQuire:MODE?"] == "RTIM"
     assert scope.acquire_mode() is AcquireMode.REAL_TIME
 

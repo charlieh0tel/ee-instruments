@@ -11,6 +11,8 @@ values the scope would not take.
 What starts or stops an acquisition, starts a mask test or switches the
 waveform generator's output is written without `*OPC?`, which may not answer
 until an acquisition ends: over USB a query left waiting wedges the scope.
+end_acquisition() stops the scope and waits, by status queries alone, until
+it takes commands again; the acquisition mode's setters call it first.
 
 Commands are from the Keysight InfiniiVision 4000 X-Series Oscilloscopes
 Programmer's Guide (2025), third_party/keysight/.
@@ -27,7 +29,7 @@ import argparse
 import math
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
 from pathlib import Path
@@ -65,8 +67,12 @@ CHANNELS = range(1, 5)
 PODS = (1, 2)
 # Between status polls while waiting for an acquisition.
 POLL_S = 0.25
-# After stopping an acquisition that never triggered, before anything else.
+# After :STOP, before the status is polled: the scope has then begun to work
+# on what it acquired.
 STOP_SETTLE_S = 0.5
+# Longest end_acquisition() waits for the scope to stop and its remote
+# interface to be enabled.
+END_ACQUISITION_S = 60.0
 # :OPERegister:CONDition? bit 3, set while the scope is acquiring.
 RUN_BIT = 1 << 3
 # Bit 4, set while the remote interface is enabled (programmer's guide,
@@ -1292,12 +1298,14 @@ class KeysightMSO(ScpiInstrument):
 
     def set_segmented(self, segments: int) -> None:
         """Normal acquisition into this many memory segments, a trigger
-        each.  segments() is how many the scope took."""
+        each, any acquisition ended first (end_acquisition()).  segments()
+        is how many the scope took."""
         if segments not in SEGMENTS_RANGE:
             raise ValueError(
                 f"segments must be {SEGMENTS_RANGE[0]} to {SEGMENTS_RANGE[-1]}, "
                 f"not {segments}"
             )
+        self.end_acquisition()
         self.set(
             ACQUIRE_TYPE.command(AcquireType.NORMAL),
             ACQUIRE_MODE.command(AcquireMode.SEGMENTED),
@@ -1305,7 +1313,9 @@ class KeysightMSO(ScpiInstrument):
         )
 
     def set_real_time(self) -> None:
-        """Leave segmented memory for a record a trigger."""
+        """Leave segmented memory for a record a trigger, any acquisition
+        ended first (end_acquisition())."""
+        self.end_acquisition()
         self.set(ACQUIRE_MODE.command(AcquireMode.REAL_TIME))
 
     def acquire_mode(self) -> AcquireMode:
@@ -1337,30 +1347,67 @@ class KeysightMSO(ScpiInstrument):
     def run_state(self) -> RunState:
         return RunState(self.query(":RSTate?"))
 
-    def acquire_single(self, wait_s: float) -> bool:
+    def acquire_single(
+        self, wait_s: float, *, cancelled: Callable[[], bool] | None = None
+    ) -> bool:
         """:SINGle, then wait up to wait_s for it to trigger and finish.
 
         Polls :TER? and :OPERegister:CONDition?, which answer at once: over
         USB a query left waiting, as *OPC? would be, wedges the scope.
         It has finished when it is no longer running and the remote
         interface is enabled again.
-        Returns False if nothing triggered in time, the scope then stopped.
+        Returns False if it did not finish in time, or `cancelled`, asked
+        between polls, answered True; the acquisition is then ended
+        (end_acquisition()), whatever it had acquired.
         """
         self.query(":TER?")  # clear the trigger event latch
         self.single()
         deadline = time.monotonic() + wait_s
         triggered = False
         while time.monotonic() < deadline:
+            if cancelled is not None and cancelled():
+                break
             time.sleep(POLL_S)
             triggered |= bool(int(self.query(":TER?")))
             if not triggered:
                 continue
-            condition = int(self.query(":OPERegister:CONDition?"))
+            condition = self._condition()
             if condition & REMOTE_BIT and not condition & RUN_BIT:
                 return True
+        self.end_acquisition()
+        return False
+
+    def end_acquisition(self, wait_s: float = END_ACQUISITION_S) -> None:
+        """Stop acquiring, and wait until the scope takes commands again.
+
+        :STOP, sent once the remote interface is enabled (while it is
+        disabled the scope refuses a command, -221), then
+        :OPERegister:CONDition? polled until the scope is not running and
+        the interface is enabled: stopped with segments acquired, the scope
+        works on them with the interface disabled.  Only that status query
+        is sent: it answers whatever the scope is doing, and *OPC? may not.
+        Raises TimeoutError if the scope is not so within wait_s.
+        """
+        deadline = time.monotonic() + wait_s
+        self._await_condition(REMOTE_BIT, REMOTE_BIT, deadline)
         self.stop()
         time.sleep(STOP_SETTLE_S)
-        return False
+        self._await_condition(RUN_BIT | REMOTE_BIT, REMOTE_BIT, deadline)
+
+    def _condition(self) -> int:
+        """The operation status condition register."""
+        return int(self.query(":OPERegister:CONDition?"))
+
+    def _await_condition(self, mask: int, value: int, deadline: float) -> None:
+        """Poll the condition register until its `mask` bits are `value`;
+        raises TimeoutError once time.monotonic() passes `deadline`."""
+        while (condition := self._condition()) & mask != value:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(
+                    f"{self.resource_name}: acquisition not ended, "
+                    f"operation status condition {condition}"
+                )
+            time.sleep(POLL_S)
 
     def setup_waveform(self, channel: int) -> None:
         """Waveform transfers from an analog channel: signed 16-bit words,

@@ -16,7 +16,9 @@ running eye test is turned off over SCPI. segments refuses to start while the
 mask test is on, waits for the capture by polling status queries that answer
 at once (KeysightMSO.acquire_single), and fetches waveform data only once the
 capture is complete. A setting the scope refuses stops the run; none is read
-back.
+back. However the capture ends (Ctrl-C too, taken between queries), the
+acquisition is ended and the scope leaves segmented memory, unless a query
+went unanswered: then nothing more is sent.
 
   canfd_trigger_check.py segments 1M 2M --trigger glitch --scope $R -o runs
   canfd_trigger_check.py analyze runs/trig-glitch-....npz
@@ -28,10 +30,12 @@ import contextlib
 import csv
 import io
 import math
+import signal
 import sys
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
+from types import FrameType
 from typing import Any
 
 import numpy as np
@@ -134,13 +138,37 @@ def setup_capture(
     scope.check_probe(args.channel, probe)
 
 
-def acquire(scope: KeysightMSO, nseg: int, wait_s: float) -> int:
+@contextlib.contextmanager
+def interrupt_flag() -> Iterator[Callable[[], bool]]:
+    """Within, Ctrl-C sets a flag, which the function yielded answers,
+    instead of raising KeyboardInterrupt: raised inside a query, that would
+    leave the answer unread, to be taken for the next query's."""
+    interrupted = False
+
+    def on_sigint(signum: int, frame: FrameType | None) -> None:
+        nonlocal interrupted
+        interrupted = True
+
+    previous = signal.signal(signal.SIGINT, on_sigint)
+    try:
+        yield lambda: interrupted
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+def acquire(
+    scope: KeysightMSO,
+    nseg: int,
+    wait_s: float,
+    cancelled: Callable[[], bool] | None = None,
+) -> int:
     """A single acquisition (KeysightMSO.acquire_single).
 
-    Returns the number of segments captured: 0 if nothing triggered within
-    wait_s (the scope is then stopped and nothing is fetched).
+    Returns the number of segments captured: 0 if they did not all trigger
+    within wait_s, or `cancelled` answered True (the acquisition is then
+    ended and nothing is fetched).
     """
-    if not scope.acquire_single(wait_s):
+    if not scope.acquire_single(wait_s, cancelled=cancelled):
         return 0
     n = scope.segment_count()
     if n != nseg:
@@ -149,14 +177,21 @@ def acquire(scope: KeysightMSO, nseg: int, wait_s: float) -> int:
 
 
 def fetch(
-    scope: KeysightMSO, channel: int, nseg: int
+    scope: KeysightMSO,
+    channel: int,
+    nseg: int,
+    cancelled: Callable[[], bool] | None = None,
 ) -> tuple[FloatArray, FloatArray, FloatArray]:
-    """(times, volts per segment, time tags) for the completed acquisition."""
+    """(times, volts per segment, time tags) for the completed acquisition.
+    Raises KeyboardInterrupt, between segments, once `cancelled` answers
+    True."""
     scope.setup_waveform(channel)
     segs: list[FloatArray] = []
     tags: list[float] = []
     first: Preamble | None = None
     for i in range(1, nseg + 1):
+        if cancelled is not None and cancelled():
+            raise KeyboardInterrupt
         scope.select_segment(i)
         p = scope.waveform_preamble()
         timing = (p.points, p.x_increment, p.x_origin, p.x_reference)
@@ -654,6 +689,40 @@ def suggest_at(args: argparse.Namespace) -> int:
     return 0
 
 
+def capture(
+    scope: KeysightMSO, args: argparse.Namespace, sign: int, window: Window
+) -> tuple[FloatArray, FloatArray, FloatArray] | None:
+    """Set up, acquire and fetch the segments: (times, volts per segment,
+    time tags), or None if they did not all trigger in time.
+
+    However it ends, Ctrl-C (taken between queries) and exceptions too, the
+    acquisition is ended and the scope leaves segmented memory
+    (KeysightMSO.set_real_time).  Not after a TimeoutError: the scope left
+    a query unanswered, and nothing more is sent to it.
+    """
+    answering = True
+    with interrupt_flag() as interrupted:
+        try:
+            setup_capture(scope, args, sign, window)
+            n = acquire(scope, args.segments, args.wait, interrupted)
+            if interrupted():
+                raise KeyboardInterrupt
+            if not n:
+                return None
+            return fetch(scope, args.channel, n, interrupted)
+        except TimeoutError:
+            answering = False
+            print(
+                "the scope left a query unanswered: nothing more sent; it is "
+                "left as it is, in segmented memory",
+                file=sys.stderr,
+            )
+            raise
+        finally:
+            if answering:
+                scope.set_real_time()
+
+
 def segments(args: argparse.Namespace) -> int:
     sign = -1 if args.polarity == "L-H" else 1
     window = args.window or brs_window(
@@ -671,15 +740,14 @@ def segments(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-        try:
-            setup_capture(scope, args, sign, window)
-            n = acquire(scope, args.segments, args.wait)
-            if not n:
-                print(f"no capture in {args.wait:g} s: nothing triggered")
-                return 2
-            t, segs, tags = fetch(scope, args.channel, n)
-        finally:
-            scope.set_real_time()
+        captured = capture(scope, args, sign, window)
+        if captured is None:
+            print(
+                f"no capture in {args.wait:g} s: fewer than {args.segments} "
+                "segments triggered"
+            )
+            return 2
+        t, segs, tags = captured
     stamp = time.strftime("%y%m%d-%H%M%S")
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
