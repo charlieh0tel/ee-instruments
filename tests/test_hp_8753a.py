@@ -30,7 +30,7 @@ from ee_instruments.network_analyzer import (
     StimulusState,
     Sweep,
 )
-from ee_instruments.scpi import ScpiError
+from ee_instruments.scpi import InstrumentError
 
 RESOURCE = "TCPIP::gateway::gpib0,16::INSTR"
 # What set() sends after its commands: the wait, then the error queue and
@@ -164,7 +164,7 @@ def test_a_stimulus_at_its_limits_is_taken(changes: dict[str, Any]) -> None:
 def test_a_queued_error_raises() -> None:
     vna, resource = analyzer()
     resource.errors.append('44,"CAUTION: NO CALIBRATION CURRENTLY IN PROGRESS"')
-    with pytest.raises(ScpiError, match="settings refused.*NO CALIBRATION"):
+    with pytest.raises(InstrumentError, match="settings refused.*NO CALIBRATION"):
         vna.set_correction(True)
 
 
@@ -172,7 +172,7 @@ def test_an_unknown_mnemonic_raises_and_its_syntax_error_is_cleared() -> None:
     vna, resource = analyzer()
     resource.unknown.add("AUTO")
     clears = resource.clears
-    with pytest.raises(ScpiError) as raised:
+    with pytest.raises(InstrumentError) as raised:
         vna.autoscale()
     assert raised.value.errors == [SYNTAX_ERROR, "event status: syntax error"]
     assert resource.clears == clears + 1
@@ -183,7 +183,7 @@ def test_an_unknown_mnemonic_raises_and_its_syntax_error_is_cleared() -> None:
 def test_an_error_queue_that_never_empties_raises() -> None:
     vna, resource = analyzer()
     resource._do = lambda command: resource.output.append('5,"STUCK"')  # type: ignore[method-assign]
-    with pytest.raises(ScpiError, match="never emptied"):
+    with pytest.raises(InstrumentError, match="never emptied"):
         vna.errors()
 
 
@@ -389,7 +389,7 @@ def test_a_sweep_that_does_not_finish_times_out_and_settles() -> None:
 def test_an_error_in_a_sweep_raises() -> None:
     vna, resource = analyzer()
     resource.errors.append('7,"PHASE LOCK LOST"')
-    with pytest.raises(ScpiError, match="sweep failed.*PHASE LOCK LOST"):
+    with pytest.raises(InstrumentError, match="sweep failed.*PHASE LOCK LOST"):
         vna.sweep(wait_s=1.0)
 
 
