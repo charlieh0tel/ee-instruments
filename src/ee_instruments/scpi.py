@@ -461,8 +461,15 @@ class Connection:
             raise TimeoutError(f"{self.resource_name}: {command}") from error
 
     def clear(self) -> None:
-        """Device clear: ends a pending measurement, empties the output queue."""
-        self._resource().clear()
+        """Device clear: ends a pending measurement, empties the output
+        queue.  A resource that has none (pyvisa-py's USB instrument) is
+        logged and left: what is cleared there is only what a read drops."""
+        try:
+            self._resource().clear()
+        except pyvisa.errors.VisaIOError as error:
+            if error.error_code != StatusCode.error_nonsupported_operation:
+                raise
+            logger.info("%s: the resource has no device clear", self.resource_name)
 
     def local(self) -> None:
         """The instrument back to its front panel (GPIB's go to local),
