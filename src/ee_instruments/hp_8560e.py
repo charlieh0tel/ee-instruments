@@ -10,8 +10,11 @@ goes in each message: the input buffer holds 64 characters.
 A SpectrumAnalyzer.  set_sweep() checks the sweep against the limits below,
 then sends each setting, waits (`DONE?`, answered once the commands before it
 are done) and raises InstrumentError if the analyzer lists an error (`ERR?`, which
-answers the error codes and clears them; chapter 9 says what each is).
-Nothing is read back.  sweep() reads what the analyzer has.
+answers the error codes and clears them; chapter 9 says what each is):
+a programming error, 100 to 199, or any other code that was not listed when
+the connection opened, as an unlocked oscillator (300 to 399) or a user
+error (900 to 999).  take_sweep() raises likewise.  Nothing is read back.
+sweep() reads what the analyzer has.
 
 take_sweep() selects single sweep (`SNGLS`), takes one (`TS`) and waits for
 it with a bound; the analyzer stays in single sweep.  peak() and trace() read
@@ -43,8 +46,8 @@ Tried on an 8560E (options 002 and 007, firmware 971024) through an E5810A:
   `ST 5000S` is taken as it is;
 - an unknown command lists error 112;
 - `ERR?` lists a hardware error that persists at every reading (this
-  analyzer's is 718, its battery), so errors() reports only the programming
-  errors, 100 to 199, and logs the others once;
+  analyzer's is 718, its battery), so errors() passes over the hardware
+  errors listed when the connection opened, which open() logs;
 - `DET NRM` after a video bandwidth of 100 Hz leaves the normal detector;
 - a sweep that timed out is ended by the device clear, which presets the
   analyzer.
@@ -113,6 +116,8 @@ NO_ERROR = 0
 # Error codes 100 to 199 are programming errors (user's guide, chapter 9);
 # the others are of the analyzer's hardware.
 PROGRAMMING_ERRORS = range(100, 200)
+# What errors() says of a code that is not one.
+NOT_PROGRAMMING = "a hardware or user error"
 # What separates the codes in ERR?'s answer and the points in TRA?'s.
 SEPARATOR = ","
 # The points of a trace, always (chapter 5, "Data Transfer to Computer").
@@ -484,12 +489,23 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     ZERO_SPAN_SWEEP_TIME_RANGE_S = (50e-6, 6000.0)
 
     def open(self) -> Self:
-        """Open without a device clear, and drop the errors left from
-        before, which a setter would take for its own."""
-        # The hardware error codes already logged.
-        self._reported: set[int] = set()
+        """Open without a device clear, and read the errors left from
+        before, which a setter would take for its own.  The hardware
+        errors among them are the baseline: errors() tolerates those, and
+        each is logged here, once."""
         super().open()
-        self.clear_errors()
+        # The hardware error codes listed when the connection opened.
+        self._baseline: frozenset[int] = frozenset()
+        for code in self._error_codes():
+            if code in PROGRAMMING_ERRORS:
+                logger.info("%s: cleared queued error %d", self.resource_name, code)
+            else:
+                self._baseline |= {code}
+                logger.warning(
+                    "%s: hardware error %d, there when opened",
+                    self.resource_name,
+                    code,
+                )
         return self
 
     def _cleared(self) -> None:
@@ -501,23 +517,23 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         return [code for code in codes if code != NO_ERROR]
 
     def errors(self) -> list[str]:
-        """The programming errors, which are a command refused.  The
-        analyzer's other errors are of its hardware, and one that persists
-        is listed at every ERR?: each is logged once, and
-        hardware_errors() reads them."""
-        refused = []
-        for code in self._error_codes():
-            if code in PROGRAMMING_ERRORS:
-                refused.append(str(code))
-            elif code not in self._reported:
-                self._reported.add(code)
-                logger.warning("%s: hardware error %d", self.resource_name, code)
-        return refused
+        """The errors listed that were not there when the connection
+        opened: a programming error, which is a command refused, by its
+        code, and any other (a hardware fault, or a user error, 900 to
+        999) marked as such.  A hardware error that persists is listed at
+        every ERR?, so one there at open is passed over;
+        hardware_errors() reads them all."""
+        return [
+            str(code) if code in PROGRAMMING_ERRORS else f"{code} ({NOT_PROGRAMMING})"
+            for code in self._error_codes()
+            if code not in self._baseline
+        ]
 
     def hardware_errors(self) -> list[int]:
         """The error codes that are not programming errors (user's guide,
-        chapter 9, says what each is).  Reading them clears the list, the
-        programming errors with it; one that persists is listed again."""
+        chapter 9, says what each is), those there at open too.  Reading
+        them clears the list, the programming errors with it; one that
+        persists is listed again."""
         return [c for c in self._error_codes() if c not in PROGRAMMING_ERRORS]
 
     def wait(self) -> None:
