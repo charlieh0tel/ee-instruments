@@ -8,8 +8,9 @@ not only what is captured. It triggers on errors (--trigger), so the screen
 always holds the most recent bad frame.
 
 Runs for --seconds or until Ctrl-C, then saves <stem>.csv (totals over time),
-<stem>.png (screen) and <stem>-lister.csv (the decoder's frame list for that
-acquisition), with stem "CAN-FD(H-L) 1M-2Mbps monitor-YYMMDD-HHMMSS".
+<stem>.png (screen) and, if the fault triggered on came, <stem>-lister.csv
+(the decoder's frame list for that acquisition), with stem
+"CAN-FD(H-L) 1M-2Mbps monitor-YYMMDD-HHMMSS".
 
 Like canfd_eye_test --scope it first exits any eye test, does a Default Setup
 (--no-reset to skip), turns off the other channels, and stops if the probe's
@@ -158,8 +159,14 @@ def main() -> int:
             f"triggering on {args.trigger}"
         )
         scope.reset_can_counts()
+        # Whether the fault triggered on has come: the trigger latch, cleared
+        # here and read at each sample.
+        scope.triggered()
+        fired = False
 
         def sample(wall_s: float) -> tuple[list[str | float], str]:
+            nonlocal fired
+            fired |= scope.triggered()
             c = scope.can_counts()
             line = (
                 f"{wall_s:7.1f} s  {c['frames']:10d} frames  "
@@ -173,9 +180,10 @@ def main() -> int:
         # Freeze the screen on the last triggered (faulty) frame.
         scope.stop()
         save_run(stem, ["wall_s", *FIELDS], rows, scope.get_png())
-        # With no fault there was no trigger and nothing to list; the query
-        # then never answers.
-        if rows and any(rows[-1][i] for i in (2, 3, 4)):
+        # With no trigger there is no acquisition and nothing to list; the
+        # query then never answers.  The counters do not say: they count
+        # every fault, and the trigger is on one kind.
+        if fired or scope.triggered():
             lister = stem.parent / f"{stem.name}-lister.csv"
             with open(lister, "x") as f:
                 f.write(scope.get_lister())
