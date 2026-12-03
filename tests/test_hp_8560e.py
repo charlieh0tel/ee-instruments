@@ -725,7 +725,7 @@ def test_restore_state_sets_the_dumps_values() -> None:
     resource.answers["SER?"] = SERIAL
     sent = len(resource.written)
     spectrum.restore_state(DUMPED)
-    assert resource.written[sent:] == ["SER?;", *RESTORE, *CHECKED]
+    assert resource.written[sent:] == ["ID?;", "SER?;", *RESTORE, *CHECKED]
 
 
 def test_restore_state_refuses_another_analyzers_dump() -> None:
@@ -789,9 +789,46 @@ def test_cli_restorestate_never_sends_a_crafted_files_memory_write(
 
 
 def test_a_number_in_a_dump_is_written_anew() -> None:
-    assert calibration_commands({**DUMPED, "RLCAL?": " -2.5E1 ", "CNVLOSS?": 30}) == (
-        RESTORE
+    dumped = {**DUMPED, "RLCAL?": " -2.5E1 ", "CNVLOSS?": 30}
+    assert calibration_commands(dumped, {"002"}) == RESTORE
+
+
+def test_restore_state_passes_over_what_the_analyzer_has_no_option_for() -> None:
+    """SRCCRSTK and SRCFINTK are Option 002's, the tracking generator's."""
+    resource = Fake8560E()
+    resource.idn = "HP8560E,007"
+    resource.answers["SER?"] = SERIAL
+    spectrum = HP8560E(FakeManager(resource), RESOURCE).open()
+    sent = len(resource.written)
+    lacking = {k: v for k, v in DUMPED.items() if not k.startswith("SRC")}
+    spectrum.restore_state(lacking)
+    assert resource.written[sent:] == [
+        "ID?;",
+        "SER?;",
+        "RLCAL -25;",
+        "CNVLOSS 30.0DB;",
+        *CHECKED,
+    ]
+
+
+def test_cli_restorestate_says_what_it_passes_over(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    file = tmp_path / "dump.json"
+    file.write_text(json.dumps({**DUMPED, "SER?": "answer to SER?"}))
+    resource = Fake8560E()
+    resource.idn = "HP8560E,007"
+    every_query_answered(resource)
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
+    assert hp_8560e.main(["restore-state", str(file)]) == 0
+    out = capsys.readouterr().out
+    assert "SRCCRSTK: passed over, the analyzer has no Option 002" in out
+    assert not any(w.startswith("SRC") for w in resource.written)
+    assert "RLCAL -25;" in resource.written
 
 
 def test_cli_restorestate_prints_each_value_and_sets_it(
