@@ -68,11 +68,21 @@ imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
   package beside `ee_instruments` that imports nothing of it:
   `pyvisa.ResourceManager("@agilent82357")` opens
   `GPIB<board>::<address>::INSTR` as pyvisa's `GPIBInstrument` and
-  `GPIB<board>::INTFC` as its `GPIBInterface`.  Run only against the fake
-  adapter; not tried on an adapter.  `highlevel.py`'s docstring has what
-  each call sends, the attributes, the errors and what is not there
-  (secondary addresses, locks, events and service requests,
-  `control_atn`, `pass_control`).
+  `GPIB<board>::INTFC` as its `GPIBInterface`.  Tried on an 82357A and an
+  82357B, each with a Keithley 2015: write, read and query, `read_raw` to
+  EOI and in 8-byte chunks, `read_stb`, `clear`, a read that times out
+  and the next query, about 95 queries a second, `send_ifc`,
+  `group_execute_trigger` and `assert_trigger`, resources closed and
+  opened again, both adapters open at once, boards assigned by serial
+  number; and at the Keithley's front panel REM following a query,
+  `control_ren(address_gtl)`, REN released and asserted, and the manager's
+  close.  Not tried: an adapter with the placeholder serial number, two
+  adapters of one model, an unplug while open, a second instrument on a
+  bus, Ctrl-C during an infinite-timeout wait, SIGTERM.
+  `highlevel.py`'s docstring has both lists in full, what each call
+  sends, the attributes, the errors and what is not there (secondary
+  addresses, locks, events and service requests, `control_atn`,
+  `pass_control`).
   - The board number names an adapter: the adapters are numbered from 0 in
     the order of their USB serial numbers.  One with no serial number of
     its own (it says the firmware's placeholder `US12345678`, or its
@@ -89,7 +99,12 @@ imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
     session on the board, until the resource manager is closed: closing a
     resource sends nothing, and opening one again sends no bring-up and
     no IFC.  Closing the manager idles every adapter brought up (REN
-    falls) and gives up the USB devices; so does interpreter exit.
+    falls) and gives up the USB devices; so does interpreter exit.  A
+    process killed outright (SIGKILL, or SIGTERM with no handler of the
+    program's; the library installs none) leaves the adapter up and the
+    instruments in remote, and the next bring-up tidies it: untalk and
+    unlisten, the 9914 reset, IFC, REN, and 100 ms before anyone is
+    addressed.
   - `list_resources("?*")` lists each board's `GPIB<n>::INTFC`, and no
     instrument: nothing looks for listeners.  The default query,
     `?*::INSTR`, so matches nothing.
@@ -521,9 +536,8 @@ Manuals are in [third_party/](third_party/); see its
 ## Agilent 82357 USB/GPIB Adapter
 
 - **agilent_82357** -- an Agilent 82357A or 82357B from the command line.
-  `find` and `load-firmware` were tried on both models, before `find` read
-  serial numbers and `load-firmware` took every adapter; `query` was tried
-  as it was before it went through the pyvisa backend, and not since:
+  Tried on both models: `find`, `load-firmware` with both adapters at
+  once and the package's own files, and `query --serial`:
   - `find` lists the adapters: for each that has firmware its board
     number as the pyvisa backend numbers them by default, then model,
     state, USB serial number (the firmware's placeholder and one not read
