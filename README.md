@@ -92,6 +92,7 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `set_segmented()` and `set_real_time()` (segmented memory, with
   `segment_count()`, `select_segment()`, `segment_time_tag()`),
   `set_canfd_channel()` and `set_decode_display()`;
+  `setup()` and `load_setup()` (every setting, saved and restored);
   `solo_channel()` (one analog channel displayed, the pods off) and
   `prepare_channel()` (mask test off, `*RST`, the channel solo, its
   `Input` and probe ratio); `setup_canfd_decode()` (`CanFdBus`: bit
@@ -195,6 +196,13 @@ Manuals are in [third_party/](third_party/); see its
   test's trigger window, and checks that every trigger lands on a BRS bit
 - **canfd_monitor** -- counts CAN FD frames, error frames, spec errors and bus
   utilization with the scope's decoder, until Ctrl-C
+- **keysight_mso** -- the scope from the command line, by SCPI
+  (`--scope RESOURCE`, the bench's scope by default): `identify` prints its
+  `*IDN?` answer; `errors` prints and empties the error queue; `grab [FILE]`
+  writes a screenshot (PNG) to the file or stdout; `save FILE` writes every
+  setting to a file and `restore FILE` loads it, turning the mask test off
+  first and restoring whether the scope was running:
+  `uv run keysight_mso save setup.bin`
 - **keysight_mso_grab** -- writes a screenshot to stdout, fetched from the scope's
   web interface (network only; takes a hostname, not a VISA resource):
   `uv run keysight_mso_grab [host] > screen.png`

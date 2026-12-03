@@ -55,6 +55,8 @@ from ee_instruments.scpi import (
 # A parameter's value.
 T = TypeVar("T")
 
+# The bench's scope.
+DEFAULT_RESOURCE = "TCPIP::a-mx4054a-10545.local::5025::SOCKET"
 # Wait between attempts to open.
 OPEN_RETRY_S = 2
 # The analog channels' numbers.
@@ -850,6 +852,20 @@ class KeysightMSO(ScpiInstrument):
         # Slower than pyvisa's 2 s default while a mask test is running.
         return self._query_block(":DISP:DATA? PNG,COL", timeout_ms)
 
+    def setup(self) -> bytes:
+        """Every setting of the scope, and whether it is running, as
+        load_setup() takes it back."""
+        return self._query_block(":SYSTem:SETup?")
+
+    def load_setup(self, setup: bytes) -> None:
+        """Restore what setup() gave.  The mask test is turned off first, as
+        before a reset (stop_mask_test()).  Raises on any queued error."""
+        self.stop_mask_test()
+        self.clear_errors()
+        self.message_based().write_binary_values(":SYSTem:SETup ", setup, "B")
+        self.wait()
+        self.check_errors("setup load failed")
+
     def _query_block(self, message: str, timeout_ms: float | None = None) -> bytes:
         """A query answered with a binary block, its data as bytes."""
         resource = self.message_based()
@@ -1421,3 +1437,64 @@ class KeysightMSO(ScpiInstrument):
         if not all(map(math.isfinite, (edge.top, edge.base, edge.rise_s))):
             raise ValueError(f"CHAN{channel}: no edge measured: {edge}")
         return edge
+
+
+def _identify(scope: KeysightMSO, args: argparse.Namespace) -> None:
+    print(scope.identity())
+
+
+def _errors(scope: KeysightMSO, args: argparse.Namespace) -> None:
+    for error in scope.errors():
+        print(error)
+
+
+def _grab(scope: KeysightMSO, args: argparse.Namespace) -> None:
+    png = scope.get_png()
+    if args.file is None:
+        sys.stdout.buffer.write(png)
+    else:
+        args.file.write_bytes(png)
+
+
+def _save(scope: KeysightMSO, args: argparse.Namespace) -> None:
+    args.file.write_bytes(scope.setup())
+
+
+def _restore(scope: KeysightMSO, args: argparse.Namespace) -> None:
+    scope.load_setup(args.file.read_bytes())
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="A Keysight InfiniiVision 4000 X-Series oscilloscope, by SCPI."
+    )
+    parser.add_argument(
+        "--scope",
+        metavar="RESOURCE",
+        default=DEFAULT_RESOURCE,
+        help=f"VISA resource (default {DEFAULT_RESOURCE})",
+    )
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print the scope's *IDN? answer")
+    verb.set_defaults(act=_identify)
+    verb = verbs.add_parser("errors", help="print and empty the error queue")
+    verb.set_defaults(act=_errors)
+    verb = verbs.add_parser("grab", help="write a screenshot, a PNG")
+    verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
+    verb.set_defaults(act=_grab)
+    verb = verbs.add_parser("save", help="write every setting to a file")
+    verb.add_argument("file", type=Path)
+    verb.set_defaults(act=_save)
+    verb = verbs.add_parser(
+        "restore", help="load a saved file's settings, the mask test off first"
+    )
+    verb.add_argument("file", type=Path)
+    verb.set_defaults(act=_restore)
+    args = parser.parse_args(argv)
+    with KeysightMSO(pyvisa.ResourceManager("@py"), args.scope) as scope:
+        args.act(scope, args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
