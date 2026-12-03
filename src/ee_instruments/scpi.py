@@ -423,6 +423,13 @@ class ScpiInstrument:
                 f"{self.resource_name}: {query} answered {answer!r}"
             ) from error
 
+    def expect(self, parameter: Parameter[T], value: T) -> None:
+        """Read a parameter; raises SettingsMismatch unless it is `value`.
+        For a setting made once that everything after depends on."""
+        if (actual := self.get(parameter)) != value:
+            mismatch = Mismatch(parameter.header, str(value), str(actual))
+            raise SettingsMismatch(self.resource_name, [str(mismatch)])
+
     def apply(self, settings: Iterable[Setting]) -> None:
         """Send each setting; raises ScpiError if any was refused."""
         self.set(*(setting.command for setting in settings))
