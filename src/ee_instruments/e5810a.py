@@ -198,7 +198,7 @@ class _Page(HTMLParser):
             raise PageError(f"{label} {value!r} is not a number") from error
 
 
-def parse_clients(html: str) -> tuple[Client, ...]:
+def _parse_clients(html: str) -> tuple[Client, ...]:
     """The rows of the status page's connection table.  Columns are where
     the rule under the heading puts them, since a row's lock may be empty.
     A row that does not fit is skipped, and said on stderr."""
@@ -239,11 +239,11 @@ def parse_status(status_html: str, config_html: str) -> Status:
         io_timeout_s=config.number(IO_TIMEOUT),
         lan_keepalive_s=config.number(LAN_KEEPALIVE),
         gpib_address=config.number(GPIB_ADDRESS),
-        clients=parse_clients(status_html),
+        clients=_parse_clients(status_html),
     )
 
 
-def parse_instruments(html: str, host: str) -> tuple[Instrument, ...]:
+def _parse_instruments(html: str, host: str) -> tuple[Instrument, ...]:
     """The addresses in the instruments page's list, in its order.  Raises
     PageError for a page without the list."""
     options = _Page(html).options.get(DEVICES)
@@ -254,7 +254,7 @@ def parse_instruments(html: str, host: str) -> tuple[Instrument, ...]:
     )
 
 
-def find_query(*, timeout_s: int = DEFAULT_FIND_TIMEOUT_S) -> str:
+def _find_query(*, timeout_s: int = DEFAULT_FIND_TIMEOUT_S) -> str:
     """The query string the page's form makes of its Find button."""
     low, high = FIND_TIMEOUT_RANGE_S
     if not low <= timeout_s <= high:
@@ -269,7 +269,7 @@ def find_query(*, timeout_s: int = DEFAULT_FIND_TIMEOUT_S) -> str:
     )
 
 
-def find_http_timeout_s(*, timeout_s: int) -> float:
+def _find_http_timeout_s(*, timeout_s: int) -> float:
     """How long a find's answer is waited for: the form's timeout at every
     address and a page's own time, and FIND_HTTP_TIMEOUT_S at least."""
     return max(FIND_HTTP_TIMEOUT_S, timeout_s * FIND_ADDRESSES + HTTP_TIMEOUT_S)
@@ -292,7 +292,7 @@ def status(host: str = DEFAULT_HOST) -> Status:
 def listed(host: str = DEFAULT_HOST) -> tuple[Instrument, ...]:
     """The instruments the gateway lists, by a plain GET of the
     instruments page."""
-    return parse_instruments(fetch(host, INSTRUMENTS_PAGE), host)
+    return _parse_instruments(fetch(host, INSTRUMENTS_PAGE), host)
 
 
 def find(
@@ -303,10 +303,10 @@ def find(
     page = fetch(
         host,
         INSTRUMENTS_PAGE,
-        find_query(timeout_s=timeout_s),
-        timeout_s=find_http_timeout_s(timeout_s=timeout_s),
+        _find_query(timeout_s=timeout_s),
+        timeout_s=_find_http_timeout_s(timeout_s=timeout_s),
     )
-    return parse_instruments(page, host)
+    return _parse_instruments(page, host)
 
 
 def _status(args: argparse.Namespace) -> int:

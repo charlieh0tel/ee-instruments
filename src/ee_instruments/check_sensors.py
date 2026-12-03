@@ -96,7 +96,7 @@ class Residual:
     dB: float
 
 
-def load_generator(path: Path) -> Generator:
+def _load_generator(path: Path) -> Generator:
     with path.open("rb") as file:
         data = tomllib.load(file)
     bands = sorted(
@@ -106,7 +106,7 @@ def load_generator(path: Path) -> Generator:
     return Generator(data["name"], float(data["vswr"]), bands)
 
 
-def mismatch_dB(generator: Generator, rho: float) -> float:
+def _mismatch_dB(generator: Generator, rho: float) -> float:
     """The mismatch limit between generator and sensor, as a magnitude:
     the larger of its two sides, the reading low by 1 - rho*rho."""
     if math.isnan(rho):
@@ -114,7 +114,7 @@ def mismatch_dB(generator: Generator, rho: float) -> float:
     return -20 * math.log10(1 - generator.rho * rho)
 
 
-def run_residuals(record_path: Path, sensors: dict[str, SensorInfo]) -> list[Residual]:
+def _run_residuals(record_path: Path, sensors: dict[str, SensorInfo]) -> list[Residual]:
     with record_path.open("rb") as file:
         record = tomllib.load(file)
     sensor = sensors[record["sensor"]]
@@ -152,7 +152,7 @@ def check(
     found = defaultdict(list)
     for residual in residuals:
         generator = generators[residual.generator]
-        own = mismatch_dB(generator, rhos[residual.sensor].get(residual.hz, math.nan))
+        own = _mismatch_dB(generator, rhos[residual.sensor].get(residual.hz, math.nan))
         limit = generator.level_error_dB(residual.hz) + own
         reasons = []
         if abs(residual.dB) > limit:
@@ -171,7 +171,7 @@ def check(
                 statistics.fmean(values) for values in by_sensor.values()
             )
             theirs = max(
-                mismatch_dB(generator, rhos[r.sensor].get(r.hz, math.nan))
+                _mismatch_dB(generator, rhos[r.sensor].get(r.hz, math.nan))
                 for r in here
                 if r.sensor != residual.sensor
             )
@@ -214,7 +214,7 @@ def check(
     return checks
 
 
-def check_text(sensor: str, points: list[dict[str, object]]) -> str:
+def _check_text(sensor: str, points: list[dict[str, object]]) -> str:
     lines = [
         "# Written by check_sensors from the calibration runs; do not edit.",
         toml_text({"sensor": sensor}).rstrip(),
@@ -250,17 +250,17 @@ def main(argv: list[str] | None = None) -> int:
         path.stem: load_sensor(path) for path in sorted(args.sensors.glob("*.toml"))
     }
     generators = {
-        g.name: g for g in map(load_generator, sorted(args.generators.glob("*.toml")))
+        g.name: g for g in map(_load_generator, sorted(args.generators.glob("*.toml")))
     }
     residuals = [
         r
         for path in sorted(args.runs.glob("*.toml"))
-        for r in run_residuals(path, sensors)
+        for r in _run_residuals(path, sensors)
     ]
     checks_dir = args.sensors / "checks"
     checks_dir.mkdir(exist_ok=True)
     for name, points in check(sensors, generators, residuals).items():
-        (checks_dir / f"{name}.toml").write_text(check_text(name, points))
+        (checks_dir / f"{name}.toml").write_text(_check_text(name, points))
         for point in points:
             if point["verdict"] == SUSPECT:
                 print(f"{name} {point['mhz']:g} MHz suspect: {point['why']}")

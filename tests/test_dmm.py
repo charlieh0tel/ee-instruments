@@ -10,7 +10,7 @@ from ee_instruments.dmm import (
     Terminals,
     TriggerSource,
     TriggerState,
-    same_function,
+    _same_function,
 )
 from ee_instruments.hp_34401a import HP34401A, Statistics
 from ee_instruments.keithley_2015 import (
@@ -174,7 +174,7 @@ def test_a_setting_the_function_lacks_raises_before_sending(
 def test_a_function_may_be_read_back_without_its_dc_node(
     expected: str, answer: str, matches: bool
 ) -> None:
-    assert same_function(expected, answer) is matches
+    assert _same_function(expected, answer) is matches
 
 
 def test_a_reading() -> None:

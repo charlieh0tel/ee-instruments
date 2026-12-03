@@ -51,7 +51,7 @@ SETTLE_S = 1.0
 Row = dict[str, float]
 
 
-def check_levels(sensor_info: SensorInfo) -> None:
+def _check_levels(sensor_info: SensorInfo) -> None:
     """Raises ValueError if a level the run would set is outside the
     sensor's range."""
     low, high = sensor_info.min_dBm, sensor_info.max_dBm
@@ -63,13 +63,13 @@ def check_levels(sensor_info: SensorInfo) -> None:
         )
 
 
-def plan(
+def _plan(
     sensor_info: SensorInfo, siggen: SignalGenerator
 ) -> tuple[list[float], list[CalPoint]]:
     """The levels and label points a run on `siggen` measures: those the
     generator can make, the rest named on stdout.  Nothing is sent.  Raises
-    ValueError as check_levels() does."""
-    check_levels(sensor_info)
+    ValueError as _check_levels() does."""
+    _check_levels(sensor_info)
     low_dBm, high_dBm = siggen.POWER_RANGE_DBM
     low_hz, high_hz = siggen.FREQUENCY_RANGE_HZ
     levels, points = [], []
@@ -86,7 +86,7 @@ def plan(
     return levels, points
 
 
-def row_writer(file: TextIO) -> Callable[[Row], None]:
+def _row_writer(file: TextIO) -> Callable[[Row], None]:
     """Writes the CSV's header to `file`, and returns what writes a row and
     flushes it, so the file holds every reading taken so far."""
     writer = csv.DictWriter(file, COLUMNS, lineterminator="\n")
@@ -100,7 +100,7 @@ def row_writer(file: TextIO) -> Callable[[Row], None]:
     return write
 
 
-def read_reference(pm: hp_436a.HP436A, sensor_info: SensorInfo) -> float:
+def _read_reference(pm: hp_436a.HP436A, sensor_info: SensorInfo) -> float:
     """Read POWER REF once, to record how CAL ADJ was left."""
     pad = (
         f" through the {sensor_info.reference_pad_dB:g} dB pad"
@@ -121,7 +121,7 @@ def read_reference(pm: hp_436a.HP436A, sensor_info: SensorInfo) -> float:
     return reading_dBm
 
 
-def measure_point(
+def _measure_point(
     pm: hp_436a.HP436A, power_level_dBm: float, hz: float
 ) -> float | None:
     """The settled reading at one level and frequency, dBm; None, with the
@@ -137,7 +137,7 @@ def measure_point(
     return None
 
 
-def run_record(
+def _run_record(
     sensor_info: SensorInfo,
     sensor_name: str,
     siggen_name: str,
@@ -161,7 +161,7 @@ def run_record(
     return record
 
 
-def open_siggen(name: str) -> SignalGenerator:
+def _open_siggen(name: str) -> SignalGenerator:
     if name == RS_SMB100A:
         resource = rs_smb100a.DEFAULT_RESOURCE
         return rs_smb100a.RhodeSchwarzSMB100A(resource_manager(resource), resource)
@@ -169,7 +169,7 @@ def open_siggen(name: str) -> SignalGenerator:
     return hp_8662a.HP8663A(resource_manager(resource), resource)
 
 
-def measure_levels(
+def _measure_levels(
     siggen: SignalGenerator,
     pm: hp_436a.HP436A,
     levels_dBm: list[float],
@@ -190,7 +190,7 @@ def measure_levels(
             print(f"frequency set to {hz} Hz")
             siggen.set_frequency(hz)
             time.sleep(SETTLE_S)
-            measured_dBm = measure_point(pm, power_level_dBm, hz)
+            measured_dBm = _measure_point(pm, power_level_dBm, hz)
             if measured_dBm is None:
                 continue
             corrected_measured_dBm = corrected_dBm(measured_dBm, cf)
@@ -216,8 +216,8 @@ def run(
     notes: str,
     out_dir: Path,
 ) -> int:
-    siggy = open_siggen(siggy_name)
-    levels_dBm, points = plan(sensor_info, siggy)
+    siggy = _open_siggen(siggy_name)
+    levels_dBm, points = _plan(sensor_info, siggy)
 
     power_meter_resource = hp_436a.DEFAULT_RESOURCE
     yyyymmdd = datetime.datetime.now().astimezone().strftime("%Y%m%d")
@@ -237,14 +237,16 @@ def run(
                 pm.set_range(pm.Range.Auto)
                 pm.set_mode(pm.Mode.dBm)
                 pm.set_cal_factor(pm.CalFactor.Disable)
-                reference_dBm = read_reference(pm, sensor_info)
-                record = run_record(
+                reference_dBm = _read_reference(pm, sensor_info)
+                record = _run_record(
                     sensor_info, sensor_name, siggy_name, reference_dBm, notes
                 )
                 output.with_suffix(".toml").write_text(toml_text(record))
                 with output.with_suffix(".csv").open("w", newline="") as file:
                     try:
-                        measure_levels(siggen, pm, levels_dBm, points, row_writer(file))
+                        _measure_levels(
+                            siggen, pm, levels_dBm, points, _row_writer(file)
+                        )
                     finally:
                         print(f"the readings taken are in {file.name}, by its .toml")
         finally:
@@ -278,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     sensor_info = load_sensor(args.sensor)
     try:
-        check_levels(sensor_info)
+        _check_levels(sensor_info)
     except ValueError as error:
         p.error(f"{args.sensor}: {error}")
     return run(sensor_info, args.sensor.stem, args.siggen, args.notes, args.out_dir)

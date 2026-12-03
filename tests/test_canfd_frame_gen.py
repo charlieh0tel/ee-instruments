@@ -12,11 +12,11 @@ from ee_instruments.canfd_frame_gen import (
     IDLE_BITS,
     MAX_POINTS,
     Frame,
-    crc17,
-    durations_ps,
-    frame_bits,
-    frame_values,
-    sample_period,
+    _crc17,
+    _durations_ps,
+    _frame_bits,
+    _frame_values,
+    _sample_period,
     waveform,
 )
 
@@ -84,14 +84,14 @@ def receive(levels: list[int]) -> tuple[int, bytes, int]:
     assert number(count) == GRAY[stuffed % 8], "stuff count"
     assert (sum(count) + parity) % 2 == 0, "stuff count parity"
     crc = number(tail[STUFF_COUNT_BITS:])
-    assert crc == crc17(checked + tail[:STUFF_COUNT_BITS]), "CRC"
+    assert crc == _crc17(checked + tail[:STUFF_COUNT_BITS]), "CRC"
     assert levels[position:] == [1, 0, 1] + [1] * 7, "delimiters, ACK, EOF"
     payload = bytes(number(raw[22 + 8 * i : 30 + 8 * i]) for i in range(length))
     return number(raw[1:12]), payload, crc
 
 
 def test_the_default_frame_has_the_crc_the_scope_decoded() -> None:
-    levels, tags = frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD)
+    levels, tags = _frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD)
     assert receive(levels) == (DEFAULT_ID, DEFAULT_PAYLOAD, DEFAULT_CRC)
     assert len(levels) == len(tags) == 131
 
@@ -114,7 +114,7 @@ def test_the_default_frame_has_the_crc_the_scope_decoded() -> None:
     ],
 )
 def test_a_frame_reads_back_by_a_receivers_rules(can_id: int, payload: bytes) -> None:
-    levels, _ = frame_bits(can_id, payload)
+    levels, _ = _frame_bits(can_id, payload)
     read_id, read_payload, _ = receive(levels)
     assert (read_id, read_payload) == (can_id, payload)
 
@@ -122,11 +122,11 @@ def test_a_frame_reads_back_by_a_receivers_rules(can_id: int, payload: bytes) ->
 @pytest.mark.parametrize("length", [9, 17, 20, 64])
 def test_a_payload_the_crc_17_does_not_cover_is_refused(length: int) -> None:
     with pytest.raises(ValueError, match="CRC-17"):
-        frame_bits(DEFAULT_ID, bytes(length))
+        _frame_bits(DEFAULT_ID, bytes(length))
 
 
 def test_tags_time_each_bit() -> None:
-    levels, tags = frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD)
+    levels, tags = _frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD)
     assert tags[:ARBITRATION_BITS] == ["n"] * ARBITRATION_BITS
     assert tags[ARBITRATION_BITS] == "brs"
     crc_delimiter = tags.index("crcdel")
@@ -137,27 +137,27 @@ def test_tags_time_each_bit() -> None:
 
 
 def test_esi_recessive_and_no_rate_switch() -> None:
-    levels, _ = frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD, esi=1)
+    levels, _ = _frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD, esi=1)
     assert levels[ARBITRATION_BITS + 1] == 1
-    levels, tags = frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD, brs=0)
+    levels, tags = _frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD, brs=0)
     assert levels[ARBITRATION_BITS] == 0
     assert set(tags) == {"n"}
 
 
 def test_bit_times_switch_at_the_sample_points() -> None:
-    assert durations_ps(1e6, 2e6, 0.75, 0.75) == {
+    assert _durations_ps(1e6, 2e6, 0.75, 0.75) == {
         "n": 1_000_000,
         "d": 500_000,
         "brs": 875_000,  # 75 % of a nominal bit and 25 % of a data bit
         "crcdel": 625_000,  # 75 % of a data bit and 25 % of a nominal bit
     }
-    assert durations_ps(500e3, 5e6, 0.8, 0.7)["brs"] == 1_660_000
-    assert durations_ps(1e6, 2e6, 0.75, 0.75, brs_ns=800)["brs"] == 800_000
+    assert _durations_ps(500e3, 5e6, 0.8, 0.7)["brs"] == 1_660_000
+    assert _durations_ps(1e6, 2e6, 0.75, 0.75, brs_ns=800)["brs"] == 800_000
 
 
 def test_bit_times_of_a_fraction_of_a_picosecond_are_refused() -> None:
     with pytest.raises(ValueError, match="whole picoseconds"):
-        durations_ps(1e6, 3e6, 0.75, 0.75)
+        _durations_ps(1e6, 3e6, 0.75, 0.75)
 
 
 def frame(
@@ -168,12 +168,12 @@ def frame(
     rise_ps: int = 0,
 ) -> Frame:
     """A frame at 1M/2M, sampled at 75 %."""
-    levels, tags = frame_bits(DEFAULT_ID, payload)
+    levels, tags = _frame_bits(DEFAULT_ID, payload)
     return {
         "id": DEFAULT_ID,
         "fb": levels,
         "tags": tags,
-        "dur": durations_ps(1e6, 2e6, 0.75, 0.75),
+        "dur": _durations_ps(1e6, 2e6, 0.75, 0.75),
         "edge_ps": edge_ps,
         "rise_ps": rise_ps,
         "dominant_v": dominant_v,
@@ -202,9 +202,9 @@ def test_a_weaker_sender_is_scaled_to_the_strongest() -> None:
 
 def test_a_dip_sits_in_its_data_phase_bit() -> None:
     one = frame()
-    period = sample_period([one], (40, 60))
-    clean = frame_values(one, period, (), (40, 60), 2.0)
-    dipped = frame_values(one, period, {1}, (40, 60), 2.0)
+    period = _sample_period([one], (40, 60))
+    clean = _frame_values(one, period, (), (40, 60), 2.0)
+    dipped = _frame_values(one, period, {1}, (40, 60), 2.0)
     changed = [i for i, (a, b) in enumerate(zip(clean, dipped, strict=True)) if a != b]
     # ESI, the first data-phase bit, follows 16 nominal bits and BRS.
     esi = (16 * 1_000_000 + 875_000) // period
@@ -216,8 +216,8 @@ def test_a_dip_sits_in_its_data_phase_bit() -> None:
 
 def test_an_edge_ramps_from_dominant_to_recessive() -> None:
     one = frame(edge_ps=100_000)
-    period = sample_period([one], (40, 60))
-    values = frame_values(one, period, (), (40, 60), 2.0)
+    period = _sample_period([one], (40, 60))
+    values = _frame_values(one, period, (), (40, 60), 2.0)
     recessive = one["fb"].index(1)  # the first recessive bit, after SOF
     start = recessive * 1_000_000 // period
     steps = 100_000 // period
@@ -230,7 +230,7 @@ def test_an_edge_ramps_from_dominant_to_recessive() -> None:
 
 def test_frames_that_need_too_many_points_are_refused() -> None:
     slow = frame()
-    slow["dur"] = durations_ps(500e3, 2e6, 0.75, 0.75)
+    slow["dur"] = _durations_ps(500e3, 2e6, 0.75, 0.75)
     with pytest.raises(ValueError, match=f"more than {MAX_POINTS}"):
         waveform([slow])
 
@@ -256,7 +256,7 @@ def test_the_command_prints_the_frame(
 ) -> None:
     assert run(monkeypatch, "1M", "2M") == 0
     bits, tags, summary = capsys.readouterr().out.splitlines()
-    levels, _ = frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD)
+    levels, _ = _frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD)
     assert bits == "".join(map(str, levels))
     assert tags.startswith("n" * 16 + "b" + "d")
     assert summary == (
@@ -269,7 +269,7 @@ def test_bad_crc_flips_the_last_crc_bit_alone(
 ) -> None:
     assert run(monkeypatch, "1M", "2M", "--bad-crc") == 0
     bits = capsys.readouterr().out.splitlines()[0]
-    levels, tags = frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD)
+    levels, tags = _frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD)
     differing = [
         i for i, (a, b) in enumerate(zip(bits, levels, strict=True)) if int(a) != b
     ]
@@ -326,7 +326,7 @@ def test_off_turns_the_mask_test_off_before_the_generator(
 
 
 def test_a_run_of_five_ending_the_data_field_gets_no_stuff_bit() -> None:
-    levels, _ = frame_bits(DEFAULT_ID, b"\x55\x1f")
-    stuffed, _ = frame_bits(DEFAULT_ID, b"\x55\x1e")
+    levels, _ = _frame_bits(DEFAULT_ID, b"\x55\x1f")
+    stuffed, _ = _frame_bits(DEFAULT_ID, b"\x55\x1e")
     # 0x1E ends 11110: nothing to stuff either, so the frames are as long.
     assert len(levels) == len(stuffed)

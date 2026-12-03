@@ -10,10 +10,10 @@ from ee_instruments.e5810a import (
     Instrument,
     PageError,
     Status,
-    find_query,
+    _find_query,
+    _parse_clients,
+    _parse_instruments,
     main,
-    parse_clients,
-    parse_instruments,
     parse_status,
 )
 
@@ -97,7 +97,7 @@ def test_clients_with_a_lock_and_without_and_idle() -> None:
         "\n"
         "192.0.2.7               3                 COM1,488\n"
     )
-    assert parse_clients(TABLE.format(rows=rows)) == (
+    assert _parse_clients(TABLE.format(rows=rows)) == (
         CLIENT,
         Client("192.0.2.200", 12, "READ", "YES", "gpib0,3"),
         Client("192.0.2.7", 3, "", "", "COM1,488"),
@@ -106,14 +106,14 @@ def test_clients_with_a_lock_and_without_and_idle() -> None:
 
 
 def test_no_clients() -> None:
-    assert parse_clients(TABLE.format(rows="")) == ()
+    assert _parse_clients(TABLE.format(rows="")) == ()
 
 
 def test_a_row_that_does_not_fit_is_skipped_and_said(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     rows = "No clients connected\n192.0.2.21              1  WRITE          gpib0,11\n"
-    assert parse_clients(TABLE.format(rows=rows)) == (CLIENT,)
+    assert _parse_clients(TABLE.format(rows=rows)) == (CLIENT,)
     assert "skipped client row 'No clients connected'" in capsys.readouterr().err
 
 
@@ -128,11 +128,11 @@ def test_a_row_that_does_not_fit_is_skipped_and_said(
 )
 def test_a_client_table_of_another_shape_raises(html: str, message: str) -> None:
     with pytest.raises(PageError, match=message):
-        parse_clients(html)
+        _parse_clients(html)
 
 
 def test_instruments_of_the_saved_page() -> None:
-    instruments = parse_instruments(INSTRUMENTS_HTML, HOST)
+    instruments = _parse_instruments(INSTRUMENTS_HTML, HOST)
     assert [i.sicl_address for i in instruments] == ["COM1,488", "gpib0,3", "gpib0,11"]
     assert instruments[2].resource_name == "TCPIP::gateway::gpib0,11::INSTR"
     assert str(instruments[1]) == "gpib0,3  TCPIP::gateway::gpib0,3::INSTR"
@@ -153,25 +153,25 @@ def test_instruments_of_the_saved_page() -> None:
     ],
 )
 def test_instruments_of_other_markup(html: str, addresses: list[str]) -> None:
-    assert parse_instruments(html, HOST) == tuple(
+    assert _parse_instruments(html, HOST) == tuple(
         Instrument(address, HOST) for address in addresses
     )
 
 
 def test_a_page_without_the_list_raises() -> None:
     with pytest.raises(PageError, match="devices"):
-        parse_instruments("<html><select name='other'></select></html>", HOST)
+        _parse_instruments("<html><select name='other'></select></html>", HOST)
 
 
 def test_find_query_is_the_form_s_fields() -> None:
-    assert find_query() == "whichbutton=find&timeout=2&responsearea=&instrcmd="
-    assert find_query(timeout_s=60).startswith("whichbutton=find&timeout=60&")
+    assert _find_query() == "whichbutton=find&timeout=2&responsearea=&instrcmd="
+    assert _find_query(timeout_s=60).startswith("whichbutton=find&timeout=60&")
 
 
 @pytest.mark.parametrize("timeout_s", [0, 61])
 def test_find_refuses_a_timeout_the_page_would(timeout_s: int) -> None:
     with pytest.raises(ValueError, match="1 to 60"):
-        find_query(timeout_s=timeout_s)
+        _find_query(timeout_s=timeout_s)
 
 
 def test_the_saved_form_has_the_fields_find_sends() -> None:

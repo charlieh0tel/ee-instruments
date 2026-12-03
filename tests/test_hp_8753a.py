@@ -29,17 +29,17 @@ from ee_instruments.hp_8753a import (
     MarkerState,
     PowerSweep,
     Search,
-    block_payload,
-    block_points,
-    block_size,
-    check_learn_string,
+    _block_payload,
+    _block_points,
+    _block_size,
+    _check_learn_string,
+    _cw_time_commands,
+    _frequency_list_commands,
+    _limit_table_commands,
+    _power_sweep_commands,
+    _stimulus_commands,
     comments,
-    cw_time_commands,
-    frequency_list_commands,
-    limit_table_commands,
     numbers,
-    power_sweep_commands,
-    stimulus_commands,
     verdict,
 )
 from ee_instruments.hpgl import svg
@@ -145,7 +145,7 @@ def test_set_stimulus_sends_a_linear_sweep_its_ends_and_the_sweep_time_last() ->
 
 def test_a_log_sweep_is_selected_after_its_ends_and_no_sweep_time_is_fastest() -> None:
     log = Stimulus(**{**SWEEP, "stop_hz": 3e9}, sweep=Sweep.LOG)
-    assert stimulus_commands(log)[-3:] == ["STOP 3000000000.0", "LOGFREQ", "SWET 0.0"]
+    assert _stimulus_commands(log)[-3:] == ["STOP 3000000000.0", "LOGFREQ", "SWET 0.0"]
 
 
 @pytest.mark.parametrize(
@@ -481,8 +481,8 @@ def points(resource: Fake8753A, *lines: str) -> None:
 
 
 def test_a_block_is_its_points() -> None:
-    assert block_points(block(1.0, -0.5, 0.0, 0.125)) == [1 - 0.5j, 0.125j]
-    assert block_points(block()) == []
+    assert _block_points(block(1.0, -0.5, 0.0, 0.125)) == [1 - 0.5j, 0.125j]
+    assert _block_points(block()) == []
     assert block(1.0, -0.5) == b"#A\x00\x08\x3f\x80\x00\x00\xbf\x00\x00\x00"
 
 
@@ -501,19 +501,19 @@ def test_a_block_is_its_points() -> None:
 )
 def test_a_malformed_block_raises(malformed: bytes, match: str) -> None:
     with pytest.raises(ValueError, match=match):
-        block_points(malformed)
+        _block_points(malformed)
 
 
 def test_a_block_payload_is_what_follows_its_header() -> None:
-    assert block_payload(b"#A\x00\x03\x00\n\xff") == b"\x00\n\xff"
-    assert block_payload(b"#A\x00\x00") == b""
+    assert _block_payload(b"#A\x00\x03\x00\n\xff") == b"\x00\n\xff"
+    assert _block_payload(b"#A\x00\x00") == b""
     with pytest.raises(ValueError, match="block of 2 bytes, not the 3"):
-        block_payload(b"#A\x00\x03\x00\n")
+        _block_payload(b"#A\x00\x03\x00\n")
 
 
 def test_a_block_header_counts_the_bytes_after_it() -> None:
-    assert block_size(b"#A\x32\x08") == 12808
-    assert block_size(b"#A\xff\xff") == 65535
+    assert _block_size(b"#A\x32\x08") == 12808
+    assert _block_size(b"#A\xff\xff") == 65535
 
 
 def test_data_is_the_trace_read_in_binary_and_the_output_cleared() -> None:
@@ -1389,7 +1389,7 @@ LIST_COMMANDS = [
 
 
 def test_a_frequency_list_is_edited_segment_by_segment_then_selected() -> None:
-    assert frequency_list_commands(SEGMENTS) == LIST_COMMANDS
+    assert _frequency_list_commands(SEGMENTS) == LIST_COMMANDS
 
 
 def test_set_frequency_list_sends_waits_and_checks() -> None:
@@ -1582,7 +1582,7 @@ CW_TIME: dict[str, Any] = {
 
 
 def test_a_power_sweep_is_selected_before_its_frequency_and_its_powers() -> None:
-    assert power_sweep_commands(PowerSweep(**POWER_SWEEP, sweep_time_s=2.0)) == [
+    assert _power_sweep_commands(PowerSweep(**POWER_SWEEP, sweep_time_s=2.0)) == [
         "POWS",
         "CWFREQ 1000000000.0",
         "POIN 51",
@@ -1594,7 +1594,7 @@ def test_a_power_sweep_is_selected_before_its_frequency_and_its_powers() -> None
 
 
 def test_a_cw_time_sweep_is_selected_before_its_frequency() -> None:
-    assert cw_time_commands(CwTimeSweep(**CW_TIME)) == [
+    assert _cw_time_commands(CwTimeSweep(**CW_TIME)) == [
         "CWTIME",
         "CWFREQ 1000000000.0",
         "POIN 101",
@@ -1608,7 +1608,7 @@ def test_set_power_sweep_and_set_cw_time_sweep_send_wait_and_check() -> None:
     vna, resource = analyzer()
     since = len(resource.written)
     vna.set_power_sweep(PowerSweep(**POWER_SWEEP))
-    commands = power_sweep_commands(PowerSweep(**POWER_SWEEP))
+    commands = _power_sweep_commands(PowerSweep(**POWER_SWEEP))
     assert sent(resource, since) == [f"{c};" for c in commands] + CHECKED
     since = len(resource.written)
     vna.set_cw_time_sweep(CwTimeSweep(**CW_TIME, sweep_time_s=60.0))
@@ -1935,13 +1935,13 @@ NOT_LEARNED = [
 
 @pytest.mark.parametrize("size", [1, MAX_LEARN_BYTES])
 def test_a_learn_string_of_a_length_it_can_have_is_taken(size: int) -> None:
-    check_learn_string(learned(size))
+    _check_learn_string(learned(size))
 
 
 @pytest.mark.parametrize(("malformed", "match"), NOT_LEARNED)
 def test_what_is_not_a_learn_string_raises(malformed: bytes, match: str) -> None:
     with pytest.raises(ValueError, match=match):
-        check_learn_string(malformed)
+        _check_learn_string(malformed)
 
 
 @pytest.mark.parametrize("form", ["FORM1", "FORM2", "FORM4"])
@@ -2131,11 +2131,11 @@ LIMIT_POINTS = [
 
 
 def test_a_limit_table_is_edited_segment_by_segment() -> None:
-    assert limit_table_commands(LIMITS) == LIMIT_COMMANDS
+    assert _limit_table_commands(LIMITS) == LIMIT_COMMANDS
 
 
 def test_no_limit_segments_only_end_the_editing() -> None:
-    assert limit_table_commands([]) == ["EDITDONE"]
+    assert _limit_table_commands([]) == ["EDITDONE"]
 
 
 def test_set_limit_table_sends_waits_and_checks() -> None:

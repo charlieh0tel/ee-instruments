@@ -9,23 +9,23 @@ from fake_scpi import FakeManager
 from ee_instruments import canfd_eye_test
 from ee_instruments.canfd_eye_test import (
     Window,
+    _build_mask,
+    _crc_delimiter,
+    _region_lines,
+    _tokens,
+    _window_conflict,
     brs_window,
-    build_mask,
-    crc_delimiter,
     parse_rate,
     parse_window,
     poll,
     rate_label,
-    region_lines,
     same,
     save_run,
-    tokens,
     upload,
     us,
     verify,
-    window_conflict,
 )
-from ee_instruments.canfd_frame_gen import durations_ps, frame_bits
+from ee_instruments.canfd_frame_gen import _durations_ps, _frame_bits
 from ee_instruments.keysight_mso import KeysightMSO
 
 PS_PER_S = 1e12
@@ -77,11 +77,11 @@ def other_pulses(nominal: float, data: float, sp: float, dsp: float) -> set[int]
     """The widths, ps, of the recessive pulses other than BRS in FRAMES
     random frames from a sender with these sample points."""
     rng = random.Random(1)
-    durations = durations_ps(nominal, data, sp, dsp)
+    durations = _durations_ps(nominal, data, sp, dsp)
     widths = set()
     for _ in range(FRAMES):
         payload = bytes(rng.randrange(256) for _ in range(8))
-        levels, tags = frame_bits(rng.randrange(0x800), payload)
+        levels, tags = _frame_bits(rng.randrange(0x800), payload)
         start = None
         for i, level in enumerate(levels):
             if level and start is None:
@@ -128,7 +128,7 @@ def test_a_window_that_holds_another_pulse_is_refused(
     nominal, data, _, _, dsp = bus
     window = brs_window(*bus)
     assert pulse_ps in caught(window, other_pulses(nominal, data, sender_sp, dsp))
-    conflict = window_conflict(*bus, window)
+    conflict = _window_conflict(*bus, window)
     assert conflict is not None
     assert why in conflict
 
@@ -141,7 +141,7 @@ def test_a_window_clear_of_every_other_pulse_is_accepted(
     window = brs_window(*bus)
     for sender_sp in sender_sps:
         assert not caught(window, other_pulses(nominal, data, sender_sp, dsp))
-    assert window_conflict(*bus, window) is None
+    assert _window_conflict(*bus, window) is None
 
 
 @pytest.mark.parametrize(
@@ -155,7 +155,7 @@ def test_a_window_clear_of_every_other_pulse_is_accepted(
     ],
 )
 def test_window_conflict_names_the_pulse(window: Window, why: str | None) -> None:
-    conflict = window_conflict(1e6, 2e6, 0.7, 0.8, 0.75, window)
+    conflict = _window_conflict(1e6, 2e6, 0.7, 0.8, 0.75, window)
     if why is None:
         assert conflict is None
     else:
@@ -241,9 +241,9 @@ def test_brs_window_is_the_brs_bit_over_the_sample_points() -> None:
 
 def test_crc_delimiter_is_longest_at_the_lowest_sample_point() -> None:
     # 75 % of a 500 ns bit, and the rest of a 1 us one.
-    assert crc_delimiter(1e6, 2e6, 0.75, 0.75) == pytest.approx(625e-9)
-    assert crc_delimiter(1e6, 2e6, 0.7, 0.75) == pytest.approx(675e-9)
-    assert crc_delimiter(1e6, 2e6, 0.8, 0.75) == pytest.approx(575e-9)
+    assert _crc_delimiter(1e6, 2e6, 0.75, 0.75) == pytest.approx(625e-9)
+    assert _crc_delimiter(1e6, 2e6, 0.7, 0.75) == pytest.approx(675e-9)
+    assert _crc_delimiter(1e6, 2e6, 0.8, 0.75) == pytest.approx(575e-9)
 
 
 @pytest.mark.parametrize(
@@ -269,7 +269,7 @@ def setup_lines(mask: str) -> list[str]:
 
 
 def test_build_mask_for_dominant_low() -> None:
-    name, mask = build_mask(1_000_000, 2_000_000, "L-H", 0.7, 0.8, 0.75)
+    name, mask = _build_mask(1_000_000, 2_000_000, "L-H", 0.7, 0.8, 0.75)
     assert name == "CAN-FD(L-H) 1M-2Mbps.msk"
     lines = mask.split("\r\n")
     assert lines[:3] == ["MASK_FILE_548XX", "", '"CAN-FD(L-H) 1M-2Mbps"']
@@ -288,7 +288,7 @@ def test_build_mask_for_dominant_low() -> None:
 
 
 def test_build_mask_for_dominant_high_with_a_window_and_level() -> None:
-    name, mask = build_mask(
+    name, mask = _build_mask(
         500_000, 5_000_000, "H-L", 0.75, 0.875, 0.75, (700e-9, 897e-9), 1.4
     )
     assert name == "CAN-FD(H-L) 500k-5Mbps.msk"
@@ -303,15 +303,15 @@ def test_build_mask_for_dominant_high_with_a_window_and_level() -> None:
 
 
 def test_the_mask_has_a_region_for_each_pair_of_bits() -> None:
-    _, mask = build_mask(1_000_000, 2_000_000, "L-H", 0.7, 0.8, 0.75)
-    numbers = tokens(mask.split("setup")[0])
+    _, mask = _build_mask(1_000_000, 2_000_000, "L-H", 0.7, 0.8, 0.75)
+    numbers = _tokens(mask.split("setup")[0])
     # File type, then per region: its number, 16 vertices, 16 (x, y) pairs.
     assert len(numbers) == 1 + 5 * (2 + 32)
     assert [numbers[1 + 34 * pair] for pair in range(5)] == [1.0, 2.0, 3.0, 4.0, 5.0]
 
 
 def test_a_region_keeps_out_30_to_80_percent_of_each_bit() -> None:
-    lines = region_lines(1)  # bits 3 and 4: 0.2 to 0.4 of the mask's span
+    lines = _region_lines(1)  # bits 3 and 4: 0.2 to 0.4 of the mask's span
     assert lines[:3] == [
         "/* Bit3,4 */",
         "/* Region Number         */  2",
@@ -326,11 +326,11 @@ def test_a_region_keeps_out_30_to_80_percent_of_each_bit() -> None:
 
 
 def test_tokens_drop_comments_and_titles_and_same_compares_numbers() -> None:
-    a = tokens('"title" /* note */ :MTES:SCAL:XDEL 2.50E-06\r\n 0.0300, .500')
+    a = _tokens('"title" /* note */ :MTES:SCAL:XDEL 2.50E-06\r\n 0.0300, .500')
     assert a == [":MTES:SCAL:XDEL", 2.5e-6, 0.03, 0.5]
-    assert same(a, tokens(":MTES:SCAL:XDEL 2.5E-6 0.03 0.5000"))
-    assert not same(a, tokens(":MTES:SCAL:XDEL 2.6E-6 0.03 0.5"))
-    assert not same(a, tokens(":MTES:SCAL:XDEL 2.5E-6 0.03"))
+    assert same(a, _tokens(":MTES:SCAL:XDEL 2.5E-6 0.03 0.5000"))
+    assert not same(a, _tokens(":MTES:SCAL:XDEL 2.6E-6 0.03 0.5"))
+    assert not same(a, _tokens(":MTES:SCAL:XDEL 2.5E-6 0.03"))
 
 
 def test_verify_compares_with_the_files_of_a_directory(
@@ -338,7 +338,7 @@ def test_verify_compares_with_the_files_of_a_directory(
 ) -> None:
     assert verify(str(tmp_path)) == 1  # none found
     # Keysight's own arguments: 500k, 75 to 87.5 %, no data-phase tail.
-    name, mask = build_mask(500_000, 4_000_000, "L-H", 0.75, 0.875, 1.0)
+    name, mask = _build_mask(500_000, 4_000_000, "L-H", 0.75, 0.875, 1.0)
     assert name == "CAN-FD(L-H) 500k-4Mbps.msk"
     (tmp_path / name).write_bytes(mask.encode("ascii"))
     capsys.readouterr()
@@ -393,7 +393,7 @@ def loaded(
     manager = FakeManager(resource)
     monkeypatch.setattr("pyvisa.ResourceManager", lambda _: manager)
     monkeypatch.setattr(KeysightMSO, "message_based", lambda self: blocks)
-    _, mask = build_mask(1_000_000, 2_000_000, "L-H", 0.7, 0.8, 0.75)
+    _, mask = _build_mask(1_000_000, 2_000_000, "L-H", 0.7, 0.8, 0.75)
     upload(
         "TCPIP::scope::5025::SOCKET",
         mask,

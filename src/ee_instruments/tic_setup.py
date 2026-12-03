@@ -99,7 +99,7 @@ COUNTERS: dict[str, type[TimeIntervalCounter]] = {
 }
 
 
-def lead_s(edge: Edge, threshold: float, fraction: float) -> float:
+def _lead_s(edge: Edge, threshold: float, fraction: float) -> float:
     """How long before its `fraction` point the edge crosses `threshold`,
     taken as a straight line through its 10% and 90% points; negative when
     it crosses after."""
@@ -107,11 +107,13 @@ def lead_s(edge: Edge, threshold: float, fraction: float) -> float:
     return (edge.level(fraction) - threshold) / (edge.top - edge.base) * full_swing_s
 
 
-def ti_error_s(edges: dict[int, Edge], threshold: float, fraction: float) -> float:
+def _ti_error_s(edges: dict[int, Edge], threshold: float, fraction: float) -> float:
     """A channel 1 to channel 2 time interval at one `threshold` less the
     interval between the edges' `fraction` points: each edge is caught its
     lead early."""
-    return lead_s(edges[1], threshold, fraction) - lead_s(edges[2], threshold, fraction)
+    return _lead_s(edges[1], threshold, fraction) - _lead_s(
+        edges[2], threshold, fraction
+    )
 
 
 def report(
@@ -126,7 +128,7 @@ def report(
     )
     lines = [header]
     for c, e in edges.items():
-        lead_ns = lead_s(e, fixed, fraction) * NS_PER_S
+        lead_ns = _lead_s(e, fixed, fraction) * NS_PER_S
         lines.append(
             f"CH{c}      CH{scope_channels[c]}    {e.base:+.2f}   {e.top:+.2f}"
             f"   {e.rise_s * NS_PER_S:5.1f}    {e.level(fraction):.3f}"
@@ -134,7 +136,7 @@ def report(
         )
     if edges.keys() != set(CHANNELS):
         return lines
-    error_ns = ti_error_s(edges, fixed, fraction) * NS_PER_S
+    error_ns = _ti_error_s(edges, fixed, fraction) * NS_PER_S
     lines.append(
         f"at {fixed} V on both, the time interval reads {error_ns:+.2f} ns"
         f" against the {fraction:.0%} points"
@@ -142,7 +144,7 @@ def report(
     return lines
 
 
-def per_channel(
+def _per_channel(
     what: str, convert: Callable[[str], T]
 ) -> Callable[[str], dict[int, T]]:
     """An argparse type for `X1,X2`: a value for each counter channel."""
@@ -159,7 +161,7 @@ def per_channel(
     return parse
 
 
-def scope_channel(text: str) -> int:
+def _scope_channel(text: str) -> int:
     """A scope channel number, 1-4."""
     if (number := int(text)) not in SCOPE_CHANNELS:
         raise ValueError(f"no scope channel {number}")
@@ -180,12 +182,12 @@ def impedance(text: str) -> float:
     return ohms
 
 
-parse_levels = per_channel("levels", level)
-parse_impedances = per_channel("impedances", impedance)
-parse_scope_channels = per_channel("scope channels", scope_channel)
+parse_levels = _per_channel("levels", level)
+parse_impedances = _per_channel("impedances", impedance)
+parse_scope_channels = _per_channel("scope channels", _scope_channel)
 
 
-def parse_fraction(text: str) -> float:
+def _parse_fraction(text: str) -> float:
     try:
         fraction = float(text)
     except ValueError as error:
@@ -229,7 +231,7 @@ def differences(wanted: Channel, actual: ChannelState) -> list[str]:
     return found
 
 
-def report_channel(counter: TimeIntervalCounter, c: int, wanted: Channel) -> None:
+def _report_channel(counter: TimeIntervalCounter, c: int, wanted: Channel) -> None:
     """Print counter channel `c` as read back, and warn of each difference
     from `wanted`."""
     actual = counter.channel_state(c)
@@ -238,12 +240,12 @@ def report_channel(counter: TimeIntervalCounter, c: int, wanted: Channel) -> Non
         logger.warning("%s CH%d: %s", counter.MODEL, c, difference)
 
 
-def report_reference(counter: TimeIntervalCounter) -> None:
+def _report_reference(counter: TimeIntervalCounter) -> None:
     """Print the timebase as read back; the driver has checked it."""
     print(f"{counter.MODEL} has timebase {counter.reference().name.lower()}")
 
 
-def set_up(
+def _set_up(
     counter: TimeIntervalCounter, args: argparse.Namespace, levels: dict[int, float]
 ) -> None:
     """Set the counter, or with --channel one input of it, to `levels`, and
@@ -252,7 +254,7 @@ def set_up(
         c = args.channel
         wanted = channel(levels[c], args.impedance[c])
         counter.set_channel(c, wanted)
-        report_channel(counter, c, wanted)
+        _report_channel(counter, c, wanted)
         return
     start, stop = (channel(levels[c], args.impedance[c]) for c in CHANNELS)
     reference = None if args.reference is None else REFERENCES[args.reference]
@@ -261,9 +263,9 @@ def set_up(
     if not (function := counter.function()).startswith(TIME_INTERVAL):
         logger.warning("%s: function %s", counter.MODEL, function)
     if reference is not None:
-        report_reference(counter)
+        _report_reference(counter)
     for c, wanted in measurement.channels().items():
-        report_channel(counter, c, wanted)
+        _report_channel(counter, c, wanted)
     for _ in range(args.readings):
         ti = counter.read_ti()
         print("no measurement" if ti is None else f"TI {ti:.12e} s")
@@ -288,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", choices=sorted(COUNTERS), default=Keysight53230A.MODEL)
     p.add_argument(
         "--fraction",
-        type=parse_fraction,
+        type=_parse_fraction,
         default=MIDPOINT,
         help="where on each edge to trigger, 0-1",
     )
@@ -333,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
         with COUNTERS[args.model](
             resource_manager(args.counter), args.counter
         ) as counter:
-            set_up(counter, args, levels)
+            _set_up(counter, args, levels)
     except (InstrumentError, TimeoutError) as error:
         logger.error("%s", error)
         return 1

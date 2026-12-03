@@ -25,21 +25,21 @@ def test_the_midpoint_level() -> None:
 
 
 def test_a_threshold_below_the_midpoint_is_crossed_early() -> None:
-    assert tic_setup.lead_s(FAST, 1.0, MIDPOINT) == pytest.approx(
+    assert tic_setup._lead_s(FAST, 1.0, MIDPOINT) == pytest.approx(
         0.437 * NS, abs=0.01 * NS
     )
-    assert tic_setup.lead_s(SLOW, 1.0, MIDPOINT) == pytest.approx(
+    assert tic_setup._lead_s(SLOW, 1.0, MIDPOINT) == pytest.approx(
         4.17 * NS, abs=0.01 * NS
     )
-    assert tic_setup.lead_s(FAST, FAST.level(MIDPOINT), MIDPOINT) == 0
+    assert tic_setup._lead_s(FAST, FAST.level(MIDPOINT), MIDPOINT) == 0
 
 
 def test_a_threshold_above_the_midpoint_is_crossed_late() -> None:
-    assert tic_setup.lead_s(SLOW, 2.0, MIDPOINT) < 0
+    assert tic_setup._lead_s(SLOW, 2.0, MIDPOINT) < 0
 
 
 def test_a_slow_channel_2_edge_makes_a_fixed_level_read_short() -> None:
-    error = tic_setup.ti_error_s({1: FAST, 2: SLOW}, 1.0, MIDPOINT)
+    error = tic_setup._ti_error_s({1: FAST, 2: SLOW}, 1.0, MIDPOINT)
     assert error == pytest.approx(-3.73 * NS, abs=0.01 * NS)
 
 
@@ -87,7 +87,7 @@ def test_levels_are_one_per_channel() -> None:
 @pytest.mark.parametrize("text", ["0", "1", "-0.5", "half"])
 def test_fraction_is_inside_the_edge(text: str) -> None:
     with pytest.raises(argparse.ArgumentTypeError):
-        tic_setup.parse_fraction(text)
+        tic_setup._parse_fraction(text)
 
 
 def test_every_model_has_a_driver() -> None:

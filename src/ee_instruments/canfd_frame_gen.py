@@ -69,10 +69,10 @@ class Frame(TypedDict):
     """One sender's frame, as waveform() plays it."""
 
     id: int
-    # Transmitted bits, 1 recessive, and each one's timing tag (frame_bits()).
+    # Transmitted bits, 1 recessive, and each one's timing tag (_frame_bits()).
     fb: list[int]
     tags: list[str]
-    # Bit duration per timing tag, ps (durations_ps()).
+    # Bit duration per timing tag, ps (_durations_ps()).
     dur: dict[str, int]
     # Dominant-to-recessive and recessive-to-dominant ramps, ps.
     edge_ps: int
@@ -84,7 +84,7 @@ def bits(value: int, n: int) -> list[int]:
     return [(value >> (n - 1 - i)) & 1 for i in range(n)]
 
 
-def crc17(stream: Iterable[int]) -> int:
+def _crc17(stream: Iterable[int]) -> int:
     crc = 1 << 16
     for b in stream:
         nxt = b ^ ((crc >> 16) & 1)
@@ -94,7 +94,7 @@ def crc17(stream: Iterable[int]) -> int:
     return crc
 
 
-def frame_bits(
+def _frame_bits(
     can_id: int, data: bytes, esi: int = 0, brs: int = 1
 ) -> tuple[list[int], list[str]]:
     """Transmitted bits (1 = recessive) of a base-format CAN FD frame with BRS,
@@ -132,7 +132,7 @@ def frame_bits(
     # count and after every 4 bits.
     sc = bits(GRAY[stuffed % 8], 3)
     sc.append(sum(sc) % 2)
-    for i, b in enumerate(sc + bits(crc17(out + sc), 17)):
+    for i, b in enumerate(sc + bits(_crc17(out + sc), 17)):
         if i % 4 == 0:
             out.append(1 - out[-1])
             out_tags.append("d")
@@ -147,7 +147,7 @@ def frame_bits(
     return out, out_tags
 
 
-def durations_ps(
+def _durations_ps(
     nominal: float, data: float, sp: float, dsp: float, brs_ns: float | None = None
 ) -> dict[str, int]:
     """Bit durations per timing tag, in integer picoseconds."""
@@ -178,7 +178,7 @@ SENDER_KEYS: dict[str, Callable[[str], Any]] = {
 }
 
 
-def parse_sender(spec: str) -> dict[str, Any]:
+def _parse_sender(spec: str) -> dict[str, Any]:
     """--sender SPEC: comma-separated key=value, keys as in SENDER_KEYS."""
     out: dict[str, Any] = {}
     for item in spec.split(","):
@@ -197,7 +197,7 @@ def parse_sender(spec: str) -> dict[str, Any]:
     return out
 
 
-def sample_period(frames: Sequence[Frame], dip_at: Sequence[float]) -> int:
+def _sample_period(frames: Sequence[Frame], dip_at: Sequence[float]) -> int:
     """The coarsest period that puts every edge, dip boundary and ramp end of
     every frame exactly on a sample, halved while there is room, so --dip has
     some resolution. frames are dicts with tags, dur, edge_ps, rise_ps."""
@@ -224,7 +224,7 @@ def sample_period(frames: Sequence[Frame], dip_at: Sequence[float]) -> int:
     return period
 
 
-def frame_values(
+def _frame_values(
     f: Frame,
     period: int,
     dips: Collection[int],
@@ -272,11 +272,11 @@ def waveform(
     """Sample values (1 the largest dominant level, -1 recessive) of the
     frames back to back, each followed by IDLE_BITS of idle, and the sample
     period in ps."""
-    period = sample_period(frames, dip_at)
+    period = _sample_period(frames, dip_at)
     full_v = max(f["dominant_v"] for f in frames)
     values: list[float] = []
     for f in frames:
-        values += frame_values(f, period, dips, dip_at, full_v)
+        values += _frame_values(f, period, dips, dip_at, full_v)
     return values, period
 
 
@@ -352,7 +352,7 @@ def main() -> int:
     )
     ap.add_argument(
         "--sender",
-        type=parse_sender,
+        type=_parse_sender,
         action="append",
         default=[],
         metavar="SPEC",
@@ -413,11 +413,13 @@ def main() -> int:
     try:
         frames: list[Frame] = []
         for s in senders:
-            fb, tags = frame_bits(s["id"], s["payload"], s["esi"], int(not args.no_brs))
+            fb, tags = _frame_bits(
+                s["id"], s["payload"], s["esi"], int(not args.no_brs)
+            )
             if args.bad_crc:
                 # The last data-phase bit, just before the CRC delimiter.
                 fb[tags.index("crcdel") - 1] ^= 1
-            dur = durations_ps(
+            dur = _durations_ps(
                 args.nominal, args.data, s["sp"] / 100, s["dsp"] / 100, s["brs"]
             )
             frames.append(

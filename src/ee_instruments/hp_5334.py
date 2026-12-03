@@ -442,7 +442,7 @@ def input_commands(inputs: Inputs, function: Function | None = None) -> list[str
     ]
 
 
-def gate_commands(gate: Gate) -> list[str]:
+def _gate_commands(gate: Gate) -> list[str]:
     time = [] if gate.time_s is None else [f"GA{gate.time_s:.3f}"]
     return [
         *time,
@@ -451,7 +451,7 @@ def gate_commands(gate: Gate) -> list[str]:
     ]
 
 
-def arming_commands(arming: Arming) -> list[str]:
+def _arming_commands(arming: Arming) -> list[str]:
     return [f"XA{ARM_SLOPES[arming.start]}", f"XO{ARM_SLOPES[arming.stop]}"]
 
 
@@ -460,16 +460,16 @@ def commands(setup: Setup) -> list[str]:
     the math.  The arming last: a totalize must be armed after `FN9`
     (manual changes, page 3-49).  No arming code goes to a function of
     NO_ARMING, which the function itself leaves off."""
-    arming = [] if setup.function in NO_ARMING else arming_commands(setup.arming)
+    arming = [] if setup.function in NO_ARMING else _arming_commands(setup.arming)
     return [
         f"FN{FUNCTION_NUMBERS[setup.function]}",
         *([] if setup.inputs is None else input_commands(setup.inputs, setup.function)),
-        *gate_commands(setup.gate),
+        *_gate_commands(setup.gate),
         *arming,
     ]
 
 
-def parse_reading(answer: str) -> Reading:
+def _parse_reading(answer: str) -> Reading:
     """A measurement as 3-334 gives it: a letter, blanks, a number.
     Raises ValueError for any other."""
     try:
@@ -497,7 +497,7 @@ def parse_levels(answer: str) -> Levels:
     return Levels(a_v=a_v, b_v=b_v)
 
 
-def parse_peaks(answer: str) -> Peaks:
+def _parse_peaks(answer: str) -> Peaks:
     """`H +40.4,L +2.1`, or the overflow `O+9999999,O+9999999` (3-340,
     3-341).  Raises ValueError for any other."""
     letters, upper_v, lower_v = _parse_pair(answer)
@@ -506,9 +506,9 @@ def parse_peaks(answer: str) -> Peaks:
     return Peaks(upper_v=upper_v, lower_v=lower_v, overflow=letters != PEAK_LETTERS)
 
 
-def is_measurement(answer: str) -> bool:
+def _is_measurement(answer: str) -> bool:
     """Whether an answer is a measurement, of one number or of two."""
-    for parse in (parse_reading, _parse_pair):
+    for parse in (_parse_reading, _parse_pair):
         try:
             parse(answer)
         except ValueError:
@@ -517,11 +517,11 @@ def is_measurement(answer: str) -> bool:
     return False
 
 
-def parse_error(answer: str) -> str:
+def _parse_error(answer: str) -> str:
     """The error number in TE's answer, as the display shows it (`4.0`).
     Raises ValueError for an answer with no number, and for a
     measurement, whose number is no error's."""
-    if is_measurement(answer):
+    if _is_measurement(answer):
         raise ValueError(f"a measurement, not an error number: {answer!r}")
     if (match := ERROR_NUMBER.search(answer)) is None:
         raise ValueError(f"not an error number: {answer!r}")
@@ -613,11 +613,11 @@ class HP5334A(MessageInstrument):
         """The error number TE answers.  A measurement read in the
         answer's place is dropped and the answer read after it; raises
         ValueError if that is a measurement too, or no error number."""
-        if is_measurement(answer := self.query(ERROR)):
+        if _is_measurement(answer := self.query(ERROR)):
             # One that waited to be read; TE's answer is the next.
             logger.info("%s: dropped measurement %r", self.resource_name, answer)
             answer = self.read()
-        return parse_error(answer)
+        return _parse_error(answer)
 
     def errors(self) -> list[str]:
         """The error or failure the counter is in, if any, described, and
@@ -672,12 +672,12 @@ class HP5334A(MessageInstrument):
     def set_gate(self, gate: Gate) -> None:
         """The gate alone.  Raises as set_inputs() does."""
         self._check_gate(gate)
-        self.set(*gate_commands(gate))
+        self.set(*_gate_commands(gate))
 
     def set_arming(self, arming: Arming) -> None:
         """The external arming alone.  Raises InstrumentError if the
         counter refuses it."""
-        self.set(*arming_commands(arming))
+        self.set(*_arming_commands(arming))
 
     def set_math(self, *, normalize: float = 1.0, offset: float = 0.0) -> None:
         """Enable math: a reading is the measurement over `normalize`,
@@ -714,7 +714,7 @@ class HP5334A(MessageInstrument):
         """The next measurement, waited for `timeout_s` (TIMEOUT_S if
         None).  Raises TimeoutError, after a device clear, if none comes,
         and ValueError for an answer that is no measurement."""
-        return parse_reading(self._read_within(timeout_s))
+        return _parse_reading(self._read_within(timeout_s))
 
     def read_ti(self, *, timeout_s: float | None = None) -> float | None:
         """One time in seconds; None, logged, for none in time or an
@@ -745,7 +745,7 @@ class HP5334A(MessageInstrument):
         if function not in (Function.PEAKS_A, Function.PEAKS_B):
             raise ValueError(f"{function}: not a peaks function")
         self.set(f"FN{FUNCTION_NUMBERS[function]}")
-        return parse_peaks(self._read_within(timeout_s))
+        return _parse_peaks(self._read_within(timeout_s))
 
     def _read_within(self, timeout_s: float | None) -> str:
         """read(), with the resource's timeout `timeout_s` meanwhile."""

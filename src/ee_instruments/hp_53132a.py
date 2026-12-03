@@ -55,7 +55,7 @@ CONTINUOUS = Parameter(header="INIT:CONT", codec=BOOL)
 REFERENCE_CHECK = Parameter(header="ROSC:EXT:CHEC", codec=BOOL)
 
 
-def noise_rejection_codec(inverted: bool) -> Codec[bool]:
+def _noise_rejection_codec(inverted: bool) -> Codec[bool]:
     """Noise rejection as a hysteresis percentage: on is the most, which
     firmware with it `inverted` has at the least percentage, and off the
     least.  Parsing any other percentage raises ValueError."""
@@ -108,7 +108,7 @@ class HP53132A(TimeIntervalCounter):
 
     def noise_rejection_parameter(self, c: int) -> Parameter[bool]:
         return self._event(
-            c, "HYST:REL", noise_rejection_codec(self._inverted_hysteresis)
+            c, "HYST:REL", _noise_rejection_codec(self._inverted_hysteresis)
         )
 
     def trigger_commands(self, arm: Arm) -> list[str]:

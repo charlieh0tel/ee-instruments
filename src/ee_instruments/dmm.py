@@ -67,7 +67,7 @@ class Function(StrEnum):
 COUNTED = {Function.FREQUENCY, Function.PERIOD}
 
 
-def same_function(expected: str, actual: str) -> bool:
+def _same_function(expected: str, actual: str) -> bool:
     """same_keyword, or the answer without the default node."""
     return same_keyword(expected, actual) or (
         expected.endswith(DEFAULT_NODE)
@@ -104,7 +104,7 @@ def _quoted(function: Function) -> str:
 
 def _function(answer: str) -> Function:
     for function in Function:
-        if same_function(function.value, answer):
+        if _same_function(function.value, answer):
             return function
     raise ValueError(f"not a Function: {answer!r}")
 
