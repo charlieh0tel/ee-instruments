@@ -143,11 +143,39 @@ def check_sampling(sample_s: float, data: float) -> None:
         )
 
 
+def trigger_setup(
+    args: argparse.Namespace, sign: int, window: Window
+) -> GlitchTrigger | CanFdBus:
+    """What a capture triggers on: the glitch trigger on the BRS window,
+    (shortest, longest) pulse in s, or the bus whose start of frame the
+    decoder triggers on.  Raises ValueError for one the scope does not
+    take."""
+    if args.trigger == "glitch":
+        brs_min, brs_max = window
+        return GlitchTrigger(
+            channel=args.channel,
+            level_v=sign * args.level,
+            polarity=Polarity.POSITIVE if sign < 0 else Polarity.NEGATIVE,
+            min_s=brs_min,
+            max_s=brs_max,
+        )
+    return CanFdBus(
+        nominal_bps=args.nominal,
+        data_bps=args.data,
+        sample_point_pct=args.sp,
+        data_sample_point_pct=args.dsp,
+        level_v=sign * args.level,
+    )
+
+
 def setup_capture(
-    scope: KeysightMSO, args: argparse.Namespace, sign: int, window: Window
+    scope: KeysightMSO,
+    args: argparse.Namespace,
+    sign: int,
+    trigger: GlitchTrigger | CanFdBus,
 ) -> None:
-    """Channel, timebase, trigger and segmented acquisition. No *RST.
-    window: (shortest, longest) BRS pulse in s, for the glitch trigger."""
+    """Channel, timebase, trigger (trigger_setup()) and segmented
+    acquisition. No *RST."""
     scope.stop()
     probe = scope.prepare_channel(
         args.channel,
@@ -156,30 +184,14 @@ def setup_capture(
         attenuation=args.probe,
     )
     scope.set_canfd_channel(channel=args.channel, dominant_high=sign > 0)
-    if args.trigger == "glitch":
-        brs_min, brs_max = window
+    if isinstance(trigger, GlitchTrigger):
         scope.set_decode_display(bus=False, lister=False)  # left on by a sof capture
-        scope.set_glitch_trigger(
-            GlitchTrigger(
-                channel=args.channel,
-                level_v=sign * args.level,
-                polarity=Polarity.POSITIVE if sign < 0 else Polarity.NEGATIVE,
-                min_s=brs_min,
-                max_s=brs_max,
-            )
-        )
+        scope.set_glitch_trigger(trigger)
         # With the CAN lister showing, this is a settings conflict.
         scope.set_main_timebase()
         span = (-GLITCH_BEFORE_BITS / args.nominal, GLITCH_AFTER_BITS / args.data)
     else:
-        bus = CanFdBus(
-            nominal_bps=args.nominal,
-            data_bps=args.data,
-            sample_point_pct=args.sp,
-            data_sample_point_pct=args.dsp,
-            level_v=sign * args.level,
-        )
-        scope.setup_canfd_decode(bus, channel=args.channel, trigger=CanTrigger.SOF)
+        scope.setup_canfd_decode(trigger, channel=args.channel, trigger=CanTrigger.SOF)
         scope.stop()
         # Decoding every segment into the lister kept the scope busy for
         # over 30 s after the capture; the trigger doesn't need it.
@@ -764,7 +776,10 @@ def suggest_at(args: argparse.Namespace) -> int:
 
 
 def capture(
-    scope: KeysightMSO, args: argparse.Namespace, sign: int, window: Window
+    scope: KeysightMSO,
+    args: argparse.Namespace,
+    sign: int,
+    trigger: GlitchTrigger | CanFdBus,
 ) -> tuple[FloatArray, FloatArray, FloatArray] | None:
     """Set up, acquire and fetch the segments: (times, volts per segment,
     time tags), or None if they did not all trigger in time.
@@ -777,7 +792,7 @@ def capture(
     answering = True
     with interrupt_flag() as interrupted:
         try:
-            setup_capture(scope, args, sign, window)
+            setup_capture(scope, args, sign, trigger)
             n = acquire(scope, args.segments, args.wait, interrupted)
             if interrupted():
                 raise KeyboardInterrupt
@@ -806,6 +821,13 @@ def segments(args: argparse.Namespace) -> int:
         args.sp_max / 100,
         args.dsp / 100,
     )
+    try:
+        # Before the scope is opened: nothing is sent for a setup it would
+        # not take.
+        trigger = trigger_setup(args, sign, window)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 2
     with KeysightMSO(pyvisa.ResourceManager("@py"), args.scope) as scope:
         if scope.mask_test_on():
             print(
@@ -814,7 +836,7 @@ def segments(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-        captured = capture(scope, args, sign, window)
+        captured = capture(scope, args, sign, trigger)
         if captured is None:
             print(
                 f"no capture in {args.wait:g} s: fewer than {args.segments} "

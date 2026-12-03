@@ -176,6 +176,10 @@ def test_wgen_values_out_of_range_raise_before_sending() -> None:
         scope.wgen_arb([0.0, 1.5], frequency=1e3, low=0.0, high=1.0)
     with pytest.raises(ValueError, match="not below high"):
         scope.wgen_arb([0.0, 1.0], frequency=1e3, low=1.0, high=1.0)
+    with pytest.raises(ValueError, match="1 to 8192 points, not 8193"):
+        scope.wgen_arb([0.0] * 8193, frequency=1e3, low=0.0, high=1.0)
+    with pytest.raises(ValueError, match="1 to 8192 points, not 0"):
+        scope.wgen_arb([], frequency=1e3, low=0.0, high=1.0)
     assert resource.written == []
 
 
@@ -345,6 +349,29 @@ def can_bus(**settings: float) -> CanFdBus:
         "level_v": 0.7,
     }
     return CanFdBus(**(defaults | settings))
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "match"),
+    [
+        ("nominal_bps", 5_000.0, "nominal bit rate 5000 bit/s not in"),
+        ("nominal_bps", 4.5e6, "nominal bit rate 4.5e\\+06 bit/s not in"),
+        ("data_bps", 12e6, "data bit rate 1.2e\\+07 bit/s not in"),
+        ("sample_point_pct", 20.0, "sample point 20 % not in 30..90 %"),
+        ("data_sample_point_pct", 95.0, "data sample point 95 % not in 30..90 %"),
+    ],
+)
+def test_a_bus_the_decoder_would_not_take_raises(
+    setting: str, value: float, match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        can_bus(**{setting: value})
+
+
+def test_the_decoder_takes_5_mbit_nominal_and_the_limits() -> None:
+    can_bus(nominal_bps=5e6, data_bps=10e6)
+    can_bus(nominal_bps=10e3, data_bps=10e3, sample_point_pct=30.0)
+    can_bus(sample_point_pct=90.0, data_sample_point_pct=30.0)
 
 
 def test_canfd_decode_sets_each_setting_then_runs() -> None:
@@ -1182,6 +1209,9 @@ def test_a_refused_glitch_setting_raises() -> None:
         (0, 1e-6, 2e-6, "no analog channel"),
         (1, 2e-6, 1e-6, "no pulse from"),
         (1, 0.0, 1e-6, "no pulse from"),
+        (1, 5e-9, 1e-6, "shortest pulse 5e-09 s not in 1e-08..9.99 s"),
+        (1, 10e-9, 12e-9, "longest pulse 1.2e-08 s not in 1.5e-08..10 s"),
+        (1, 1.0, 11.0, "longest pulse 11 s not in"),
     ],
 )
 def test_a_glitch_trigger_the_scope_would_not_take_raises(

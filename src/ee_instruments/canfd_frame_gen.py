@@ -395,6 +395,8 @@ def main() -> int:
         "dominant": args.dominant,
         "esi": int(args.esi_recessive),
     }
+    if args.dominant <= 0:
+        ap.error("--dominant must be above 0 V")
     senders = [top | spec for spec in args.sender] or [top]
     for i, s in enumerate(senders if args.sender else [], 1):
         if not 0 <= s["id"] < 0x800:

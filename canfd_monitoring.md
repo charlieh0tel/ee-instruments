@@ -76,7 +76,10 @@ the self-test loopback nothing is listening, so only spec errors appear there.
   any eye test, does a Default Setup unless `--no-reset`, turns the other
   channels off, and stops if the probe's reported settings changed.
 
-A decoder setting the scope refuses stops the run with the scope's error.
+Bit rates and sample points the decoder does not take are refused before
+the scope is opened: nominal 10 kbps to 4 Mbps or 5 Mbps, data 10 kbps to
+10 Mbps, sample points 30 to 90 % (the programmer's guide's limits). A
+decoder setting the scope refuses stops the run with the scope's error.
 None is read back: one the scope changes without an error is not detected
 (the programmer's guide gives the data sample point as even percentages).
 
