@@ -102,6 +102,15 @@ def test_open_clears_the_device_drains_the_errors_and_clears_the_status() -> Non
     assert resource.written == ["OUTPERRO;", *OPENED]
 
 
+def test_open_reads_nothing_but_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A read with nothing to say queues error 31 on an 8753A.
+    def no_flush(self: HP8753A) -> list[str]:
+        raise AssertionError("open() read for stale output")
+
+    monkeypatch.setattr(HP8753A, "flush", no_flush)
+    HP8753A(FakeManager(Fake8753A()), RESOURCE).open()
+
+
 def test_open_keeps_the_errors_it_read() -> None:
     resource = Fake8753A()
     resource.errors.append(PHASE_LOCK_LOST)

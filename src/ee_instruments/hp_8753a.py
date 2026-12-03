@@ -7,15 +7,15 @@ B (HP-IB only commands).  Pages below are that manual's.
 Tried on an 8753A (`IDN?` revision 1.00, with an S-parameter test set)
 through an E5810A: identify, errors, state, stimulus (linear, by center
 and span, log), measure, average, sweep, marker (search and placing),
-autoscale, trace (a FORM2 array), grab, touchstone of one port without
-correction and its refusal with correction off, power-sweep, cw-time,
-limit-lines, limit-test, limit-results, `cal-kit --select`, dump-state
-and restore-state (the learn string read after the restore was the one
-sent).  Not tried: any calibration (cal, cal-save, cal-restore, a kit
-definition, correction on), a two-port Touchstone file, the save and
-recall registers, channel 2, a timeout, and list-sweep and limit-table
-with the table's segments counted by SEDI? (the count itself was seen,
-and both verbs tried with the number given).
+autoscale, trace (a FORM2 array), grab, touchstone of one port and of two
+without correction, its refusal with correction off and the measurement
+put back after it, list-sweep and limit-table (each replacing a table
+already there, its segments counted by SEDI?), power-sweep, cw-time,
+limit-lines, limit-test, limit-results, `cal-kit --select`,
+save-register and recall-register, dump-state and restore-state (the
+learn string read after a recall and after a restore was the one saved).
+Not tried: any calibration (cal, cal-save, cal-restore, a kit
+definition, correction on), channel 2, and a timeout.
 
 The language is not SCPI.  A command is a key's mnemonic, a number or ON
 or OFF after it where it takes one, and a semicolon; `?` after a mnemonic
@@ -31,9 +31,7 @@ manual's valid characters (p. 11-11) do not include.
   query, execution and syntax error bits (table 11-5).  A syntax error is
   cleared only by a device clear (p. 11-9), which errors() then sends.
   open() keeps what it reads as `errors_at_open`, which the errors verb
-  prints first.  Not tried on an analyzer: whether open()'s read of
-  stale output, which comes before, queues an error of its own that is
-  then among them.
+  prints first.
 - data() is `FORM2;OUTPDATA;`: the active channel's trace, error
   corrected if correction is on, a real and an imaginary part a point,
   before the display format is applied (p. 11-28, appendix B).  FORM2 is
@@ -176,8 +174,9 @@ Seen on the 8753A: OUTPERRO answers the number, a space, a comma and the
 text in quotes, in one message (`11 ,"CAUTION: SWEEP TIME INCREASED"`); a
 FORM2 array is as assumed (high byte first, the length counting bytes),
 and the device clear after it disturbs nothing; `OPC?;NOOP;` answers once
-settings are done; OUTPPLOT sends about 5 kB with nothing asked; the reads
-on open leave no error behind; a limit table is tested in a linear sweep
+settings are done; OUTPPLOT sends about 5 kB with nothing asked; a read
+with nothing to say queues 31, "CAUTION: ADDRESSED TO TALK WITH NOTHING TO
+SAY", so open() makes none; a limit table is tested in a linear sweep
 with each point's result and limits read back; POIN? in a list sweep
 answers the list's total; the learn string is 2262 bytes and INPULEAS
 takes it back as OUTPLEAS sent it.
@@ -1304,14 +1303,15 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
     CLEAR_ON_OPEN = False
 
     def open(self) -> Self:
-        """Open with a device clear, drop stale output, and read the
-        errors left from before, which a setter would take for its own:
-        they are kept as `errors_at_open`, and each is logged."""
+        """Open with a device clear, which empties the analyzer's output
+        (p. 11-9), and read the errors left from before, which a setter
+        would take for its own: they are kept as `errors_at_open`, and
+        each is logged.  Nothing is read to drop stale output: a read
+        with nothing to say queues error 31 on an 8753A and, through a
+        gateway, takes the whole timeout."""
         super().open()
         with self._closed_on_failure():
             self.clear()
-            for stale in self.flush():
-                logger.warning("%s: dropped stale output %r", self.resource_name, stale)
             # Every error read, and so cleared, when the connection opened.
             self.errors_at_open: list[str] = self.errors()
             for error in self.errors_at_open:
