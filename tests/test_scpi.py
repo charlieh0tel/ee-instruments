@@ -424,3 +424,12 @@ def test_get_raises_on_an_answer_of_another_type(
     resource.answers[parameter.query()] = answer
     with pytest.raises(ValueError, match=f"{parameter.header}. answered"):
         opened(resource).get(parameter)
+
+
+def test_expect_passes_on_the_value_and_raises_on_another() -> None:
+    resource = FakeResource()
+    resource.answers["INP1:COUP?"] = "GRO"
+    instrument = opened(resource)
+    instrument.expect(COUPLING, Coupling.GROUND)
+    with pytest.raises(SettingsMismatch, match="INP1:COUP: expected DC, read GRO"):
+        instrument.expect(COUPLING, Coupling.DC)
