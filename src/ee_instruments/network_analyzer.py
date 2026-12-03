@@ -6,7 +6,7 @@ not one; a model gives its limits as class data, checked before anything is
 sent.  What is measured is a Measurement, an S-parameter or a ratio of the
 receiver's inputs.
 
-sweep() takes one sweep, or several for averaging, and waits for it no
+take_sweep() takes one sweep, or several for averaging, and waits for it no
 longer than it is told to.  data() is then the trace as complex numbers,
 one a point, at frequencies_hz(); measure_each() does that for several
 measurements in turn, as a two-port Touchstone file needs.
@@ -212,7 +212,7 @@ class NetworkAnalyzer(ABC):
     def averaging(self) -> AveragingState: ...
 
     @abstractmethod
-    def _sweep(self, *, timeout_s: float, count: int) -> None: ...
+    def _take_sweep(self, *, timeout_s: float, count: int) -> None: ...
 
     @abstractmethod
     def frequencies_hz(self) -> list[float]:
@@ -282,7 +282,7 @@ class NetworkAnalyzer(ABC):
             raise ValueError(f"averaging factor {factor} not from {least} to {most}")
         self._set_averaging(on=on, factor=factor)
 
-    def sweep(self, *, timeout_s: float, count: int = 1) -> None:
+    def take_sweep(self, *, timeout_s: float, count: int = 1) -> None:
         """Take `count` sweeps, then hold.  Raises TimeoutError if they
         are not done within `timeout_s`, ValueError for a count or timeout that
         is not positive."""
@@ -290,7 +290,7 @@ class NetworkAnalyzer(ABC):
             raise ValueError(f"{count} sweeps: fewer than 1")
         if not timeout_s > 0:
             raise ValueError(f"a timeout of {timeout_s} s: not positive")
-        self._sweep(timeout_s=timeout_s, count=count)
+        self._take_sweep(timeout_s=timeout_s, count=count)
 
     def _measure_each(
         self,
@@ -304,7 +304,7 @@ class NetworkAnalyzer(ABC):
         traces = []
         for measurement in measurements:
             self.set_measurement(measurement)
-            self.sweep(timeout_s=timeout_s, count=count)
+            self.take_sweep(timeout_s=timeout_s, count=count)
             traces.append(read())
         return traces
 

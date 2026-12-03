@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(analyzer.sweep())
         analyzer.take_sweep()
-        print(analyzer.peak())
+        print(analyzer.find_peak())
         trace = analyzer.trace()
         points = sorted(zip(trace.amplitudes, trace.frequencies_hz, strict=True))
         for name, (amplitude, frequency_hz) in (

@@ -368,7 +368,7 @@ def test_a_marker_is_in_the_analyzers_amplitude_unit(
 ) -> None:
     spectrum, resource = analyzer()
     resource.answers.update({"MKF?": "3.0E+8", "MKA?": "-10.17", "AUNITS?": answer})
-    assert spectrum.peak().unit is unit
+    assert spectrum.find_peak().unit is unit
 
 
 def test_an_answer_that_is_no_detector_raises() -> None:
@@ -432,7 +432,7 @@ def test_peak_searches_then_reads_the_marker() -> None:
     spectrum, resource = analyzer()
     resource.answers.update({"MKF?": "300010000", "MKA?": "-10.17", "AUNITS?": "DBM"})
     sent = len(resource.written)
-    assert spectrum.peak() == Marker(
+    assert spectrum.find_peak() == Marker(
         frequency_hz=300.01e6, amplitude=-10.17, unit=AmplitudeUnit.DBM
     )
     assert resource.written[sent:] == [
