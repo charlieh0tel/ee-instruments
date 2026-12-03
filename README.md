@@ -91,7 +91,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   bounded wait; `peak()` is `MKPK HI`, `MKF?` and `MKA?`; `trace()` is 601
   points in format P (`TDF P`, `TRA?`), in the analyzer's amplitude unit;
   `preset()` is `IP`; `identity()`, `serial_number()` and
-  `firmware_revision()`.  A device clear presets the analyzer, so opening
+  `firmware_revision()`; `plot()` is the display as HP-GL and `dump()`
+  the calibration values and state that have a query.  A device clear presets the analyzer, so opening
   it sends none and keeps the front panel's setup; a sweep that timed out
   is cleared, and so preset.  A value out of range is clamped by the
   analyzer without an error, so the checks before sending are the only
@@ -302,6 +303,28 @@ sudo udevadm control --reload && sudo udevadm trigger
 See [canfd_eye_testing.md](canfd_eye_testing.md) (eye masks: usage, how the
 trigger window is derived, what was verified on the scope) and
 [canfd_monitoring.md](canfd_monitoring.md) (traffic and error counting).
+
+## Spectrum Analyzer Tools
+
+- **hp_8560e** -- the HP 8560E from the command line, by HP-IB
+  (`--analyzer RESOURCE`, by default the bench's, at address 11).  Opening
+  it sends no device clear, so the front panel's setup stays:
+  - `identify` (model and options, serial number, firmware), `errors` (print
+    and clear the error codes), `preset`, `state` (the sweep read back)
+  - `sweep --center HZ --span HZ` or `--start HZ --stop HZ`, with
+    `--reference-level DBM`, `--detector`, `--attenuation DB`, `--rbw HZ`,
+    `--vbw HZ`, `--sweep-time S` (each coupled when not given) and
+    `--wait S`: sets the sweep, takes it and prints its peak; `peak` prints
+    the trace's highest point
+  - `trace [FILE]` writes trace A as CSV, a frequency and an amplitude a
+    line
+  - `grab [FILE] [--hpgl FILE]` writes the screen as an SVG drawn from the
+    HP-GL the analyzer plots (`PLOT`)
+  - `dump [FILE]` writes, as JSON, the calibration values that have a
+    query (`RLCAL`, the tracking generator's adjusts, the conversion loss,
+    the elapsed time), the frequency diagnostics and the state; not the
+    calibration constants the analyzer keeps inside, which have none:
+    `uv run hp_8560e dump cal_backups/8560E_SN<serial>_<yyyymmdd>_cal_data.json`
 
 ## Network Analyzer Tools
 

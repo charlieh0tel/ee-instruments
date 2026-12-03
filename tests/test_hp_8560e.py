@@ -1,14 +1,21 @@
+import json
 import logging
+from pathlib import Path
 from typing import Any
 
 import pytest
+import pyvisa
 from fake_scpi import FakeManager, FakeResource
 
+from ee_instruments import hp_8560e
 from ee_instruments.hp_8560e import (
     ATTENUATION_DB,
+    CALIBRATION_QUERIES,
     DETECTOR,
+    DIAGNOSTIC_QUERIES,
     HP8560E,
     MARKER_AMPLITUDE,
+    STATE_QUERIES,
     TERMINATOR,
     TRACE_A,
     TRACE_POINTS,
@@ -52,6 +59,8 @@ class Fake8560E(FakeResource):
         self.done_timeouts: list[float] = []
         # Hardware error codes listed at every ERR?.
         self.persistent: list[str] = []
+        # The HP-GL a PLOT command makes it talk.
+        self.plot = "SP1;PU;PA250,279;PD;PA10250,7479;SP0;"
 
     def _write(self, message: str) -> None:
         self.written.append(message)
@@ -61,7 +70,9 @@ class Fake8560E(FakeResource):
             self.done_timeouts.append(self.timeout)
         if command in self.silent:
             return
-        if command.endswith("?"):
+        if command.startswith("PLOT "):
+            self.output.append(self.plot)
+        elif command.endswith("?"):
             self.output.append(self._answer(command))
         elif " " in command:
             header, value = command.split(" ", 1)
@@ -442,3 +453,123 @@ def test_a_hardware_error_is_logged_once_and_does_not_raise(
         f"{RESOURCE}: hardware error 718"
     ]
     assert spectrum.hardware_errors() == [718]
+
+
+def test_plot_asks_once_and_reads_the_hpgl() -> None:
+    spectrum, resource = analyzer()
+    saved = resource.timeout
+    assert spectrum.plot() == resource.plot
+    assert resource.written[-1].startswith("PLOT ")
+    assert resource.timeout == saved
+
+
+def test_a_plot_that_does_not_come_raises_and_clears_the_device() -> None:
+    spectrum, resource = analyzer()
+    resource.silent.add("PLOT 250,279,10250,7479")
+    clears = resource.clears
+    with pytest.raises(TimeoutError):
+        spectrum.plot()
+    assert resource.clears == clears + 1
+
+
+def every_query_answered(resource: Fake8560E) -> None:
+    """Each of dump()'s queries answers its own text."""
+    for query in (*CALIBRATION_QUERIES, *DIAGNOSTIC_QUERIES, *STATE_QUERIES):
+        resource.answers[query] = f"answer to {query}"
+
+
+def test_dump_asks_the_calibration_first_and_keeps_each_answer() -> None:
+    spectrum, resource = analyzer()
+    every_query_answered(resource)
+    dumped = spectrum.dump()
+    assert list(dumped)[:5] == ["ID?", "SER?", "REV?", "ERR?", "RLCAL?"]
+    assert dumped["RLCAL?"] == "answer to RLCAL?"
+    assert dumped["FDIAG LO,?"] == "answer to FDIAG LO,?"
+    assert len(dumped) == len(CALIBRATION_QUERIES) + len(DIAGNOSTIC_QUERIES) + len(
+        STATE_QUERIES
+    )
+
+
+def test_dump_records_a_query_not_answered_and_goes_on() -> None:
+    spectrum, resource = analyzer()
+    every_query_answered(resource)
+    resource.silent.add("PSDAC?")
+    dumped = spectrum.dump()
+    assert dumped["PSDAC?"] is None
+    assert dumped["CNVLOSS?"] == "answer to CNVLOSS?"
+
+
+def cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> Fake8560E:
+    """Run the command against a fake analyzer that has swept."""
+    resource = Fake8560E()
+    every_query_answered(resource)
+    resource.answers.update(
+        {
+            "MKF?": "3.00000000E8",
+            "MKA?": "-10.67",
+            "AUNITS?": "DBM",
+            "FA?": "2.995E8",
+            "FB?": "3.005E8",
+            "TRA?": ",".join(["-50.00"] * 601),
+        }
+    )
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert hp_8560e.main(list(argv)) == 0
+    return resource
+
+
+def test_cli_identify(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = cli(monkeypatch, "identify")
+    assert capsys.readouterr().out.splitlines()[0] == resource.idn
+    # No device clear: it would preset the analyzer.
+    assert not resource.clears
+
+
+def test_cli_sweep_sets_takes_and_prints_the_peak(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = cli(
+        monkeypatch, "sweep", "--center", "300e6", "--span", "1e6", "--wait", "5"
+    )
+    assert "CF 300000000.0HZ;" in resource.written
+    assert resource.written.index("TS;") < resource.written.index("MKPK HI;")
+    assert capsys.readouterr().out == "300000000.0 Hz -10.67 dBm\n"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [["--center", "300e6"], ["--start", "1e6", "--span", "1e6"], []],
+)
+def test_cli_sweep_needs_one_pair_of_frequencies(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str]
+) -> None:
+    with pytest.raises(ValueError, match="--center and --span"):
+        cli(monkeypatch, "sweep", *arguments)
+
+
+def test_cli_trace_writes_csv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cli(monkeypatch, "trace", str(tmp_path / "trace.csv"))
+    lines = (tmp_path / "trace.csv").read_text().splitlines()
+    assert lines[0] == "frequency_hz,amplitude_dBm"
+    assert len(lines) == 602
+    assert lines[1].endswith(",-50.0")
+
+
+def test_cli_dump_writes_json(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cli(monkeypatch, "dump", str(tmp_path / "dump.json"))
+    dumped = json.loads((tmp_path / "dump.json").read_text())
+    assert dumped["RLCAL?"] == "answer to RLCAL?"
+
+
+def test_cli_grab_writes_the_svg_and_the_hpgl(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = cli(
+        monkeypatch, "grab", str(tmp_path / "s.svg"), "--hpgl", str(tmp_path / "s.hpgl")
+    )
+    assert (tmp_path / "s.hpgl").read_text() == resource.plot
+    assert "<svg" in (tmp_path / "s.svg").read_text()
