@@ -158,7 +158,8 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   a typed value's command and parses its answer, read with `get()`;
   `expect()` reads one back and raises `SettingsMismatch` unless it is
   the value given, for a setting made once that all else depends on;
-  `check_errors()` raises on queued errors (`ScpiError`, or a subclass
+  `check_errors()` raises on reported errors (`InstrumentError`; a SCPI
+  instrument's are `ScpiError`; or a subclass
   given), `clear_errors()` logs and drops them
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface every swept
   analyzer implements: `set_sweep()` takes a `Sweep` (frequencies as a

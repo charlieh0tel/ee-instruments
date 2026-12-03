@@ -201,15 +201,19 @@ class Mismatch:
         return f"{self.name}: expected {self.expected}, read {self.actual}"
 
 
-class ScpiError(RuntimeError):
-    """The instrument queued errors."""
+class InstrumentError(RuntimeError):
+    """The instrument reported errors, in whatever its language."""
 
     def __init__(self, context: str, errors: list[str]) -> None:
         super().__init__(f"{context}: {'; '.join(errors)}")
         self.errors = errors
 
 
-class SettingsMismatch(ScpiError):
+class ScpiError(InstrumentError):
+    """A SCPI instrument queued errors."""
+
+
+class SettingsMismatch(InstrumentError):
     """Settings read back differently from how they were set."""
 
 
@@ -221,6 +225,8 @@ class MessageInstrument(ABC):
     TIMEOUT_S: ClassVar[float] = 10.0
     # Clear the device and drop stale output on open.
     CLEAR_ON_OPEN: ClassVar[bool] = True
+    # What a reported error is raised as.
+    ERROR: ClassVar[type[InstrumentError]] = InstrumentError
 
     def __init__(self, resource_manager: ResourceOpener, resource_name: str) -> None:
         self.resource_manager = resource_manager
@@ -335,14 +341,16 @@ class MessageInstrument(ABC):
         for error in self.errors():
             logger.info("%s: cleared queued error %s", self.resource_name, error)
 
-    def check_errors(self, context: str, raises: type[ScpiError] = ScpiError) -> None:
-        """Drain the error queue; raises `raises`, with context, if it held
-        any."""
+    def check_errors(
+        self, context: str, raises: type[InstrumentError] | None = None
+    ) -> None:
+        """Read the errors; raises `raises`, or the language's ERROR, with
+        context, if there were any."""
         if errors := self.errors():
-            raise raises(f"{self.resource_name}: {context}", errors)
+            raise (raises or self.ERROR)(f"{self.resource_name}: {context}", errors)
 
     def set(self, *commands: str) -> None:
-        """Send each command and wait; raises ScpiError if any was refused.
+        """Send each command and wait; raises ERROR if any was refused.
         For settings: a command that starts a measurement or an acquisition
         may never finish, and the wait would not return."""
         for command in commands:
@@ -372,6 +380,8 @@ class MessageInstrument(ABC):
 
 class ScpiInstrument(MessageInstrument):
     """A SCPI instrument."""
+
+    ERROR = ScpiError
 
     def _cleared(self) -> None:
         self.write("*CLS")

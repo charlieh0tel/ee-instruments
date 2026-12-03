@@ -13,7 +13,7 @@ from ee_instruments.hp_8560e import (
     TRACE_POINTS,
     commands,
 )
-from ee_instruments.scpi import MS_PER_S, ScpiError
+from ee_instruments.scpi import MS_PER_S, InstrumentError, ScpiError
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
     CenterSpan,
@@ -219,9 +219,11 @@ def test_a_sweep_at_its_limits_is_taken(changes: dict[str, Any]) -> None:
 def test_a_refused_setting_raises_with_its_error_code() -> None:
     spectrum, resource = analyzer()
     resource.refused.add("RB")
-    with pytest.raises(ScpiError, match=UNRECOGNIZED) as raised:
+    with pytest.raises(InstrumentError, match=UNRECOGNIZED) as raised:
         spectrum.set_sweep(Sweep(**SWEEP))
     assert raised.value.errors == [UNRECOGNIZED]
+    # Its language is not SCPI.
+    assert not isinstance(raised.value, ScpiError)
 
 
 def test_errors_reads_every_code_and_leaves_none() -> None:
@@ -316,7 +318,7 @@ def test_take_sweep_waits_as_long_as_it_is_told() -> None:
 def test_a_sweep_that_lists_an_error_raises() -> None:
     spectrum, resource = analyzer()
     resource.errors.append("106")
-    with pytest.raises(ScpiError, match="sweep failed.*106"):
+    with pytest.raises(InstrumentError, match="sweep failed.*106"):
         spectrum.take_sweep(timeout_s=1.0)
 
 
