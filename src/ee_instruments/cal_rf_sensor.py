@@ -5,22 +5,30 @@
 
 Writes the readings to sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv in
 rf_sensors/runs (or --out-dir), and the run's settings beside it, in a .toml
-of the same name.
+of the same name.  The settings are written once POWER REF is read and each
+reading as it is taken, so a run that fails keeps what it measured.
+
+Before anything is sent, every level in the sensor file is checked against
+the sensor's range (one outside it is an error), and the levels and
+frequencies the generator cannot make are listed and left out.
 """
 
 import argparse
+import csv
 import datetime
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import TextIO
 
-import pandas as pd
 import pyvisa
 
 from ee_instruments import hp_436a, hp_8662a, rs_smb100a
 from ee_instruments.rf_sensor import (
     DEFAULT_POWER_METER_RESOURCE,
     RF_SENSORS,
+    CalPoint,
     SensorInfo,
     corrected_dBm,
     expected_reference_dBm,
@@ -39,6 +47,61 @@ RS_SMB100A = "rssmb100a"
 SIGGENS = (HP_8663A, RS_SMB100A)
 # The power meter, as a run's settings name it.
 METER = "hp436a"
+# The columns of a run's CSV.
+COLUMNS = ("hz", "cf", "power_level_dBm", "measured_dBm", "corrected_measured_dBm")
+# How long the generator is given at a new frequency before a reading.
+SETTLE_S = 1.0
+# One reading: column -> value.
+Row = dict[str, float]
+
+
+def check_levels(sensor_info: SensorInfo) -> None:
+    """Raises ValueError if a level the run would set is outside the
+    sensor's range."""
+    low, high = sensor_info.min_dBm, sensor_info.max_dBm
+    if beyond := [
+        level for level in sensor_info.levels_dBm if not low <= level <= high
+    ]:
+        raise ValueError(
+            f"levels {beyond} dBm are outside the sensor's {low:g} to {high:g} dBm"
+        )
+
+
+def plan(
+    sensor_info: SensorInfo, siggen: SignalGenerator
+) -> tuple[list[float], list[CalPoint]]:
+    """The levels and label points a run on `siggen` measures: those the
+    generator can make, the rest named on stdout.  Nothing is sent.  Raises
+    ValueError as check_levels() does."""
+    check_levels(sensor_info)
+    low_dBm, high_dBm = siggen.POWER_RANGE_DBM
+    low_hz, high_hz = siggen.FREQUENCY_RANGE_HZ
+    levels, points = [], []
+    for level in sensor_info.levels_dBm:
+        if low_dBm <= level <= high_dBm:
+            levels.append(level)
+        else:
+            print(f"{level} dBm is out of the generator's range")
+    for point in sensor_info.cal_points:
+        if low_hz <= point.hz <= high_hz:
+            points.append(point)
+        else:
+            print(f"{point.hz} Hz is out of the generator's range")
+    return levels, points
+
+
+def row_writer(file: TextIO) -> Callable[[Row], None]:
+    """Writes the CSV's header to `file`, and returns what writes a row and
+    flushes it, so the file holds every reading taken so far."""
+    writer = csv.DictWriter(file, COLUMNS, lineterminator="\n")
+    writer.writeheader()
+    file.flush()
+
+    def write(row: Row) -> None:
+        writer.writerow(row)
+        file.flush()
+
+    return write
 
 
 def read_reference(pm: hp_436a.HP436A, sensor_info: SensorInfo) -> float:
@@ -108,6 +171,46 @@ def open_siggen(name: str, rm: pyvisa.ResourceManager) -> SignalGenerator:
     return hp_8662a.HP8663A(rm, DEFAULT_HP_8663A_SIG_GEN_RESOURCE)
 
 
+def measure_levels(
+    siggen: SignalGenerator,
+    pm: hp_436a.HP436A,
+    levels_dBm: list[float],
+    points: list[CalPoint],
+    keep: Callable[[Row], None],
+) -> None:
+    """At each level, zero the meter with the output off, then read each
+    point; `keep` takes each reading's row as it is made."""
+    for power_level_dBm in levels_dBm:
+        siggen.set_output(False)
+        print("zeroing....")
+        pm.zero_meter()
+        siggen.set_power(power_level_dBm)
+        siggen.set_output(True)
+
+        for point in points:
+            hz, cf = point.hz, point.cf_percent
+            print(f"frequency set to {hz} Hz")
+            siggen.set_frequency(hz)
+            time.sleep(SETTLE_S)
+            measured_dBm = measure_point(pm, power_level_dBm, hz)
+            if measured_dBm is None:
+                continue
+            corrected_measured_dBm = corrected_dBm(measured_dBm, cf)
+            print(f"power_level: {power_level_dBm} dBm, ", end="")
+            print(f"corrected: {corrected_measured_dBm:6.2f} dBm, ", end="")
+            abs_err_dB = abs(corrected_measured_dBm - power_level_dBm)
+            print(f"abs_error_dB: {abs_err_dB:4.2f} dB")
+            keep(
+                {
+                    "hz": hz,
+                    "cf": cf,
+                    "power_level_dBm": power_level_dBm,
+                    "measured_dBm": measured_dBm,
+                    "corrected_measured_dBm": corrected_measured_dBm,
+                }
+            )
+
+
 def run(
     sensor_info: SensorInfo,
     sensor_name: str,
@@ -117,12 +220,14 @@ def run(
 ) -> int:
     rm = pyvisa.ResourceManager("@py")
     siggy = open_siggen(siggy_name, rm)
-    power_levels_dBm = sensor_info.levels_dBm
+    levels_dBm, points = plan(sensor_info, siggy)
 
     power_meter_resource = DEFAULT_POWER_METER_RESOURCE
+    yyyymmdd = datetime.datetime.now().astimezone().strftime("%Y%m%d")
+    output = out_dir / (
+        f"sensor_{sensor_info.model}_SN{sensor_info.serial}_{siggy_name}_{yyyymmdd}"
+    )
 
-    # One row per reading, for the run's CSV.
-    readings: list[dict[str, float]] = []
     with siggy as siggen:
         siggen.reset()
         siggen.system_preset()
@@ -134,62 +239,17 @@ def run(
                 pm.set_mode(pm.Mode.dBm)
                 pm.set_cal_factor(pm.CalFactor.Disable)
                 reference_dBm = read_reference(pm, sensor_info)
-
-                for power_level_dBm in power_levels_dBm:
-                    assert sensor_info.min_dBm <= power_level_dBm <= sensor_info.max_dBm
-
-                    siggen.set_output(False)
-                    print("zeroing....")
-                    pm.zero_meter()
+                record = run_record(
+                    sensor_info, sensor_name, siggy_name, reference_dBm, notes
+                )
+                output.with_suffix(".toml").write_text(toml_text(record))
+                with output.with_suffix(".csv").open("w", newline="") as file:
                     try:
-                        siggen.set_power(power_level_dBm)
-                    except ValueError:
-                        print(f"{power_level_dBm} dBm is out of range")
-                        continue
-
-                    siggen.set_output(True)
-
-                    for point in sensor_info.cal_points:
-                        hz, cf = point.hz, point.cf_percent
-                        print(f"frequency set to {hz} Hz")
-                        try:
-                            siggen.set_frequency(hz)
-                        except ValueError:
-                            print(f"{hz} Hz is out of range")
-                            continue
-
-                        time.sleep(1.0)
-                        measured_dBm = measure_point(pm, power_level_dBm, hz)
-                        if measured_dBm is None:
-                            continue
-                        corrected_measured_dBm = corrected_dBm(measured_dBm, cf)
-                        print(f"power_level: {power_level_dBm} dBm, ", end="")
-                        print(f"corrected: {corrected_measured_dBm:6.2f} dBm, ", end="")
-                        abs_err_dB = abs(corrected_measured_dBm - power_level_dBm)
-                        print(f"abs_error_dB: {abs_err_dB:4.2f} dB")
-                        readings.append(
-                            {
-                                "hz": hz,
-                                "cf": cf,
-                                "power_level_dBm": power_level_dBm,
-                                "measured_dBm": measured_dBm,
-                                "corrected_measured_dBm": corrected_measured_dBm,
-                            }
-                        )
+                        measure_levels(siggen, pm, levels_dBm, points, row_writer(file))
+                    finally:
+                        print(f"the readings taken are in {file.name}, by its .toml")
         finally:
             siggen.set_output(False)
-
-    df = pd.DataFrame(readings)
-    print(df)
-
-    yyyymmdd = datetime.datetime.now().astimezone().strftime("%Y%m%d")
-    output = out_dir / (
-        f"sensor_{sensor_info.model}_SN{sensor_info.serial}_{siggy_name}_{yyyymmdd}"
-    )
-    df.to_csv(output.with_suffix(".csv"), index=False)
-    record = run_record(sensor_info, sensor_name, siggy_name, reference_dBm, notes)
-    output.with_suffix(".toml").write_text(toml_text(record))
-    print(f"wrote {output.with_suffix('.csv')} and its .toml")
 
     return 0
 
@@ -218,6 +278,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = p.parse_args(argv)
     sensor_info = load_sensor(args.sensor)
+    try:
+        check_levels(sensor_info)
+    except ValueError as error:
+        p.error(f"{args.sensor}: {error}")
     return run(sensor_info, args.sensor.stem, args.siggen, args.notes, args.out_dir)
 
 
