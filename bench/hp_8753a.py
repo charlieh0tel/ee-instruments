@@ -1,5 +1,11 @@
-"""HP 8753A: preset, a 1 MHz to 3 GHz sweep of S11, then the stimulus as the
-analyzer has it, the trace's ends and its minimum by marker.
+"""HP 8753A: the settings as the analyzer has them, one sweep of what is
+set, the trace's ends and its minimum by marker.
+
+Nothing is preset and no stimulus, measurement or correction is changed: a
+preset loses the calibration (08753-99001, p. 11-17), and a change of
+frequency range, points or sweep type turns it off (p. 5-9).  Marker 1 is
+turned on and moved, and the analyzer is left sweeping or holding as it
+was found.
 
 uv run python bench/hp_8753a.py [RESOURCE]
 """
@@ -9,15 +15,11 @@ import sys
 import pyvisa
 
 from ee_instruments.hp_8753a import DEFAULT_RESOURCE, HP8753A, Search
-from ee_instruments.network_analyzer import Format, Measurement, Stimulus
 
-START_HZ = 1e6
-STOP_HZ = 3e9
-POINTS = 201
-POWER_DBM = 0.0
-IF_BANDWIDTH_HZ = 3000
 # The longest to wait for the sweep.
 SWEEP_WAIT_S = 30.0
+# The marker moved.
+MARKER = 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -29,26 +31,21 @@ def main(argv: list[str] | None = None) -> int:
 
     with HP8753A(rm, resource_name) as analyzer:
         print(analyzer.identity())
-        analyzer.preset()
-        analyzer.set_stimulus(
-            Stimulus(
-                start_hz=START_HZ,
-                stop_hz=STOP_HZ,
-                points=POINTS,
-                power_dbm=POWER_DBM,
-                if_bandwidth_hz=IF_BANDWIDTH_HZ,
-            )
-        )
-        analyzer.set_measurement(Measurement.S11)
-        analyzer.set_display_format(Format.LOG_MAGNITUDE)
-        analyzer.sweep(wait_s=SWEEP_WAIT_S)
-        print(analyzer.stimulus())
-        frequencies_hz, trace = analyzer.frequencies_hz(), analyzer.data()
-        for index in (0, -1):
-            print(frequencies_hz[index], trace[index])
-        analyzer.set_marker(1, stimulus=START_HZ)
-        analyzer.search(Search.MINIMUM)
-        print(analyzer.marker())
+        state = analyzer.stimulus()
+        print(state)
+        print(analyzer.measurement(), analyzer.display_format())
+        print(f"correction {'on' if analyzer.correction() else 'off'}")
+        sweeping = analyzer.continuous()
+        try:
+            analyzer.sweep(wait_s=SWEEP_WAIT_S)
+            values, trace = analyzer.stimulus_values(), analyzer.data()
+            for index in (0, -1):
+                print(values[index], trace[index])
+            analyzer.set_marker(MARKER, stimulus=state.start)
+            analyzer.search(Search.MINIMUM)
+            print(analyzer.marker())
+        finally:
+            analyzer.set_continuous(sweeping)
 
     return 0
 
