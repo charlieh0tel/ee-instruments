@@ -1,4 +1,5 @@
-"""HP 33120A: a 1 kHz, 1 Vpp sine into 50 ohm, then what the generator has.
+"""HP 33120A: a 1 kHz, 1 Vpp sine into 50 ohm, then the waveform as the
+generator has it.
 
 uv run python bench/hp_33120a.py [RESOURCE]
 """
@@ -7,7 +8,8 @@ import sys
 
 import pyvisa
 
-from ee_instruments.hp_33120a import HP33120A, Function, Load, Output
+from ee_instruments.function_generator import Function, Load, Waveform
+from ee_instruments.hp_33120a import HP33120A
 
 FREQUENCY_HZ = 1e3
 AMPLITUDE_VPP = 1.0
@@ -23,15 +25,15 @@ def main(argv: list[str] | None = None) -> int:
     with HP33120A(rm, resource_name) as generator:
         print(generator.identity())
         generator.reset()
-        generator.set_output(
-            Output(
+        generator.set_waveform(
+            Waveform(
                 function=Function.SINE,
                 load=Load.FIFTY,
                 frequency_hz=FREQUENCY_HZ,
                 amplitude=AMPLITUDE_VPP,
             )
         )
-        print(generator.output())
+        print(generator.waveform())
 
     return 0
 

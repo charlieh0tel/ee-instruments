@@ -3,15 +3,14 @@ from typing import Any
 import pytest
 from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
 
-from ee_instruments.hp_33120a import (
-    HP33120A,
-    LOAD,
+from ee_instruments.function_generator import (
     Function,
     Load,
-    Output,
-    OutputState,
     Unit,
+    Waveform,
+    WaveformState,
 )
+from ee_instruments.hp_33120a import HP33120A, LOAD, commands
 from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::gateway::gpib0,10::INSTR"
@@ -31,10 +30,10 @@ def generator() -> tuple[HP33120A, FakeResource]:
     return HP33120A(FakeManager(resource), RESOURCE).open(), resource
 
 
-def test_set_output_sends_load_unit_then_apply_and_reads_nothing_back() -> None:
+def test_set_waveform_sends_load_unit_then_apply_and_reads_nothing_back() -> None:
     siggen, resource = generator()
     sent = len(resource.written)
-    siggen.set_output(Output(**SINE, offset_v=-0.25))
+    siggen.set_waveform(Waveform(**SINE, offset_v=-0.25))
     assert resource.written[sent:] == [
         "OUTP:LOAD 50",
         "VOLT:UNIT VPP",
@@ -44,24 +43,24 @@ def test_set_output_sends_load_unit_then_apply_and_reads_nothing_back() -> None:
 
 
 def test_a_square_waves_duty_cycle_goes_after_apply() -> None:
-    output = Output(**{**SINE, "function": Function.SQUARE}, duty_cycle_pct=30.0)
-    assert output.commands()[-2:] == ["APPL:SQUare 1000.0,1.0,0.0", "PULS:DCYC 30.0"]
+    square = Waveform(**{**SINE, "function": Function.SQUARE}, duty_cycle_pct=30.0)
+    assert commands(square)[-2:] == ["APPL:SQUare 1000.0,1.0,0.0", "PULS:DCYC 30.0"]
 
 
 def test_noise_and_dc_take_defaults_for_what_they_ignore() -> None:
-    noise = Output(function=Function.NOISE, load=Load.HIGH_IMPEDANCE, amplitude=2.0)
-    assert noise.commands() == [
+    noise = Waveform(function=Function.NOISE, load=Load.HIGH_IMPEDANCE, amplitude=2.0)
+    assert commands(noise) == [
         "OUTP:LOAD INFinity",
         "VOLT:UNIT VPP",
         "APPL:NOISe DEF,2.0,0.0",
     ]
-    level = Output(function=Function.DC, load=Load.FIFTY, offset_v=-2.5)
-    assert level.commands()[-1] == "APPL:DC DEF,DEF,-2.5"
+    level = Waveform(function=Function.DC, load=Load.FIFTY, offset_v=-2.5)
+    assert commands(level)[-1] == "APPL:DC DEF,DEF,-2.5"
 
 
 def test_an_amplitude_in_dbm() -> None:
-    output = Output(**{**SINE, "amplitude": -10.0}, unit=Unit.DBM)
-    assert output.commands()[1:] == ["VOLT:UNIT DBM", "APPL:SINusoid 1000.0,-10.0,0.0"]
+    sine = Waveform(**{**SINE, "amplitude": -10.0}, unit=Unit.DBM)
+    assert commands(sine)[1:] == ["VOLT:UNIT DBM", "APPL:SINusoid 1000.0,-10.0,0.0"]
 
 
 @pytest.mark.parametrize(
@@ -99,11 +98,14 @@ def test_an_amplitude_in_dbm() -> None:
         ),
     ],
 )
-def test_an_output_the_generator_would_not_take_raises(
+def test_a_waveform_the_generator_would_not_take_raises_before_sending(
     changes: dict[str, Any], match: str
 ) -> None:
+    siggen, resource = generator()
+    sent = len(resource.written)
     with pytest.raises(ValueError, match=match):
-        Output(**{**SINE, **changes})
+        siggen.set_waveform(Waveform(**{**SINE, **changes}))
+    assert len(resource.written) == sent
 
 
 @pytest.mark.parametrize(
@@ -128,18 +130,19 @@ def test_an_output_the_generator_would_not_take_raises(
         },
     ],
 )
-def test_an_output_at_its_limits_is_taken(changes: dict[str, Any]) -> None:
-    Output(**{**SINE, **changes})
+def test_a_waveform_at_its_limits_is_taken(changes: dict[str, Any]) -> None:
+    siggen, _ = generator()
+    siggen.set_waveform(Waveform(**{**SINE, **changes}))
 
 
-def test_a_refused_output_raises() -> None:
+def test_a_refused_waveform_raises() -> None:
     siggen, resource = generator()
     resource.refused.add("VOLT:UNIT")
     with pytest.raises(ScpiError, match=UNDEFINED_HEADER.split(",")[1].strip('"')):
-        siggen.set_output(Output(**SINE))
+        siggen.set_waveform(Waveform(**SINE))
 
 
-def test_output_reads_what_the_generator_has() -> None:
+def test_waveform_reads_what_the_generator_has() -> None:
     siggen, resource = generator()
     resource.answers.update(
         {
@@ -152,7 +155,7 @@ def test_output_reads_what_the_generator_has() -> None:
             "PULS:DCYC?": "+3.00000E+01",
         }
     )
-    assert siggen.output() == OutputState(
+    assert siggen.waveform() == WaveformState(
         function=Function.SQUARE,
         load=Load.HIGH_IMPEDANCE,
         frequency_hz=5e3,
@@ -186,3 +189,44 @@ def test_sync(on: bool, state: str) -> None:
     assert f"OUTP:SYNC {state}" in resource.written
     resource.answers["OUTP:SYNC?"] = str(int(on))
     assert siggen.sync() is on
+
+
+def test_output_off_is_a_burst_waiting_for_a_bus_trigger() -> None:
+    siggen, resource = generator()
+    resource.answers["FUNC:SHAP?"] = "SIN"
+    sent = len(resource.written)
+    siggen.set_output(False)
+    # The burst enabled last.
+    assert resource.written[sent:] == [
+        "FUNC:SHAP?",
+        "BM:SOUR INTernal",
+        "TRIG:SOUR BUS",
+        "BM:STAT ON",
+        *CHECKED,
+    ]
+    resource.answers.update({"BM:STAT?": "1", "TRIG:SOUR?": "BUS"})
+    assert siggen.output() is False
+
+
+def test_output_on_ends_the_burst() -> None:
+    siggen, resource = generator()
+    sent = len(resource.written)
+    siggen.set_output(True)
+    assert resource.written[sent:] == ["BM:STAT OFF", "TRIG:SOUR IMMediate", *CHECKED]
+    resource.answers.update({"BM:STAT?": "0", "TRIG:SOUR?": "IMM"})
+    assert siggen.output() is True
+
+
+def test_a_burst_that_is_triggered_is_not_off() -> None:
+    siggen, resource = generator()
+    resource.answers.update({"BM:STAT?": "1", "TRIG:SOUR?": "IMM"})
+    assert siggen.output() is True
+
+
+@pytest.mark.parametrize("answer", ["NOIS", "DC"])
+def test_noise_and_dc_cannot_be_held_off(answer: str) -> None:
+    siggen, resource = generator()
+    resource.answers["FUNC:SHAP?"] = answer
+    with pytest.raises(ValueError, match="cannot be held off"):
+        siggen.set_output(False)
+    assert "BM:STAT ON" not in resource.written
