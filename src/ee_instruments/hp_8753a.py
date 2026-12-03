@@ -1,9 +1,19 @@
 """HP 8753A 300 kHz to 3 GHz vector network analyzer, by its HP-IB mnemonics.
 
-Not tried on an instrument: written from the Operating and Programming
-Manual, 08753-99001, July 1988 (third_party/hp/), chapter 11 and its
-appendixes A (key select codes) and B (HP-IB only commands).  Pages below
-are that manual's.
+Written from the Operating and Programming Manual, 08753-99001, July 1988
+(third_party/hp/), chapter 11 and its appendixes A (key select codes) and
+B (HP-IB only commands).  Pages below are that manual's.
+
+Tried on an 8753A (`IDN?` revision 1.00, with an S-parameter test set)
+through an E5810A: identify, errors, state, stimulus (linear, by center
+and span, log), measure, average, sweep, marker (search and placing),
+autoscale, trace (a FORM2 array), grab, touchstone of one port without
+correction and its refusal with correction off, list-sweep, power-sweep,
+cw-time, limit-table, limit-lines, limit-test, limit-results,
+`cal-kit --select`, dump-state and restore-state (the learn string read
+after the restore was the one sent).  Not tried: any calibration (cal,
+cal-save, cal-restore, a kit definition, correction on), a two-port
+Touchstone file, the save and recall registers, channel 2, and a timeout.
 
 The language is not SCPI.  A command is a key's mnemonic, a number or ON
 or OFF after it where it takes one, and a semicolon; `?` after a mnemonic
@@ -151,30 +161,25 @@ restore_learn_string().  The front panel can change it unseen.  The
 command opens the analyzer anew each run, so it never knows the channel
 and `state` does not print one.
 
-The manual does not say, so to check on an instrument:
-- whether the answer to OUTPERRO is one message, number then text, and
-  what separates them; errors() takes the first number in what it reads;
+Seen on the 8753A: OUTPERRO answers the number, a space, a comma and the
+text in quotes, in one message (`11 ,"CAUTION: SWEEP TIME INCREASED"`); a
+FORM2 array is as assumed (high byte first, the length counting bytes),
+and the device clear after it disturbs nothing; `OPC?;NOOP;` answers once
+settings are done; OUTPPLOT sends about 5 kB with nothing asked; the reads
+on open leave no error behind; a limit table is tested in a linear sweep
+with each point's result and limits read back; POIN? in a list sweep
+answers the list's total; the learn string is 2262 bytes and INPULEAS
+takes it back as OUTPLEAS sent it.
+
+The manual does not say, so still to check on an instrument:
 - what separates the numbers of an ASCII array, and whether each line ends
   the message; arrays are read message by message until all the numbers
   are in, and split wherever a number ends;
-- of a binary array: the byte order of the length and of the numbers,
-  taken as high byte first, an HP 9000 series 200 or 300 computer's, for
-  which the manual's programs are written (p. 11-29, lines 860 to 870);
-  whether the length of a FORM2 array counts bytes, as FORM1's is said
-  to (p. 11-16); whether EOI or a line feed ends it; whether the
-  gateway hands over the 4 bytes of the header and leaves the rest to
-  be read; and whether the device clear after it disturbs anything;
-- whether a query sent after settings is answered only once they are
-  done, as wait() assumes of `OPC?;NOOP;`;
 - whether an unknown mnemonic queues an error or only sets the syntax
   error bit, and whether reading ESR clears that bit;
-- whether OUTPPLOT asks the plotter anything before it sends, and how
-  long a plot takes: ARRAY_TIMEOUT_S bounds it;
 - what SEAMAX, SEAMIN and OUTPMARK do with no marker on;
 - whether OUTPLIML answers with limit testing off, and with how many
   points, in a list frequency sweep;
-- whether the reads on open, which find the analyzer with nothing to say,
-  leave anything but a queued error behind;
 - what SDEL does to an empty frequency list, and whether SEDI of a segment
   there is not queues an error; whether POIN? in a list sweep answers the
   list's total (p. 3-4 says the points displayed are the total), as
