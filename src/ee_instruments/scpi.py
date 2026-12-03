@@ -17,6 +17,12 @@ reading to the first query, and later queries then failed with I/O errors.
 
 A query that gets no answer in time raises `TimeoutError`, whatever the
 transport: through a GPIB gateway a timeout comes back as an I/O error.
+So every I/O error of a read is taken for a timeout.  pyvisa-py's VXI-11
+read answers an I/O error for any error of the server's but its timeout
+(pyvisa_py/tcpip.py, `TCPIPInstrVxi11.read`): a device locked by another
+link, a link the gateway no longer has after it restarted, an aborted
+read.  Those raise `TimeoutError` too, and a driver that then settles
+sends its device clear.
 
 Through an E5810A gateway (VXI-11), a timed-out read leaves the gateway busy
 until about 10 s after the read began; until then the next operation fails,
@@ -60,7 +66,8 @@ logger = logging.getLogger(__name__)
 VXI11_LINK = "ee_instruments.vxi11_link"
 
 MS_PER_S = 1000
-# VISA errors meaning the instrument gave no answer.
+# VISA errors meaning the instrument gave no answer; the I/O error is also
+# what pyvisa-py makes of every other error of a VXI-11 read.
 NO_ANSWER = (StatusCode.error_timeout, StatusCode.error_io)
 # How long a read on open waits for stale output.
 FLUSH_TIMEOUT_S = 0.5
