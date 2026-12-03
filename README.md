@@ -134,7 +134,9 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
 - **signal_generator** -- `SignalGenerator`, the interface every generator
   implements: frequency, power, output and internal FM, each model's ranges checked
   before anything is sent
-- **scpi** -- `ScpiInstrument`, the base for SCPI drivers: device clear,
+- **scpi** -- `MessageInstrument`, the base for a message-based instrument
+  of any command language, which supplies `errors()` and `wait()`, and
+  `ScpiInstrument`, the base for SCPI drivers: device clear,
   stale-output flush and error-queue drain on open; `reset()` (`*RST`,
   waited for); `settle()`, a device
   clear after a timed-out read, tried twice for an E5810A gateway; `set()`
