@@ -1028,7 +1028,7 @@ def test_cli_touchstone_one_port_of_a_measurement_averaged(
     assert resource.written.count("OPC?;NUMG 8;") == 1
     lines = file.read_text().splitlines()
     assert lines[4:6] == [
-        "! averaging factor 8, error correction on",
+        "! averaging factor 8 (8 sweeps taken), error correction on",
         "! columns: frequency, then S22, each from a sweep of its own",
     ]
     assert lines[-1] == "2000000.0 0.0 0.125"
@@ -1065,13 +1065,56 @@ def test_cli_touchstone_ports_given_override_the_suffix(
     assert file.read_text().splitlines()[-1] == "2000000.0 0.0 0.125"
 
 
-def test_cli_touchstone_refuses_another_suffix_before_sweeping(
+def test_cli_touchstone_refuses_another_suffix_before_opening(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    resource = swept()
+    with pytest.raises(SystemExit):
+        cli(monkeypatch, "touchstone", str(tmp_path / "dut.txt"), resource=resource)
+    assert "not one of .s1p, .s2p; or give --ports" in capsys.readouterr().err
+    assert resource.clears == 0
+
+
+def test_cli_touchstone_refuses_a_frequency_twice_before_sweeping(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s1p"
+    resource = swept()
+    resource.answers.update({"LINFREQ": "0", "LISFREQ": "1", "CORR": "1"})
+    resource.outputs["OUTPLIML"] = ["1E6,-1,0,0", "2E6,-1,0,0", "2E6,-1,0,0"]
+    with pytest.raises(SystemExit, match="frequencies not rising.*nothing swept"):
+        cli(monkeypatch, "touchstone", str(file), resource=resource)
+    assert "OPC?;SING;" not in resource.written
+    assert not file.exists()
+
+
+def test_cli_touchstone_leaves_the_analyzer_sweeping_if_it_was(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     resource = swept()
-    with pytest.raises(ValueError, match="not one of .s1p, .s2p"):
-        cli(monkeypatch, "touchstone", str(tmp_path / "dut.txt"), resource=resource)
-    assert "OPC?;SING;" not in resource.written
+    resource.answers.update({"CONT": "1", "CORR": "1"})
+    cli(monkeypatch, "touchstone", str(tmp_path / "dut.s1p"), resource=resource)
+    assert resource.written.index("CONT;") > resource.written.index("OPC?;SING;")
+    resource = swept()
+    resource.answers["CORR"] = "1"
+    cli(monkeypatch, "touchstone", str(tmp_path / "dut.s1p"), resource=resource)
+    assert "CONT;" not in resource.written
+    assert resource.written.index("HOLD;") > resource.written.index("OPC?;SING;")
+
+
+def test_cli_touchstone_says_how_many_sweeps_an_average_is_of(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s1p"
+    resource = swept()
+    resource.answers.update({"AVERO": "1", "AVERFACT": "16", "CORR": "1"})
+    cli(monkeypatch, "touchstone", str(file), resource=resource)
+    assert (
+        "! averaging factor 16 (1 sweep taken), error correction on"
+        in file.read_text().splitlines()
+    )
 
 
 def test_cli_touchstone_refuses_uncorrected_data_before_sweeping(
@@ -1183,6 +1226,7 @@ def test_comments_say_what_the_data_were_taken_with() -> None:
         ),
         measurements=[Measurement.S21],
         averaging=AveragingState(on=True, factor=4),
+        sweeps=2,
         correction=[True],
     )
     assert lines == [
@@ -1190,7 +1234,7 @@ def test_comments_say_what_the_data_were_taken_with() -> None:
         "2026-12-02T20:30:00+00:00",
         "log sweep, 300000.0 to 3000000000.0 Hz, 401 points",
         "source power -10.0 dBm, IF bandwidth 100 Hz, sweep time 4.5 s",
-        "averaging factor 4, error correction on",
+        "averaging factor 4 (2 sweeps taken), error correction on",
         "columns: frequency, then S21, each from a sweep of its own",
     ]
 

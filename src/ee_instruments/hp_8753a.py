@@ -288,7 +288,7 @@ from ee_instruments.scpi import (
     Parameter,
     SettingsMismatch,
 )
-from ee_instruments.touchstone import ports_of, touchstone
+from ee_instruments.touchstone import check_frequencies, ports_of, touchstone
 
 # The address it ships with (p. 11-8).
 FACTORY_ADDRESS = 16
@@ -2061,13 +2061,17 @@ def comments(
     stimulus: StimulusState,
     measurements: Sequence[Measurement],
     averaging: AveragingState,
+    sweeps: int,
     correction: Sequence[bool],
 ) -> list[str]:
     """A Touchstone file's comment lines: the instrument, the date and the
-    settings its data were taken with.  `correction` is whether error
-    correction was on for each of `measurements`: given once if they
-    agree, by measurement if not."""
-    averaged = f"factor {averaging.factor}" if averaging.on else "off"
+    settings its data were taken with.  `sweeps` is how many were taken
+    for each measurement, said with the averaging factor: a trace is the
+    average of no more sweeps than were taken.  `correction` is whether
+    error correction was on for each of `measurements`: given once if
+    they agree, by measurement if not."""
+    taken = f"{sweeps} sweep{'' if sweeps == 1 else 's'} taken"
+    averaged = f"factor {averaging.factor} ({taken})" if averaging.on else "off"
     states = ["on" if on else "off" for on in correction]
     if len(set(states)) == 1:
         corrected = states[0]
@@ -2198,10 +2202,19 @@ def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
     each from its own sweep, in a Touchstone file's order.  Refuses a
     measurement no calibration corrects, and a two-port file without a
     two-port calibration, unless told the data may be uncorrected: the
-    comments then say which columns were corrected."""
-    ports = args.ports if args.ports is not None else ports_of(args.file.suffix)
-    measurements = TWO_PORT if ports == 2 else (args.measurement,)
+    comments then say which columns were corrected.  Refuses, before any
+    sweep, a sweep with a frequency twice.  The analyzer is left
+    sweeping or holding as it was found, on the last measurement."""
+    measurements = TWO_PORT if args.ports == 2 else (args.measurement,)
     frequencies_hz = vna.frequencies_hz()
+    try:
+        check_frequencies(frequencies_hz)
+    except ValueError as error:
+        raise SystemExit(
+            f"touchstone: {error}: a file has each frequency once, and the"
+            " sweep has one twice, as a frequency list can; nothing swept"
+        ) from error
+    sweeping = vna.continuous()
     try:
         columns = vna.measure_columns(
             measurements,
@@ -2215,18 +2228,33 @@ def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
             f"touchstone: {error}; calibrate (cal, cal-restore or correction"
             " on), or give --uncorrected"
         ) from error
+    finally:
+        vna.set_continuous(sweeping)
     described = comments(
         identity=vna.identity(),
         when=datetime.now(UTC),
         stimulus=vna.stimulus(),
         measurements=measurements,
         averaging=vna.averaging(),
+        sweeps=args.count,
         correction=[column.corrected for column in columns],
     )
     traces = [column.points for column in columns]
     args.file.write_text(
         touchstone(frequencies_hz, traces, comments=described), encoding="ascii"
     )
+
+
+def _touchstone_ports(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> None:
+    """The file's number of ports, by its suffix when not given, before
+    the analyzer is opened."""
+    if args.ports is None:
+        try:
+            args.ports = ports_of(args.file.suffix)
+        except ValueError as error:
+            parser.error(f"touchstone: {error}; or give --ports")
 
 
 def _list_segment(text: str) -> ListSegment:
@@ -2529,7 +2557,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="write the file even with error correction off",
     )
-    verb.set_defaults(act=_touchstone)
+    verb.set_defaults(act=_touchstone, prepare=_touchstone_ports)
     sweepers.append(verb)
     for verb in sweepers:
         verb.add_argument(
@@ -2735,6 +2763,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_cal_restore)
     args = parser.parse_args(argv)
+    if (prepare := getattr(args, "prepare", None)) is not None:
+        prepare(parser, args)
     with HP8753A(pyvisa.ResourceManager("@py"), args.analyzer) as vna:
         args.act(vna, args)
     return 0
