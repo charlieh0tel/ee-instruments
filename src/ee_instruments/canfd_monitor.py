@@ -138,10 +138,19 @@ def main() -> int:
 
     with KeysightMSO(pyvisa.ResourceManager("@py"), args.scope) as scope:
         probe = scope.prepare_channel(
-            args.channel, args.reset, IMPEDANCES[args.impedance], args.probe
+            args.channel,
+            reset=args.reset,
+            impedance=IMPEDANCES[args.impedance],
+            attenuation=args.probe,
         )
-        bus = CanFdBus(args.nominal, args.data, args.sp, args.dsp, level)
-        scope.setup_canfd_decode(args.channel, bus, args.trigger)
+        bus = CanFdBus(
+            nominal_bps=args.nominal,
+            data_bps=args.data,
+            sample_point_pct=args.sp,
+            data_sample_point_pct=args.dsp,
+            level_v=level,
+        )
+        scope.setup_canfd_decode(bus, channel=args.channel, trigger=args.trigger)
         print("probe {}, {:g}:1, {}".format(*probe))
         scope.check_probe(args.channel, probe)
         print(

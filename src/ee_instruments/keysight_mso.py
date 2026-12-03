@@ -164,11 +164,16 @@ def _impedance_setting(channel: int, impedance: Impedance) -> Setting:
     )
 
 
-def _probe_setting(channel: int, ratio: float) -> Setting:
-    """The probe attenuation ratio; raises ValueError if out of range."""
+def _check_probe_ratio(ratio: float) -> None:
+    """Raises ValueError unless the scope accepts the attenuation ratio."""
     low, high = PROBE_RANGE
     if not low <= ratio <= high:
         raise ValueError(f"probe ratio {ratio} not in {low}..{high}")
+
+
+def _probe_setting(channel: int, ratio: float) -> Setting:
+    """The probe attenuation ratio; raises ValueError if out of range."""
+    _check_probe_ratio(ratio)
     return Setting.scpi(
         f"CHAN{channel} probe",
         f":CHANnel{channel}:PROBe",
@@ -188,9 +193,7 @@ def _bandwidth_limit_setting(channel: int, on: bool) -> Setting:
 
 def _vertical_settings(channel: int, scale_v: float, offset_v: float) -> list[Setting]:
     """Volts per division, then volts at center screen, whose tolerance the
-    scale sets; raises ValueError unless the scale is positive."""
-    if scale_v <= 0:
-        raise ValueError(f"scale must be positive, not {scale_v}")
+    scale sets."""
     return [
         Setting.scpi(
             f"CHAN{channel} scale",
@@ -212,9 +215,11 @@ def _display_setting(name: str, header: str, on: bool) -> Setting:
     return Setting.scpi(f"{name} display", f"{header}:DISPlay", int(on), same_boolean)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class ChannelSetup:
-    """An analog channel's vertical settings."""
+    """An analog channel's vertical settings.  Raises ValueError unless the
+    scale is positive and the probe ratio in range, and for AC coupling at
+    50 ohm."""
 
     # Volts per division and volts at center screen, at the probe tip.
     scale_v: float
@@ -228,12 +233,18 @@ class ChannelSetup:
     probe: float | None = None
     display: bool = True
 
-    def settings(self, channel: int) -> list[Setting]:
-        """Impedance and probe first: either can change the scale."""
-        _check_channel(channel)
+    def __post_init__(self) -> None:
+        if self.scale_v <= 0:
+            raise ValueError(f"scale must be positive, not {self.scale_v}")
+        if self.probe is not None:
+            _check_probe_ratio(self.probe)
         # Given both, the scope takes the coupling and goes back to 1 Mohm.
         if self.coupling == Coupling.AC and self.impedance == Impedance.FIFTY:
             raise ValueError("no AC coupling at 50 ohm")
+
+    def settings(self, channel: int) -> list[Setting]:
+        """Impedance and probe first: either can change the scale."""
+        _check_channel(channel)
         probe = [] if self.probe is None else [_probe_setting(channel, self.probe)]
         return [
             _impedance_setting(channel, self.impedance),
@@ -259,9 +270,10 @@ class TimeReference(StrEnum):
     RIGHT = "RIGHt"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Timebase:
-    """The main window's horizontal settings."""
+    """The main window's horizontal settings.  Raises ValueError unless the
+    scale is positive."""
 
     # Seconds per division.
     scale_s: float
@@ -272,13 +284,17 @@ class Timebase:
     @classmethod
     def spanning(cls, start_s: float, end_s: float) -> Self:
         """The screen from start_s to end_s, seconds from the trigger."""
-        return cls((end_s - start_s) / DIVISIONS, (start_s + end_s) / 2)
+        return cls(
+            scale_s=(end_s - start_s) / DIVISIONS, position_s=(start_s + end_s) / 2
+        )
+
+    def __post_init__(self) -> None:
+        if self.scale_s <= 0:
+            raise ValueError(f"time scale must be positive, not {self.scale_s}")
 
     def settings(self) -> list[Setting]:
         """The reference and scale first: the position's range depends on
         the scale."""
-        if self.scale_s <= 0:
-            raise ValueError(f"time scale must be positive, not {self.scale_s}")
         position = Numeric(abs_tol=self.scale_s * TOLERANCE_DIV)
         return [
             Setting.scpi(
@@ -408,19 +424,22 @@ class Sweep(StrEnum):
     NORMAL = "NORMal"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class EdgeTrigger:
-    """An edge trigger on an analog channel."""
+    """An edge trigger on an analog channel.  Raises ValueError for a
+    channel the scope lacks."""
 
     channel: int
     level_v: float
     slope: Slope = Slope.POSITIVE
     sweep: Sweep = Sweep.AUTO
 
+    def __post_init__(self) -> None:
+        _check_channel(self.channel)
+
     def settings(self, scale_v: float) -> list[Setting]:
         """The source first: the level is the active source's.  scale_v is
         the channel's, which sets the level's tolerance."""
-        _check_channel(self.channel)
         level = Numeric(abs_tol=scale_v * TOLERANCE_DIV)
         return [
             Setting.scpi("trigger mode", ":TRIGger:MODE", "EDGE", same_keyword),
@@ -456,10 +475,11 @@ class _EachField:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class GlitchTrigger:
     """A pulse-width trigger on an analog channel: at the end of a pulse of
-    the polarity, min_s to max_s wide at the level."""
+    the polarity, min_s to max_s wide at the level.  Raises ValueError for a
+    channel the scope lacks, or unless 0 < min_s < max_s."""
 
     channel: int
     level_v: float
@@ -470,12 +490,14 @@ class GlitchTrigger:
     noise_reject: bool = True
     sweep: Sweep = Sweep.NORMAL
 
-    def settings(self, scale_v: float) -> list[Setting]:
-        """The source before the level, which is that source's.  scale_v is
-        the channel's, which sets the level's tolerance."""
+    def __post_init__(self) -> None:
         _check_channel(self.channel)
         if not 0 < self.min_s < self.max_s:
             raise ValueError(f"no pulse from {self.min_s} to {self.max_s} s wide")
+
+    def settings(self, scale_v: float) -> list[Setting]:
+        """The source before the level, which is that source's.  scale_v is
+        the channel's, which sets the level's tolerance."""
         source = f"CHANnel{self.channel}"
         header = ":TRIGger:GLITch"
         return [
@@ -543,7 +565,7 @@ class CanTrigger(StrEnum):
     OVERLOAD = "OVERload"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class CanFdBus:
     """A CAN FD bus, as the decoder needs it."""
 
@@ -603,7 +625,7 @@ class CanFdBus:
         ]
 
 
-def _decode_display_settings(bus: bool, lister: bool) -> list[Setting]:
+def _decode_display_settings(*, bus: bool, lister: bool) -> list[Setting]:
     """The CAN bus's decode on screen, and in the lister, which shows only a
     displayed bus: so the bus first to turn on, the lister first to turn
     off."""
@@ -710,7 +732,7 @@ class KeysightMSO(ScpiInstrument):
         answers even while one runs."""
         return bool(int(self.query(":MTESt:ENABle?")))
 
-    def set_channel(self, channel: int, setup: ChannelSetup) -> None:
+    def set_channel(self, setup: ChannelSetup, *, channel: int) -> None:
         """Set an analog channel's vertical settings and read each back;
         raises ScpiError if any is refused or reads back otherwise, as an
         offset out of range does (the scope clamps it)."""
@@ -743,7 +765,7 @@ class KeysightMSO(ScpiInstrument):
         read that back."""
         self.set_and_verify([_MAIN_TIMEBASE])
 
-    def set_canfd_channel(self, channel: int, dominant_high: bool) -> None:
+    def set_canfd_channel(self, *, channel: int, dominant_high: bool) -> None:
         """A differential probe on a CAN bus, as the eye-test masks set the
         channel: 600 mV/div, the dominant level on screen, no bandwidth
         limit; each read back."""
@@ -755,11 +777,11 @@ class KeysightMSO(ScpiInstrument):
             ]
         )
 
-    def set_decode_display(self, bus: bool, lister: bool) -> None:
+    def set_decode_display(self, *, bus: bool, lister: bool) -> None:
         """Show or hide serial bus 1's decode on screen and in the lister,
         and read both back; raises ValueError for the lister without the
         bus."""
-        self.set_and_verify(_decode_display_settings(bus, lister))
+        self.set_and_verify(_decode_display_settings(bus=bus, lister=lister))
 
     def solo_channel(self, channel: int) -> None:
         """Display only this analog channel, the others and the digital pods
@@ -778,6 +800,7 @@ class KeysightMSO(ScpiInstrument):
     def prepare_channel(
         self,
         channel: int,
+        *,
         reset: bool = True,
         impedance: Impedance | None = None,
         attenuation: float | None = None,
@@ -823,7 +846,7 @@ class KeysightMSO(ScpiInstrument):
             )
 
     def setup_canfd_decode(
-        self, channel: int, bus: CanFdBus, trigger: CanTrigger
+        self, bus: CanFdBus, *, channel: int, trigger: CanTrigger
     ) -> None:
         """CAN FD (ISO) decode on serial bus 1, differential probe on channel,
         shown on screen and in the lister, triggering on `trigger`, running.
@@ -833,7 +856,7 @@ class KeysightMSO(ScpiInstrument):
         self.clear_errors()  # stale entries, e.g. from an earlier session
         # The decoder thresholds at the channel's trigger level, so that is
         # set, as an edge trigger's, before the trigger goes to the bus.
-        edge = EdgeTrigger(channel, bus.level_v, sweep=Sweep.NORMAL)
+        edge = EdgeTrigger(channel=channel, level_v=bus.level_v, sweep=Sweep.NORMAL)
         self.set_and_verify(
             [
                 *_can_vertical_settings(channel, bus.dominant_high),
@@ -944,7 +967,7 @@ class KeysightMSO(ScpiInstrument):
         self.check_errors("CAN FD eye test not started")
 
     def wgen_arb(
-        self, values: Sequence[float], frequency: float, low: float, high: float
+        self, values: Sequence[float], *, frequency: float, low: float, high: float
     ) -> None:
         """Play values (each -1..1, mapped onto low..high volts) on the built-in
         waveform generator, repeating at frequency, into a high-Z load.  Each
@@ -1000,7 +1023,7 @@ class KeysightMSO(ScpiInstrument):
         self.set_and_verify([_WGEN_OFF])
 
     def set_acquire_type(
-        self, acquire_type: AcquireType, averages: int | None = None
+        self, acquire_type: AcquireType, *, averages: int | None = None
     ) -> None:
         """Set and read back the acquisition type, and for AVERAGE, the
         number of acquisitions averaged, which only it takes."""

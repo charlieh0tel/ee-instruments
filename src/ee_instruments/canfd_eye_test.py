@@ -386,7 +386,10 @@ def upload(
     body = tseq.sub("", text.replace("\r\n", "\n"))
     with KeysightMSO(pyvisa.ResourceManager("@py"), resource) as scope:
         probe = scope.prepare_channel(
-            channel, reset, IMPEDANCES[impedance], attenuation
+            channel,
+            reset=reset,
+            impedance=IMPEDANCES[impedance],
+            attenuation=attenuation,
         )
         scope.load_mask(body, channel)
         print(f"loaded mask on {resource} CHAN{channel}")
