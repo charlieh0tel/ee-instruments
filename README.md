@@ -40,11 +40,12 @@ imports), `grab` (keysight_mso_grab), `plot` (rf_sensors/runs/).
 ## Instruments
 
 - **agilent_82357** -- Agilent 82357A and 82357B USB/GPIB adapters in user
-  space, on pyusb: no kernel module, no linux-gpib library.  **Not tried
-  with an instrument**: on an 82357A and an 82357B with nothing on the
-  bus, the firmware upload, the bring-up, and a timeout at an address
-  nobody is at were; the rest is from the linux-gpib `agilent_82357a`
-  driver's use of the protocol and the firmware's code
+  space, on pyusb: no kernel module, no linux-gpib library.  Tried on an
+  82357B with a Keithley 2015 (queries, readings, a serial poll, a
+  timeout and its recovery, replies to 3200 bytes); on an 82357A only
+  with nothing on the bus (the upload, the bring-up, a timeout at an
+  address nobody is at).  The rest is from the linux-gpib
+  `agilent_82357a` driver's use of the protocol and the firmware's code
   ([docs/agilent_82357_protocol.md](docs/agilent_82357_protocol.md)), and
   run only against a fake adapter; the module's docstring lists what to
   check.  `Agilent82357` stands where a pyvisa
@@ -471,7 +472,8 @@ Manuals are in [third_party/](third_party/); see its
 ## Agilent 82357 USB/GPIB Adapter
 
 - **agilent_82357** -- an Agilent 82357A or 82357B from the command line.
-  Not tried with an instrument (`find` and the upload were, on both):
+  `query` was tried on an 82357B with one instrument, `find` and the
+  upload on both models:
   - `find` lists the adapters, each with or without firmware
   - `load-firmware FILE [--model 82357A|82357B]` uploads the firmware to
     an adapter that has none (twice to an 82357B, which takes two uploads)
