@@ -23,10 +23,19 @@ What it holds of calibration:
 The rest is the analyzer's state, as preset, and its frequency diagnostics
 (FDIAG).
 
-What it does not hold: the calibration constants the analyzer keeps
-internally (the frequency response correction and the like).  The user's
-guide has no query for them.  Saved states and traces were not read either:
-reading one means recalling it.
+What it does not hold: the calibration constants in the EEROM on the A2
+controller (the frequency response correction, as RF gain DAC values, and
+the LO distribution amplifier's DAC values), nor the focus and intensity
+kept there.  Neither guide has a query for them.  They are shown, with the
+WR PROT/WR ENA jumper on A2 at WR ENA, under CAL, MORE 1 OF 2, SERVICE CAL
+DATA (service guide 08560-90157, chapter 6).  Saved states and traces were
+not read either: reading one means recalling it.
+
+What the battery holds (service guide, chapter 9, "Controller Section"):
+the saved traces and states, in battery-backed RAM.  The EEROM does not
+depend on it.  Error 718 means state or trace data was found corrupt with
+the RAM itself working; it is also listed after the battery has been
+disconnected and reconnected, and then a power cycle clears it.
 
 Restore RLCAL by hand: the user's guide says it is stored only from the front
 panel (CAL, REF LVL ADJ, STORE REF LVL).  SRCCRSTK and SRCFINTK are set with
