@@ -91,6 +91,14 @@ In `hp/`.
                              211-213, 2000, as reprinted by Advanced
                              Test Equipment Rentals.
                              SHA-256 46988a5a065d2d3ae755562c84e1bb006e18fd279988092468b69573775aa5f0.
+  8560E_firmware_971024.bin  The program ROM of an HP 8560E spectrum
+                             analyzer, firmware revision 971024 (REV?),
+                             addresses 0x000000 to 0x17FFFF as its
+                             processor addresses them, 1,572,864 bytes.
+                             Read from the analyzer with serial number
+                             3517A01898 over HP-IB with the undocumented
+                             ZSETADDR and ZRDWR? commands on 2026-12-03.
+                             SHA-256 dfbe6a1366679ea0a1ccf74efd9bb7ae5dbf8b53ad235cdf176cc4c5ed505b93.
 
 Keysight
 --------
