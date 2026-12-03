@@ -28,6 +28,14 @@ In `hp/`.
                              xdevs.com (doc/HP_Agilent_Keysight/,
                              "HP 53131A, 32A Operating.pdf").
                              SHA-256 99527f95b90587c9d72a0e8ad811b351152774f453b9f05e03c54bd531a787f6.
+  05334-90028.pdf            "HP 5334A and HP 5334B Universal Counters
+                             Operating and Programming Manual", manual
+                             part number 05334-90028, May 1987, with
+                             the manual changes supplement of June 26,
+                             1989, scanned, as archive.org hosts it
+                             (item manualzilla-id-7029591).  HP-IB
+                             programming for hp_5334.
+                             SHA-256 12630272d2f5a25e08dfe21cb145d94019ed992a48703e8c2312932c423355e3.
   08662-90069.pdf            "8662A Synthesized Signal Generator
                              Operating and Service Manual", volume 1,
                              manual part number 08662-90069, October
