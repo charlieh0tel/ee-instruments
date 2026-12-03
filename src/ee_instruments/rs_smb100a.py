@@ -12,10 +12,14 @@ rate of 5 MHz was refused (-222, "Data out of range") and a deviation of
 1 MHz was refused (-221, "Settings conflict"), each raised as ScpiError;
 a deviation of 50 MHz sent next was taken without an error and read back
 as 50 MHz, so a deviation beyond the carrier's limit is not always
-refused: fm() shows what the generator has.  Not tried: over the LAN or
+refused: fm() shows what the generator has.  The first level below
+-120 dBm after one at or above it queued -221, "Settings conflict;Level
+Underrange", and was taken all the same (`:POW?` answered it; the lowest
+is -145 dBm): set_power() logs that and does not raise.  Not tried: over the LAN or
 USB as the driver is now; system_preset() and reset().
 """
 
+import logging
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -24,6 +28,15 @@ from ee_instruments.signal_generator import SignalGenerator
 
 # The bench's generator.
 DEFAULT_RESOURCE = "TCPIP::rssmb100a180609.local::INSTR"
+
+
+logger = logging.getLogger(__name__)
+
+# What the generator queues, with error -221, for a level it took that is
+# below the range its level error is specified over: a notice, logged, and
+# no refusal.  An SMB100A queued it for the first level below -120 dBm
+# after one at or above it, and `:POW?` then answered the level sent.
+LEVEL_UNDERRANGE = "Level Underrange"
 
 
 class FmSource(StrEnum):
@@ -57,6 +70,17 @@ class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
     # With the 20 GHz option, SMB-B120 (data sheet 3609.4761.22).
     FREQUENCY_RANGE_HZ = (100e3, 20e9)
     POWER_RANGE_DBM = (-145.0, 14.0)
+
+    def errors(self) -> list[str]:
+        """The error queue's entries, but for a level underrange notice,
+        which is logged."""
+        found = []
+        for error in super().errors():
+            if LEVEL_UNDERRANGE in error:
+                logger.warning("%s: %s", self.resource_name, error)
+            else:
+                found.append(error)
+        return found
 
     def system_preset(self) -> None:
         self.write(":SYST:PRES")

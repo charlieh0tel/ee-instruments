@@ -288,3 +288,19 @@ def test_hp_8662a_through_vxi11_is_one_link_written_and_sent_to_local() -> None:
         DEVICE_LOCAL,
         DESTROY_LINK,
     ]
+
+
+def test_smb100a_level_underrange_is_logged_and_no_refusal(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    resource = FakeResource()
+    siggen, _ = smb(resource)
+    # As an SMB100A queued it for -125 dBm after -80 dBm.
+    resource.errors.append('-221,"Settings conflict;Level Underrange"')
+    with caplog.at_level("WARNING"):
+        siggen.set_power(-125.0)
+    assert "Level Underrange" in caplog.text
+    resource.errors.append('-221,"Settings conflict;Level Underrange"')
+    resource.errors.append('-222,"Data out of range"')
+    with pytest.raises(ScpiError, match="Data out of range"):
+        siggen.set_power(-126.0)

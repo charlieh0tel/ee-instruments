@@ -419,6 +419,9 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI; a
   setter raises if the generator queues an error and reads nothing back;
   `output()`, `frequency_hz()`, `power_dBm()` and `fm()` read what it has.
+  A level below the range the level error is specified over (below
+  -120 dBm on the one tried) is taken, and the generator's "Level
+  Underrange" notice is logged, not raised.
   Tried on an SMB100A over GPIB on an 82357B adapter; not over the LAN
   as it is now
 - **signal_generator** -- `SignalGenerator`, the interface every generator
