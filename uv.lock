@@ -513,11 +513,9 @@ source = { editable = "." }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "python-vxi11" },
     { name = "pyusb" },
     { name = "pyvisa" },
     { name = "pyvisa-py", extra = ["serial"] },
-    { name = "standard-xdrlib", marker = "python_full_version >= '3.13'" },
 ]
 
 [package.optional-dependencies]
@@ -552,12 +550,10 @@ requires-dist = [
     { name = "pandas", marker = "extra == 'cal'" },
     { name = "pandas", marker = "extra == 'plot'" },
     { name = "pyarrow", marker = "extra == 'plot'" },
-    { name = "python-vxi11" },
     { name = "pyusb", specifier = ">=1.3.1" },
     { name = "pyvisa" },
     { name = "pyvisa-py", extras = ["serial"] },
     { name = "requests", marker = "extra == 'grab'" },
-    { name = "standard-xdrlib", marker = "python_full_version >= '3.13'" },
 ]
 provides-extras = ["cal", "grab", "plot"]
 
@@ -1580,12 +1576,6 @@ wheels = [
 ]
 
 [[package]]
-name = "python-vxi11"
-version = "0.9"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/c7/d9/7b9cd149295be9ade54e7d29f5ab09af1a4aefdbdc425c577522f3fc7d18/python-vxi11-0.9.tar.gz", hash = "sha256:01fbd8d5be09352c6be46ae474a47d4fe44be2989f7e977c578c55733b076dff", size = 19967, upload-time = "2017-01-18T17:58:16.387Z" }
-
-[[package]]
 name = "pyusb"
 version = "1.3.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1735,15 +1725,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/7d/5e/19b7c5d20bc2f226c44f33a9d9aab9740efed7555b96e656231fd564e514/soupsieve-4.0.tar.gz", hash = "sha256:ccd6470b256394ac44b08b86fd94b30a17d335a5335c8a3d15565f7b03d3c8cf", size = 151929, upload-time = "2026-11-03T14:28:55.388Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/4f/18/d24df2f733ee0655c58717d51add4118a70e64692d0e47d403b9aac4cf98/soupsieve-4.0-py3-none-any.whl", hash = "sha256:5e7494bfce90e06676cfb4c5c2cf22243e98e5cf24646bb1ecdda46d318550a0", size = 50158, upload-time = "2026-11-03T14:28:53.988Z" },
-]
-
-[[package]]
-name = "standard-xdrlib"
-version = "3.13.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/88/2c/808a7d745e0cc1abfec79fb5ea81ede4ce1fa80f54556bc76055ad48e403/standard_xdrlib-3.13.0.tar.gz", hash = "sha256:92db79aa6f1565c483a5ef73cb367a2b8b4a45130e4a2b95e96fe2c4319bcd55", size = 5017, upload-time = "2024-10-30T16:01:43.556Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/31/5d/eab5cddb2f60dd8f21acee633c7ad13e7dfedcfac5c2699fc89c203b2b29/standard_xdrlib-3.13.0-py3-none-any.whl", hash = "sha256:e2e71ef5b358f651292a0b866f5f1a73a336b2cb1c60a3bfa776b5107ae66127", size = 4719, upload-time = "2024-10-30T16:01:30.91Z" },
 ]
 
 [[package]]
