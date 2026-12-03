@@ -3,7 +3,9 @@
 import dataclasses
 import io
 import json
+import re
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -661,6 +663,51 @@ def test_cli_cal_asks_the_operator_and_calibrates(
     assert capsys.readouterr().out.splitlines()[-1] == (
         "s11-1-port calibration made, correction on"
     )
+
+
+def _interrupt(message: str) -> None:
+    raise KeyboardInterrupt
+
+
+def _nobody(message: str) -> None:
+    raise EOFError("standard input has ended: no operator")
+
+
+@pytest.mark.parametrize(
+    ("ask", "silent", "reason"),
+    [
+        (_interrupt, None, "interrupted"),
+        (_nobody, None, "standard input has ended: no operator"),
+        (None, "CLASS11B", "OPC\\?;CLASS11B"),
+    ],
+)
+def test_cli_cal_that_stops_part_way_says_how_the_analyzer_is_left(
+    monkeypatch: pytest.MonkeyPatch,
+    ask: Callable[[str], None] | None,
+    silent: str | None,
+    reason: str,
+) -> None:
+    monkeypatch.setattr(hp_8753a, "_ask", ask or (lambda message: None))
+    resource = calibrated()
+    if silent is not None:
+        resource.silent.add(silent)
+    with pytest.raises(SystemExit) as raised:
+        cli(monkeypatch, "cal", "s11-1-port", resource=resource)
+    message = str(raised.value)
+    assert re.match(f"cal: s11-1-port calibration not finished: .*{reason}", message)
+    assert "RESUME CAL SEQUENCE" in message
+    assert "p. 5-11" in message
+    assert "OPC?;SAV1;" not in resource.written
+
+
+def test_cli_cal_that_leaves_correction_off_is_not_called_unfinished(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(hp_8753a, "_ask", lambda message: None)
+    resource = calibrated()
+    resource.effects.clear()
+    with pytest.raises(SettingsMismatch, match="CORR"):
+        cli(monkeypatch, "cal", "s11-1-port", resource=resource)
 
 
 def test_cli_cal_passes_the_sexes_the_standard_and_isolation(
