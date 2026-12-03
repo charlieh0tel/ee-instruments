@@ -78,21 +78,24 @@ So some rates have no window at some sample points:
 
 | rates | arguments | window | pulse in it |
 |---|---|---|---|
-| 500k/2M | defaults | 1625-1875 ns | CRC delimiter after 2 bits, 1625-1875 ns |
-| 250k/1M | defaults | 3250-3750 ns | CRC delimiter after 2 bits, 3250-3750 ns |
-| 500k/2.5M | defaults | 1600-1850 ns | 4 data-phase bits, 1600 ns |
+| 500k/2M | `--sp-min 75 --sp-max 87.5` | 1625-1875 ns | CRC delimiter after 2 bits, 1625-1875 ns |
+| 250k/1M | `--sp-min 75 --sp-max 87.5` | 3250-3750 ns | CRC delimiter after 2 bits, 3250-3750 ns |
+| 500k/2.5M | `--sp-min 75 --sp-max 87.5` | 1600-1850 ns | 4 data-phase bits, 1600 ns |
+| 500k/2.5M | defaults | 1500-1700 ns | 4 data-phase bits, 1600 ns |
+| 1M/5M | defaults | 750-850 ns | 4 data-phase bits, 800 ns |
 | 1M/4M | `--sp-min 70 --sp-max 80 --dsp 80` | 750-850 ns | 3 data-phase bits, 750 ns |
 | 1M/5M | `--sp-min 75 --sp-max 85` | 800-900 ns | 4 data-phase bits, 800 ns |
 
-1M/2M at 70-80 %, 500k/4M, 500k/5M and 1M/8M are clear.
+With the defaults, 1M/2M, 500k/2M, 250k/1M, 500k/4M, 500k/5M, 1M/4M and
+1M/8M are clear.
 
 | bus sample points | arguments | BRS | window |
 |---|---|---|---|
 | 75 % / 75 % | `--sp-min 70 --sp-max 80 --dsp 75` | 875 ns | 825-925 ns |
 | 80 % / 75 % | `--sp-min 75 --sp-max 85 --dsp 75` | 925 ns | 875-975 ns |
 
-The defaults (`--sp-min 75 --sp-max 87.5`) suit 500 kbps; at 1 Mbps they reach
-a whole bit and are rejected.
+The defaults are `--sp-min 70 --sp-max 80`.  Keysight's 75 to 87.5 % reaches
+a whole bit at 1 Mbps and is rejected.
 
 ## Setting the window from the bus
 
