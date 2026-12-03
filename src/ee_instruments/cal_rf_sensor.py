@@ -62,6 +62,22 @@ def read_reference(pm: hp_436a.HP436A, sensor_info: SensorInfo) -> float:
     return reading_dBm
 
 
+def measure_point(
+    pm: hp_436a.HP436A, power_level_dBm: float, hz: float
+) -> float | None:
+    """The settled reading at one level and frequency, dBm; None, with the
+    reason on stderr, for one that did not settle or is not a valid
+    measurement (under or over range), so the point is skipped."""
+    try:
+        return pm.read_with_settling_dBm()
+    except TimeoutError:
+        reason = "the reading did not settle"
+    except hp_436a.InvalidReading as error:
+        reason = str(error)
+    print(f"skipped {power_level_dBm} dBm at {hz} Hz: {reason}", file=sys.stderr)
+    return None
+
+
 def run_record(
     sensor_info: SensorInfo,
     sensor_name: str,
@@ -143,10 +159,8 @@ def run(
                             continue
 
                         time.sleep(1.0)
-                        try:
-                            measured_dBm = pm.read_with_settling_dBm()
-                        except TimeoutError:
-                            print("timeout!")
+                        measured_dBm = measure_point(pm, power_level_dBm, hz)
+                        if measured_dBm is None:
                             continue
                         corrected_measured_dBm = corrected_dBm(measured_dBm, cf)
                         print(f"power_level: {power_level_dBm} dBm, ", end="")

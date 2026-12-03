@@ -8,7 +8,8 @@ factor at 100% (its remote interface can set no other), and each reading is
 corrected by the cal factor at F, linear between the label's points.  Warns
 when that cal factor comes from a point whose CF% was not fully legible or
 that check_sensors found suspect, or a reading is outside the sensor's range;
-with --strict, refuses such a cal factor.
+with --strict, refuses such a cal factor.  A reading the meter marks as not
+valid (under or over range) is reported on stderr and the exit status is 1.
 """
 
 import argparse
@@ -94,7 +95,11 @@ def main(argv: list[str] | None = None) -> int:
             pm.zero_meter()
             input("RF on; press Enter to measure.")
         for _ in range(args.readings):
-            measured_dBm = pm.read_with_settling_dBm()
+            try:
+                measured_dBm = pm.read_with_settling_dBm()
+            except hp_436a.InvalidReading as error:
+                print(f"error: not a valid measurement: {error}", file=sys.stderr)
+                return 1
             power_dBm = corrected_dBm(measured_dBm, cf)
             print(f"{args.mhz:g} MHz: {power_dBm:.2f} dBm (read {measured_dBm:.2f})")
             if not sensor.min_dBm <= power_dBm <= sensor.max_dBm:
