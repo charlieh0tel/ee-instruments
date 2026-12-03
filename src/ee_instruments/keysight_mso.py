@@ -26,6 +26,7 @@ AutoProbe.
 """
 
 import argparse
+import logging
 import math
 import sys
 import time
@@ -53,6 +54,8 @@ from ee_instruments.scpi import (
     same_keyword,
     same_text,
 )
+
+logger = logging.getLogger(__name__)
 
 # A parameter's value.
 T = TypeVar("T")
@@ -827,8 +830,9 @@ WGEN_POINTS = Parameter(header=":WGEN:ARBitrary:DATA:ATTRibute:POINts", codec=IN
 
 
 class KeysightMSO(ScpiInstrument):
-    # pyvisa's 2 s default is tight for slow replies, and over USB a timed-out
-    # query leaves the scope's USB interface dead until it is rebooted.
+    # pyvisa's 2 s default is tight for slow replies (a screenshot while a
+    # mask test runs), and over USB a timed-out query leaves the scope's USB
+    # interface dead until it is rebooted.
     TIMEOUT_S = 30.0
     # No device clear on open: over USB the scope wedges easily (see
     # stop_mask_test), and a clear has not been tried there.
@@ -853,10 +857,11 @@ class KeysightMSO(ScpiInstrument):
             raise TypeError(f"{self.resource_name}: no binary-block transfers")
         return resource
 
-    def get_png(self, timeout_ms: int = 20000) -> bytes:
+    def get_png(self) -> bytes:
+        """The screen, a PNG in color; seconds in coming while a mask test
+        runs."""
         self.write(":HARDcopy:INKSaver OFF")
-        # Slower than pyvisa's 2 s default while a mask test is running.
-        return self._query_block(":DISP:DATA? PNG,COL", timeout_ms)
+        return self._query_block(":DISP:DATA? PNG,COL")
 
     def setup(self) -> bytes:
         """Every setting of the scope, and whether it is running, as
@@ -872,16 +877,27 @@ class KeysightMSO(ScpiInstrument):
         self.wait()
         self.check_errors("setup load failed")
 
-    def _query_block(self, message: str, timeout_ms: float | None = None) -> bytes:
-        """A query answered with a binary block, its data as bytes."""
+    def _query_block(self, message: str) -> bytes:
+        """A query answered with a binary block, its data as bytes.  Raises
+        TimeoutError for one left unanswered, the connection then settled
+        (settle()) so that a late answer is not taken for the next query's."""
         resource = self.message_based()
-        saved = resource.timeout
-        if timeout_ms is not None:
-            resource.timeout = timeout_ms
         try:
-            data = resource.query_binary_values(message, datatype="B", container=bytes)
-        finally:
-            resource.timeout = saved
+            with self._answered():
+                data = resource.query_binary_values(
+                    message, datatype="B", container=bytes
+                )
+        except TimeoutError as error:
+            try:
+                self.settle()
+            except (pyvisa.errors.VisaIOError, TimeoutError) as failed:
+                logger.warning(
+                    "%s: not settled after %s went unanswered (%r)",
+                    self.resource_name,
+                    message,
+                    failed,
+                )
+            raise TimeoutError(f"{self.resource_name}: {message}") from error
         # The container is what comes back; pyvisa's hint says only Sequence.
         return cast(bytes, data)
 
@@ -1162,13 +1178,13 @@ class KeysightMSO(ScpiInstrument):
         self.write(f":{CAN_BUS}:CAN:COUNt:RESet")
         self.check_errors("CAN count reset failed")
 
-    def get_lister(self, timeout_ms: int = 20000) -> str:
+    def get_lister(self) -> str:
         """The decode lister for the current acquisition, as CSV text.
 
         Only ask after something has triggered (triggered()): with no
         acquisition the query never answers.
         """
-        lister = self._query_block(":LISTer:DATA?", timeout_ms)
+        lister = self._query_block(":LISTer:DATA?")
         return lister.decode("ascii", errors="replace")
 
     def load_mask(self, mask_text: str, channel: int = 1) -> None:
