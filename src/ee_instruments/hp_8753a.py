@@ -249,6 +249,7 @@ As a command, `hp_8753a VERB`: see main().
 """
 
 import argparse
+import logging
 import math
 import re
 import struct
@@ -311,8 +312,15 @@ SWEEP_WAIT_S = 60.0
 TERMINATOR = ";"
 
 # Event status register bit -> the error it reports (table 11-5).
+logger = logging.getLogger(__name__)
+
 EVENT_ERRORS = {4: "query error", 16: "execution error", 32: "syntax error"}
 SYNTAX_ERROR = "syntax error"
+# Error queue numbers that tell what the analyzer did with a setting it
+# took, and are no refusal: 11, "CAUTION: SWEEP TIME INCREASED", which an
+# 8753A queued for points and an IF bandwidth that lengthen the sweep.
+# Other cautions are refusals ("CAUTION: SYNTAX ERROR" is 33).
+NOTICES = frozenset({11})
 # What OPC? answers when the command after it is done (p. 11-13).
 COMPLETE = 1
 # A command that does nothing and can be waited for (table 11-1).
@@ -1320,7 +1328,8 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
 
     def errors(self) -> list[str]:
         """Empty the error queue and read the event status register;
-        returns the queue's entries, then the register's error bits.  A
+        returns the queue's entries, then the register's error bits.  An
+        entry that is a notice (NOTICES) is logged and left out.  A
         syntax error is followed by the device clear that clears it."""
         found: list[str] = []
         for _ in range(MAX_ERRORS):
@@ -1331,6 +1340,9 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                 )
             if number[0] == NO_ERROR:
                 break
+            if number[0] in NOTICES:
+                logger.warning("%s: %s", self.resource_name, error.strip())
+                continue
             found.append(error)
         else:
             raise InstrumentError("error queue never emptied", found)

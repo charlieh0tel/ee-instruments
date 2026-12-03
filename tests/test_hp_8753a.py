@@ -191,6 +191,19 @@ def test_a_queued_error_raises() -> None:
         vna.set_correction(True)
 
 
+def test_a_notice_in_the_queue_is_logged_and_no_refusal(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    vna, resource = analyzer()
+    # As an 8753A queued them, with the space before the comma.
+    resource.errors.extend(['11 ,"CAUTION: SWEEP TIME INCREASED"'] * 2)
+    with caplog.at_level("WARNING"):
+        vna.set_correction(False)
+    assert caplog.text.count("SWEEP TIME INCREASED") == 2
+    resource.errors.append('11 ,"CAUTION: SWEEP TIME INCREASED"')
+    assert vna.errors() == []
+
+
 def test_an_unknown_mnemonic_raises_and_its_syntax_error_is_cleared() -> None:
     vna, resource = analyzer()
     resource.unknown.add("AUTO")
