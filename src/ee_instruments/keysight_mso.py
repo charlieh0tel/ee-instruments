@@ -13,6 +13,10 @@ waveform generator's output is written without `*OPC?`, which may not answer
 until an acquisition ends: over USB a query left waiting wedges the scope.
 end_acquisition() stops the scope and waits, by status queries alone, until
 it takes commands again; the acquisition mode's setters call it first.
+load_mask() and load_setup() are the exceptions: each waits with `*OPC?`
+after its block, though a mask's setup section, or a saved setup, can leave
+the scope running with the mask test on.  On a 4054A over the network
+`*OPC?` then answered.
 
 Commands are from the Keysight InfiniiVision 4000 X-Series Oscilloscopes
 Programmer's Guide (2025), third_party/keysight/.
@@ -912,7 +916,8 @@ class KeysightMSO(ScpiInstrument):
 
     def load_setup(self, setup: bytes) -> None:
         """Restore what setup() gave.  The mask test is turned off first, as
-        before a reset (stop_mask_test()).  Raises on any queued error."""
+        before a reset (stop_mask_test()).  Waits with *OPC?, running or
+        not as the setup leaves the scope.  Raises on any queued error."""
         self.stop_mask_test()
         self.clear_errors()
         self.message_based().write_binary_values(":SYSTem:SETup ", setup, "B")
@@ -1241,7 +1246,9 @@ class KeysightMSO(ScpiInstrument):
         """Load .msk file contents over SCPI, as recalling it from USB would.
 
         Front-panel recall substitutes the source channel for %d in the setup
-        section; over SCPI that is ours to do. Raises on any queued error.
+        section; over SCPI that is ours to do. Waits with *OPC?, though the
+        setup section may turn the mask test on and run. Raises on any
+        queued error.
         """
         _check_channel(channel)
         body = mask_text.replace("\r\n", "\n").replace("%d", str(channel))
