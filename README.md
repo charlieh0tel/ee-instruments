@@ -61,6 +61,11 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   lacks when made and is checked against the model's limits before anything
   is sent; `waveform()` reads what the generator has; `set_output()` turns
   the output on or off
+- **hpgl** -- `svg()` draws HP-GL plotter instructions as an SVG picture,
+  cropped to what is drawn: lines by pen and line type, labels with their
+  size and direction, the scaling points and user units; an instruction
+  it does not take is skipped and logged.  The plotter's defaults, dash
+  patterns and pen colors are not from an instrument's manual
 - **hp_33120a** -- HP 33120A function / arbitrary waveform generator, a
   `FunctionGenerator` by SCPI: a waveform goes in one `APPLy`, with nothing
   read back; the output is held off by a burst waiting for a bus trigger
