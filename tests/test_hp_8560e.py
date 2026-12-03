@@ -627,6 +627,20 @@ def cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> Fake8560E:
     return resource
 
 
+def test_cli_errors_prints_the_errors_left_from_before(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Opening reads them, and reading clears them."""
+    resource = Fake8560E()
+    resource.persistent = ["718"]
+    resource.errors.append(UNRECOGNIZED)
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert hp_8560e.main(["errors"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["718", "112"]
+
+
 def test_cli_identify(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

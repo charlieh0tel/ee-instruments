@@ -37,9 +37,10 @@ reported at every setter until it is pressed.
 A device clear aborts the measurement, starts a new one and clears errors
 1.0 to 4.4 (3-276, 3-291); the manual lists no setting it changes.  So
 open() sends one, and the setup made at the front panel stays, but for a
-totalize count, which a reset zeroes.  open() does not read stale output:
-the counter measures continuously and sends its next measurement whenever
-it is read.
+totalize count, which a reset zeroes.  Before it, open() asks for the
+error (`TE`) and keeps it, described, as `error_at_open`.  open() does not
+read stale output: the counter measures continuously and sends its next
+measurement whenever it is read.
 
 reading() reads the next measurement, with a bound, and parses the 19
 characters of 3-334: a letter for the kind, then a number.  An overflow is
@@ -147,8 +148,9 @@ ERROR = "TE"
 NO_ERROR = "0.0"
 # A device clear clears the errors below this (3-354).
 FIRST_KEPT_ERROR = 5.0
-# The first number in TE's answer.
-ERROR_NUMBER = re.compile(r"\d+(\.\d+)?")
+# The first number in TE's answer: one digit before the point, as every
+# error of Tables 3-3 and 3-4 has.
+ERROR_NUMBER = re.compile(r"(?<![\d.])\d(\.\d+)?(?![\d.])")
 # Each error and failure the counter displays (Tables 3-3 and 3-4, and the
 # manual changes of June 1989 for 9.4); 5.0X and 5.1X are by their first
 # three characters.
@@ -558,31 +560,55 @@ class HP5334A(MessageInstrument):
     MATH_RANGE: ClassVar[tuple[float, float]] = (1e-10, 9.999999999e9)
 
     def open(self) -> Self:
-        """Open, send a device clear, which ends an error state and an
-        answer left unread and changes no setting, and drop the error left
-        from before."""
+        """Open, read the error the counter is in (`error_at_open`), send a
+        device clear, which ends an error state and an answer left unread
+        and changes no setting, and drop the error left after it."""
         super().open()
         resource = self._resource()
         resource.write_termination = WRITE_TERMINATION
         resource.read_termination = READ_TERMINATION
+        # The error or failure the counter was in when opened, described;
+        # None for none, or if TE was not answered with an error number.
+        self.error_at_open: str | None = self._error_before_clear()
         self.clear()
         self.clear_errors()
         return self
 
+    def _error_before_clear(self) -> str | None:
+        """What TE answers before open()'s device clear, which clears
+        errors 1.0 to 4.4.  An answer that is no error number, as one left
+        unread from before, and no answer are logged: the device clear
+        follows either."""
+        try:
+            number = self._error()
+        except TimeoutError:
+            logger.warning("%s: %s not answered", self.resource_name, ERROR)
+            self.settle()
+            return None
+        except ValueError as error:
+            logger.warning("%s: %s", self.resource_name, error)
+            return None
+        return None if float(number) == float(NO_ERROR) else describe(number)
+
     def _cleared(self) -> None:
         """Nothing: open() sends its own device clear."""
 
-    def errors(self) -> list[str]:
-        """The error or failure the counter is in, if any, described, and
-        a device clear to end the error state.  One a device clear does
-        not clear is listed again at every call.  A measurement read in
-        the answer's place is dropped and the answer read after it; raises
-        ValueError if that is a measurement too."""
+    def _error(self) -> str:
+        """The error number TE answers.  A measurement read in the
+        answer's place is dropped and the answer read after it; raises
+        ValueError if that is a measurement too, or no error number."""
         if is_measurement(answer := self.query(ERROR)):
             # One that waited to be read; TE's answer is the next.
             logger.info("%s: dropped measurement %r", self.resource_name, answer)
             answer = self.read()
-        if float(error := parse_error(answer)) == float(NO_ERROR):
+        return parse_error(answer)
+
+    def errors(self) -> list[str]:
+        """The error or failure the counter is in, if any, described, and
+        a device clear to end the error state.  One a device clear does
+        not clear is listed again at every call.  Raises ValueError as
+        _error() does."""
+        if float(error := self._error()) == float(NO_ERROR):
             return []
         self.clear()
         return [describe(error)]
@@ -809,7 +835,10 @@ def _status(counter: HP5334A, args: argparse.Namespace) -> None:
 
 
 def _errors(counter: HP5334A, args: argparse.Namespace) -> None:
-    for error in counter.errors():
+    """The error the counter was in when opened, which opening cleared if
+    a device clear does; one still there after is the same one."""
+    found = [] if counter.error_at_open is None else [counter.error_at_open]
+    for error in dict.fromkeys([*found, *counter.errors()]):
         print(error)
 
 
@@ -962,7 +991,11 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_identify)
     verb = verbs.add_parser("status", help="print the status byte's bits")
     verb.set_defaults(act=_status)
-    verb = verbs.add_parser("errors", help="print the error, if any, and clear it")
+    verb = verbs.add_parser(
+        "errors",
+        help="print the error the counter was in when opened, if any; opening"
+        " clears errors 1.0 to 4.4",
+    )
     verb.set_defaults(act=_errors)
     verb = verbs.add_parser("initialize", help="the power-on state (IN)")
     verb.set_defaults(act=_initialize)
