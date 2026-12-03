@@ -1,3 +1,4 @@
+import dataclasses
 import json
 from datetime import UTC, datetime
 from typing import Any
@@ -5,7 +6,7 @@ from typing import Any
 import pytest
 
 from ee_instruments.calibration_file import FORMAT, SavedCalibration
-from ee_instruments.network_analyzer import StimulusState, Sweep
+from ee_instruments.network_analyzer import Measurement, StimulusState, Sweep
 
 # A one-port calibration of three points.
 SAVED = SavedCalibration(
@@ -27,6 +28,7 @@ SAVED = SavedCalibration(
         (1e-7 + 1j, -1 + 0j, 0j),
         (1 + 0j, 1 + 0j, 1 + 0j),
     ),
+    measurement=Measurement.S11,
 )
 
 
@@ -34,11 +36,13 @@ def test_a_file_says_what_it_is_and_holds_each_array_as_pairs() -> None:
     file = json.loads(SAVED.json())
     assert file == {
         "format": FORMAT,
-        "version": 1,
+        "version": 2,
         "identity": "HEWLETT PACKARD,8753A,0,1.01",
         "date": "2026-12-03T09:30:00+00:00",
         "type": "s11-1-port",
         "kit": "n50",
+        "measurement": "S11",
+        "standard": None,
         "stimulus": {
             "sweep": "linear",
             "start": 1e6,
@@ -73,6 +77,22 @@ def test_a_calibration_with_no_kit_reads_back() -> None:
     assert SavedCalibration.parse(json.dumps(file)).kit is None
 
 
+def test_a_response_calibrations_standard_reads_back() -> None:
+    saved = dataclasses.replace(
+        SAVED, type="response", measurement=Measurement.S21, standard="thru"
+    )
+    assert SavedCalibration.parse(saved.json()) == saved
+
+
+def test_a_version_1_file_is_read_and_says_no_measurement() -> None:
+    file = json.loads(SAVED.json())
+    file["version"] = 1
+    del file["measurement"], file["standard"]
+    read = SavedCalibration.parse(json.dumps(file))
+    assert read == dataclasses.replace(SAVED, measurement=None)
+    assert read.standard is None
+
+
 def changed(path: tuple[str, ...], value: Any) -> str:
     """SAVED's file with one value changed, or removed if `value` is
     None."""
@@ -92,7 +112,13 @@ def changed(path: tuple[str, ...], value: Any) -> str:
     [
         (("format",), "something else", "not a file of the format"),
         (("format",), None, "not a file of the format"),
-        (("version",), 2, "version 2: not 1"),
+        (("version",), 3, "version 3: not one of 1, 2"),
+        (("version",), True, "version True: not one of 1, 2"),
+        (("measurement",), None, "measurement is missing"),
+        (("measurement",), 21, "measurement is not a string or null"),
+        (("measurement",), "S31", "measurement: 'S31' is not a valid Measurement"),
+        (("standard",), None, "standard is missing"),
+        (("standard",), 1, "standard is not a string or null"),
         (("identity",), 8753, "identity is not a string"),
         (("date",), "yesterday", "date: "),
         (("date",), None, "date is not a string"),

@@ -28,7 +28,7 @@ from ee_instruments.hp_8753a import (
     coefficient_messages,
     kit_commands,
 )
-from ee_instruments.network_analyzer import Sweep
+from ee_instruments.network_analyzer import Measurement, Sweep
 from ee_instruments.scpi import InstrumentError, SettingsMismatch
 
 # What KIT is sent as.
@@ -742,6 +742,7 @@ SAVED_ANSWERS = {
     "POIN": "3",
     "CORR": "1",
     "CALIS111": "1",
+    "S11": "1",
     "CALKN50": "1",
     "IDN": "HEWLETT PACKARD,8753A,0,1.01",
 }
@@ -854,6 +855,8 @@ def test_restore_calibration_sets_the_stimulus_sends_the_arrays_and_corrects() -
         "SWET 0.1;",
         *CHECKED,
         "POIN?;",
+        "S11;",
+        *CHECKED,
         "FORM4;",
         "CALIS111;",
         *INPUT,
@@ -879,6 +882,77 @@ def test_a_read_calibration_restores_as_it_was_read() -> None:
 
 def restored(**changes: object) -> SavedCalibration:
     return dataclasses.replace(SAVED, **changes)  # type: ignore[arg-type]
+
+
+# A thru response calibration made on S21, and the same as a version 1
+# file has it: with no measurement.
+RESPONSE = restored(
+    type="response",
+    arrays=SAVED.arrays[:1],
+    measurement=Measurement.S21,
+    standard="thru",
+)
+RESPONSE_OF_NOTHING = dataclasses.replace(RESPONSE, measurement=None)
+
+
+def test_a_response_calibration_is_restored_on_the_measurement_it_was_made_on() -> None:
+    resource = restoring()
+    opened(resource).restore_calibration(RESPONSE, wait_s=30.0)
+    assert resource.written.index("S21;") < resource.written.index("CALIRESP;")
+    assert resource.measurement == "S21"
+
+
+@pytest.mark.parametrize("type", ["response", "response-isolation"])
+def test_a_response_calibration_of_no_measurement_is_not_restored(type: str) -> None:
+    saved = dataclasses.replace(
+        RESPONSE_OF_NOTHING, type=type, arrays=SAVED.arrays[: 1 + (type != "response")]
+    )
+    resource = restoring()
+    vna = opened(resource)
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="is of one measurement.*give the measurement"):
+        vna.restore_calibration(saved, wait_s=30.0)
+    assert sent(resource, since) == []
+    vna.restore_calibration(saved, wait_s=30.0, measurement=Measurement.B_R)
+    assert resource.written.index("BR;") < resource.written.index(
+        "CALIRESP;" if type == "response" else "CALIRAI;"
+    )
+
+
+def test_a_measurement_given_that_is_not_the_files_raises_before_sending() -> None:
+    resource = restoring()
+    vna = opened(resource)
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="measurement S11: the calibration is of S21"):
+        vna.restore_calibration(RESPONSE, wait_s=30.0, measurement=Measurement.S11)
+    assert sent(resource, since) == []
+    vna.restore_calibration(RESPONSE, wait_s=30.0, measurement=Measurement.S21)
+
+
+def test_a_calibration_that_selects_its_own_measurement_needs_none() -> None:
+    resource = restoring()
+    opened(resource).restore_calibration(restored(measurement=None), wait_s=30.0)
+    assert "S11;" not in resource.written
+    assert "CALIS111;" in resource.written
+
+
+def test_read_calibration_notes_the_measurement_and_a_response_standard() -> None:
+    resource = holding()
+    resource.answers.update({"CALIS111": "0", "CALIRESP": "1", "S11": "0", "S21": "1"})
+    saved = opened(resource).read_calibration(
+        when=SAVED.when, standard=ResponseStandard.THRU
+    )
+    assert (saved.measurement, saved.standard) == (Measurement.S21, "thru")
+    assert opened(resource).read_calibration(when=SAVED.when).standard is None
+
+
+def test_a_standard_for_a_calibration_that_is_not_a_response_raises() -> None:
+    resource = holding()
+    with pytest.raises(ValueError, match="a standard is for a response calibration"):
+        opened(resource).read_calibration(
+            when=SAVED.when, standard=ResponseStandard.OPEN
+        )
+    assert not any("OUTPCALC" in message for message in resource.written)
 
 
 @pytest.mark.parametrize(
@@ -984,8 +1058,37 @@ def test_cli_cal_save_writes_the_calibration_with_the_date(
     assert abs((datetime.now(UTC) - saved.when).total_seconds()) < 60
     assert json.loads(file.read_text())["date"].endswith("+00:00")
     assert capsys.readouterr().out == (
-        "s11-1-port calibration, 3 points, 3 arrays, kit n50\n"
+        "s11-1-port calibration of S11, 3 points, 3 arrays, kit n50\n"
     )
+
+
+def test_cli_cal_save_notes_a_response_standard(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "cal.json"
+    resource = holding()
+    resource.answers.update({"CALIS111": "0", "CALIRESP": "1"})
+    cli(monkeypatch, "cal-save", str(file), "--standard", "short", resource=resource)
+    assert SavedCalibration.parse(file.read_text(encoding="ascii")).standard == "short"
+
+
+def test_cli_cal_restore_of_a_version_1_response_file_needs_the_measurement(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "cal.json"
+    version_1 = json.loads(RESPONSE.json())
+    version_1["version"] = 1
+    del version_1["measurement"], version_1["standard"]
+    file.write_text(json.dumps(version_1), encoding="ascii")
+    resource = restoring()
+    resource.answers.update(SAVED_ANSWERS)
+    with pytest.raises(SystemExit, match="give --measurement WHAT"):
+        cli(monkeypatch, "cal-restore", str(file), resource=resource)
+    assert "CALIRESP;" not in resource.written
+    cli(
+        monkeypatch, "cal-restore", str(file), "--measurement", "S21", resource=resource
+    )
+    assert resource.written.index("S21;") < resource.written.index("CALIRESP;")
 
 
 def test_cli_cal_restore_sends_a_files_calibration(
