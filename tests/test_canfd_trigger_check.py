@@ -3,18 +3,25 @@ dominant, 0 recessive, times in seconds, trigger at t = 0; and fetch from a
 fake scope."""
 
 import argparse
+import contextlib
+import signal
 from collections import deque
+from collections.abc import Callable, Iterator
 
 import numpy as np
 import pytest
+from fake_scope import FakeScope
 from fake_scpi import FakeBlocks, FakeManager, FakeResource, like_a_scope
 
+from ee_instruments import canfd_trigger_check
 from ee_instruments.canfd_trigger_check import (
     Header,
     Pulse,
     acquire,
+    capture,
     classify_glitch,
     fetch,
+    interrupt_flag,
     setup_capture,
 )
 from ee_instruments.keysight_mso import KeysightMSO
@@ -103,13 +110,19 @@ def capture_scope(
 ) -> tuple[KeysightMSO, FakeResource, argparse.Namespace]:
     """A scope with its mask test off and no probe identified on channel 1,
     and the segments command's arguments, `options` over its defaults."""
-    resource = FakeResource(echo=like_a_scope)
+    return _capture_scope(FakeResource(echo=like_a_scope), **options)
+
+
+def _capture_scope(
+    resource: FakeResource, **options: object
+) -> tuple[KeysightMSO, FakeResource, argparse.Namespace]:
     scope = KeysightMSO(FakeManager(resource), "TCPIP::scope::5025::SOCKET").open()
     resource.answers |= {
         ":MTESt:ENABle?": "0",
         ":CHANnel1:PROBe:ID?": "NONE",
         ":CHANnel1:PROBe?": "+1.00E+00",
         ":CHANnel1:IMPedance?": "ONEM",
+        ":OPERegister:CONDition?": "+16",
     }
     defaults: dict[str, object] = {
         "channel": 1,
@@ -122,6 +135,7 @@ def capture_scope(
         "sp": 75.0,
         "dsp": 75.0,
         "segments": 500,
+        "wait": 0.01,
     }
     return scope, resource, argparse.Namespace(**(defaults | options))
 
@@ -168,6 +182,7 @@ def test_setup_capture_for_the_glitch_trigger() -> None:
         ":TIMebase:REFerence CENTer",
         ":TIMebase:SCALe 4e-06",
         ":TIMebase:POSition -1.4e-05",
+        ":STOP",
         ":ACQuire:TYPE NORMal",
         ":ACQuire:MODE SEGMented",
         ":ACQuire:SEGMented:COUNt 500",
@@ -197,6 +212,7 @@ def test_setup_capture_for_start_of_frame() -> None:
         ":TIMebase:REFerence CENTer",
         ":TIMebase:SCALe 5.2e-06",
         ":TIMebase:POSition 1.4000000000000001e-05",
+        ":STOP",
         ":ACQuire:TYPE NORMal",
         ":ACQuire:MODE SEGMented",
         ":ACQuire:SEGMented:COUNt 500",
@@ -235,3 +251,89 @@ def test_acquire_raises_on_another_number_of_segments(
     triggered(resource, "+250")
     with pytest.raises(RuntimeError, match="asked for 500 segments, scope has 250"):
         acquire(scope, 500, wait_s=60)
+
+
+@pytest.fixture
+def no_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    for wait in ("POLL_S", "STOP_SETTLE_S"):
+        monkeypatch.setattr(f"ee_instruments.keysight_mso.{wait}", 0)
+
+
+def acquiring_scope(
+    work_polls: int = 0,
+) -> tuple[KeysightMSO, FakeScope, argparse.Namespace]:
+    """capture_scope(), the scope's state following its acquisitions."""
+    resource = FakeScope(work_polls)
+    scope, _, args = _capture_scope(resource)
+    resource.answers[":TIMebase:MODE?"] = "MAIN"
+    return scope, resource, args
+
+
+@pytest.mark.usefixtures("no_waits")
+def test_capture_of_too_few_segments_leaves_segmented_memory() -> None:
+    # Stopped with segments acquired, the scope works on them with its
+    # remote interface disabled: the mode change waits for it.
+    scope, resource, args = acquiring_scope(work_polls=3)
+    resource.triggers_once = True
+    assert capture(scope, args, -1, WINDOW) is None
+    assert not resource.armed
+    assert resource.answers[":ACQuire:MODE?"] == "RTIM"
+    assert not resource.errors
+
+
+@pytest.mark.usefixtures("no_waits")
+def test_capture_interrupted_ends_the_acquisition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope, resource, args = acquiring_scope()
+    args.wait = 60
+
+    @contextlib.contextmanager
+    def interrupted() -> Iterator[Callable[[], bool]]:
+        """Ctrl-C comes once the scope is armed."""
+        yield lambda: ":SING" in resource.written
+
+    monkeypatch.setattr(canfd_trigger_check, "interrupt_flag", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        capture(scope, args, -1, WINDOW)
+    assert ":SING" in resource.written
+    assert not resource.armed
+    assert resource.answers[":ACQuire:MODE?"] == "RTIM"
+
+
+@pytest.mark.usefixtures("no_waits")
+def test_capture_failing_leaves_segmented_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope, resource, args = acquiring_scope()
+
+    def fail(wait_s: float, cancelled: object = None) -> bool:
+        scope.single()
+        raise RuntimeError("failed while armed")
+
+    monkeypatch.setattr(scope, "acquire_single", fail)
+    with pytest.raises(RuntimeError, match="failed while armed"):
+        capture(scope, args, -1, WINDOW)
+    assert not resource.armed
+    assert resource.answers[":ACQuire:MODE?"] == "RTIM"
+
+
+@pytest.mark.usefixtures("no_waits")
+def test_capture_sends_nothing_after_an_unanswered_query(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    scope, resource, args = acquiring_scope()
+    resource.silent.add(":TER?")
+    with pytest.raises(TimeoutError):
+        capture(scope, args, -1, WINDOW)
+    assert resource.written[-1] == ":TER?"
+    assert resource.answers[":ACQuire:MODE?"] == "SEGM"
+    assert "nothing more sent" in capsys.readouterr().err
+
+
+def test_interrupt_flag_takes_ctrl_c_without_raising() -> None:
+    with interrupt_flag() as interrupted:
+        assert not interrupted()
+        signal.raise_signal(signal.SIGINT)
+        assert interrupted()
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
