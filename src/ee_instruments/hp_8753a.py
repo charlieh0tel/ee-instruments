@@ -95,9 +95,9 @@ from ee_instruments.scpi import (
     MAX_ERRORS,
     MS_PER_S,
     Codec,
+    InstrumentError,
     MessageInstrument,
     Parameter,
-    ScpiError,
 )
 from ee_instruments.touchstone import ports_of, touchstone
 
@@ -346,7 +346,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                 break
             found.append(error)
         else:
-            raise ScpiError("error queue never emptied", found)
+            raise InstrumentError("error queue never emptied", found)
         status = self.get(EVENT_STATUS)
         events = [name for bit, name in EVENT_ERRORS.items() if status & bit]
         if SYNTAX_ERROR in events:
@@ -439,7 +439,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
 
     def set_correction(self, on: bool) -> None:
         """Error correction, by a calibration the analyzer has.  Raises
-        ScpiError if it reports an error, as it may with none."""
+        InstrumentError if it reports an error, as it may with none."""
         self.set(CORRECTION.command(on))
 
     def correction(self) -> bool:
@@ -454,7 +454,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
 
     def _sweep(self, *, wait_s: float, count: int) -> None:
         """One sweep is SING; more are NUMG, which restarts averaging
-        (p. 3-8).  Either leaves the analyzer holding.  Raises ScpiError
+        (p. 3-8).  Either leaves the analyzer holding.  Raises InstrumentError
         if the analyzer reports an error."""
         if count > MAX_SWEEPS:
             raise ValueError(f"{count} sweeps: more than {MAX_SWEEPS}")
