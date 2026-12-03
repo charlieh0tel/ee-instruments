@@ -575,7 +575,7 @@ def test_cli_trace_writes_csv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
 def test_cli_dumpstate_writes_json(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    cli(monkeypatch, "dumpstate", str(tmp_path / "dump.json"))
+    cli(monkeypatch, "dump-state", str(tmp_path / "dump.json"))
     dumped = json.loads((tmp_path / "dump.json").read_text())
     assert dumped["RLCAL?"] == "answer to RLCAL?"
 
@@ -635,7 +635,7 @@ def test_cli_restorestate_sets_nothing_without_confirm(
 ) -> None:
     file = tmp_path / "dump.json"
     file.write_text(json.dumps({**DUMPED, "SER?": "answer to SER?"}))
-    resource = cli(monkeypatch, "restorestate", str(file), *(["--confirm"] * confirm))
+    resource = cli(monkeypatch, "restore-state", str(file), *(["--confirm"] * confirm))
     printed = capsys.readouterr().out
     assert "RLCAL: has answer to RLCAL?, dump -25" in printed
     assert ("RLCAL -25;" in resource.written) is confirm
@@ -701,7 +701,7 @@ def test_cli_dumpcal_writes_the_configuration_memory(
     image = with_memory(resource)
     manager = FakeManager(resource)
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
-    assert hp_8560e.main(["dumpcal", str(tmp_path / "cal.bin")]) == 0
+    assert hp_8560e.main(["dump-cal", str(tmp_path / "cal.bin")]) == 0
     assert (tmp_path / "cal.bin").read_bytes() == image
 
 
@@ -723,7 +723,7 @@ def test_cli_dumprom_resumes_a_file_already_there(
     # All but the last chunk and a half, as a dump cut short left it.
     done = len(PROGRAM_ROM) - ROM_CHUNK - ROM_CHUNK // 2
     file.write_bytes(image[:done])
-    assert hp_8560e.main(["dumprom", str(file)]) == 0
+    assert hp_8560e.main(["dump-rom", str(file)]) == 0
     assert file.read_bytes() == image
     assert f"ZSETADDR {done};" in resource.written
     assert "ZSETADDR 0;" not in resource.written
