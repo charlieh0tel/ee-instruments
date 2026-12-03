@@ -9,13 +9,17 @@ NO_ERRORS = '0,"NO ERRORS"'
 SYNTAX_ERROR = '8,"SYNTAX ERROR"'
 # The event status register's syntax error bit.
 SYNTAX_BIT = 32
+# The array formats: the one at power on, binary, and the ASCII one.
+DEFAULT_FORM = "FORM1"
+ASCII_FORM = "FORM4"
 
 
 class Fake8753A:
     """Takes messages of commands ended by semicolons.
 
     `MNEMONIC?` is answered from `answers`, by mnemonic, or with 0.  An
-    `OUTP...` command outputs each message of its `outputs` entry.  OPC?
+    `OUTP...` command outputs each message of its `outputs` entry, or, in
+    another format than FORM4, its `blocks` entry if it has one.  OPC?
     answers 1 at the next command that is not a query.  A command starting
     with one of `unknown` queues a syntax error and sets its status bit,
     which a device clear clears.  One in `silent` outputs nothing and never
@@ -38,6 +42,10 @@ class Fake8753A:
         self.answers: dict[str, str] = {}
         # Output command -> the messages it outputs.
         self.outputs: dict[str, list[str]] = {}
+        # Output command -> the bytes it outputs in a binary form.
+        self.blocks: dict[str, bytes] = {}
+        # The array format last set.
+        self.form = DEFAULT_FORM
         self.errors: deque[str] = deque()
         # The event status register.
         self.status = 0
@@ -68,9 +76,13 @@ class Fake8753A:
             self.output.append(self.answers.get(command[:-1], "0"))
         elif command == "OUTPERRO":
             self.output.append(self.errors.popleft() if self.errors else NO_ERRORS)
+        elif command in self.blocks and self.form != ASCII_FORM:
+            self.raw += self.blocks[command]
         elif command.startswith("OUTP"):
             self.output.extend(self.outputs[command])
         else:
+            if command.startswith("FORM"):
+                self.form = command
             if any(command.startswith(mnemonic) for mnemonic in self.unknown):
                 self.errors.append(SYNTAX_ERROR)
                 self.status |= SYNTAX_BIT

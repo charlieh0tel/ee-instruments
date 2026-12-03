@@ -18,12 +18,16 @@ manual's valid characters (p. 11-11) do not include.
   (p. 11-32), then the event status register with ESR?, and reports its
   query, execution and syntax error bits (table 11-5).  A syntax error is
   cleared only by a device clear (p. 11-9), which errors() then sends.
-- data() is `FORM4;OUTPDATA;`: the active channel's trace, error
+- data() is `FORM2;OUTPDATA;`: the active channel's trace, error
   corrected if correction is on, a real and an imaginary part a point,
-  before the display format is applied (p. 11-28, appendix B).  FORM4 is
-  ASCII with no header (p. 11-16); the other forms are binary behind a
-  `#A` header and a two-byte length, which pyvisa's block reader does
-  not take, and FORM2 is 32-bit.
+  before the display format is applied (p. 11-28, appendix B).  FORM2 is
+  binary: `#A`, a two-byte count of the bytes that follow, then IEEE
+  32-bit floating point numbers, 8 bytes a point (p. 11-16), which
+  pyvisa's block reader does not take.  The header is read, then the
+  bytes it counts, then a device clear empties the output buffer
+  (p. 11-9).  `FORM4;OUTPDATA;`, ASCII with no header (p. 11-16), is
+  the fallback: data(binary=False), or `binary_data` false.  The format
+  stays as data() set it; OUTPLIML is FORM4 whatever it is (appendix B).
 - frequencies_hz() is worked out from the start, stop, number of points
   and sweep type read back: the 8753A has no command for the list.  In a
   list frequency sweep it is the first of the four numbers a point that
@@ -46,6 +50,13 @@ The manual does not say, so to check on an instrument:
 - what separates the numbers of an ASCII array, and whether each line ends
   the message; arrays are read message by message until all the numbers
   are in, and split wherever a number ends;
+- of a binary array: the byte order of the length and of the numbers,
+  taken as high byte first, an HP 9000 series 200 or 300 computer's, for
+  which the manual's programs are written (p. 11-29, lines 860 to 870);
+  whether the length of a FORM2 array counts bytes, as FORM1's is said
+  to (p. 11-16); whether EOI or a line feed ends it; whether the
+  gateway hands over the 4 bytes of the header and leaves the rest to
+  be read; and whether the device clear after it disturbs anything;
 - whether a query sent after settings is answered only once they are
   done, as wait() assumes of `OPC?;NOOP;`;
 - whether an unknown mnemonic queues an error or only sets the syntax
@@ -63,6 +74,7 @@ As a command, `hp_8753a VERB`: see main().
 
 import argparse
 import re
+import struct
 import sys
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -129,6 +141,10 @@ PRESET_WAIT_S = 30.0
 ARRAY_TIMEOUT_S = 60.0
 # ASCII array transfers (p. 11-16).
 ASCII_FORMAT = "FORM4"
+# Binary array transfers: IEEE 32-bit floating point, 8 bytes a point,
+# "with full resolution" (p. 11-16).  The analyzer's own format, FORM1,
+# is 6 bytes a point, so FORM3's 64 bits, 16 bytes a point, hold no more.
+BINARY_FORMAT = "FORM2"
 OUTPUT_DATA = "OUTPDATA"
 OUTPUT_ERROR = "OUTPERRO"
 OUTPUT_MARKER = "OUTPMARK"
@@ -288,6 +304,44 @@ def stimulus_commands(stimulus: Stimulus) -> list[str]:
 def numbers(text: str) -> list[float]:
     """Every number in an answer, however they are separated."""
     return [float(number) for number in NUMBER.findall(text)]
+
+
+# What a binary array starts with (p. 11-16).
+BLOCK_MARK = b"#A"
+# A binary array's header: the mark, then the number of bytes that follow
+# as a 16-bit integer (p. 11-16).  The manual does not give the byte
+# order: high byte first is assumed, here and in BLOCK_POINT.
+BLOCK_HEADER = struct.Struct(">2sH")
+# A FORM2 point: a real and an imaginary part (p. 11-16).
+BLOCK_POINT = struct.Struct(">ff")
+
+
+def block_size(header: bytes) -> int:
+    """The number of bytes that follow a binary array's header.  Raises
+    ValueError for what is not one."""
+    if len(header) != BLOCK_HEADER.size:
+        raise ValueError(
+            f"block header of {len(header)} bytes, not {BLOCK_HEADER.size}"
+        )
+    mark, size = BLOCK_HEADER.unpack(header)
+    if mark != BLOCK_MARK:
+        raise ValueError(f"block header {header!r}: no {BLOCK_MARK!r}")
+    return int(size)
+
+
+def block_points(block: bytes) -> list[complex]:
+    """A FORM2 array, header and all, as complex numbers.  Raises
+    ValueError for a bad header, for more or fewer bytes after it than it
+    counts, and for a count that is not of whole points."""
+    header, payload = block[: BLOCK_HEADER.size], block[BLOCK_HEADER.size :]
+    size = block_size(header)
+    if len(payload) != size:
+        raise ValueError(f"block of {len(payload)} bytes, not the {size} of its header")
+    if size % BLOCK_POINT.size:
+        raise ValueError(
+            f"block of {size} bytes: not whole points of {BLOCK_POINT.size}"
+        )
+    return [complex(*pair) for pair in BLOCK_POINT.iter_unpack(payload)]
 
 
 class HP8753A(MessageInstrument, NetworkAnalyzer):
@@ -483,8 +537,46 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             )
         return found
 
-    def data(self) -> list[complex]:
+    # Whether data() reads in binary when not told.
+    binary_data = True
+
+    def _block(self, command: str) -> bytes:
+        """What a command outputs in a binary form, header and all: the
+        header is read, then the bytes it counts, 65535 at most.  A device
+        clear follows, which empties the output buffer (p. 11-9), whatever
+        the analyzer sends after the array.  Raises TimeoutError, after a
+        device clear, if the bytes stop coming; ValueError, after one, for
+        a bad header."""
+        with self._timeout(ARRAY_TIMEOUT_S):
+            self.write(command)
+            try:
+                header = self.read_bytes(BLOCK_HEADER.size)
+                block = header + self.read_bytes(block_size(header))
+            except TimeoutError as error:
+                self.settle()
+                raise TimeoutError(
+                    f"{self.resource_name}: {command}: block cut short"
+                ) from error
+            except ValueError as error:
+                self.clear()
+                raise ValueError(f"{self.resource_name}: {command}: {error}") from error
+        self.clear()
+        return block
+
+    def data(self, *, binary: bool | None = None) -> list[complex]:
+        """As NetworkAnalyzer's, read in binary (FORM2) or in ASCII
+        (FORM4); as `binary_data` says when not told.  Raises ValueError
+        for a binary array that is malformed or not of the sweep's points."""
         count = self.get(POINT_COUNT)
+        if self.binary_data if binary is None else binary:
+            command = f"{BINARY_FORMAT}{TERMINATOR}{OUTPUT_DATA}"
+            points = block_points(self._block(command))
+            if len(points) != count:
+                raise ValueError(
+                    f"{self.resource_name}: {command}: {len(points)} points,"
+                    f" not {count}"
+                )
+            return points
         found = self._numbers(f"{ASCII_FORMAT}{TERMINATOR}{OUTPUT_DATA}", 2 * count)
         return [complex(*pair) for pair in zip(found[::2], found[1::2], strict=True)]
 
@@ -675,6 +767,7 @@ def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
     each from its own sweep, in a Touchstone file's order."""
     ports = args.ports if args.ports is not None else ports_of(args.file.suffix)
     measurements = TWO_PORT if ports == 2 else (args.measurement,)
+    vna.binary_data = not args.ascii
     frequencies_hz = vna.frequencies_hz()
     traces = vna.measure_each(measurements, wait_s=args.wait, count=args.count)
     described = comments(
@@ -786,6 +879,11 @@ def main(argv: list[str] | None = None) -> int:
         choices=list(Measurement),
         default=Measurement.S11,
         help="what a one-port file is of (default %(default)s)",
+    )
+    verb.add_argument(
+        "--ascii",
+        action="store_true",
+        help="read the data in ASCII (FORM4), not binary (FORM2)",
     )
     verb.set_defaults(act=_touchstone)
     sweepers.append(verb)

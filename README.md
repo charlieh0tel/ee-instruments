@@ -120,7 +120,10 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `display_format()`, `averaging()`, `correction()`, `continuous()`,
   `marker()` (a `MarkerState`), `test_set()`, `identity()`.  `sweep()`
   waits on `OPC?;SING;` (or `NUMG`) for no longer than it is told;
-  `data()` reads the trace in ASCII (`FORM4;OUTPDATA;`);
+  `data()` reads the trace in binary (`FORM2;OUTPDATA;`, 32-bit
+  floating point behind a `#A` header and a two-byte length), then
+  clears the device, or in ASCII (`FORM4;OUTPDATA;`) with
+  `binary=False` or `binary_data` false;
   `frequencies_hz()` is worked out from the stimulus; `measure_each()`
   refuses forward and reverse S-parameters together without an 85046A/B
   test set; `plot()` reads the display as HP-GL (`OUTPPLOT`), which
@@ -363,11 +366,12 @@ trigger window is derived, what was verified on the scope) and
     SVG picture, drawn from the HP-GL plot the analyzer sends, to the
     file or stdout; `--hpgl` keeps the plot as read
   - `touchstone FILE [--ports 1|2] [--measurement WHAT] [--count N]
-    [--wait S]` sweeps and writes a Touchstone file: `.s2p`, the four
+    [--wait S] [--ascii]` sweeps and writes a Touchstone file: `.s2p`, the four
     S-parameters each from a sweep of its own (an 85046A/B S-parameter
     test set is needed), or `.s1p`, one measurement (S11 unless told).
     Its comments give the instrument, the date and the settings; the
-    data are corrected only if correction is on
+    data are corrected only if correction is on, and read in binary
+    unless `--ascii`
 
 ## RF Sensor Calibration
 
