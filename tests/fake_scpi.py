@@ -37,14 +37,19 @@ def like_a_counter(header: str, value: str) -> str:
 
 # Highest offset, V, like_a_scope() accepts; it clamps any higher.
 MAX_OFFSET_V = 2.0
+# How like_a_scope() answers a boolean sent as a keyword.
+SCOPE_BOOLEANS = {"ON": "1", "OFF": "0"}
 
 
 def like_a_scope(header: str, value: str) -> str:
-    """How a Keysight scope answers: short keywords, booleans as 0 or 1, numbers to
-    three significant digits, an offset clamped to its range, a glitch
-    trigger's level without the source sent with it."""
+    """How a Keysight scope answers: short keywords, booleans as 0 or 1 (but
+    the lister's OFF as OFF), numbers to three significant digits, an offset
+    clamped to its range, a glitch trigger's level without the source sent
+    with it."""
     if header == ":TRIGger:GLITch:LEVel":
         value = value.split(",", maxsplit=1)[0]
+    if value in SCOPE_BOOLEANS and header != ":LISTer:DISPlay":
+        return SCOPE_BOOLEANS[value]
     if "," in value:
         return ",".join(like_a_scope(header, field) for field in value.split(","))
     if value[:1].isalpha() and value != value.upper():

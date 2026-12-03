@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import pyvisa
 from fake_scpi import (
+    MAX_OFFSET_V,
     UNDEFINED_HEADER,
     FakeBlocks,
     FakeManager,
@@ -16,16 +17,26 @@ from pyvisa.constants import StatusCode
 
 from ee_instruments import keysight_mso
 from ee_instruments.keysight_mso import (
+    AcquireMode,
     AcquireType,
+    CanDecodeState,
     CanFdBus,
+    CanSignal,
     CanTrigger,
     ChannelSetup,
+    ChannelState,
     Coupling,
+    DecodeDisplay,
     Edge,
     EdgeTrigger,
+    EdgeTriggerState,
+    FdStandard,
+    GlitchQualifier,
     GlitchTrigger,
+    GlitchTriggerState,
     Impedance,
     KeysightMSO,
+    Lister,
     Measurement,
     Polarity,
     Preamble,
@@ -33,7 +44,10 @@ from ee_instruments.keysight_mso import (
     Slope,
     Sweep,
     Timebase,
+    TimebaseMode,
+    TimebaseState,
     TimeReference,
+    TriggerMode,
 )
 from ee_instruments.scpi import ScpiError
 
@@ -70,8 +84,17 @@ def commands(resource: FakeResource) -> list[str]:
     return [c for c in resource.written if not c.endswith("?")]
 
 
+def queries(resource: FakeResource) -> list[str]:
+    """The queries written."""
+    return [c for c in resource.written if c.endswith("?")]
+
+
+# What set() asks after its commands: nothing of the settings.
+SET_QUERIES = ["*OPC?", "SYST:ERR?"]
+
+
 def scope_answering(header: str, answer: str) -> tuple[KeysightMSO, FakeResource]:
-    """A scope that reads `header` back as `answer`, whatever was set."""
+    """A scope that answers `header`'s query with `answer`, whatever was set."""
     scope, resource = opened()
     resource.echo = lambda h, value: answer if h == header else like_a_scope(h, value)
     return scope, resource
@@ -141,43 +164,22 @@ def test_wgen_values_out_of_range_raise_before_sending() -> None:
     assert resource.written == []
 
 
-# How many points the fake wavegen holds.
-POINTS_QUERY = ":WGEN:ARBitrary:DATA:ATTRibute:POINts?"
-
-
-def test_wgen_arb_sets_and_reads_back_each_setting() -> None:
+def test_wgen_arb_sets_the_waveform_then_switches_the_output() -> None:
     scope, resource = opened()
-    resource.answers[POINTS_QUERY] = "+3"
     scope.wgen_arb([0.0, 1.0, -0.5], frequency=2083.3333333, low=-2.0, high=0.0)
-    assert commands(resource) == [
+    assert resource.written == [
         ":WGEN:FUNCtion ARBitrary",
-        ":WGEN:ARBitrary:INTerpolate 1",
+        ":WGEN:ARBitrary:INTerpolate ON",
         ":WGEN:ARBitrary:DATA 0,1,-0.5",
-        ":WGEN:FREQuency 2083.333333",
+        ":WGEN:FREQuency 2083.3333333",
         ":WGEN:OUTPut:LOAD ONEMeg",
         ":WGEN:VOLTage:HIGH 0.0",
         ":WGEN:VOLTage:LOW -2.0",
-        ":WGEN:OUTPut 1",
+        *SET_QUERIES,
+        # The output is not waited for.
+        ":WGEN:OUTPut ON",
+        "SYST:ERR?",
     ]
-    # The points are counted before the frequency is sent.
-    written = resource.written
-    assert written.index(POINTS_QUERY) < written.index(":WGEN:FREQuency 2083.333333")
-    assert resource.answers[":WGEN:FREQuency?"] == "+2.08E+03"
-
-
-def test_wgen_arb_raises_on_another_number_of_points() -> None:
-    scope, resource = opened()
-    resource.answers[POINTS_QUERY] = "+2"
-    with pytest.raises(ScpiError, match="wavegen points: expected 3, read \\+2"):
-        scope.wgen_arb([0.0, 1.0, -0.5], frequency=1e3, low=0.0, high=2.0)
-    assert not any(c.startswith(":WGEN:FREQ") for c in resource.written)
-
-
-def test_wgen_arb_raises_on_a_clamped_level() -> None:
-    scope, resource = scope_answering(":WGEN:VOLTage:HIGH", "+5.00E+00")
-    resource.answers[POINTS_QUERY] = "+2"
-    with pytest.raises(ScpiError, match="wavegen high: expected 8.0"):
-        scope.wgen_arb([0.0, 1.0], frequency=1e3, low=0.0, high=8.0)
 
 
 def test_wgen_arb_raises_on_refused_points() -> None:
@@ -185,19 +187,30 @@ def test_wgen_arb_raises_on_refused_points() -> None:
     resource.refused.add(":WGEN:ARBitrary:DATA")
     with pytest.raises(ScpiError, match="settings refused"):
         scope.wgen_arb([0.0, 1.0], frequency=1e3, low=0.0, high=2.0)
+    assert ":WGEN:OUTPut ON" not in resource.written
 
 
-def test_wgen_off_sets_and_reads_back() -> None:
+def test_wgen_off_writes_and_checks_the_error_queue() -> None:
     scope, resource = opened()
     scope.wgen_off()
-    assert commands(resource) == [":WGEN:OUTPut 0"]
-    assert resource.written[-1] == ":WGEN:OUTPut?"
+    assert resource.written == [":WGEN:OUTPut OFF", "SYST:ERR?"]
 
 
-def test_wgen_left_on_raises() -> None:
-    scope, _ = scope_answering(":WGEN:OUTPut", "1")
-    with pytest.raises(ScpiError, match="wavegen output: expected 0, read 1"):
+def test_a_refused_wgen_output_raises() -> None:
+    scope, resource = opened()
+    resource.refused.add(":WGEN:OUTPut")
+    with pytest.raises(ScpiError, match="wavegen output refused"):
         scope.wgen_off()
+
+
+def test_wgen_getters() -> None:
+    scope, resource = opened()
+    resource.answers |= {
+        ":WGEN:OUTPut?": "1",
+        ":WGEN:ARBitrary:DATA:ATTRibute:POINts?": "+480",
+    }
+    assert scope.wgen_output() is True
+    assert scope.wgen_points() == 480
 
 
 @pytest.mark.parametrize(("answer", "on"), [("0", False), ("1", True)])
@@ -207,11 +220,11 @@ def test_mask_test_on(answer: str, on: bool) -> None:
     assert scope.mask_test_on() is on
 
 
-def test_stop_mask_test_reads_back_that_it_is_off() -> None:
+def test_stop_mask_test_checks_that_it_is_off() -> None:
     scope, resource = opened()
     resource.answers[":MTESt:ENABle?"] = "1"
     scope.stop_mask_test()
-    assert commands(resource) == [":MTESt:ENABle 0"]
+    assert commands(resource) == [":MTESt:ENABle OFF"]
     assert resource.written[-1] == ":MTESt:ENABle?"
 
 
@@ -225,7 +238,7 @@ def test_stop_mask_test_sends_nothing_with_the_test_off() -> None:
 def test_a_mask_test_left_on_raises() -> None:
     scope, resource = scope_answering(":MTESt:ENABle", "1")
     resource.answers[":MTESt:ENABle?"] = "1"
-    with pytest.raises(ScpiError, match="mask test: expected 0, read 1"):
+    with pytest.raises(RuntimeError, match="mask test still on"):
         scope.stop_mask_test()
 
 
@@ -238,18 +251,22 @@ def test_stop_mask_test_over_usb_raises_without_sending() -> None:
     assert resource.written == [":MTESt:ENABle?"]
 
 
-def test_start_canfd_eye_reads_back_the_mask_test_then_starts() -> None:
+def test_start_canfd_eye_turns_the_mask_test_on_then_starts() -> None:
     scope, resource = opened()
     scope.start_canfd_eye(2e6)
-    assert commands(resource) == [":MTESt:ENABle 1", ":MTES:TSEQ:CAN:FD 2000000"]
-    written = resource.written
-    assert written.index(":MTESt:ENABle?") < written.index(":MTES:TSEQ:CAN:FD 2000000")
-    assert written[-1] == "SYST:ERR?"
+    # Neither is waited for.
+    assert resource.written == [
+        ":MTESt:ENABle ON",
+        "SYST:ERR?",
+        ":MTES:TSEQ:CAN:FD 2000000",
+        "SYST:ERR?",
+    ]
 
 
-def test_start_canfd_eye_does_not_start_with_the_mask_test_off() -> None:
-    scope, resource = scope_answering(":MTESt:ENABle", "0")
-    with pytest.raises(ScpiError, match="mask test: expected 1, read 0"):
+def test_start_canfd_eye_does_not_start_with_the_mask_test_refused() -> None:
+    scope, resource = opened()
+    resource.refused.add(":MTESt:ENABle")
+    with pytest.raises(ScpiError, match="mask test not turned on"):
         scope.start_canfd_eye(2e6)
     assert not any(c.startswith(":MTES:TSEQ") for c in resource.written)
 
@@ -291,7 +308,7 @@ def can_bus(**settings: float) -> CanFdBus:
     return CanFdBus(**(defaults | settings))
 
 
-def test_canfd_decode_sets_and_reads_back_each_setting() -> None:
+def test_canfd_decode_sets_each_setting_then_runs() -> None:
     scope, resource = opened()
     bus = can_bus(nominal_bps=500e3, data_bps=2e6, sample_point_pct=80.0, level_v=-0.7)
     scope.setup_canfd_decode(bus, channel=2, trigger=CanTrigger.ALL_ERRORS)
@@ -311,17 +328,52 @@ def test_canfd_decode_sets_and_reads_back_each_setting() -> None:
         ":SBUS1:CAN:SAMPlepoint 80.0",
         ":SBUS1:CAN:FDSPoint 75.0",
         ":SBUS1:CAN:FDSTandard ISO",
-        ":SBUS1:DISPlay 1",
+        ":SBUS1:DISPlay ON",
         ":LISTer:DISPlay SBUS1",
         ":TRIGger:MODE SBUS1",
         ":SBUS1:CAN:TRIGger ALLerrors",
         ":RUN",
     ]
-    # The level is read back while the trigger is still the edge's.
-    written = resource.written
-    assert written.index(":TRIGger:EDGE:LEVel?") < written.index(":SBUS1:MODE CAN")
-    assert resource.answers[":SBUS1:CAN:TRIGger?"] == "ALL"
-    assert written[-1] == "SYST:ERR?"
+    # The queue cleared; the settings waited for; :RUN only checked.
+    assert queries(resource) == ["SYST:ERR?", *SET_QUERIES, "SYST:ERR?"]
+    assert resource.written[-2:] == [":RUN", "SYST:ERR?"]
+
+
+def test_can_decode_reads_what_the_scope_has() -> None:
+    scope, _ = opened()
+    bus = can_bus(nominal_bps=500e3, data_bps=2e6, sample_point_pct=80.0, level_v=-0.7)
+    scope.setup_canfd_decode(bus, channel=2, trigger=CanTrigger.SOF)
+    assert scope.can_decode() == CanDecodeState(
+        channel=2,
+        signal=CanSignal.DIFF_LOW,
+        nominal_bps=500_000,
+        data_bps=2_000_000,
+        sample_point_pct=80.0,
+        data_sample_point_pct=75.0,
+        standard=FdStandard.ISO,
+    )
+    assert scope.decode_display() == DecodeDisplay(bus=True, lister=Lister.SBUS1)
+    assert scope.trigger_mode() is TriggerMode.SBUS1
+
+
+def test_can_decode_reads_a_state_the_driver_does_not_set() -> None:
+    scope, resource = opened()
+    resource.answers |= {
+        ":SBUS1:CAN:SOURce?": "DIG3",
+        ":SBUS1:CAN:SIGNal:DEFinition?": "RX",
+        ":SBUS1:CAN:SIGNal:BAUDrate?": "+125000",
+        ":SBUS1:CAN:SIGNal:FDBaudrate?": "+1000000",
+        ":SBUS1:CAN:SAMPlepoint?": "+8.75E+01",
+        ":SBUS1:CAN:FDSPoint?": "+7.00E+01",
+        ":SBUS1:CAN:FDSTandard?": "NISO",
+        ":SBUS1:DISPlay?": "0",
+        ":LISTer:DISPlay?": "ALL",
+    }
+    decode = scope.can_decode()
+    assert decode.channel is None
+    assert decode.signal is CanSignal.RX
+    assert decode.standard is FdStandard.NON_ISO
+    assert scope.decode_display() == DecodeDisplay(bus=False, lister=Lister.ALL)
 
 
 def test_canfd_decode_dominant_high() -> None:
@@ -339,30 +391,6 @@ def test_canfd_decode_raises_on_a_refused_setting() -> None:
     assert ":RUN" not in resource.written
 
 
-@pytest.mark.parametrize(
-    ("header", "answer", "match"),
-    [
-        (":SBUS1:CAN:SIGNal:BAUDrate", "+1000100", "CAN bit rate: expected 1000000"),
-        (":SBUS1:CAN:SAMPlepoint", "+7.45E+01", "CAN sample point: expected 75.0"),
-        (":SBUS1:CAN:FDSPoint", "+7.30E+01", "CAN FD sample point: expected 75.0"),
-        (":SBUS1:CAN:SIGNal:DEFinition", "DIFL", "CAN signal: expected DIFH"),
-        (":LISTer:DISPlay", "OFF", "lister: expected SBUS1, read OFF"),
-        (":TRIGger:MODE", "EDGE", "trigger mode: expected SBUS1, read EDGE"),
-    ],
-)
-def test_canfd_decode_raises_on_a_setting_read_back_otherwise(
-    header: str, answer: str, match: str
-) -> None:
-    scope, _ = scope_answering(header, answer)
-    with pytest.raises(ScpiError, match=match):
-        scope.setup_canfd_decode(can_bus(), channel=1, trigger=CanTrigger.SOF)
-
-
-def test_canfd_decode_takes_an_fd_sample_point_a_percent_off() -> None:
-    scope, _ = scope_answering(":SBUS1:CAN:FDSPoint", "+7.60E+01")
-    scope.setup_canfd_decode(can_bus(), channel=1, trigger=CanTrigger.SOF)
-
-
 def test_canfd_decode_raises_on_an_error_queued_by_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -373,21 +401,19 @@ def test_canfd_decode_raises_on_an_error_queued_by_run(
 
 
 @pytest.mark.parametrize("trigger", list(CanTrigger))
-def test_a_can_trigger_reads_back_in_its_short_form(trigger: CanTrigger) -> None:
+def test_can_trigger_reads_a_short_form(trigger: CanTrigger) -> None:
     scope, resource = opened()
     scope.setup_canfd_decode(can_bus(), channel=1, trigger=trigger)
     assert f":SBUS1:CAN:TRIGger {trigger}" in resource.written
+    assert scope.can_trigger() is trigger
 
 
-def scope_measuring(
-    top: str, base: str, rise: str, thresholds: str = "THR,PERC,+90.0,+50.0,+10.0"
-) -> tuple[KeysightMSO, FakeResource]:
+def scope_measuring(top: str, base: str, rise: str) -> tuple[KeysightMSO, FakeResource]:
     scope, resource = opened()
     resource.answers |= {
         ":MEAS:vtop? CHAN2": top,
         ":MEAS:vbase? CHAN2": base,
         ":MEAS:risetime? CHAN2": rise,
-        ":MEAS:DEF? THR": thresholds,
     }
     return scope, resource
 
@@ -396,7 +422,7 @@ def test_edge() -> None:
     scope, resource = scope_measuring("+2.79E+00", "+8.0E-02", "+2.08E-08")
     edge = scope.edge(2)
     assert edge == Edge(top=2.79, base=0.08, rise_s=20.8e-9)
-    assert ":MEAS:DEF THR,STAN" in resource.written
+    assert resource.written[:3] == [":MEAS:DEF THR,STAN", *SET_QUERIES]
     assert edge.level(0.5) == pytest.approx(1.435)
 
 
@@ -406,15 +432,14 @@ def test_no_edge_raises() -> None:
         scope.edge(2)
 
 
-def test_other_thresholds_raise() -> None:
-    scope, _ = scope_measuring(
-        "+2.79E+00", "+8.0E-02", "+2.08E-08", "THR,PERC,+80.0,+50.0,+20.0"
-    )
-    with pytest.raises(ScpiError, match="measurement thresholds"):
+def test_refused_thresholds_raise() -> None:
+    scope, resource = scope_measuring("+2.79E+00", "+8.0E-02", "+2.08E-08")
+    resource.refused.add(":MEAS:DEF")
+    with pytest.raises(ScpiError, match="settings refused"):
         scope.edge(2)
 
 
-def test_set_channel_sets_and_reads_back_each_setting() -> None:
+def test_set_channel_sends_each_setting_and_reads_nothing_back() -> None:
     scope, resource = opened()
     setup = ChannelSetup(
         scale_v=0.123456,
@@ -426,17 +451,16 @@ def test_set_channel_sets_and_reads_back_each_setting() -> None:
         display=False,
     )
     scope.set_channel(setup, channel=3)
-    commands = [c for c in resource.written if not c.endswith("?")]
-    assert commands == [
+    assert resource.written == [
         ":CHANnel3:IMPedance FIFTy",
         ":CHANnel3:PROBe 10.0",
         ":CHANnel3:COUPling DC",
-        ":CHANnel3:BWLimit 1",
+        ":CHANnel3:BWLimit ON",
         ":CHANnel3:SCALe 0.123456",
         ":CHANnel3:OFFSet -0.25",
-        ":CHANnel3:DISPlay 0",
+        ":CHANnel3:DISPlay OFF",
+        *SET_QUERIES,
     ]
-    assert ":CHANnel3:OFFSet?" in resource.written
 
 
 def test_set_channel_leaves_the_probe_alone_by_default() -> None:
@@ -446,10 +470,66 @@ def test_set_channel_leaves_the_probe_alone_by_default() -> None:
     assert ":CHANnel1:IMPedance ONEMeg" in resource.written
 
 
-def test_a_clamped_offset_raises() -> None:
-    scope, _ = opened()
-    with pytest.raises(ScpiError, match="CHAN1 offset: expected 3.0"):
-        scope.set_channel(ChannelSetup(scale_v=0.5, offset_v=3.0), channel=1)
+def test_channel_reads_what_the_scope_took() -> None:
+    scope, resource = opened()
+    setup = ChannelSetup(
+        scale_v=0.123456,
+        offset_v=3.0,
+        impedance=Impedance.FIFTY,
+        bandwidth_limit=True,
+        probe=10.0,
+    )
+    scope.set_channel(setup, channel=3)
+    # The scale to three digits, the offset clamped, keywords short.
+    assert resource.answers[":CHANnel3:IMPedance?"] == "FIFT"
+    assert scope.channel(channel=3) == ChannelState(
+        scale_v=0.123,
+        offset_v=MAX_OFFSET_V,
+        coupling=Coupling.DC,
+        impedance=Impedance.FIFTY,
+        bandwidth_limit=True,
+        probe=10.0,
+        display=True,
+    )
+    assert queries(resource)[len(SET_QUERIES) :] == [
+        ":CHANnel3:SCALe?",
+        ":CHANnel3:OFFSet?",
+        ":CHANnel3:COUPling?",
+        ":CHANnel3:IMPedance?",
+        ":CHANnel3:BWLimit?",
+        ":CHANnel3:PROBe?",
+        ":CHANnel3:DISPlay?",
+    ]
+
+
+def test_channel_reads_a_state_the_driver_refuses_to_set() -> None:
+    scope, resource = opened()
+    resource.answers |= {
+        ":CHANnel1:SCALe?": "+5.00E+00",
+        ":CHANnel1:OFFSet?": "+0.0E+00",
+        ":CHANnel1:COUPling?": "AC",
+        ":CHANnel1:IMPedance?": "FIFT",
+        ":CHANnel1:BWLimit?": "0",
+        ":CHANnel1:PROBe?": "+1.00E+00",
+        ":CHANnel1:DISPlay?": "1",
+    }
+    state = scope.channel(channel=1)
+    assert state.coupling is Coupling.AC
+    assert state.impedance is Impedance.FIFTY
+
+
+def test_channel_of_no_channel_raises_before_asking() -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match="no analog channel"):
+        scope.channel(channel=0)
+    assert resource.written == []
+
+
+def test_an_answer_of_another_type_raises() -> None:
+    scope, resource = opened()
+    resource.answers[":ACQuire:TYPE?"] = "ETIM"
+    with pytest.raises(ValueError, match=":ACQuire:TYPE. answered 'ETIM'"):
+        scope.acquire_type()
 
 
 def test_an_autoprobe_refusing_its_ratio_raises() -> None:
@@ -485,27 +565,42 @@ def test_set_channel_on_no_channel_raises_before_sending() -> None:
     assert resource.written == []
 
 
-def test_set_timebase_sets_and_reads_back_each_setting() -> None:
+def test_set_timebase_sends_each_setting_and_reads_nothing_back() -> None:
     scope, resource = opened()
     scope.set_timebase(
         Timebase(scale_s=200e-9, position_s=-810e-9, reference=TimeReference.LEFT)
     )
-    commands = [c for c in resource.written if not c.endswith("?")]
-    assert commands == [
+    assert resource.written == [
         ":TIMebase:REFerence LEFT",
         ":TIMebase:SCALe 2e-07",
         ":TIMebase:POSition -8.1e-07",
+        *SET_QUERIES,
     ]
-    assert ":TIMebase:POSition?" in resource.written
 
 
-def test_a_clamped_time_position_raises() -> None:
+@pytest.mark.parametrize(
+    ("answer", "mode"),
+    [
+        ("MAIN", TimebaseMode.MAIN),
+        ("WIND", TimebaseMode.WINDOW),
+        ("XY", TimebaseMode.XY),
+        ("ROLL", TimebaseMode.ROLL),
+    ],
+)
+def test_timebase_reads_what_the_scope_has(answer: str, mode: TimebaseMode) -> None:
     scope, resource = opened()
-    resource.echo = lambda header, value: (
-        "+0.0E+00" if header == ":TIMebase:POSition" else like_a_scope(header, value)
+    resource.answers |= {
+        ":TIMebase:MODE?": answer,
+        ":TIMebase:SCALe?": "+2.00E-07",
+        ":TIMebase:POSition?": "-8.10E-07",
+        ":TIMebase:REFerence?": "CUST",
+    }
+    assert scope.timebase() == TimebaseState(
+        mode=mode,
+        scale_s=200e-9,
+        position_s=-810e-9,
+        reference=TimeReference.CUSTOM,
     )
-    with pytest.raises(ScpiError, match="time position: expected 0.001"):
-        scope.set_timebase(Timebase(scale_s=1e-6, position_s=1e-3))
 
 
 def test_a_nonpositive_time_scale_raises() -> None:
@@ -513,31 +608,77 @@ def test_a_nonpositive_time_scale_raises() -> None:
         Timebase(scale_s=0.0)
 
 
-def test_set_edge_trigger_sets_and_reads_back_each_setting() -> None:
+EDGE = EdgeTrigger(channel=2, level_v=-0.7, slope=Slope.NEGATIVE, sweep=Sweep.NORMAL)
+
+
+def test_set_edge_trigger_sends_each_setting_and_reads_nothing_back() -> None:
     scope, resource = opened()
-    resource.answers[":CHANnel2:SCALe?"] = "+500E-03"
-    scope.set_edge_trigger(
-        EdgeTrigger(channel=2, level_v=-0.7, slope=Slope.NEGATIVE, sweep=Sweep.NORMAL)
-    )
-    commands = [c for c in resource.written if not c.endswith("?")]
-    assert commands == [
+    scope.set_edge_trigger(EDGE)
+    assert resource.written == [
         ":TRIGger:MODE EDGE",
         ":TRIGger:EDGE:SOURce CHANnel2",
         ":TRIGger:EDGE:SLOPe NEGative",
         ":TRIGger:EDGE:LEVel -0.7",
         ":TRIGger:SWEep NORMal",
+        *SET_QUERIES,
     ]
-    assert resource.answers[":TRIGger:EDGE:SOURce?"] == "CHAN2"
 
 
-def test_a_clamped_trigger_level_raises() -> None:
+def test_edge_trigger_reads_what_the_scope_has() -> None:
     scope, resource = opened()
-    resource.answers[":CHANnel1:SCALe?"] = "+100E-03"
-    resource.echo = lambda header, value: (
-        "+300E-03" if header == ":TRIGger:EDGE:LEVel" else like_a_scope(header, value)
+    scope.set_edge_trigger(EDGE)
+    assert resource.answers[":TRIGger:EDGE:SOURce?"] == "CHAN2"
+    assert scope.edge_trigger() == EdgeTriggerState(
+        channel=2, level_v=-0.7, slope=Slope.NEGATIVE, sweep=Sweep.NORMAL
     )
-    with pytest.raises(ScpiError, match="trigger level: expected 5.0"):
-        scope.set_edge_trigger(EdgeTrigger(channel=1, level_v=5.0))
+    assert scope.trigger_mode() is TriggerMode.EDGE
+
+
+@pytest.mark.parametrize("source", ["EXT", "LINE", "DIG7", "WGEN", "NONE"])
+def test_an_edge_trigger_on_no_analog_channel_has_none(source: str) -> None:
+    scope, resource = opened()
+    resource.answers |= {
+        ":TRIGger:EDGE:SOURce?": source,
+        ":TRIGger:EDGE:LEVel?": "+1.50E+00",
+        ":TRIGger:EDGE:SLOPe?": "ALT",
+        ":TRIGger:SWEep?": "AUTO",
+    }
+    assert scope.edge_trigger() == EdgeTriggerState(
+        channel=None, level_v=1.5, slope=Slope.ALTERNATE, sweep=Sweep.AUTO
+    )
+
+
+def test_an_edge_trigger_with_no_level_raises() -> None:
+    scope, resource = opened()
+    resource.answers |= {
+        ":TRIGger:EDGE:SOURce?": "NONE",
+        ":TRIGger:EDGE:LEVel?": "NONE",
+    }
+    with pytest.raises(ValueError, match=":TRIGger:EDGE:LEVel. answered 'NONE'"):
+        scope.edge_trigger()
+
+
+@pytest.mark.parametrize(
+    ("answer", "mode"),
+    [
+        ("EDGE", TriggerMode.EDGE),
+        ("GLIT", TriggerMode.GLITCH),
+        ("SHOL", TriggerMode.SETUP_HOLD),
+        ("SBUS2", TriggerMode.SBUS2),
+        ("NONE", TriggerMode.NONE),
+    ],
+)
+def test_trigger_mode(answer: str, mode: TriggerMode) -> None:
+    scope, resource = opened()
+    resource.answers[":TRIGger:MODE?"] = answer
+    assert scope.trigger_mode() is mode
+
+
+def test_a_refused_trigger_setting_raises() -> None:
+    scope, resource = opened()
+    resource.refused.add(":TRIGger:EDGE:LEVel")
+    with pytest.raises(ScpiError, match="settings refused"):
+        scope.set_edge_trigger(EDGE)
 
 
 def test_an_edge_trigger_on_no_channel_raises() -> None:
@@ -559,8 +700,7 @@ def test_set_acquire_type(
 ) -> None:
     scope, resource = opened()
     scope.set_acquire_type(acquire_type, averages=averages)
-    assert [c for c in resource.written if not c.endswith("?")] == commands
-    assert ":ACQuire:TYPE?" in resource.written
+    assert resource.written == [*commands, *SET_QUERIES]
 
 
 @pytest.mark.parametrize(
@@ -581,6 +721,22 @@ def test_set_acquire_type_checks_averages_before_sending(
     assert resource.written == []
 
 
+@pytest.mark.parametrize(
+    ("answer", "acquire_type"),
+    [
+        ("NORM", AcquireType.NORMAL),
+        ("AVER", AcquireType.AVERAGE),
+        ("HRES", AcquireType.HIGH_RES),
+        ("PEAK", AcquireType.PEAK),
+    ],
+)
+def test_acquire_type_and_averages(answer: str, acquire_type: AcquireType) -> None:
+    scope, resource = opened()
+    resource.answers |= {":ACQuire:TYPE?": answer, ":ACQuire:COUNt?": "+64"}
+    assert scope.acquire_type() is acquire_type
+    assert scope.averages() == 64
+
+
 @pytest.mark.parametrize("state", list(RunState))
 def test_run_state(state: RunState) -> None:
     scope, resource = opened()
@@ -598,6 +754,7 @@ def test_acquire_single_waits_for_the_trigger_then_the_end() -> None:
     assert resource.written.count(":OPERegister:CONDition?") == 2
     assert ":SING" in resource.written
     assert ":STOP" not in resource.written
+    assert "*OPC?" not in resource.written
 
 
 def test_acquire_single_stops_when_nothing_triggers() -> None:
@@ -606,6 +763,7 @@ def test_acquire_single_stops_when_nothing_triggers() -> None:
     assert not scope.acquire_single(wait_s=0.01)
     assert resource.written[-1] == ":STOP"
     assert ":OPERegister:CONDition?" not in resource.written
+    assert "*OPC?" not in resource.written
 
 
 # As a 4054A answered, in ASCii format.
@@ -664,16 +822,17 @@ def test_waveform_sets_up_fetches_and_scales(monkeypatch: pytest.MonkeyPatch) ->
     assert waveform.times == pytest.approx([-1e-9, 0.0, 1e-9])
     assert waveform.volts == pytest.approx([-1.0, 0.0, 2.0])
     assert blocks.queries == [":WAVeform:DATA?"]
-    commands = [c for c in resource.written if not c.endswith("?")]
-    assert commands == [
+    assert resource.written == [
+        ":TIMebase:MODE?",
         ":WAVeform:SOURce CHANnel4",
         ":WAVeform:FORMat WORD",
         ":WAVeform:BYTeorder LSBFirst",
-        ":WAVeform:UNSigned 0",
+        ":WAVeform:UNSigned OFF",
         ":WAVeform:POINts:MODE RAW",
         ":WAVeform:POINts MAXimum",
+        *SET_QUERIES,
+        ":WAVeform:PREamble?",
     ]
-    assert resource.answers[":WAVeform:BYTeorder?"] == "LSBF"
 
 
 def test_waveform_from_no_channel_raises_before_sending() -> None:
@@ -720,31 +879,29 @@ def test_no_result_is_infinite(answer: str, value: float) -> None:
 def test_waveform_refuses_a_zoomed_timebase() -> None:
     scope, resource = opened()
     resource.answers[":TIMebase:MODE?"] = "WIND"
-    with pytest.raises(RuntimeError, match="timebase is WIND"):
+    with pytest.raises(RuntimeError, match="timebase is WINDow"):
         scope.setup_waveform(1)
     assert not any(w.startswith(":WAVeform") for w in resource.written)
 
 
-def test_solo_channel_sets_and_reads_back_each_display() -> None:
+def test_solo_channel_sends_each_display_and_reads_nothing_back() -> None:
     scope, resource = opened()
     scope.solo_channel(3)
-    assert commands(resource) == [
-        ":CHANnel1:DISPlay 0",
-        ":CHANnel2:DISPlay 0",
-        ":CHANnel3:DISPlay 1",
-        ":CHANnel4:DISPlay 0",
-        ":POD1:DISPlay 0",
-        ":POD2:DISPlay 0",
+    assert resource.written == [
+        ":CHANnel1:DISPlay OFF",
+        ":CHANnel2:DISPlay OFF",
+        ":CHANnel3:DISPlay ON",
+        ":CHANnel4:DISPlay OFF",
+        ":POD1:DISPlay OFF",
+        ":POD2:DISPlay OFF",
+        *SET_QUERIES,
     ]
-    assert ":POD2:DISPlay?" in resource.written
 
 
-def test_a_channel_left_on_raises() -> None:
+def test_a_refused_display_raises() -> None:
     scope, resource = opened()
-    resource.echo = lambda header, value: (
-        "1" if header == ":CHANnel2:DISPlay" else like_a_scope(header, value)
-    )
-    with pytest.raises(ScpiError, match="CHAN2 display: expected 0, read 1"):
+    resource.refused.add(":POD2:DISPlay")
+    with pytest.raises(ScpiError, match="settings refused"):
         scope.solo_channel(1)
 
 
@@ -761,14 +918,14 @@ def unidentified_probe(channel: int) -> tuple[KeysightMSO, FakeResource]:
     return scope, resource
 
 
-def test_prepare_channel_sets_and_reads_back_the_input() -> None:
+def test_prepare_channel_sets_the_input_and_reports_it() -> None:
     scope, resource = unidentified_probe(2)
     probe = scope.prepare_channel(2, impedance=Impedance.FIFTY, attenuation=10.0)
     assert probe == ("NONE", 10.0, "FIFT")
     written = commands(resource)
     assert written[0] == "*RST"
     assert written[-2:] == [":CHANnel2:IMPedance FIFTy", ":CHANnel2:PROBe 10.0"]
-    assert ":CHANnel2:DISPlay 1" in written
+    assert ":CHANnel2:DISPlay ON" in written
     scope.check_probe(2, probe)
 
 
@@ -797,13 +954,20 @@ def test_prepare_channel_raises_on_a_refused_ratio() -> None:
         scope.prepare_channel(1, attenuation=10.0)
 
 
-def test_prepare_channel_raises_on_an_impedance_not_taken() -> None:
+def test_prepare_channel_reports_an_impedance_the_scope_did_not_take() -> None:
     scope, resource = unidentified_probe(1)
     resource.echo = lambda header, value: (
         "ONEM" if header == ":CHANnel1:IMPedance" else like_a_scope(header, value)
     )
-    with pytest.raises(ScpiError, match="CHAN1 impedance: expected FIFTy, read ONEM"):
-        scope.prepare_channel(1, impedance=Impedance.FIFTY)
+    probe = scope.prepare_channel(1, impedance=Impedance.FIFTY)
+    assert probe == ("NONE", 1.0, "ONEM")
+
+
+def test_prepare_channel_checks_the_ratio_before_sending() -> None:
+    scope, resource = unidentified_probe(1)
+    with pytest.raises(ValueError, match="probe ratio"):
+        scope.prepare_channel(1, attenuation=20000.0)
+    assert resource.written == []
 
 
 def test_check_probe_raises_on_a_change() -> None:
@@ -827,42 +991,51 @@ BRS_GLITCH = GlitchTrigger(
 )
 
 
-def test_set_glitch_trigger_sets_and_reads_back_each_setting() -> None:
+def test_set_glitch_trigger_sends_each_setting_and_reads_nothing_back() -> None:
     scope, resource = opened()
-    resource.answers[":CHANnel2:SCALe?"] = "+600E-03"
     scope.set_glitch_trigger(BRS_GLITCH)
-    assert commands(resource) == [
+    assert resource.written == [
         ":TRIGger:MODE GLITch",
         ":TRIGger:GLITch:QUALifier RANGe",
         ":TRIGger:GLITch:RANGe 9.25e-07,8.25e-07",
         ":TRIGger:GLITch:SOURce CHANnel2",
         ":TRIGger:GLITch:POLarity POSitive",
         ":TRIGger:GLITch:LEVel -0.7,CHANnel2",
-        ":TRIGger:NREJect 1",
+        ":TRIGger:NREJect ON",
         ":TRIGger:SWEep NORMal",
+        *SET_QUERIES,
     ]
+
+
+def test_glitch_trigger_reads_what_the_scope_has() -> None:
+    scope, resource = opened()
+    scope.set_glitch_trigger(BRS_GLITCH)
     assert resource.answers[":TRIGger:GLITch:RANGe?"] == "+9.25E-07,+8.25E-07"
     assert resource.answers[":TRIGger:GLITch:LEVel?"] == "-7.00E-01"
-    assert resource.written[-1] == ":TRIGger:SWEep?"
+    assert scope.glitch_trigger() == GlitchTriggerState(
+        channel=2,
+        level_v=-0.7,
+        polarity=Polarity.POSITIVE,
+        qualifier=GlitchQualifier.RANGE,
+        min_s=825e-9,
+        max_s=925e-9,
+        noise_reject=True,
+        sweep=Sweep.NORMAL,
+    )
+    assert scope.trigger_mode() is TriggerMode.GLITCH
 
 
-@pytest.mark.parametrize(
-    ("header", "answer", "match"),
-    [
-        (":TRIGger:GLITch:RANGe", "+9.25E-07,+8.00E-07", "glitch range: expected"),
-        (":TRIGger:GLITch:RANGe", "+9.25E-07", "glitch range: expected"),
-        (":TRIGger:GLITch:LEVel", "-4.50E-01", "glitch level: expected -0.7"),
-        (":TRIGger:GLITch:POLarity", "NEG", "glitch polarity: expected POSitive"),
-        (":TRIGger:GLITch:SOURce", "NONE", "glitch source: expected CHANnel2"),
-        (":TRIGger:NREJect", "0", "trigger noise reject: expected 1, read 0"),
-    ],
-)
-def test_a_glitch_setting_read_back_otherwise_raises(
-    header: str, answer: str, match: str
-) -> None:
-    scope, resource = scope_answering(header, answer)
-    resource.answers[":CHANnel2:SCALe?"] = "+600E-03"
-    with pytest.raises(ScpiError, match=match):
+def test_a_glitch_range_of_one_time_raises() -> None:
+    scope, resource = opened()
+    resource.answers[":TRIGger:GLITch:RANGe?"] = "+9.25E-07"
+    with pytest.raises(ValueError, match=":TRIGger:GLITch:RANGe. answered"):
+        scope.glitch_trigger()
+
+
+def test_a_refused_glitch_setting_raises() -> None:
+    scope, resource = opened()
+    resource.refused.add(":TRIGger:GLITch:RANGe")
+    with pytest.raises(ScpiError, match="settings refused"):
         scope.set_glitch_trigger(BRS_GLITCH)
 
 
@@ -887,29 +1060,22 @@ def test_a_glitch_trigger_the_scope_would_not_take_raises(
         )
 
 
-def test_set_main_timebase_sets_and_reads_back() -> None:
+def test_set_main_timebase() -> None:
     scope, resource = opened()
     scope.set_main_timebase()
-    assert commands(resource) == [":TIMebase:MODE MAIN"]
-    assert resource.written[-1] == ":TIMebase:MODE?"
-
-
-def test_a_timebase_left_zoomed_raises() -> None:
-    scope, _ = scope_answering(":TIMebase:MODE", "WIND")
-    with pytest.raises(ScpiError, match="time base: expected MAIN, read WIND"):
-        scope.set_main_timebase()
+    assert resource.written == [":TIMebase:MODE MAIN", *SET_QUERIES]
 
 
 @pytest.mark.parametrize(("dominant_high", "offset"), [(True, "0.6"), (False, "-0.6")])
 def test_set_canfd_channel(dominant_high: bool, offset: str) -> None:
     scope, resource = opened()
     scope.set_canfd_channel(channel=4, dominant_high=dominant_high)
-    assert commands(resource) == [
+    assert resource.written == [
         ":CHANnel4:SCALe 0.6",
         f":CHANnel4:OFFSet {offset}",
-        ":CHANnel4:BWLimit 0",
+        ":CHANnel4:BWLimit OFF",
+        *SET_QUERIES,
     ]
-    assert resource.written[-1] == ":CHANnel4:BWLimit?"
 
 
 def test_set_canfd_channel_on_no_channel_raises_before_sending() -> None:
@@ -922,16 +1088,17 @@ def test_set_canfd_channel_on_no_channel_raises_before_sending() -> None:
 @pytest.mark.parametrize(
     ("bus", "lister", "expected"),
     [
-        (True, True, [":SBUS1:DISPlay 1", ":LISTer:DISPlay SBUS1"]),
-        (True, False, [":LISTer:DISPlay OFF", ":SBUS1:DISPlay 1"]),
-        (False, False, [":LISTer:DISPlay OFF", ":SBUS1:DISPlay 0"]),
+        (True, True, [":SBUS1:DISPlay ON", ":LISTer:DISPlay SBUS1"]),
+        (True, False, [":LISTer:DISPlay OFF", ":SBUS1:DISPlay ON"]),
+        (False, False, [":LISTer:DISPlay OFF", ":SBUS1:DISPlay OFF"]),
     ],
 )
 def test_set_decode_display(bus: bool, lister: bool, expected: list[str]) -> None:
     scope, resource = opened()
     scope.set_decode_display(bus=bus, lister=lister)
-    assert commands(resource) == expected
-    assert ":LISTer:DISPlay?" in resource.written
+    assert resource.written == [*expected, *SET_QUERIES]
+    wanted = Lister.SBUS1 if lister else Lister.OFF
+    assert scope.decode_display() == DecodeDisplay(bus=bus, lister=wanted)
 
 
 def test_the_lister_without_its_bus_raises_before_sending() -> None:
@@ -941,16 +1108,18 @@ def test_the_lister_without_its_bus_raises_before_sending() -> None:
     assert resource.written == []
 
 
-def test_set_segmented_sets_and_reads_back_each_setting() -> None:
+def test_set_segmented_sends_each_setting_and_reads_nothing_back() -> None:
     scope, resource = opened()
     scope.set_segmented(500)
-    assert commands(resource) == [
+    assert resource.written == [
         ":ACQuire:TYPE NORMal",
         ":ACQuire:MODE SEGMented",
         ":ACQuire:SEGMented:COUNt 500",
+        *SET_QUERIES,
     ]
     assert resource.answers[":ACQuire:MODE?"] == "SEGM"
-    assert resource.written[-1] == ":ACQuire:SEGMented:COUNt?"
+    assert scope.acquire_mode() is AcquireMode.SEGMENTED
+    assert scope.segments() == 500
 
 
 @pytest.mark.parametrize("segments", [1, 1001])
@@ -961,23 +1130,24 @@ def test_set_segmented_checks_the_count_before_sending(segments: int) -> None:
     assert resource.written == []
 
 
-def test_fewer_segments_than_asked_for_raises() -> None:
+def test_segments_reads_fewer_than_were_asked_for() -> None:
     scope, _ = scope_answering(":ACQuire:SEGMented:COUNt", "+250")
-    with pytest.raises(ScpiError, match="segments: expected 500, read \\+250"):
-        scope.set_segmented(500)
+    scope.set_segmented(500)
+    assert scope.segments() == 250
 
 
-def test_set_real_time_sets_and_reads_back() -> None:
+def test_set_real_time() -> None:
     scope, resource = opened()
     scope.set_real_time()
-    assert commands(resource) == [":ACQuire:MODE RTIMe"]
+    assert resource.written == [":ACQuire:MODE RTIMe", *SET_QUERIES]
     assert resource.answers[":ACQuire:MODE?"] == "RTIM"
+    assert scope.acquire_mode() is AcquireMode.REAL_TIME
 
 
-def test_memory_left_segmented_raises() -> None:
-    scope, _ = scope_answering(":ACQuire:MODE", "SEGM")
-    with pytest.raises(ScpiError, match="acquisition mode: expected RTIMe, read SEGM"):
-        scope.set_real_time()
+def test_acquire_mode_reads_one_the_driver_does_not_set() -> None:
+    scope, resource = opened()
+    resource.answers[":ACQuire:MODE?"] = "ETIM"
+    assert scope.acquire_mode() is AcquireMode.EQUIVALENT_TIME
 
 
 def test_segments_are_counted_selected_and_tagged() -> None:
@@ -993,6 +1163,7 @@ def test_segments_are_counted_selected_and_tagged() -> None:
         ":ACQuire:SEGMented:INDex 1",
         ":ACQuire:SEGMented:INDex 1000",
     ]
+    assert scope.selected_segment() == 1000
     assert scope.segment_time_tag() == 1.25e-3
 
 
@@ -1004,7 +1175,8 @@ def test_no_such_segment_raises_before_sending(index: int) -> None:
     assert resource.written == []
 
 
-def test_a_segment_not_selected_raises() -> None:
-    scope, _ = scope_answering(":ACQuire:SEGMented:INDex", "+1")
-    with pytest.raises(ScpiError, match="segment: expected 2, read \\+1"):
+def test_a_refused_segment_raises() -> None:
+    scope, resource = opened()
+    resource.refused.add(":ACQuire:SEGMented:INDex")
+    with pytest.raises(ScpiError, match="settings refused"):
         scope.select_segment(2)

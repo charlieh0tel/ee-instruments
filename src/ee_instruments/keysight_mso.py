@@ -1,14 +1,28 @@
 """Keysight InfiniiVision 4000 X-Series oscilloscope (an MSO-X 4054A), by
 SCPI over a raw socket.
 
+A setter sends its commands and raises ScpiError if the scope queues an
+error; nothing is read back, so a value the scope rounds or clamps (a scale
+to three digits, an offset or a trigger level to its range) is taken without
+complaint.  The getters read what the scope has.  A setup (ChannelSetup,
+Timebase, EdgeTrigger, GlitchTrigger) raises ValueError when made with
+values the scope would not take.
+
+What starts or stops an acquisition, starts a mask test or switches the
+waveform generator's output is written without `*OPC?`, which may not answer
+until an acquisition ends: over USB a query left waiting wedges the scope.
+
 Commands are from the Keysight InfiniiVision 4000 X-Series Oscilloscopes
 Programmer's Guide (2025), third_party/keysight/.
 
-Tried on an MSO-X 4054A (firmware 07.60): every method but the CAN FD eye
-test against real traffic.  The scope reads a scale back to three digits.
-Not tried there, their answers taken from the guide: the read-backs of the
-CAN decoder, its display and the lister, the glitch trigger, the time base
-mode, segmented memory, the waveform generator and the mask test's state.
+Tried on an MSO-X 4054A (firmware 07.60): the commands, but for the CAN FD
+eye test against real traffic.  It answers a scale to three digits, a
+keyword in its short form, a boolean as 0 or 1.  Not tried there: booleans
+sent as ON and OFF; and channel(), timebase(), trigger_mode(),
+edge_trigger(), glitch_trigger(), decode_display(), can_decode(),
+can_trigger(), wgen_output(), wgen_points(), acquire_type(), averages(),
+acquire_mode(), segments() and selected_segment(), whose answers are parsed
+as the guide gives them.
 """
 
 import math
@@ -16,7 +30,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum, auto
-from typing import Any, Self, cast
+from typing import Any, Self, TypeVar, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -24,16 +38,19 @@ import pyvisa
 from pyvisa.resources import MessageBasedResource
 
 from ee_instruments.scpi import (
-    EXACT,
-    Comparison,
-    Numeric,
+    BOOL,
+    FLOAT,
+    INT,
+    Codec,
+    Parameter,
     ScpiInstrument,
-    Setting,
-    same_boolean,
-    same_fields,
+    keyword,
     same_keyword,
     same_text,
 )
+
+# A parameter's value.
+T = TypeVar("T")
 
 # Wait between attempts to open.
 OPEN_RETRY_S = 2
@@ -60,12 +77,9 @@ SEGMENTS_RANGE = range(2, 1001)
 DIVISIONS = 10
 # Probe attenuation ratios the scope accepts.
 PROBE_RANGE = (0.001, 10000.0)
-# Scales and ratios read back to three significant digits (+1.00E+00): half
-# a unit in the third, at worst.
-READBACK_REL_TOL = 0.005
-# An offset, a position or a trigger level reads back within this much of a
-# division, unless the scope clamped it to its range.
-TOLERANCE_DIV = 0.01
+# A ratio is answered to three significant digits (+1.00E+00): half a unit
+# in the third, at worst.
+RATIO_REL_TOL = 0.005
 # The serial bus the CAN decoder runs on, of two.
 CAN_BUS = "SBUS1"
 # A CAN channel's volts per division, and the magnitude of its offset, as the
@@ -73,10 +87,8 @@ CAN_BUS = "SBUS1"
 # times the probe ratio: at 10:1 an ADC step is ~1.6 V and the decoder sees
 # nothing.
 CAN_SCALE_V = 0.6
-# How far, in percent of a bit, a CAN sample point may read back from the one
-# set.  The data phase's is wider: the guide gives it as even percentages.
-SAMPLE_POINT_TOL_PCT = 0.05
-FD_SAMPLE_POINT_TOL_PCT = 1.0
+# Rise times from 10% to 90% of the swing: the scope's standard thresholds.
+THRESHOLDS = ":MEAS:DEF THR,STAN"
 
 
 class Measurement(StrEnum):
@@ -100,17 +112,6 @@ class Measurement(StrEnum):
     VPP = auto()
     VRMS = auto()
     VTOP = auto()
-
-
-# Rise times from 10% to 90% of the swing: the scope's standard thresholds,
-# which the query spells out as upper, middle and lower percentages.
-THRESHOLDS = Setting(
-    "measurement thresholds",
-    ":MEAS:DEF THR,STAN",
-    ":MEAS:DEF? THR",
-    "THR,PERC,90,50,10",
-    same_fields,
-)
 
 
 @dataclass(frozen=True)
@@ -142,6 +143,13 @@ def _check_channel(channel: int) -> None:
         )
 
 
+def _check_probe_ratio(ratio: float) -> None:
+    """Raises ValueError unless the scope accepts the attenuation ratio."""
+    low, high = PROBE_RANGE
+    if not low <= ratio <= high:
+        raise ValueError(f"probe ratio {ratio} not in {low}..{high}")
+
+
 class Coupling(StrEnum):
     AC = "AC"
     DC = "DC"
@@ -155,71 +163,53 @@ class Impedance(StrEnum):
     FIFTY = "FIFTy"
 
 
-def _impedance_setting(channel: int, impedance: Impedance) -> Setting:
-    return Setting.scpi(
-        f"CHAN{channel} impedance",
-        f":CHANnel{channel}:IMPedance",
-        impedance,
-        same_keyword,
-    )
+def _channel(channel: int, node: str, codec: Codec[T]) -> Parameter[T]:
+    """A setting of one analog channel: `:CHANnel<n>:<node>`.  Raises
+    ValueError for a channel the scope lacks."""
+    _check_channel(channel)
+    return Parameter(header=f":CHANnel{channel}:{node}", codec=codec)
 
 
-def _check_probe_ratio(ratio: float) -> None:
-    """Raises ValueError unless the scope accepts the attenuation ratio."""
-    low, high = PROBE_RANGE
-    if not low <= ratio <= high:
-        raise ValueError(f"probe ratio {ratio} not in {low}..{high}")
+def _impedance(channel: int) -> Parameter[Impedance]:
+    return _channel(channel, "IMPedance", keyword(Impedance))
 
 
-def _probe_setting(channel: int, ratio: float) -> Setting:
-    """The probe attenuation ratio; raises ValueError if out of range."""
-    _check_probe_ratio(ratio)
-    return Setting.scpi(
-        f"CHAN{channel} probe",
-        f":CHANnel{channel}:PROBe",
-        ratio,
-        Numeric(rel_tol=READBACK_REL_TOL),
-    )
+def _probe(channel: int) -> Parameter[float]:
+    """The probe attenuation ratio."""
+    return _channel(channel, "PROBe", FLOAT)
 
 
-def _bandwidth_limit_setting(channel: int, on: bool) -> Setting:
-    return Setting.scpi(
-        f"CHAN{channel} bandwidth limit",
-        f":CHANnel{channel}:BWLimit",
-        int(on),
-        same_boolean,
-    )
+def _coupling(channel: int) -> Parameter[Coupling]:
+    return _channel(channel, "COUPling", keyword(Coupling))
 
 
-def _vertical_settings(channel: int, scale_v: float, offset_v: float) -> list[Setting]:
-    """Volts per division, then volts at center screen, whose tolerance the
-    scale sets."""
-    return [
-        Setting.scpi(
-            f"CHAN{channel} scale",
-            f":CHANnel{channel}:SCALe",
-            scale_v,
-            Numeric(rel_tol=READBACK_REL_TOL),
-        ),
-        Setting.scpi(
-            f"CHAN{channel} offset",
-            f":CHANnel{channel}:OFFSet",
-            offset_v,
-            Numeric(abs_tol=scale_v * TOLERANCE_DIV),
-        ),
-    ]
+def _bandwidth_limit(channel: int) -> Parameter[bool]:
+    return _channel(channel, "BWLimit", BOOL)
 
 
-def _display_setting(name: str, header: str, on: bool) -> Setting:
-    """Whether a channel, pod or bus (header) is displayed."""
-    return Setting.scpi(f"{name} display", f"{header}:DISPlay", int(on), same_boolean)
+def _scale(channel: int) -> Parameter[float]:
+    """Volts per division."""
+    return _channel(channel, "SCALe", FLOAT)
+
+
+def _offset(channel: int) -> Parameter[float]:
+    """Volts at center screen."""
+    return _channel(channel, "OFFSet", FLOAT)
+
+
+def _channel_display(channel: int) -> Parameter[bool]:
+    return _channel(channel, "DISPlay", BOOL)
+
+
+def _pod_display(pod: int) -> Parameter[bool]:
+    return Parameter(header=f":POD{pod}:DISPlay", codec=BOOL)
 
 
 @dataclass(frozen=True, kw_only=True)
 class ChannelSetup:
-    """An analog channel's vertical settings.  Raises ValueError unless the
-    scale is positive and the probe ratio in range, and for AC coupling at
-    50 ohm."""
+    """An analog channel's vertical settings, to set.  Raises ValueError
+    unless the scale is positive and the probe ratio in range, and for AC
+    coupling at 50 ohm."""
 
     # Volts per division and volts at center screen, at the probe tip.
     scale_v: float
@@ -242,38 +232,68 @@ class ChannelSetup:
         if self.coupling == Coupling.AC and self.impedance == Impedance.FIFTY:
             raise ValueError("no AC coupling at 50 ohm")
 
-    def settings(self, channel: int) -> list[Setting]:
-        """Impedance and probe first: either can change the scale."""
-        _check_channel(channel)
-        probe = [] if self.probe is None else [_probe_setting(channel, self.probe)]
+    def commands(self, channel: int) -> list[str]:
+        """Impedance and probe first: either can change the scale.  Raises
+        ValueError for a channel the scope lacks."""
+        probe = [] if self.probe is None else [_probe(channel).command(self.probe)]
         return [
-            _impedance_setting(channel, self.impedance),
+            _impedance(channel).command(self.impedance),
             *probe,
-            Setting.scpi(
-                f"CHAN{channel} coupling",
-                f":CHANnel{channel}:COUPling",
-                self.coupling,
-                same_text,
-            ),
-            _bandwidth_limit_setting(channel, self.bandwidth_limit),
-            *_vertical_settings(channel, self.scale_v, self.offset_v),
-            _display_setting(f"CHAN{channel}", f":CHANnel{channel}", self.display),
+            _coupling(channel).command(self.coupling),
+            _bandwidth_limit(channel).command(self.bandwidth_limit),
+            _scale(channel).command(self.scale_v),
+            _offset(channel).command(self.offset_v),
+            _channel_display(channel).command(self.display),
         ]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ChannelState:
+    """An analog channel's vertical settings as the scope has them."""
+
+    # Volts per division and volts at center screen, at the probe tip.
+    scale_v: float
+    offset_v: float
+    coupling: Coupling
+    impedance: Impedance
+    bandwidth_limit: bool
+    # Probe attenuation ratio.
+    probe: float
+    display: bool
 
 
 class TimeReference(StrEnum):
     """Where the trigger is on screen, less the position: a division in from
-    the left or right edge, or the center."""
+    the left or right edge, the center, or at :TIMebase:REFerence:LOCation."""
 
     LEFT = "LEFT"
     CENTER = "CENTer"
     RIGHT = "RIGHt"
+    CUSTOM = "CUSTom"
+
+
+class TimebaseMode(StrEnum):
+    """The main time base, the zoomed one (the query answers WIND), XY or
+    roll."""
+
+    MAIN = "MAIN"
+    WINDOW = "WINDow"
+    XY = "XY"
+    ROLL = "ROLL"
+
+
+TIMEBASE_MODE = Parameter(header=":TIMebase:MODE", codec=keyword(TimebaseMode))
+TIME_REFERENCE = Parameter(header=":TIMebase:REFerence", codec=keyword(TimeReference))
+# Seconds per division.
+TIME_SCALE_S = Parameter(header=":TIMebase:SCALe", codec=FLOAT)
+# Seconds from the trigger to the reference.
+TIME_POSITION_S = Parameter(header=":TIMebase:POSition", codec=FLOAT)
 
 
 @dataclass(frozen=True, kw_only=True)
 class Timebase:
-    """The main window's horizontal settings.  Raises ValueError unless the
-    scale is positive."""
+    """The main window's horizontal settings, to set.  Raises ValueError
+    unless the scale is positive."""
 
     # Seconds per division.
     scale_s: float
@@ -292,28 +312,27 @@ class Timebase:
         if self.scale_s <= 0:
             raise ValueError(f"time scale must be positive, not {self.scale_s}")
 
-    def settings(self) -> list[Setting]:
+    def commands(self) -> list[str]:
         """The reference and scale first: the position's range depends on
         the scale."""
-        position = Numeric(abs_tol=self.scale_s * TOLERANCE_DIV)
         return [
-            Setting.scpi(
-                "time reference", ":TIMebase:REFerence", self.reference, same_keyword
-            ),
-            Setting.scpi(
-                "time scale",
-                ":TIMebase:SCALe",
-                self.scale_s,
-                Numeric(rel_tol=READBACK_REL_TOL),
-            ),
-            Setting.scpi(
-                "time position", ":TIMebase:POSition", self.position_s, position
-            ),
+            TIME_REFERENCE.command(self.reference),
+            TIME_SCALE_S.command(self.scale_s),
+            TIME_POSITION_S.command(self.position_s),
         ]
 
 
-# The main time base, not the zoomed one, XY or roll.
-_MAIN_TIMEBASE = Setting.scpi("time base", ":TIMebase:MODE", "MAIN", same_text)
+@dataclass(frozen=True, kw_only=True)
+class TimebaseState:
+    """The horizontal settings as the scope has them; the scale, position
+    and reference are the main window's."""
+
+    mode: TimebaseMode
+    # Seconds per division.
+    scale_s: float
+    # Seconds from the trigger to the reference.
+    position_s: float
+    reference: TimeReference
 
 
 class AcquireType(StrEnum):
@@ -325,18 +344,22 @@ class AcquireType(StrEnum):
 
 class AcquireMode(StrEnum):
     """One record a trigger, or SEGMENTED: a record a trigger, each in its
-    own segment of memory, with nothing processed between them."""
+    own segment of memory, with nothing processed between them.  The scope
+    picks equivalent time itself, at fast time bases."""
 
     REAL_TIME = "RTIMe"
+    EQUIVALENT_TIME = "ETIMe"
     SEGMENTED = "SEGMented"
 
 
-def _acquire_mode_setting(mode: AcquireMode) -> Setting:
-    return Setting.scpi("acquisition mode", ":ACQuire:MODE", mode, same_keyword)
-
-
-def _acquire_type_setting(acquire_type: AcquireType) -> Setting:
-    return Setting.scpi("acquisition type", ":ACQuire:TYPE", acquire_type, same_keyword)
+ACQUIRE_TYPE = Parameter(header=":ACQuire:TYPE", codec=keyword(AcquireType))
+ACQUIRE_MODE = Parameter(header=":ACQuire:MODE", codec=keyword(AcquireMode))
+# Acquisitions averaged, for AcquireType.AVERAGE.
+AVERAGES = Parameter(header=":ACQuire:COUNt", codec=INT)
+# Memory segments to acquire.
+SEGMENTS = Parameter(header=":ACQuire:SEGMented:COUNt", codec=INT)
+# The segment, from 1, that waveform queries answer for.
+SEGMENT_INDEX = Parameter(header=":ACQuire:SEGMented:INDex", codec=INT)
 
 
 class RunState(StrEnum):
@@ -410,6 +433,26 @@ class Waveform:
     volts: FloatArray
 
 
+class TriggerMode(StrEnum):
+    """What the scope triggers on.  NONE is what the query answers in XY or
+    roll."""
+
+    EDGE = "EDGE"
+    GLITCH = "GLITch"
+    PATTERN = "PATTern"
+    TV = "TV"
+    DELAY = "DELay"
+    EDGE_BURST = "EBURst"
+    OR = "OR"
+    RUNT = "RUNT"
+    SETUP_HOLD = "SHOLd"
+    TRANSITION = "TRANsition"
+    SBUS1 = "SBUS1"
+    SBUS2 = "SBUS2"
+    NFC = "NFC"
+    NONE = "NONE"
+
+
 class Slope(StrEnum):
     POSITIVE = "POSitive"
     NEGATIVE = "NEGative"
@@ -424,10 +467,38 @@ class Sweep(StrEnum):
     NORMAL = "NORMal"
 
 
+def _format_source(channel: int | None) -> str:
+    if channel is None:
+        raise ValueError("no source but an analog channel can be set")
+    _check_channel(channel)
+    return f"CHANnel{channel}"
+
+
+def _parse_source(answer: str) -> int | None:
+    for channel in CHANNELS:
+        if same_keyword(f"CHANnel{channel}", answer):
+            return channel
+    return None
+
+
+# A trigger's or decoder's source: an analog channel's number.  An answer
+# naming anything else (EXT, LINE, DIG<d>, WGEN, NONE) is None.
+SOURCE = Codec(_format_source, _parse_source)
+
+TRIGGER_MODE = Parameter(header=":TRIGger:MODE", codec=keyword(TriggerMode))
+TRIGGER_SWEEP = Parameter(header=":TRIGger:SWEep", codec=keyword(Sweep))
+# The trigger's noise reject filter: more hysteresis.
+NOISE_REJECT = Parameter(header=":TRIGger:NREJect", codec=BOOL)
+EDGE_SOURCE = Parameter(header=":TRIGger:EDGE:SOURce", codec=SOURCE)
+EDGE_SLOPE = Parameter(header=":TRIGger:EDGE:SLOPe", codec=keyword(Slope))
+# The edge source's trigger level.
+EDGE_LEVEL_V = Parameter(header=":TRIGger:EDGE:LEVel", codec=FLOAT)
+
+
 @dataclass(frozen=True, kw_only=True)
 class EdgeTrigger:
-    """An edge trigger on an analog channel.  Raises ValueError for a
-    channel the scope lacks."""
+    """An edge trigger on an analog channel, to set.  Raises ValueError for
+    a channel the scope lacks."""
 
     channel: int
     level_v: float
@@ -437,24 +508,27 @@ class EdgeTrigger:
     def __post_init__(self) -> None:
         _check_channel(self.channel)
 
-    def settings(self, scale_v: float) -> list[Setting]:
-        """The source first: the level is the active source's.  scale_v is
-        the channel's, which sets the level's tolerance."""
-        level = Numeric(abs_tol=scale_v * TOLERANCE_DIV)
+    def commands(self) -> list[str]:
+        """The source first: the level is the active source's."""
         return [
-            Setting.scpi("trigger mode", ":TRIGger:MODE", "EDGE", same_keyword),
-            Setting.scpi(
-                "trigger source",
-                ":TRIGger:EDGE:SOURce",
-                f"CHANnel{self.channel}",
-                same_keyword,
-            ),
-            Setting.scpi(
-                "trigger slope", ":TRIGger:EDGE:SLOPe", self.slope, same_keyword
-            ),
-            Setting.scpi("trigger level", ":TRIGger:EDGE:LEVel", self.level_v, level),
-            Setting.scpi("trigger sweep", ":TRIGger:SWEep", self.sweep, same_keyword),
+            TRIGGER_MODE.command(TriggerMode.EDGE),
+            EDGE_SOURCE.command(self.channel),
+            EDGE_SLOPE.command(self.slope),
+            EDGE_LEVEL_V.command(self.level_v),
+            TRIGGER_SWEEP.command(self.sweep),
         ]
+
+
+@dataclass(frozen=True, kw_only=True)
+class EdgeTriggerState:
+    """The edge trigger's settings as the scope has them, whatever it
+    triggers on (trigger_mode())."""
+
+    # None for a source that is not an analog channel.
+    channel: int | None
+    level_v: float
+    slope: Slope
+    sweep: Sweep
 
 
 class Polarity(StrEnum):
@@ -462,24 +536,45 @@ class Polarity(StrEnum):
     NEGATIVE = "NEGative"
 
 
-@dataclass(frozen=True)
-class _EachField:
-    """Comma-separated fields, each compared alike."""
+class GlitchQualifier(StrEnum):
+    """Which pulse widths trigger: over one time, under one, or between
+    two."""
 
-    compare: Comparison
+    GREATER = "GREaterthan"
+    LESS = "LESSthan"
+    RANGE = "RANGe"
 
-    def __call__(self, expected: str, actual: str) -> bool:
-        want, got = expected.split(","), actual.split(",")
-        return len(want) == len(got) and all(
-            self.compare(w, g) for w, g in zip(want, got, strict=True)
-        )
+
+def _format_range(range_s: tuple[float, float]) -> str:
+    return ",".join(FLOAT.format(time_s) for time_s in range_s)
+
+
+def _parse_range(answer: str) -> tuple[float, float]:
+    longest, shortest = (FLOAT.parse(field) for field in answer.split(","))
+    return longest, shortest
+
+
+_GLITCH = ":TRIGger:GLITch"
+GLITCH_QUALIFIER = Parameter(
+    header=f"{_GLITCH}:QUALifier", codec=keyword(GlitchQualifier)
+)
+# (longest, shortest) pulse, s, of GlitchQualifier.RANGE, in the query's
+# order.
+GLITCH_RANGE_S = Parameter(
+    header=f"{_GLITCH}:RANGe", codec=Codec(_format_range, _parse_range)
+)
+GLITCH_SOURCE = Parameter(header=f"{_GLITCH}:SOURce", codec=SOURCE)
+GLITCH_POLARITY = Parameter(header=f"{_GLITCH}:POLarity", codec=keyword(Polarity))
+# The glitch source's trigger level, to read: the command also names the
+# source.
+GLITCH_LEVEL_V = Parameter(header=f"{_GLITCH}:LEVel", codec=FLOAT)
 
 
 @dataclass(frozen=True, kw_only=True)
 class GlitchTrigger:
-    """A pulse-width trigger on an analog channel: at the end of a pulse of
-    the polarity, min_s to max_s wide at the level.  Raises ValueError for a
-    channel the scope lacks, or unless 0 < min_s < max_s."""
+    """A pulse-width trigger on an analog channel, to set: at the end of a
+    pulse of the polarity, min_s to max_s wide at the level.  Raises
+    ValueError for a channel the scope lacks, or unless 0 < min_s < max_s."""
 
     channel: int
     level_v: float
@@ -495,48 +590,45 @@ class GlitchTrigger:
         if not 0 < self.min_s < self.max_s:
             raise ValueError(f"no pulse from {self.min_s} to {self.max_s} s wide")
 
-    def settings(self, scale_v: float) -> list[Setting]:
-        """The source before the level, which is that source's.  scale_v is
-        the channel's, which sets the level's tolerance."""
-        source = f"CHANnel{self.channel}"
-        header = ":TRIGger:GLITch"
+    def commands(self) -> list[str]:
+        """The source before the level, which is that source's."""
+        level = GLITCH_LEVEL_V.command(self.level_v)
         return [
-            Setting.scpi("trigger mode", ":TRIGger:MODE", "GLITch", same_keyword),
-            Setting.scpi(
-                "glitch qualifier", f"{header}:QUALifier", "RANGe", same_keyword
-            ),
-            # The longer time first, as the query answers.
-            Setting.scpi(
-                "glitch range",
-                f"{header}:RANGe",
-                f"{self.max_s:g},{self.min_s:g}",
-                _EachField(Numeric(rel_tol=READBACK_REL_TOL)),
-            ),
-            Setting.scpi("glitch source", f"{header}:SOURce", source, same_keyword),
-            Setting.scpi(
-                "glitch polarity", f"{header}:POLarity", self.polarity, same_keyword
-            ),
-            Setting(
-                "glitch level",
-                f"{header}:LEVel {self.level_v:g},{source}",
-                f"{header}:LEVel?",
-                f"{self.level_v:g}",
-                Numeric(abs_tol=scale_v * TOLERANCE_DIV),
-            ),
-            Setting.scpi(
-                "trigger noise reject",
-                ":TRIGger:NREJect",
-                int(self.noise_reject),
-                same_boolean,
-            ),
-            Setting.scpi("trigger sweep", ":TRIGger:SWEep", self.sweep, same_keyword),
+            TRIGGER_MODE.command(TriggerMode.GLITCH),
+            GLITCH_QUALIFIER.command(GlitchQualifier.RANGE),
+            GLITCH_RANGE_S.command((self.max_s, self.min_s)),
+            GLITCH_SOURCE.command(self.channel),
+            GLITCH_POLARITY.command(self.polarity),
+            f"{level},{SOURCE.format(self.channel)}",
+            NOISE_REJECT.command(self.noise_reject),
+            TRIGGER_SWEEP.command(self.sweep),
         ]
 
 
-def _can_vertical_settings(channel: int, dominant_high: bool) -> list[Setting]:
+@dataclass(frozen=True, kw_only=True)
+class GlitchTriggerState:
+    """The pulse-width trigger's settings as the scope has them, whatever
+    it triggers on (trigger_mode())."""
+
+    # None for a source that is not an analog channel.
+    channel: int | None
+    level_v: float
+    polarity: Polarity
+    qualifier: GlitchQualifier
+    # The range's times, which only GlitchQualifier.RANGE uses.
+    min_s: float
+    max_s: float
+    noise_reject: bool
+    sweep: Sweep
+
+
+def _can_vertical_commands(channel: int, dominant_high: bool) -> list[str]:
     """A CAN channel's scale and offset: the dominant level on screen."""
     offset_v = CAN_SCALE_V if dominant_high else -CAN_SCALE_V
-    return _vertical_settings(channel, CAN_SCALE_V, offset_v)
+    return [
+        _scale(channel).command(CAN_SCALE_V),
+        _offset(channel).command(offset_v),
+    ]
 
 
 class CanTrigger(StrEnum):
@@ -563,11 +655,61 @@ class CanTrigger(StrEnum):
     ESI_ACTIVE = "EBActive"
     ESI_PASSIVE = "EBPassive"
     OVERLOAD = "OVERload"
+    # A message, or a signal's value, of a loaded symbolic (.dbc) file.
+    MESSAGE = "MESSage"
+    MESSAGE_SIGNAL = "MSIGnal"
+    FD_MESSAGE_SIGNAL = "FDMSignal"
+
+
+class CanSignal(StrEnum):
+    """What a CAN source probes: a single-ended line, a transceiver's pin,
+    or the differential pair with its dominant level low or high."""
+
+    CAN_H = "CANH"
+    CAN_L = "CANL"
+    RX = "RX"
+    TX = "TX"
+    DIFF_LOW = "DIFL"
+    DIFF_HIGH = "DIFH"
+
+
+class FdStandard(StrEnum):
+    """The CAN FD frame format decoded: ISO 11898-1:2015, or the earlier
+    one."""
+
+    ISO = "ISO"
+    NON_ISO = "NISO"
+
+
+class Lister(StrEnum):
+    """The bus the decode lister shows."""
+
+    OFF = "OFF"
+    SBUS1 = "SBUS1"
+    SBUS2 = "SBUS2"
+    ALL = "ALL"
+
+
+_CAN = f":{CAN_BUS}:CAN"
+CAN_SOURCE = Parameter(header=f"{_CAN}:SOURce", codec=SOURCE)
+CAN_SIGNAL = Parameter(header=f"{_CAN}:SIGNal:DEFinition", codec=keyword(CanSignal))
+# Bit rates, bit/s: the arbitration phase's and the data phase's.
+CAN_BIT_RATE = Parameter(header=f"{_CAN}:SIGNal:BAUDrate", codec=INT)
+CAN_FD_BIT_RATE = Parameter(header=f"{_CAN}:SIGNal:FDBaudrate", codec=INT)
+# Sample points, percent of a bit: the arbitration phase's and the data
+# phase's.
+CAN_SAMPLE_POINT_PCT = Parameter(header=f"{_CAN}:SAMPlepoint", codec=FLOAT)
+CAN_FD_SAMPLE_POINT_PCT = Parameter(header=f"{_CAN}:FDSPoint", codec=FLOAT)
+CAN_FD_STANDARD = Parameter(header=f"{_CAN}:FDSTandard", codec=keyword(FdStandard))
+CAN_TRIGGER = Parameter(header=f"{_CAN}:TRIGger", codec=keyword(CanTrigger))
+# The CAN bus's decode on screen.
+BUS_DISPLAY = Parameter(header=f":{CAN_BUS}:DISPlay", codec=BOOL)
+LISTER = Parameter(header=":LISTer:DISPlay", codec=keyword(Lister))
 
 
 @dataclass(frozen=True, kw_only=True)
 class CanFdBus:
-    """A CAN FD bus, as the decoder needs it."""
+    """A CAN FD bus, as the decoder needs it, to set."""
 
     nominal_bps: float
     data_bps: float
@@ -582,74 +724,70 @@ class CanFdBus:
     def dominant_high(self) -> bool:
         return self.level_v > 0
 
-    def settings(self, channel: int) -> list[Setting]:
-        """ISO CAN FD decode of a differential probe on the channel."""
-        _check_channel(channel)
-        header = f":{CAN_BUS}:CAN"
+    def commands(self, channel: int) -> list[str]:
+        """ISO CAN FD decode of a differential probe on the channel.  Raises
+        ValueError for a channel the scope lacks."""
+        signal = CanSignal.DIFF_HIGH if self.dominant_high else CanSignal.DIFF_LOW
         return [
-            Setting.scpi("bus mode", f":{CAN_BUS}:MODE", "CAN", same_text),
-            Setting.scpi(
-                "CAN source", f"{header}:SOURce", f"CHANnel{channel}", same_keyword
-            ),
-            Setting.scpi(
-                "CAN signal",
-                f"{header}:SIGNal:DEFinition",
-                "DIFH" if self.dominant_high else "DIFL",
-                same_text,
-            ),
-            Setting.scpi(
-                "CAN bit rate",
-                f"{header}:SIGNal:BAUDrate",
-                int(self.nominal_bps),
-                EXACT,
-            ),
-            Setting.scpi(
-                "CAN FD bit rate",
-                f"{header}:SIGNal:FDBaudrate",
-                int(self.data_bps),
-                EXACT,
-            ),
-            Setting.scpi(
-                "CAN sample point",
-                f"{header}:SAMPlepoint",
-                self.sample_point_pct,
-                Numeric(abs_tol=SAMPLE_POINT_TOL_PCT),
-            ),
-            Setting.scpi(
-                "CAN FD sample point",
-                f"{header}:FDSPoint",
-                self.data_sample_point_pct,
-                Numeric(abs_tol=FD_SAMPLE_POINT_TOL_PCT),
-            ),
-            Setting.scpi("CAN FD standard", f"{header}:FDSTandard", "ISO", same_text),
+            f":{CAN_BUS}:MODE CAN",
+            CAN_SOURCE.command(channel),
+            CAN_SIGNAL.command(signal),
+            CAN_BIT_RATE.command(int(self.nominal_bps)),
+            CAN_FD_BIT_RATE.command(int(self.data_bps)),
+            CAN_SAMPLE_POINT_PCT.command(self.sample_point_pct),
+            CAN_FD_SAMPLE_POINT_PCT.command(self.data_sample_point_pct),
+            CAN_FD_STANDARD.command(FdStandard.ISO),
         ]
 
 
-def _decode_display_settings(*, bus: bool, lister: bool) -> list[Setting]:
+@dataclass(frozen=True, kw_only=True)
+class CanDecodeState:
+    """Serial bus 1's CAN decoder as the scope has it."""
+
+    # None for a source that is not an analog channel.
+    channel: int | None
+    signal: CanSignal
+    # Bit rates, bit/s: arbitration phase, data phase.
+    nominal_bps: int
+    data_bps: int
+    # Sample points, percent of a bit: arbitration phase, data phase.
+    sample_point_pct: float
+    data_sample_point_pct: float
+    standard: FdStandard
+
+
+@dataclass(frozen=True, kw_only=True)
+class DecodeDisplay:
+    """Where serial bus 1's decode shows, as the scope has it."""
+
+    # On screen.
+    bus: bool
+    lister: Lister
+
+
+def _decode_display_commands(*, bus: bool, lister: bool) -> list[str]:
     """The CAN bus's decode on screen, and in the lister, which shows only a
     displayed bus: so the bus first to turn on, the lister first to turn
     off."""
     if lister and not bus:
         raise ValueError("the lister shows only a displayed bus")
-    settings = [
-        _display_setting(CAN_BUS, f":{CAN_BUS}", bus),
-        Setting.scpi(
-            "lister", ":LISTer:DISPlay", CAN_BUS if lister else "OFF", same_text
-        ),
+    commands = [
+        BUS_DISPLAY.command(bus),
+        LISTER.command(Lister(CAN_BUS) if lister else Lister.OFF),
     ]
-    return settings if lister else settings[::-1]
+    return commands if lister else commands[::-1]
 
 
-# Mask testing, on and off.
-_MASK_TEST_ON, _MASK_TEST_OFF = (
-    Setting.scpi("mask test", ":MTESt:ENABle", int(on), same_boolean)
-    for on in (True, False)
-)
-# The waveform generator's output, on and off.
-_WGEN_ON, _WGEN_OFF = (
-    Setting.scpi("wavegen output", ":WGEN:OUTPut", int(on), same_boolean)
-    for on in (True, False)
-)
+MASK_TEST = Parameter(header=":MTESt:ENABle", codec=BOOL)
+# The waveform generator.
+WGEN_OUTPUT = Parameter(header=":WGEN:OUTPut", codec=BOOL)
+WGEN_FREQUENCY_HZ = Parameter(header=":WGEN:FREQuency", codec=FLOAT)
+WGEN_HIGH_V = Parameter(header=":WGEN:VOLTage:HIGH", codec=FLOAT)
+WGEN_LOW_V = Parameter(header=":WGEN:VOLTage:LOW", codec=FLOAT)
+# A ramp between an arbitrary waveform's points, not a staircase.
+WGEN_INTERPOLATE = Parameter(header=":WGEN:ARBitrary:INTerpolate", codec=BOOL)
+# The arbitrary waveform's number of points, a query only.
+WGEN_POINTS = Parameter(header=":WGEN:ARBitrary:DATA:ATTRibute:POINts", codec=INT)
 
 
 class KeysightMSO(ScpiInstrument):
@@ -714,8 +852,9 @@ class KeysightMSO(ScpiInstrument):
 
         Over USB, exiting a running eye test with real traffic never answers
         and wedges the scope too, so there it raises instead: turn the test
-        off on the front panel. Over the network it has worked, and there
-        that it is off is read back.
+        off on the front panel. Over the network it has worked; there it
+        raises RuntimeError if the test is still on afterwards, so that no
+        *RST follows.
         """
         if not self.mask_test_on():
             return
@@ -725,76 +864,115 @@ class KeysightMSO(ScpiInstrument):
                 "until power-cycled. Turn it off on the front panel (Analyze > "
                 "Features: Mask) and run again."
             )
-        self.set_and_verify([_MASK_TEST_OFF])
+        self.set(MASK_TEST.command(False))
+        if self.mask_test_on():
+            raise RuntimeError(f"{self.resource_name}: mask test still on")
 
     def mask_test_on(self) -> bool:
         """Whether mask testing is on, as it is throughout a CAN FD eye test;
         answers even while one runs."""
-        return bool(int(self.query(":MTESt:ENABle?")))
+        return self.get(MASK_TEST)
 
     def set_channel(self, setup: ChannelSetup, *, channel: int) -> None:
-        """Set an analog channel's vertical settings and read each back;
-        raises ScpiError if any is refused or reads back otherwise, as an
-        offset out of range does (the scope clamps it)."""
-        self.set_and_verify(setup.settings(channel))
+        """Set an analog channel's vertical settings.  The scope clamps an
+        offset out of range without an error: channel() shows what it
+        took."""
+        self.set(*setup.commands(channel))
+
+    def channel(self, *, channel: int) -> ChannelState:
+        """An analog channel's vertical settings."""
+        return ChannelState(
+            scale_v=self.get(_scale(channel)),
+            offset_v=self.get(_offset(channel)),
+            coupling=self.get(_coupling(channel)),
+            impedance=self.get(_impedance(channel)),
+            bandwidth_limit=self.get(_bandwidth_limit(channel)),
+            probe=self.get(_probe(channel)),
+            display=self.get(_channel_display(channel)),
+        )
 
     def set_timebase(self, timebase: Timebase) -> None:
-        """Set the main window's horizontal settings and read each back;
-        raises ScpiError if any is refused or reads back otherwise.  A zoomed
+        """Set the main window's horizontal settings.  A zoomed
         (:TIMebase:MODE WINDow) display stays zoomed."""
-        self.set_and_verify(timebase.settings())
-
-    def set_edge_trigger(self, trigger: EdgeTrigger) -> None:
-        """Trigger on an edge and read each setting back; raises ScpiError if
-        any is refused or reads back otherwise, as a level beyond the
-        trigger's range (0.75 of full scale from center) does."""
-        self.set_and_verify(trigger.settings(self._scale_v(trigger.channel)))
-
-    def _scale_v(self, channel: int) -> float:
-        """The channel's volts per division."""
-        _check_channel(channel)
-        return float(self.query(f":CHANnel{channel}:SCALe?"))
-
-    def set_glitch_trigger(self, trigger: GlitchTrigger) -> None:
-        """Trigger on a pulse's width and read each setting back; raises
-        ScpiError if any is refused or reads back otherwise."""
-        self.set_and_verify(trigger.settings(self._scale_v(trigger.channel)))
+        self.set(*timebase.commands())
 
     def set_main_timebase(self) -> None:
-        """Leave a zoomed, XY or roll display for the main time base, and
-        read that back."""
-        self.set_and_verify([_MAIN_TIMEBASE])
+        """Leave a zoomed, XY or roll display for the main time base."""
+        self.set(TIMEBASE_MODE.command(TimebaseMode.MAIN))
+
+    def timebase(self) -> TimebaseState:
+        """The horizontal settings."""
+        return TimebaseState(
+            mode=self.get(TIMEBASE_MODE),
+            scale_s=self.get(TIME_SCALE_S),
+            position_s=self.get(TIME_POSITION_S),
+            reference=self.get(TIME_REFERENCE),
+        )
+
+    def trigger_mode(self) -> TriggerMode:
+        """What the scope triggers on."""
+        return self.get(TRIGGER_MODE)
+
+    def set_edge_trigger(self, trigger: EdgeTrigger) -> None:
+        """Trigger on an edge.  The scope clamps a level beyond the
+        trigger's range (0.75 of full scale from center) without an error:
+        edge_trigger() shows what it took."""
+        self.set(*trigger.commands())
+
+    def edge_trigger(self) -> EdgeTriggerState:
+        """The edge trigger's settings.  Raises ValueError with every
+        channel off: the scope then answers NONE for the level."""
+        return EdgeTriggerState(
+            channel=self.get(EDGE_SOURCE),
+            level_v=self.get(EDGE_LEVEL_V),
+            slope=self.get(EDGE_SLOPE),
+            sweep=self.get(TRIGGER_SWEEP),
+        )
+
+    def set_glitch_trigger(self, trigger: GlitchTrigger) -> None:
+        """Trigger on a pulse's width."""
+        self.set(*trigger.commands())
+
+    def glitch_trigger(self) -> GlitchTriggerState:
+        """The pulse-width trigger's settings.  Raises ValueError with every
+        channel off: the scope then answers NONE for the level."""
+        max_s, min_s = self.get(GLITCH_RANGE_S)
+        return GlitchTriggerState(
+            channel=self.get(GLITCH_SOURCE),
+            level_v=self.get(GLITCH_LEVEL_V),
+            polarity=self.get(GLITCH_POLARITY),
+            qualifier=self.get(GLITCH_QUALIFIER),
+            min_s=min_s,
+            max_s=max_s,
+            noise_reject=self.get(NOISE_REJECT),
+            sweep=self.get(TRIGGER_SWEEP),
+        )
 
     def set_canfd_channel(self, *, channel: int, dominant_high: bool) -> None:
         """A differential probe on a CAN bus, as the eye-test masks set the
         channel: 600 mV/div, the dominant level on screen, no bandwidth
-        limit; each read back."""
-        _check_channel(channel)
-        self.set_and_verify(
-            [
-                *_can_vertical_settings(channel, dominant_high),
-                _bandwidth_limit_setting(channel, False),
-            ]
+        limit."""
+        self.set(
+            *_can_vertical_commands(channel, dominant_high),
+            _bandwidth_limit(channel).command(False),
         )
 
     def set_decode_display(self, *, bus: bool, lister: bool) -> None:
-        """Show or hide serial bus 1's decode on screen and in the lister,
-        and read both back; raises ValueError for the lister without the
-        bus."""
-        self.set_and_verify(_decode_display_settings(bus=bus, lister=lister))
+        """Show or hide serial bus 1's decode on screen and in the lister;
+        raises ValueError for the lister without the bus."""
+        self.set(*_decode_display_commands(bus=bus, lister=lister))
+
+    def decode_display(self) -> DecodeDisplay:
+        """Where serial bus 1's decode shows."""
+        return DecodeDisplay(bus=self.get(BUS_DISPLAY), lister=self.get(LISTER))
 
     def solo_channel(self, channel: int) -> None:
         """Display only this analog channel, the others and the digital pods
-        off, and read each back."""
+        off."""
         _check_channel(channel)
-        self.set_and_verify(
-            [
-                *(
-                    _display_setting(f"CHAN{n}", f":CHANnel{n}", n == channel)
-                    for n in CHANNELS
-                ),
-                *(_display_setting(f"POD{pod}", f":POD{pod}", False) for pod in PODS),
-            ]
+        self.set(
+            *(_channel_display(n).command(n == channel) for n in CHANNELS),
+            *(_pod_display(pod).command(False) for pod in PODS),
         )
 
     def prepare_channel(
@@ -809,29 +987,32 @@ class KeysightMSO(ScpiInstrument):
         app note starts: mask test off (exiting any eye test, so *RST can't
         wedge the scope), Default Setup unless reset is False, channel solo,
         then input impedance and probe attenuation if given, for a probe the
-        scope can't identify: *RST leaves 1 MOhm, 1:1.  Each is read back;
-        raises ScpiError if any is refused or reads back otherwise.
+        scope can't identify: *RST leaves 1 MOhm, 1:1.  Raises ValueError,
+        before anything is sent, for a ratio out of range.
 
         Returns probe_info() from before the reset, with the settings asked
-        for as the scope reads them back; pass it to check_probe() once set
-        up, so an AutoProbe's own settings can't be silently undone.
+        for as the scope has them afterwards; pass it to check_probe() once
+        set up, so an AutoProbe's own settings can't be silently undone.
         """
+        _check_channel(channel)
+        if attenuation is not None:
+            _check_probe_ratio(attenuation)
         self.stop_mask_test()
         before = self.probe_info(channel)
         if reset:
             self.reset()
         self.solo_channel(channel)
-        settings = []
+        commands = []
         if impedance is not None:
-            settings.append(_impedance_setting(channel, impedance))
-        if attenuation is not None:
-            ratio = _probe_setting(channel, attenuation)
-            # Not sent when it is the ratio already: the scope refuses to
-            # change the one an AutoProbe sensed.
-            if not ratio.compare(ratio.expected, self.query(ratio.query)):
-                settings.append(ratio)
-        if settings:
-            self.set_and_verify(settings)
+            commands.append(_impedance(channel).command(impedance))
+        # Not sent when it is the ratio already: the scope refuses to change
+        # the one an AutoProbe sensed.
+        if attenuation is not None and not math.isclose(
+            self.get(_probe(channel)), attenuation, rel_tol=RATIO_REL_TOL
+        ):
+            commands.append(_probe(channel).command(attenuation))
+        if commands:
+            self.set(*commands)
         after = self.probe_info(channel)
         return (
             before[0],
@@ -850,32 +1031,38 @@ class KeysightMSO(ScpiInstrument):
     ) -> None:
         """CAN FD (ISO) decode on serial bus 1, differential probe on channel,
         shown on screen and in the lister, triggering on `trigger`, running.
-        Each setting is read back; raises ScpiError if any is refused or
-        reads back otherwise.
         """
         self.clear_errors()  # stale entries, e.g. from an earlier session
         # The decoder thresholds at the channel's trigger level, so that is
         # set, as an edge trigger's, before the trigger goes to the bus.
         edge = EdgeTrigger(channel=channel, level_v=bus.level_v, sweep=Sweep.NORMAL)
-        self.set_and_verify(
-            [
-                *_can_vertical_settings(channel, bus.dominant_high),
-                *edge.settings(CAN_SCALE_V),
-            ]
+        self.set(
+            *_can_vertical_commands(channel, bus.dominant_high),
+            *edge.commands(),
+            *bus.commands(channel),
+            *_decode_display_commands(bus=True, lister=True),
+            TRIGGER_MODE.command(TriggerMode(CAN_BUS)),
+            CAN_TRIGGER.command(trigger),
         )
-        self.set_and_verify(
-            [
-                *bus.settings(channel),
-                *_decode_display_settings(bus=True, lister=True),
-                Setting.scpi("trigger mode", ":TRIGger:MODE", CAN_BUS, same_text),
-                Setting.scpi(
-                    "CAN trigger", f":{CAN_BUS}:CAN:TRIGger", trigger, same_keyword
-                ),
-            ]
-        )
-        # :RUN has no query.
+        # Written, not set(): it starts acquisitions.
         self.run()
         self.check_errors("CAN FD decode setup failed")
+
+    def can_decode(self) -> CanDecodeState:
+        """Serial bus 1's CAN decoder."""
+        return CanDecodeState(
+            channel=self.get(CAN_SOURCE),
+            signal=self.get(CAN_SIGNAL),
+            nominal_bps=self.get(CAN_BIT_RATE),
+            data_bps=self.get(CAN_FD_BIT_RATE),
+            sample_point_pct=self.get(CAN_SAMPLE_POINT_PCT),
+            data_sample_point_pct=self.get(CAN_FD_SAMPLE_POINT_PCT),
+            standard=self.get(CAN_FD_STANDARD),
+        )
+
+    def can_trigger(self) -> CanTrigger:
+        """What serial bus 1's CAN decoder triggers on."""
+        return self.get(CAN_TRIGGER)
 
     def can_counts(self) -> dict[str, float]:
         """Serial bus 1 CAN totals since the last reset_can_counts().
@@ -956,13 +1143,15 @@ class KeysightMSO(ScpiInstrument):
         mask's setup section it wedged the scope until power-cycled. Sent alone
         with no traffic it just tests nothing.
 
-        Raises ScpiError if mask testing does not read back on, or the scope
-        refuses the rate, as it does a nonsense one (-222).
+        Raises ScpiError if the scope refuses mask testing or the rate, as
+        it does a nonsense one (-222).
         """
-        # It does nothing with mask testing off, e.g. after stop_mask_test().
-        self.set_and_verify([_MASK_TEST_ON])
+        # Neither command waits (*OPC?): each starts testing.  The sequence
+        # does nothing with mask testing off, e.g. after stop_mask_test().
+        self.write(MASK_TEST.command(True))
+        self.check_errors("mask test not turned on")
         # Spelled as in Keysight's .msk files.  The guide has neither the
-        # command nor a query for it, so only the error queue says it took.
+        # command nor a query for it.
         self.write(f":MTES:TSEQ:CAN:FD {int(data_bitrate)}")
         self.check_errors("CAN FD eye test not started")
 
@@ -970,97 +1159,92 @@ class KeysightMSO(ScpiInstrument):
         self, values: Sequence[float], *, frequency: float, low: float, high: float
     ) -> None:
         """Play values (each -1..1, mapped onto low..high volts) on the built-in
-        waveform generator, repeating at frequency, into a high-Z load.  Each
-        setting is read back, the waveform as its number of points; raises
-        ScpiError if any is refused or reads back otherwise."""
+        waveform generator, repeating at frequency, into a high-Z load.
+        wgen_points() is how many points the scope took."""
         if not all(-1 <= v <= 1 for v in values):
             raise ValueError("arbitrary waveform values must be in -1..1")
         if not low < high:
             raise ValueError(f"low {low} V is not below high {high} V")
-        self.set_and_verify(
-            [
-                Setting.scpi(
-                    "wavegen function", ":WGEN:FUNCtion", "ARBitrary", same_keyword
-                ),
-                # Ramp between points, not a staircase: a held step near a
-                # trigger threshold chatters.
-                Setting.scpi(
-                    "wavegen interpolation",
-                    ":WGEN:ARBitrary:INTerpolate",
-                    1,
-                    same_boolean,
-                ),
-                # The points themselves have no query, only their number.
-                Setting(
-                    "wavegen points",
-                    ":WGEN:ARBitrary:DATA " + ",".join(f"{v:g}" for v in values),
-                    ":WGEN:ARBitrary:DATA:ATTRibute:POINts?",
-                    str(len(values)),
-                    EXACT,
-                ),
-            ]
+        self.set(
+            ":WGEN:FUNCtion ARBitrary",
+            # Ramp between points, not a staircase: a held step near a
+            # trigger threshold chatters.
+            WGEN_INTERPOLATE.command(True),
+            ":WGEN:ARBitrary:DATA " + ",".join(f"{v:g}" for v in values),
+            WGEN_FREQUENCY_HZ.command(frequency),
+            ":WGEN:OUTPut:LOAD ONEMeg",
+            WGEN_HIGH_V.command(high),
+            WGEN_LOW_V.command(low),
         )
-        level = Numeric(abs_tol=(high - low) * READBACK_REL_TOL)
-        self.set_and_verify(
-            [
-                Setting.scpi(
-                    "wavegen frequency",
-                    ":WGEN:FREQuency",
-                    f"{frequency:.6f}",
-                    Numeric(rel_tol=READBACK_REL_TOL),
-                ),
-                Setting.scpi(
-                    "wavegen load", ":WGEN:OUTPut:LOAD", "ONEMeg", same_keyword
-                ),
-                Setting.scpi("wavegen high", ":WGEN:VOLTage:HIGH", high, level),
-                Setting.scpi("wavegen low", ":WGEN:VOLTage:LOW", low, level),
-                _WGEN_ON,
-            ]
-        )
+        self._switch_wgen(True)
 
     def wgen_off(self) -> None:
-        """Turn the waveform generator's output off, and read that back."""
-        self.set_and_verify([_WGEN_OFF])
+        """Turn the waveform generator's output off."""
+        self._switch_wgen(False)
+
+    def _switch_wgen(self, on: bool) -> None:
+        """The generator's output, written without waiting (*OPC?); raises
+        ScpiError if the scope refuses."""
+        self.write(WGEN_OUTPUT.command(on))
+        self.check_errors("wavegen output refused")
+
+    def wgen_output(self) -> bool:
+        """Whether the waveform generator's output is on."""
+        return self.get(WGEN_OUTPUT)
+
+    def wgen_points(self) -> int:
+        """Points in the generator's arbitrary waveform; the points
+        themselves have no query."""
+        return self.get(WGEN_POINTS)
 
     def set_acquire_type(
         self, acquire_type: AcquireType, *, averages: int | None = None
     ) -> None:
-        """Set and read back the acquisition type, and for AVERAGE, the
-        number of acquisitions averaged, which only it takes."""
-        settings = [_acquire_type_setting(acquire_type)]
+        """Set the acquisition type, and for AVERAGE, the number of
+        acquisitions averaged, which only it takes."""
+        commands = [ACQUIRE_TYPE.command(acquire_type)]
         if acquire_type == AcquireType.AVERAGE:
-            if averages not in AVERAGES_RANGE:
+            if averages is None or averages not in AVERAGES_RANGE:
                 raise ValueError(
                     f"averages must be {AVERAGES_RANGE[0]} to {AVERAGES_RANGE[-1]}, "
                     f"not {averages}"
                 )
-            settings.append(
-                Setting.scpi("averages", ":ACQuire:COUNt", averages, Numeric())
-            )
+            commands.append(AVERAGES.command(averages))
         elif averages is not None:
             raise ValueError(f"only {AcquireType.AVERAGE} takes averages")
-        self.set_and_verify(settings)
+        self.set(*commands)
+
+    def acquire_type(self) -> AcquireType:
+        return self.get(ACQUIRE_TYPE)
+
+    def averages(self) -> int:
+        """Acquisitions averaged, which AcquireType.AVERAGE uses."""
+        return self.get(AVERAGES)
 
     def set_segmented(self, segments: int) -> None:
         """Normal acquisition into this many memory segments, a trigger
-        each; each setting read back."""
+        each.  segments() is how many the scope took."""
         if segments not in SEGMENTS_RANGE:
             raise ValueError(
                 f"segments must be {SEGMENTS_RANGE[0]} to {SEGMENTS_RANGE[-1]}, "
                 f"not {segments}"
             )
-        self.set_and_verify(
-            [
-                _acquire_type_setting(AcquireType.NORMAL),
-                _acquire_mode_setting(AcquireMode.SEGMENTED),
-                Setting.scpi("segments", ":ACQuire:SEGMented:COUNt", segments, EXACT),
-            ]
+        self.set(
+            ACQUIRE_TYPE.command(AcquireType.NORMAL),
+            ACQUIRE_MODE.command(AcquireMode.SEGMENTED),
+            SEGMENTS.command(segments),
         )
 
     def set_real_time(self) -> None:
-        """Leave segmented memory for a record a trigger, and read that
-        back."""
-        self.set_and_verify([_acquire_mode_setting(AcquireMode.REAL_TIME)])
+        """Leave segmented memory for a record a trigger."""
+        self.set(ACQUIRE_MODE.command(AcquireMode.REAL_TIME))
+
+    def acquire_mode(self) -> AcquireMode:
+        return self.get(ACQUIRE_MODE)
+
+    def segments(self) -> int:
+        """Memory segments to acquire, which AcquireMode.SEGMENTED uses."""
+        return self.get(SEGMENTS)
 
     def segment_count(self) -> int:
         """Segments in the acquired data."""
@@ -1068,12 +1252,14 @@ class KeysightMSO(ScpiInstrument):
 
     def select_segment(self, index: int) -> None:
         """Make segment `index`, from 1, the one waveform queries answer
-        for, and read that back."""
+        for."""
         if index not in range(1, SEGMENTS_RANGE.stop):
             raise ValueError(f"no segment {index}: 1 to {SEGMENTS_RANGE[-1]}")
-        self.set_and_verify(
-            [Setting.scpi("segment", ":ACQuire:SEGMented:INDex", index, EXACT)]
-        )
+        self.set(SEGMENT_INDEX.command(index))
+
+    def selected_segment(self) -> int:
+        """The segment, from 1, that waveform queries answer for."""
+        return self.get(SEGMENT_INDEX)
 
     def segment_time_tag(self) -> float:
         """The selected segment's time tag, s."""
@@ -1112,34 +1298,16 @@ class KeysightMSO(ScpiInstrument):
         transfer is the zoom window's record.
         """
         _check_channel(channel)
-        mode = self.query(":TIMebase:MODE?")
-        if not same_text("MAIN", mode):
+        if (mode := self.get(TIMEBASE_MODE)) is not TimebaseMode.MAIN:
             raise RuntimeError(f"{self.resource_name}: timebase is {mode}, not MAIN")
-        self.set_and_verify(
-            [
-                Setting.scpi(
-                    "waveform source",
-                    ":WAVeform:SOURce",
-                    f"CHANnel{channel}",
-                    same_keyword,
-                ),
-                Setting.scpi("waveform format", ":WAVeform:FORMat", "WORD", same_text),
-                Setting.scpi(
-                    "waveform byte order",
-                    ":WAVeform:BYTeorder",
-                    "LSBFirst",
-                    same_keyword,
-                ),
-                Setting.scpi(
-                    "waveform unsigned", ":WAVeform:UNSigned", 0, same_boolean
-                ),
-                Setting.scpi(
-                    "waveform points mode", ":WAVeform:POINts:MODE", "RAW", same_text
-                ),
-            ]
+        self.set(
+            f":WAVeform:SOURce CHANnel{channel}",
+            ":WAVeform:FORMat WORD",
+            ":WAVeform:BYTeorder LSBFirst",
+            ":WAVeform:UNSigned OFF",
+            ":WAVeform:POINts:MODE RAW",
+            ":WAVeform:POINts MAXimum",
         )
-        self.write(":WAVeform:POINts MAXimum")
-        self.check_errors("waveform points refused")
 
     def waveform_preamble(self) -> Preamble:
         return Preamble.parse(self.query(":WAVeform:PREamble?"))
@@ -1186,7 +1354,7 @@ class KeysightMSO(ScpiInstrument):
 
     def edge(self, channel: int) -> Edge:
         """Top, base and 10-90% rise time of the channel's edge on screen."""
-        self.set_and_verify([THRESHOLDS])
+        self.set(THRESHOLDS)
         edge = Edge(
             top=self.measure_channel(channel, Measurement.VTOP),
             base=self.measure_channel(channel, Measurement.VBASE),
