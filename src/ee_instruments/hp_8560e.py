@@ -9,7 +9,7 @@ goes in each message: the input buffer holds 64 characters.
 
 A SpectrumAnalyzer.  set_sweep() checks the sweep against the limits below,
 then sends each setting, waits (`DONE?`, answered once the commands before it
-are done) and raises ScpiError if the analyzer lists an error (`ERR?`, which
+are done) and raises InstrumentError if the analyzer lists an error (`ERR?`, which
 answers the error codes and clears them; chapter 9 says what each is).
 Nothing is read back.  sweep() reads what the analyzer has.
 
@@ -340,7 +340,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         is left in single sweep.  With video averaging on, one TS is as
         many sweeps as are averaged, and needs a `timeout_s` to match.
         After a TimeoutError the analyzer is preset: only a device clear
-        ends the sweep.  Raises ScpiError if the analyzer lists an error."""
+        ends the sweep.  Raises InstrumentError if the analyzer lists an error."""
         if timeout_s is None:
             timeout_s = self.get(SWEEP_TIME_S) + self.TIMEOUT_S
         self.write(SINGLE_SWEEP)
