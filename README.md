@@ -259,8 +259,9 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   totalize count
 - **hp_8753a** -- HP 8753A vector network analyzer, a `NetworkAnalyzer`
   by its HP-IB mnemonics (not SCPI).  Written from the manual; tried on
-  an 8753A but for calibration, a two-port Touchstone file and the
-  registers: its docstring says what was and what is still to check.  The
+  an 8753A but for calibration: its docstring says what was and what is
+  still to check.  Opening sends a device clear and reads nothing but
+  answers, so it takes well under a second through a gateway.  The
   analyzer's "CAUTION: SWEEP TIME INCREASED" (error 11) is logged and is
   no refusal.  A
   setter sends, waits (`OPC?;NOOP;`) and raises if the error queue
@@ -775,7 +776,7 @@ trigger window is derived, what was verified on the scope) and
 - **hp_8753a** -- the HP 8753A from the command line, by HP-IB
   (`--analyzer RESOURCE`, by default `TCPIP::e5810a::gpib0,16::INSTR`, 16
   being its factory address).  Tried on an 8753A but for `cal`, `cal-save`,
-  `cal-restore`, a kit file, a `.s2p`, and the registers.  Settings are
+  `cal-restore` and a kit file.  Settings are
   of the active channel (`channel 1|2`):
   - `identify`, `errors` (print the errors queued when opened, which
     opening read, and since; reading empties the queue), `preset`,
