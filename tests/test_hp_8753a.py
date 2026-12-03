@@ -14,6 +14,8 @@ from ee_instruments.hp_8753a import (
     ARRAY_TIMEOUT_S,
     DECIMAL,
     HP8753A,
+    LEARN_WAIT_S,
+    MAX_LEARN_BYTES,
     PRESET_WAIT_S,
     REGISTER_WAIT_S,
     CwTimeSweep,
@@ -29,6 +31,7 @@ from ee_instruments.hp_8753a import (
     block_payload,
     block_points,
     block_size,
+    check_learn_string,
     comments,
     cw_time_commands,
     frequency_list_commands,
@@ -1583,6 +1586,200 @@ def test_cli_save_register_and_recall_register(
     )
     with pytest.raises(SystemExit):
         hp_8753a.main(["save-register", "6"])
+
+
+def learned(size: int = 6, *, counted: int | None = None) -> bytes:
+    """A learn string of `size` bytes after a header that counts them, or
+    `counted`."""
+    payload = bytes(n % 256 for n in range(size))
+    return struct.pack(">2sH", b"#A", size if counted is None else counted) + payload
+
+
+# What restore_learn_string() sends before the block.
+RESTORE = "FORM1;INPULEAS;"
+# Blocks that are not learn strings, and what is said of each.
+NOT_LEARNED = [
+    (b"", "block header of 0 bytes"),
+    (b"#A\x00", "block header of 3 bytes"),
+    (b"#B" + learned()[2:], "no b'#A'"),
+    (learned()[:-1], "block of 5 bytes, not the 6"),
+    (learned() + b"\n", "block of 7 bytes, not the 6"),
+    (learned(0), "learn string of 0 bytes"),
+    (learned(MAX_LEARN_BYTES + 1), "learn string of 3001 bytes: not from 1 to 3000"),
+]
+
+
+@pytest.mark.parametrize("size", [1, MAX_LEARN_BYTES])
+def test_a_learn_string_of_a_length_it_can_have_is_taken(size: int) -> None:
+    check_learn_string(learned(size))
+
+
+@pytest.mark.parametrize(("malformed", "match"), NOT_LEARNED)
+def test_what_is_not_a_learn_string_raises(malformed: bytes, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        check_learn_string(malformed)
+
+
+@pytest.mark.parametrize("form", ["FORM1", "FORM2", "FORM4"])
+def test_the_learn_string_is_read_header_and_all_in_any_format(form: str) -> None:
+    vna, resource = analyzer()
+    resource.form = form
+    resource.blocks["OUTPLEAS"] = learned() + b"\n"
+    since, clears = len(resource.written), resource.clears
+    assert vna.learn_string() == learned() == b"#A\x00\x06\x00\x01\x02\x03\x04\x05"
+    assert sent(resource, since) == ["OUTPLEAS;"]
+    assert resource.clears == clears + 1
+    assert not resource.raw
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
+
+
+@pytest.mark.parametrize("cut_short", [b"", b"#A", learned()[:-1]])
+def test_a_learn_string_that_stops_coming_times_out_and_settles(
+    cut_short: bytes,
+) -> None:
+    vna, resource = analyzer()
+    resource.blocks["OUTPLEAS"] = cut_short
+    clears = resource.clears
+    with pytest.raises(TimeoutError, match="OUTPLEAS: block cut short"):
+        vna.learn_string()
+    assert resource.clears == clears + 1
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
+
+
+@pytest.mark.parametrize(
+    ("block", "match"),
+    [
+        (b"1234", "OUTPLEAS: block header b'1234'"),
+        (learned(MAX_LEARN_BYTES + 1), "OUTPLEAS: learn string of 3001 bytes"),
+        (learned(0), "OUTPLEAS: learn string of 0 bytes"),
+    ],
+)
+def test_a_learn_string_read_that_is_not_one_raises_and_is_cleared(
+    block: bytes, match: str
+) -> None:
+    vna, resource = analyzer()
+    resource.blocks["OUTPLEAS"] = block
+    clears = resource.clears
+    with pytest.raises(ValueError, match=match):
+        vna.learn_string()
+    assert resource.clears == clears + 1
+    assert not resource.raw
+
+
+def test_a_learn_string_is_sent_as_read_waited_for_and_checked() -> None:
+    vna, resource = analyzer()
+    vna.set_channel(2)
+    since = len(resource.written)
+    vna.restore_learn_string(learned())
+    assert sent(resource, since) == [RESTORE, *CHECKED]
+    assert resource.received == [learned()]
+    assert resource.timeouts[since + 1] == LEARN_WAIT_S * 1000
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
+    assert vna.channel() is None
+
+
+def test_a_learn_string_read_is_the_one_restored() -> None:
+    vna, resource = analyzer()
+    resource.blocks["OUTPLEAS"] = learned(MAX_LEARN_BYTES)
+    vna.restore_learn_string(vna.learn_string(), wait_s=5)
+    assert resource.received == [learned(MAX_LEARN_BYTES)]
+    assert resource.timeouts[-3] == 5000
+
+
+@pytest.mark.parametrize(("malformed", "match"), NOT_LEARNED)
+def test_what_is_not_a_learn_string_raises_before_sending(
+    malformed: bytes, match: str
+) -> None:
+    vna, resource = analyzer()
+    vna.set_channel(2)
+    since = len(resource.written)
+    with pytest.raises(ValueError, match=match):
+        vna.restore_learn_string(malformed)
+    assert sent(resource, since) == []
+    assert resource.received == []
+    assert vna.channel() == 2
+
+
+@pytest.mark.parametrize("wait_s", [0.0, -1.0, float("nan")])
+def test_a_learn_string_wait_that_is_not_positive_raises_before_sending(
+    wait_s: float,
+) -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="wait"):
+        vna.restore_learn_string(learned(), wait_s=wait_s)
+    assert sent(resource, since) == []
+    assert resource.received == []
+
+
+def test_a_learn_string_not_taken_in_time_times_out_and_settles() -> None:
+    vna, resource = analyzer()
+    vna.set_channel(2)
+    resource.silent.add("NOOP")
+    since, clears = len(resource.written), resource.clears
+    with pytest.raises(TimeoutError, match="NOOP"):
+        vna.restore_learn_string(learned(), wait_s=2)
+    assert sent(resource, since) == [RESTORE, "OPC?;NOOP;"]
+    assert resource.timeouts[since + 1] == 2000
+    assert resource.clears == clears + 1
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
+    assert vna.channel() is None
+
+
+def test_an_error_after_a_learn_string_raises_and_the_channel_is_not_known() -> None:
+    vna, resource = analyzer()
+    vna.set_channel(1)
+    resource.unknown.add("INPULEAS")
+    with pytest.raises(InstrumentError, match="learn string refused.*SYNTAX ERROR"):
+        vna.restore_learn_string(learned())
+    assert vna.channel() is None
+
+
+def test_cli_dump_state_writes_the_learn_string_as_read(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    resource = Fake8753A()
+    resource.blocks["OUTPLEAS"] = learned()
+    file = tmp_path / "state.bin"
+    assert cli(monkeypatch, "dump-state", str(file), resource=resource).written == [
+        "OUTPLEAS;"
+    ]
+    assert file.read_bytes() == learned()
+    assert capsys.readouterr().out == f"learn string of 10 bytes written to {file}\n"
+
+
+def test_cli_restore_state_sends_the_file_and_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    file = tmp_path / "state.bin"
+    file.write_bytes(learned())
+    resource = cli(monkeypatch, "restore-state", str(file), "--wait", "7")
+    assert resource.written == [RESTORE, *CHECKED]
+    assert resource.received == [learned()]
+    assert resource.timeouts[-3] == 7000
+    assert capsys.readouterr().out == f"learn string of 10 bytes restored from {file}\n"
+
+
+def test_cli_restore_state_refuses_a_malformed_file_before_sending(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    file = tmp_path / "state.bin"
+    file.write_bytes(learned()[:-1])
+    resource = Fake8753A()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match="block of 5 bytes, not the 6"):
+        hp_8753a.main(["restore-state", str(file)])
+    assert resource.written == OPENED
+    assert resource.received == []
+    assert capsys.readouterr().out == ""
 
 
 # The start of the manual's example table (p. 11-20), and a point to end it.

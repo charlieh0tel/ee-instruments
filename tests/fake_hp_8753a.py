@@ -12,6 +12,8 @@ SYNTAX_BIT = 32
 # The array formats: the one at power on, binary, and the ASCII one.
 DEFAULT_FORM = "FORM1"
 ASCII_FORM = "FORM4"
+# The output command that is binary whatever the format.
+LEARN_STRING = "OUTPLEAS"
 # What a binary block starts with.
 BLOCK_MARK = b"#A"
 
@@ -21,7 +23,8 @@ class Fake8753A:
 
     `MNEMONIC?` is answered from `answers`, by mnemonic, or with 0.  An
     `OUTP...` command outputs each message of its `outputs` entry, or, in
-    another format than FORM4, its `blocks` entry if it has one.  OPC?
+    another format than FORM4, its `blocks` entry if it has one; OUTPLEAS
+    outputs its `blocks` entry in any format.  OPC?
     answers 1 at the next command that is not a query.  A command starting
     with one of `unknown` queues a syntax error and sets its status bit,
     which a device clear clears.  One in `silent` outputs nothing and never
@@ -90,7 +93,9 @@ class Fake8753A:
             self.output.append(self.answers.get(command[:-1], "0"))
         elif command == "OUTPERRO":
             self.output.append(self.errors.popleft() if self.errors else NO_ERRORS)
-        elif command in self.blocks and self.form != ASCII_FORM:
+        elif command in self.blocks and (
+            self.form != ASCII_FORM or command == LEARN_STRING
+        ):
             self.raw += self.blocks[command]
         elif command.startswith("OUTP"):
             self.output.extend(self.outputs[command])

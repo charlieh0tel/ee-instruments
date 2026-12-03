@@ -149,8 +149,16 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   `recall_register()` (`SAVEn`, `RECAn`, 1 to 5, each waited for 30 s at
   most) save and recall the instrument state with its frequency list
   and limit tables; a calibration saved with it is lost at power off,
-  and a recall leaves `channel()` `None`.  The learn string (`OUTPLEAS`)
-  is binary and is not read.  `set_limit_table()` replaces the active
+  and a recall leaves `channel()` `None`.  `learn_string()` reads the
+  instrument state as one binary block (`OUTPLEAS`: `#A`, a two-byte
+  length, then 3000 bytes at most), header and all, then clears the
+  device; it holds the settings, the frequency list and the limit
+  tables, and no calibration, calibration kit or trace.
+  `restore_learn_string()` refuses a block whose header or length is
+  wrong before sending, sends `FORM1;INPULEAS;` and the block in one
+  message, waits (`OPC?;NOOP;`, 30 s at most unless told), raises if
+  the analyzer reports an error and leaves `channel()` `None`.
+  `set_limit_table()` replaces the active
   channel's limit table (`LimitSegment`s: a stimulus value, upper and
   lower limits and a `LimitType`, sloping, flat or point; 15 at most);
   `set_limit_lines()`, `set_limit_test()` and `limits()` (a
@@ -440,6 +448,11 @@ trigger window is derived, what was verified on the scope) and
     and imaginary parts
   - `save-register N` and `recall-register N`, the internal registers 1
     to 5
+  - `dump-state FILE` writes the instrument state, the learn string as
+    read: the settings, the frequency list and the limit tables, and no
+    calibration, calibration kit or trace.  `restore-state FILE [--wait
+    S]` sends it back, refusing before sending a file that is not a
+    learn string, and prints what it did
   - `limit-table [SEGMENT...] [--existing N]` replaces the active
     channel's limit table; a segment is `STIMULUS:UPPER:LOWER[:TYPE]`
     (sloping, flat or point; sloping unless told), none empties the

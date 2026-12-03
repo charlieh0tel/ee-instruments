@@ -56,9 +56,18 @@ manual's valid characters (p. 11-11) do not include.
   72 hours at least without power; a calibration that is on and the
   memory traces are saved with it in memory lost at power off (p. 10-1,
   10-2, 11-33).  A recall leaves the active channel not known.
-- The learn string, the state as one block (OUTPLEAS, INPULEAS;
-  p. 11-33), is not read or written here: it is in FORM1, binary behind
-  a header, which this driver cannot read.
+- learn_string() is OUTPLEAS, the instrument state as one block: the
+  front panel settings, the frequency list and the limit tables, but no
+  calibration, calibration kit, trace, memory trace or user graphics
+  (p. 11-18, 11-33).  It is of a fixed length, 3000 bytes at most
+  (p. 11-33), in FORM1 whatever the format set (appendix B): `#A`, a
+  two-byte count, then that many bytes (p. 11-16, 11-34), read as a
+  data array is and returned header and all.  restore_learn_string() is
+  `FORM1;INPULEAS;` and the block as it was read, in one message with
+  nothing after it: an array is received in the format set (p. 11-16),
+  and appendix B says of INPULEAS only that it accepts the learn string.
+  INPULEAS cannot be waited for (table 11-1), so `OPC?;NOOP;` follows
+  it.  The active channel is then not known.
 - set_limit_table() replaces the active channel's limit table by the
   edit limits keys (p. 11-19, 11-20): EDITLIML, then SADD, the segment's
   type (LIMTSL, LIMTFL or LIMTSP), LIMS, LIMU, LIML and SDON a segment,
@@ -110,8 +119,8 @@ query reads.  set_correction() turns an existing calibration on or off
 
 channel() is the active channel as this driver last made it, not as the
 analyzer reports it: 1 after preset() (table A-1), what set_channel() set,
-and None when not known, as on open or after recall_register().  The
-front panel can change it unseen.
+and None when not known, as on open or after recall_register() or
+restore_learn_string().  The front panel can change it unseen.
 
 The manual does not say, so to check on an instrument:
 - whether the answer to OUTPERRO is one message, number then text, and
@@ -151,6 +160,16 @@ The manual does not say, so to check on an instrument:
   marker on; whether LIMTSL, LIMTFL and LIMTSP are taken while a segment
   is edited, as the example of p. 11-20 sends them, and whether a
   stimulus value outside the sweep queues an error.
+- of the learn string: whether its count is of the bytes after the
+  header, and never above 3000; whether INPULEAS takes the header and
+  the count as OUTPLEAS sent them, in the message that names it, ended
+  by EOI with no semicolon after; whether FORM1 before it is needed, or
+  harmless; whether `OPC?;NOOP;` after it is answered only once the
+  state is in place, and how long that takes: LEARN_WAIT_S bounds it;
+  whether one that is not taken queues an error; whether a state sent
+  presets the analyzer first, restarts the sweep, turns correction off
+  or changes the format; and whether one read from other firmware is
+  taken;
 - whether the user kit is CALKUSED (appendix A, p. 11-25) or CALKUSEK
   (p. 5-12), and whether the kit queries answer 1 and 0 as appendix A
   says;
@@ -660,6 +679,28 @@ SAVE_REGISTER = "SAVE"
 RECALL_REGISTER = "RECA"
 # How long a save or a recall may take.
 REGISTER_WAIT_S = 30.0
+
+
+# The learn string (p. 11-33, 11-34; appendix B).
+OUTPUT_LEARN = "OUTPLEAS"
+INPUT_LEARN = "INPULEAS"
+# The format a learn string is in (appendix B), set before one is sent.
+INTERNAL_FORMAT = "FORM1"
+# The most bytes a learn string has after its header (p. 11-33).
+MAX_LEARN_BYTES = 3000
+# How long the analyzer may take over a learn string sent to it.
+LEARN_WAIT_S = 30.0
+
+
+def check_learn_string(block: bytes) -> None:
+    """Raises ValueError for what is not a learn string as OUTPLEAS sends
+    it, header and all: as block_payload() does, and for no bytes after
+    the header or more than MAX_LEARN_BYTES."""
+    size = len(block_payload(block))
+    if not 0 < size <= MAX_LEARN_BYTES:
+        raise ValueError(
+            f"learn string of {size} bytes: not from 1 to {MAX_LEARN_BYTES}"
+        )
 
 
 # Limit lines and limit testing (p. 7-8 to 7-15, 11-19, 11-20; appendix A,
@@ -1554,6 +1595,41 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self._complete(f"{RECALL_REGISTER}{register}", REGISTER_WAIT_S)
         self.check_errors("recall failed")
 
+    def learn_string(self) -> bytes:
+        """The instrument state as OUTPLEAS sends it, its 4-byte header
+        and all (p. 11-33, 11-34): what restore_learn_string() takes.  It
+        holds the settings, the frequency list and the limit tables, and
+        no calibration, calibration kit, trace or memory trace.  A device
+        clear follows the read.  Raises as _block() does, and ValueError
+        for a block check_learn_string() refuses."""
+        block = self._block(OUTPUT_LEARN)
+        try:
+            check_learn_string(block)
+        except ValueError as error:
+            raise ValueError(
+                f"{self.resource_name}: {OUTPUT_LEARN}: {error}"
+            ) from error
+        return block
+
+    def restore_learn_string(
+        self, data: bytes, *, wait_s: float = LEARN_WAIT_S
+    ) -> None:
+        """Make a state read by learn_string() the analyzer's: FORM1 and
+        INPULEAS (appendix B), then the block as it was read, in one
+        message; the active channel is then not known.  Raises
+        ValueError, before anything is sent, for a block
+        check_learn_string() refuses or a wait that is not positive;
+        InstrumentError if the analyzer reports an error; TimeoutError if
+        it is not done in `wait_s`."""
+        check_learn_string(data)
+        if not wait_s > 0:
+            raise ValueError(f"a wait of {wait_s} s: not positive")
+        self._channel = None
+        command = f"{INTERNAL_FORMAT}{TERMINATOR}{INPUT_LEARN}{TERMINATOR}"
+        self.write_bytes(command.encode("ascii") + data)
+        self._complete(NO_OPERATION, wait_s)
+        self.check_errors("learn string refused")
+
     def check_limit_table(self, segments: Sequence[LimitSegment]) -> None:
         """Raises ValueError for a limit table outside the analyzer's
         limits (p. 7-8, 7-13; appendix A, note 3)."""
@@ -1615,7 +1691,8 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
 
     def channel(self) -> int | None:
         """The active channel as last made here, by preset() or
-        set_channel(); None when not known, as after recall_register().
+        set_channel(); None when not known, as after recall_register()
+        or restore_learn_string().
         Not read from the analyzer, which has no query for it: the front
         panel can change it unseen."""
         return self._channel
@@ -2019,6 +2096,18 @@ def _recall_register(vna: HP8753A, args: argparse.Namespace) -> None:
     vna.recall_register(args.register)
 
 
+def _dump_state(vna: HP8753A, args: argparse.Namespace) -> None:
+    block = vna.learn_string()
+    args.file.write_bytes(block)
+    print(f"learn string of {len(block)} bytes written to {args.file}")
+
+
+def _restore_state(vna: HP8753A, args: argparse.Namespace) -> None:
+    block = args.file.read_bytes()
+    vna.restore_learn_string(block, wait_s=args.wait)
+    print(f"learn string of {len(block)} bytes restored from {args.file}")
+
+
 def _limit_segment(text: str) -> LimitSegment:
     """A limit segment as the command takes it:
     STIMULUS:UPPER:LOWER[:TYPE]."""
@@ -2289,6 +2378,23 @@ def main(argv: list[str] | None = None) -> int:
     registers.append(verb)
     for verb in registers:
         verb.add_argument("register", type=int, choices=REGISTERS, metavar="N")
+    verb = verbs.add_parser(
+        "dump-state", help="write the instrument state, the learn string as read"
+    )
+    verb.add_argument("file", type=Path)
+    verb.set_defaults(act=_dump_state)
+    verb = verbs.add_parser(
+        "restore-state", help="send a dump-state file's instrument state"
+    )
+    verb.add_argument("file", type=Path)
+    verb.add_argument(
+        "--wait",
+        type=float,
+        default=LEARN_WAIT_S,
+        metavar="S",
+        help="the longest to wait for it (default %(default)s)",
+    )
+    verb.set_defaults(act=_restore_state)
     verb = verbs.add_parser(
         "limit-table", help="replace the active channel's limit table"
     )
