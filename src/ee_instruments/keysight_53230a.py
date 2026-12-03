@@ -14,24 +14,26 @@ gives +2009 for a measurement started without one.
 Tried on a 53230A (firmware 03.02) with no external reference connected:
 configure(), read_ti(), each timebase, the 50 V range and a level in it, the
 low-pass filter, noise rejection, external arming on each slope and the
-timeouts.  Not tried: a valid external reference.
+timeouts, each setting then read back and compared.  Not tried: a valid
+external reference; the getters; an impedance sent as 50.0 or 1000000.0 (it
+took 50 and 1e+06).
 """
 
-from ee_instruments.scpi import (
-    EXACT,
-    Setting,
-    on_off,
-    same_boolean,
-    same_text,
-    starts_with,
-)
+from typing import Any
+
+from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, keyword
 from ee_instruments.tic import (
     MEASUREMENT_TIMEOUT_S,
     Arm,
+    ArmSource,
     Attenuation,
     Measurement,
     Reference,
+    Slope,
+    Target,
     TimeIntervalCounter,
+    attenuation_codec,
+    input_parameter,
 )
 
 # How much longer the resource waits than the counter's own timeout.
@@ -43,50 +45,75 @@ PROBE = 1
 # The external reference's frequency; it also takes 1 and 5 MHz.
 EXTERNAL_REFERENCE_HZ = 10e6
 
+# The counter's own measurement timeout.
+COUNTER_TIMEOUT_S = Parameter(header="SYST:TIM", codec=FLOAT)
+REFERENCE_FREQUENCY_HZ = Parameter(header="ROSC:EXT:FREQ", codec=FLOAT)
+SAMPLE_COUNT = Parameter(header="SAMP:COUN", codec=INT)
+TRIGGER_COUNT = Parameter(header="TRIG:COUN", codec=INT)
+# INP:RANG is the range in volts.
+ATTENUATION = attenuation_codec(RANGE_V)
+
+
+def _probe(c: int) -> Parameter[int]:
+    return input_parameter(c, "PROB", INT)
+
 
 class Keysight53230A(TimeIntervalCounter):
     MODEL = "53230A"
     EVENT_HEADER = "INP{c}"
+    FUNCTION_QUERY = "CONF?"
+    # Arming is the time interval's gate: at once, or on Gate In/Out.
+    ARM_SOURCE = Parameter(header="TINT:GATE:SOUR", codec=keyword(ArmSource))
+    ARM_SLOPE = Parameter(header="TINT:GATE:POL", codec=keyword(Slope))
     NONVOLATILE_REFERENCE = True
     TIMEOUT_S = MEASUREMENT_TIMEOUT_S + TIMEOUT_MARGIN_S
 
-    def function_settings(self, measurement: Measurement) -> list[Setting]:
-        return [
-            Setting("function", "CONF:TINT (@1),(@2)", "CONF?", "TINT", starts_with),
-            Setting.scpi("timeout", "SYST:TIM", measurement.timeout_s, EXACT),
-        ]
+    def function_commands(self, measurement: Measurement) -> list[str]:
+        return ["CONF:TINT (@1),(@2)", COUNTER_TIMEOUT_S.command(measurement.timeout_s)]
+
+    def timeout_s(self) -> float:
+        """The counter's own measurement timeout."""
+        return self.get(COUNTER_TIMEOUT_S)
 
     def resource_timeout_s(self, timeout_s: float) -> float:
         return timeout_s + TIMEOUT_MARGIN_S
 
-    def reference_settings(self, reference: Reference) -> list[Setting]:
+    def reference_targets(self, reference: Reference) -> list[Target[Any]]:
         """As the base class's, and the external reference's frequency."""
-        frequency = Setting.scpi(
-            "reference frequency", "ROSC:EXT:FREQ", EXTERNAL_REFERENCE_HZ, EXACT
-        )
+        frequency = Target(REFERENCE_FREQUENCY_HZ, EXTERNAL_REFERENCE_HZ)
         external = [frequency] if reference is Reference.EXTERNAL else []
-        return [*external, *super().reference_settings(reference)]
+        return [*external, *super().reference_targets(reference)]
 
-    def input_settings(self, c: int) -> list[Setting]:
+    def reference_frequency_hz(self) -> float:
+        """The frequency it expects at the external reference input."""
+        return self.get(REFERENCE_FREQUENCY_HZ)
+
+    def input_commands(self, c: int) -> list[str]:
         """The probe factor, which sets the ranges there are."""
-        return [Setting.scpi(f"CH{c} probe", f"INP{c}:PROB", PROBE, EXACT)]
+        return [_probe(c).command(PROBE)]
 
-    def attenuation_setting(self, c: int, attenuation: Attenuation) -> Setting:
-        return Setting.scpi(
-            f"CH{c} range", f"INP{c}:RANG", RANGE_V * attenuation, EXACT
-        )
+    def probe(self, c: int) -> int:
+        """Input `c`'s probe factor."""
+        self._check_channel(c)
+        return self.get(_probe(c))
 
-    def noise_rejection_setting(self, c: int, on: bool) -> Setting:
-        return Setting.scpi(
-            f"CH{c} noise rejection", f"INP{c}:NREJ", on_off(on), same_boolean
-        )
+    def attenuation_parameter(self, c: int) -> Parameter[Attenuation]:
+        return input_parameter(c, "RANG", ATTENUATION)
 
-    def trigger_settings(self, arm: Arm) -> list[Setting]:
-        """Arming is the time interval's gate: at once, or on Gate In/Out."""
+    def noise_rejection_parameter(self, c: int) -> Parameter[bool]:
+        return input_parameter(c, "NREJ", BOOL)
+
+    def trigger_commands(self, arm: Arm) -> list[str]:
         return [
-            Setting.scpi("sample count", "SAMP:COUN", 1, EXACT),
-            Setting.scpi("trigger count", "TRIG:COUN", 1, EXACT),
-            Setting.scpi("trigger source", "TRIG:SOUR", "IMM", same_text),
-            Setting.scpi("arm", "TINT:GATE:SOUR", arm.source, same_text),
-            Setting.scpi("arm slope", "TINT:GATE:POL", arm.slope, same_text),
+            SAMPLE_COUNT.command(1),
+            TRIGGER_COUNT.command(1),
+            "TRIG:SOUR IMM",
+            self.ARM_SOURCE.command(arm.source),
+            self.ARM_SLOPE.command(arm.slope),
         ]
+
+    def sample_count(self) -> int:
+        return self.get(SAMPLE_COUNT)
+
+    def trigger_count(self) -> int:
+        return self.get(TRIGGER_COUNT)

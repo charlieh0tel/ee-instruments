@@ -1,15 +1,20 @@
 """Time-interval counters: a time interval from a start channel to a stop
 channel, one reading per pulse pair, for a 1 PPS logger.
 
-configure() sets every setting the measurement depends on, after a reset,
-and verifies each one.  set_channel() and set_reference() set and verify one
-input's settings or the timebase and nothing else, leaving the rest as it is.
+configure() sets every setting the measurement depends on, after a reset.
+set_channel() and set_reference() set one input's settings or the timebase
+and nothing else, leaving the rest as it is.  A setter sends its commands and
+raises ScpiError if the counter queues an error; nothing is read back, so a
+value the counter rounds (a level, to its step) is taken without complaint.
+The getters read what the counter has: channel_state(), arm(), function(),
+reference(), reference_auto().
 
 A measurement's timebase, when given, is set explicitly with automatic
 selection off: an external reference that fails would otherwise go unnoticed.
 Without one, the counter's timebase settings are left exactly as they are.
-The 53230A keeps them in non-volatile memory through *RST, so each is
-written only when it differs; the 53132A's *RST turns automatic selection on.
+The 53230A keeps them in non-volatile memory through *RST, so each is read
+first and written only when it differs; the 53132A's *RST turns automatic
+selection on.
 """
 
 import logging
@@ -17,22 +22,24 @@ import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
-from typing import ClassVar
+from typing import Any, ClassVar, Generic, TypeVar
 
 from ee_instruments.scpi import (
-    EXACT,
+    BOOL,
+    FLOAT,
+    INT,
     MS_PER_S,
-    Numeric,
+    Codec,
+    Parameter,
     ScpiError,
     ScpiInstrument,
-    Setting,
-    SettingsMismatch,
-    on_off,
-    same_boolean,
-    same_text,
+    keyword,
 )
 
 logger = logging.getLogger(__name__)
+
+# A parameter's value.
+T = TypeVar("T")
 
 # At or above this a reading means no measurement (SCPI's 9.91e37).
 NO_MEASUREMENT = 9.9e37
@@ -45,8 +52,13 @@ MAX_TIMEOUT_S = 2000.0
 NO_REFERENCE = "no valid external reference"
 # The inputs: start, then stop.
 CHANNELS = (1, 2)
-# Allows for the counter rounding a level to a 5 mV step, at x1 attenuation.
+# How far a level the counter has rounded to its 5 mV step is from the one
+# sent, at most, at x1 attenuation.
 LEVEL_TOLERANCE_V = 0.0025
+# A level is sent to the millivolt.
+LEVEL_DECIMALS = 3
+# What function() starts with when the counter measures a time interval.
+TIME_INTERVAL = "TINT"
 # The highest level magnitude, at x1 attenuation, on both models.
 MAX_LEVEL_V = 5.125
 # The input impedances both models have.
@@ -108,6 +120,21 @@ class Channel:
             )
 
 
+@dataclass(frozen=True, kw_only=True)
+class ChannelState:
+    """One input as the counter has it, in Channel's terms; `auto_level` is
+    on when the counter picks the level itself."""
+
+    level_v: float
+    auto_level: bool
+    slope: Slope
+    coupling: Coupling
+    impedance_ohm: float
+    attenuation: Attenuation
+    low_pass: bool
+    noise_rejection: bool
+
+
 class ArmSource(StrEnum):
     """What starts a measurement: the counter at once, or an edge at its
     external arm input (the 53230A's Gate In/Out)."""
@@ -148,8 +175,61 @@ class Measurement:
         return dict(zip(CHANNELS, (self.start, self.stop), strict=True))
 
 
+@dataclass(frozen=True)
+class Target(Generic[T]):
+    """A parameter and the value to give it."""
+
+    parameter: Parameter[T]
+    value: T
+
+    def command(self) -> str:
+        return self.parameter.command(self.value)
+
+
+def attenuation_codec(per_x1: int) -> Codec[Attenuation]:
+    """An attenuation as the number `per_x1` times it: the factor itself at
+    1, the 53230A's range in volts at 5."""
+
+    def format_(attenuation: Attenuation) -> str:
+        return str(per_x1 * attenuation)
+
+    def parse(answer: str) -> Attenuation:
+        factor, rest = divmod(INT.parse(answer), per_x1)
+        if rest:
+            raise ValueError(f"not an attenuation: {answer!r}")
+        return Attenuation(factor)
+
+    return Codec(format_, parse)
+
+
+REFERENCE = Parameter(header="ROSC:SOUR", codec=keyword(Reference))
+# Automatic selection of the timebase: external when a signal is there.
+REFERENCE_AUTO = Parameter(header="ROSC:SOUR:AUTO", codec=BOOL)
+
+
+def input_parameter(c: int, node: str, codec: Codec[T]) -> Parameter[T]:
+    """A setting of input `c`: `INP<c>:<node>`."""
+    return Parameter(header=f"INP{c}:{node}", codec=codec)
+
+
+def _impedance(c: int) -> Parameter[float]:
+    return input_parameter(c, "IMP", FLOAT)
+
+
+def _coupling(c: int) -> Parameter[Coupling]:
+    return input_parameter(c, "COUP", keyword(Coupling))
+
+
+def _low_pass(c: int) -> Parameter[bool]:
+    return input_parameter(c, "FILT", BOOL)
+
+
 class NoExternalReference(ScpiError):
     """The counter found no valid signal at its external reference input."""
+
+
+class WrongModel(ScpiError):
+    """The instrument is not the model its driver is for."""
 
 
 class TimeIntervalCounter(ScpiInstrument, ABC):
@@ -162,16 +242,21 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
     # The subsystem holding input c's level, slope and auto level, for
     # str.format with c.
     EVENT_HEADER: ClassVar[str]
+    # The query function() sends.
+    FUNCTION_QUERY: ClassVar[str]
+    # What starts a measurement, and the external arm edge.
+    ARM_SOURCE: ClassVar[Parameter[ArmSource]]
+    ARM_SLOPE: ClassVar[Parameter[Slope]]
     # The timebase settings are kept in non-volatile memory, so each is
     # written only when it differs.
     NONVOLATILE_REFERENCE: ClassVar[bool] = False
 
     def prepare(self) -> list[str]:
-        """Commands that stop the counter and reset it; nothing to verify."""
+        """Commands that stop the counter and reset it."""
         return ["ABOR", "*RST", "*CLS"]
 
     @abstractmethod
-    def function_settings(self, measurement: Measurement) -> list[Setting]:
+    def function_commands(self, measurement: Measurement) -> list[str]:
         """The measurement function, first: setting it may reset the inputs."""
 
     def resource_timeout_s(self, timeout_s: float) -> float:
@@ -179,85 +264,80 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         timeout."""
         return timeout_s
 
-    def reference_settings(self, reference: Reference) -> list[Setting]:
+    def reference_targets(self, reference: Reference) -> list[Target[Any]]:
         """The timebase source, with automatic selection off.  The source
         first: selecting one turns automatic selection off, while turning it
         off first goes to the source last selected, which a 53132A without
         an external reference answers with an error."""
-        return [
-            Setting.scpi("reference", "ROSC:SOUR", reference, same_text),
-            Setting.scpi("reference auto", "ROSC:SOUR:AUTO", "OFF", same_boolean),
-        ]
+        return [Target(REFERENCE, reference), Target(REFERENCE_AUTO, False)]
 
     @abstractmethod
-    def attenuation_setting(self, c: int, attenuation: Attenuation) -> Setting:
+    def attenuation_parameter(self, c: int) -> Parameter[Attenuation]:
         """Input `c`'s attenuation or range."""
 
     @abstractmethod
-    def noise_rejection_setting(self, c: int, on: bool) -> Setting:
+    def noise_rejection_parameter(self, c: int) -> Parameter[bool]:
         """Input `c`'s noise rejection or hysteresis."""
 
-    def input_settings(self, c: int) -> list[Setting]:
+    def _event(self, c: int, node: str, codec: Codec[T]) -> Parameter[T]:
+        """A setting of input `c`'s trigger event."""
+        return Parameter(header=f"{self.EVENT_HEADER.format(c=c)}:{node}", codec=codec)
+
+    def _level(self, c: int) -> Parameter[float]:
+        return self._event(c, "LEV", FLOAT)
+
+    def _auto_level(self, c: int) -> Parameter[bool]:
+        return self._event(c, "LEV:AUTO", BOOL)
+
+    def _slope(self, c: int) -> Parameter[Slope]:
+        return self._event(c, "SLOP", keyword(Slope))
+
+    def input_commands(self, c: int) -> list[str]:
         """Input `c`'s settings of this model alone, before its attenuation."""
         return []
 
-    def channel_settings(self, c: int, channel: Channel) -> list[Setting]:
+    def channel_commands(self, c: int, channel: Channel) -> list[str]:
         """Every setting of input `c`: the level last, once nothing else
         that bounds it can change."""
-        name = f"CH{c}"
-        event = self.EVENT_HEADER.format(c=c)
         return [
-            Setting.scpi(
-                f"{name} impedance", f"INP{c}:IMP", f"{channel.impedance_ohm:g}", EXACT
-            ),
-            Setting.scpi(
-                f"{name} coupling", f"INP{c}:COUP", channel.coupling, same_text
-            ),
-            *self.input_settings(c),
-            self.attenuation_setting(c, channel.attenuation),
-            Setting.scpi(
-                f"{name} filter", f"INP{c}:FILT", on_off(channel.low_pass), same_boolean
-            ),
-            self.noise_rejection_setting(c, channel.noise_rejection),
-            Setting.scpi(
-                f"{name} auto level", f"{event}:LEV:AUTO", "OFF", same_boolean
-            ),
-            Setting.scpi(f"{name} slope", f"{event}:SLOP", channel.slope, same_text),
-            Setting.scpi(
-                f"{name} level",
-                f"{event}:LEV",
-                f"{channel.level_v:.3f}",
-                Numeric(abs_tol=LEVEL_TOLERANCE_V * channel.attenuation),
-            ),
+            _impedance(c).command(channel.impedance_ohm),
+            _coupling(c).command(channel.coupling),
+            *self.input_commands(c),
+            self.attenuation_parameter(c).command(channel.attenuation),
+            _low_pass(c).command(channel.low_pass),
+            self.noise_rejection_parameter(c).command(channel.noise_rejection),
+            self._auto_level(c).command(False),
+            self._slope(c).command(channel.slope),
+            self._level(c).command(round(channel.level_v, LEVEL_DECIMALS)),
         ]
 
     @abstractmethod
-    def trigger_settings(self, arm: Arm) -> list[Setting]:
+    def trigger_commands(self, arm: Arm) -> list[str]:
         """Arming and counts, after the inputs."""
 
-    def settings(self, measurement: Measurement) -> list[Setting]:
+    def commands(self, measurement: Measurement) -> list[str]:
         """Every setting of the measurement but its timebase."""
         return [
-            *self.function_settings(measurement),
+            *self.function_commands(measurement),
             *(
-                s
+                command
                 for c, channel in measurement.channels().items()
-                for s in self.channel_settings(c, channel)
+                for command in self.channel_commands(c, channel)
             ),
-            *self.trigger_settings(measurement.arm),
+            *self.trigger_commands(measurement.arm),
         ]
 
     def configure(self, measurement: Measurement) -> None:
-        """Reset, set and verify, then set the timebase if given; raises
-        SettingsMismatch on any difference, NoExternalReference if the
-        external reference is not valid.  The resource then waits as long
-        as a measurement can take."""
+        """Reset and set, then set the timebase if given; raises WrongModel
+        for another model, ScpiError on a refusal, NoExternalReference if
+        the external reference is not valid.  The resource then waits as
+        long as a measurement can take."""
         self._check_model()
-        settings = self.settings(measurement)
+        commands = self.commands(measurement)
         for command in self.prepare():
             self.write(command)
         self.wait()
-        self.set_and_verify(settings)
+        self.set(*commands)
         self._resource().timeout = (
             self.resource_timeout_s(measurement.timeout_s) * MS_PER_S
         )
@@ -265,22 +345,24 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
             self._set_reference(measurement.reference)
 
     def set_reference(self, reference: Reference) -> None:
-        """Set and verify the timebase alone, with no abort or reset, then
-        check an external reference; raises as configure() does.  After
+        """Set the timebase alone, with no abort or reset, then check an
+        external reference; raises as configure() does.  After
         NoExternalReference the counter is still on the external timebase,
         and measures nothing until a signal is there."""
         self._check_model()
         self._set_reference(reference)
 
     def _set_reference(self, reference: Reference) -> None:
-        settings = self.reference_settings(reference)
+        targets = self.reference_targets(reference)
         try:
             if self.NONVOLATILE_REFERENCE:
-                self.set_changed_and_verify(settings)
+                # Read to spare the non-volatile memory a write, not to
+                # verify one.
+                for target in targets:
+                    if self.get(target.parameter) != target.value:
+                        self.set(target.command())
             else:
-                self.set_and_verify(settings)
-        except SettingsMismatch:
-            raise
+                self.set(*(target.command() for target in targets))
         except ScpiError as error:
             # A 53132A refuses the external source itself when no signal is
             # there (+2009), and stays on it.
@@ -294,7 +376,11 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
 
     def reference(self) -> Reference:
         """The timebase in use."""
-        return Reference(self.query("ROSC:SOUR?").strip('"').upper())
+        return self.get(REFERENCE)
+
+    def reference_auto(self) -> bool:
+        """Whether the counter selects its timebase itself."""
+        return self.get(REFERENCE_AUTO)
 
     def check_reference(self) -> None:
         """Check, once, for a valid signal at the external reference input,
@@ -304,24 +390,50 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         self.check_errors(NO_REFERENCE, NoExternalReference)
 
     def set_channel(self, c: int, channel: Channel) -> None:
-        """Set and verify input `c` alone: no abort or reset, so the rest of
-        a running measurement stays as it is.  Raises SettingsMismatch on any
-        difference."""
+        """Set input `c` alone: no abort or reset, so the rest of a running
+        measurement stays as it is.  Raises as configure() does."""
+        self._check_channel(c)
+        self._check_model()
+        self.set(*self.channel_commands(c, channel))
+
+    def channel_state(self, c: int) -> ChannelState:
+        """Input `c` as the counter has it.  Raises WrongModel for another
+        model, ValueError for an answer Channel has no value for (an
+        attenuation of neither x1 nor x10)."""
+        self._check_channel(c)
+        self._check_model()
+        return ChannelState(
+            impedance_ohm=self.get(_impedance(c)),
+            coupling=self.get(_coupling(c)),
+            attenuation=self.get(self.attenuation_parameter(c)),
+            low_pass=self.get(_low_pass(c)),
+            noise_rejection=self.get(self.noise_rejection_parameter(c)),
+            auto_level=self.get(self._auto_level(c)),
+            slope=self.get(self._slope(c)),
+            level_v=self.get(self._level(c)),
+        )
+
+    def arm(self) -> Arm:
+        """What starts a measurement, as the counter has it."""
+        return Arm(source=self.get(self.ARM_SOURCE), slope=self.get(self.ARM_SLOPE))
+
+    def function(self) -> str:
+        """The measurement function as the counter names it, unquoted; it
+        starts with TIME_INTERVAL for a time interval."""
+        return self.query(self.FUNCTION_QUERY).strip('"')
+
+    def _check_channel(self, c: int) -> None:
         if c not in CHANNELS:
             raise ValueError(f"channel {c}: not one of {CHANNELS}")
-        self._check_model()
-        self.set_and_verify(self.channel_settings(c, channel))
 
     def _check_model(self) -> None:
         if self.MODEL not in (identity := self.identity()):
-            raise SettingsMismatch(
-                f"{self.resource_name}: not a {self.MODEL}", [identity]
-            )
+            raise WrongModel(f"{self.resource_name}: not a {self.MODEL}", [identity])
         self._identified(identity)
 
     def _identified(self, identity: str) -> None:
-        """What the model takes from its *IDN? answer, before any setting is
-        built."""
+        """What the model takes from its *IDN? answer, before any command
+        is built or answer parsed."""
 
     def read_ti(self) -> float | None:
         """One time interval in seconds; None for no measurement in time.
@@ -343,7 +455,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         if value >= NO_MEASUREMENT:
             logger.warning("%s: no measurement", self.resource_name)
             # The counter queues an error for it (53230A: +321 measurement
-            # timeout), which a later apply() would take for a refusal.
+            # timeout), which a later set() would take for a refusal.
             self.clear_errors()
             return None
         return value

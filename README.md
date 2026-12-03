@@ -65,14 +65,18 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   and count of the readings since
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back)
-- **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`)
+- **hp_53132a** -- HP 53132A counter as a time-interval counter (`tic`);
+  noise rejection is its hysteresis percentage, read back as on only at the
+  most; `continuous()` and `reference_check()` read `INIT:CONT` and
+  `ROSC:EXT:CHEC`
 - **hp_436a** -- HP 436A power meter
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (THD, THD+N, SINAD, with its filters), nothing read back; refuses an
   integration time or aperture outside its limits; `configure_trigger()` also
   turns continuous initiation off
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter
-  (`tic`)
+  (`tic`); `timeout_s()`, `probe(c)`, `sample_count()`, `trigger_count()`
+  and `reference_frequency_hz()` read what it has
 - **keysight_mso** -- Keysight InfiniiVision 4000 X-Series oscilloscope (a
   `ScpiInstrument`); each setup is set and read back, raising on a refusal or
   a mismatch: `set_channel()` (`ChannelSetup`: scale, offset, coupling,
@@ -111,16 +115,20 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   default, 0.01-2000 s), and sets the resource's timeout to suit.  Given a
   timebase (`reference`, internal or external) it sets it with automatic
   selection off (on the 53230A, where they are non-volatile, writing only
-  the timebase settings that differ) and checks an external reference
+  the timebase settings that differ, each read first) and checks an external reference
   (`NoExternalReference`); without one it leaves the timebase as it is.  Each input's `Channel` is
   its level, slope, coupling, impedance (50 ohm or 1 Mohm), attenuation (x1 or x10;
   the 53230A's 5 V or 50 V range), 100 kHz low-pass filter and noise
   rejection (the 53132A's most hysteresis); an impedance or level outside
   the counters' range raises `ValueError`.  `set_channel(c, channel)` and
   `set_reference(reference)` set one input or the timebase alone, with no
-  abort or reset; all raise on any setting that reads back differently.
-  `reference()` is the timebase in use.  `read_ti()` is one interval in
-  seconds, or `None` when no pulse came within the measurement timeout
+  abort or reset.  Setters raise `WrongModel` for another model and
+  `ScpiError` if the counter queues an error; nothing is read back, so a
+  level the counter rounds to its step is taken.  Getters read what the
+  counter has: `channel_state(c)` (a `ChannelState`), `arm()`, `function()`
+  (it starts with `TINT`), `reference()` and `reference_auto()`.
+  `read_ti()` is one interval in seconds, or `None` when no pulse came
+  within the measurement timeout
 
 [bench/](bench/) has a script per instrument that exercises it on the bench
 (`uv run python bench/hp_436a.py [RESOURCE]`); the drivers' tests use fakes.
@@ -135,11 +143,11 @@ Manuals are in [third_party/](third_party/); see its
   Keysight InfiniiVision scope measures it on the channel showing that line
   (50% by default, ITU-T G.703 section 19), or at given levels, with each
   channel's input impedance (`--impedance Z1,Z2`, required: it depends on the
-  cabling); verifies every setting, prints each channel's settings and takes
-  a few readings.  `--reference internal|external` also sets the timebase and
+  cabling); prints each channel's settings and takes a few readings; a
+  setting the counter refuses is an error, and none is read back.  `--reference internal|external` also sets the timebase and
   checks an external reference; without it the timebase is left as it is.  `--channel C` sets
-  counter channel C alone, with no abort or reset, and reports what the
-  counter reads back.  The scope gives edge shapes only, not offsets between
+  counter channel C alone, with no abort or reset, and prints it as the
+  counter then has it.  The scope gives edge shapes only, not offsets between
   counters:
   `uv run tic_setup --scope RESOURCE --scope-channels 1,3 --counter RESOURCE
   --model 53132A --impedance 50,1e6 --reference external`

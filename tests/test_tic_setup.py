@@ -134,10 +134,10 @@ def test_main_sets_given_levels_and_reads(
     argv = ["--levels", "1.25,1.5", "--counter", "counter", "--readings", "2"]
     argv += IMPEDANCE
     assert run(monkeypatch, {"counter": counter}, argv) == 0
-    assert "INP1:LEV 1.250" in counter.written
-    assert "INP2:LEV 1.500" in counter.written
+    assert "INP1:LEV 1.25" in counter.written
+    assert "INP2:LEV 1.5" in counter.written
     out = capsys.readouterr().out
-    assert "every setting verified" in out
+    assert "verified" not in out
     assert out.count("TI 1.000000000000e-06 s") == 2
 
 
@@ -170,8 +170,8 @@ def test_main_sets_each_channels_impedance(monkeypatch: pytest.MonkeyPatch) -> N
     counter = fake_counter()
     argv = ["--levels", "1.25,1.5", "--counter", "counter", "--impedance", "50,1e6"]
     assert run(monkeypatch, {"counter": counter}, argv) == 0
-    assert "INP1:IMP 50" in counter.written
-    assert "INP2:IMP 1e+06" in counter.written
+    assert "INP1:IMP 50.0" in counter.written
+    assert "INP2:IMP 1000000.0" in counter.written
 
 
 def test_impedance_has_no_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -243,12 +243,12 @@ def test_main_sets_one_channel_from_its_scope_channel(
     commands = [w for w in counter.written if not w.split(" ", 1)[0].endswith("?")]
     assert not any(w.startswith("INP1:") for w in commands)
     assert "INP2:LEV 1.435" in commands
-    assert "INP2:IMP 1e+06" in commands
+    assert "INP2:IMP 1000000.0" in commands
     for command in ("ABOR", "*RST", "READ?"):
         assert command not in counter.written
     out = capsys.readouterr().out
-    assert "CH2 every setting verified" in out
-    assert "CH2 level: +1.43500000000E+00" in out
+    assert "verified" not in out
+    assert "53230A has CH2 1.435 V, 1e+06 ohm, positive edge, DC coupled" in out
     assert "time interval reads" not in out
 
 
@@ -259,5 +259,5 @@ def test_main_sets_one_channel_at_a_given_level(
     argv = ["--levels", "1.25,1.5", "--counter", "counter", "--channel", "1"]
     argv += IMPEDANCE
     assert run(monkeypatch, {"counter": counter}, argv) == 0
-    assert "INP1:LEV 1.250" in counter.written
+    assert "INP1:LEV 1.25" in counter.written
     assert not any(w.startswith("INP2:") for w in counter.written)
