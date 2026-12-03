@@ -148,6 +148,15 @@ beyond the core drivers: `cal` (cal_rf_sensor), `grab` (keysight_mso_grab), `plo
   the value given, for a setting made once that all else depends on;
   `check_errors()` raises on queued errors (`ScpiError`, or a subclass
   given), `clear_errors()` logs and drops them
+- **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface every swept
+  analyzer implements: `set_sweep()` takes a `Sweep` (frequencies as a
+  `CenterSpan` or a `StartStop`, reference level, detector, and
+  attenuation, resolution and video bandwidth and sweep time, each a value
+  or left to the analyzer), checked against the model's limits before
+  anything is sent; `sweep()` reads what the analyzer has; `take_sweep()`
+  takes one sweep and waits for it, with a bound; `peak()` puts the marker
+  on the highest point and reads it; `trace()` reads the trace, its
+  amplitudes and their frequencies
 - **tic** -- `TimeIntervalCounter`, the base for time-interval counters:
   `configure(measurement)` checks the model, resets and sets every setting
   of a `Measurement`, a channel 1 to channel 2 time interval, armed at once

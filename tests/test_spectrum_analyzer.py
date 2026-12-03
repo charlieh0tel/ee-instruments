@@ -1,0 +1,188 @@
+from typing import Any, Self
+
+import pytest
+
+from ee_instruments.spectrum_analyzer import (
+    AmplitudeUnit,
+    CenterSpan,
+    Detector,
+    Marker,
+    SpectrumAnalyzer,
+    StartStop,
+    Sweep,
+    SweepState,
+    Trace,
+)
+
+# 100 MHz, 1 MHz wide, everything else left to the analyzer.
+SWEEP: dict[str, Any] = {
+    "frequency": CenterSpan(center_hz=100e6, span_hz=1e6),
+    "reference_level_dBm": 0.0,
+    "detector": Detector.NORMAL,
+}
+
+
+class Analyzer(SpectrumAnalyzer):
+    """A model that records the sweeps it is given."""
+
+    FREQUENCY_RANGE_HZ = (0.0, 1e9)
+    MIN_SPAN_HZ = 100.0
+    REFERENCE_LEVEL_RANGE_DBM = (-100.0, 30.0)
+    ATTENUATIONS_DB = (0, 10, 20)
+    RESOLUTION_BANDWIDTHS_HZ = (1e3, 3e3)
+    VIDEO_BANDWIDTHS_HZ = (1e3, 3e3, 10e3)
+    SWEEP_TIME_RANGE_S = (0.05, 100.0)
+    ZERO_SPAN_SWEEP_TIME_RANGE_S = (50e-6, 6000.0)
+
+    def __init__(self) -> None:
+        self.sweeps: list[Sweep] = []
+
+    def open(self) -> Self:
+        return self
+
+    def close(self) -> None:
+        pass
+
+    def preset(self) -> None:
+        pass
+
+    def _set_sweep(self, sweep: Sweep) -> None:
+        self.sweeps.append(sweep)
+
+    def sweep(self) -> SweepState:
+        raise NotImplementedError
+
+    def take_sweep(self, *, timeout_s: float | None = None) -> None:
+        pass
+
+    def peak(self) -> Marker:
+        raise NotImplementedError
+
+    def trace(self) -> Trace:
+        raise NotImplementedError
+
+
+def test_a_center_and_span_has_a_start_and_stop() -> None:
+    frequency = CenterSpan(center_hz=100e6, span_hz=1e6)
+    assert (frequency.start_hz, frequency.stop_hz) == (99.5e6, 100.5e6)
+
+
+def test_a_start_and_stop_has_a_span() -> None:
+    assert StartStop(start_hz=88e6, stop_hz=108e6).span_hz == 20e6
+
+
+def test_a_negative_span_is_refused() -> None:
+    with pytest.raises(ValueError, match="negative"):
+        CenterSpan(center_hz=100e6, span_hz=-1.0)
+
+
+@pytest.mark.parametrize("stop_hz", [88e6, 87e6, float("nan")])
+def test_a_stop_not_above_the_start_is_refused(stop_hz: float) -> None:
+    with pytest.raises(ValueError, match="not above"):
+        StartStop(start_hz=88e6, stop_hz=stop_hz)
+
+
+def test_a_sweeps_state_has_a_center_and_span() -> None:
+    state = SweepState(
+        start_hz=88e6,
+        stop_hz=108e6,
+        reference_level=0.0,
+        unit=AmplitudeUnit.DBM,
+        detector=Detector.NORMAL,
+        attenuation_dB=10.0,
+        resolution_bandwidth_hz=300e3,
+        video_bandwidth_hz=300e3,
+        sweep_time_s=0.05,
+    )
+    assert (state.center_hz, state.span_hz) == (98e6, 20e6)
+
+
+def test_a_traces_frequencies_run_from_start_to_stop() -> None:
+    trace = Trace(
+        start_hz=100.0,
+        stop_hz=200.0,
+        amplitudes=(-10.0, -20.0, -30.0, -40.0, -50.0),
+        unit=AmplitudeUnit.DBM,
+    )
+    assert trace.frequencies_hz == (100.0, 125.0, 150.0, 175.0, 200.0)
+
+
+def test_a_zero_span_traces_frequencies_are_all_the_center() -> None:
+    trace = Trace(
+        start_hz=1e6, stop_hz=1e6, amplitudes=(-10.0, -20.0), unit=AmplitudeUnit.DBM
+    )
+    assert trace.frequencies_hz == (1e6, 1e6)
+
+
+@pytest.mark.parametrize("amplitudes", [(), (-10.0,)])
+def test_a_trace_of_under_two_points(amplitudes: tuple[float, ...]) -> None:
+    trace = Trace(
+        start_hz=1e6, stop_hz=2e6, amplitudes=amplitudes, unit=AmplitudeUnit.DBM
+    )
+    assert trace.frequencies_hz == (1e6,) * len(amplitudes)
+
+
+@pytest.mark.parametrize(
+    ("changes", "match"),
+    [
+        ({"frequency": CenterSpan(center_hz=0.0, span_hz=1e6)}, "not within"),
+        ({"frequency": StartStop(start_hz=999e6, stop_hz=1.001e9)}, "not within"),
+        ({"frequency": CenterSpan(center_hz=1.1e9, span_hz=0.0)}, "not within"),
+        ({"frequency": CenterSpan(center_hz=float("nan"), span_hz=0.0)}, "not within"),
+        ({"frequency": CenterSpan(center_hz=100e6, span_hz=99.0)}, "span"),
+        ({"reference_level_dBm": -100.1}, "reference level"),
+        ({"reference_level_dBm": 30.1}, "reference level"),
+        ({"attenuation_dB": 5}, "attenuation"),
+        ({"attenuation_dB": 30}, "attenuation"),
+        ({"resolution_bandwidth_hz": 2e3}, "resolution bandwidth"),
+        ({"resolution_bandwidth_hz": 10e3}, "resolution bandwidth"),
+        ({"video_bandwidth_hz": 30e3}, "video bandwidth"),
+        ({"sweep_time_s": 0.049}, "sweep time"),
+        ({"sweep_time_s": 100.1}, "sweep time"),
+        (
+            {
+                "frequency": CenterSpan(center_hz=100e6, span_hz=0.0),
+                "sweep_time_s": 49e-6,
+            },
+            "sweep time",
+        ),
+    ],
+)
+def test_a_sweep_outside_the_limits_raises_before_it_is_set(
+    changes: dict[str, Any], match: str
+) -> None:
+    analyzer = Analyzer()
+    with pytest.raises(ValueError, match=match):
+        analyzer.set_sweep(Sweep(**{**SWEEP, **changes}))
+    assert not analyzer.sweeps
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {},
+        {"frequency": StartStop(start_hz=0.0, stop_hz=1e9)},
+        {"frequency": CenterSpan(center_hz=100e6, span_hz=100.0)},
+        {"frequency": CenterSpan(center_hz=1e9, span_hz=0.0)},
+        {"reference_level_dBm": -100.0},
+        {"reference_level_dBm": 30.0},
+        {"attenuation_dB": 0},
+        {"resolution_bandwidth_hz": 3e3, "video_bandwidth_hz": 10e3},
+        {"sweep_time_s": 0.05},
+        {"sweep_time_s": 100.0},
+        # Zero span's own sweep times.
+        {
+            "frequency": CenterSpan(center_hz=100e6, span_hz=0.0),
+            "sweep_time_s": 50e-6,
+        },
+        {
+            "frequency": CenterSpan(center_hz=100e6, span_hz=0.0),
+            "sweep_time_s": 6000.0,
+        },
+    ],
+)
+def test_a_sweep_at_the_limits_is_set(changes: dict[str, Any]) -> None:
+    analyzer = Analyzer()
+    sweep = Sweep(**{**SWEEP, **changes})
+    analyzer.set_sweep(sweep)
+    assert analyzer.sweeps == [sweep]
