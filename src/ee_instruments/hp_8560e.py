@@ -64,14 +64,23 @@ Tried on an 8560E (options 002 and 007, firmware 971024) through an E5810A:
   to -10.8 dBm at every resolution bandwidth, attenuation and reference
   level tried.
 
-- dump_state(): none of its queries changes a setting or lists an error;
-  `MBIAS?`, once among them, left the analyzer tuned from 18 to 26.5 GHz;
-- read_memory(): the configuration memory, 8192 bytes in 86 s, read three
-  times, the same each time from the serial number on.  An answer left
-  unread made the analyzer take no further command until it was read.
+- dump_state() and `dump-state`: none of its queries changes a setting or
+  lists an error; `MBIAS?`, once among them, left the analyzer tuned from
+  18 to 26.5 GHz;
+- read_memory() over both ranges, and `dump-cal`: the configuration
+  memory, 8192 bytes in 86 s, read three times, the same each time from
+  the serial number on.  An answer left unread made the analyzer take no
+  further command until it was read;
+- plot() and `grab`;
+- restore_state() and `restore-state` with the values the analyzer already
+  had, `CNVLOSS` among them, which the user's guide says an analyzer with
+  Option 002 has not.
 
-Not tried: an amplitude unit other than dBm, a sweep
-waiting for an external trigger.
+Not tried: an amplitude unit other than dBm; a sweep waiting for an
+external trigger; `dump-rom` to its end; restore_state() with a value
+other than the analyzer's own, or on an analyzer without Option 002; an
+error that is not a programming error appearing after open(); drain(), and
+open() with an answer left waiting.
 
 The manual has no query for whether the attenuation, a bandwidth or the sweep
 time is coupled (AUTO) or manual, so sweep() does not say.  It gives no
@@ -84,7 +93,7 @@ import json
 import logging
 import re
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Self, TypeVar
@@ -286,6 +295,9 @@ class Restored:
     setting: Setting[float]
     least: float
     most: float
+    # The option an analyzer must have to take it, as ID? lists it; None
+    # for any analyzer.
+    option: str | None = None
 
     @property
     def query(self) -> str:
@@ -318,15 +330,29 @@ class Restored:
 
 # A whole number with no unit.
 WHOLE = in_unit("", _format_whole)
+# Option 002, the tracking generator, as ID? lists it.
+TRACKING_GENERATOR = "002"
 # What restore_state() sets: the reference level calibration (-33 to 33
 # with firmware of 920528 or before), the tracking generator's coarse and
 # fine tracking adjusts, the external mixer's conversion loss.  RLCAL is set
 # but not stored: only the front panel's STORE REF LVL stores it (user's
-# guide, RLCAL).
+# guide, RLCAL).  The user's guide says CNVLOSS is not available with
+# Option 002; the 8560E tried on has it, answers `CNVLOSS?` with 30 and
+# took `CNVLOSS` with that value, so it goes to every analyzer.
 RESTORED = (
     Restored(setting=Setting(header="RLCAL", codec=WHOLE), least=-528, most=528),
-    Restored(setting=Setting(header="SRCCRSTK", codec=WHOLE), least=0, most=255),
-    Restored(setting=Setting(header="SRCFINTK", codec=WHOLE), least=0, most=255),
+    Restored(
+        setting=Setting(header="SRCCRSTK", codec=WHOLE),
+        least=0,
+        most=255,
+        option=TRACKING_GENERATOR,
+    ),
+    Restored(
+        setting=Setting(header="SRCFINTK", codec=WHOLE),
+        least=0,
+        most=255,
+        option=TRACKING_GENERATOR,
+    ),
     Restored(setting=Setting(header="CNVLOSS", codec=in_unit("DB")), least=15, most=60),
 )
 SERIAL_QUERY = "SER?"
@@ -611,6 +637,11 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         """The model number and the options installed."""
         return self.query(IDENTITY)
 
+    def options(self) -> frozenset[str]:
+        """The options installed, as ID? lists them after the model
+        number: `HP8560E,002,007`."""
+        return frozenset(self.identity().split(SEPARATOR)[1:])
+
     def serial_number(self) -> str:
         return self.query(SERIAL_NUMBER)
 
@@ -794,11 +825,14 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         return answers
 
     def restore_state(self, dumped: Mapping[str, object]) -> None:
-        """Set RESTORED's values as a dump_state() has them.  Raises
-        ValueError, before any of them is sent, for a dump of another
-        analyzer, by its serial number, or one lacking a value or holding
-        one that is no number in the command's range."""
-        commands = calibration_commands(dumped)
+        """Set RESTORED's values as a dump_state() has them, but for those
+        of an option the analyzer has not (ID?), which are passed over.
+        Raises ValueError for a dump holding a value that is no number in
+        its command's range, before anything is sent, and for a dump of
+        another analyzer, by its serial number, or one lacking a value,
+        before any value is sent."""
+        check_values(dumped)
+        commands = calibration_commands(dumped, self.options())
         if (serial := self.serial_number()) != dumped.get(SERIAL_QUERY):
             raise ValueError(
                 f"the dump is of serial number {dumped.get(SERIAL_QUERY)},"
@@ -818,10 +852,26 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         )
 
 
-def calibration_commands(dumped: Mapping[str, object]) -> list[str]:
-    """The commands that set RESTORED's values as a dump has them.  Raises
-    ValueError as Restored.command() does."""
-    return [restored.command(dumped) for restored in RESTORED]
+def restored(options: Collection[str]) -> list[Restored]:
+    """Those of RESTORED an analyzer with these options takes."""
+    return [r for r in RESTORED if r.option is None or r.option in options]
+
+
+def check_values(dumped: Mapping[str, object]) -> None:
+    """Raises ValueError for a dump holding, for any of RESTORED, a value
+    that is no number in its command's range."""
+    for value in RESTORED:
+        if dumped.get(value.query) is not None:
+            value.command(dumped)
+
+
+def calibration_commands(
+    dumped: Mapping[str, object], options: Collection[str]
+) -> list[str]:
+    """The commands that set, as a dump has them, those of RESTORED's
+    values an analyzer with these options takes.  Raises ValueError as
+    Restored.command() does."""
+    return [r.command(dumped) for r in restored(options)]
 
 
 def _identify(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -916,10 +966,16 @@ def _restorestate(analyzer: HP8560E, args: argparse.Namespace) -> None:
     dumped = json.loads(args.file.read_text(encoding="ascii"))
     if not isinstance(dumped, dict):
         raise ValueError(f"{args.file} is not a dump-state file")
-    calibration_commands(dumped)
-    for restored in RESTORED:
-        has = analyzer.query(restored.setting.query())
-        print(f"{restored.setting.header}: has {has}, dump {dumped[restored.query]}")
+    check_values(dumped)
+    options = analyzer.options()
+    calibration_commands(dumped, options)
+    for value in RESTORED:
+        header = value.setting.header
+        if value not in restored(options):
+            print(f"{header}: passed over, the analyzer has no Option {value.option}")
+            continue
+        has = analyzer.query(value.setting.query())
+        print(f"{header}: has {has}, dump {dumped[value.query]}")
     analyzer.restore_state(dumped)
     print("set; store RLCAL at the front panel: CAL, REF LVL ADJ, STORE REF LVL")
 
