@@ -18,10 +18,8 @@ from ee_instruments.scpi import (
     FLOAT,
     INT,
     Codec,
-    Numeric,
     Parameter,
     ScpiInstrument,
-    Setting,
     keyword,
     same_keyword,
 )
@@ -29,8 +27,6 @@ from ee_instruments.scpi import (
 # A parameter's value.
 T = TypeVar("T")
 
-# A value set and verified reads back rounded.
-ROUNDED = Numeric(rel_tol=1e-6)
 # A function's default last node, which a meter may leave out of its answer:
 # the 34401A family reads back "VOLT" for VOLTage:DC.
 DEFAULT_NODE = ":DC"
@@ -91,13 +87,6 @@ class Terminals(StrEnum):
 def readings(answer: str) -> list[float]:
     """READ? or FETCh?'s comma-separated readings."""
     return [float(reading) for reading in answer.split(",")]
-
-
-def function_setting(function: str) -> Setting:
-    """Selects a SENSe function, named in SCPI's mixed case, and checks it."""
-    return Setting(
-        "function", f":SENS:FUNC '{function}'", ":SENS:FUNC?", function, same_function
-    )
 
 
 def _quoted(function: Function) -> str:

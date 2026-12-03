@@ -375,7 +375,9 @@ def test_keithley_2015_distortion() -> None:
 
 def test_keithley_2015_at_a_given_frequency_in_percent() -> None:
     k, resource = opened(Keithley2015)
-    k.configure_distortion(Distortion.THD, DistortionUnit.PERCENT, fundamental=1000.0)
+    k.configure_distortion(
+        Distortion.THD, unit=DistortionUnit.PERCENT, fundamental=1000.0
+    )
     assert ":SENS:DIST:FREQ 1000.0" in resource.written
     assert ":UNIT:DIST PERCent" in resource.written
     assert ":SENS:DIST:FREQ:AUTO OFF" in resource.written
@@ -486,3 +488,15 @@ def test_hp_34401a_statistics() -> None:
     assert dmm.statistics() == Statistics(
         minimum=-1e-3, maximum=2e-3, mean=5e-4, count=109846
     )
+
+
+def test_keithley_2015_distortion_reads_nothing_back() -> None:
+    k, resource = opened(Keithley2015)
+    k.configure_distortion(Distortion.SINAD, fundamental=1000.0)
+    assert not any(w.endswith("?") and w.startswith(":") for w in resource.written)
+
+
+def test_keithley_2015_fundamental() -> None:
+    k, resource = opened(Keithley2015)
+    resource.answers[":SENS:DIST:FREQ?"] = "+1.00000000E+03"
+    assert k.fundamental_hz() == 1000.0
