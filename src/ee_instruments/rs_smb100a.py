@@ -4,9 +4,10 @@ A setter sends its commands and raises ScpiError if the generator queues an
 error; nothing is read back.  The getters read what the generator has.
 Commands are from the operating manual, 1407.0806.32.
 
-Tried on an SMB100A (option SMB-B120, firmware 4.20.028.58) at GPIB address
-28 on an 82357B adapter: identity, the getters, frequency, level, output on
-and off, set_fm() and fm(), the range refusals, a serial poll and local().
+Tried on an SMB100A (option SMB-B120, firmware 4.20.028.58) over the LAN
+(VXI-11, the default resource) and at GPIB address 28 on an 82357B
+adapter, the same on each: identity, the getters, frequency, level, output
+on and off, set_fm() and fm(), the range refusals, a serial poll and local().
 A setter takes about 50 ms and a getter 8 ms.  At a 100 MHz carrier an LF
 rate of 5 MHz was refused (-222, "Data out of range") and a deviation of
 1 MHz was refused (-221, "Settings conflict"), each raised as ScpiError;
@@ -15,8 +16,10 @@ as 50 MHz, so a deviation beyond the carrier's limit is not always
 refused: fm() shows what the generator has.  The first level below
 -120 dBm after one at or above it queued -221, "Settings conflict;Level
 Underrange", and was taken all the same (`:POW?` answered it; the lowest
-is -145 dBm): set_power() logs that and does not raise.  Not tried: over the LAN or
-USB as the driver is now; system_preset() and reset().
+is -145 dBm): set_power() logs that and does not raise.  A read with
+nothing to say is a TimeoutError after the timeout, and settle() then has
+the generator answering.  Not tried: over USB; system_preset() and
+reset().
 """
 
 import logging
