@@ -23,7 +23,6 @@ from ee_instruments.scpi import (
     keyword,
     on_off,
     same_boolean,
-    same_fields,
     same_keyword,
     same_text,
     starts_with,
@@ -260,10 +259,6 @@ def test_apply_raises_on_a_refused_setting() -> None:
         (same_boolean, "OFF", "maybe", False),
         (starts_with, "TINT", '"TINT (@1),(@2)"', True),
         (starts_with, "TINT", '"FREQ (@1)"', False),
-        (same_fields, "THR,PERC,90,50,10", "THR,PERC,+90.0,+50.0,+10.0", True),
-        (same_fields, "THR,PERC,90,50,10", "THR,PERC,+80.0,+50.0,+20.0", False),
-        (same_fields, "THR,PERC,90,50,10", "THR,ABS,+90.0,+50.0,+10.0", False),
-        (same_fields, "THR,PERC,90,50,10", "THR,PERC,+90.0,+50.0", False),
     ],
 )
 def test_comparisons(

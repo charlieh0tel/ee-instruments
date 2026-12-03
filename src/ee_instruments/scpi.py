@@ -142,15 +142,6 @@ def same_boolean(expected: str, actual: str) -> bool:
 EXACT = Numeric()
 
 
-def same_fields(expected: str, actual: str) -> bool:
-    """Comma-separated fields, each the same number or, failing that, the
-    same text: `PERC,90,50,10` matches `PERC,+90.0,+50.0,+10.0`."""
-    want, got = expected.split(","), actual.split(",")
-    return len(want) == len(got) and all(
-        EXACT(w, g) or same_text(w, g) for w, g in zip(want, got, strict=True)
-    )
-
-
 @dataclass(frozen=True)
 class Codec(Generic[T]):
     """How a value is written in a command and read from an answer.  Each
