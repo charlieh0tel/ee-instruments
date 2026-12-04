@@ -94,6 +94,20 @@ In `hp/`.
                              keysight.com serves it (asset 9018-05720).
                              HP-IB programming for the 8753A.
                              SHA-256 6895b2707e2449d93b19e0fd5245ab434f25ee08afb739e56cd968d5589c3e29.
+  08753-90022.pdf            "8753A Network Analyzer On-Site Service
+                             Manual", manual part number 08753-90022,
+                             June 1986, scanned, as Agilent's website
+                             served it.  Service, adjustments and
+                             performance tests of the analyzer hp_8753a
+                             drives.
+                             SHA-256 8e59655e347d930dfdebdb3631a4432af584a0b4ba9dab24bc28432b0e6c2753.
+  08753-90169.pdf            "HP 8753A Network Analyzer, HP 8753B
+                             Network Analyzer Schematics and
+                             Component-Level Documentation", part
+                             number 08753-90169, scanned.  Parts lists,
+                             component locations and schematics of the
+                             analyzer's assemblies.
+                             SHA-256 1c5f7bd6d126eba953183b2021aa8651529fdfa8462ac88af7fc6f12695a00a4.
   8662a-quick-reference-guide.pdf
                              "HP 8662A Synthesized Signal Generator
                              Quick Reference Guide", scanned.
@@ -236,6 +250,13 @@ In `keysight/`.
   5991-1103EN.pdf            "InfiniiVision 4000 X-Series Oscilloscopes"
                              data sheet, 5991-1103EN, January 7, 2025.
                              SHA-256 262c7f1dd90c02656ea70f90a5f443e79586fbdc8fc91e25d6a245088ba9d988.
+  85046-90001.pdf            "Agilent Technologies 85046A/B S-Parameter
+                             Test Set Operating and Service Manual",
+                             manufacturing part number 85046-90001,
+                             April 1999, as keysight.com serves it
+                             (asset 9018-40801).  The test set used
+                             with the 8753A.
+                             SHA-256 8a2e562b9d491fa39e68e61c41887b649fe7f2c1903fb741455148d3481d4bca.
   85629-90036.pdf            "Agilent Technologies 85629B Test and
                              Adjustment Module Installation, Operation,
                              and Service Guide", manufacturing part
