@@ -402,7 +402,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   (`GPIB0=MY64433027,GPIB1=MY51234567`; without it, in the order of
   their serial numbers); any other name (`TCPIP::...`, `USB0::...`) is
   pyvisa-py's (`"@py"`).  Resources of one backend share its manager.
-  No command is tried on an adapter through it
+  Tried through it: `Keithley2015` and `RhodeSchwarzSMB100A` on an
+  adapter; no command or bench script
 - **vxi11_link** -- what pyvisa-py's VXI-11 session leaves out.  `local()`
   is `device_local` for a resource's link.  The abort channel is for a
   resource behind
@@ -518,8 +519,9 @@ the timeouts and what was tried on the adapters.
   backend on the fake adapter the package ships
   (`pyvisa_agilent82357.testing`)
 - Tried on an adapter with this repository's drivers: `rs_smb100a` on an
-  SMB100A at address 28 on an 82357B.  Not tried: any other driver, an
-  82357A, any command or bench script through `resource_manager()`
+  SMB100A at address 28 on an 82357B, and `keithley_2015` on a 2015 at
+  address 22 on an 82357A.  Not tried: any other driver, any command or
+  bench script through `resource_manager()`
 
 ## Time-Interval Counter Tools
 
