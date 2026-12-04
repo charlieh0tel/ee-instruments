@@ -478,6 +478,17 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   `GatewayLink.abort()` calls `device_abort` for the resource's link.
   `scpi` imports this module only when it uses it; it uses pyvisa-py's
   internals, so pyvisa-py is held to 0.8 (`pyproject.toml`).
+- **usb488_link** -- what pyvisa-py's USB instrument
+  (`USB0::...::INSTR`) leaves out, by USB488 class requests: `local()` is
+  GO_TO_LOCAL and `status_byte()` is READ_STATUS_BYTE, the status byte
+  read from the interrupt-IN endpoint, or from the answer for an
+  interface that has none.  Each asks the interface's capabilities
+  first, once for a resource; any other resource is told apart and sent
+  nothing.  No device clear: USBTMC's INITIATE_CLEAR left an SMB100A
+  refusing every write until its USB cable was replugged (the module's
+  docstring).  It uses pyvisa-py's internals, as `vxi11_link` does.  The
+  requests were sent by hand to an SMB100A; the module is not yet tried
+  on an instrument
   **The abort is not tried on a gateway**; the module's docstring lists what to check
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface every swept
   analyzer implements: `set_sweep()` takes a `Sweep` (frequencies as a
