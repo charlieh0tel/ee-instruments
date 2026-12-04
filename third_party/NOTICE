@@ -94,6 +94,14 @@ In `hp/`.
                              keysight.com serves it (asset 9018-05720).
                              HP-IB programming for the 8753A.
                              SHA-256 6895b2707e2449d93b19e0fd5245ab434f25ee08afb739e56cd968d5589c3e29.
+  08753-60067-schematic.pdf  A9 CPU assembly schematic, HP part number
+                             08753-60067 (8753B), drawing D-08753-60067-1,
+                             two sheets.  Also in 08753-90169.pdf.
+                             SHA-256 6d676cbad3fcbe4a9ba9c2d64297ab54f7b1fab96352229fefa30795b2831fe2.
+  08753-60079-schematic.pdf  A9 CPU assembly schematic, HP part number
+                             08753-60079 (8753A), drawing D-08753-60079-1,
+                             two sheets.  Also in 08753-90169.pdf.
+                             SHA-256 68ca09e531e7d4cbf9b03e3a5df8eb7c7ed58ec7e689d27db1804b45210ea698.
   08753-90022.pdf            "8753A Network Analyzer On-Site Service
                              Manual", manual part number 08753-90022,
                              June 1986, scanned, as Agilent's website
