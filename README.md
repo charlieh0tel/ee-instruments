@@ -424,8 +424,7 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   Underrange" notice is logged, not raised.
   Tried on an SMB100A over the LAN, over GPIB on an 82357B adapter and
   over USB; over USB there is no device clear, and `serial_poll()` and
-  `local()` (`usb488_link`) are not yet tried on the generator through
-  the driver
+  `local()` are USB488 class requests (`usb488_link`)
 - **signal_generator** -- `SignalGenerator`, the interface every generator
   implements: frequency, power, output and internal FM, each model's ranges checked
   before anything is sent
@@ -453,8 +452,7 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   to its front panel (the resource's `local()`, pyvisa's
   `control_ren()` with go to local for a GPIB instrument, VXI-11's
   `device_local`, or USB488's GO_TO_LOCAL for a pyvisa-py USB
-  instrument), logged and not done where the resource cannot; the two
-  over USB are not yet tried on an instrument; `set()`
+  instrument), logged and not done where the resource cannot; `set()`
   sends commands, waits and raises on a refusal, with nothing read back; a
   `Parameter` is a
   header and a `Codec` (`FLOAT`, `INT`, `BOOL`, `keyword(Enum)`) that makes
@@ -493,8 +491,9 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   nothing.  No device clear: USBTMC's INITIATE_CLEAR left an SMB100A
   refusing every write until its USB cable was replugged (the module's
   docstring).  `scpi` imports this module only when it uses it; it uses
-  pyvisa-py's internals, as `vxi11_link` does.  The requests were sent
-  by hand to an SMB100A; the module is not yet tried on an instrument
+  pyvisa-py's internals, as `vxi11_link` does.  Tried on an SMB100A through `rs_smb100a`: the
+  status byte (0x04 with an error queued, 0 once it was read; about 90
+  polls a second) and go to local
   **The abort is not tried on a gateway**; the module's docstring lists what to check
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface every swept
   analyzer implements: `set_sweep()` takes a `Sweep` (frequencies as a

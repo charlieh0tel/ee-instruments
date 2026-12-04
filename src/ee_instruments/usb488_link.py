@@ -48,9 +48,11 @@ local() asks the capabilities for bit 1 before GO_TO_LOCAL, and
 status_byte() for bit 2 before READ_STATUS_BYTE; they are read once for a
 resource.
 
-Through local() and status_byte() nothing is tried on an instrument: the
-requests above were sent by hand.  Not tried at all, and written from the
-standard: the status byte of an interface with no interrupt-IN endpoint.
+Tried on the SMB100A through scpi.Connection: status_byte() read 0x04 with
+an error queued and 0 once it was read, about 90 times a second, and
+local() was answered success (sent by hand it put the generator back to
+its front panel).  Not tried, and written from the standard: the status
+byte of an interface with no interrupt-IN endpoint.
 
 pyproject.toml holds pyvisa-py to the versions this is read against, and
 scpi imports this module only when it uses it.

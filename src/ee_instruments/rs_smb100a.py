@@ -21,11 +21,10 @@ nothing to say is a TimeoutError after the timeout, and settle() then has
 the generator answering.  Over USB (`USB0::0x0AAD::0x0054::<serial>::0::INSTR`,
 pyvisa-py) the same was tried and the same seen, but for the device clear,
 the serial poll and local(), which pyvisa-py's USB instrument has not:
-open() and settle() log that there is no clear, and the generator stayed
-in remote until LOCAL was pressed.  Over USB serial_poll() and local() are
-USB488 class requests (usb488_link), which the generator answered when
-sent by hand: not yet tried on the generator through the driver.  Not
-tried: system_preset() and reset().
+open() and settle() log that there is no clear.  Over USB serial_poll() and local() are
+USB488 class requests (usb488_link), tried through the driver: the status
+byte was 0x04 with an error queued and 0 once it was read, and local()
+was answered success.  Not tried: system_preset() and reset().
 """
 
 import logging
