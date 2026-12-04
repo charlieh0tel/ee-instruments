@@ -20,18 +20,30 @@ number, options and calibration constants.  That thread's author was not sure
 whether the range is the EEROM itself or the processor's copy of it; this
 backup does not settle it.
 
-What is in it:
-  0xFF0000-0xFF0012  19 bytes of data, the rest of the first 3.7 KiB 0xFF
-  0xFF0EB4-0xFF101F  data including the text "FREE"; at 0xFF1000 the serial
-                     number "3517A01898" and at 0xFF100C "HP8560E,002,007,UK6"
-  0xFF1058-0xFF18CF  data including runs of three-byte entries (00 0A 1A,
-                     00 0A 0F, ...), as the thread describes the flatness
-                     data: a band byte and a two-byte DAC value
-  0xFF1FFE           one byte
-Read again an hour later, three bytes differed, all below 0xFF1000
-(0xFF0FD1, 0xFF0FE3 and 0xFF0FF5, each 0x9C then 0xA1); everything from
-the serial number at 0xFF1000 on was the same.  So the part below 0xFF1000
-is working memory, and the part from 0xFF1000 the EEROM's contents.
+What is in it (the bytes checked here against the layout the hp8560e
+project reads from the firmware's EEROM routines; the whole range is EEROM):
+  0xFF0000           CRT focus (0x47); 0xFF0001 intensity (0xFF)
+  0xFF0002-0xFF000D  HP-IB address (11), printer address (5) and plotter
+                     address (5), each a 16-bit word followed by its
+                     complement
+  0xFF000E           reference level calibration (0xFFE7, -25)
+  0xFF0EB4-0xFF0FC9  a saved instrument state, including the text "FREE"
+  0xFF0FCA, 0xFF0FDC, 0xFF0FEE
+                     three copies of the elapsed time, nine 16-bit words
+                     each: the slot in use (3 in the first copy, 0xFFFF in
+                     the other two), then eight slots, here 8200, 16400,
+                     19100 and five zeros
+  0xFF1000           the serial number "3517A01898"; 0xFF100C
+                     "HP8560E,002,007,UK6"
+  0xFF1058-0xFF18CF  mixer bias (00 75 14 61 2E 2E at 0xFF1058), LO drive,
+                     and from 0xFF108A the flatness table, three-byte
+                     entries of a 16-bit DAC value and one more byte
+  0xFF1FFE           one byte (0xAA), which the firmware writes to test
+                     that writing is enabled
+Read again later, three bytes differed: 0xFF0FD1, 0xFF0FE3 and 0xFF0FF5,
+each 0x9C then 0xA1.  They are the low byte of slot 3 of the elapsed time
+in each copy, 19100 then 19105.  The time between the two readings was
+noted as an hour; the counter's unit is not checked.
 
 The EEROM holds the frequency response correction (RF gain DAC values), the
 LO distribution amplifier's DAC values, the elapsed time, focus and
