@@ -41,8 +41,8 @@ So status_byte() reads and drops what the interrupt endpoint holds, with a
 short timeout, before each request, takes 0x20 to mean that again and a new
 request, and always reads the packet it asked for.  Service request
 packets (`81 <status byte>`) are dropped with the rest: nothing here reads
-them.  For an interface with no interrupt-IN endpoint, USB488 (rev. 1.0,
-4.3.1) puts the status byte in the third byte of the answer.
+them.  For an interface with no interrupt-IN endpoint, USB488 (rev. 1.0)
+puts the status byte in the third byte of the answer.
 
 local() asks the capabilities for bit 1 before GO_TO_LOCAL, and
 status_byte() for bit 2 before READ_STATUS_BYTE; they are read once for a
@@ -56,7 +56,7 @@ pyproject.toml holds pyvisa-py to the versions this is read against, and
 scpi imports this module only when it uses it.
 
 NO DEVICE CLEAR, and none is to be added from the standard alone.
-USBTMC's (rev. 1.0, 4.2.1.6 and 4.2.1.7) was tried on the SMB100A as the
+USBTMC's (rev. 1.0) was tried on the SMB100A as the
 standard has it: INITIATE_CLEAR (bRequest 5), CHECK_CLEAR_STATUS (6) until
 it is no longer pending, then the bulk-OUT halt cleared.  Every step
 answered success, and the generator then refused every bulk-OUT write
@@ -117,7 +117,9 @@ _STATUS_BYTE_LENGTH = 3
 _GO_TO_LOCAL_LENGTH = 1
 
 # How long a read of the interrupt endpoint waits for a stale packet, ms.
-DRAIN_TIMEOUT_MS = 50
+DRAIN_TIMEOUT_MS = 10
+# How long the packet with the status byte is waited for, ms.
+NOTIFY_TIMEOUT_MS = 1000
 # The most interrupt packets dropped before a request, and the most that
 # are not the one asked for dropped after it.
 MAX_STALE = 16
@@ -272,7 +274,7 @@ def _read_status_byte(interface: Any) -> int:
             )
         if endpoint is None:
             return in_answer
-        return _notified(endpoint, tag, interface.timeout)
+        return _notified(endpoint, tag, NOTIFY_TIMEOUT_MS)
     raise OSError(
         f"USB488 READ_STATUS_BYTE: interrupt endpoint busy, {STATUS_TRIES} times"
     )

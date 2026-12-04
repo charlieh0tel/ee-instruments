@@ -27,6 +27,7 @@ from ee_instruments.usb488_link import (
     CAPABILITY_USB488,
     DRAIN_TIMEOUT_MS,
     MAX_STALE,
+    NOTIFY_TIMEOUT_MS,
     STATUS_TRIES,
     Request,
     local,
@@ -112,7 +113,7 @@ def test_the_status_byte_comes_on_the_interrupt_endpoint() -> None:
     ]
     assert interface.usb_intr_in is not None
     # The drain, which found nothing, then the packet.
-    assert interface.usb_intr_in.timeouts == [DRAIN_TIMEOUT_MS, TIMEOUT_MS]
+    assert interface.usb_intr_in.timeouts == [DRAIN_TIMEOUT_MS, NOTIFY_TIMEOUT_MS]
     assert not interface.usb_intr_in.packets
 
 
@@ -149,7 +150,10 @@ def test_a_busy_interrupt_endpoint_is_drained_and_asked_again() -> None:
     assert [transfer.request for transfer in asked] == [READ_STATUS_BYTE] * 3
     assert [transfer.value for transfer in asked] == [2, 3, 4]
     assert interface.usb_intr_in is not None
-    assert interface.usb_intr_in.timeouts == [*[DRAIN_TIMEOUT_MS] * 3, TIMEOUT_MS]
+    assert interface.usb_intr_in.timeouts == [
+        *[DRAIN_TIMEOUT_MS] * 3,
+        NOTIFY_TIMEOUT_MS,
+    ]
 
 
 def test_an_interrupt_endpoint_that_stays_busy_raises() -> None:
