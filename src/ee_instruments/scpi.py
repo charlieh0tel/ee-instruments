@@ -47,9 +47,17 @@ vxi11_link's docstring says what to check.  A raw socket, a USB resource,
 an instrument's own LAN port and the 82357 adapter, which aborts a
 timed-out read itself, have none, and get the device clears alone.
 
-vxi11_link is written against pyvisa-py's internals, so it is imported only
-when it is used; if it cannot be imported, that is logged and the resource
-gets no abort channel and no go to local.
+pyvisa-py's USB instrument has no device clear, no serial poll and no go
+to local.  The last two are USB488 class requests (usb488_link), not yet
+tried on an instrument through this module.  There is no device clear
+over USB, and usb488_link's docstring says why none is to be added:
+clear() logs that and sends nothing.
+
+vxi11_link and usb488_link are written against pyvisa-py's internals, so
+each is imported only when it is used; if one cannot be imported, that is
+logged and the resource gets nothing of it: no abort channel and no go to
+local for a VXI-11 resource, no go to local and no serial poll for a USB
+one.
 """
 
 import importlib
@@ -72,8 +80,10 @@ from pyvisa.resources import GPIBInstrument
 
 logger = logging.getLogger(__name__)
 
-# The module written against pyvisa-py's internals.
+# The modules written against pyvisa-py's internals: its VXI-11 session's
+# and its USB instrument's.
 VXI11_LINK = "ee_instruments.vxi11_link"
+USB488_LINK = "ee_instruments.usb488_link"
 
 MS_PER_S = 1000
 # VISA errors meaning the instrument gave no answer; the I/O error is also
@@ -446,12 +456,25 @@ class Connection:
 
     def serial_poll(self) -> int:
         """The status byte, by a serial poll: nothing is sent to the
-        instrument's parser and no output of its is read.  Raises TypeError
-        for a resource that has no serial poll."""
+        instrument's parser and no output of its is read.  For a pyvisa-py
+        USB instrument, whose resource does not support it, by USB488's
+        READ_STATUS_BYTE (usb488_link), which raises OSError if the
+        instrument does not answer.  Raises TypeError for a resource that
+        has no serial poll."""
         resource = self._resource()
         if not isinstance(resource, PolledResource):
             raise TypeError(f"{self.resource_name}: no serial poll")
-        return resource.read_stb()
+        try:
+            return resource.read_stb()
+        except pyvisa.errors.VisaIOError as error:
+            if error.error_code != StatusCode.error_nonsupported_operation:
+                raise
+            if (link := _internals(USB488_LINK)) is None:
+                raise
+            status: int | None = link.status_byte(resource)
+            if status is None:
+                raise
+            return status
 
     def query(self, command: str) -> str:
         self.write(command)
@@ -475,14 +498,19 @@ class Connection:
         """The instrument back to its front panel (GPIB's go to local),
         by the resource's local() if it has one, by pyvisa's control_ren()
         for a GPIB instrument (the instrument addressed, then GTL; REN
-        stays), or VXI-11's device_local for a pyvisa-py VXI-11 resource.
-        Any other resource cannot: that is logged and nothing is sent."""
+        stays), VXI-11's device_local for a pyvisa-py VXI-11 resource, or
+        USB488's GO_TO_LOCAL for a pyvisa-py USB instrument that accepts
+        it.  Any other resource cannot: that is logged and nothing is
+        sent."""
         resource = self._resource()
         if isinstance(resource, Localizable):
             resource.local()
         elif isinstance(resource, GPIBInstrument):
             resource.control_ren(RENLineOperation.address_gtl)
-        elif (link := _internals(VXI11_LINK)) is None or not link.local(resource):
+        elif not any(
+            (link := _internals(module)) is not None and link.local(resource)
+            for module in (VXI11_LINK, USB488_LINK)
+        ):
             logger.warning(
                 "%s: the resource cannot go to local; left as it is",
                 self.resource_name,

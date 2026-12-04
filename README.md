@@ -423,7 +423,9 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   -120 dBm on the one tried) is taken, and the generator's "Level
   Underrange" notice is logged, not raised.
   Tried on an SMB100A over the LAN, over GPIB on an 82357B adapter and
-  over USB
+  over USB; over USB there is no device clear, and `serial_poll()` and
+  `local()` (`usb488_link`) are not yet tried on the generator through
+  the driver
 - **signal_generator** -- `SignalGenerator`, the interface every generator
   implements: frequency, power, output and internal FM, each model's ranges checked
   before anything is sent
@@ -433,9 +435,9 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   of any command language, which supplies `errors()` and `wait()`, and
   `ScpiInstrument`, the base for SCPI drivers: device clear,
   stale-output flush and error-queue drain on open (over USB pyvisa-py
-  has no device clear, serial poll or go to local: the clear is logged
-  and left out, seen on an SMB100A; a USB instrument needs a udev rule
-  for its vendor and product ID); `reset()` (`*RST`,
+  has no device clear: the clear is logged and left out, seen on an
+  SMB100A, and `usb488_link` says why none is added; a USB instrument
+  needs a udev rule for its vendor and product ID); `reset()` (`*RST`,
   waited for); `settle()`, after a timed-out read, aborts the pending
   operation where the resource can (its own `abort()`, or, for a driver
   whose `ABORT_CHANNEL` is true, `vxi11_link`), then a device
@@ -445,10 +447,14 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   resource; every I/O error of a read is raised as `TimeoutError`;
   `read_bytes()` reads a count of bytes as they come and
   `write_bytes()` sends bytes as they are; `serial_poll()` reads the
-  status byte of a resource that has one; `local()` returns the instrument
+  status byte of a resource that has one, and of a pyvisa-py USB
+  instrument by USB488's READ_STATUS_BYTE (`usb488_link`); `local()`
+  returns the instrument
   to its front panel (the resource's `local()`, pyvisa's
-  `control_ren()` with go to local for a GPIB instrument, or VXI-11's
-  `device_local`), logged and not done where the resource cannot; `set()`
+  `control_ren()` with go to local for a GPIB instrument, VXI-11's
+  `device_local`, or USB488's GO_TO_LOCAL for a pyvisa-py USB
+  instrument), logged and not done where the resource cannot; the two
+  over USB are not yet tried on an instrument; `set()`
   sends commands, waits and raises on a refusal, with nothing read back; a
   `Parameter` is a
   header and a `Codec` (`FLOAT`, `INT`, `BOOL`, `keyword(Enum)`) that makes
@@ -486,9 +492,9 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   first, once for a resource; any other resource is told apart and sent
   nothing.  No device clear: USBTMC's INITIATE_CLEAR left an SMB100A
   refusing every write until its USB cable was replugged (the module's
-  docstring).  It uses pyvisa-py's internals, as `vxi11_link` does.  The
-  requests were sent by hand to an SMB100A; the module is not yet tried
-  on an instrument
+  docstring).  `scpi` imports this module only when it uses it; it uses
+  pyvisa-py's internals, as `vxi11_link` does.  The requests were sent
+  by hand to an SMB100A; the module is not yet tried on an instrument
   **The abort is not tried on a gateway**; the module's docstring lists what to check
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface every swept
   analyzer implements: `set_sweep()` takes a `Sweep` (frequencies as a

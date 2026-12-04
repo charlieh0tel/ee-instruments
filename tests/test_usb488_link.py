@@ -1,9 +1,12 @@
 import inspect
 import logging
+import subprocess
+import sys
 
 import pytest
+import pyvisa
 import usb.core
-from fake_scpi import FakeResource
+from fake_scpi import FakeManager, FakeResource
 from fake_usb488 import (
     FAILED,
     GET_CAPABILITIES,
@@ -15,8 +18,10 @@ from fake_usb488 import (
     FakeUsbtmc,
     Transfer,
 )
+from pyvisa.constants import StatusCode
 
 from ee_instruments import usb488_link
+from ee_instruments.scpi import USB488_LINK, Connection, ScpiInstrument
 from ee_instruments.usb488_link import (
     CAPABILITY_REN_CONTROL,
     CAPABILITY_USB488,
@@ -28,6 +33,7 @@ from ee_instruments.usb488_link import (
     status_byte,
 )
 
+RESOURCE = "USB0::0x0AAD::0x0054::000000::0::INSTR"
 # What the fake USBTMC object has for its timeout, ms.
 TIMEOUT_MS = 2000
 # A status byte with EAV (bit 2) and MSS (bit 6).
@@ -274,3 +280,136 @@ def test_no_request_is_a_clear() -> None:
     source = inspect.getsource(usb488_link)
     assert source.count("ctrl_transfer") == 1
     assert "ctrl_transfer" in inspect.getsource(usb488_link._request)
+
+
+def connected(interface: FakeUsbtmc) -> Connection:
+    return Connection(FakeManager(FakeUsbResource(interface)), RESOURCE).open()
+
+
+def test_connection_local_is_go_to_local() -> None:
+    interface = FakeUsbtmc()
+    connection = connected(interface)
+    connection.local()
+    assert interface.usb_dev.requests() == [GET_CAPABILITIES, GO_TO_LOCAL]
+    assert interface.usb_dev.remote is False
+
+
+def test_connection_local_logs_that_an_interface_without_it_cannot(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    interface = FakeUsbtmc(capabilities=CAPABILITY_USB488)
+    connected(interface).local()
+    assert interface.usb_dev.requests() == [GET_CAPABILITIES]
+    assert "no GO_TO_LOCAL" in caplog.text
+    assert f"{RESOURCE}: the resource cannot go to local" in caplog.text
+
+
+def test_connection_local_raises_a_transfer_s_error() -> None:
+    interface = FakeUsbtmc()
+    interface.usb_dev.fails = True
+    with pytest.raises(usb.core.USBError):
+        connected(interface).local()
+
+
+def test_connection_serial_poll_is_read_status_byte() -> None:
+    interface = FakeUsbtmc()
+    interface.usb_dev.status_byte = STATUS_BYTE
+    connection = connected(interface)
+    resource = connection.inst
+    assert isinstance(resource, FakeUsbResource)
+    assert connection.serial_poll() == STATUS_BYTE
+    assert interface.usb_dev.requests() == [GET_CAPABILITIES, READ_STATUS_BYTE]
+    assert resource.written == []
+
+
+def test_connection_serial_poll_of_status_byte_zero() -> None:
+    assert connected(FakeUsbtmc(interrupt=False)).serial_poll() == 0
+
+
+def test_connection_serial_poll_raises_a_transfer_s_error() -> None:
+    interface = FakeUsbtmc()
+    interface.usb_dev.fails = True
+    with pytest.raises(usb.core.USBError):
+        connected(interface).serial_poll()
+
+
+def test_connection_serial_poll_is_not_supported_where_usb488_cannot(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    not_488_2 = FakeUsbtmc(capabilities=CAPABILITY_REN_CONTROL)
+    unexpected = FakeUsbtmc()
+    del unexpected.usb_dev
+    for interface in (not_488_2, unexpected):
+        with pytest.raises(pyvisa.errors.VisaIOError) as raised:
+            connected(interface).serial_poll()
+        assert raised.value.error_code == StatusCode.error_nonsupported_operation
+    assert "no READ_STATUS_BYTE" in caplog.text
+    assert "USB session is not as expected" in caplog.text
+
+
+def test_connection_serial_poll_raises_another_error_as_it_is() -> None:
+    class Failing(FakeUsbResource):
+        def read_stb(self) -> int:
+            raise pyvisa.errors.VisaIOError(StatusCode.error_io)
+
+    interface = FakeUsbtmc()
+    connection = Connection(FakeManager(Failing(interface)), RESOURCE).open()
+    with pytest.raises(pyvisa.errors.VisaIOError) as raised:
+        connection.serial_poll()
+    assert raised.value.error_code == StatusCode.error_io
+    assert interface.usb_dev.transfers == []
+
+
+def test_a_resource_with_a_serial_poll_is_asked_nothing_over_usb() -> None:
+    class Polled(FakeUsbResource):
+        def read_stb(self) -> int:
+            return STATUS_BYTE
+
+    interface = FakeUsbtmc()
+    connection = Connection(FakeManager(Polled(interface)), RESOURCE).open()
+    assert connection.serial_poll() == STATUS_BYTE
+    assert interface.usb_dev.transfers == []
+
+
+def test_a_usb_instrument_opens_settles_and_closes_without_a_clear(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    interface = FakeUsbtmc()
+    with (
+        caplog.at_level(logging.INFO),
+        ScpiInstrument(FakeManager(FakeUsbResource(interface)), RESOURCE) as instrument,
+    ):
+        instrument.settle()
+        assert instrument.serial_poll() == 0
+        instrument.local()
+    assert "the resource has no device clear" in caplog.text
+    assert interface.usb_dev.requests() == [
+        GET_CAPABILITIES,
+        READ_STATUS_BYTE,
+        GO_TO_LOCAL,
+    ]
+
+
+def test_without_usb488_link_there_is_no_local_and_no_serial_poll(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # None in sys.modules makes the import raise ImportError.
+    monkeypatch.setitem(sys.modules, USB488_LINK, None)
+    interface = FakeUsbtmc()
+    connection = connected(interface)
+    connection.local()
+    with pytest.raises(pyvisa.errors.VisaIOError) as raised:
+        connection.serial_poll()
+    assert raised.value.error_code == StatusCode.error_nonsupported_operation
+    assert interface.usb_dev.transfers == []
+    assert caplog.text.count(f"{USB488_LINK} cannot be imported") == 2
+    assert "cannot go to local" in caplog.text
+
+
+def test_scpi_imports_without_usb488_link() -> None:
+    code = (
+        "import sys; sys.modules['pyvisa_py'] = None; sys.modules['usb'] = None;"
+        " import ee_instruments.scpi;"
+        f" assert {USB488_LINK!r} not in sys.modules"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
