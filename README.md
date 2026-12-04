@@ -518,10 +518,12 @@ the timeouts and what was tried on the adapters.
 - `tests/test_drivers_on_agilent82357.py` runs the drivers through the
   backend on the fake adapter the package ships
   (`pyvisa_agilent82357.testing`)
-- Tried on an adapter with this repository's drivers: `rs_smb100a` on an
-  SMB100A at address 28 on an 82357B, and `keithley_2015` on a 2015 at
-  address 22 on an 82357A.  Not tried: any other driver, any command or
-  bench script through `resource_manager()`
+- Tried on an adapter with this repository's drivers, each on both
+  models and with the package at 0.8.0: `rs_smb100a` on an SMB100A at
+  address 28 and `keithley_2015` on a 2015 at address 22.  A read of 1024
+  readings (about 17 kB) took 14.6 s, so it needs `timeout_s` above the
+  10 s default: a timeout bounds the whole read.  Not tried: any other
+  driver, any command or bench script through `resource_manager()`
 
 ## Time-Interval Counter Tools
 
