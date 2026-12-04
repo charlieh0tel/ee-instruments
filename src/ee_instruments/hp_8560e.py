@@ -371,9 +371,10 @@ SERIAL_QUERY = "SER?"
 # from one reading to the next; the serial number is halfway.
 CONFIGURATION_MEMORY = range(0xFF0000, 0xFF2000)
 # The program ROM, as the processor addresses it: the firmware.  It starts
-# with the 68000's vectors, the stack pointer and the entry point; the top
-# of the range is for an option module's code (EEVblog, "HP856xE hackers'
-# corner").
+# with the 68000's vectors, the stack pointer and the entry point; the
+# 85620B mass memory module's code (from 0x0D0000) and the 85629B test and
+# adjustment module's (from 0x100000) are in it, with no module on the
+# rear connector of the analyzer tried.
 PROGRAM_ROM = range(0x180000)
 # The memory read_memory() reads: elsewhere are device registers, where a
 # read may do something.
