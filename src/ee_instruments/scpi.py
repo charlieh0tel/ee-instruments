@@ -165,13 +165,13 @@ def resource_manager(resource_name: str) -> pyvisa.ResourceManager:
     return pyvisa.ResourceManager(PYVISA_PY_BACKEND)
 
 
-def _vxi11_link() -> ModuleType | None:
-    """vxi11_link, or None, logged, if this pyvisa-py is not one it can be
-    imported with."""
+def _internals(module: str) -> ModuleType | None:
+    """A module written against pyvisa-py's internals, or None, logged, if
+    this pyvisa-py is not one it can be imported with."""
     try:
-        return importlib.import_module(VXI11_LINK)
+        return importlib.import_module(module)
     except ImportError as error:
-        logger.warning("%s cannot be imported (%r)", VXI11_LINK, error)
+        logger.warning("%s cannot be imported (%r)", module, error)
         return None
 
 
@@ -389,7 +389,7 @@ class Connection:
         with self._closed_on_failure():
             if isinstance(self.inst, Abortable):
                 self._aborter = self.inst
-            elif self.ABORT_CHANNEL and (link := _vxi11_link()) is not None:
+            elif self.ABORT_CHANNEL and (link := _internals(VXI11_LINK)) is not None:
                 aborter: Abortable | None = link.gateway_link(self.inst)
                 self._aborter = aborter
             self.inst.timeout = self.TIMEOUT_S * MS_PER_S
@@ -482,7 +482,7 @@ class Connection:
             resource.local()
         elif isinstance(resource, GPIBInstrument):
             resource.control_ren(RENLineOperation.address_gtl)
-        elif (link := _vxi11_link()) is None or not link.local(resource):
+        elif (link := _internals(VXI11_LINK)) is None or not link.local(resource):
             logger.warning(
                 "%s: the resource cannot go to local; left as it is",
                 self.resource_name,
