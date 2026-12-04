@@ -8,7 +8,7 @@ language supplies.  ScpiInstrument supplies SCPI's.
 Resources: a raw socket is `TCPIP::<host>::5025::SOCKET`; a GPIB instrument
 behind a LAN gateway is `TCPIP::<gateway>::gpib0,<address>::INSTR`; one on
 an Agilent 82357 adapter is `GPIB0::<address>::INSTR`, of
-`pyvisa.ResourceManager("@agilent82357")` (pyvisa_agilent82357).
+`pyvisa.ResourceManager("@agilent82357")` (the agilent-82357 package).
 resource_manager() gives the manager for a name: that one for a name
 starting `GPIB<board>::`, pyvisa-py's for any other.
 
@@ -77,6 +77,7 @@ from typing import Any, ClassVar, Generic, Protocol, Self, TypeVar, runtime_chec
 import pyvisa
 from pyvisa.constants import RENLineOperation, StatusCode
 from pyvisa.resources import GPIBInstrument
+from pyvisa_agilent82357.highlevel import BACKEND as AGILENT_82357_BACKEND
 
 logger = logging.getLogger(__name__)
 
@@ -103,9 +104,8 @@ ERROR_QUERY = "SYST:ERR?"
 NO_ERROR = 0
 
 # pyvisa's names for the backends, as a ResourceManager takes them:
-# pyvisa-py, and the Agilent 82357 adapters' (pyvisa_agilent82357).
+# pyvisa-py, and the Agilent 82357 adapters' (the agilent-82357 package).
 PYVISA_PY_BACKEND = "@py"
-AGILENT_82357_BACKEND = "@agilent82357"
 # A resource name on a GPIB board: `GPIB0::22::INSTR`, `GPIB::22`.
 _GPIB_RESOURCE = re.compile(r"GPIB\d*::", re.IGNORECASE)
 

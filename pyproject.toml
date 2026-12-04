@@ -9,11 +9,17 @@ requires-python = ">=3.11"
 dependencies = [
     # keysight_mso and canfd_trigger_check import numpy.
     "numpy",
-    "pyvisa",
+    # The Agilent 82357A/82357B USB/GPIB adapters' pyvisa backend
+    # (`@agilent82357`), which scpi.resource_manager() opens a `GPIB<n>::`
+    # name with.  Held to 0.8: at 0.x a minor version may break.
+    "agilent-82357>=0.8,<0.9",
+    # 1.16 is the floor agilent-82357 0.8 sets.
+    "pyvisa>=1.16",
     # Held to 0.8: vxi11_link and usb488_link are written against the
     # internals of 0.8.1 (pyvisa_py/tcpip.py, usb.py and protocols/), which
     # another minor version may change.
     "pyvisa-py>=0.8.1,<0.9",
+    # usb488_link imports usb.core, for USBError and USBTimeoutError.
     "pyusb>=1.3.1",
 ]
 
@@ -25,7 +31,6 @@ grab = ["beautifulsoup4", "requests"]
 plot = ["matplotlib", "pandas", "pyarrow"]
 
 [project.scripts]
-agilent_82357 = "ee_instruments.agilent_82357:main"
 cal_rf_sensor = "ee_instruments.cal_rf_sensor:main"
 check_sensors = "ee_instruments.check_sensors:main"
 e5810a = "ee_instruments.e5810a:main"
@@ -45,10 +50,6 @@ tic_setup = "ee_instruments.tic_setup:main"
 requires = ["uv_build>=0.13.2,<0.14"]
 build-backend = "uv_build"
 
-[tool.uv.build-backend]
-# pyvisa_agilent82357 imports nothing of ee_instruments.
-module-name = ["ee_instruments", "pyvisa_agilent82357"]
-
 [dependency-groups]
 # The extras are here so `uv sync` installs every module's dependencies for
 # development and the import tests.
@@ -61,13 +62,13 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# The plotting scripts in rf_sensors/runs and the scripts in bench and
-# tools are top-level modules, not part of the package.
-pythonpath = ["rf_sensors/runs", "bench", "tools"]
+# The plotting scripts in rf_sensors/runs and the scripts in bench are
+# top-level modules, not part of the package.
+pythonpath = ["rf_sensors/runs", "bench"]
 testpaths = ["tests"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "bench", "tools", ".claude/skills"]
+files = ["src", "tests", "bench", ".claude/skills"]
 # pyvisa-py and others ship no type hints.
 ignore_missing_imports = true

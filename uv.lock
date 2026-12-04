@@ -23,6 +23,19 @@ resolution-markers = [
 ]
 
 [[package]]
+name = "agilent-82357"
+version = "0.8.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyusb" },
+    { name = "pyvisa" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b9/05/2a9b2fa608cc42e15d4a5f6024859ef88a15312a2b54d9d8ec808c4ab46f/agilent_82357-0.8.0.tar.gz", hash = "sha256:ba6a751218317ae1f005d0ee1d39e5c3c383130f37b468f8ce01dbf685cdd708", size = 58580, upload-time = "2026-12-04T05:16:17.682Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ec/60/df12a3876bf316c812a21bef9bad3ef9b1a1165098c8beeeabdc18c72979/agilent_82357-0.8.0-py3-none-any.whl", hash = "sha256:f144412ccbe3cf6b838a1b45fe6662e6a67b0145ba840e8ee23b3f2ea45f59a2", size = 61632, upload-time = "2026-12-04T05:16:16.523Z" },
+]
+
+[[package]]
 name = "ast-serialize"
 version = "0.13.1"
 source = { registry = "https://pypi.org/simple" }
@@ -511,6 +524,7 @@ name = "ee-instruments"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "agilent-82357" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pyusb" },
@@ -541,13 +555,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agilent-82357", specifier = ">=0.8,<0.9" },
     { name = "beautifulsoup4", marker = "extra == 'grab'" },
     { name = "matplotlib", marker = "extra == 'plot'" },
     { name = "numpy" },
     { name = "pandas", marker = "extra == 'plot'" },
     { name = "pyarrow", marker = "extra == 'plot'" },
     { name = "pyusb", specifier = ">=1.3.1" },
-    { name = "pyvisa" },
+    { name = "pyvisa", specifier = ">=1.16" },
     { name = "pyvisa-py", specifier = ">=0.8.1,<0.9" },
     { name = "requests", marker = "extra == 'grab'" },
 ]
