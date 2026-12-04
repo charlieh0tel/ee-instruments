@@ -1,13 +1,17 @@
 """The drivers on an 82357 adapter: a driver given pyvisa's resource manager
-for the backend, on the fake adapter, a fake instrument on its GPIB."""
+for the agilent-82357 package's backend, on the fake adapter the package
+ships (pyvisa_agilent82357.testing), a fake instrument on its GPIB."""
 
 import logging
 from collections.abc import Iterator
-from weakref import WeakValueDictionary
 
 import pytest
 import pyvisa
-from fake_agilent_82357 import (
+from fake_scpi import FACTORY_TIMEBASE, FakeResource
+from pyvisa.resources import GPIBInstrument
+from pyvisa_agilent82357.adapter import DEFAULT_ADDRESS, MODEL_B
+from pyvisa_agilent82357.highlevel import BACKEND, BOARDS_VARIABLE
+from pyvisa_agilent82357.testing import (
     GO_TO_LOCAL,
     LISTEN,
     SELECTED_DEVICE_CLEAR,
@@ -15,10 +19,8 @@ from fake_agilent_82357 import (
     UNLISTEN,
     FakeBus,
     FakeInstrument,
+    installed,
 )
-from fake_scpi import FACTORY_TIMEBASE, FakeResource
-from pyvisa.highlevel import VisaLibraryBase
-from pyvisa.resources import GPIBInstrument
 from test_hp_8560e import Fake8560E
 from test_tic import IDN, Counter, like_these_counters
 
@@ -27,11 +29,7 @@ from ee_instruments.hp_8560e import HP8560E
 from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keithley_2015 import Keithley2015
 from ee_instruments.scpi import Connection, ScpiInstrument, resource_manager
-from pyvisa_agilent82357 import adapter, highlevel
-from pyvisa_agilent82357.adapter import DEFAULT_ADDRESS, MODEL_B
-from pyvisa_agilent82357.highlevel import BOARDS_VARIABLE
 
-BACKEND = "@agilent82357"
 ADDRESS = 22
 RESOURCE = f"GPIB0::{ADDRESS}::INSTR"
 # Bus commands that address the instrument to listen.
@@ -61,16 +59,11 @@ def on_gpib(resource: FakeResource, ending: bytes = CR_LF) -> FakeInstrument:
 
 
 @pytest.fixture
-def usb(monkeypatch: pytest.MonkeyPatch) -> FakeBus:
+def usb(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeBus]:
     """A fake USB bus with a ready 82357B, for the backend to find."""
-    monkeypatch.setattr(adapter, "INTERFACE_CLEAR_S", 0.0)
-    monkeypatch.setattr(adapter, "BUS_SETTLE_S", 0.0)
     monkeypatch.delenv(BOARDS_VARIABLE, raising=False)
-    # pyvisa keeps one library, and its manager, for each library path.
-    monkeypatch.setattr(VisaLibraryBase, "_registry", WeakValueDictionary())
-    bus = FakeBus(MODEL_B)
-    monkeypatch.setattr(highlevel, "LibusbBus", lambda: bus)
-    return bus
+    with installed(FakeBus(MODEL_B)) as bus:
+        yield bus
 
 
 @pytest.fixture

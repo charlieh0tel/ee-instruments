@@ -39,80 +39,11 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
 
 ## Instruments
 
-- **agilent_82357** -- the command for the Agilent 82357A and 82357B
-  USB/GPIB adapters (below: `find`, `load-firmware`, `query`).  A driver
-  uses an adapter through pyvisa, given the resource manager of the
-  adapters' backend, `pyvisa_agilent82357`:
-  `HP8560E(pyvisa.ResourceManager("@agilent82357"), "GPIB0::11::INSTR")`
-- **pyvisa_agilent82357** -- the Agilent 82357A and 82357B USB/GPIB
-  adapters in user space, on pyusb, as a pyvisa backend: no kernel
-  module, no linux-gpib library.  A package beside `ee_instruments` that
-  imports nothing of it; `adapter.py` is the adapters' USB side and
-  protocol, from the linux-gpib `agilent_82357a` driver's use of the
-  protocol and the firmware's code
-  ([docs/agilent_82357_protocol.md](docs/agilent_82357_protocol.md)), and
-  its docstring has what was seen on the adapters and what is still to
-  check.  A read or write that times out is aborted; the adapter
-  answering what the protocol does not allow is `AdapterError`, another
-  USB error (an adapter unplugged) `usb.core.USBError`.
-  `pyvisa.ResourceManager("@agilent82357")` opens
-  `GPIB<board>::<address>::INSTR` as pyvisa's `GPIBInstrument` and
-  `GPIB<board>::INTFC` as its `GPIBInterface`.  Tried on an 82357A and an
-  82357B, each with a Keithley 2015: write, read and query, `read_raw` to
-  EOI and in 8-byte chunks, `read_stb`, `clear`, a read that times out
-  and the next query, about 95 queries a second, `send_ifc`,
-  `group_execute_trigger` and `assert_trigger`, resources closed and
-  opened again, both adapters open at once, boards assigned by serial
-  number; and at the Keithley's front panel REM following a query,
-  `control_ren(address_gtl)`, REN released and asserted, and the manager's
-  close.  Not tried: an adapter with the placeholder serial number, two
-  adapters of one model, an unplug while open, a second instrument on a
-  bus, Ctrl-C during an infinite-timeout wait, SIGTERM.
-  `highlevel.py`'s docstring has both lists in full, what each call
-  sends, the attributes, the errors and what is not there (secondary
-  addresses, locks, events and service requests, `control_atn`,
-  `pass_control`).
-  - The board number names an adapter: the adapters are numbered from 0 in
-    the order of their USB serial numbers.  One with no serial number of
-    its own (it says the firmware's placeholder `US12345678`, or its
-    serial number cannot be read) comes after those, by USB port.  Or
-    each board is given its serial number before the `@`,
-    `"GPIB0=MY64433027,GPIB1=MY51234567@agilent82357"`, or in
-    `AGILENT_82357_BOARDS` when nothing is before it; the placeholder
-    cannot be given.
-  - An adapter without firmware has no serial number, so before the
-    boards are numbered (a board's first open, and `list_resources()`)
-    firmware is uploaded to every adapter that has none.
-  - The first session on a board brings the adapter up: it is set up as
-    system controller at primary address 21, IFC is pulsed and REN
-    asserted.  It stays up, shared by every
-    session on the board, until the resource manager is closed: closing a
-    resource sends nothing, and opening one again sends no bring-up and
-    no IFC.  Closing the manager idles every adapter brought up (REN
-    falls) and gives up the USB devices; so does interpreter exit.  A
-    process killed outright (SIGKILL, or SIGTERM with no handler of the
-    program's; the library installs none) leaves the adapter up and the
-    instruments in remote, and the next bring-up tidies it: untalk and
-    unlisten, the 9914 reset, IFC, REN, and 100 ms before anyone is
-    addressed.
-  - `list_resources("?*")` lists each board's `GPIB<n>::INTFC`, and no
-    instrument: nothing looks for listeners.  The default query,
-    `?*::INSTR`, so matches nothing.
-  - A timeout is `VisaIOError` `VI_ERROR_TMO`; an infinite timeout is a
-    wait of 24.8 days; an attribute that is not supported is
-    `VI_ERROR_NSUP_ATTR`.
-  - `write()` and `query()` end what they send with CR LF, pyvisa's
-    default `write_termination`, EOI on the line feed, as through any
-    pyvisa backend: a driver that wants another sets `write_termination`
-    itself.  `read()` strips
-    nothing unless `read_termination` is set.
-  - An INSTR has `write`, `read`, `query`, `read_raw`, `read_bytes`,
-    `write_raw`, `clear` (SDC), `read_stb` (a serial poll),
-    `assert_trigger` (GET), `control_ren` (all modes, go to local among
-    them), `timeout`, the terminations and `send_end`.  An INTFC has
-    `send_ifc`, `control_ren` (assert, deassert, local lockout),
-    `send_command`, `group_execute_trigger`, and `primary_address`, the
-    adapter's own.
+- **agilent-82357** -- not of this repository: the package
+  [agilent-82357](https://github.com/charlieh0tel/agilent-82357), a
+  dependency, which is the Agilent 82357A and 82357B USB/GPIB adapters'
+  pyvisa backend (`@agilent82357`) and the `agilent_82357` command
+  ([below](#agilent-82357-usbgpib-adapter))
 - **calibration_file** -- `SavedCalibration`, a network analyzer's
   calibration as read from it: the identity, the date, the type, the
   measurement it was made on, a response calibration's standard if
@@ -536,8 +467,7 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
 
 [bench/](bench/) has a script for most instruments that exercises it on
 the bench (`uv run python bench/hp_436a.py [RESOURCE]`; none for
-hp_53132a, keysight_53230a, e5810a, agilent_82357); the drivers' tests use
-fakes.  Without a resource a script opens its driver module's
+hp_53132a, keysight_53230a, e5810a); the drivers' tests use fakes.  Without a resource a script opens its driver module's
 `DEFAULT_RESOURCE`, which every driver module has: the bench's
 instrument, or the address the model ships at behind the bench's
 gateway.  `bench/hp_8753a.py` presets nothing and changes no stimulus.
@@ -568,77 +498,28 @@ Manuals are in [third_party/](third_party/); see its
 
 ## Agilent 82357 USB/GPIB Adapter
 
-- **agilent_82357** -- an Agilent 82357A or 82357B from the command line.
-  Tried on both models: `find`, `load-firmware` with both adapters at
-  once and the package's own files, and `query --serial`:
-  - `find` lists the adapters: for each that has firmware its board
-    number as the pyvisa backend numbers them by default, then model,
-    state, USB serial number (the firmware's placeholder and one not read
-    are said to be so) and USB port; one without firmware has no board
-    number yet, and nothing is uploaded
-  - `load-firmware [FILE]` uploads the firmware to every adapter that has
-    none (twice to an 82357B, which takes two uploads), waits for each to
-    come back and prints it, with its serial number.  A file is one
-    model's, and refused when adapters of both models have none; a
-    directory holds both
-  - `query ADDRESS COMMAND [--board N | --serial S] [--timeout S]` sends
-    one command to one primary address and prints the answer; a command
-    nobody takes, or no answer, is a line on stderr and exit status 1.  It
-    goes through the pyvisa backend (`pyvisa_agilent82357`): `--board` is
-    the backend's board number (default 0) and `--serial` the adapter's
-    serial number instead, firmware is uploaded to every adapter without
-    it, the bus is reset (IFC) and no device clear is sent
-  - an adapter is named by its serial number or its board number;
-    nothing selects by model or by USB port
+The Agilent 82357A and 82357B are driven by the package
+[agilent-82357](https://github.com/charlieh0tel/agilent-82357)
+(`agilent-82357>=0.8,<0.9` in `pyproject.toml`): a pyvisa backend in user
+space, `pyvisa.ResourceManager("@agilent82357")`, and the `agilent_82357`
+command (`find`, `load-firmware`, `query`).  Its README has the udev
+rule a user other than root needs, the firmware, the board numbering,
+the timeouts and what was tried on the adapters.
 
-The adapter has no firmware until it is uploaded, at every power-up.  The
-files are package data of `pyvisa_agilent82357`, in
-[src/pyvisa_agilent82357/firmware/](src/pyvisa_agilent82357/firmware/)
-(its NOTICE has their source and checksums), from linux-gpib's
-<https://github.com/fmhess/linux_gpib_firmware>, directory
-`agilent_82357a/`: `82357a_fw.hex` for the 82357A,
-`measat_releaseX1.8.hex` for the 82357B.  The file is the one given
-(`load-firmware FILE`),
-else what `AGILENT_82357_FIRMWARE` names, else the package's own, else
-the one in `/usr/local/share/usb/agilent_82357a/` or
-`/usr/share/usb/agilent_82357a/`; a directory stands for the file of that
-name in it.
-
-USB IDs, vendor `0957`: an 82357A is `0007` without firmware and `0107`
-with; an 82357B is `0518` and `0718`.  On Linux a user other than root
-needs a udev rule, in `/etc/udev/rules.d/99-agilent-82357.rules`:
-
-```
-SUBSYSTEM=="usb", ATTR{idVendor}=="0957", ATTR{idProduct}=="0007", MODE="0666"
-SUBSYSTEM=="usb", ATTR{idVendor}=="0957", ATTR{idProduct}=="0107", MODE="0666"
-SUBSYSTEM=="usb", ATTR{idVendor}=="0957", ATTR{idProduct}=="0518", MODE="0666"
-SUBSYSTEM=="usb", ATTR{idVendor}=="0957", ATTR{idProduct}=="0718", MODE="0666"
-```
-
-```sh
-sudo udevadm control --reload && sudo udevadm trigger
-```
-
-linux-gpib's own udev rules, if installed, upload the firmware with
-`fxload`, and the kernel's `agilent_82357a` module then holds the adapter;
-this module detaches it.
-
-[docs/agilent_82357_protocol.md](docs/agilent_82357_protocol.md) is the
-adapters' USB protocol and hardware model as read from the two firmware
-images, with what to check on an adapter and what follows for the driver.
-
-[tools/agilent_82357_listing.py](tools/agilent_82357_listing.py) prints an
-annotated disassembly of either firmware image.  It runs `dis51` (Debian
-package `dis51`) from the entry points in an annotation file and applies
-the file's names and comments:
-
-```sh
-uv run python tools/agilent_82357_listing.py tools/agilent_82357a.toml
-uv run python tools/agilent_82357_listing.py tools/agilent_82357b.toml
-```
-
-The listings are not in the repository; the annotation files
-(`tools/agilent_82357a.toml`, `tools/agilent_82357b.toml`) are.
+- A resource name starting `GPIB<n>::`, as `GPIB0::22::INSTR`, is
+  address 22 on board `n` of that backend to every command and bench
+  script here (`scpi.resource_manager()`):
+  `uv run python bench/rs_smb100a.py GPIB0::28::INSTR`
+- `AGILENT_82357_BOARDS` assigns the boards by serial number
+  (`GPIB0=MY64433027,GPIB1=MY51234567`); without it they are numbered in
+  the order of their serial numbers, as `uv run agilent_82357 find`
+  prints them
+- `tests/test_drivers_on_agilent82357.py` runs the drivers through the
+  backend on the fake adapter the package ships
+  (`pyvisa_agilent82357.testing`)
+- Tried on an adapter with this repository's drivers: `rs_smb100a` on an
+  SMB100A at address 28 on an 82357B.  Not tried: any other driver, an
+  82357A, any command or bench script through `resource_manager()`
 
 ## Time-Interval Counter Tools
 

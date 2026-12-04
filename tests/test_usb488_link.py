@@ -412,8 +412,7 @@ def test_without_usb488_link_there_is_no_local_and_no_serial_poll(
 
 def test_scpi_imports_without_usb488_link() -> None:
     code = (
-        "import sys; sys.modules['pyvisa_py'] = None; sys.modules['usb'] = None;"
-        " import ee_instruments.scpi;"
+        "import sys; sys.modules['pyvisa_py'] = None; import ee_instruments.scpi;"
         f" assert {USB488_LINK!r} not in sys.modules"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
