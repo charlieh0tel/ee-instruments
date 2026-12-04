@@ -4,3 +4,5 @@ __pycache__/
 can.shfrag
 runs-*
 incoming
+.claude/worktrees/
+tmp/
