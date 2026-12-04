@@ -28,7 +28,12 @@ from ee_instruments.hp_436a import HP436A
 from ee_instruments.hp_8560e import HP8560E
 from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keithley_2015 import Keithley2015
-from ee_instruments.scpi import Connection, ScpiInstrument, resource_manager
+from ee_instruments.scpi import (
+    AGILENT_82357_BACKEND,
+    Connection,
+    ScpiInstrument,
+    resource_manager,
+)
 
 ADDRESS = 22
 RESOURCE = f"GPIB0::{ADDRESS}::INSTR"
@@ -205,3 +210,7 @@ def test_local_is_go_to_local_through_control_ren(
         assert usb.adapter.ren
     assert "cannot go to local" not in caplog.text
     assert usb.adapter.unread == 0
+
+
+def test_the_backend_name_is_the_package_s() -> None:
+    assert AGILENT_82357_BACKEND == BACKEND

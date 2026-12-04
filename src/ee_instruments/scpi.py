@@ -77,9 +77,13 @@ from typing import Any, ClassVar, Generic, Protocol, Self, TypeVar, runtime_chec
 import pyvisa
 from pyvisa.constants import RENLineOperation, StatusCode
 from pyvisa.resources import GPIBInstrument
-from pyvisa_agilent82357.highlevel import BACKEND as AGILENT_82357_BACKEND
 
 logger = logging.getLogger(__name__)
+
+# pyvisa's name for the agilent-82357 package's backend, a literal so that
+# importing this module imports neither it nor pyusb; a test holds it to
+# the package's.
+AGILENT_82357_BACKEND = "@agilent82357"
 
 # The modules written against pyvisa-py's internals: its VXI-11 session's
 # and its USB instrument's.
