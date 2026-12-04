@@ -366,9 +366,9 @@ SERIAL_QUERY = "SER?"
 
 # The configuration memory, as the processor addresses it: the serial
 # number, the model and options, and the calibration constants (the
-# frequency response correction).  The first half is working memory, some
-# of which changes from one reading to the next; the EEROM's contents start
-# with the serial number, halfway.
+# frequency response correction).  The first half holds the addresses, a
+# saved state and three copies of the elapsed time, whose low byte changes
+# from one reading to the next; the serial number is halfway.
 CONFIGURATION_MEMORY = range(0xFF0000, 0xFF2000)
 # The program ROM, as the processor addresses it: the firmware.  It starts
 # with the 68000's vectors, the stack pointer and the entry point; the top
