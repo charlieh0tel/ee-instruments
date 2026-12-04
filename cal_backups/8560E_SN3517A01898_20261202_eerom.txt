@@ -45,7 +45,9 @@ Contents, as offsets from 0xFF0000:
                is used.  Here slot 3: 8200, 16400, 19100, then zeros.
                ET? answered 19099 the same day.
   0FDC, 0FEE   two more copies of the nine words, for a vote at power on.
-               Their first word is 0xFFFF, not 3; the slots are the same.
+               The vote is on the slots, which are the same here.  Only
+               the first copy's first word is used; here the other two
+               are 0xFFFF, as they are until the elapsed time is cleared.
   1000         serial number, text ending in a zero byte: "3517A01898"
   100C         model and options, the same: "HP8560E,002,007,UK6"
   1020-1047    unused: all 0xFF
@@ -54,16 +56,24 @@ Contents, as offsets from 0xFF0000:
   1058-105F    internal mixer bias DAC for each band: 00 75 14 61 2E 2E
                FF FF (the firmware's defaults)
   1060         its checksum: 0x0345
-  1062         a calibration word, its use not known: 0xFC48
-  1064         a calibration word, its use not known: 0x0000
+  1062         RF gain DAC slope, signed, measured at 300 MHz and kept
+               from -1600 to -530 (default -1065): 0xFC48, -952.  The
+               DAC value for a level x is slope * x / 1000 + 2120.
+  1064         a gain offset in the same units, which the test and
+               adjustment module sets (default 0): 0x0000
   1066         checksum of the LO drive block: 0x0EA1
   1068-1089    LO drive, 34 bytes; from the 21st, the LO leveling DAC for
                each band: twenty of 0x80, then 68 80 80 80 80 80 80 80 68
                50 00 00 00 00
   108A-18CC    flatness table (the frequency response correction): 705
-               entries of three bytes, a DAC word and one more byte whose
-               use is not known.  Entries 0 to 87 hold 2311 to 2586; the
-               rest are zero.  The third byte is zero in every entry.
+               entries of three bytes, a DAC word and one more byte.  The
+               8560E uses 88, all in band 0: 2, 6 and 10 MHz; 27, 44, 61
+               and 78 MHz; then 90 to 2890 MHz every 35 MHz.  Entries 0
+               to 87 hold 2311 to 2586; the rest, which the models of
+               higher frequency use, are zero.  The third byte is zero
+               in every entry; the firmware zeros it over the 8560E's
+               band, and 0x80 is its neutral value elsewhere.  It is
+               probably a preselector peak offset; that is not traced.
   18CD         unused: 0xFF
   18CE         checksum of the flatness table: 0x2975
   18D0-1FFD    unused: all 0xFF
@@ -71,9 +81,11 @@ Contents, as offsets from 0xFF0000:
                back to test that writing is enabled: 0xAA
   1FFF         unused: 0xFF
 
-Checksums, as found in this file: the words at 1060, 1066 and 18CE are
-each the sum of their block's bytes plus one.  The word at 0FC8 plus the
-sum of the saved state's bytes is one, modulo 65536.
+Checksums: the words at 1060, 1066 and 18CE are each the sum of their
+block's bytes, starting from one, with each carry out of 16 bits added
+back in.  The word at 0FC8 is the negation of the sum of the saved state's
+bytes starting from -1; the saved flatness bytes' is made the same way.
+This file's bytes agree with both.
 
 A bad checksum makes the firmware load defaults and list an error: 701
 for the flatness table, 702 for the elapsed time, 704 for the saved
@@ -81,12 +93,14 @@ flatness bytes.  703 is a value out of range.  None is listed here.
 
 Read again later, three bytes differed: 0x0FD1, 0x0FE3 and 0x0FF5, each
 0x9C then 0xA1.  They are the low byte of slot 3 of the elapsed time in
-each copy, 19100 then 19105.  The time between the two readings was noted
-as an hour.
+each copy, 19100 then 19105.  The firmware adds one for each 3600 s it
+runs, and at power on may credit up to half an hour when the battery
+backed count is not to be believed (this analyzer lists error 718, its
+battery).  The time between the two readings was noted as an hour, which
+does not agree with that.
 
-Not known: the two calibration words; the flatness table's third byte;
-which frequency each flatness entry is for; why the second and third
-copies of the elapsed time start with 0xFFFF.
+Not known: what the flatness table's third byte is for; the units of the
+level in the RF gain slope.
 
 Restore: not tried, and no procedure is known.  The thread says ZRDWR with a
 value writes a byte and treats EEROM addresses specially; the EEROM is write
