@@ -483,3 +483,54 @@ def test_arbitrary_names_are_the_catalog_unquoted() -> None:
     siggen, resource = generator()
     resource.answers["DATA:CAT?"] = '"SINC","NEG_RAMP","VOLATILE","ARB_1"'
     assert siggen.arbitrary_names() == ["SINC", "NEG_RAMP", "VOLATILE", "ARB_1"]
+
+
+def test_a_name_is_sent_in_capitals() -> None:
+    siggen, resource = generator()
+    siggen.select_arbitrary("arb_1")
+    assert "FUNC:USER ARB_1" in resource.written
+
+
+def test_store_arbitrary_copies_volatile_memory_to_a_name() -> None:
+    siggen, resource = generator()
+    sent = len(resource.written)
+    siggen.store_arbitrary("arb_1")
+    assert resource.written[sent:] == ["DATA:COPY ARB_1", *CHECKED]
+
+
+def test_delete_arbitrary_deletes_a_stored_waveform_or_the_volatile_one() -> None:
+    siggen, resource = generator()
+    sent = len(resource.written)
+    siggen.delete_arbitrary("ARB_1")
+    siggen.delete_arbitrary(VOLATILE)
+    assert resource.written[sent:] == [
+        "DATA:DEL ARB_1",
+        *CHECKED,
+        "DATA:DEL VOLATILE",
+        *CHECKED,
+    ]
+
+
+@pytest.mark.parametrize("name", ["VOLATILE", "volatile", "SINC", "cardiac", "9A", ""])
+def test_a_name_nothing_can_be_stored_as_is_refused(name: str) -> None:
+    siggen, resource = generator()
+    sent = len(resource.written)
+    with pytest.raises(ValueError):
+        siggen.store_arbitrary(name)
+    assert resource.written[sent:] == []
+
+
+@pytest.mark.parametrize("name", ["SINC", "neg_ramp", "A B"])
+def test_a_built_in_waveform_is_not_deleted(name: str) -> None:
+    siggen, resource = generator()
+    sent = len(resource.written)
+    with pytest.raises(ValueError):
+        siggen.delete_arbitrary(name)
+    assert resource.written[sent:] == []
+
+
+def test_a_store_the_generator_refuses_raises() -> None:
+    siggen, resource = generator()
+    resource.errors.append('+781,"Not enough memory"')
+    with pytest.raises(ScpiError, match="settings refused"):
+        siggen.store_arbitrary("ARB_5")

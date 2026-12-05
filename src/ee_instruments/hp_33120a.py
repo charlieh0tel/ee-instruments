@@ -37,7 +37,11 @@ download_arbitrary() puts one cycle of a waveform, 8 to 16000 points from
 VOLATILE; user's guide, "Arbitrary Waveform Commands").  The amplitude set
 is that of a waveform whose points reach -1 and +1.  select_arbitrary()
 names the waveform Function.USER makes: a built-in one (SINC, NEG_RAMP,
-EXP_RISE, EXP_FALL, CARDIAC), a stored one or VOLATILE.  A waveform of
+EXP_RISE, EXP_FALL, CARDIAC), a stored one or VOLATILE.
+store_arbitrary() copies the waveform in volatile memory to one of four
+places in non-volatile memory, under a name, replacing a stored one of
+that name without asking (DATA:COPY); delete_arbitrary() deletes one
+(DATA:DELete).  A waveform of
 more than 8192 points has a lower maximum frequency than
 MAX_FREQUENCY_HZ gives, 2.5 MHz, and 200 kHz from 12288 points (user's
 guide, page 57): it is left to the generator, which queues -221, sets the
@@ -84,10 +88,7 @@ generator read back and by its output on an oscilloscope (MSO-X 4054A,
   `VOLT:OFFS 5` at 0.1 Vpp -221, "Settings conflict; offset has been
   adjusted"; each raised as ScpiError.
 
-Not here: storing a waveform in non-volatile memory and deleting one
-(DATA:COPY, DATA:DELete).
-
-Not tried: through the gateway.
+Not tried: through the gateway; store_arbitrary() and delete_arbitrary().
 """
 
 import math
@@ -150,6 +151,8 @@ VOLATILE = "VOLATILE"
 # A waveform's name: a letter, then letters, digits and underscores, eight
 # characters at most (user's guide, FUNCtion:USER).
 ARBITRARY_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,7}")
+# The built-in waveforms, which cannot be stored over or deleted.
+BUILT_IN = frozenset({"SINC", "NEG_RAMP", "EXP_RISE", "EXP_FALL", "CARDIAC"})
 # The most significant byte of each point first, as arbitrary_message()
 # packs them.
 BYTE_ORDER = "FORM:BORD NORM"
@@ -253,6 +256,14 @@ def arbitrary_message(points: Sequence[float]) -> bytes:
     size = str(len(data))
     header = f"DATA:DAC {VOLATILE}, #{len(size)}{size}"
     return header.encode("ascii") + data + TERMINATION
+
+
+def _name(name: str) -> str:
+    """A waveform's name, in the capitals the generator keeps it in.
+    Raises ValueError for what cannot be one."""
+    if ARBITRARY_NAME.fullmatch(name) is None:
+        raise ValueError(f"not a waveform's name: {name!r}")
+    return name.upper()
 
 
 def _parse_names(answer: str) -> list[str]:
@@ -396,9 +407,7 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
     def select_arbitrary(self, name: str) -> None:
         """The waveform Function.USER makes: a built-in one, a stored one
         or VOLATILE.  Raises ValueError for what cannot be a name."""
-        if ARBITRARY_NAME.fullmatch(name) is None:
-            raise ValueError(f"not a waveform's name: {name!r}")
-        self.set(ARBITRARY.command(name))
+        self.set(ARBITRARY.command(_name(name)))
 
     def arbitrary(self) -> str:
         """The name of the waveform Function.USER makes."""
@@ -408,3 +417,23 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
         """The built-in waveforms, VOLATILE if one is downloaded, and the
         stored ones."""
         return _parse_names(self.query("DATA:CAT?"))
+
+    def store_arbitrary(self, name: str) -> None:
+        """Copy the waveform in volatile memory to non-volatile memory as
+        `name`, in place of a stored one of that name; four can be stored.
+        Raises ValueError, with nothing sent, for VOLATILE, a built-in
+        waveform's name and what cannot be a name."""
+        name = _name(name)
+        if name == VOLATILE or name in BUILT_IN:
+            raise ValueError(f"{name}: not a name to store a waveform as")
+        self.set(f"DATA:COPY {name}")
+
+    def delete_arbitrary(self, name: str) -> None:
+        """Delete a stored waveform, or the one in volatile memory; the
+        generator refuses the one being output.  Raises ValueError, with
+        nothing sent, for a built-in waveform's name and what cannot be a
+        name."""
+        name = _name(name)
+        if name in BUILT_IN:
+            raise ValueError(f"{name}: a built-in waveform")
+        self.set(f"DATA:DEL {name}")
