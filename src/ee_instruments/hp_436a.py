@@ -14,10 +14,29 @@ which carries the status and the mode: reading() for any message,
 read_with_settling_dBm() for the settled one.  Bytes that are not an
 output message raise BadMessage, which carries them.
 
-Used on a meter through an E5810A gateway with python-vxi11; this
-connection, through pyvisa, is not tried on one.  To check: open, zero,
-settled readings and close (bench/hp_436a.py); that the meter is in local
-after close; that a reading read by count of 14 comes as before.
+Tried on a 436A (address 13) through an 82357A, with no sensor and with
+an 8482A on the meter's POWER REF:
+
+- every output message came in 14 bytes read by count and parsed: each
+  mode, auto range and ranges 1 to 5, each rate but hold, the cal factor
+  disabled and the front panel's.  In free run a read gets the next
+  message with nothing sent;
+- with no sensor: dBm reads under range (`SID 7000E-00`), reading() and
+  read_with_settling_dBm() raise InvalidReading, and zero_meter() raises
+  TimeoutError;
+- on the reference, not zeroed and CAL ADJ not set:
+  read_with_settling_dBm() answered -0.82, -0.83 and -0.83 dBm in 1.3 s
+  and 0.4 s, and watts read 0.827 mW; reading() of a mode not the
+  meter's raises InvalidReading;
+- a triggered reading just after a range was forced is not settled: 6.42,
+  -2.58 and 7.76 dBm, marked valid, before -0.83 again;
+- the reference off: zero_meter() took 5 s, and watts read -10 nW after,
+  -22 uW before;
+- the meter answers a serial poll with a byte that is its message's
+  first, 0x53 with no sensor.
+
+Not tried: that the meter is in local after close; the gateway through
+pyvisa (it was used there with python-vxi11); bench/hp_436a.py.
 """
 
 import time
