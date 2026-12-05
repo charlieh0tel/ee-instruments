@@ -298,8 +298,9 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   current at the terminals, each naming its output and selecting
   nothing; `set_outputs_on()` and `outputs_on()` are the one switch of
   all three outputs; `set_tracking()` and `tracking()` have the -25 V
-  output follow the +25 V output.  Opening sends no reset.  Not tried on
-  an instrument
+  output follow the +25 V output.  Opening sends no reset.  Tried on an
+  E3631A through an 82357B, its +6 V output only; the docstring says
+  what was tried
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (`configure_distortion()`: THD, THD+N, SINAD, with its filters), nothing
   read back; a set fundamental (20 Hz to 20 kHz), the cutoffs (20 Hz to
@@ -611,7 +612,8 @@ the timeouts and what was tried on the adapters.
 - **hp_e3631a** -- an HP E3631A power supply from the command line, by
   SCPI (`--supply RESOURCE`, by default `TCPIP::e5810a::gpib0,5::INSTR`,
   5 being the address one ships at).  Opening it changes no output and no
-  limit.  Not tried on an instrument:
+  limit.  `status`, `measure` and `set p6v` are tried
+  (`--supply GPIB1::5::INSTR`), `outputs` and `track` are not:
   - `status` prints whether the outputs are on, whether tracking is, and
     each output's limits and measured voltage and current
   - `set p6v|p25v|n25v --voltage V --current A` programs an output's
