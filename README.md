@@ -285,6 +285,18 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
     array (`INPUCALCnn`, each written within 60 s or `TimeoutError`
     after a device clear), `SAVC`, takes a sweep, turns correction on and
     checks that it is
+- **hp_e3631a** -- HP E3631A triple output DC power supply (+6 V at
+  5 A, +25 V and -25 V at 1 A), by SCPI, from the user's guide,
+  E3631-90002.  `set_limits()` takes an `Output` and `Limits` (a voltage,
+  negative for the -25 V output, and a current limit), checked against
+  the output's range before anything is sent, in one `APPLy`, which also
+  selects that output at the front panel; nothing is read back.
+  `limits()` reads what the supply has and `measure()` the voltage and
+  current at the terminals, each naming its output and selecting
+  nothing; `set_outputs_on()` and `outputs_on()` are the one switch of
+  all three outputs; `set_tracking()` and `tracking()` have the -25 V
+  output follow the +25 V output.  Opening sends no reset.  Not tried on
+  an instrument
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (`configure_distortion()`: THD, THD+N, SINAD, with its filters), nothing
   read back; a set fundamental (20 Hz to 20 kHz), the cutoffs (20 Hz to
@@ -593,6 +605,18 @@ the timeouts and what was tried on the adapters.
 
 ## Keysight MSO Tools
 
+- **hp_e3631a** -- an HP E3631A power supply from the command line, by
+  SCPI (`--supply RESOURCE`, by default `TCPIP::e5810a::gpib0,5::INSTR`,
+  5 being the address one ships at).  Opening it changes no output and no
+  limit.  Not tried on an instrument:
+  - `status` prints whether the outputs are on, whether tracking is, and
+    each output's limits and measured voltage and current
+  - `set p6v|p25v|n25v --voltage V --current A` programs an output's
+    voltage (negative for `n25v`) and current limit, and selects it; a
+    value outside the output's range is refused before anything is sent
+  - `measure p6v|p25v|n25v` prints the measured voltage, V, and current, A
+  - `outputs on|off` switches all three outputs
+  - `track on|off` has the -25 V output follow the +25 V output, or not
 - **canfd_eye_test** -- CAN FD eye-diagram mask test for any nominal/data bit
   rate (Keysight only ships 500k/4-10M masks); writes `.msk` files, or with
   `--scope` loads the mask and runs the eye test; refuses a trigger
