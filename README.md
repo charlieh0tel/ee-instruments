@@ -176,7 +176,7 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
 - **hp_5334** -- HP 5334A and 5334B universal counters, 100 MHz, by HP-IB
   program codes (`FN`, `AT`, `GA`, `XA`), from the operating and
   programming manual, 05334-90028.  Written from the manual and tried on
-  a 5334B through an 82357A; its docstring says what was tried, what was
+  a 5334B through an 82357A and an E5810A gateway; its docstring says what was tried, what was
   not, and how the 5334B differs.  It stands apart from `tic`, which is SCPI, and shares its
   `Slope`, `Coupling` and `Attenuation`.  `configure()` takes a `Setup` (a
   `Function`, and optionally `Inputs`, a `Gate` and `Arming`), checked
@@ -576,7 +576,8 @@ the timeouts and what was tried on the adapters.
   line, by HP-IB (`--counter RESOURCE`, by default
   `TCPIP::e5810a::gpib0,3::INSTR`, 3 being the address one ships at;
   `--model 5334A|5334B`, by default the 5334A).  Tried on a 5334B
-  through an 82357A (`--counter GPIB0::10::INSTR --model 5334B`).
+  through an 82357A (`--counter GPIB0::10::INSTR --model 5334B`) and,
+  from Python, through an E5810A gateway.
   `identify` restarts the measurement, which zeroes a totalize count.
   Opening it sends a device clear, which keeps the front
   panel's setup, aborts the measurement in progress and zeroes a totalize

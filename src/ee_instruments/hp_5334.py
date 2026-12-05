@@ -139,7 +139,16 @@ nothing on input B:
   is 1.5), levels(), peaks(), status(), and each verb of the command but
   `store` and `recall`.
 
-Not tried: a 5334A, and so VOLTAGE, store() and recall(); the gateway;
+Tried on the same 5334B through an E5810A gateway (firmware A.01.10), a
+53132A at address 3 on its bus: open(), identity(), status(), errors(),
+configure() of PERIOD_A, FREQUENCY_A, TIME_INTERVAL and both totalizes,
+reading(), read_ti() and levels() answered as through the 82357A.  A code
+takes about 0.15 s, so configure() about 2 s.  A read with no signal
+raised TimeoutError after 10 s, asked for 3 and 4 s, and the next
+configure() and reading() worked.  `*IDN?` sent to the counter leaves
+error 4.2.
+
+Not tried: a 5334A, and so VOLTAGE, store() and recall();
 RATIO and TIME_INTERVAL with a signal of its own on input B; PULSE_WIDTH_A
 and RISE_FALL_TIME_A at 100 Hz or more; arming with a signal at the ARM
 input; 50 ohm of input B; an error of 5.0 or above.  The manual does not
