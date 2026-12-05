@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -24,15 +24,15 @@ resolution-markers = [
 
 [[package]]
 name = "agilent-82357"
-version = "0.8.0"
+version = "0.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pyusb" },
     { name = "pyvisa" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b9/05/2a9b2fa608cc42e15d4a5f6024859ef88a15312a2b54d9d8ec808c4ab46f/agilent_82357-0.8.0.tar.gz", hash = "sha256:ba6a751218317ae1f005d0ee1d39e5c3c383130f37b468f8ce01dbf685cdd708", size = 58580, upload-time = "2026-12-04T05:16:17.682Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/03/4d/523cb3d8452d138a98fae94117279a5c2dba69415f73f726fa05ab9a29ba/agilent_82357-0.9.0.tar.gz", hash = "sha256:e9feaf31858c85ca2268eaa0725d1c123d69a506f389f0259ab291a96db2bc17", size = 62103, upload-time = "2026-12-05T17:51:35.548Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ec/60/df12a3876bf316c812a21bef9bad3ef9b1a1165098c8beeeabdc18c72979/agilent_82357-0.8.0-py3-none-any.whl", hash = "sha256:f144412ccbe3cf6b838a1b45fe6662e6a67b0145ba840e8ee23b3f2ea45f59a2", size = 61632, upload-time = "2026-12-04T05:16:16.523Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/ff/8abbf4ef8f2cbaa332f38571ae6c665b32614a64a932e65cfd1a8c76660f/agilent_82357-0.9.0-py3-none-any.whl", hash = "sha256:a683c9fb31c5654f51cd74ce73feaa9977be8645e29317ef09db95355c3ff8fb", size = 65682, upload-time = "2026-12-05T17:51:34.254Z" },
 ]
 
 [[package]]
@@ -555,7 +555,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agilent-82357", specifier = ">=0.8,<0.9" },
+    { name = "agilent-82357", specifier = ">=0.9,<0.10" },
     { name = "beautifulsoup4", marker = "extra == 'grab'" },
     { name = "matplotlib", marker = "extra == 'plot'" },
     { name = "numpy" },

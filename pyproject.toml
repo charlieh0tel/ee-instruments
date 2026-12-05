@@ -11,9 +11,9 @@ dependencies = [
     "numpy",
     # The Agilent 82357A/82357B USB/GPIB adapters' pyvisa backend
     # (`@agilent82357`), which scpi.resource_manager() opens a `GPIB<n>::`
-    # name with.  Held to 0.8: at 0.x a minor version may break.
-    "agilent-82357>=0.8,<0.9",
-    # 1.16 is the floor agilent-82357 0.8 sets.
+    # name with.  Held to 0.9: at 0.x a minor version may break.
+    "agilent-82357>=0.9,<0.10",
+    # 1.16 is the floor agilent-82357 0.9 sets.
     "pyvisa>=1.16",
     # Held to 0.8: vxi11_link and usb488_link are written against the
     # internals of 0.8.1 (pyvisa_py/tcpip.py, usb.py and protocols/), which

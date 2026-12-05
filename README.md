@@ -523,7 +523,7 @@ Manuals are in [third_party/](third_party/); see its
 
 The Agilent 82357A and 82357B are driven by the package
 [agilent-82357](https://github.com/charlieh0tel/agilent-82357)
-(`agilent-82357>=0.8,<0.9` in `pyproject.toml`): a pyvisa backend in user
+(`agilent-82357>=0.9,<0.10` in `pyproject.toml`): a pyvisa backend in user
 space, `pyvisa.ResourceManager("@agilent82357")`, and the `agilent_82357`
 command (`find`, `load-firmware`, `query`).  Its README has the udev
 rule a user other than root needs, the firmware, the board numbering,
