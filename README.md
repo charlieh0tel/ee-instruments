@@ -165,27 +165,32 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   meter through python-vxi11; not tried through pyvisa
 - **hp_5334** -- HP 5334A and 5334B universal counters, 100 MHz, by HP-IB
   program codes (`FN`, `AT`, `GA`, `XA`), from the operating and
-  programming manual, 05334-90028.  Written from the manual; not tried on
-  an instrument, and its docstring lists what to check on one and how the
-  5334B differs.  It stands apart from `tic`, which is SCPI, and shares its
+  programming manual, 05334-90028.  Written from the manual and tried on
+  a 5334B through an 82357A; its docstring says what was tried, what was
+  not, and how the 5334B differs.  It stands apart from `tic`, which is SCPI, and shares its
   `Slope`, `Coupling` and `Attenuation`.  `configure()` takes a `Setup` (a
   `Function`, and optionally `Inputs`, a `Gate` and `Arming`), checked
   against the model's limits and what the function disallows before
   anything is sent, the function first and a restart (`RE`) last, but in
-  a totalize; no arming code goes to the voltmeter, trigger-levels and
+  a totalize, where a function given alone is sent alone: any other code
+  zeroes the count, so `totalize-stop` alone holds it and
+  `totalize-start` alone resumes it; no arming code goes to the voltmeter, trigger-levels and
   peaks functions, which disallow them all; a level off its 20 mV step or
   a gate time off 1 ms is refused; `set_inputs()`, `set_gate()` and
-  `set_arming()` send one group.  A setter asks for the error (`TE`) and
-  raises if there is one, after a device clear, which ends the error state;
-  a measurement read in the error's place is dropped; nothing is read
-  back, the counter having no query of a setting.
+  `set_arming()` send one group.  A setter reads the status byte by a
+  serial poll and, only if it has the error or the failure bit, asks for
+  the error (`TE`, which restarts the measurement) and raises, after a
+  device clear, which ends the error state; a measurement read in the
+  error's place is dropped; nothing is read back, the counter having no
+  query of a setting.  At x10 attenuation the trigger level at the
+  connector is ten times the level given.
   `reading()` is the next measurement, with a bound, as a `Reading` (its
   kind and value; an overflow is a kind); `read_ti()` is seconds, or `None`
   for none in time; `levels()` and `peaks()` select the read-levels
   functions; `status()` is the status byte by a serial poll;
   `initialize()` is `IN`, `restart()` `RE`; `set_math()`, `set_hold()`
   (`WA`), `store()` and `recall()` (5334A).  Opening it asks for the
-  error (`TE`, kept as `error_at_open`), then sends a device clear, which
+  error if the status byte has one (kept as `error_at_open`), then sends a device clear, which
   changes no setting but aborts the measurement in progress and zeroes a
   totalize count
 - **hp_8753a** -- HP 8753A vector network analyzer, a `NetworkAnalyzer`
@@ -547,8 +552,10 @@ the timeouts and what was tried on the adapters.
 - **hp_5334** -- an HP 5334A or 5334B universal counter from the command
   line, by HP-IB (`--counter RESOURCE`, by default
   `TCPIP::e5810a::gpib0,3::INSTR`, 3 being the address one ships at;
-  `--model 5334A|5334B`, by default the 5334A).  Not tried on an
-  instrument.  Opening it sends a device clear, which keeps the front
+  `--model 5334A|5334B`, by default the 5334A).  Tried on a 5334B
+  through an 82357A (`--counter GPIB0::10::INSTR --model 5334B`).
+  `identify` restarts the measurement, which zeroes a totalize count.
+  Opening it sends a device clear, which keeps the front
   panel's setup, aborts the measurement in progress and zeroes a totalize
   count: a totalize started by one run cannot be read by the next:
   - `identify` (what `ID` answers), `status` (the status byte's bits, by a

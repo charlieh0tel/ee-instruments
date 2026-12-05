@@ -1,6 +1,6 @@
 """HP 5334A and 5334B universal counters, 100 MHz, by HP-IB program codes.
 
-Written from the manual; nothing here is tried on an instrument.
+Written from the manual, then tried on a 5334B; "Tried" below says what.
 
 Codes are from the operating and programming manual, 05334-90028
 (third_party/hp/), section III, "Remote Programming via HP-IB" (paragraphs
@@ -24,9 +24,13 @@ the arming, then a restart (`RE`; not in a totalize), which drops the
 measurement begun with the settings from before.  set_inputs(),
 set_gate() and set_arming() send one group
 alone; they check ranges only, not knowing the function, and the counter
-refuses what the function disallows.  A setter then asks for the error
-(`TE`, answered after the codes before it) and raises InstrumentError if
-there is one.  The manual gives no other way to wait for a setting.
+refuses what the function disallows.  A setter then reads the status
+byte by a serial poll and, if it has the error or the failure bit, asks
+for the error (`TE`) and raises InstrumentError.  `TE` is not asked
+otherwise: it and `ID` restart the measurement, and in a totalize every
+code but the function's own zeroes the count.  So configure() sends a
+totalize function alone unless inputs, a gate or arming are given:
+TOTALIZE_STOP alone holds the count, TOTALIZE_START alone resumes it.
 
 In an error state the counter ignores every code but `IN`, `TE` and `ID`
 until a device clear, `IN` or the RESET/LOCAL key (3-354).  So errors()
@@ -40,8 +44,9 @@ open() sends one, and the setup made at the front panel stays.  Every
 open, and so every run of the command, thereby aborts the measurement in
 progress, however long its gate, and zeroes a totalize count: a count
 started by one run of the command cannot be read by the next.  Before
-the device clear, open() asks for the
-error (`TE`) and keeps it, described, as `error_at_open`.  open() does not
+the device clear, open() asks for the error (`TE`), if the status byte
+says there is one, and keeps it, described, as `error_at_open`.  open()
+does not
 read stale output: the counter measures continuously and sends its next
 measurement whenever it is read.
 
@@ -83,40 +88,48 @@ The 5334B differs from the 5334A (Table 1-2, and where noted):
 - Option 700 (MATE): it may power up in CIIL, by a jumper; `GAL` selects
   these codes and `CIIL` the other language (3-361).
 
-To check on an instrument (the manual is silent or says two things):
+Tried on a 5334B (rear-panel address 10) through an 82357A, with 1 PPS
+on input A and nothing on input B:
 
-- that a write through the gateway puts the counter in remote: it takes no
-  code in local (3-298), and status().local says which;
-- that CR LF ends a code that takes a number, and that a measurement ends
-  with LF as the gateway's read expects (EOI is stated only for `HS`);
-- what `ID` answers: "HP 5334A/B" (3-309), "HP 5334A" (example 1) or
-  "HP5334A" and "HP5334B" (Table 4-4);
-- what `TE` answers: a number an HP-85 reads as 4 after error 4.0
-  (Table 4-4, checkpoint 13) and 0.0 for no error (Table 3-3); the first
-  number in the answer is taken, unless the answer is a measurement (a
-  letter of 3-335, then a number), which is dropped and the next read;
-- that `TE` is answered only after the codes before it are done, and that
-  a device clear ends the error state and changes no setting;
-- whether the number `AT` and `BT` take is the level at the connector or a
-  tenth of it at x10: Table 1-1 gives -5.1 to +5.1 V in 20 mV steps
-  "(X ATTN)".  Here it is sent as given and its range is +/-5.1 V;
-  levels() reads what the counter has;
-- the order `AT`, `BT`, `TR1` (the verification program's) against `TR1`
-  first (its memory test's);
-- that `SE0`, `AU0`, `GS0` and `GV0` are taken in every function:
-  Table 3-13 disallows only the other state of each.  `XA` and `XO` it
-  disallows in every state, `XA2` and `XO2` (off) too, in VOLTAGE,
-  TRIGGER_LEVELS, PEAKS_A and PEAKS_B: configure() sends neither there;
-- that a read after configure() gets a measurement made with the setup:
-  configure() ends with `RE`, which "clears the current measurement and
-  restarts a new measurement" (3-326); whether it also drops one already
-  complete and waiting to be read, the manual does not say.  set_inputs(),
-  set_gate() and set_arming() send no `RE`;
-- what a reading is when no signal comes: a read that times out is
-  assumed;
-- the totalize outputs, `t` while counting and `T` once stopped (3-342);
-- FREQUENCY_C without Option 030 and VOLTAGE without Option 020: what
-  error, if any.
+- a write puts the counter in remote: the status byte has the local bit
+  before the first write and not after;
+- CR LF ends a code, one that takes a number too; an answer and a
+  measurement end CR LF, and are read to the LF;
+- `ID` answers "HP5334B"; `TE` answers "0.0", and "4.0", "4.3" and "1.0"
+  after an unknown code, `GA200` and math in a totalize;
+- a code is done when its write returns, about 40 ms, and the first
+  serial poll after a refused one has the error bit.  In an error the
+  counter sends no measurement.  A device clear ends it and changes no
+  setting: the levels set by one run of the command were read by the
+  next;
+- `TE` and `ID` restart the measurement.  In a totalize they, `GS0`,
+  `GV0`, `XA2` and `XO2` each zero the count, counting or stopped; a
+  serial poll does not.  `FN8` alone holds the count and `FN9` alone
+  resumes it;
+- the number `AT` and `BT` take is the level at x1: at x10 the level at
+  the connector is ten times it (`AT+0.50` reads back 5.0 V, `AT+5.10`
+  51 V).  levels() reads the level at the connector;
+- `AT`, `BT`, `TR1` and `TR1`, `AT`, `BT` set the same levels;
+- configure() of FREQUENCY_A, PERIOD_A, TIME_INTERVAL (common) and both
+  totalizes, with `SE0`, `AU0`, `GS0` and `GV0`, no error; the reading
+  after each was made with the setup;
+- with no signal a read times out and no error is set (FREQUENCY_B;
+  RISE_FALL_TIME_A at 1 PPS; FREQUENCY_C, this counter's Option 030 not
+  known);
+- a totalize sends `t` while counting, and `T` once when stopped, then
+  nothing;
+- after `IN` the 1 PPS, below auto trigger's 100 Hz, reads about 10 MHz;
+- set_hold(), set_math() (a reading of 1 with normalize 2 and offset 1
+  is 1.5), levels(), peaks(), status(), and each verb of the command but
+  `store` and `recall`.
+
+Not tried: a 5334A, and so VOLTAGE, store() and recall(); the gateway;
+RATIO, TIME_INTERVAL_DELAY and PULSE_WIDTH_A; a single cycle, the average
+of 100 and external arming; 50 ohm, AC coupling and the low-pass filter;
+an error of 5.0 or above.  The manual does not say, and it is not tried,
+that `XA2` and `XO2` are taken in VOLTAGE, TRIGGER_LEVELS, PEAKS_A and
+PEAKS_B, where Table 3-13 disallows the other states: configure() sends
+neither there.
 """
 
 import argparse
@@ -273,7 +286,8 @@ NO_ARMING = _LEVELS | {Function.VOLTAGE}
 @dataclass(frozen=True, kw_only=True)
 class Channel:
     """Input A or B.  `level_v` is the number `AT` or `BT` takes, used
-    when auto trigger is off; `attenuation` likewise."""
+    when auto trigger is off; `attenuation` likewise.  At x10 the trigger
+    level at the connector is ten times `level_v`."""
 
     level_v: float = 0.0
     slope: Slope = Slope.POSITIVE
@@ -459,12 +473,20 @@ def commands(setup: Setup) -> list[str]:
     """The function first: selecting one presets the gate, the arming and
     the math.  The arming last: a totalize must be armed after `FN9`
     (manual changes, page 3-49).  No arming code goes to a function of
-    NO_ARMING, which the function itself leaves off."""
-    arming = [] if setup.function in NO_ARMING else _arming_commands(setup.arming)
+    NO_ARMING, which the function itself leaves off.  In a totalize any
+    code after the function zeroes the count, so the gate and the arming
+    go only when they are not what the function presets: TOTALIZE_STOP
+    alone holds the count and TOTALIZE_START alone resumes it."""
+    totalize = setup.function in _TOTALIZE
+    gate = [] if totalize and setup.gate == Gate() else _gate_commands(setup.gate)
+    if setup.function in NO_ARMING or (totalize and setup.arming == Arming()):
+        arming = []
+    else:
+        arming = _arming_commands(setup.arming)
     return [
         f"FN{FUNCTION_NUMBERS[setup.function]}",
         *([] if setup.inputs is None else input_commands(setup.inputs, setup.function)),
-        *_gate_commands(setup.gate),
+        *gate,
         *arming,
     ]
 
@@ -594,7 +616,10 @@ class HP5334A(MessageInstrument):
         """What TE answers before open()'s device clear, which clears
         errors 1.0 to 4.4.  An answer that is no error number, as one left
         unread from before, and no answer are logged: the device clear
-        follows either."""
+        follows either.  None, and nothing asked, unless the status byte
+        says there is one."""
+        if not self._in_error():
+            return None
         try:
             number = self._error()
         except TimeoutError:
@@ -619,22 +644,32 @@ class HP5334A(MessageInstrument):
             answer = self.read()
         return _parse_error(answer)
 
+    def _in_error(self) -> bool:
+        """Whether the status byte, by a serial poll, has its error or its
+        failure bit.  `TE` is asked only then: it and `ID` restart the
+        measurement, which zeroes a totalize count."""
+        status = self.status()
+        return status.error or status.failure
+
     def errors(self) -> list[str]:
         """The error or failure the counter is in, if any, described, and
         a device clear to end the error state.  One a device clear does
         not clear is listed again at every call.  Raises ValueError as
         _error() does."""
+        if not self._in_error():
+            return []
         if float(error := self._error()) == float(NO_ERROR):
             return []
         self.clear()
         return [describe(error)]
 
     def wait(self) -> None:
-        """Nothing: the manual gives no way to wait for a code but TE,
-        which errors() sends."""
+        """Nothing: a code is done when its write returns, and the status
+        byte has the error bit by the first serial poll after."""
 
     def identity(self) -> str:
-        """What `ID` answers: the model."""
+        """What `ID` answers: the model.  It restarts the measurement,
+        which zeroes a totalize count."""
         return self.query(IDENTITY)
 
     def status(self) -> Status:

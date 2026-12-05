@@ -38,8 +38,11 @@ from ee_instruments.scpi import MS_PER_S, InstrumentError
 from ee_instruments.tic import Attenuation, Coupling, Slope
 
 RESOURCE = "TCPIP::gateway::gpib0,3::INSTR"
-# What a setter sends after its codes.
-CHECKED = ["TE"]
+# What a setter sends after its codes: nothing, the error being looked for
+# by a serial poll.
+CHECKED: list[str] = []
+# The first of the failures (Table 3-3), which set the failure bit.
+FIRST_FAILURE = 6.0
 # The manual's example of a frequency A measurement of 458.341265 kHz (3-338).
 FREQUENCY = "F   +4.58341265E+05"
 # Its overflow (3-339).
@@ -73,10 +76,10 @@ PPS_COMMANDS = [
     "BT+1.00",
     "TR1",
 ]
-# What open() sends: TE before its device clear, and after.
-OPENED = ["TE", "TE"]
+# What open() sends when the counter is in no error.
+OPENED: list[str] = []
 # What configure() sends after its codes.
-RESTARTED = ["RE", "TE"]
+RESTARTED = ["RE"]
 # What every setup's gate and arming send when neither is given.
 PRESETS = ["GS0", "GV0", "XA2", "XO2"]
 
@@ -132,6 +135,16 @@ class Fake5334(FakeResource):
     def clear(self) -> None:
         super().clear()
         self._clear_error()
+
+    def read_stb(self) -> int:
+        """`status_byte`, and the error or the failure bit for the error."""
+        try:
+            error = float(self.error)
+        except ValueError:
+            return self.status_byte | hp_5334.ERROR_BIT
+        if error >= FIRST_FAILURE:
+            return self.status_byte | hp_5334.FAILURE
+        return self.status_byte | (hp_5334.ERROR_BIT if error else 0)
 
 
 def counter(
@@ -432,12 +445,12 @@ def test_a_measurement_is_no_error_number(answer: str) -> None:
 def test_a_measurement_read_in_the_error_s_place_is_dropped() -> None:
     universal, resource = counter()
     clears = resource.clears
-    # One that waited to be read when TE was sent.
     resource.output.append(ONE_SECOND)
+    # No error, so TE is not sent and nothing is read.
     universal.set_hold(True)
-    assert not resource.output
+    assert resource.output
     assert resource.clears == clears
-    resource.output.append(FREQUENCY)
+    # One that waited to be read when TE was sent.
     resource.refused.add("WA")
     with pytest.raises(InstrumentError, match="4.0 mnemonic not recognizable"):
         universal.set_hold(False)
@@ -446,6 +459,7 @@ def test_a_measurement_read_in_the_error_s_place_is_dropped() -> None:
 def test_two_measurements_in_the_error_s_place_raise() -> None:
     universal, resource = counter()
     resource.output.extend([ONE_SECOND, ONE_SECOND])
+    resource.refused.add("WA")
     with pytest.raises(ValueError, match="a measurement, not an error number"):
         universal.set_hold(True)
 
@@ -456,8 +470,8 @@ def test_configure_does_not_restart_a_totalize(function: Function) -> None:
     universal, resource = counter()
     sent = len(resource.written)
     universal.configure(Setup(function=function))
-    assert "RE" not in resource.written[sent:]
-    assert resource.written[-1] == "TE"
+    # Any code after the function zeroes the count, TE among them.
+    assert resource.written[sent:] == [f"FN{hp_5334.FUNCTION_NUMBERS[function]}"]
 
 
 def test_te_answering_no_number_raises() -> None:
@@ -711,8 +725,8 @@ def cli(
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
     assert hp_5334.main(list(argv)) == 0
     assert resource.closed
-    assert resource.written[:2] == OPENED
-    del resource.written[:2]
+    assert resource.written[: len(OPENED)] == OPENED
+    del resource.written[: len(OPENED)]
     return resource
 
 
@@ -918,6 +932,7 @@ def test_open_takes_an_answer_left_unread_for_no_error(
     """ID's answer, which the counter waits to have read (3-323)."""
     resource = Fake5334()
     resource.output.append("HP 5334A")
+    resource.error = "4.0"
     with caplog.at_level(logging.WARNING):
         universal = HP5334A(FakeManager(resource), RESOURCE).open()
     assert universal.error_at_open is None
@@ -994,3 +1009,15 @@ def test_cli_has_no_confirm_or_dry_run_switch() -> None:
     for switch in ("--confirm", "--dry-run"):
         with pytest.raises(SystemExit):
             hp_5334.main(["initialize", switch])
+
+
+def test_a_setter_asks_for_the_error_only_when_the_status_byte_has_one() -> None:
+    """TE restarts the measurement, which zeroes a totalize count."""
+    universal, resource = counter()
+    sent = len(resource.written)
+    universal.set_hold(True)
+    assert resource.written[sent:] == ["WA1"]
+    resource.refused.add("WA")
+    with pytest.raises(InstrumentError, match="4.0"):
+        universal.set_hold(False)
+    assert resource.written[sent:] == ["WA1", "WA0", "TE"]
