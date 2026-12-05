@@ -25,8 +25,31 @@ least the carrier takes; set_output(True) leaves that count.
 Frequencies are 100 uHz to each function's maximum (user's guide, "Output
 Frequency", page 57).
 
-Not tried on an instrument.  Not known: whether APPLy leaves the burst, and
-so the output, as it was.
+APPLy ends the burst: set_waveform() after set_output(False) leaves the
+output on.
+
+Tried on a 33120A (firmware 8.0-5.0-1.0) through an 82357B, by what the
+generator read back and by its output on an oscilloscope (MSO-X 4054A,
+1 Mohm):
+
+- set_waveform() and waveform() of every function, in volts peak to peak,
+  volts RMS and dBm, into 50 ohm and high impedance, with an offset and
+  with a square wave's duty cycle of 30%;
+- set_output(False) and output() for a sine at 1 kHz, 1.5 MHz (a burst
+  count of 2) and 4.5 MHz (5) and for a triangle, then set_output(True);
+  the refusals at 10 MHz and for noise;
+- on the oscilloscope: a sine, a square wave of 30% duty cycle, a
+  triangle with an offset, a ramp and DC each measured as set, 100 Hz to
+  15 MHz; 0.5 Vpp set for 50 ohm measured 1.04 Vpp into 1 Mohm; a held
+  output was at its offset, 0.2 V, with no signal, and the signal was
+  back after set_output(True) and after set_waveform();
+- set_sync() and sync();
+- `APPL:SIN 20e6,0.1,0` queues -222, "Data out of range; frequency", and
+  `VOLT:OFFS 5` at 0.1 Vpp -221, "Settings conflict; offset has been
+  adjusted"; each raised as ScpiError.
+
+Not tried: through the gateway; a downloaded arbitrary waveform; the SYNC
+terminal's signal.
 """
 
 import math
