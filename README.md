@@ -172,8 +172,9 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   settled one); bytes that are not an output message raise `BadMessage`;
   `TimeoutError` is a zero or a reading that did not settle in the time
   given.  The
-  resource's `::INSTR` is in capitals, as pyvisa takes it.  Used on a
-  meter through python-vxi11; not tried through pyvisa
+  resource's `::INSTR` is in capitals, as pyvisa takes it.  Tried on a
+  436A through an 82357A, with an 8482A on the meter's reference; its
+  docstring says what was tried
 - **hp_5334** -- HP 5334A and 5334B universal counters, 100 MHz, by HP-IB
   program codes (`FN`, `AT`, `GA`, `XA`), from the operating and
   programming manual, 05334-90028.  Written from the manual and tried on
@@ -851,7 +852,9 @@ trigger window is derived, what was verified on the scope) and
   the cal factor comes from a CF% not fully legible or found suspect (refuses
   it with `--strict`), or a reading is outside the sensor's range.  A
   reading the meter marks not valid is reported on stderr and the exit
-  status is 1.  Not run since the 436A driver moved to pyvisa.
+  status is 1.  Run on a 436A through an 82357A with `--zero` and no
+  signal: it zeroed, then reported the reading not valid and exited 1.
+  Not run with a signal since the 436A driver moved to pyvisa.
 - **rf_sensor** -- loads a sensor file and corrects a 436A reading by its cal
   factor
 - **rf_sensors/sensors/** -- one TOML file per sensor (`<model>_SN<serial>.toml`): range,
