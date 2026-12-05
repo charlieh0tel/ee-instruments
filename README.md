@@ -94,7 +94,10 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   carrier (`FREQ?`), refuses one outside a burst's 10 mHz to 5 MHz and
   sets the burst count the carrier needs (`BM:NCYC`); `output()` reads
   whether it is held; `set_sync()` and `sync()` are
-  the SYNC terminal.  Not tried on an instrument
+  the SYNC terminal.  `APPLy` ends the burst, so `set_waveform()` after
+  `set_output(False)` leaves the output on.  Tried on a 33120A through
+  an 82357B, by what the generator read back and by its output on an
+  oscilloscope; its docstring says what
 - **hp_34401a** -- HP 34401A multimeter, and the Keysight 34461A, which
   answers its commands the same: a `Dmm` that refuses an integration time or
   aperture it lacks, or an integration time on a function without one (only
