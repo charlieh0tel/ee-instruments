@@ -99,7 +99,7 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   USER function makes (`arbitrary()`, `arbitrary_names()`);
   `store_arbitrary()` copies it to non-volatile memory under a name,
   replacing a stored one of that name, and `delete_arbitrary()` deletes
-  one (neither tried).  `APPLy` ends the burst, so `set_waveform()` reads
+  one.  `APPLy` ends the burst, so `set_waveform()` reads
   whether the output is held off and, if it is, sends each setting alone
   in its place: the output stays held and no signal appears; a waveform a
   burst cannot hold is refused.  Tried on a 33120A through

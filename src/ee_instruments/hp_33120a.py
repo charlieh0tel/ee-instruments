@@ -88,7 +88,16 @@ generator read back and by its output on an oscilloscope (MSO-X 4054A,
   `VOLT:OFFS 5` at 0.1 Vpp -221, "Settings conflict; offset has been
   adjusted"; each raised as ScpiError.
 
-Not tried: through the gateway; store_arbitrary() and delete_arbitrary().
+- through an 82357A: store_arbitrary() under two names, the second
+  store under a name replacing the first (100 points, then 16000);
+  arbitrary_names() listed each and four places were free again after
+  delete_arbitrary() of both.  A store takes up to 2.4 s.  With nothing
+  in volatile memory a store queues +780, "VOLATILE arb waveform has
+  not been loaded"; deleting the waveform selected, though the function
+  was a sine, +787, "Cannot delete the currently selected arb
+  waveform"; deleting a name not in memory, +785.
+
+Not tried: through the gateway.
 """
 
 import math
@@ -430,7 +439,7 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
 
     def delete_arbitrary(self, name: str) -> None:
         """Delete a stored waveform, or the one in volatile memory; the
-        generator refuses the one being output.  Raises ValueError, with
+        generator refuses the one selected, output or not.  Raises ValueError, with
         nothing sent, for a built-in waveform's name and what cannot be a
         name."""
         name = _name(name)
