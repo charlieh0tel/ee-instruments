@@ -51,13 +51,17 @@ generator read back and by its output on an oscilloscope (MSO-X 4054A,
   none for a sine, triangle or ramp, 100 Hz to 4.5 MHz, in volts peak to
   peak and dBm, and the output still held; with APPLy and the burst set
   again the signal showed for 40 to 100 ms;
-- set_sync() and sync();
+- set_sync() and sync(), and the SYNC terminal on the oscilloscope
+  (50 ohm): on, 0 to 1.8 V at the waveform's frequency, of 50% duty cycle
+  for a sine and a triangle, of the square wave's own (30%), and one
+  narrow pulse a cycle for the built-in SINC; off, a steady level for a
+  sine, triangle, ramp and SINC, and for a square wave the signal as
+  when on.  A steady level for noise, DC and a held output;
 - `APPL:SIN 20e6,0.1,0` queues -222, "Data out of range; frequency", and
   `VOLT:OFFS 5` at 0.1 Vpp -221, "Settings conflict; offset has been
   adjusted"; each raised as ScpiError.
 
-Not tried: through the gateway; a downloaded arbitrary waveform; the SYNC
-terminal's signal.
+Not tried: through the gateway; a downloaded arbitrary waveform.
 """
 
 import math
