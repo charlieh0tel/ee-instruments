@@ -10,7 +10,14 @@ from ee_instruments.function_generator import (
     Waveform,
     WaveformState,
 )
-from ee_instruments.hp_33120a import HP33120A, LOAD, commands
+from ee_instruments.hp_33120a import (
+    BYTE_ORDER,
+    HP33120A,
+    LOAD,
+    VOLATILE,
+    arbitrary_message,
+    commands,
+)
 from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::gateway::gpib0,10::INSTR"
@@ -405,3 +412,74 @@ def test_a_waveform_a_burst_cannot_hold_is_refused_while_held_off(
     with pytest.raises(ValueError, match="cannot be held off"):
         siggen.set_waveform(waveform)
     assert all(c.endswith("?") for c in resource.written[sent:])
+
+
+def test_an_arbitrary_message_is_a_block_of_dac_codes_high_byte_first() -> None:
+    points = [1.0, -1.0, 0.0, 0.5, -0.5, 0.0, 0.0, 0.0]
+    codes = [2047, -2047, 0, 1024, -1024, 0, 0, 0]
+    data = b"".join(code.to_bytes(2, "big", signed=True) for code in codes)
+    assert arbitrary_message(points) == b"DATA:DAC VOLATILE, #216" + data + b"\n"
+
+
+def test_the_block_header_counts_its_own_digits() -> None:
+    assert arbitrary_message([0.0] * 16000).startswith(b"DATA:DAC VOLATILE, #532000")
+
+
+@pytest.mark.parametrize("count", [0, 7, 16001])
+def test_too_few_or_too_many_points_are_refused(count: int) -> None:
+    with pytest.raises(ValueError, match="points"):
+        arbitrary_message([0.0] * count)
+
+
+@pytest.mark.parametrize("point", [1.01, -1.01, float("nan")])
+def test_a_point_beyond_a_peak_is_refused(point: float) -> None:
+    with pytest.raises(ValueError, match="point 3"):
+        arbitrary_message([0.0, 0.0, 0.0, point, 0.0, 0.0, 0.0, 0.0])
+
+
+def test_download_sends_the_byte_order_then_the_block_and_checks() -> None:
+    siggen, resource = generator()
+    sent = len(resource.written)
+    points = [1.0] * 4 + [-1.0] * 4
+    siggen.download_arbitrary(points)
+    assert resource.written[sent:] == [BYTE_ORDER, *CHECKED]
+    assert resource.written_raw == [arbitrary_message(points)]
+
+
+def test_a_download_refused_before_sending_sends_nothing() -> None:
+    siggen, resource = generator()
+    sent = len(resource.written)
+    with pytest.raises(ValueError):
+        siggen.download_arbitrary([0.0] * 7)
+    assert resource.written[sent:] == []
+    assert resource.written_raw == []
+
+
+def test_a_download_the_generator_refuses_raises() -> None:
+    siggen, resource = generator()
+    resource.errors.append('+790,"Arb waveform must contain at least 8 points"')
+    with pytest.raises(ScpiError, match="waveform refused"):
+        siggen.download_arbitrary([0.0] * 8)
+
+
+def test_select_arbitrary_names_the_waveform_user_makes() -> None:
+    siggen, resource = generator()
+    sent = len(resource.written)
+    siggen.select_arbitrary(VOLATILE)
+    assert resource.written[sent:] == ["FUNC:USER VOLATILE", *CHECKED]
+    assert siggen.arbitrary() == "VOLATILE"
+
+
+@pytest.mark.parametrize("name", ["", "9LIVES", "TOO_LONG_1", "A B", "A-B"])
+def test_what_cannot_be_a_name_is_refused_with_nothing_sent(name: str) -> None:
+    siggen, resource = generator()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="name"):
+        siggen.select_arbitrary(name)
+    assert resource.written[sent:] == []
+
+
+def test_arbitrary_names_are_the_catalog_unquoted() -> None:
+    siggen, resource = generator()
+    resource.answers["DATA:CAT?"] = '"SINC","NEG_RAMP","VOLATILE","ARB_1"'
+    assert siggen.arbitrary_names() == ["SINC", "NEG_RAMP", "VOLATILE", "ARB_1"]

@@ -94,7 +94,10 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   carrier (`FREQ?`), refuses one outside a burst's 10 mHz to 5 MHz and
   sets the burst count the carrier needs (`BM:NCYC`); `output()` reads
   whether it is held; `set_sync()` and `sync()` are
-  the SYNC terminal.  `APPLy` ends the burst, so `set_waveform()` reads
+  the SYNC terminal; `download_arbitrary()` puts a waveform of 8 to 16000
+  points in volatile memory and `select_arbitrary()` names the one the
+  USER function makes (`arbitrary()`, `arbitrary_names()`); none is
+  stored in non-volatile memory.  `APPLy` ends the burst, so `set_waveform()` reads
   whether the output is held off and, if it is, sends each setting alone
   in its place: the output stays held and no signal appears; a waveform a
   burst cannot hold is refused.  Tried on a 33120A through

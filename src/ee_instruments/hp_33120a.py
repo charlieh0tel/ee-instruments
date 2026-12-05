@@ -32,6 +32,17 @@ queues -221 and raises ScpiError; a waveform a burst cannot hold raises
 ValueError with nothing sent.  A held square wave's output is not at its
 offset but at one of its two levels.
 
+download_arbitrary() puts one cycle of a waveform, 8 to 16000 points from
+-1 to +1, in volatile memory as DAC codes in a binary block (DATA:DAC
+VOLATILE; user's guide, "Arbitrary Waveform Commands").  The amplitude set
+is that of a waveform whose points reach -1 and +1.  select_arbitrary()
+names the waveform Function.USER makes: a built-in one (SINC, NEG_RAMP,
+EXP_RISE, EXP_FALL, CARDIAC), a stored one or VOLATILE.  A waveform of
+more than 8192 points has a lower maximum frequency than
+MAX_FREQUENCY_HZ gives, 2.5 MHz, and 200 kHz from 12288 points (user's
+guide, page 57): it is left to the generator, which queues -221, sets the
+most it takes and so raises ScpiError.
+
 Tried on a 33120A (firmware 8.0-5.0-1.0) through an 82357B, by what the
 generator read back and by its output on an oscilloscope (MSO-X 4054A,
 1 Mohm):
@@ -57,14 +68,32 @@ generator read back and by its output on an oscilloscope (MSO-X 4054A,
   narrow pulse a cycle for the built-in SINC; off, a steady level for a
   sine, triangle, ramp and SINC, and for a square wave the signal as
   when on.  A steady level for noise, DC and a held output;
+- download_arbitrary() of 8, 100, 12000 and 16000 points (0.3, 0.4, 5.7
+  and 7.5 s), with VOLATILE selected and output: a pulse of 25% at 2 Vpp
+  measured 25% and 2.1 Vpp, the next download replaced it on the output,
+  and points of -0.5 and +0.5 made half the amplitude.  While the output
+  was held, no signal: it sat at the level of the first point;
+- 16000 points at 1 MHz queued -221, "Settings conflict; frequency has
+  been adjusted", and left 200 kHz; 12000 points took 2.5 MHz and not
+  3 MHz;
+- select_arbitrary() of SINC and VOLATILE, arbitrary() and
+  arbitrary_names(); a name not in memory queues +785, "Specified arb
+  waveform does not exist"; a download of 7 points sent raw queues +790
+  and empties volatile memory;
 - `APPL:SIN 20e6,0.1,0` queues -222, "Data out of range; frequency", and
   `VOLT:OFFS 5` at 0.1 Vpp -221, "Settings conflict; offset has been
   adjusted"; each raised as ScpiError.
 
-Not tried: through the gateway; a downloaded arbitrary waveform.
+Not here: storing a waveform in non-volatile memory and deleting one
+(DATA:COPY, DATA:DELete).
+
+Not tried: through the gateway.
 """
 
 import math
+import re
+import struct
+from collections.abc import Sequence
 from enum import StrEnum
 
 from ee_instruments.function_generator import (
@@ -111,6 +140,23 @@ BURST_HZ_PER_CYCLE = 1e6
 ONE_CYCLE_CARRIERS = frozenset({Function.TRIANGLE, Function.RAMP})
 
 
+# The fewest and the most points of an arbitrary waveform (user's guide,
+# DATA:DAC VOLATILE).
+ARBITRARY_POINTS = (8, 16000)
+# The DAC code of a point at +1.
+DAC_PEAK = 2047
+# The name of the waveform in volatile memory, which has no short form.
+VOLATILE = "VOLATILE"
+# A waveform's name: a letter, then letters, digits and underscores, eight
+# characters at most (user's guide, FUNCtion:USER).
+ARBITRARY_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,7}")
+# The most significant byte of each point first, as arbitrary_message()
+# packs them.
+BYTE_ORDER = "FORM:BORD NORM"
+# What ends a message of bytes.
+TERMINATION = b"\n"
+
+
 class BurstSource(StrEnum):
     """What makes a burst: a trigger, or the Ext Trig terminal's level."""
 
@@ -148,6 +194,8 @@ DUTY_CYCLE = Parameter(header="PULS:DCYC", codec=FLOAT)
 LOAD = Parameter(header="OUTP:LOAD", codec=Codec(str, _parse_load))
 # The SYNC terminal's output.
 SYNC = Parameter(header="OUTP:SYNC", codec=BOOL)
+# The arbitrary waveform Function.USER makes: a name.
+ARBITRARY = Parameter(header="FUNC:USER", codec=Codec(str, str))
 BURST = Parameter(header="BM:STAT", codec=BOOL)
 # The cycles in a burst.
 BURST_COUNT = Parameter(header="BM:NCYC", codec=INT)
@@ -188,6 +236,28 @@ def commands(waveform: Waveform) -> list[str]:
     if waveform.duty_cycle_pct is not None:
         sent.append(DUTY_CYCLE.command(waveform.duty_cycle_pct))
     return sent
+
+
+def arbitrary_message(points: Sequence[float]) -> bytes:
+    """What downloads `points`, each from -1 to +1, the waveform's peaks,
+    to volatile memory: DAC codes, two bytes a point, in a definite-length
+    block.  Raises ValueError for too few or too many points and for a
+    point beyond a peak."""
+    least, most = ARBITRARY_POINTS
+    if not least <= len(points) <= most:
+        raise ValueError(f"{len(points)} points: not from {least} to {most}")
+    for index, point in enumerate(points):
+        if not -1.0 <= point <= 1.0:
+            raise ValueError(f"point {index} is {point}: not from -1 to +1")
+    data = struct.pack(f">{len(points)}h", *(round(p * DAC_PEAK) for p in points))
+    size = str(len(data))
+    header = f"DATA:DAC {VOLATILE}, #{len(size)}{size}"
+    return header.encode("ascii") + data + TERMINATION
+
+
+def _parse_names(answer: str) -> list[str]:
+    """`"SINC","NEG_RAMP","VOLATILE"`, as DATA:CATalog? answers."""
+    return [name.strip().strip('"') for name in answer.split(",")]
 
 
 class HP33120A(ScpiInstrument, FunctionGenerator):
@@ -310,3 +380,31 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
 
     def sync(self) -> bool:
         return self.get(SYNC)
+
+    def download_arbitrary(self, points: Sequence[float]) -> None:
+        """Put a waveform in volatile memory, in place of the one there:
+        `points`, each from -1 to +1, are one cycle.  It is output if
+        VOLATILE is the waveform selected and the function is USER.
+        Raises ValueError, with nothing sent, for what arbitrary_message()
+        refuses."""
+        message = arbitrary_message(points)
+        self.write(BYTE_ORDER)
+        self.write_bytes(message)
+        self.wait()
+        self.check_errors("waveform refused")
+
+    def select_arbitrary(self, name: str) -> None:
+        """The waveform Function.USER makes: a built-in one, a stored one
+        or VOLATILE.  Raises ValueError for what cannot be a name."""
+        if ARBITRARY_NAME.fullmatch(name) is None:
+            raise ValueError(f"not a waveform's name: {name!r}")
+        self.set(ARBITRARY.command(name))
+
+    def arbitrary(self) -> str:
+        """The name of the waveform Function.USER makes."""
+        return self.get(ARBITRARY)
+
+    def arbitrary_names(self) -> list[str]:
+        """The built-in waveforms, VOLATILE if one is downloaded, and the
+        stored ones."""
+        return _parse_names(self.query("DATA:CAT?"))
