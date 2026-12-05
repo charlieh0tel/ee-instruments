@@ -117,6 +117,21 @@ nothing on input B:
 - with no signal a read times out and no error is set (FREQUENCY_B;
   RISE_FALL_TIME_A at 1 PPS).  FREQUENCY_C without Option 030 is the
   same: no error, and no reading;
+- RATIO with common inputs reads 1;
+- TIME_INTERVAL with common inputs, input A rising and input B falling,
+  reads the pulse's width, 0.4 us; TIME_INTERVAL_DELAY, the same inputs
+  and a delay of 1 ms or 0.5 s, reads 1 s more: the falling edge of the
+  next pulse;
+- PULSE_WIDTH_A at 1 PPS, which is below auto trigger's 100 Hz, sends a
+  reading and sets no error; the reading was not the pulse's width;
+- a single cycle: one reading at configure() and one at each restart(),
+  and a read after it times out;
+- the average of 100 with a gate of 0.1 s at 1 PPS sent its first
+  reading after 200 s, with one more digit;
+- external arming of the start or of the stop, nothing at the ARM input:
+  no reading, and no error;
+- AC coupling and the low-pass filter of input A: PERIOD_A reads as
+  without them;
 - a totalize sends `t` while counting, and `T` once when stopped, then
   nothing;
 - after `IN` the 1 PPS, below auto trigger's 100 Hz, reads about 10 MHz;
@@ -125,9 +140,9 @@ nothing on input B:
   `store` and `recall`.
 
 Not tried: a 5334A, and so VOLTAGE, store() and recall(); the gateway;
-RATIO, TIME_INTERVAL_DELAY and PULSE_WIDTH_A; a single cycle, the average
-of 100 and external arming; 50 ohm, AC coupling and the low-pass filter;
-an error of 5.0 or above.  The manual does not say, and it is not tried,
+RATIO and TIME_INTERVAL with a signal of its own on input B; PULSE_WIDTH_A
+and RISE_FALL_TIME_A at 100 Hz or more; arming with a signal at the ARM
+input; 50 ohm; an error of 5.0 or above.  The manual does not say, and it is not tried,
 that `XA2` and `XO2` are taken in VOLTAGE, TRIGGER_LEVELS, PEAKS_A and
 PEAKS_B, where Table 3-13 disallows the other states: configure() sends
 neither there.
