@@ -852,9 +852,10 @@ trigger window is derived, what was verified on the scope) and
   the cal factor comes from a CF% not fully legible or found suspect (refuses
   it with `--strict`), or a reading is outside the sensor's range.  A
   reading the meter marks not valid is reported on stderr and the exit
-  status is 1.  Run on a 436A through an 82357A with `--zero` and no
-  signal: it zeroed, then reported the reading not valid and exited 1.
-  Not run with a signal since the 436A driver moved to pyvisa.
+  status is 1.  Run on a 436A through an 82357A (`--meter
+  GPIB0::13::INSTR`), an 8482A on the meter's reference: five readings
+  at 50 MHz, each corrected by the cal factor; and with `--zero` and no
+  signal, where it zeroed, reported the reading not valid and exited 1.
 - **rf_sensor** -- loads a sensor file and corrects a 436A reading by its cal
   factor
 - **rf_sensors/sensors/** -- one TOML file per sensor (`<model>_SN<serial>.toml`): range,

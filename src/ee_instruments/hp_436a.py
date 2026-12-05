@@ -30,6 +30,8 @@ an 8482A on the meter's POWER REF:
   meter's raises InvalidReading;
 - a triggered reading just after a range was forced is not settled: 6.42,
   -2.58 and 7.76 dBm, marked valid, before -0.83 again;
+- the cal factor disabled read 0.845 mW where the front panel's, 98%,
+  read 0.863 mW;
 - the reference off: zero_meter() took 5 s, and watts read -10 nW after,
   -22 uW before;
 - the meter answers a serial poll with a byte that is its message's
