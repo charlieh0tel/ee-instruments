@@ -88,8 +88,9 @@ The 5334B differs from the 5334A (Table 1-2, and where noted):
 - Option 700 (MATE): it may power up in CIIL, by a jumper; `GAL` selects
   these codes and `CIIL` the other language (3-361).
 
-Tried on a 5334B (rear-panel address 10) through an 82357A, with 1 PPS
-on input A and nothing on input B:
+Tried on a 5334B without Option 030 (rear-panel address 10) through an
+82357A, a 53132A at address 3 on the same bus, with 1 PPS on input A and
+nothing on input B:
 
 - a write puts the counter in remote: the status byte has the local bit
   before the first write and not after;
@@ -114,8 +115,8 @@ on input A and nothing on input B:
   totalizes, with `SE0`, `AU0`, `GS0` and `GV0`, no error; the reading
   after each was made with the setup;
 - with no signal a read times out and no error is set (FREQUENCY_B;
-  RISE_FALL_TIME_A at 1 PPS; FREQUENCY_C, this counter's Option 030 not
-  known);
+  RISE_FALL_TIME_A at 1 PPS).  FREQUENCY_C without Option 030 is the
+  same: no error, and no reading;
 - a totalize sends `t` while counting, and `T` once when stopped, then
   nothing;
 - after `IN` the 1 PPS, below auto trigger's 100 Hz, reads about 10 MHz;
