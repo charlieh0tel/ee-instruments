@@ -148,13 +148,23 @@ raised TimeoutError after 10 s, asked for 3 and 4 s, and the next
 configure() and reading() worked.  `*IDN?` sent to the counter leaves
 error 4.2.
 
-Not tried: a 5334A, and so VOLTAGE, store() and recall();
-RATIO and TIME_INTERVAL with a signal of its own on input B; PULSE_WIDTH_A
+With 10 MHz, +3.0 to -2.8 V, on input B as well (through the gateway):
+
+- peaks() of input B read those peaks; FREQUENCY_B read 9999999.91 Hz
+  with auto trigger and with a level of 0 V, DC and AC coupled, at 50 ohm,
+  and in 0.2 s with a gate of 0.1 s;
+- with auto trigger at 10 MHz levels() read 25.4 V for input B;
+- RATIO, input A's 1 PPS to input B's 10 MHz, read 0 with a gate of 2 s
+  and 9E-08 with one of 10 s: the counter sends one digit;
+- TIME_INTERVAL from input A to input B read 37 to 39 ns, and
+  TIME_INTERVAL_DELAY with a delay of 1 ms read 1.097 and 1.106 ms.
+
+Not tried: a 5334A, and so VOLTAGE, store() and recall(); PULSE_WIDTH_A
 and RISE_FALL_TIME_A at 100 Hz or more; arming with a signal at the ARM
-input; 50 ohm of input B; an error of 5.0 or above.  The manual does not
-say, and it is not tried, that `XA2` and `XO2` are taken in VOLTAGE,
-TRIGGER_LEVELS, PEAKS_A and PEAKS_B, where Table 3-13 disallows the other
-states: configure() sends neither there.
+input; an error of 5.0 or above.  The manual does not say, and it is not
+tried, that `XA2` and `XO2` are taken in VOLTAGE, TRIGGER_LEVELS, PEAKS_A
+and PEAKS_B, where Table 3-13 disallows the other states: configure()
+sends neither there.
 """
 
 import argparse
