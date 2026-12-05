@@ -70,8 +70,13 @@ generator read back and by its output on an oscilloscope (MSO-X 4054A,
   (50 ohm): on, 0 to 1.8 V at the waveform's frequency, of 50% duty cycle
   for a sine and a triangle, of the square wave's own (30%), and one
   narrow pulse a cycle for the built-in SINC; off, a steady level for a
-  sine, triangle, ramp and SINC, and for a square wave the signal as
-  when on.  A steady level for noise, DC and a held output;
+  sine, triangle, ramp and SINC.  A steady level for noise, DC and a
+  held output;
+- for a square wave the SYNC signal stays with OUTP:SYNC OFF, which
+  reads back off: at 100 Hz, 1 kHz, 1 MHz and 10 MHz, turned off before
+  or after the square wave was selected, by APPLy or FUNC:SHAP, and
+  after *RST; it stops when another function is selected.  The same
+  through an 82357A;
 - download_arbitrary() of 8, 100, 12000 and 16000 points (0.3, 0.4, 5.7
   and 7.5 s), with VOLATILE selected and output: a pulse of 25% at 2 Vpp
   measured 25% and 2.1 Vpp, the next download replaced it on the output,
@@ -395,7 +400,8 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
         return not held
 
     def set_sync(self, on: bool) -> None:
-        """The SYNC terminal's output, on or off."""
+        """The SYNC terminal's output, on or off.  Off, a square wave's
+        SYNC signal stays all the same (see "Tried")."""
         self.set(SYNC.command(on))
 
     def sync(self) -> bool:

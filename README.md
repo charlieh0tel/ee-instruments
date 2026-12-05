@@ -94,7 +94,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   carrier (`FREQ?`), refuses one outside a burst's 10 mHz to 5 MHz and
   sets the burst count the carrier needs (`BM:NCYC`); `output()` reads
   whether it is held; `set_sync()` and `sync()` are
-  the SYNC terminal; `download_arbitrary()` puts a waveform of 8 to 16000
+  the SYNC terminal, whose signal the generator tried kept for a square
+  wave when off; `download_arbitrary()` puts a waveform of 8 to 16000
   points in volatile memory and `select_arbitrary()` names the one the
   USER function makes (`arbitrary()`, `arbitrary_names()`);
   `store_arbitrary()` copies it to non-volatile memory under a name,
