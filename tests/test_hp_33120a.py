@@ -25,6 +25,12 @@ SINE: dict[str, Any] = {
 }
 
 
+# What output() asks when no burst is on.
+OUTPUT_ASKED = ["BM:STAT?"]
+# The answers of a generator whose output is not held off, and of one whose
+# is.
+NOT_HELD = {"BM:STAT?": "0", "TRIG:SOUR?": "IMM"}
+HELD = {"BM:STAT?": "1", "TRIG:SOUR?": "BUS"}
 # What OUTP:LOAD? answers for high impedance.
 HIGH_IMPEDANCE_ANSWER = "+9.90000000000000E+37"
 # The queries APPLy's frequency, amplitude and offset answer, in its order.
@@ -68,6 +74,7 @@ class Generator(FakeResource):
 
 def generator() -> tuple[HP33120A, Generator]:
     resource = Generator(idn="HEWLETT-PACKARD,33120A,0,8.0-5.0-1.0", echo=like_a_33120a)
+    resource.answers.update(NOT_HELD)
     return HP33120A(FakeManager(resource), RESOURCE).open(), resource
 
 
@@ -76,6 +83,7 @@ def test_set_waveform_sends_load_unit_then_apply_and_reads_nothing_back() -> Non
     sent = len(resource.written)
     siggen.set_waveform(Waveform(**SINE, offset_v=-0.25))
     assert resource.written[sent:] == [
+        *OUTPUT_ASKED,
         "OUTP:LOAD 50",
         "VOLT:UNIT VPP",
         "APPL:SINusoid 1000.0,1.0,-0.25",
@@ -333,3 +341,67 @@ def test_noise_and_dc_cannot_be_held_off(answer: str) -> None:
     with pytest.raises(ValueError, match="cannot be held off"):
         siggen.set_output(False)
     assert "BM:STAT ON" not in resource.written
+
+
+def held(frequency: str = "+1.000000000000E+03", offset: str = "+0.0") -> list[str]:
+    """What set_waveform() of a 2 kHz, 0.5 Vpp sine with a 0.1 V offset
+    sends to a generator held off at `frequency` and `offset`, but its
+    queries and set()'s."""
+    siggen, resource = generator()
+    resource.answers.update({**HELD, "FREQ?": frequency, "VOLT:OFFS?": offset})
+    sent = len(resource.written)
+    siggen.set_waveform(
+        Waveform(**{**SINE, "frequency_hz": 2e3, "amplitude": 0.5}, offset_v=0.1)
+    )
+    return [c for c in resource.written[sent:] if not c.endswith("?")]
+
+
+def test_a_waveform_set_while_held_off_goes_without_apply() -> None:
+    """APPLy ends the burst that holds the output off."""
+    assert held() == [
+        "OUTP:LOAD 50",
+        "VOLT:UNIT VPP",
+        "FUNC:SHAP SINusoid",
+        "BM:NCYC 1",
+        "FREQ 2000.0",
+        "VOLT 0.5",
+        "VOLT:OFFS 0.1",
+    ]
+
+
+def test_toward_a_lower_frequency_the_frequency_goes_first() -> None:
+    assert held(frequency="+3.000000000000E+06")[2:5] == [
+        "FREQ 2000.0",
+        "BM:NCYC 1",
+        "FUNC:SHAP SINusoid",
+    ]
+
+
+def test_toward_a_smaller_offset_the_offset_goes_first() -> None:
+    assert held(offset="-2.5")[-2:] == ["VOLT:OFFS 0.1", "VOLT 0.5"]
+
+
+def test_a_square_wave_set_while_held_off_gets_applys_duty_cycle() -> None:
+    siggen, resource = generator()
+    resource.answers.update({**HELD, "FREQ?": "+1.0E+03", "VOLT:OFFS?": "+0.0"})
+    siggen.set_waveform(Waveform(**{**SINE, "function": Function.SQUARE}))
+    assert resource.written[-len(CHECKED) - 1] == "PULS:DCYC 50.0"
+
+
+@pytest.mark.parametrize(
+    "waveform",
+    [
+        Waveform(function=Function.NOISE, load=Load.FIFTY, amplitude=1.0),
+        Waveform(function=Function.DC, load=Load.FIFTY, offset_v=0.1),
+        Waveform(**{**SINE, "frequency_hz": 10e6}),
+    ],
+)
+def test_a_waveform_a_burst_cannot_hold_is_refused_while_held_off(
+    waveform: Waveform,
+) -> None:
+    siggen, resource = generator()
+    resource.answers.update(HELD)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="cannot be held off"):
+        siggen.set_waveform(waveform)
+    assert all(c.endswith("?") for c in resource.written[sent:])

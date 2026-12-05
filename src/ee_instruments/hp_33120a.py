@@ -25,8 +25,12 @@ least the carrier takes; set_output(True) leaves that count.
 Frequencies are 100 uHz to each function's maximum (user's guide, "Output
 Frequency", page 57).
 
-APPLy ends the burst: set_waveform() after set_output(False) leaves the
-output on.
+APPLy ends the burst.  So set_waveform() reads whether the output is held
+off, and if it is sends each setting alone in place of APPLy, which leaves
+it held: no signal appears.  A setting not valid with the others then
+queues -221 and raises ScpiError; a waveform a burst cannot hold raises
+ValueError with nothing sent.  A held square wave's output is not at its
+offset but at one of its two levels.
 
 Tried on a 33120A (firmware 8.0-5.0-1.0) through an 82357B, by what the
 generator read back and by its output on an oscilloscope (MSO-X 4054A,
@@ -42,7 +46,11 @@ generator read back and by its output on an oscilloscope (MSO-X 4054A,
   triangle with an offset, a ramp and DC each measured as set, 100 Hz to
   15 MHz; 0.5 Vpp set for 50 ohm measured 1.04 Vpp into 1 Mohm; a held
   output was at its offset, 0.2 V, with no signal, and the signal was
-  back after set_output(True) and after set_waveform();
+  back after set_output(True);
+- set_waveform() of a held output, the oscilloscope armed for a signal:
+  none for a sine, triangle or ramp, 100 Hz to 4.5 MHz, in volts peak to
+  peak and dBm, and the output still held; with APPLy and the burst set
+  again the signal showed for 40 to 100 ms;
 - set_sync() and sync();
 - `APPL:SIN 20e6,0.1,0` queues -222, "Data out of range; frequency", and
   `VOLT:OFFS 5` at 0.1 Vpp -221, "Settings conflict; offset has been
@@ -82,6 +90,8 @@ HIGH_IMPEDANCE_OHM = 9.9e37
 # Duty cycle limits, percent, and the narrower ones above a frequency.
 DUTY_CYCLE_PCT = (20.0, 80.0)
 FAST_DUTY_CYCLE_PCT = (40.0, 60.0)
+# The duty cycle APPLy sets.
+DEFAULT_DUTY_PCT = 50.0
 FAST_HZ = 5e6
 # The most an offset may be, in amplitudes peak to peak (user's guide,
 # VOLTage:OFFSet).
@@ -211,7 +221,48 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
             )
 
     def _set_waveform(self, waveform: Waveform) -> None:
-        self.set(*commands(waveform))
+        """By APPLy, or setting by setting if the output is held off."""
+        if self.output():
+            self.set(*commands(waveform))
+        else:
+            self.set(*self._held_commands(waveform))
+
+    def _held_commands(self, waveform: Waveform) -> list[str]:
+        """What sets a waveform while a burst holds the output off: APPLy
+        would end the burst, so each setting goes alone, and the output
+        stays held.  The order is the one in which each is valid with the
+        settings from before: toward a higher frequency the function and
+        the burst count first, toward a lower one the frequency first; the
+        smaller of the old and new offsets while the amplitude changes.
+        Raises ValueError, as set_output(False) does, for a waveform a
+        burst cannot hold."""
+        frequency_hz, amplitude = waveform.frequency_hz, waveform.amplitude
+        if frequency_hz is None or amplitude is None:
+            raise ValueError(f"{waveform.function}: cannot be held off")
+        function = FUNCTION.command(waveform.function)
+        frequency = FREQUENCY_HZ.command(frequency_hz)
+        count = BURST_COUNT.command(_burst_count(waveform.function, frequency_hz))
+        if frequency_hz > self.get(FREQUENCY_HZ):
+            carrier = [function, count, frequency]
+        else:
+            carrier = [frequency, count, function]
+        level = [AMPLITUDE.command(amplitude), OFFSET_V.command(waveform.offset_v)]
+        offset_before: float = self.get(OFFSET_V)
+        if abs(waveform.offset_v) <= abs(offset_before):
+            level.reverse()
+        if waveform.function is not Function.SQUARE:
+            duty_cycle = []
+        else:
+            duty_cycle = [
+                DUTY_CYCLE.command(waveform.duty_cycle_pct or DEFAULT_DUTY_PCT)
+            ]
+        return [
+            LOAD.command(waveform.load),
+            UNIT.command(waveform.unit),
+            *carrier,
+            *level,
+            *duty_cycle,
+        ]
 
     def waveform(self) -> WaveformState:
         return WaveformState(
