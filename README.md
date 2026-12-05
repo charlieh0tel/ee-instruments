@@ -96,8 +96,10 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   whether it is held; `set_sync()` and `sync()` are
   the SYNC terminal; `download_arbitrary()` puts a waveform of 8 to 16000
   points in volatile memory and `select_arbitrary()` names the one the
-  USER function makes (`arbitrary()`, `arbitrary_names()`); none is
-  stored in non-volatile memory.  `APPLy` ends the burst, so `set_waveform()` reads
+  USER function makes (`arbitrary()`, `arbitrary_names()`);
+  `store_arbitrary()` copies it to non-volatile memory under a name,
+  replacing a stored one of that name, and `delete_arbitrary()` deletes
+  one (neither tried).  `APPLy` ends the burst, so `set_waveform()` reads
   whether the output is held off and, if it is, sends each setting alone
   in its place: the output stays held and no signal appears; a waveform a
   burst cannot hold is refused.  Tried on a 33120A through
