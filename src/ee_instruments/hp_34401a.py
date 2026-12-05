@@ -12,6 +12,19 @@ impedance, terminals() and statistics.  It rounds a trigger delay to 1 us:
 0.0123456 s reads back as 0.012346 s.  A range of 3 V takes the 10 V range
 and one of -1 V the 1 V range, with no error; 2000 V is refused (-222).
 
+Tried on two 34401As (firmware 10-5-2 and 6-4-2, addresses 23 and 22 on one
+bus) through an 82357B, their inputs open, each the same: every Function at
+auto range and a reading of each, fixed ranges, each integration time and
+aperture, autozero, input impedance, terminals(), statistics, and triggering
+(immediate, bus by INIT, *TRG and FETCh?, the external source set, a delay,
+two triggers of three readings by READ?).  As the 34461A: a range of 3 V takes
+the 10 V range and one of -1 V the 1 V range, and 2000 V is refused (-222).  A
+trigger delay of 0.0123456 s reads back as 0.01234533 s.  512 readings by INIT
+and FETCh? and 600 by READ? came; INIT with 513 configured, or two triggers of
+512, queues +531, "Insufficient memory", and fetch_values() then raises
+TimeoutError: the meter answers FETCh? with nothing and queues -230, "Data
+stale".
+
 A 34401A stores up to 512 readings after INITiate; with more configured (the
 trigger count times the sample count) INITiate is a memory error (user's
 guide, "Triggering Commands").  READ? has no such limit, and a 34461A stores

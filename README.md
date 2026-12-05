@@ -110,7 +110,7 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   answers its commands the same: a `Dmm` that refuses an integration time or
   aperture it lacks, or an integration time on a function without one (only
   DC volts, DC current and resistance take one); `initiate()` stores up to
-  512 readings; `set_high_impedance()` sets DC volts' input resistance to
+  512 readings; tried on a 34461A and on two 34401As through an 82357B; `set_high_impedance()` sets DC volts' input resistance to
   >10 Gohm on the 100 mV to 10 V ranges, or 10 Mohm, and `high_impedance()`
   reads it; `start_statistics()`
   (the min-max math function) and `statistics()`, the minimum, maximum, mean
