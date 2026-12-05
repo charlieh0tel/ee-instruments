@@ -130,8 +130,8 @@ nothing on input B:
   reading after 200 s, with one more digit;
 - external arming of the start or of the stop, nothing at the ARM input:
   no reading, and no error;
-- AC coupling and the low-pass filter of input A: PERIOD_A reads as
-  without them;
+- AC coupling, the low-pass filter and 50 ohm of input A: PERIOD_A reads
+  as without them, 50 ohm at levels of 1.0 and 0.5 V;
 - a totalize sends `t` while counting, and `T` once when stopped, then
   nothing;
 - after `IN` the 1 PPS, below auto trigger's 100 Hz, reads about 10 MHz;
@@ -142,10 +142,10 @@ nothing on input B:
 Not tried: a 5334A, and so VOLTAGE, store() and recall(); the gateway;
 RATIO and TIME_INTERVAL with a signal of its own on input B; PULSE_WIDTH_A
 and RISE_FALL_TIME_A at 100 Hz or more; arming with a signal at the ARM
-input; 50 ohm; an error of 5.0 or above.  The manual does not say, and it is not tried,
-that `XA2` and `XO2` are taken in VOLTAGE, TRIGGER_LEVELS, PEAKS_A and
-PEAKS_B, where Table 3-13 disallows the other states: configure() sends
-neither there.
+input; 50 ohm of input B; an error of 5.0 or above.  The manual does not
+say, and it is not tried, that `XA2` and `XO2` are taken in VOLTAGE,
+TRIGGER_LEVELS, PEAKS_A and PEAKS_B, where Table 3-13 disallows the other
+states: configure() sends neither there.
 """
 
 import argparse
