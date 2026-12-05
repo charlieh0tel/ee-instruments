@@ -200,6 +200,10 @@ In `keysight/`.
                              EEROM and the battery-backed RAM hold, the
                              error codes, the battery (BT1).
                              SHA-256 a2828dbddd40529d9331a18cc1c2caeebd3c434949fe1f29cb91165d2d812acd.
+  5968-9726EN.pdf            "Keysight E363xA Series Programmable DC Power
+                             Supplies", data sheet 5968-9726EN, May 8,
+                             2018.
+                             SHA-256 352972f75f14b64624b857b520b39e89883e4ce05bdef7f214ba0527ac105fcf.
   5991-2367EN.pdf            "Compatibility and Differences: 34461A and
                              34401A Digital Multimeters", application
                              note 5991-2367EN, June 26, 2019.
@@ -210,6 +214,17 @@ In `keysight/`.
                              2025, as keysight.com serves it (asset
                              9018-04931).
                              SHA-256 2e30ab79ffaf90464e2202ef1f90770fb3a1b3ded8ad23cfa5c4ac43586b904d.
+  E3631-90002.pdf            "Keysight E3631A Triple Output DC Power
+                             Supply User's Guide", manual part number
+                             E3631-90002, edition 10, December 31, 2018,
+                             as keysight.com serves it (asset
+                             9018-01308).  SCPI commands for the E3631A.
+                             SHA-256 828bf166baca69edf75579e7730f83dddafa2950e3cfb11f415bd3d03578289a.
+  E3631-90011.pdf            "Keysight E3631A Triple Output DC Power
+                             Supply Service Guide", manual part number
+                             E3631-90011, edition 14, September 2021, as
+                             keysight.com serves it (asset 9018-01460).
+                             SHA-256 1df8d3e0922ed8e2acb37b30eb411ed83a26c2d23f614683f6e8f2b42538789e.
   E5810-90001.pdf            "E5810A LAN/GPIB Gateway User's Guide",
                              manual part number E5810-90001, edition 12,
                              October 8, 2013, as keysight.com serves it
