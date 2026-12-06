@@ -111,8 +111,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   aperture it lacks, or an integration time on a function without one (only
   DC volts, DC current and resistance take one); `initiate()` reads the
   model and the trigger and sample counts and refuses more readings than
-  a 34401A stores, 512 (a 34461A takes more than its 10,000 with no
-  error); tried on a 34461A and on two 34401As through an 82357B; `set_high_impedance()` sets DC volts' input resistance to
+  the model stores, 512 on a 34401A and 10,000 on a 34461A (which would
+  drop the oldest with no error); tried on a 34461A and on two 34401As through an 82357B; `set_high_impedance()` sets DC volts' input resistance to
   >10 Gohm on the 100 mV to 10 V ranges, or 10 Mohm, and `high_impedance()`
   reads it; `start_statistics()`
   (the min-max math function) and `statistics()`, the minimum, maximum, mean
