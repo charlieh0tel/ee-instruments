@@ -19,6 +19,11 @@ passed and the counter measured.  Setting the timebase it already has
 writes nothing.  An impedance of 75 ohm becomes 50 ohm and a level of
 0.333 V on the 50 V range becomes 0.325 V, with no error.
 
+Tried too by GPIB (address 3) through an 82357A: every getter, configure(),
+read_ti() (a time interval, and None after the timeout with external arming
+and no arm signal), set_channel(), external arming, and set_reference() to
+internal and, with no reference connected, to external (+580).
+
 Under automatic selection ROSC:SOUR? answers the source the counter chose,
 and ROSC:SOUR:AUTO OFF goes back to the source last set: with a reference
 connected it answered EXT, went to INT, and the check then queued -221,
