@@ -640,3 +640,52 @@ def test_keithley_2015_fundamental() -> None:
     k, resource = opened(Keithley2015)
     resource.answers[":SENS:DIST:FREQ?"] = "+1.00000000E+03"
     assert k.fundamental_hz() == 1000.0
+
+
+def initiated(idn: str, count: str, samples: str) -> tuple[HP34401A, FakeResource, int]:
+    """A meter that answers `idn` and the trigger and sample counts, and
+    how many messages it had been sent."""
+    dmm, resource = opened(HP34401A)
+    resource.idn = idn
+    resource.answers[":TRIG:COUN?"] = count
+    resource.answers[":SAMP:COUN?"] = samples
+    return dmm, resource, len(resource.written)
+
+
+HP_34401A_IDN = "HEWLETT-PACKARD,34401A,0,10-5-2"
+KEYSIGHT_34461A_IDN = "Keysight Technologies,34461A,MY00000000,A.03.03-03.15"
+
+
+@pytest.mark.parametrize(
+    "idn, count, samples",
+    [
+        (HP_34401A_IDN, "+1", "+512"),
+        (HP_34401A_IDN, "+2", "+256"),
+        (KEYSIGHT_34461A_IDN, "+1", "+513"),
+        (KEYSIGHT_34461A_IDN, "+10", "+1000"),
+        ("FAKE,34465A,0,1.0", "+9.9E+37", "+50000"),
+    ],
+)
+def test_hp_34401a_initiates_what_the_model_stores(
+    idn: str, count: str, samples: str
+) -> None:
+    dmm, resource, sent = initiated(idn, count, samples)
+    dmm.initiate()
+    assert resource.written[-1] == ":INIT"
+
+
+@pytest.mark.parametrize(
+    "idn, count, samples, readings",
+    [
+        (HP_34401A_IDN, "+1", "+513", 513),
+        (HP_34401A_IDN, "+2", "+512", 1024),
+        (KEYSIGHT_34461A_IDN, "+1", "+10001", 10001),
+    ],
+)
+def test_hp_34401a_refuses_to_initiate_more_readings_than_the_model_stores(
+    idn: str, count: str, samples: str, readings: int
+) -> None:
+    dmm, resource, sent = initiated(idn, count, samples)
+    with pytest.raises(ValueError, match=f"{readings} readings"):
+        dmm.initiate()
+    assert ":INIT" not in resource.written[sent:]
