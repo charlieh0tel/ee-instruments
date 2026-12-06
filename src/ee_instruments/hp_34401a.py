@@ -31,13 +31,14 @@ A 34401A stores up to 512 readings after INITiate; with more configured (the
 trigger count times the sample count) INITiate is a memory error (user's
 guide, "Triggering Commands").  READ? has no such limit.
 
-A 34461A's reading memory is 10,000 readings, and INITiate with more
-configured is no error, so initiate() sends it.  Tried on the 34461A, DC
-volts at 0.02 NPLC: 10,000 readings by INIT and FETCh?, as one trigger and
-as two of 5000, came in 11.6 s; with 10,001 configured FETCh? returned
-10,001 and DATA:POIN? answered 10001; with 12,000, FETCh? returned 12,000,
-DATA:POIN? answered 10336 and the questionable data register had bit 14
-(16384, memory overflow) set; the error queue stayed empty each time.
+A 34461A's reading memory is 10,000 readings; with more configured it
+queues no error and drops the oldest, so initiate() refuses them too.  Tried
+on the 34461A, DC volts at 0.02 NPLC, by INIT and FETCh?: 10,000 readings,
+as one trigger and as two of 5000, came in 11.6 s.  Past 10,000 the error
+queue stayed empty: 10,337 came whole; of 12,000, FETCh? sent after they
+were done returned 10,336, DATA:POIN? answered 10336 and the questionable
+data register had bit 14 (16384, memory overflow) set.  FETCh? sent straight
+after INIT returned all 12,000, and a second FETCh? 10,336.
 """
 
 from dataclasses import dataclass
@@ -51,9 +52,9 @@ DEFAULT_RESOURCE = "TCPIP::a-34461a-09553.local::INSTR"
 # DC volts' input resistance: >10 Gohm on the 100 mV, 1 V and 10 V ranges
 # when on, 10 Mohm on every range when off.
 HIGH_IMPEDANCE = Parameter(header=":INP:IMP:AUTO", codec=BOOL)
-# The readings a model stores after INITiate and refuses more than, by the
-# model in its identity.
-STORED_READINGS = {"34401A": 512}
+# The readings each model stores after INITiate, by the model in its
+# identity.
+STORED_READINGS = {"34401A": 512, "34461A": 10000}
 # The math function, on or off.
 MATH = Parameter(header=":CALC:STAT", codec=BOOL)
 
@@ -112,8 +113,9 @@ class HP34401A(Dmm):
     def initiate(self) -> None:
         """As Dmm's.  Reads the model and the trigger and sample counts
         first, and raises ValueError, with INITiate not sent, for more
-        readings than the model stores: the meter would queue +531,
-        "Insufficient memory", take none, and answer FETCh? with nothing."""
+        readings than the model stores: a 34401A would queue +531,
+        "Insufficient memory", take none, and answer FETCh? with nothing; a
+        34461A would drop the oldest with no error."""
         model = self.identity().split(",")[1].strip()
         if (stored := STORED_READINGS.get(model)) is not None:
             configured = self.get(TRIGGER_COUNT) * self.get(SAMPLE_COUNT)

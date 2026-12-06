@@ -663,7 +663,6 @@ KEYSIGHT_34461A_IDN = "Keysight Technologies,34461A,MY00000000,A.03.03-03.15"
         (HP_34401A_IDN, "+2", "+256"),
         (KEYSIGHT_34461A_IDN, "+1", "+513"),
         (KEYSIGHT_34461A_IDN, "+10", "+1000"),
-        (KEYSIGHT_34461A_IDN, "+1", "+10001"),
         ("FAKE,34465A,0,1.0", "+9.9E+37", "+50000"),
     ],
 )
@@ -680,6 +679,7 @@ def test_hp_34401a_initiates_what_the_model_stores(
     [
         (HP_34401A_IDN, "+1", "+513", 513),
         (HP_34401A_IDN, "+2", "+512", 1024),
+        (KEYSIGHT_34461A_IDN, "+1", "+10001", 10001),
     ],
 )
 def test_hp_34401a_refuses_to_initiate_more_readings_than_the_model_stores(
