@@ -34,6 +34,8 @@ FLAGS = frozenset(
         *("AVERO", "CORR", "CONT", "TESS", "PSOFT", "LIMILINE", "LIMITEST"),
         *("CALK7MM", "CALK35MM", "CALKN50", "CALKN75", "CALKUSED"),
         *CALIBRATIONS,
+        *("BANDPASS", "LOWPIMPU", "LOWPSTEP", "GATEO"),
+        *("GATSMINI", "GATSNORM", "GATSWIDE", "GATSMAXI"),
     }
 )
 
@@ -60,7 +62,8 @@ class Fake8753A:
     (p. 5-9): CORR? and a calibration type's query answer for the
     measurement selected, whatever `answers` holds.  A command starting
     with one of `unknown` queues a syntax error and sets its status bit,
-    which a device clear clears.  One in `silent` outputs nothing and never
+    which a device clear clears.  One starting with a key of `refused`
+    queues that key's error.  One in `silent` outputs nothing and never
     completes.  A message starting with one of `stalled` is not taken:
     its write times out.  EDITLIST and EDITLIML edit `tables`, a segment
     being the commands between its SADD and its SDON; SEDI of a number
@@ -103,6 +106,8 @@ class Fake8753A:
         # The event status register.
         self.status = 0
         self.unknown: set[str] = set()
+        # Mnemonic -> the error a command starting with it queues.
+        self.refused: dict[str, str] = {}
         self.silent: set[str] = set()
         self.stalled: set[str] = set()
         # Command -> the answers it changes.
@@ -161,6 +166,11 @@ class Fake8753A:
             if any(command.startswith(mnemonic) for mnemonic in self.unknown):
                 self.errors.append(SYNTAX_ERROR)
                 self.status |= SYNTAX_BIT
+            self.errors.extend(
+                error
+                for mnemonic, error in self.refused.items()
+                if command.startswith(mnemonic)
+            )
             self.answers.update(self.effects.get(command, {}))
             if self.waiting:
                 self.output.append("1")

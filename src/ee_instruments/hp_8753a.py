@@ -145,6 +145,31 @@ manual's valid characters (p. 11-11) do not include.
   so the file's measurement is selected before the CALI command, and
   such a calibration is refused when neither the file nor the caller
   says what it was made on.
+- `set_transform()` is Option 010's transform to the time domain
+  (chapter 8; appendix A, SYSTEM, Transform): the mode (BANDPASS,
+  LOWPIMPU or LOWPSTEP), the window (WINDMINI, WINDNORM, WINDMAXI, or
+  WINDOW and a width in seconds, its range "state dependent"), then
+  TIMDTRANON or TIMDTRANOFF, then CENT and SPAN, which with the
+  transform on are times (p. 8-4), within +/-1 over the frequency step
+  (appendix A, note 2): they are left to the analyzer to refuse, the
+  frequency step not being known with the transform on.  It refuses the
+  transform on in a sweep other than the linear frequency sweep, which
+  it reads first: the analyzer transforms the CW time sweep too, but to
+  frequency (p. 8-22), and refuses the others (p. 12-6).  The
+  preset is the transform off, bandpass, the normal window, and -20 to
+  20 ns (table A-1).  TIMDTRAN and the window keys have no query
+  (appendix A), so `transform()` is the mode and WINDOW?, not whether
+  the transform is on.  `set_low_pass_frequencies()` is SETF (p. 8-7).
+  The transform of a CW time sweep, its demodulation (DEMO...) and the
+  window of the memory trace (WINDUSEM) are not made.
+- `set_gate()` is the gate: its shape (GATSMINI, GATSNORM, GATSWIDE,
+  GATSMAXI), GATECENT and GATESPAN, then GATEOON or GATEOOFF; a negative
+  span removes what is inside the gate (p. 8-21).  The center and span
+  are sent, not the ends, since a negative span is a span's.  The
+  preset is the gate off, normal, and -10 to 10 ns (table A-1).
+- Without Option 010 the analyzer reports "OPTIONAL FUNCTION; NOT
+  INSTALLED" (p. 12-4); no query says whether it is installed.  A
+  setter refused with it raises `NotInstalled`, an `InstrumentError`.
 
 Settings are for the active channel, which `set_channel()` selects and no
 query reads.  `set_correction()` turns an existing calibration on or off
@@ -829,6 +854,156 @@ def verdict(points: Sequence[LimitPoint]) -> LimitResult:
         if result in results:
             return result
     return LimitResult.UNTESTED
+
+
+# The time domain, Option 010: chapter 8 and appendix A, "SYSTEM,
+# Transform".
+TRANSFORM = Switch(header="TIMDTRAN")
+# What makes the frequency sweep one a low pass transform takes (p. 8-7).
+LOW_PASS_FREQUENCIES = "SETF"
+# The window's impulse width, or a step's rise time; its range is "state
+# dependent" (appendix A).
+WINDOW_S = Parameter(header="WINDOW", codec=DECIMAL)
+# The time-domain display's, with the transform on (p. 8-4).
+TIME_CENTER_S = Parameter(header="CENT", codec=DECIMAL)
+TIME_SPAN_S = Parameter(header="SPAN", codec=DECIMAL)
+GATE = Switch(header="GATEO")
+GATE_CENTER_S = Parameter(header="GATECENT", codec=DECIMAL)
+GATE_SPAN_S = Parameter(header="GATESPAN", codec=DECIMAL)
+# What the analyzer reports for a function of an option it does not have
+# (p. 12-4), without the CAUTION before it.
+NOT_INSTALLED = "OPTIONAL FUNCTION; NOT INSTALLED"
+
+
+class TransformMode(StrEnum):
+    """What a transform to the time domain simulates (p. 8-1)."""
+
+    # An impulse, for a device of any band.
+    BANDPASS = "bandpass"
+    # An impulse or a step, from frequencies harmonically related from DC.
+    LOW_PASS_IMPULSE = "low-pass-impulse"
+    LOW_PASS_STEP = "low-pass-step"
+
+
+TRANSFORM_MODES = {
+    TransformMode.BANDPASS: "BANDPASS",
+    TransformMode.LOW_PASS_IMPULSE: "LOWPIMPU",
+    TransformMode.LOW_PASS_STEP: "LOWPSTEP",
+}
+
+
+class Window(StrEnum):
+    """A window's softkey (table 8-3).  None of them can be read."""
+
+    MINIMUM = "minimum"
+    # The preset's (table A-1).
+    NORMAL = "normal"
+    MAXIMUM = "maximum"
+
+
+WINDOWS = {
+    Window.MINIMUM: "WINDMINI",
+    Window.NORMAL: "WINDNORM",
+    Window.MAXIMUM: "WINDMAXI",
+}
+
+
+class GateShape(StrEnum):
+    """A gate's shape, from the narrowest to the flattest (table 8-4)."""
+
+    MINIMUM = "minimum"
+    # The preset's (table A-1).
+    NORMAL = "normal"
+    WIDE = "wide"
+    MAXIMUM = "maximum"
+
+
+GATE_SHAPES = {
+    GateShape.MINIMUM: "GATSMINI",
+    GateShape.NORMAL: "GATSNORM",
+    GateShape.WIDE: "GATSWIDE",
+    GateShape.MAXIMUM: "GATSMAXI",
+}
+
+
+@dataclass(frozen=True, kw_only=True)
+class TimeSpan:
+    """A span of time, s, by its center and its span: the time-domain
+    display's or a gate's.  A gate's span can be negative, which removes
+    what is inside it (p. 8-21)."""
+
+    center_s: float
+    span_s: float
+
+    @classmethod
+    def between(cls, *, start_s: float, stop_s: float) -> Self:
+        """The span from `start_s` to `stop_s`."""
+        return cls(center_s=(start_s + stop_s) / 2, span_s=stop_s - start_s)
+
+
+@dataclass(frozen=True, kw_only=True)
+class TransformState:
+    """The transform as the analyzer has it, but whether it is on, which
+    TIMDTRAN does not answer (appendix A)."""
+
+    mode: TransformMode
+    # The window's impulse width, or a step's rise time.
+    window_s: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class GateState:
+    """The gate as the analyzer has it."""
+
+    on: bool
+    span: TimeSpan
+    shape: GateShape
+
+
+class NotInstalled(InstrumentError):
+    """The analyzer refused a function of an option it does not have."""
+
+
+def _transform_commands(
+    *,
+    on: bool,
+    mode: TransformMode | None,
+    span: TimeSpan | None,
+    window: Window | float | None,
+) -> list[str]:
+    """The mode before the transform is turned on, as p. 8-4 has it, and
+    the window with it; the span after, when CENT and SPAN are times
+    (p. 8-4).  Raises ValueError for a span with the transform off, when
+    they are frequencies, a span that is not positive, and a window
+    width that is not."""
+    if span is not None and not on:
+        raise ValueError("a time span is for the transform on")
+    if span is not None and not span.span_s > 0:
+        raise ValueError(f"a time span of {span.span_s} s: not positive")
+    sent = [] if mode is None else [TRANSFORM_MODES[mode]]
+    if isinstance(window, Window):
+        sent.append(WINDOWS[window])
+    elif window is not None:
+        if not window > 0:
+            raise ValueError(f"a window of {window} s: not positive")
+        sent.append(WINDOW_S.command(window))
+    sent.append(TRANSFORM.command(on))
+    if span is not None:
+        sent += [TIME_CENTER_S.command(span.center_s), TIME_SPAN_S.command(span.span_s)]
+    return sent
+
+
+def _gate_commands(
+    *, on: bool, span: TimeSpan | None, shape: GateShape | None
+) -> list[str]:
+    """The shape and the span before the gate is turned on or off.
+    Raises ValueError for a span of 0, which has no passband (p. 8-21)."""
+    if span is not None and span.span_s == 0:
+        raise ValueError("a gate span of 0 s")
+    sent = [] if shape is None else [GATE_SHAPES[shape]]
+    if span is not None:
+        sent += [GATE_CENTER_S.command(span.center_s), GATE_SPAN_S.command(span.span_s)]
+    return [*sent, GATE.command(on)]
 
 
 # Calibration kits: p. 5-11, 5-12, 5-27 to 5-35, 11-25, 11-26 and
@@ -1788,6 +1963,94 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             return spaced(Sweep.LINEAR, state.start, state.stop, state.points)
         return self.frequencies_hz()
 
+    # The time domain, Option 010.
+
+    def _set_optional(self, *commands: str) -> None:
+        """`set()`, raising `NotInstalled` for a refusal that says the
+        option is not installed (p. 12-4)."""
+        try:
+            self.set(*commands)
+        except InstrumentError as error:
+            if any(NOT_INSTALLED in found.upper() for found in error.errors):
+                raise NotInstalled(
+                    f"{self.resource_name}: Option 010, time domain", error.errors
+                ) from error
+            raise
+
+    def set_transform(
+        self,
+        *,
+        on: bool,
+        mode: TransformMode | None = None,
+        span: TimeSpan | None = None,
+        window: Window | float | None = None,
+    ) -> None:
+        """The transform to the time domain on or off; `None` leaves a
+        setting as it is.  `span` is the time-domain display's, set with
+        the transform on.  `window` is a `Window`, or an impulse width or
+        a step's rise time, s, between theirs (p. 8-16).
+
+        A low pass mode needs frequencies harmonically related from DC:
+        if the sweep's are not, the analyzer moves them and turns
+        correction off (p. 8-7).  `set_low_pass_frequencies()` before the
+        calibration avoids that.
+
+        Raises `ValueError`, before any setting is sent, for a span with
+        the transform off, a span or a window width that is not
+        positive, and the transform on in a sweep other than the linear
+        frequency sweep: the analyzer transforms that and the CW time
+        sweep only (p. 12-6), and the CW time sweep to frequency
+        (p. 8-22), which this does not make.  Raises `NotInstalled`
+        without Option 010; `InstrumentError` if the analyzer reports
+        another error."""
+        sent = _transform_commands(on=on, mode=mode, span=span, window=window)
+        if on and (sweep := self._selected(SWEEPS)) is not Sweep.LINEAR:
+            raise ValueError(f"the transform in a {sweep} sweep: not linear")
+        self._set_optional(*sent)
+
+    def transform(self) -> TransformState:
+        """The mode and the window width.  Whether the transform is on is
+        not read: TIMDTRAN has no query (appendix A).  With it on, the
+        time-domain display's ends are what `stimulus()` reads, s.
+        Raises `ValueError` if no mode reads as selected."""
+        return TransformState(
+            mode=self._selected(TRANSFORM_MODES), window_s=self.get(WINDOW_S)
+        )
+
+    def set_low_pass_frequencies(self) -> None:
+        """Make the sweep's start its stop over the number of points,
+        the stop as near as it can be to what it was, as a low pass
+        transform needs (p. 8-7); table 8-2 has the least stop for each
+        number of points.  A calibration made before is then not of the
+        sweep.  Raises `NotInstalled` without Option 010;
+        `InstrumentError` if the analyzer reports another error."""
+        self._set_optional(LOW_PASS_FREQUENCIES)
+
+    def set_gate(
+        self,
+        *,
+        on: bool,
+        span: TimeSpan | None = None,
+        shape: GateShape | None = None,
+    ) -> None:
+        """The gate on or off; `None` leaves a setting as it is.  The span
+        is in time whether or not the transform is on.  The analyzer has
+        the gate in linear and CW time sweeps only (p. 12-6), and with
+        1601 points in the bandpass mode only (table 8-4).  Raises
+        `ValueError`, before anything is sent, for a span of 0;
+        `NotInstalled` without Option 010; `InstrumentError` if the
+        analyzer reports another error."""
+        self._set_optional(*_gate_commands(on=on, span=span, shape=shape))
+
+    def gate(self) -> GateState:
+        return GateState(
+            on=self.get(GATE),
+            span=TimeSpan(
+                center_s=self.get(GATE_CENTER_S), span_s=self.get(GATE_SPAN_S)
+            ),
+            shape=self._selected(GATE_SHAPES),
+        )
+
     # Calibration kits.
 
     def select_kit(self, kit: CalKit) -> None:
@@ -2360,6 +2623,56 @@ def _limit_results(vna: HP8753A, args: argparse.Namespace) -> None:
             print(point.stimulus, point.result, point.upper, point.lower)
 
 
+def _window(text: str) -> Window | float:
+    """A window as the command takes it: a Window's name, or seconds."""
+    if text in set(Window):
+        return Window(text)
+    try:
+        return float(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            f"{text!r}: not one of {', '.join(Window)}, nor seconds"
+        ) from error
+
+
+def _time_span(verb: str, args: argparse.Namespace) -> TimeSpan | None:
+    """The span given by its ends or its center and span; None for none."""
+    if args.start is not None and args.stop is not None:
+        return TimeSpan.between(start_s=args.start, stop_s=args.stop)
+    if args.center is not None and args.span is not None:
+        return TimeSpan(center_s=args.center, span_s=args.span)
+    if (args.start, args.stop, args.center, args.span) == (None,) * 4:
+        return None
+    raise SystemExit(f"{verb}: give --start and --stop, or --center and --span")
+
+
+def _time_domain(vna: HP8753A, args: argparse.Namespace) -> None:
+    """Set the transform if told on or off, then print what can be read."""
+    span = _time_span("time-domain", args)
+    if args.state is not None:
+        vna.set_transform(
+            on=args.state == "on", mode=args.mode, span=span, window=args.window
+        )
+    elif (args.mode, span, args.window) != (None,) * 3:
+        raise SystemExit("time-domain: give on or off with the settings")
+    print(vna.transform())
+
+
+def _low_pass_frequencies(vna: HP8753A, args: argparse.Namespace) -> None:
+    vna.set_low_pass_frequencies()
+    print(vna.stimulus())
+
+
+def _gate(vna: HP8753A, args: argparse.Namespace) -> None:
+    """Set the gate if told on or off, then print it."""
+    span = _time_span("gate", args)
+    if args.state is not None:
+        vna.set_gate(on=args.state == "on", span=span, shape=args.shape)
+    elif (span, args.shape) != (None,) * 2:
+        raise SystemExit("gate: give on or off with the settings")
+    print(vna.gate())
+
+
 def _cal_kit(vna: HP8753A, args: argparse.Namespace) -> None:
     if (args.file is None) == (args.select is None):
         raise SystemExit("cal-kit: give a kit file or --select KIT, one of them")
@@ -2664,6 +2977,40 @@ def main(argv: list[str] | None = None) -> int:
         "--failures", action="store_true", help="only the points that failed"
     )
     verb.set_defaults(act=_limit_results)
+
+    verb = verbs.add_parser(
+        "time-domain",
+        help="turn the transform (Option 010) on or off with its settings, then"
+        " print its mode and window",
+    )
+    verb.add_argument("state", nargs="?", choices=["on", "off"])
+    verb.add_argument("--mode", type=TransformMode, choices=list(TransformMode))
+    verb.add_argument(
+        "--window",
+        type=_window,
+        metavar="WINDOW",
+        help=f"one of {', '.join(Window)}, or an impulse width or rise time, s",
+    )
+    verb.set_defaults(act=_time_domain)
+    timed = [verb]
+    verb = verbs.add_parser(
+        "gate",
+        help="turn the gate (Option 010) on or off with its settings, then print"
+        " it; a negative span removes what is inside",
+    )
+    verb.add_argument("state", nargs="?", choices=["on", "off"])
+    verb.add_argument("--shape", type=GateShape, choices=list(GateShape))
+    verb.set_defaults(act=_gate)
+    timed.append(verb)
+    for verb in timed:
+        for name in ("start", "stop", "center", "span"):
+            verb.add_argument(f"--{name}", type=float, metavar="S")
+    verb = verbs.add_parser(
+        "low-pass-frequencies",
+        help="make the sweep's start its stop over its points, for a low pass"
+        " transform, then print the stimulus",
+    )
+    verb.set_defaults(act=_low_pass_frequencies)
 
     verb = verbs.add_parser(
         "cal-kit",
