@@ -8,7 +8,9 @@ Read:         2026-12-07, with `hp_8753a dump-ram --force`: the sweep held
               n = 393216 + 2 * w (0x60000 + 2 * w, in decimal), each answer
               a 16-bit word, written high byte first; then the sweep put
               back (CONT).  6240 words in about 12 minutes.  The error queue
-              was empty after, and the stimulus unchanged.  Read once.
+              was empty after, and the stimulus unchanged.  A second
+              read the same day, the task stacks included (`--stacks`),
+              had every byte outside them the same.
 File:         8753A_SN2543A00182_20261207_cmos.bin, 16384 bytes; a byte's offset is its address less
               0x60000
 sha256:       e7ed5c7907ba6e99bd66a6ea3bf76aa23455df928b109c4c155240c93f3ae309
