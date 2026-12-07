@@ -61,6 +61,9 @@ dev = [
     "pre-commit",
     "pytest>=9.2.0",
     "ruff",
+    # Reads back what touchstone() writes (tests/test_touchstone_readback.py);
+    # held to 2: its API changed at 2.0.
+    "scikit-rf>=2.3,<3",
 ]
 
 [tool.pytest.ini_options]
