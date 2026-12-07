@@ -18,13 +18,11 @@ the most there; the revision is the last field of *IDN?.  It reads back as
 on at the most hysteresis and off at the least; the front panel's medium
 sensitivity, 50, is neither, and channel_state() raises ValueError for it.
 
-Tried on a 53132A (firmware 4613): configure(), read_ti(), each timebase,
-x10 attenuation and a level at it, the low-pass filter, noise rejection,
-external arming on each slope, the timeouts and every getter.  With no
-external reference connected it refused ROSC:SOUR EXT itself with +2009 and
-stayed on external; with a 10 MHz one it took it, the check passed and it
-measured.  An impedance of 75 ohm becomes 50 ohm and a level of 0.333 V at
-x10 becomes 0.35 V, with no error.
+With no external reference connected it refuses ROSC:SOUR EXT itself with
++2009 and stays on external.  An impedance of 75 ohm becomes 50 ohm and a
+level the attenuation has not is rounded, with no error.
+
+Testing: docs/testing/hp_53132a.md.
 """
 
 from ee_instruments.scpi import BOOL, Codec, Parameter, keyword
