@@ -23,6 +23,14 @@ CALIBRATIONS = ("CALIRESP", "CALIRAI", "CALIS111", "CALIS221", "CALIFUL2", "CALI
 # What begins the editing of the frequency list and of a limit table.
 EDIT_LIST = "EDITLIST"
 EDIT_LIMITS = "EDITLIML"
+# What selects the EEPROM, of an address's bits, and the value that does:
+# PEEK then loads only the low byte.
+EEPROM_SELECT = 0x1E0000
+EEPROM_SELECTED = 0x0A0000
+# A byte's and a word's highest value, and a word's sign bit.
+BYTE_MASK = 0xFF
+WORD_MASK = 0xFFFF
+WORD_SIGN = 0x8000
 # The mnemonics that are interrogated and answer 1 or 0 (appendix A; TESS
 # from appendix B), 0 until `answers` says otherwise.  One that answers a
 # number has no answer until `answers` holds it.
@@ -72,7 +80,11 @@ class Fake8753A:
     frequency list makes POIN? answer its points in all.  One in `effects`
     changes `answers` when it is done.  A
     message written as bytes is commands, then, from the first `#A`, a
-    block, kept in `received`.
+    block, kept in `received`.  PEEL sets an address, made even; PEEK
+    latches the word of `memory` there, sign-extended, or its low byte at
+    an EEPROM address, or the `peeked` entry of the address; OUTPACTI
+    outputs what was latched as a 24-character number.  POKE is never
+    taken: AssertionError.
     """
 
     def __init__(self) -> None:
@@ -118,6 +130,15 @@ class Fake8753A:
         self.tables: dict[str, list[list[str]]] = {EDIT_LIST: [], EDIT_LIMITS: []}
         # The index of the segment edited, in the table edited.
         self.segment = 0
+        # Bus address -> the 16-bit word there, unsigned.
+        self.memory: dict[int, int] = {}
+        # Bus address -> what OUTPACTI answers after a PEEK there, in
+        # place of the memory's word.
+        self.peeked: dict[int, str] = {}
+        # The address PEEL last set; None for none yet.
+        self.address: int | None = None
+        # What PEEK last latched for OUTPACTI; None for nothing yet.
+        self.active: str | None = None
         # OPC? has been sent and the command it waits for has not.
         self.waiting = False
         self.clears = 0
@@ -139,7 +160,20 @@ class Fake8753A:
         self.received.append(mark + block)
         return len(message)
 
+    def _peek(self) -> str:
+        """What PEEK latches: the word at the address PEEL set."""
+        assert self.address is not None, "PEEK with no PEEL before it"
+        if self.address in self.peeked:
+            return self.peeked[self.address]
+        word = self.memory[self.address]
+        if self.address & EEPROM_SELECT == EEPROM_SELECTED:
+            value = word & BYTE_MASK
+        else:
+            value = (word & WORD_MASK) - (2 * WORD_SIGN if word & WORD_SIGN else 0)
+        return f"{value:24.15E}"
+
     def _do(self, command: str) -> None:
+        assert not command.startswith("POKE"), "POKE writes memory: never sent"
         if command in self.silent:
             self.waiting = False
         elif command == "OPC?":
@@ -151,6 +185,9 @@ class Fake8753A:
             self.output.append(self._answer(command[:-1]))
         elif command == "OUTPERRO":
             self.output.append(self.errors.popleft() if self.errors else NO_ERRORS)
+        elif command == "OUTPACTI":
+            assert self.active is not None, "OUTPACTI with no PEEK before it"
+            self.output.append(self.active)
         elif command in self.blocks and (
             self.form != ASCII_FORM or command == LEARN_STRING
         ):
@@ -162,6 +199,10 @@ class Fake8753A:
                 self.form = command
             if command in MEASUREMENTS:
                 self.measurement = command
+            if command.startswith("PEEL "):
+                self.address = int(command.split()[1]) & ~1
+            if command == "PEEK":
+                self.active = self._peek()
             self._edit(command)
             if any(command.startswith(mnemonic) for mnemonic in self.unknown):
                 self.errors.append(SYNTAX_ERROR)

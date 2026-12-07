@@ -1,3 +1,4 @@
+import hashlib
 import importlib
 import re
 import struct
@@ -13,7 +14,9 @@ from fake_scpi import FakeManager
 from ee_instruments import hp_8753a
 from ee_instruments.hp_8753a import (
     ARRAY_TIMEOUT_S,
+    CMOS_RAM,
     DECIMAL,
+    EEPROM,
     HP8753A,
     LEARN_TIMEOUT_S,
     MAX_LEARN_BYTES,
@@ -29,6 +32,7 @@ from ee_instruments.hp_8753a import (
     LimitType,
     ListSegment,
     MarkerState,
+    Memory,
     NotInstalled,
     PowerSweep,
     Search,
@@ -2780,8 +2784,350 @@ def test_cli_gate_by_its_ends_negative_if_they_are_reversed(
     ]
 
 
+@pytest.mark.usefixtures("readable_ram")
 def test_cli_low_pass_frequencies(monkeypatch: pytest.MonkeyPatch) -> None:
     resource = Fake8753A()
     resource.answers.update(PRESET_ANSWERS)
     cli(monkeypatch, "low-pass-frequencies", resource=resource)
     assert resource.written[:4] == ["SETF;", *CHECKED]
+
+
+# What reading the errors sends.
+ERRORS_READ = ["OUTPERRO;", "ESR?;"]
+# The first bus address of each memory.
+EEPROM_START = 0xA0000
+RAM_START = 0x60000
+# A made-up serial number, as the EEPROM's last ten bytes hold one.
+SERIAL = b"0000A00000"
+# What an EEPROM address reads above its byte, which is no part of it.
+ABOVE_THE_BYTE = 0xAB00
+# A queued error that is not a notice, as PEEL might queue one.
+REFUSED = '99,"NOT ALLOWED"'
+
+
+def peek(address: int) -> str:
+    """What reading the word at a bus address sends."""
+    return f"PEEL {address};PEEK;OUTPACTI;"
+
+
+def eeprom_image(serial: bytes = SERIAL) -> bytes:
+    """An EEPROM's 2048 bytes, ending in a serial number field."""
+    size = len(EEPROM.addresses)
+    return bytes((7 * n + 3) % 256 for n in range(size - len(serial))) + serial
+
+
+def ram_image() -> bytes:
+    """A CMOS RAM's 16384 bytes."""
+    return bytes((5 * n + 1) % 256 for n in range(2 * len(CMOS_RAM.addresses)))
+
+
+def holding(memory: Memory, image: bytes) -> Fake8753A:
+    """A fake analyzer whose memory holds an image of it."""
+    resource = Fake8753A()
+    for index, address in enumerate(memory.addresses):
+        if memory.word_bytes == 1:
+            resource.memory[address] = ABOVE_THE_BYTE | image[index]
+        else:
+            resource.memory[address] = int.from_bytes(
+                image[2 * index : 2 * index + 2], "big"
+            )
+    return resource
+
+
+def opened(resource: Fake8753A) -> HP8753A:
+    return HP8753A(FakeManager(resource), RESOURCE).open()
+
+
+@pytest.fixture
+def readable_ram(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The CMOS RAM among the memories `read_memory()` reads, as it is not:
+    for the reading of words, which the EEPROM has only the low byte of."""
+    monkeypatch.setattr(hp_8753a, "READABLE_MEMORY", (EEPROM, CMOS_RAM))
+
+
+def test_read_memory_refuses_the_cmos_ram_before_sending() -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="CMOS RAM at 0x60000: not one of EEPROM"):
+        vna.read_memory(CMOS_RAM, words=range(1))
+    assert sent(resource, since) == []
+
+
+def test_read_memory_reads_an_eeprom_byte_a_message_and_checks_twice() -> None:
+    vna, resource = analyzer()
+    resource.memory.update(
+        {
+            EEPROM_START: ABOVE_THE_BYTE | 0x12,
+            EEPROM_START + 2: ABOVE_THE_BYTE | 0x80,
+            EEPROM_START + 4: ABOVE_THE_BYTE | 0xFF,
+        }
+    )
+    since = len(resource.written)
+    assert vna.read_memory(EEPROM, words=range(3)) == bytes([0x12, 0x80, 0xFF])
+    assert sent(resource, since) == [
+        "PEEL 655360;PEEK;OUTPACTI;",
+        *ERRORS_READ,
+        "PEEL 655362;PEEK;OUTPACTI;",
+        "PEEL 655364;PEEK;OUTPACTI;",
+        *ERRORS_READ,
+    ]
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
+
+
+@pytest.mark.usefixtures("readable_ram")
+def test_read_memory_reads_a_ram_word_high_byte_first_though_negative() -> None:
+    vna, resource = analyzer()
+    resource.memory.update({RAM_START: 0x1234, RAM_START + 2: 0x8001})
+    since = len(resource.written)
+    assert vna.read_memory(CMOS_RAM, words=range(2)) == bytes([0x12, 0x34, 0x80, 0x01])
+    assert resource.active == "  -3.276700000000000E+04"
+    assert sent(resource, since) == [
+        "PEEL 393216;PEEK;OUTPACTI;",
+        *ERRORS_READ,
+        "PEEL 393218;PEEK;OUTPACTI;",
+        *ERRORS_READ,
+    ]
+
+
+@pytest.mark.usefixtures("readable_ram")
+def test_read_memory_of_one_word_reads_the_errors_once() -> None:
+    vna, resource = analyzer()
+    resource.memory[RAM_START] = 0x00FF
+    since = len(resource.written)
+    assert vna.read_memory(CMOS_RAM, words=range(1)) == bytes([0x00, 0xFF])
+    assert sent(resource, since) == [peek(RAM_START), *ERRORS_READ]
+
+
+def test_read_memory_reads_a_part_by_its_words() -> None:
+    vna = opened(resource := holding(EEPROM, eeprom_image()))
+    since = len(resource.written)
+    assert vna.read_memory(EEPROM, words=range(2038, 2048)) == SERIAL
+    assert sent(resource, since)[0] == peek(EEPROM_START + 2 * 2038)
+    assert sent(resource, since)[-3] == peek(EEPROM_START + 2 * 2047)
+
+
+@pytest.mark.usefixtures("readable_ram")
+def test_read_memory_reads_a_whole_memory_when_given_no_words() -> None:
+    image = ram_image()
+    vna = opened(resource := holding(CMOS_RAM, image))
+    since = len(resource.written)
+    assert vna.read_memory(CMOS_RAM) == image
+    peeks = [m for m in sent(resource, since) if m.startswith("PEEL")]
+    assert peeks == [peek(address) for address in range(0x60000, 0x64000, 2)]
+
+
+@pytest.mark.usefixtures("readable_ram")
+@pytest.mark.parametrize(
+    ("memory", "answer", "read"),
+    [
+        (EEPROM, "  -1.000000000000000E+00", b"\xff"),
+        (EEPROM, "  -1.280000000000000E+02", b"\x80"),
+        (EEPROM, "   2.000000000000000E+02", b"\xc8"),
+        (EEPROM, "   4.660000000000000E+03", b"\x34"),
+        (CMOS_RAM, "  -1.000000000000000E+00", b"\xff\xff"),
+        (CMOS_RAM, "  -3.276800000000000E+04", b"\x80\x00"),
+        (CMOS_RAM, "   6.553500000000000E+04", b"\xff\xff"),
+        (CMOS_RAM, "   0.000000000000000E+00", b"\x00\x00"),
+    ],
+)
+def test_read_memory_masks_what_is_answered(
+    memory: Memory, answer: str, read: bytes
+) -> None:
+    vna, resource = analyzer()
+    resource.peeked[memory.addresses[0]] = answer
+    assert vna.read_memory(memory, words=range(1)) == read
+
+
+@pytest.mark.usefixtures("readable_ram")
+@pytest.mark.parametrize(
+    ("memory", "words"),
+    [
+        (Memory(name="ROM", addresses=range(0, 16, 2), word_bytes=2), None),
+        (
+            Memory(name="EEPROM", addresses=range(0xA0000, 0xA2000, 2), word_bytes=1),
+            None,
+        ),
+        (
+            Memory(name="EEPROM", addresses=range(0xA0000, 0xA1000, 2), word_bytes=2),
+            None,
+        ),
+        (
+            Memory(name="CMOS RAM", addresses=range(0x5FFFE, 0x64000, 2), word_bytes=2),
+            None,
+        ),
+        (EEPROM, range(-1, 2)),
+        (EEPROM, range(2047, 2049)),
+        (EEPROM, range(2048, 2050)),
+        (EEPROM, range(0)),
+        (EEPROM, range(0, 4, 2)),
+        (EEPROM, range(3, 0, -1)),
+        (CMOS_RAM, range(8192, 8193)),
+        (CMOS_RAM, range(8193)),
+    ],
+)
+def test_read_memory_refuses_what_is_outside_the_two_memories_before_sending(
+    memory: Memory, words: range | None
+) -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="not one of EEPROM, CMOS RAM|not within 0 to"):
+        vna.read_memory(memory, words=words)
+    assert sent(resource, since) == []
+
+
+def test_read_memory_raises_an_error_peel_queues_after_the_first_word() -> None:
+    vna = opened(resource := holding(EEPROM, eeprom_image()))
+    resource.refused["PEEL"] = REFUSED
+    since = len(resource.written)
+    with pytest.raises(InstrumentError, match="memory read failed.*NOT ALLOWED"):
+        vna.read_memory(EEPROM)
+    assert sent(resource, since) == [
+        peek(EEPROM_START),
+        "OUTPERRO;",
+        "OUTPERRO;",
+        "ESR?;",
+    ]
+
+
+def test_read_memory_raises_an_error_queued_by_a_later_word_at_the_end() -> None:
+    vna = opened(resource := holding(EEPROM, eeprom_image()))
+    resource.refused[f"PEEL {EEPROM_START + 4}"] = REFUSED
+    since = len(resource.written)
+    with pytest.raises(InstrumentError, match="memory read failed.*NOT ALLOWED"):
+        vna.read_memory(EEPROM, words=range(4))
+    assert sent(resource, since)[-4:] == [
+        peek(EEPROM_START + 6),
+        "OUTPERRO;",
+        "OUTPERRO;",
+        "ESR?;",
+    ]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "",
+        "PEEK",
+        "   1.500000000000000E+00",
+        "   6.553600000000000E+04",
+        "  -3.276900000000000E+04",
+        "   1.000000000000000E+00   2.000000000000000E+00",
+        "1,2",
+        "NAN",
+    ],
+)
+def test_read_memory_raises_for_an_answer_that_is_not_a_word(answer: str) -> None:
+    vna, resource = analyzer()
+    resource.memory[EEPROM_START] = 0
+    resource.peeked[EEPROM_START + 2] = answer
+    with pytest.raises(ValueError, match="OUTPACTI at 0xa0002 answered") as raised:
+        vna.read_memory(EEPROM, words=range(3))
+    assert repr(answer.strip()) in str(raised.value)
+    assert resource.written[-1] == peek(EEPROM_START + 2)
+
+
+@pytest.mark.usefixtures("readable_ram")
+def test_read_memory_with_no_answer_times_out_settles_and_reads_again() -> None:
+    vna, resource = analyzer()
+    resource.memory[RAM_START] = 0x1234
+    resource.silent.add("OUTPACTI")
+    clears = resource.clears
+    with pytest.raises(TimeoutError, match="PEEL 393216;PEEK;OUTPACTI"):
+        vna.read_memory(CMOS_RAM, words=range(1))
+    assert resource.clears == clears + 1
+    assert resource.timeout == HP8753A.TIMEOUT_S * 1000
+    assert resource.written[-1] == peek(RAM_START)
+    resource.silent.clear()
+    assert vna.read_memory(CMOS_RAM, words=range(1)) == bytes([0x12, 0x34])
+
+
+@pytest.mark.usefixtures("readable_ram")
+def test_read_memory_logs_how_far_it_is(caplog: pytest.LogCaptureFixture) -> None:
+    vna = opened(holding(CMOS_RAM, ram_image()))
+    with caplog.at_level("INFO", logger=hp_8753a.__name__):
+        vna.read_memory(CMOS_RAM, words=range(600))
+    assert [record.getMessage() for record in caplog.records] == [
+        f"{RESOURCE}: CMOS RAM: 256 of 600 words read",
+        f"{RESOURCE}: CMOS RAM: 512 of 600 words read",
+    ]
+
+
+def test_read_memory_sends_nothing_that_writes_and_the_fake_takes_no_poke() -> None:
+    vna = opened(resource := holding(EEPROM, eeprom_image()))
+    since = len(resource.written)
+    vna.read_memory(EEPROM)
+    commands = {
+        command.split()[0]
+        for message in sent(resource, since)
+        for command in message.split(";")
+        if command
+    }
+    assert commands == {"PEEL", "PEEK", "OUTPACTI", "OUTPERRO", "ESR?"}
+    with pytest.raises(AssertionError, match="POKE"):
+        resource.write("POKE 1;")
+
+
+def test_cli_dump_eeprom_replaces_the_file_and_prints_its_hash_and_serial(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    image = eeprom_image()
+    file = tmp_path / "eeprom.bin"
+    file.write_bytes(b"what was there before")
+    resource = cli(
+        monkeypatch, "dump-eeprom", str(file), resource=holding(EEPROM, image)
+    )
+    assert file.read_bytes() == image
+    assert [m for m in resource.written if m.startswith("PEEL")] == [
+        peek(address) for address in range(0xA0000, 0xA1000, 2)
+    ]
+    printed = capsys.readouterr()
+    assert printed.out.splitlines() == [
+        f"EEPROM of 2048 bytes written to {file}",
+        f"SHA-256 {hashlib.sha256(image).hexdigest()}",
+        "serial number field: 0000A00000",
+    ]
+    assert printed.err.splitlines() == [
+        "EEPROM: 1024 of 2048 words",
+        "EEPROM: 2048 of 2048 words",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field", "shown"),
+    [
+        (b"\xff" * 10, "ff" * 10),
+        (b"0000A0000\x00", "30303030413030303000"),
+        (b"0000A0000\n", "3030303041303030300a"),
+    ],
+)
+def test_cli_dump_eeprom_says_when_the_serial_field_is_not_printable(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    field: bytes,
+    shown: str,
+) -> None:
+    image = eeprom_image(field)
+    file = tmp_path / "eeprom.bin"
+    cli(monkeypatch, "dump-eeprom", str(file), resource=holding(EEPROM, image))
+    assert file.read_bytes() == image
+    assert capsys.readouterr().out.splitlines()[2] == (
+        f"serial number field is not 10 printable ASCII characters ({shown}):"
+        " the read may be wrong"
+    )
+
+
+def test_cli_dump_that_fails_writes_no_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = holding(EEPROM, eeprom_image())
+    resource.peeked[EEPROM_START + 2 * 1500] = "?"
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    file = tmp_path / "eeprom.bin"
+    with pytest.raises(ValueError, match="0xa0bb8"):
+        hp_8753a.main(["dump-eeprom", str(file)])
+    assert not file.exists()
