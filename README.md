@@ -39,6 +39,9 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
 
 ## Instruments
 
+What each driver was tried on, what was seen and what is still to check
+is in `docs/testing/<module>.md`.
+
 - **agilent-82357** -- not of this repository: the package
   [agilent-82357](https://github.com/charlieh0tel/agilent-82357), a
   dependency, which is the Agilent 82357A and 82357B USB/GPIB adapters'
@@ -105,7 +108,7 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   in its place: the output stays held and no signal appears; a waveform a
   burst cannot hold is refused.  Tried on a 33120A through
   an 82357B, by what the generator read back and by its output on an
-  oscilloscope; its docstring says what
+  oscilloscope; `docs/testing/hp_33120a.md` says what
 - **hp_34401a** -- HP 34401A multimeter, and the Keysight 34461A, which
   answers its commands the same: a `Dmm` that refuses an integration time or
   aperture it lacks, or an integration time on a function without one (only
@@ -146,8 +149,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   reads the errors; a sweep that timed out is cleared, and so preset.  A
   value out of range is clamped by the analyzer without an error, so the
   checks before sending are the only ones.  Tried on an 8560E, `drain()` and
-  opening with an answer left waiting included; the module's docstring
-  says what was and what was not (among it an error that is not a
+  opening with an answer left waiting included;
+  `docs/testing/hp_8560e.md` says what was and what was not (among it an error that is not a
   programming error raising)
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
   (nothing read back), each a `Connection`:
@@ -176,13 +179,14 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   `TimeoutError` is a zero or a reading that did not settle in the time
   given.  The
   resource's `::INSTR` is in capitals, as pyvisa takes it.  Tried on a
-  436A through an 82357A, with an 8482A on the meter's reference; its
-  docstring says what was tried
+  436A through an 82357A, with an 8482A on the meter's reference; 
+  `docs/testing/hp_436a.md` says what was tried
 - **hp_5334** -- HP 5334A and 5334B universal counters, 100 MHz, by HP-IB
   program codes (`FN`, `AT`, `GA`, `XA`), from the operating and
   programming manual, 05334-90028.  Written from the manual and tried on
-  a 5334B through an 82357A and an E5810A gateway; its docstring says what was tried, what was
-  not, and how the 5334B differs.  It stands apart from `tic`, which is SCPI, and shares its
+  a 5334B through an 82357A and an E5810A gateway:
+  `docs/testing/hp_5334.md` says what was tried and what was not, and the
+  module's docstring how the 5334B differs.  It stands apart from `tic`, which is SCPI, and shares its
   `Slope`, `Coupling` and `Attenuation`.  `configure()` takes a `Setup` (a
   `Function`, and optionally `Inputs`, a `Gate` and `Arming`), checked
   against the model's limits and what the function disallows before
@@ -210,8 +214,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   totalize count
 - **hp_8753a** -- HP 8753A vector network analyzer, a `NetworkAnalyzer`
   by its HP-IB mnemonics (not SCPI).  Written from the manual; tried on
-  an 8753A but for calibration: its docstring says what was and what is
-  still to check.  Opening sends a device clear and reads nothing but
+  an 8753A but for calibration: `docs/testing/hp_8753a.md` says what was
+  and what is still to check.  Opening sends a device clear and reads nothing but
   answers, so it takes well under a second through a gateway.  The
   analyzer's "CAUTION: SWEEP TIME INCREASED" (error 11) is logged and is
   no refusal.  A
@@ -306,8 +310,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   nothing; `set_outputs_on()` and `outputs_on()` are the one switch of
   all three outputs; `set_tracking()` and `tracking()` have the -25 V
   output follow the +25 V output.  Opening sends no reset.  Tried on an
-  E3631A through an 82357B, its +6 V output only; the docstring says
-  what was tried
+  E3631A through an 82357B, its +6 V output only;
+  `docs/testing/hp_e3631a.md` says what was tried
 - **keithley_2015** -- Keithley 2015 THD multimeter: a `Dmm` with distortion
   (`configure_distortion()`: THD, THD+N, SINAD, with its filters), nothing
   read back; a set fundamental (20 Hz to 20 kHz), the cutoffs (20 Hz to
@@ -459,7 +463,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   pyvisa-py's internals, as `vxi11_link` does.  Tried on an SMB100A through `rs_smb100a`: the
   status byte (0x04 with an error queued, 0 once it was read; about 90
   polls a second) and go to local
-  **The abort is not tried on a gateway**; the module's docstring lists what to check
+  **The abort is not tried on a gateway**; `docs/testing/vxi11_link.md`
+  lists what to check
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface every swept
   analyzer implements: `set_sweep()` takes a `Sweep` (frequencies as a
   `CenterSpan` or a `StartStop`, reference level, detector, and
@@ -527,8 +532,8 @@ Manuals are in [third_party/](third_party/); see its
     bus
 
   `status()`, `listed()` and `find()` are the same from Python.  Read from
-  a gateway with firmware A.01.10, whose pages are in `tests/e5810a/`; the
-  module's docstring says what to check.
+  a gateway with firmware A.01.10, whose pages are in `tests/e5810a/`;
+  `docs/testing/e5810a.md` says what to check.
 
 ## Agilent 82357 USB/GPIB Adapter
 

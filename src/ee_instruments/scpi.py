@@ -43,15 +43,14 @@ A resource can abort if it has an abort() (Abortable), or, for a driver
 whose ABORT_CHANNEL is true, is pyvisa-py's for a gateway's device, by
 VXI-11's abort channel (vxi11_link).  The VXI-11 abort is not tried on a
 gateway, so ABORT_CHANNEL is false until a driver is tried with it:
-vxi11_link's docstring says what to check.  A raw socket, a USB resource,
+docs/testing/vxi11_link.md says what to check.  A raw socket, a USB resource,
 an instrument's own LAN port and the 82357 adapter, which aborts a
 timed-out read itself, have none, and get the device clears alone.
 
 pyvisa-py's USB instrument has no device clear, no serial poll and no go
-to local.  The last two are USB488 class requests (usb488_link), not yet
-tried on an instrument through this module.  There is no device clear
-over USB, and usb488_link's docstring says why none is to be added:
-clear() logs that and sends nothing.
+to local.  The last two are USB488 class requests (usb488_link).  There
+is no device clear over USB, and usb488_link's docstring says why none is
+to be added: clear() logs that and sends nothing.
 
 vxi11_link and usb488_link are written against pyvisa-py's internals, so
 each is imported only when it is used; if one cannot be imported, that is
