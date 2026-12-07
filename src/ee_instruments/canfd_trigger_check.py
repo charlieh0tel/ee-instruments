@@ -66,7 +66,7 @@ from ee_instruments.keysight_mso import (
     Timebase,
 )
 from ee_instruments.scpi import resource_manager
-from ee_instruments.units import NS_PER_S, SI_EPILOG, US_PER_S, si_number
+from ee_instruments.units import NS_PER_S, SI_EPILOG, US_PER_S, arguments, si_number
 
 THRESHOLD = 0.7  # differential volts, as the glitch trigger and decoder use
 # (default; --level changes it, and a capture's meta records the one used)
@@ -1023,7 +1023,7 @@ def main() -> int:
         action="store_true",
         help="try levels from 0.7 V up and use the lowest with a safe window",
     )
-    args = ap.parse_args()
+    args = ap.parse_args(arguments())
     if getattr(args, "level", None) is not None and args.level <= 0:
         ap.error("--level must be positive (its sign follows the polarity)")
     if args.cmd == "segments":

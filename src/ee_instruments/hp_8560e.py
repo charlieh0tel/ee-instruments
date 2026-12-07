@@ -92,7 +92,7 @@ from ee_instruments.spectrum_analyzer import (
     SweepState,
     Trace,
 )
-from ee_instruments.units import SI_EPILOG, si_number
+from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 logger = logging.getLogger(__name__)
 
@@ -1074,7 +1074,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.add_argument("--hpgl", type=Path, metavar="FILE", help="the raw HP-GL too")
     verb.set_defaults(act=_grab)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments(argv))
     with HP8560E(resource_manager(args.analyzer), args.analyzer) as analyzer:
         args.act(analyzer, args)
     return 0

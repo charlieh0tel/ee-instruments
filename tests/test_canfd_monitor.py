@@ -124,6 +124,6 @@ def test_monitor_refuses_a_sample_point_before_opening_the_scope(
 def test_monitor_takes_si_prefixes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scope: FakeScope
 ) -> None:
-    arguments = ("--seconds", "20m", "--interval", "10m", "--level=-700m")
+    arguments = ("--seconds", "20m", "--interval", "10m", "--level", "-700m")
     assert monitor(monkeypatch, tmp_path, *arguments) == 0
     assert sorted(saved(tmp_path)) == [".csv", ".png"]

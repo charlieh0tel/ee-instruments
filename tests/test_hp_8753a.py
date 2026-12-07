@@ -959,13 +959,14 @@ def test_cli_takes_si_prefixes(
 def test_cli_time_domain_takes_si_prefixes(monkeypatch: pytest.MonkeyPatch) -> None:
     prefixed, plain = Fake8753A(), Fake8753A()
     for resource, window, start, stop in (
-        (prefixed, "1n", "--start=-10n", "30n"),
-        (plain, "1e-9", "--start=-10e-9", "30e-9"),
+        (prefixed, "1n", "-10n", "30n"),
+        (plain, "1e-9", "-10e-9", "30e-9"),
     ):
         resource.answers.update({"LINFREQ": "1", "BANDPASS": "1", "WINDOW": "1E-9"})
         cli(
             monkeypatch,
-            *("time-domain", "on", "--window", window, start, "--stop", stop),
+            *("time-domain", "on", "--window", window),
+            *("--start", start, "--stop", stop),
             resource=resource,
         )
     assert "WINDOW 0.000000001;" in prefixed.written

@@ -64,7 +64,7 @@ from ee_instruments.tic import (
     Slope,
     TimeIntervalCounter,
 )
-from ee_instruments.units import NS_PER_S, SI_EPILOG, si_number
+from ee_instruments.units import NS_PER_S, SI_EPILOG, arguments, si_number
 
 logger = logging.getLogger(__name__)
 
@@ -314,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
         help="set this counter channel alone: no abort, reset or readings",
     )
     p.add_argument("--readings", type=int, default=DEFAULT_READINGS)
-    args = p.parse_args(argv)
+    args = p.parse_args(arguments(argv))
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     selected = CHANNELS if args.channel is None else (args.channel,)

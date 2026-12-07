@@ -61,7 +61,7 @@ from typing import TypedDict, TypeVar
 
 from ee_instruments.keysight_mso import Input, KeysightMSO
 from ee_instruments.scpi import resource_manager
-from ee_instruments.units import NS_PER_S, SI_EPILOG, US_PER_S, si_number
+from ee_instruments.units import NS_PER_S, SI_EPILOG, US_PER_S, arguments, si_number
 
 GLITCH_LEVEL = 0.7  # default glitch trigger level magnitude, V (Keysight's)
 NUM_BITS = 10  # sequencer tests the first 10 data-phase bits
@@ -590,7 +590,7 @@ def main() -> int:
         metavar="DIR",
         help="check generator against Keysight's 500k files in DIR",
     )
-    args = ap.parse_args()
+    args = ap.parse_args(arguments())
 
     if args.verify:
         return verify(args.verify)

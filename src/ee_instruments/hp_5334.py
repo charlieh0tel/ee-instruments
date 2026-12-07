@@ -109,7 +109,7 @@ from ee_instruments.tic import (
     Coupling,
     Slope,
 )
-from ee_instruments.units import SI_EPILOG, si_number
+from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 logger = logging.getLogger(__name__)
 
@@ -1058,7 +1058,7 @@ def main(argv: list[str] | None = None) -> int:
         verb = verbs.add_parser(name, help=f"{name} the setup (5334A)")
         verb.add_argument("register", type=int)
         verb.set_defaults(act=act)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments(argv))
     with MODELS[args.model](resource_manager(args.counter), args.counter) as counter:
         args.act(counter, args)
     return 0

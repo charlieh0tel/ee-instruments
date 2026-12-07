@@ -37,7 +37,7 @@ from ee_instruments.canfd_eye_test import (
 )
 from ee_instruments.keysight_mso import CanFdBus, CanTrigger, KeysightMSO
 from ee_instruments.scpi import resource_manager
-from ee_instruments.units import SI_EPILOG, si_number
+from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 # The faults --trigger takes, as a 4054A (fw 07.60) accepts them.
 ERROR_TRIGGERS = [
@@ -118,7 +118,7 @@ def main() -> int:
         help="skip the Default Setup (*RST) before setting up",
     )
     ap.add_argument("-o", "--outdir", default=".", help="output directory")
-    args = ap.parse_args()
+    args = ap.parse_args(arguments())
 
     if not (0 < args.sp < 100 and 0 < args.dsp < 100):
         ap.error("sample points must be between 0 and 100 %")
