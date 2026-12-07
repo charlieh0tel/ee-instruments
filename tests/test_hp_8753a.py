@@ -3048,8 +3048,9 @@ def test_read_memory_with_no_answer_times_out_settles_and_reads_again() -> None:
     resource.memory[RAM_START] = 0x1234
     resource.silent.add("OUTPACTI")
     clears = resource.clears
-    with pytest.raises(TimeoutError, match="PEEL 393216;PEEK;OUTPACTI"):
+    with pytest.raises(TimeoutError, match="PEEL 393216;PEEK;OUTPACTI") as raised:
         vna.read_memory(CMOS_RAM, words=range(1))
+    assert raised.value.__notes__ == ["reading CMOS RAM at 0x60000"]
     assert resource.clears == clears + 1
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
     assert resource.written[-1] == peek(RAM_START)
