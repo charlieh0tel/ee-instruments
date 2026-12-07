@@ -89,7 +89,8 @@ manual's valid characters (p. 11-11) do not include.
   battery-backed CMOS RAM (`CMOS_RAM`) is not among `READABLE_MEMORY`:
   an 8753A stopped answering part way through a read of it, until its
   power was cycled.  `force=True` reads it, or any `Memory`, all the
-  same, as `dump-ram --force` does.
+  same, as `dump-ram --force` does.  The dump verbs hold the sweep
+  while they read, and leave the analyzer sweeping or holding as found.
 - `set_limit_table()` replaces the active channel's limit table by the
   edit limits keys (p. 11-19, 11-20): EDITLIML, then SADD, the segment's
   type (LIMTSL, LIMTFL or LIMTSP), LIMS, LIMU, LIML and SDON a segment,
@@ -2753,13 +2754,20 @@ def _dump_memory(
 ) -> bytes:
     """Write a memory to a file, replacing it, and print the file's size
     and SHA-256; returns what was written.  How far the read is goes to
-    standard error.  `force` is `read_memory()`'s."""
+    standard error.  `force` is `read_memory()`'s.  The sweep is held
+    while the memory is read, and the analyzer left sweeping or holding
+    as it was found, whether or not the read succeeds."""
     total = len(memory.addresses)
     data = bytearray()
-    for start in range(0, total, DUMP_CHUNK_WORDS):
-        stop = min(start + DUMP_CHUNK_WORDS, total)
-        data += vna.read_memory(memory, words=range(start, stop), force=force)
-        print(f"{memory.name}: {stop} of {total} words", file=sys.stderr)
+    sweeping = vna.continuous()
+    vna.set_continuous(False)
+    try:
+        for start in range(0, total, DUMP_CHUNK_WORDS):
+            stop = min(start + DUMP_CHUNK_WORDS, total)
+            data += vna.read_memory(memory, words=range(start, stop), force=force)
+            print(f"{memory.name}: {stop} of {total} words", file=sys.stderr)
+    finally:
+        vna.set_continuous(sweeping)
     file.write_bytes(data)
     print(f"{memory.name} of {len(data)} bytes written to {file}")
     print(f"SHA-256 {hashlib.sha256(data).hexdigest()}")
