@@ -235,8 +235,7 @@ trigger window is derived, what was verified on the scope) and
 
 - **hp_8753a** -- the HP 8753A.  Settings are of the active channel
   (`channel 1|2`).  Not tried on an analyzer: `cal`, `cal-save`,
-  `cal-restore`, `cal-kit` with a kit file, and the time domain
-  (Option 010).
+  `cal-restore` and `cal-kit` with a kit file.
   - State: `identify`, `errors`, `preset`, `state`, `save-register`,
     `recall-register`, `dump-state`, `restore-state`
   - Stimulus: `stimulus`, `list-sweep`, `power-sweep`, `cw-time`,

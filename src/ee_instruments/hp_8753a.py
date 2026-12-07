@@ -157,9 +157,9 @@ manual's valid characters (p. 11-11) do not include.
   it reads first: the analyzer transforms the CW time sweep too, but to
   frequency (p. 8-22), and refuses the others (p. 12-6).  The
   preset is the transform off, bandpass, the normal window, and -20 to
-  20 ns (table A-1).  TIMDTRAN and the window keys have no query
-  (appendix A), so `transform()` is the mode and WINDOW?, not whether
-  the transform is on.  `set_low_pass_frequencies()` is SETF (p. 8-7).
+  20 ns (table A-1).  `transform()` is TIMDTRAN?, which appendix A does
+  not list and the analyzer answers, the mode and WINDOW?; the window
+  keys are not read.  `set_low_pass_frequencies()` is SETF (p. 8-7).
   The transform of a CW time sweep, its demodulation (DEMO...) and the
   window of the memory trace (WINDUSEM) are not made.
 - `set_gate()` is the gate: its shape (GATSMINI, GATSNORM, GATSWIDE,
@@ -943,9 +943,9 @@ class TimeSpan:
 
 @dataclass(frozen=True, kw_only=True)
 class TransformState:
-    """The transform as the analyzer has it, but whether it is on, which
-    TIMDTRAN does not answer (appendix A)."""
+    """The transform as the analyzer has it."""
 
+    on: bool
     mode: TransformMode
     # The window's impulse width, or a step's rise time.
     window_s: float
@@ -2009,12 +2009,15 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self._set_optional(*sent)
 
     def transform(self) -> TransformState:
-        """The mode and the window width.  Whether the transform is on is
-        not read: TIMDTRAN has no query (appendix A).  With it on, the
-        time-domain display's ends are what `stimulus()` reads, s.
-        Raises `ValueError` if no mode reads as selected."""
+        """Whether the transform is on, the mode and the window width.
+        TIMDTRAN? is not in appendix A; an 8753A answers it.  With the
+        transform on, the time-domain display's ends are what
+        `stimulus()` reads, s.  Raises `ValueError` if no mode reads as
+        selected."""
         return TransformState(
-            mode=self._selected(TRANSFORM_MODES), window_s=self.get(WINDOW_S)
+            on=self.get(TRANSFORM),
+            mode=self._selected(TRANSFORM_MODES),
+            window_s=self.get(WINDOW_S),
         )
 
     def set_low_pass_frequencies(self) -> None:

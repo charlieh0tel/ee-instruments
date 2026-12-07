@@ -34,7 +34,7 @@ FLAGS = frozenset(
         *("AVERO", "CORR", "CONT", "TESS", "PSOFT", "LIMILINE", "LIMITEST"),
         *("CALK7MM", "CALK35MM", "CALKN50", "CALKN75", "CALKUSED"),
         *CALIBRATIONS,
-        *("BANDPASS", "LOWPIMPU", "LOWPSTEP", "GATEO"),
+        *("BANDPASS", "LOWPIMPU", "LOWPSTEP", "GATEO", "TIMDTRAN"),
         *("GATSMINI", "GATSNORM", "GATSWIDE", "GATSMAXI"),
     }
 )
