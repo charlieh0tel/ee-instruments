@@ -2528,13 +2528,14 @@ def test_another_refusal_is_not_not_installed() -> None:
     assert not isinstance(raised.value, NotInstalled)
 
 
-def test_transform_is_the_mode_and_the_window_width() -> None:
+def test_transform_is_whether_it_is_on_the_mode_and_the_window_width() -> None:
     vna, resource = analyzer()
-    resource.answers.update({"LOWPSTEP": "1", "WINDOW": "  1.480000000000000E-09"})
-    assert vna.transform() == TransformState(
-        mode=TransformMode.LOW_PASS_STEP, window_s=1.48e-9
+    resource.answers.update(
+        {"TIMDTRAN": "1", "LOWPSTEP": "1", "WINDOW": "  1.480000000000000E-09"}
     )
-    assert "TIMDTRAN?;" not in resource.written
+    assert vna.transform() == TransformState(
+        on=True, mode=TransformMode.LOW_PASS_STEP, window_s=1.48e-9
+    )
 
 
 def test_transform_with_no_mode_selected_raises() -> None:
@@ -2629,10 +2630,11 @@ def test_cli_time_domain(
         "CENT 0.00000002;",
         "SPAN 0.00000004;",
         *CHECKED,
+        "TIMDTRAN?;",
         "BANDPASS?;",
         "WINDOW?;",
     ]
-    expected = TransformState(mode=TransformMode.BANDPASS, window_s=6.4e-10)
+    expected = TransformState(on=False, mode=TransformMode.BANDPASS, window_s=6.4e-10)
     assert capsys.readouterr().out == f"{expected}\n"
 
 
@@ -2649,7 +2651,7 @@ def test_cli_time_domain_alone_only_reads(monkeypatch: pytest.MonkeyPatch) -> No
     resource = Fake8753A()
     resource.answers.update({"BANDPASS": "1", "WINDOW": "1E-9"})
     cli(monkeypatch, "time-domain", resource=resource)
-    assert resource.written == ["BANDPASS?;", "WINDOW?;"]
+    assert resource.written == ["TIMDTRAN?;", "BANDPASS?;", "WINDOW?;"]
 
 
 @pytest.mark.parametrize(
