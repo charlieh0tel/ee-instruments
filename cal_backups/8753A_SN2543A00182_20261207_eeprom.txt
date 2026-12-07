@@ -1,0 +1,28 @@
+HP 8753A EEPROM backup
+
+Instrument:   HEWLETT PACKARD,8753A,0,1.00  (IDN?); serial number 2543A00182
+              (from this dump: no query reads it); an S-parameter test set
+              connected
+Interface:    E5810 LAN/GPIB gateway, gpib0,16 (VXI-11)
+Read:         2026-12-07, with `hp_8753a dump-eeprom`: byte i by
+              "PEEL n;PEEK;OUTPACTI;" with n = 655360 + 2 * i (0xA0000 + 2 * i,
+              in decimal), i from 0 to 2047, the low byte of each answer
+              kept.  PEEL sets an address and PEEK loads what is there as
+              the value OUTPACTI outputs.  Read twice, 3 min 52 s a pass; the
+              two passes are identical.  The error queue was empty before
+              and after, and the stimulus was unchanged.
+File:         8753A_SN2543A00182_20261207_eeprom.bin, the 2048 bytes in order
+sha256:       1da67f632c96dc4bc41092d2555252fd5a23a632cd54446db614fb14cd4e6707
+
+PEEL and PEEK are not in HP's manuals; they are the revision 1.00
+firmware's.  Nothing was written: the firmware's POKE was not sent.
+
+Contents known, as offsets into the file:
+
+  07F3 - 07F5  the option mask, inverted, three copies: 0xf5 each
+               (options 002 and 010)
+  07F6 - 07FF  the serial number, 10 ASCII characters
+
+The rest is not decoded here.
+
+Restore: not tried, and none is offered by `hp_8753a`.
