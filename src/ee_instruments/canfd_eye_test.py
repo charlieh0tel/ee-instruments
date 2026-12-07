@@ -30,11 +30,11 @@ and copied unchanged.
 Keysight only publishes masks for 500k / 4-10M, but firmware 07.60 on an
 MSO-X 4054A accepts other sequencer rates (2M ok; nonsense values get -222).
 
---scope also loads the mask onto a scope over VISA: mask test off (exiting
-any running eye test), Default Setup (*RST; --no-reset to skip), every channel
+--scope also loads the mask onto a scope over VISA: mask test off (exiting any
+running eye test), Default Setup (`*RST`; --no-reset to skip), every channel
 but --channel off, then the mask. The TSEQ line is held back and sent on its
-own, only with --start: sent inside the mask upload it wedged the scope until
-a power cycle.
+own, only with --start: sent inside the mask upload it wedged the scope until a
+power cycle.
 
 Examples:
   canfd_eye_test.py 1M 2M
@@ -388,7 +388,7 @@ def poll(
 
 
 def run_stem(outdir: Path, base: str) -> Path:
-    """outdir/<base>-YYMMDD-HHMMSS. Not checked for existence (that would
+    """`outdir/<base>-YYMMDD-HHMMSS`. Not checked for existence (that would
     race); save_run() creates files exclusively instead."""
     return outdir / f"{base}-{datetime.now().astimezone():%y%m%d-%H%M%S}"
 
@@ -399,7 +399,7 @@ def save_run(
     rows: Iterable[Sequence[object]],
     screenshot: Callable[[], bytes],
 ) -> None:
-    """Create <stem>.csv, then <stem>.png from screenshot(), failing rather
+    """Create `<stem>.csv`, then `<stem>.png` from screenshot(), failing rather
     than overwriting an existing file: the rows are saved before the scope
     is asked for its screen, which it may not answer. Not with_suffix():
     rate labels like 2.5Mbps contain dots."""
@@ -418,7 +418,7 @@ def save_run(
 
 def collect(scope: KeysightMSO, seconds: float, stem: Path, interval: float) -> None:
     """Print eye-test stats for seconds (math.inf: until Ctrl-C), then save the
-    stats history as <stem>.csv and a screenshot as <stem>.png.
+    stats history as `<stem>.csv` and a screenshot as `<stem>.png`.
 
     The scope's own test time runs slower than the wall clock (it seems to
     count only time spent testing), so both are recorded.

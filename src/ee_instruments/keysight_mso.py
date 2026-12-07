@@ -1,19 +1,19 @@
 """Keysight InfiniiVision 4000 X-Series oscilloscope (an MSO-X 4054A), by
 SCPI over a raw socket.
 
-A setter sends its commands and raises ScpiError if the scope queues an
-error; nothing is read back, so a value the scope rounds or clamps (a scale
-to three digits, an offset or a trigger level to its range) is taken without
-complaint.  The getters read what the scope has.  A setup (ChannelSetup,
-Timebase, EdgeTrigger, GlitchTrigger, CanFdBus) raises ValueError when made
-with values the scope would not take.
+A setter sends its commands and raises `ScpiError` if the scope queues an
+error; nothing is read back, so a value the scope rounds or clamps (a scale to
+three digits, an offset or a trigger level to its range) is taken without
+complaint.  The getters read what the scope has.  A setup (`ChannelSetup`,
+`Timebase`, `EdgeTrigger`, `GlitchTrigger`, `CanFdBus`) raises `ValueError`
+when made with values the scope would not take.
 
 What starts or stops an acquisition, starts a mask test or switches the
 waveform generator's output is written without `*OPC?`, which may not answer
 until an acquisition ends: over USB a query left waiting wedges the scope.
-end_acquisition() stops the scope and waits, by status queries alone, until
+`end_acquisition()` stops the scope and waits, by status queries alone, until
 it takes commands again; the acquisition mode's setters call it first.
-load_mask() and load_setup() are the exceptions: each waits with `*OPC?`
+`load_mask()` and `load_setup()` are the exceptions: each waits with `*OPC?`
 after its block, though a mask's setup section, or a saved setup, can leave
 the scope running with the mask test on.  On a 4054A over the network
 `*OPC?` then answered.
@@ -21,9 +21,10 @@ the scope running with the mask test on.  On a 4054A over the network
 Commands are from the Keysight InfiniiVision 4000 X-Series Oscilloscopes
 Programmer's Guide (2025), third_party/keysight/.
 
-A value out of range queues -222 and is clamped all the same.
+# Testing
 
-Testing: docs/testing/keysight_mso.md.
+.. include:: ../../docs/testing/keysight_mso.md
+   :start-line: 2
 """
 
 import argparse
@@ -704,7 +705,7 @@ def _can_vertical_commands(channel: int, dominant_high: bool) -> list[str]:
 
 
 class CanTrigger(StrEnum):
-    """What the CAN decoder triggers on, as :SBUS<n>:CAN:TRIGger spells it."""
+    """What the CAN decoder triggers on, as `:SBUS<n>:CAN:TRIGger` spells it."""
 
     SOF = "SOF"
     EOF = "EOF"

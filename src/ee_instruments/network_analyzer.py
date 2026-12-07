@@ -6,9 +6,9 @@ not one; a model gives its limits as class data, checked before anything is
 sent.  What is measured is a Measurement, an S-parameter or a ratio of the
 receiver's inputs.
 
-take_sweep() takes one sweep, or several for averaging, and waits for it no
-longer than it is told to.  data() is then the trace as complex numbers,
-one a point, at frequencies_hz(); measure_each() does that for several
+`take_sweep()` takes one sweep, or several for averaging, and waits for it no
+longer than it is told to.  `data()` is then the trace as complex numbers,
+one a point, at `frequencies_hz()`; `measure_each()` does that for several
 measurements in turn, as a two-port Touchstone file needs.
 """
 

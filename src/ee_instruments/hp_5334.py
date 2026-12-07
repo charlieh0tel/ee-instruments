@@ -13,50 +13,50 @@ It stands apart from `tic.TimeIntervalCounter`, which is SCPI throughout
 (`INP`, `ROSC`, `READ?`, `*RST`) and reads its settings back; the 5334 has
 no setting to read back, its timebase is a rear-panel switch and only its
 input A has a filter.  It shares `tic`'s Slope, Coupling and Attenuation,
-and read_ti() answers as `tic`'s does: seconds, or None.
+and `read_ti()` answers as `tic`'s does: seconds, or None.
 
-configure() checks a Setup against the limits below and Table 3-13, then
+`configure()` checks a Setup against the limits below and Table 3-13, then
 sends the function first, since selecting one presets the gate, the arming
 and the math (and for some the triggering), then the inputs, the gate and
 the arming, then a restart (`RE`; not in a totalize), which drops the
-measurement begun with the settings from before.  set_inputs(),
-set_gate() and set_arming() send one group
+measurement begun with the settings from before.  `set_inputs()`,
+`set_gate()` and `set_arming()` send one group
 alone; they check ranges only, not knowing the function, and the counter
 refuses what the function disallows.  A setter then reads the status
 byte by a serial poll and, if it has the error or the failure bit, asks
-for the error (`TE`) and raises InstrumentError.  `TE` is not asked
+for the error (`TE`) and raises `InstrumentError`.  `TE` is not asked
 otherwise: it and `ID` restart the measurement, and in a totalize every
-code but the function's own zeroes the count.  So configure() sends a
+code but the function's own zeroes the count.  So `configure()` sends a
 totalize function alone unless inputs, a gate or arming are given:
-TOTALIZE_STOP alone holds the count, TOTALIZE_START alone resumes it.
+`TOTALIZE_STOP` alone holds the count, `TOTALIZE_START` alone resumes it.
 
 In an error state the counter ignores every code but `IN`, `TE` and `ID`
-until a device clear, `IN` or the RESET/LOCAL key (3-354).  So errors()
+until a device clear, `IN` or the RESET/LOCAL key (3-354).  So `errors()`
 sends a device clear after reading one.  Errors 5.0X to 5.2 and the
 failures, 6.0 to 9.4, are cleared only by the RESET/LOCAL key: they are
 reported at every setter until it is pressed.
 
 A device clear aborts the measurement, starts a new one and clears errors
 1.0 to 4.4 (3-276, 3-291); the manual lists no setting it changes.  So
-open() sends one, and the setup made at the front panel stays.  Every
+`open()` sends one, and the setup made at the front panel stays.  Every
 open, and so every run of the command, thereby aborts the measurement in
 progress, however long its gate, and zeroes a totalize count: a count
 started by one run of the command cannot be read by the next.  Before
-the device clear, open() asks for the error (`TE`), if the status byte
-says there is one, and keeps it, described, as `error_at_open`.  open()
+the device clear, `open()` asks for the error (`TE`), if the status byte
+says there is one, and keeps it, described, as `error_at_open`.  `open()`
 does not
 read stale output: the counter measures continuously and sends its next
 measurement whenever it is read.
 
-reading() reads the next measurement, with a bound, and parses the 19
+`reading()` reads the next measurement, with a bound, and parses the 19
 characters of 3-334: a letter for the kind, then a number.  An overflow is
-kind `O`.  After a TimeoutError a device clear has been sent.  The counter
-is not held between readings unless set_hold(True) (`WA1`): it measures
+kind `O`.  After a `TimeoutError` a device clear has been sent.  The counter
+is not held between readings unless `set_hold(True)` (`WA1`): it measures
 on, and a read gets the measurement that completes next (example 5 B).
-levels() and peaks() select the read-levels functions, and leave the
+`levels()` and `peaks()` select the read-levels functions, and leave the
 counter in them.
 
-For 1 PPS from input A to input B: function TIME_INTERVAL, auto trigger
+For 1 PPS from input A to input B: function `TIME_INTERVAL`, auto trigger
 off (it needs 100 Hz, Table 1-1), levels given.  The gate time is then the
 time between measurements (3-67), 0.3 s after `IN`.
 
@@ -69,8 +69,8 @@ CIIL, the 5334B Option 700's other language.
 
 The 5334B differs from the 5334A (Table 1-2, and where noted):
 
-- no setup memory: `MS` and `MR` are not valid (3-319), store() and
-  recall() raise;
+- no setup memory: `MS` and `MR` are not valid (3-319), `store()` and
+  `recall()` raise;
 - no DVM (Options 020 and 050 are the 5334A's), so no function VOLTAGE;
 - no front-panel entry of the internal trigger levels (dACS); the
   verification program (Table 4-4, checkpoint 6) sends `TR1`, `AT` and
@@ -86,13 +86,10 @@ The 5334B differs from the 5334A (Table 1-2, and where noted):
 - Option 700 (MATE): it may power up in CIIL, by a jumper; `GAL` selects
   these codes and `CIIL` the other language (3-361).
 
-The number `AT` and `BT` take is the level at x1: at x10 the level at the
-connector is ten times it, and levels() reads the level at the connector.
-PULSE_WIDTH_A below auto trigger's 100 Hz sends a reading that is not the
-pulse's width, and sets no error.  With no signal a read times out and no
-error is set.  `*IDN?` sent to the counter leaves error 4.2.
+# Testing
 
-Testing: docs/testing/hp_5334.md.
+.. include:: ../../docs/testing/hp_5334.md
+   :start-line: 2
 """
 
 import argparse

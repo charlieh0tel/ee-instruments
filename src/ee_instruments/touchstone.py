@@ -10,7 +10,7 @@ then one line a frequency, lowest first.  A two-port line is
 S21 before S12: only two-port files are in this order, a file of more ports
 is by rows.  Comment lines start with `!`.
 
-Numbers are written with repr(), the shortest text that reads back as the
+Numbers are written with `repr()`, the shortest text that reads back as the
 same float.
 """
 

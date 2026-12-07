@@ -3,24 +3,25 @@
 Commands are from the 53220A/53230A programmer's reference (2014); the
 user's guide is 53220-90001 and the service guide 53220-90010.
 
-It has a measurement timeout of its own (SYST:TIM), after which a reading is
+It has a measurement timeout of its own (`SYST:TIM`), after which a reading is
 9.91e37, no measurement; the resource's timeout is set longer, so that comes
 first.
 
-ROSC:EXT:CHEC ONCE queues an error when the external reference is not valid:
+`ROSC:EXT:CHEC ONCE` queues an error when the external reference is not valid:
 +580, "No valid external timebase", on firmware 03.02, though the reference
 gives +2009 for a measurement started without one.
 
-Setting the timebase it already has writes nothing.  An impedance of 75 ohm
-becomes 50 ohm and a level the range has not is rounded (0.333 V on the 50 V
-range becomes 0.325 V), with no error.
+Setting the timebase it already has writes nothing.
 
-Under automatic selection ROSC:SOUR? answers the source the counter chose,
-and ROSC:SOUR:AUTO OFF goes back to the source last set: with a reference
+Under automatic selection `ROSC:SOUR?` answers the source the counter chose,
+and `ROSC:SOUR:AUTO OFF` goes back to the source last set: with a reference
 connected it answered EXT, went to INT, and the check then queued -221,
 "Settings conflict".
 
-Testing: docs/testing/keysight_53230a.md.
+# Testing
+
+.. include:: ../../docs/testing/keysight_53230a.md
+   :start-line: 2
 """
 
 from typing import Any

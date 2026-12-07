@@ -7,8 +7,8 @@ utilization. The scope counts these in hardware, so they cover all traffic,
 not only what is captured. It triggers on errors (--trigger), so the screen
 always holds the most recent bad frame.
 
-Runs for --seconds or until Ctrl-C, then saves <stem>.csv (totals over time),
-<stem>.png (screen) and, if the fault triggered on came, <stem>-lister.csv
+Runs for --seconds or until Ctrl-C, then saves `<stem>.csv` (totals over time),
+`<stem>.png` (screen) and, if the fault triggered on came, `<stem>-lister.csv`
 (the decoder's frame list for that acquisition), with stem
 "CAN-FD(H-L) 1M-2Mbps monitor-YYMMDD-HHMMSS".
 

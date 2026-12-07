@@ -1,11 +1,11 @@
 """Set a time-interval counter up for 1 PPS from what the scope sees of each edge.
 
-  tic_setup --scope RESOURCE --counter RESOURCE [--model 53230A|53132A]
-      [--scope-channels 1,2] [--fraction 0.5] --impedance Z1,Z2
-      [--reference internal|external] [--readings 3]
-  tic_setup --levels V1,V2 --counter RESOURCE [--model ...] --impedance Z1,Z2
-      [--reference internal|external]
-  tic_setup --channel 1|2 --scope RESOURCE --counter RESOURCE [...]
+    tic_setup --scope RESOURCE --counter RESOURCE [--model 53230A|53132A]
+        [--scope-channels 1,2] [--fraction 0.5] --impedance Z1,Z2
+        [--reference internal|external] [--readings 3]
+    tic_setup --levels V1,V2 --counter RESOURCE [--model ...] --impedance Z1,Z2
+        [--reference internal|external]
+    tic_setup --channel 1|2 --scope RESOURCE --counter RESOURCE [...]
 
 An option with a value per counter channel takes channel 1's, then 2's.
 

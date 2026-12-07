@@ -1,6 +1,6 @@
 """A signal generator, whatever its command language.
 
-SCPI models (the SMB100A) build on ScpiInstrument as well; the HP 8662A and
+SCPI models (the SMB100A) build on `ScpiInstrument` as well; the HP 8662A and
 8663A speak HP-IB program codes.  Each model gives its frequency and power
 ranges as class data, checked here before anything is sent.
 """

@@ -2,17 +2,17 @@
 
 Commands are from the user's manual, 2015-900-01.
 
-A range the meter has not takes the next one up (3 V the 10 V range) with no
-error; one beyond the highest is refused (-222), as is a fundamental of 1 MHz.
-
 With a trigger count above 1, FETCh? returned the last trigger's samples
 only; the manual calls its answer "the latest reading".  READ? with a sample
 count above 1, repeated, worked, though the manual warns of error -225 while
 the buffer holds readings.
-A *TRG sent while the samples of the one before are still being taken is
+A `*TRG` sent while the samples of the one before are still being taken is
 ignored (error -211), and the meter goes on waiting for it.
 
-Testing: docs/testing/keithley_2015.md.
+# Testing
+
+.. include:: ../../docs/testing/keithley_2015.md
+   :start-line: 2
 """
 
 from enum import StrEnum

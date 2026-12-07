@@ -1,23 +1,23 @@
 """HP 436A power meter, by its HP-IB program codes (option 022).
 
-A Connection: the meter reports no errors and has nothing to wait for.
+A `Connection`: the meter reports no errors and has nothing to wait for.
 Program codes are single characters, sent with no terminator; each
 reading is a 14-byte output message, read by count.  Opening sends a
-device clear; closing returns the meter to its front panel (local()).
+device clear; closing returns the meter to its front panel (`local()`).
 
 A reading that does not come within the resource's timeout raises
-NoReading.  TimeoutError is for a zero or a reading that did not settle
+`NoReading`.  `TimeoutError` is for a zero or a reading that did not settle
 within the time given, which callers catch to skip a point.  A reading
 whose status is not "measurement valid" (under or over range, a zero in
-progress), or whose mode is not the one asked for, raises InvalidReading,
-which carries the status and the mode: reading() for any message,
-read_with_settling_dBm() for the settled one.  Bytes that are not an
-output message raise BadMessage, which carries them.
+progress), or whose mode is not the one asked for, raises `InvalidReading`,
+which carries the status and the mode: `reading()` for any message,
+`read_with_settling_dBm()` for the settled one.  Bytes that are not an
+output message raise `BadMessage`, which carries them.
 
-A triggered reading just after a range was forced is not settled, though the
-meter marks it valid.
+# Testing
 
-Testing: docs/testing/hp_436a.md.
+.. include:: ../../docs/testing/hp_436a.md
+   :start-line: 2
 """
 
 import time

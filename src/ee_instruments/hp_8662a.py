@@ -3,17 +3,20 @@
 Neither reads its settings back (the 8663A's status message aside), so
 nothing set here is verified.
 
-A Connection: there is no error report to read and nothing to wait for.
+A `Connection`: there is no error report to read and nothing to wait for.
 Program codes are sent as bytes, each message ended by a line feed and
 nothing more.  The level's code (AP) also turns the output on, so
-set_power() keeps the level for set_output(True) while the output is off
-and sends it at once while it is on.  Opening sends nothing; reset() is a
-device clear; closing returns the generator to its front panel (local()).
+`set_power()` keeps the level for `set_output(True)` while the output is off
+and sends it at once while it is on.  Opening sends nothing; `reset()` is a
+device clear; closing returns the generator to its front panel (`local()`).
 
 The level limits are the data sheet's (8662A +13 to -139.9 dBm, 8663A +16 to
 -129.9 dBm).
 
-Testing: docs/testing/hp_8662a.md.
+# Testing
+
+.. include:: ../../docs/testing/hp_8662a.md
+   :start-line: 2
 """
 
 import time

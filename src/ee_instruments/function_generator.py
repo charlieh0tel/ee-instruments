@@ -3,8 +3,8 @@
 A Waveform is one to make: a function, the load it drives, and its
 frequency, amplitude, offset and duty cycle.  It refuses, when made, what its
 function lacks; a model gives its limits as class data, checked before
-anything is sent.  set_output() turns the output on or off, as a
-SignalGenerator's does.
+anything is sent.  `set_output()` turns the output on or off, as a
+`SignalGenerator`'s does.
 """
 
 from abc import ABC, abstractmethod

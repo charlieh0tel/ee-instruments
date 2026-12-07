@@ -5,7 +5,7 @@ The session is reached through `resource.visalib.sessions[resource.session]`
 (pyvisa-py 0.8.1, pyvisa_py/tcpip.py `TCPIPInstrVxi11`), for its host, core
 port, link, device name and timeouts.
 
-Go to local.  local() calls `device_local` on the session's own core
+Go to local.  `local()` calls `device_local` on the session's own core
 client, which has it (protocols/vxi11.py `CoreClient.device_local`), with
 the session's lock and I/O timeouts.  Nothing in pyvisa-py calls it:
 `control_ren()` on a TCPIP resource answers that the operation is not
@@ -22,9 +22,9 @@ pyvisa-py does not use it: `TCPIPInstrVxi11.after_parsing()` drops the
 abort port `create_link` answers, and nothing calls `DEVICE_ABORT`, though
 protocols/vxi11.py has its constants.
 
-gateway_link() makes a second core connection, creates and destroys a link
+`gateway_link()` makes a second core connection, creates and destroys a link
 of its own to the same device to learn the abort port, and returns a
-GatewayLink.  Its abort() connects to that port, calls
+`GatewayLink`.  Its `abort()` connects to that port, calls
 `device_abort(link)` for the resource's link and disconnects.  The RPC
 client, packer and unpacker are pyvisa-py's (protocols/rpc.py, vxi11.py).
 
@@ -34,12 +34,15 @@ an instrument with its own LAN port gets no second link and no abort.
 THE ABORT IS NOT TRIED ON A GATEWAY.  Written from the VXI-11 specification and
 pyvisa-py's source, and run only against a fake server
 (tests/fake_vxi11.py).  So no driver asks for it: scpi.Connection's
-ABORT_CHANNEL is false, and a driver sets it true once it is tried.
+`ABORT_CHANNEL` is false, and a driver sets it true once it is tried.
 
 pyproject.toml holds pyvisa-py to the versions this is read against, and
 scpi imports this module only when it uses it.
 
-Testing: docs/testing/vxi11_link.md.
+# Testing
+
+.. include:: ../../docs/testing/vxi11_link.md
+   :start-line: 2
 """
 
 import logging

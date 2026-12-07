@@ -1,6 +1,6 @@
 """HP-GL plotter instructions as an SVG picture.
 
-svg() draws what a pen plotter would: lines by pen and line type, and
+`svg()` draws what a pen plotter would: lines by pen and line type, and
 labels.  Lengths are plotter units, 0.025 mm; the picture is cropped to
 what is drawn.
 

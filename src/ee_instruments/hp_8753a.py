@@ -9,17 +9,17 @@ or OFF after it where it takes one, and a semicolon; `?` after a mnemonic
 reads it (p. 11-14).  Numbers are sent without an exponent, which the
 manual's valid characters (p. 11-11) do not include.
 
-- wait() is `OPC?;NOOP;`: OPC? before one of the commands that can be
-  waited for, of which NOOP is one, answers 1 when it is done (p. 11-13,
-  table 11-1).  preset() and take_sweep() wait the same way on PRES, SING and
-  NUMG, for no longer than a time given.
-- errors() reads the error queue with OUTPERRO until it answers error 0
+- `wait()` is `OPC?;NOOP;`: OPC? before one of the commands that can be waited
+  for, of which NOOP is one, answers 1 when it is done (p. 11-13, table 11-1).
+  `preset()` and `take_sweep()` wait the same way on PRES, SING and NUMG, for
+  no longer than a time given.
+- `errors()` reads the error queue with OUTPERRO until it answers error 0
   (p. 11-32), then the event status register with ESR?, and reports its
   query, execution and syntax error bits (table 11-5).  A syntax error is
-  cleared only by a device clear (p. 11-9), which errors() then sends.
-  open() keeps what it reads as `errors_at_open`, which the errors verb
+  cleared only by a device clear (p. 11-9), which `errors()` then sends.
+  `open()` keeps what it reads as `errors_at_open`, which the errors verb
   prints first.
-- data() is `FORM2;OUTPDATA;`: the active channel's trace, error
+- `data()` is `FORM2;OUTPDATA;`: the active channel's trace, error
   corrected if correction is on, a real and an imaginary part a point,
   before the display format is applied (p. 11-28, appendix B).  FORM2 is
   binary: `#A`, a two-byte count of the bytes that follow, then IEEE
@@ -27,18 +27,18 @@ manual's valid characters (p. 11-11) do not include.
   pyvisa's block reader does not take.  The header is read, then the
   bytes it counts, then a device clear empties the output buffer
   (p. 11-9).  `FORM4;OUTPDATA;`, ASCII with no header (p. 11-16), is
-  the fallback: data(binary=False).  The format stays as data() set it,
+  the fallback: `data(binary=False)`.  The format stays as `data()` set it,
   which changes no transfer but an array's: OUTPLIML is FORM4 whatever
   it is (appendix B), and a marker's output is not an array's
   (p. 11-16).
-- frequencies_hz() is worked out from the start, stop, number of points
+- `frequencies_hz()` is worked out from the start, stop, number of points
   and sweep type read back: the 8753A has no command for the list.  In a
   list frequency sweep it is the first of the four numbers a point that
   OUTPLIML gives (appendix B).
-- plot() is OUTPPLOT, the display as HP-GL for a plotter, read to its
+- `plot()` is OUTPPLOT, the display as HP-GL for a plotter, read to its
   end (p. 11-37, 11-38); there is no bitmap dump.  ee_instruments.hpgl
   draws it.
-- set_frequency_list() defines the frequency list and selects the list
+- `set_frequency_list()` defines the frequency list and selects the list
   sweep, by the edit list keys (p. 11-18): EDITLIST, then SADD, the
   segment's STAR, STOP and POIN (CWFREQ for one frequency) and SDON a
   segment, then EDITDONE and LISFREQ.  A list has 30 segments and 1632
@@ -52,32 +52,32 @@ manual's valid characters (p. 11-11) do not include.
   answered 1 with none or one).  POIN? is then read, the points
   displayed being the list's total (p. 3-4), and a total that is not
   the new segments' raises: segments were left in the list.
-- set_power_sweep() and set_cw_time_sweep() select POWS or CWTIME before
+- `set_power_sweep()` and `set_cw_time_sweep()` select POWS or CWTIME before
   CWFREQ, which would itself select the CW time sweep (p. 3-5).  In a
   power sweep STAR and STOP are powers, dBm (p. 3-10); in a CW time sweep
   the points are evenly apart over the sweep time (p. 3-10), and the
-  preset's start time is 0 (table A-1).  stimulus_values() is then each
+  preset's start time is 0 (table A-1).  `stimulus_values()` is then each
   point's dBm or seconds, worked out from STAR?, STOP? and POIN?;
-  frequencies_hz() refuses both sweeps, and so does the Touchstone file.
-- save_register() and recall_register() are SAVEn and RECAn, n from 1 to
+  `frequencies_hz()` refuses both sweeps, and so does the Touchstone file.
+- `save_register()` and `recall_register()` are SAVEn and RECAn, n from 1 to
   5, each waited for (table 11-1).  A register holds the instrument
   state with its frequency list, limit tables and titles, in memory kept
   72 hours at least without power; a calibration that is on and the
   memory traces are saved with it in memory lost at power off (p. 10-1,
   10-2, 11-33).  A recall leaves the active channel not known.
-- learn_string() is OUTPLEAS, the instrument state as one block: the
+- `learn_string()` is OUTPLEAS, the instrument state as one block: the
   front panel settings, the frequency list and the limit tables, but no
   calibration, calibration kit, trace, memory trace or user graphics
   (p. 11-18, 11-33).  It is of a fixed length, 3000 bytes at most
   (p. 11-33), in FORM1 whatever the format set (appendix B): `#A`, a
   two-byte count, then that many bytes (p. 11-16, 11-34), read as a
-  data array is and returned header and all.  restore_learn_string() is
+  data array is and returned header and all.  `restore_learn_string()` is
   `FORM1;INPULEAS;` and the block as it was read, in one message with
   nothing after it: an array is received in the format set (p. 11-16),
   and appendix B says of INPULEAS only that it accepts the learn string.
   INPULEAS cannot be waited for (table 11-1), so `OPC?;NOOP;` follows
   it.  The active channel is then not known.
-- set_limit_table() replaces the active channel's limit table by the
+- `set_limit_table()` replaces the active channel's limit table by the
   edit limits keys (p. 11-19, 11-20): EDITLIML, then SADD, the segment's
   type (LIMTSL, LIMTFL or LIMTSP), LIMS, LIMU, LIML and SDON a segment,
   then EDITDONE.  A table has 15 segments at most (p. 7-8); they are
@@ -87,15 +87,15 @@ manual's valid characters (p. 11-11) do not include.
   in the sweep's unit, is left to the analyzer to refuse.  Nothing read
   back shows a segment left in a limit table: OUTPLIML is by point, not
   by segment.
-- limit_results() is OUTPLIML, a point's stimulus value, result (1 pass,
+- `limit_results()` is OUTPLIML, a point's stimulus value, result (1 pass,
   0 fail, -1 not tested) and upper and lower limits (appendix B);
-  limit_at_marker() is OUTPLIMM, the same at the active marker.
+  `limit_at_marker()` is OUTPLIMM, the same at the active marker.
   OUTPLIMF, the failed points only, is not read: nothing says how many
-  it sends.  limit_failed() is ESB?, event status register B, bits 3
+  it sends.  `limit_failed()` is ESB?, event status register B, bits 3
   and 4 (p. 11-20), which latch a failure and which reading clears; the
   two are not told apart, since table 11-5 has bit 3 as channel 1 and
   figure 11-6 has it as channel 2.
-- measure_columns() is measure_each() with whether error correction was
+- `measure_columns()` is `measure_each()` with whether error correction was
   on for each measurement, CORR? read once the measurement is selected:
   calibrations are parameter-specific, and the analyzer uses what it has
   for the parameter selected (p. 5-9).  It refuses a measurement with
@@ -104,9 +104,9 @@ manual's valid characters (p. 11-11) do not include.
   Touchstone file's comments then say which columns were corrected.
 - S11, S21, S12 and S22 switch an HP 85046A/B S-parameter test set, which
   TESS? reports (appendix B).  With another test set S12 and S22 are for
-  a device reversed by hand (p. 4-5), so measure_each() refuses forward
+  a device reversed by hand (p. 4-5), so `measure_each()` refuses forward
   and reverse parameters together without one.
-- define_kit() defines the user calibration kit by modifying a built-in
+- `define_kit()` defines the user calibration kit by modifying a built-in
   one, which is first selected (p. 5-28, step 1), then as the example on
   p. 11-25 goes on: MODI1, each standard by DEFS, its type and its
   values, FIXE for a load, COAX, STDD, then LABK, KITD and SAVEUSEK.
@@ -117,9 +117,9 @@ manual's valid characters (p. 11-11) do not include.
   is in basic units (p. 11-12): OFSD seconds, MINF and MAXF hertz, OFSZ
   ohms, OFSL taken to be ohm/s; C0 to C3 are in table 5-2's units, as the
   example's `C0 79.4` is.  A preset selects the 7 mm kit (table A-1), so
-  select_kit() follows one.  A kit's label cannot be read: LABK has no
+  `select_kit()` follows one.  A kit's label cannot be read: LABK has no
   query, and OUTPCALK is binary only.
-- calibrate() makes a calibration as p. 11-20 lists it: the type begun
+- `calibrate()` makes a calibration as p. 11-20 lists it: the type begun
   (CALIS111 and the rest), each class called (table 11-2), a standard
   chosen with STANA or STANB where a class has one for each sex of test
   port, a two-port's three parts each closed (REFD, TRAD, ISOD), then
@@ -133,11 +133,11 @@ manual's valid characters (p. 11-11) do not include.
   isolation is not made: the manual gives its
   mnemonics (RAIRESP, RAIISOL, RAID) but not their order.  A calibration
   is of the stimulus it was made at (p. 5-9), and a preset clears it.
-- read_calibration() is `FORM4;OUTPCALCnn;` for each error coefficient
+- `read_calibration()` is `FORM4;OUTPCALCnn;` for each error coefficient
   array the calibration's type has (table 11-3: one for a response, two
   for response and isolation, three for a one-port, twelve for a
   two-port), each read as a data array is, with the measurement
-  selected.  restore_calibration() is appendix B's sequence for
+  selected.  `restore_calibration()` is appendix B's sequence for
   INPUCALC: the type's CALI command, each array, SAVC, then a sweep.  An
   array is of the active channel's number of points (p. 11-14), so the
   stimulus is set first; and a response or response and isolation
@@ -146,23 +146,26 @@ manual's valid characters (p. 11-11) do not include.
   such a calibration is refused when neither the file nor the caller
   says what it was made on.
 
-Settings are for the active channel, which set_channel() selects and no
-query reads.  set_correction() turns an existing calibration on or off
+Settings are for the active channel, which `set_channel()` selects and no
+query reads.  `set_correction()` turns an existing calibration on or off
 (CORR, appendix A).
 
-channel() is the active channel as this driver last made it, not as the
-analyzer reports it: 1 after preset() (table A-1), what set_channel() set,
-and None when not known, as on open or after recall_register() or
-restore_learn_string().  The front panel can change it unseen.  The
+`channel()` is the active channel as this driver last made it, not as the
+analyzer reports it: 1 after `preset()` (table A-1), what `set_channel()` set,
+and None when not known, as on open or after `recall_register()` or
+`restore_learn_string()`.  The front panel can change it unseen.  The
 command opens the analyzer anew each run, so it never knows the channel
 and `state` does not print one.
 
 A read with nothing to say queues 31, "CAUTION: ADDRESSED TO TALK WITH
-NOTHING TO SAY", so open() makes none.
+NOTHING TO SAY", so `open()` makes none.
 
-As a command, `hp_8753a VERB`: see main().
+As a command, `hp_8753a VERB`: see `main()`.
 
-Testing: docs/testing/hp_8753a.md.
+# Testing
+
+.. include:: ../../docs/testing/hp_8753a.md
+   :start-line: 2
 """
 
 import argparse

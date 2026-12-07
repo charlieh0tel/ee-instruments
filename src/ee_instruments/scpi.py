@@ -1,26 +1,26 @@
 """A SCPI instrument over pyvisa, with its settings as typed parameters.
 
-Connection is the resource and its timeouts, for an instrument with no
-error report to read.  MessageInstrument adds what is not SCPI: settings
-sent, waited for and checked through errors() and wait(), which a command
-language supplies.  ScpiInstrument supplies SCPI's.
+`Connection` is the resource and its timeouts, for an instrument with no
+error report to read.  `MessageInstrument` adds what is not SCPI: settings
+sent, waited for and checked through `errors()` and `wait()`, which a command
+language supplies.  `ScpiInstrument` supplies SCPI's.
 
 Resources: a raw socket is `TCPIP::<host>::5025::SOCKET`; a GPIB instrument
 behind a LAN gateway is `TCPIP::<gateway>::gpib0,<address>::INSTR`; one on
 an Agilent 82357 adapter is `GPIB0::<address>::INSTR`, of
 `pyvisa.ResourceManager("@agilent82357")` (the agilent-82357 package).
-resource_manager() gives the manager for a name: that one for a name
+`resource_manager()` gives the manager for a name: that one for a name
 starting `GPIB<board>::`, pyvisa-py's for any other.
 
-Terminations are pyvisa's unless a driver sets its own: write() ends a
-message with CR LF, on GPIB with EOI on the line feed, and read() reads to
+Terminations are pyvisa's unless a driver sets its own: `write()` ends a
+message with CR LF, on GPIB with EOI on the line feed, and `read()` reads to
 the end of the message (EOI) and strips blanks; a raw socket gets a line
-feed for both.  write_bytes() adds nothing.
+feed for both.  `write_bytes()` adds nothing.
 
 On open: a device clear, then any stale output read and dropped, then the
-error queue drained and cleared.  The read of stale output (flush()) is for
+error queue drained and cleared.  The read of stale output (`flush()`) is for
 an instrument that speaks only when asked: it gives up, raising
-EndlessOutput, on one that answers every read, which a driver must not
+`EndlessOutput`, on one that answers every read, which a driver must not
 flush.  A 53132A behind an E5810A has handed an old
 reading to the first query, and later queries then failed with I/O errors.
 
@@ -35,14 +35,14 @@ sends its device clear.
 
 Through an E5810A gateway (VXI-11), a timed-out read leaves the gateway busy
 until about 10 s after the read began; until then the next operation fails,
-even a write it delivers.  So after a timed-out read (settle()) the pending
+even a write it delivers.  So after a timed-out read (`settle()`) the pending
 operation is aborted, where the resource can, and the next operation is a
 device clear, tried a second time if it fails.
 
-A resource can abort if it has an abort() (Abortable), or, for a driver
-whose ABORT_CHANNEL is true, is pyvisa-py's for a gateway's device, by
+A resource can abort if it has an `abort()` (`Abortable`), or, for a driver
+whose `ABORT_CHANNEL` is true, is pyvisa-py's for a gateway's device, by
 VXI-11's abort channel (vxi11_link).  The VXI-11 abort is not tried on a
-gateway, so ABORT_CHANNEL is false until a driver is tried with it:
+gateway, so `ABORT_CHANNEL` is false until a driver is tried with it:
 docs/testing/vxi11_link.md says what to check.  A raw socket, a USB resource,
 an instrument's own LAN port and the 82357 adapter, which aborts a
 timed-out read itself, have none, and get the device clears alone.
@@ -50,7 +50,7 @@ timed-out read itself, have none, and get the device clears alone.
 pyvisa-py's USB instrument has no device clear, no serial poll and no go
 to local.  The last two are USB488 class requests (usb488_link).  There
 is no device clear over USB, and usb488_link's docstring says why none is
-to be added: clear() logs that and sends nothing.
+to be added: `clear()` logs that and sends nothing.
 
 vxi11_link and usb488_link are written against pyvisa-py's internals, so
 each is imported only when it is used; if one cannot be imported, that is

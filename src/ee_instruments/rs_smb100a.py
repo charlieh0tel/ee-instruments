@@ -1,17 +1,21 @@
 """Rohde & Schwarz SMB100A signal generator, by SCPI.
 
-A setter sends its commands and raises ScpiError if the generator queues an
+A setter sends its commands and raises `ScpiError` if the generator queues an
 error; nothing is read back.  The getters read what the generator has.
 Commands are from the operating manual, 1407.0806.32.
 
-A deviation beyond the carrier's limit is not always refused: fm() shows what
+A deviation beyond the carrier's limit is not always refused: `fm()` shows what
 the generator has.  The first level below -120 dBm after one at or above it
 queues -221, "Settings conflict;Level Underrange", and is taken all the same:
-set_power() logs that and does not raise.  Over USB pyvisa-py has no device
-clear, serial poll or go to local: open() and settle() log that there is no
-clear, and serial_poll() and local() are USB488 class requests (usb488_link).
+`set_power()` logs that and does not raise.  Over USB pyvisa-py has no device
+clear, serial poll or go to local: `open()` and `settle()` log that there is no
+clear, and `serial_poll()` and `local()` are USB488 class requests
+(usb488_link).
 
-Testing: docs/testing/rs_smb100a.md.
+# Testing
+
+.. include:: ../../docs/testing/rs_smb100a.md
+   :start-line: 2
 """
 
 import logging

@@ -4,18 +4,18 @@ Commands are from the user's guide, E3631-90002, chapter 4
 (third_party/keysight/); the ranges are its Table 4-1.
 
 The supply has three outputs: +6 V at 5 A, and +25 V and -25 V at 1 A,
-the two sharing a common.  set_limits() checks a voltage and a current
+the two sharing a common.  `set_limits()` checks a voltage and a current
 against the output's range, then sends one APPLy command, which sets both;
-it raises ScpiError if the supply queues an error, and nothing is read
-back.  The -25 V output's voltage is given negative.  limits() reads what
-the supply has, measure() the voltage and current at the terminals.
+it raises `ScpiError` if the supply queues an error, and nothing is read
+back.  The -25 V output's voltage is given negative.  `limits()` reads what
+the supply has, `measure()` the voltage and current at the terminals.
 
 APPLy also selects its output, as INSTrument does: the front panel then
 shows that output.  The queries here name their output and select nothing.
 
-One switch turns all three outputs on or off: set_outputs_on().  Off, an
+One switch turns all three outputs on or off: `set_outputs_on()`.  Off, an
 output is at less than 0.6 V of the opposite polarity (user's guide,
-OUTPut).  With set_tracking(True) the -25 V output follows the +25 V
+OUTPut).  With `set_tracking(True)` the -25 V output follows the +25 V
 output's voltage and each change of one is made to the other.
 
 Opening sends a device clear and no reset: the outputs and their limits
@@ -24,10 +24,13 @@ stay as they are.
 The command, `hp_e3631a`, does each of these from the shell; `--help`
 lists its verbs.
 
-Not here: the triggered levels (VOLTage:TRIGgered, INITiate), the stored
-states (*SAV, *RCL), the display's text and calibration.
+Not here: the triggered levels (`VOLTage:TRIGgered`, INITiate), the stored
+states (`*SAV`, `*RCL`), the display's text and calibration.
 
-Testing: docs/testing/hp_e3631a.md.
+# Testing
+
+.. include:: ../../docs/testing/hp_e3631a.md
+   :start-line: 2
 """
 
 import argparse

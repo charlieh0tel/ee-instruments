@@ -7,30 +7,30 @@ value with its unit and a semicolon (`CF 300000000.0HZ;`); a query is the
 mnemonic and `?` (`CF?;`), answered with a number or a keyword.  One command
 goes in each message: the input buffer holds 64 characters.
 
-A SpectrumAnalyzer.  set_sweep() checks the sweep against the limits below,
+A `SpectrumAnalyzer`.  `set_sweep()` checks the sweep against the limits below,
 then sends each setting, waits (`DONE?`, answered once the commands before it
-are done) and raises InstrumentError if the analyzer lists an error (`ERR?`, which
-answers the error codes and clears them; chapter 9 says what each is):
-a programming error, 100 to 199, or any other code that was not listed when
-the connection opened, as an unlocked oscillator (300 to 399) or a user
-error (900 to 999).  take_sweep() raises likewise.  Nothing is read back.
-sweep() reads what the analyzer has.
+are done) and raises `InstrumentError` if the analyzer lists an error (`ERR?`,
+which answers the error codes and clears them; chapter 9 says what each is): a
+programming error, 100 to 199, or any other code that was not listed when the
+connection opened, as an unlocked oscillator (300 to 399) or a user error (900
+to 999).  `take_sweep()` raises likewise.  Nothing is read back.  `sweep()`
+reads what the analyzer has.
 
-take_sweep() selects single sweep (`SNGLS`), takes one (`TS`) and waits for
-it with a bound; the analyzer stays in single sweep.  find_peak() and trace() read
-the trace that sweep left: a setting changed since is not in it.  trace()
-asks for format P (`TDF P`), numbers in the amplitude unit, which the
+`take_sweep()` selects single sweep (`SNGLS`), takes one (`TS`) and waits for
+it with a bound; the analyzer stays in single sweep.  `find_peak()` and
+`trace()` read the trace that sweep left: a setting changed since is not in it.
+`trace()` asks for format P (`TDF P`), numbers in the amplitude unit, which the
 analyzer scales itself.
 
 A device clear presets the analyzer (chapter 5, "Program Timing" and
-"Clearing the Buffers").  So open() sends none, and the setup made at the
+"Clearing the Buffers").  So `open()` sends none, and the setup made at the
 front panel stays: it asks `ID?`, then reads the errors left from before.
-The settle() after a sweep that timed out does clear, and so presets.
+The `settle()` after a sweep that timed out does clear, and so presets.
 
 An answer left unread stops the analyzer taking commands, and the next
-query would be answered with it.  So open() checks that `ID?` answers a
-model number; if not it reads what waits (drain(), half a second for each
-answer, no device clear) and checks again, and raises InstrumentError if
+query would be answered with it.  So `open()` checks that `ID?` answers a
+model number; if not it reads what waits (`drain()`, half a second for each
+answer, no device clear) and checks again, and raises `InstrumentError` if
 that does not help.  Tried with one `ZRDWR?` answer left waiting: the
 next open read it and the `ID?` answer after it, about 10 s through the
 gateway, and the open after that was in step.
@@ -41,18 +41,19 @@ the 8564E and 8565E have 60 dB of attenuation.  Option 103 has no resolution
 bandwidth below 10 Hz.  An 8560E whose serial number prefix is below 3424A
 sweeps a span in 100 s at most.
 
-A value out of range is taken without an error and clamped or rounded (`CF
-5GHZ` gives 2.9 GHz), so the checks made before sending are the only ones.
-`ERR?` lists a hardware error that persists at every reading, so errors()
-passes over the hardware errors listed when the connection opened, which
-open() logs.  `MBIAS?` is not among dump_state()'s queries: it left the
-analyzer tuned from 18 to 26.5 GHz.
+A value out of range is taken without an error and clamped or rounded, so the
+checks made before sending are the only ones.  `ERR?` lists a hardware error
+that persists at every reading, so `errors()` passes over the hardware errors
+listed when the connection opened, which `open()` logs.
 
 The manual has no query for whether the attenuation, a bandwidth or the sweep
-time is coupled (AUTO) or manual, so sweep() does not say.  It gives no
+time is coupled (AUTO) or manual, so `sweep()` does not say.  It gives no
 least span but zero; 100 Hz is from its description of `FB`.
 
-Testing: docs/testing/hp_8560e.md.
+# Testing
+
+.. include:: ../../docs/testing/hp_8560e.md
+   :start-line: 2
 """
 
 import argparse

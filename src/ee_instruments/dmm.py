@@ -1,15 +1,15 @@
 """A SCPI digital multimeter: a function, its range and integration time (or
 aperture), triggering, and readings.
 
-A setter sends its commands and raises ScpiError if the meter queues an
+A setter sends its commands and raises `ScpiError` if the meter queues an
 error; nothing is read back, so a value the meter rounds or coerces (a range
 of 3 V becomes the 10 V range) is taken without complaint.  The getters read
 what the meter has.  Commands follow the SENSe and TRIGger subsystems common
 to SCPI meters (the Keithley 2015 manual, 2015-900-01, sections 3 and 5).
 
 A reading is waited for as long as the caller says (`timeout_s`), the
-class's TIMEOUT_S by default.  One that does not come raises TimeoutError,
-after recover(): the measurement is ended by a device clear and a late
+class's `TIMEOUT_S` by default.  One that does not come raises `TimeoutError`,
+after `recover()`: the measurement is ended by a device clear and a late
 answer dropped.
 """
 
