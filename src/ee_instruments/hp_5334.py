@@ -102,7 +102,13 @@ from enum import Enum, StrEnum
 from typing import ClassVar, Self, TypeVar
 
 from ee_instruments.scpi import MS_PER_S, MessageInstrument, resource_manager
-from ee_instruments.tic import Attenuation, Coupling, Slope
+from ee_instruments.tic import (
+    FIFTY_OHM,
+    HIGH_IMPEDANCE_OHM,
+    Attenuation,
+    Coupling,
+    Slope,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -372,9 +378,6 @@ def _on_off(mnemonic: str, on: bool) -> str:
 # What follows `AS` and `BS`, and `XA` and `XO` (Table 3-12).
 SLOPES = {Slope.POSITIVE: 0, Slope.NEGATIVE: 1}
 ARM_SLOPES = {Slope.POSITIVE: 1, None: 2, Slope.NEGATIVE: 3}
-# The impedance `AZ1` and `BZ1` select; 0 selects the other.
-FIFTY_OHM = 50.0
-HIGH_IMPEDANCE_OHM = 1e6
 
 
 def channel_commands(letter: str, channel: Channel, *, follows_a: bool) -> list[str]:
@@ -386,6 +389,7 @@ def channel_commands(letter: str, channel: Channel, *, follows_a: bool) -> list[
     return [
         _on_off(f"{letter}A", channel.coupling is Coupling.AC),
         slope,
+        # `AZ1` and `BZ1` select 50 ohm; 0 selects the other.
         _on_off(f"{letter}Z", channel.impedance_ohm == FIFTY_OHM),
     ]
 
