@@ -21,12 +21,9 @@ the scope running with the mask test on.  On a 4054A over the network
 Commands are from the Keysight InfiniiVision 4000 X-Series Oscilloscopes
 Programmer's Guide (2025), third_party/keysight/.
 
-Tried on an MSO-X 4054A (firmware 07.60), the CAN FD tools with the
-waveform generator's frames: every command and getter here.  It answers a
-scale to three digits, a keyword in its short form, a boolean as 0 or 1.
-A value out of range queues -222 and is clamped all the same.  Not tried:
-the CAN FD eye test against real traffic, prepare_channel() with an
-AutoProbe.
+A value out of range queues -222 and is clamped all the same.
+
+Testing: docs/testing/keysight_mso.md.
 """
 
 import argparse
