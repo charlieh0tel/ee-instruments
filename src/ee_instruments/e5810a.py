@@ -13,7 +13,7 @@ tests/e5810a/ has copies.  Nothing here uses VXI-11.
 - list: the SICL addresses in the `devices` list of
   `/html/instrumentspage.html`, which is what the gateway lists; a
   plain GET, with no query, so no button of the page is pressed.  That
-  the gateway then drives nothing on the bus is not checked (below).
+  the gateway then drives nothing on the bus is not checked.
 - find: that page's Find button.  Its form (`deviceform`, method GET, no
   action, so the page's own address) is submitted with the hidden field
   `whichbutton` set to `find`; the other fields are `devices` (the address
