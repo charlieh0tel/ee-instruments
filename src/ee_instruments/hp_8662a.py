@@ -10,14 +10,10 @@ set_power() keeps the level for set_output(True) while the output is off
 and sends it at once while it is on.  Opening sends nothing; reset() is a
 device clear; closing returns the generator to its front panel (local()).
 
-Used on generators through an E5810A gateway with python-vxi11; this
-connection, through pyvisa, is not tried on one.  To check: reset, preset,
-frequency, level and output on and off (bench/hp_8662a.py); that the
-generator is in local after close; on an 8663A, status() and set_fm().
+The level limits are the data sheet's (8662A +13 to -139.9 dBm, 8663A +16 to
+-129.9 dBm).
 
-The level limits are the data sheet's (8662A +13 to -139.9 dBm, 8663A +16
-to -129.9 dBm); the 8662A's are not tried on a generator.  To check: a
-level at each limit is taken without a front-panel error.
+Testing: docs/testing/hp_8662a.md.
 """
 
 import time
