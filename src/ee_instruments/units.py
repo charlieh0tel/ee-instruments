@@ -1,4 +1,53 @@
-"""Scale factors between units of time."""
+"""Scale factors between units of time, and `si_number`, the argparse
+type of the commands' numbers in base units: a number that may end in an
+SI prefix, as `1M` or `10n`.
+
+`si_number` takes what `float` takes, or a number without an exponent
+followed at once by one of `SI_EXPONENTS`' letters.  Case matters, as in
+SI: `1m` is 0.001 and `1M` is 1e6.  No unit follows the prefix: `300MHz`
+and `10ms` are refused, since `m` alone could be milli or meters.  The
+value is `float`'s of the number with the prefix's exponent, so `1.5M` is
+exactly `1.5e6`.
+
+An option whose unit is not a base unit (`--mhz`, a width in ns, a
+percentage, dBm) stays a `float`: a prefix on it would scale a unit
+already scaled, or read as another unit (`10m` dBm as 10 mW).
+"""
+
+import argparse
 
 US_PER_S = 1e6
 NS_PER_S = 1e9
+
+# An SI prefix as it is typed after a number, and its power of ten.  ASCII
+# only: `u` is micro.
+SI_EXPONENTS = {"G": 9, "M": 6, "k": 3, "m": -3, "u": -6, "n": -9, "p": -12}
+
+# For a command's help, as its parser's epilog; wrapped, for a parser
+# whose formatter does not.
+SI_EPILOG = (
+    "A number of hertz, seconds, volts, amperes or ohms may end in an SI\n"
+    f"prefix, one of {' '.join(SI_EXPONENTS)}: 300M, 10n.  Case matters (1m is"
+    " 0.001) and\nno unit follows it."
+)
+
+
+class SINumberError(argparse.ArgumentTypeError, ValueError):
+    """What `si_number` raises: argparse prints its message whole, and it
+    is a `ValueError` to a parser of a larger argument."""
+
+
+def si_number(text: str) -> float:
+    """`text` as a number: what `float` takes, or a number without an
+    exponent and one of `SI_EXPONENTS`' letters straight after it."""
+    try:
+        return float(text)
+    except ValueError:
+        try:
+            return float(f"{text[:-1]}e{SI_EXPONENTS[text[-1:]]}")
+        except (KeyError, ValueError):
+            raise SINumberError(
+                f"invalid value: {text!r}; want a number, with at most one SI"
+                f" prefix after it ({' '.join(SI_EXPONENTS)}; case matters, no"
+                " space, no unit)"
+            ) from None

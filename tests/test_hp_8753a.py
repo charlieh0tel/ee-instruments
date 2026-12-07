@@ -930,6 +930,57 @@ def test_cli_stimulus_by_center_and_span(monkeypatch: pytest.MonkeyPatch) -> Non
     ]
 
 
+@pytest.mark.parametrize(
+    ("prefixed", "plain"),
+    [
+        (
+            ("stimulus", "--start", "300k", "--stop", "3G", "--sweep-time", "500m"),
+            ("stimulus", "--start", "300e3", "--stop", "3e9", "--sweep-time", "0.5"),
+        ),
+        (
+            ("list-sweep", "119M", "124M:144M:3"),
+            ("list-sweep", "119e6", "124e6:144e6:3"),
+        ),
+        (
+            ("limit-table", "119M:-67:-73:flat", "1.5G:10m:-10m"),
+            ("limit-table", "119e6:-67:-73:flat", "1.5e9:0.01:-0.01"),
+        ),
+        (("cw-time", "--cw", "1.5G"), ("cw-time", "--cw", "1.5e9")),
+    ],
+)
+def test_cli_takes_si_prefixes(
+    monkeypatch: pytest.MonkeyPatch, prefixed: tuple[str, ...], plain: tuple[str, ...]
+) -> None:
+    written = cli(monkeypatch, *prefixed).written
+    assert written == cli(monkeypatch, *plain).written
+    assert written
+
+
+def test_cli_time_domain_takes_si_prefixes(monkeypatch: pytest.MonkeyPatch) -> None:
+    prefixed, plain = Fake8753A(), Fake8753A()
+    for resource, window, start, stop in (
+        (prefixed, "1n", "--start=-10n", "30n"),
+        (plain, "1e-9", "--start=-10e-9", "30e-9"),
+    ):
+        resource.answers.update({"LINFREQ": "1", "BANDPASS": "1", "WINDOW": "1E-9"})
+        cli(
+            monkeypatch,
+            *("time-domain", "on", "--window", window, start, "--stop", stop),
+            resource=resource,
+        )
+    assert "WINDOW 0.000000001;" in prefixed.written
+    assert "SPAN 0.00000004;" in prefixed.written
+    assert prefixed.written == plain.written
+
+
+def test_cli_power_takes_no_si_prefix(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        hp_8753a.main(["stimulus", "--start", "1M", "--stop", "2M", "--power", "10m"])
+    assert "argument --power: invalid float value: '10m'" in capsys.readouterr().err
+
+
 def test_cli_stimulus_needs_its_ends_or_center_and_span(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

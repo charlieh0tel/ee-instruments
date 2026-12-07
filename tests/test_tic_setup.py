@@ -199,6 +199,22 @@ def test_main_sets_each_channels_impedance(monkeypatch: pytest.MonkeyPatch) -> N
     assert "INP2:IMP 1000000.0" in counter.written
 
 
+def test_main_takes_an_si_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
+    counter = fake_counter()
+    argv = ["--levels", "500m,1.5", "--counter", "counter", "--impedance", "50,1M"]
+    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    assert "INP1:LEV 0.5" in counter.written
+    assert "INP1:IMP 50.0" in counter.written
+    assert "INP2:IMP 1000000.0" in counter.written
+
+
+def test_impedances_take_an_si_prefix_and_no_unit() -> None:
+    assert tic_setup.parse_impedances("50,1M") == {1: 50.0, 2: 1e6}
+    for text in ("50,1m", "50,1K", "50,1Mohm"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            tic_setup.parse_impedances(text)
+
+
 def test_impedance_has_no_default(monkeypatch: pytest.MonkeyPatch) -> None:
     argv = ["--levels", "1.25,1.5", "--counter", "counter"]
     with pytest.raises(SystemExit):

@@ -55,6 +55,7 @@ from typing import Any, TypedDict
 from ee_instruments.canfd_eye_test import parse_rate
 from ee_instruments.keysight_mso import KeysightMSO
 from ee_instruments.scpi import resource_manager
+from ee_instruments.units import SI_EPILOG, si_number
 
 CRC17_POLY = 0x1685B  # x^17+x^16+x^14+x^13+x^11+x^6+x^4+x^3+x+1, x^17 implicit
 GRAY = [0b000, 0b001, 0b011, 0b010, 0b110, 0b111, 0b101, 0b100]
@@ -282,7 +283,9 @@ def waveform(
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=__doc__,
+        epilog=SI_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("nominal", type=parse_rate, help="nominal bit rate, e.g. 1M")
     ap.add_argument("data", type=parse_rate, help="data-phase bit rate, e.g. 2M")
@@ -342,7 +345,7 @@ def main() -> int:
     )
     ap.add_argument(
         "--dominant",
-        type=float,
+        type=si_number,
         default=DOMINANT_V,
         metavar="V",
         help=f"dominant level, V (default {DOMINANT_V:g})",

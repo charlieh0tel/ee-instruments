@@ -109,6 +109,7 @@ from ee_instruments.tic import (
     Coupling,
     Slope,
 )
+from ee_instruments.units import SI_EPILOG, si_number
 
 logger = logging.getLogger(__name__)
 
@@ -968,7 +969,7 @@ def _add_configure(
         name = f"input {letter.upper()}"
         verb.add_argument(
             f"--level-{letter}",
-            type=float,
+            type=si_number,
             default=0.0,
             metavar="V",
             help=f"{name}'s trigger level (default 0)",
@@ -981,15 +982,17 @@ def _add_configure(
         )
         verb.add_argument(
             f"--impedance-{letter}",
-            type=float,
+            type=si_number,
             default=HIGH_IMPEDANCE_OHM,
             metavar="OHM",
-            help="50 or 1e6 (default 1e6)",
+            help="50 or 1M (default 1M)",
         )
         verb.add_argument(
             f"--attenuation-{letter}", choices=list(ATTENUATION_CHOICES), default="1"
         )
-    verb.add_argument("--gate-time", type=float, metavar="S", help="default: as it is")
+    verb.add_argument(
+        "--gate-time", type=si_number, metavar="S", help="default: as it is"
+    )
     verb.add_argument("--single-cycle", action="store_true")
     verb.add_argument("--average", action="store_true", help="100-gate average")
     for end in ("start", "stop"):
@@ -1005,7 +1008,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 5334A or 5334B universal counter, by HP-IB.  Opening"
         " it sends a device clear, which keeps the front panel's setup, aborts"
-        " the measurement in progress and zeroes a totalize count."
+        " the measurement in progress and zeroes a totalize count.",
+        epilog=SI_EPILOG,
     )
     parser.add_argument(
         "--counter",
@@ -1031,7 +1035,7 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser("read", help="print readings, one a line")
     verb.add_argument("--count", type=int, default=1, metavar="N")
     verb.add_argument(
-        "--timeout", type=float, metavar="S", help="for each reading (default 10)"
+        "--timeout", type=si_number, metavar="S", help="for each reading (default 10)"
     )
     verb.set_defaults(act=_read)
     verb = verbs.add_parser("restart", help="start a new measurement (RE)")

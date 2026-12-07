@@ -45,6 +45,7 @@ from ee_instruments.scpi import (
     ScpiInstrument,
     resource_manager,
 )
+from ee_instruments.units import SI_EPILOG, si_number
 
 # The address a supply ships at (user's guide, "Power-on checkout"), behind
 # the bench's gateway.
@@ -216,7 +217,8 @@ def _track(supply: HPE3631A, args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP E3631A triple output DC power supply, by SCPI.  Opening"
-        " it changes no output and no limit."
+        " it changes no output and no limit.",
+        epilog=SI_EPILOG,
     )
     parser.add_argument(
         "--supply",
@@ -237,12 +239,12 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("output", choices=sorted(OUTPUT_CHOICES))
     verb.add_argument(
         "--voltage",
-        type=float,
+        type=si_number,
         required=True,
         metavar="V",
         help="negative for n25v",
     )
-    verb.add_argument("--current", type=float, required=True, metavar="A")
+    verb.add_argument("--current", type=si_number, required=True, metavar="A")
     verb.set_defaults(act=_set)
     verb = verbs.add_parser(
         "measure", help="print an output's measured voltage, V, and current, A"

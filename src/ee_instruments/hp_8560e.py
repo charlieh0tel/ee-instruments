@@ -92,6 +92,7 @@ from ee_instruments.spectrum_analyzer import (
     SweepState,
     Trace,
 )
+from ee_instruments.units import SI_EPILOG, si_number
 
 logger = logging.getLogger(__name__)
 
@@ -993,7 +994,8 @@ def _grab(analyzer: HP8560E, args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 8560E spectrum analyzer, by HP-IB.  Opening it"
-        " sends no device clear, so the front panel's setup stays."
+        " sends no device clear, so the front panel's setup stays.",
+        epilog=SI_EPILOG,
     )
     parser.add_argument(
         "--analyzer",
@@ -1021,17 +1023,20 @@ def main(argv: list[str] | None = None) -> int:
 
     verb = verbs.add_parser("sweep", help="set a sweep, take it, print its peak")
     for name in ("center", "span", "start", "stop"):
-        verb.add_argument(f"--{name}", type=float, metavar="HZ")
+        verb.add_argument(f"--{name}", type=si_number, metavar="HZ")
     verb.add_argument("--reference-level", type=float, default=0.0, metavar="DBM")
     verb.add_argument(
         "--detector", type=Detector, choices=list(Detector), default=Detector.NORMAL
     )
     verb.add_argument("--attenuation", type=int, metavar="DB", help="default: auto")
-    verb.add_argument("--rbw", type=float, metavar="HZ", help="default: auto")
-    verb.add_argument("--vbw", type=float, metavar="HZ", help="default: auto")
-    verb.add_argument("--sweep-time", type=float, metavar="S", help="default: auto")
+    verb.add_argument("--rbw", type=si_number, metavar="HZ", help="default: auto")
+    verb.add_argument("--vbw", type=si_number, metavar="HZ", help="default: auto")
+    verb.add_argument("--sweep-time", type=si_number, metavar="S", help="default: auto")
     verb.add_argument(
-        "--timeout", type=float, metavar="S", help="default: the sweep time and 10 s"
+        "--timeout",
+        type=si_number,
+        metavar="S",
+        help="default: the sweep time and 10 s",
     )
     verb.set_defaults(act=_sweep)
     verb = verbs.add_parser("peak", help="print the highest point of the trace")

@@ -61,7 +61,7 @@ from typing import TypedDict, TypeVar
 
 from ee_instruments.keysight_mso import Input, KeysightMSO
 from ee_instruments.scpi import resource_manager
-from ee_instruments.units import NS_PER_S, US_PER_S
+from ee_instruments.units import NS_PER_S, SI_EPILOG, US_PER_S, si_number
 
 GLITCH_LEVEL = 0.7  # default glitch trigger level magnitude, V (Keysight's)
 NUM_BITS = 10  # sequencer tests the first 10 data-phase bits
@@ -482,7 +482,9 @@ def upload(
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=__doc__,
+        epilog=SI_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument(
         "nominal",
@@ -527,7 +529,7 @@ def main() -> int:
     )
     ap.add_argument(
         "--level",
-        type=float,
+        type=si_number,
         default=GLITCH_LEVEL,
         metavar="V",
         help=f"glitch trigger level magnitude, V; the sign follows the polarity "
@@ -571,7 +573,7 @@ def main() -> int:
     ap.add_argument(
         "--collect",
         nargs="?",
-        type=float,
+        type=si_number,
         const=math.inf,
         metavar="SECONDS",
         help="with --scope: start the eye test, print stats for SECONDS (no "
@@ -579,7 +581,7 @@ def main() -> int:
     )
     ap.add_argument(
         "--interval",
-        type=float,
+        type=si_number,
         default=1.0,
         help="seconds between --collect stats readings (default 1)",
     )
