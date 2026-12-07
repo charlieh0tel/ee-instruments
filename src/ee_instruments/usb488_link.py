@@ -48,12 +48,6 @@ local() asks the capabilities for bit 1 before GO_TO_LOCAL, and
 status_byte() for bit 2 before READ_STATUS_BYTE; they are read once for a
 resource.
 
-Tried on the SMB100A through scpi.Connection: status_byte() read 0x04 with
-an error queued and 0 once it was read, about 90 times a second, and
-local() was answered success (sent by hand it put the generator back to
-its front panel).  Not tried, and written from the standard: the status
-byte of an interface with no interrupt-IN endpoint.
-
 pyproject.toml holds pyvisa-py to the versions this is read against, and
 scpi imports this module only when it uses it.
 
@@ -67,6 +61,8 @@ endpoint empty, clearing the halt of both endpoints,
 INITIATE_ABORT_BULK_OUT and a port reset did not recover it.  So this
 module can send three requests (Request) and no other, and
 scpi.Connection.clear() logs that a USB resource has no device clear.
+
+Testing: docs/testing/usb488_link.md.
 """
 
 import itertools
