@@ -6,3 +6,4 @@ runs-*
 incoming
 .claude/worktrees/
 tmp/
+site/

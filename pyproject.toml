@@ -57,6 +57,7 @@ build-backend = "uv_build"
 dev = [
     "ee-instruments[grab,plot]",
     "mypy>=2.4.1",
+    "pdoc>=16.0.0",
     "pre-commit",
     "pytest>=9.2.0",
     "ruff",
