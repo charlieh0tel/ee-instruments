@@ -3092,7 +3092,12 @@ def test_cli_dump_ram_forced_writes_the_words_high_byte_first(
     image = ram_image()
     file = tmp_path / "ram.bin"
     resource = cli(
-        monkeypatch, "dump-ram", str(file), "--force", resource=holding(CMOS_RAM, image)
+        monkeypatch,
+        "dump-ram",
+        str(file),
+        "--force",
+        "--stacks",
+        resource=holding(CMOS_RAM, image),
     )
     assert file.read_bytes() == image
     assert len(image) == 16384
@@ -3105,6 +3110,31 @@ def test_cli_dump_ram_forced_writes_the_words_high_byte_first(
         f"SHA-256 {hashlib.sha256(image).hexdigest()}",
     ]
     assert printed.err.splitlines()[-1] == "CMOS RAM: 8192 of 8192 words"
+
+
+def test_cli_dump_ram_reads_around_the_task_stacks_and_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    image = ram_image()
+    file = tmp_path / "ram.bin"
+    resource = cli(
+        monkeypatch, "dump-ram", str(file), "--force", resource=holding(CMOS_RAM, image)
+    )
+    expected = image[:0x1C0] + b"\xff" * (0x1100 - 0x1C0) + image[0x1100:]
+    assert file.read_bytes() == expected
+    asked = {
+        int(message.split(";")[0].split()[1])
+        for message in resource.written
+        if message.startswith("PEEL")
+    }
+    assert asked == {*range(0x60000, 0x601C0, 2), *range(0x61100, 0x64000, 2)}
+    assert capsys.readouterr().out.splitlines() == [
+        f"CMOS RAM of 16384 bytes written to {file}",
+        "not read: 0x601c0 to 0x610ff, bytes 0x1c0 to 0x10ff of the file, each 0xff",
+        f"SHA-256 {hashlib.sha256(expected).hexdigest()}",
+    ]
 
 
 @pytest.mark.parametrize(("sweeping", "restored"), [("1", "CONT;"), ("0", "HOLD;")])

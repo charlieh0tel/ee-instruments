@@ -89,7 +89,9 @@ manual's valid characters (p. 11-11) do not include.
   battery-backed CMOS RAM (`CMOS_RAM`) is not among `READABLE_MEMORY`:
   an 8753A stopped answering part way through a read of it, until its
   power was cycled.  `force=True` reads it, or any `Memory`, all the
-  same, as `dump-ram --force` does.  The dump verbs hold the sweep
+  same, as `dump-ram --force` does, but for the firmware's task
+  stacks (`CMOS_RAM_STACKS`), unless given `--stacks`: the file has
+  `NOT_READ` for their bytes.  The dump verbs hold the sweep
   while they read, and leave the analyzer sweeping or holding as found.
 - `set_limit_table()` replaces the active channel's limit table by the
   edit limits keys (p. 11-19, 11-20): EDITLIML, then SADD, the segment's
@@ -769,6 +771,13 @@ EEPROM_SERIAL = slice(0x7F6, 0x800)
 CMOS_RAM = Memory(
     name="CMOS RAM", addresses=range(0x60000, 0x64000, 2), word_bytes=WORD_BYTES
 )
+# The CMOS RAM's words that are the firmware's task stacks, 0x601C0 to
+# 0x610FF (the revision 1.00 firmware's): they change as it runs, and
+# most of the first 1024 words, in which a read hung an 8753A, are
+# theirs.  dump-ram reads around them.
+CMOS_RAM_STACKS = range(0xE0, 0x880)
+# What dump-ram writes for a byte it did not read.
+NOT_READ = 0xFF
 # The memory read_memory() reads: what is at other addresses is not
 # known, and a read there may do something.
 READABLE_MEMORY = (EEPROM,)
@@ -2750,38 +2759,58 @@ def _restore_state(vna: HP8753A, args: argparse.Namespace) -> None:
 
 
 def _dump_memory(
-    vna: HP8753A, file: Path, memory: Memory, *, force: bool = False
+    vna: HP8753A,
+    file: Path,
+    memory: Memory,
+    *,
+    force: bool = False,
+    skipped: range = range(0),
 ) -> bytes:
     """Write a memory to a file, replacing it, and print the file's size
     and SHA-256; returns what was written.  How far the read is goes to
-    standard error.  `force` is `read_memory()`'s.  The sweep is held
-    while the memory is read, and the analyzer left sweeping or holding
-    as it was found, whether or not the read succeeds."""
+    standard error.  `force` is `read_memory()`'s.  The words `skipped`
+    are not read: the file has `NOT_READ` for each of their bytes, so
+    that a byte's place in it is its place in the memory, and which
+    they are is printed.  The sweep is held while the memory is read,
+    and the analyzer left sweeping or holding as it was found, whether
+    or not the read succeeds."""
     total = len(memory.addresses)
     data = bytearray()
     sweeping = vna.continuous()
     vna.set_continuous(False)
     try:
-        for start in range(0, total, DUMP_CHUNK_WORDS):
-            stop = min(start + DUMP_CHUNK_WORDS, total)
-            data += vna.read_memory(memory, words=range(start, stop), force=force)
-            print(f"{memory.name}: {stop} of {total} words", file=sys.stderr)
+        for part in (range(skipped.start), range(skipped.stop, total)):
+            data += bytes([NOT_READ]) * (part.start * memory.word_bytes - len(data))
+            for start in range(part.start, part.stop, DUMP_CHUNK_WORDS):
+                stop = min(start + DUMP_CHUNK_WORDS, part.stop)
+                data += vna.read_memory(memory, words=range(start, stop), force=force)
+                print(f"{memory.name}: {stop} of {total} words", file=sys.stderr)
     finally:
         vna.set_continuous(sweeping)
     file.write_bytes(data)
     print(f"{memory.name} of {len(data)} bytes written to {file}")
+    if skipped:
+        first, last = memory.addresses[skipped.start], memory.addresses[skipped[-1]]
+        print(
+            f"not read: {first:#x} to {last + WORD_BYTES - 1:#x}, bytes"
+            f" {skipped.start * memory.word_bytes:#x} to"
+            f" {skipped.stop * memory.word_bytes - 1:#x} of the file, each"
+            f" {NOT_READ:#04x}"
+        )
     print(f"SHA-256 {hashlib.sha256(data).hexdigest()}")
     return bytes(data)
 
 
 def _dump_ram(vna: HP8753A, args: argparse.Namespace) -> None:
-    """Only with --force: a read of the CMOS RAM hung an 8753A."""
+    """Only with --force: a read of the CMOS RAM hung an 8753A.  The task
+    stacks are not read unless --stacks is given."""
     if not args.force:
         raise SystemExit(
             "dump-ram: a read of the CMOS RAM hung an 8753A until its power was"
             " cycled; give --force to read it all the same"
         )
-    _dump_memory(vna, args.file, CMOS_RAM, force=True)
+    skipped = range(0) if args.stacks else CMOS_RAM_STACKS
+    _dump_memory(vna, args.file, CMOS_RAM, force=True, skipped=skipped)
 
 
 def _dump_eeprom(vna: HP8753A, args: argparse.Namespace) -> None:
@@ -3169,12 +3198,18 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_dump_eeprom)
     verb = verbs.add_parser(
         "dump-ram",
-        help="write the battery-backed CMOS RAM, 16 KiB, read a word at a time"
-        " (8192 messages and answers); it hung an 8753A, and needs --force",
+        help="write the battery-backed CMOS RAM, 16 KiB, read a word at a time;"
+        " it hung an 8753A, and needs --force.  The firmware's task stacks"
+        f" are not read, and are {NOT_READ:#04x} in the file",
     )
     verb.add_argument("file", type=Path)
     verb.add_argument(
         "--force", action="store_true", help="read it though it may hang the analyzer"
+    )
+    verb.add_argument(
+        "--stacks",
+        action="store_true",
+        help="read the task stacks too",
     )
     verb.set_defaults(act=_dump_ram)
     verb = verbs.add_parser(
