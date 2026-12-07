@@ -77,22 +77,20 @@ manual's valid characters (p. 11-11) do not include.
   and appendix B says of INPULEAS only that it accepts the learn string.
   INPULEAS cannot be waited for (table 11-1), so `OPC?;NOOP;` follows
   it.  The active channel is then not known.
-- `read_memory()` reads the EEPROM by address, a word a message:
-  `PEEL n;PEEK;OUTPACTI;`.  PEEL sets an address, in decimal; PEEK
-  loads the 16-bit word there, sign-extended, as the value OUTPACTI
-  then outputs (appendix B: the active function's value), and becomes
-  the active function on the display.  PEEL and PEEK are the revision
-  1.00 firmware's, not the manual's.  The EEPROM's 2048 bytes are one
-  to an even address from 0xA0000, the low byte of what is read.
-  Nothing is written: the firmware's POKE is never sent.  The error
-  queue is read after the first word and after the last.  The
-  battery-backed CMOS RAM (`CMOS_RAM`) is not among `READABLE_MEMORY`:
-  an 8753A stopped answering part way through a read of it, until its
-  power was cycled.  `force=True` reads it, or any `Memory`, all the
-  same, as `dump-ram --force` does, but for the firmware's task
-  stacks (`CMOS_RAM_STACKS`), unless given `--stacks`: the file has
-  `NOT_READ` for their bytes.  The dump verbs hold the sweep
-  while they read, and leave the analyzer sweeping or holding as found.
+- `read_memory()` reads the EEPROM or the battery-backed CMOS RAM by
+  address, a word a message: `PEEL n;PEEK;OUTPACTI;`.  PEEL sets an
+  address, in decimal; PEEK loads the 16-bit word there, sign-extended,
+  as the value OUTPACTI then outputs (appendix B: the active function's
+  value), and becomes the active function on the display.  PEEL and PEEK
+  are the revision 1.00 firmware's, not the manual's.  The EEPROM's 2048
+  bytes are one to an even address from 0xA0000, the low byte of what is
+  read; the RAM's 8192 words are at 0x60000 to 0x63FFF, the high byte
+  first.  Nothing is written: the firmware's POKE is never sent.  The
+  error queue is read after the first word and after the last.  The
+  sweep is held while the memory is read, and the analyzer left sweeping
+  or holding as found: an 8753A stopped answering part way through a
+  read of the RAM with the sweep running, until its power was cycled,
+  and read all of it with the sweep held.
 - `set_limit_table()` replaces the active channel's limit table by the
   edit limits keys (p. 11-19, 11-20): EDITLIML, then SADD, the segment's
   type (LIMTSL, LIMTFL or LIMTSP), LIMS, LIMU, LIML and SDON a segment,
@@ -765,22 +763,14 @@ EEPROM = Memory(name="EEPROM", addresses=range(0xA0000, 0xA1000, 2), word_bytes=
 # The serial number in an EEPROM dump: 10 ASCII characters.
 EEPROM_SERIAL = slice(0x7F6, 0x800)
 # The battery-backed CMOS RAM, 8192 words, the high byte at the even
-# address.  Not readable: an 8753A read its first four words, then
-# stopped answering within the first 1024 of a whole read, PEEK and
-# 13107 (0x3333) on its display, until its power was cycled.
+# address.  0x601C0 to 0x610FF are the firmware's task stacks, which
+# change as it runs.
 CMOS_RAM = Memory(
     name="CMOS RAM", addresses=range(0x60000, 0x64000, 2), word_bytes=WORD_BYTES
 )
-# The CMOS RAM's words that are the firmware's task stacks, 0x601C0 to
-# 0x610FF (the revision 1.00 firmware's): they change as it runs, and
-# most of the first 1024 words, in which a read hung an 8753A, are
-# theirs.  dump-ram reads around them.
-CMOS_RAM_STACKS = range(0xE0, 0x880)
-# What dump-ram writes for a byte it did not read.
-NOT_READ = 0xFF
 # The memory read_memory() reads: what is at other addresses is not
 # known, and a read there may do something.
-READABLE_MEMORY = (EEPROM,)
+READABLE_MEMORY = (EEPROM, CMOS_RAM)
 
 
 def _parse_word(answer: str) -> bytes:
@@ -1992,9 +1982,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                 f" answered {answer!r}"
             ) from error
 
-    def read_memory(
-        self, memory: Memory, *, words: range | None = None, force: bool = False
-    ) -> bytes:
+    def read_memory(self, memory: Memory, *, words: range | None = None) -> bytes:
         """The bytes of `memory`, one of `READABLE_MEMORY`: all of it, or
         the words `words` counts from 0.  A word is `memory.word_bytes`
         bytes, the high one first.  Each word is `PEEL n;PEEK;OUTPACTI;`
@@ -2002,17 +1990,18 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         the next is sent; the error queue is read after the first word
         and after the last.  Nothing is written to the memory.
 
-        With `force`, any `Memory` is read, `CMOS_RAM` or one the caller
-        makes: a read outside `READABLE_MEMORY` may do something, and one
-        of the CMOS RAM hung an 8753A until its power was cycled.
+        The sweep is held (HOLD) while the words are read, and the
+        analyzer then left sweeping or holding as it was found, whether
+        or not the read succeeds: a read of the CMOS RAM with the sweep
+        running hung an 8753A until its power was cycled.
 
-        Raises `ValueError`, before anything is sent, for a memory that
-        is not one of `READABLE_MEMORY`, unless forced, or words not
-        within it, and for an answer that is not one whole number a word
-        holds, naming its address; `InstrumentError` if the analyzer
-        reports an error; `TimeoutError`, after a device clear, if an
-        answer does not come.  Each has a note of the address it was at."""
-        if not force and memory not in READABLE_MEMORY:
+        Raises `ValueError`, before anything is sent, for a memory
+        that is not one of `READABLE_MEMORY` or words not within it,
+        and for an answer that is not one whole number a word holds,
+        naming its address; `InstrumentError` if the analyzer reports
+        an error; `TimeoutError`, after a device clear, if an answer
+        does not come. Each has a note of the address it was at."""
+        if memory not in READABLE_MEMORY:
             raise ValueError(
                 f"{memory.name} at {memory.addresses.start:#x}: not one of "
                 + ", ".join(allowed.name for allowed in READABLE_MEMORY)
@@ -2031,29 +2020,34 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             )
         addresses = memory.addresses[words.start : words.stop]
         data = bytearray()
-        with self._bounded(self.TIMEOUT_S):
-            for count, address in enumerate(addresses, start=1):
-                try:
-                    data += self._peek(address)[-memory.word_bytes :]
-                    if count in (1, len(addresses)):
-                        self.check_errors("memory read failed")
-                except (
-                    TimeoutError,
-                    ValueError,
-                    InstrumentError,
-                    pyvisa.errors.VisaIOError,
-                ) as error:
-                    # Which word it was at, for a read that hangs.
-                    error.add_note(f"reading {memory.name} at {address:#x}")
-                    raise
-                if count % PROGRESS_WORDS == 0 and count != len(addresses):
-                    logger.info(
-                        "%s: %s: %d of %d words read",
-                        self.resource_name,
-                        memory.name,
-                        count,
-                        len(addresses),
-                    )
+        sweeping = self.continuous()
+        self.set_continuous(False)
+        try:
+            with self._bounded(self.TIMEOUT_S):
+                for count, address in enumerate(addresses, start=1):
+                    try:
+                        data += self._peek(address)[-memory.word_bytes :]
+                        if count in (1, len(addresses)):
+                            self.check_errors("memory read failed")
+                    except (
+                        TimeoutError,
+                        ValueError,
+                        InstrumentError,
+                        pyvisa.errors.VisaIOError,
+                    ) as error:
+                        # Which word it was at, for a read that hangs.
+                        error.add_note(f"reading {memory.name} at {address:#x}")
+                        raise
+                    if count % PROGRESS_WORDS == 0 and count != len(addresses):
+                        logger.info(
+                            "%s: %s: %d of %d words read",
+                            self.resource_name,
+                            memory.name,
+                            count,
+                            len(addresses),
+                        )
+        finally:
+            self.set_continuous(sweeping)
         return bytes(data)
 
     def check_limit_table(self, segments: Sequence[LimitSegment]) -> None:
@@ -2758,59 +2752,24 @@ def _restore_state(vna: HP8753A, args: argparse.Namespace) -> None:
     print(f"learn string of {len(block)} bytes restored from {args.file}")
 
 
-def _dump_memory(
-    vna: HP8753A,
-    file: Path,
-    memory: Memory,
-    *,
-    force: bool = False,
-    skipped: range = range(0),
-) -> bytes:
+def _dump_memory(vna: HP8753A, file: Path, memory: Memory) -> bytes:
     """Write a memory to a file, replacing it, and print the file's size
     and SHA-256; returns what was written.  How far the read is goes to
-    standard error.  `force` is `read_memory()`'s.  The words `skipped`
-    are not read: the file has `NOT_READ` for each of their bytes, so
-    that a byte's place in it is its place in the memory, and which
-    they are is printed.  The sweep is held while the memory is read,
-    and the analyzer left sweeping or holding as it was found, whether
-    or not the read succeeds."""
+    standard error."""
     total = len(memory.addresses)
     data = bytearray()
-    sweeping = vna.continuous()
-    vna.set_continuous(False)
-    try:
-        for part in (range(skipped.start), range(skipped.stop, total)):
-            data += bytes([NOT_READ]) * (part.start * memory.word_bytes - len(data))
-            for start in range(part.start, part.stop, DUMP_CHUNK_WORDS):
-                stop = min(start + DUMP_CHUNK_WORDS, part.stop)
-                data += vna.read_memory(memory, words=range(start, stop), force=force)
-                print(f"{memory.name}: {stop} of {total} words", file=sys.stderr)
-    finally:
-        vna.set_continuous(sweeping)
+    for start in range(0, total, DUMP_CHUNK_WORDS):
+        stop = min(start + DUMP_CHUNK_WORDS, total)
+        data += vna.read_memory(memory, words=range(start, stop))
+        print(f"{memory.name}: {stop} of {total} words", file=sys.stderr)
     file.write_bytes(data)
     print(f"{memory.name} of {len(data)} bytes written to {file}")
-    if skipped:
-        first, last = memory.addresses[skipped.start], memory.addresses[skipped[-1]]
-        print(
-            f"not read: {first:#x} to {last + WORD_BYTES - 1:#x}, bytes"
-            f" {skipped.start * memory.word_bytes:#x} to"
-            f" {skipped.stop * memory.word_bytes - 1:#x} of the file, each"
-            f" {NOT_READ:#04x}"
-        )
     print(f"SHA-256 {hashlib.sha256(data).hexdigest()}")
     return bytes(data)
 
 
 def _dump_ram(vna: HP8753A, args: argparse.Namespace) -> None:
-    """Only with --force: a read of the CMOS RAM hung an 8753A.  The task
-    stacks are not read unless --stacks is given."""
-    if not args.force:
-        raise SystemExit(
-            "dump-ram: a read of the CMOS RAM hung an 8753A until its power was"
-            " cycled; give --force to read it all the same"
-        )
-    skipped = range(0) if args.stacks else CMOS_RAM_STACKS
-    _dump_memory(vna, args.file, CMOS_RAM, force=True, skipped=skipped)
+    _dump_memory(vna, args.file, CMOS_RAM)
 
 
 def _dump_eeprom(vna: HP8753A, args: argparse.Namespace) -> None:
@@ -3198,19 +3157,10 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_dump_eeprom)
     verb = verbs.add_parser(
         "dump-ram",
-        help="write the battery-backed CMOS RAM, 16 KiB, read a word at a time;"
-        " it hung an 8753A, and needs --force.  The firmware's task stacks"
-        f" are not read, and are {NOT_READ:#04x} in the file",
+        help="write the battery-backed CMOS RAM, 16 KiB, read a word at a time"
+        " (8192 messages and answers)",
     )
     verb.add_argument("file", type=Path)
-    verb.add_argument(
-        "--force", action="store_true", help="read it though it may hang the analyzer"
-    )
-    verb.add_argument(
-        "--stacks",
-        action="store_true",
-        help="read the task stacks too",
-    )
     verb.set_defaults(act=_dump_ram)
     verb = verbs.add_parser(
         "limit-table", help="replace the active channel's limit table"

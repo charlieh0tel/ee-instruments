@@ -2784,7 +2784,6 @@ def test_cli_gate_by_its_ends_negative_if_they_are_reversed(
     ]
 
 
-@pytest.mark.usefixtures("readable_ram")
 def test_cli_low_pass_frequencies(monkeypatch: pytest.MonkeyPatch) -> None:
     resource = Fake8753A()
     resource.answers.update(PRESET_ANSWERS)
@@ -2838,34 +2837,30 @@ def opened(resource: Fake8753A) -> HP8753A:
     return HP8753A(FakeManager(resource), RESOURCE).open()
 
 
-def test_read_memory_forced_reads_a_memory_that_is_not_readable() -> None:
-    vna = opened(resource := Fake8753A())
-    other = Memory(name="other", addresses=range(0x60000, 0x60004, 2), word_bytes=2)
-    resource.memory.update({0x60000: 0x0804, 0x60002: 0x5245})
-    assert vna.read_memory(other, force=True) == bytes([0x08, 0x04, 0x52, 0x45])
-    assert vna.read_memory(CMOS_RAM, words=range(1), force=True) == bytes([0x08, 0x04])
+# What read_memory() sends around the words it reads, with the fake's
+# sweep held when found: the sweep read and held, then put back.
+HELD = ["CONT?;", "HOLD;", *CHECKED]
+PUT_BACK = ["HOLD;", *CHECKED]
 
 
-def test_read_memory_forced_still_refuses_words_outside_the_memory() -> None:
+def within_hold(resource: Fake8753A, since: int) -> list[str]:
+    """What was sent between the sweep's hold and its putting back."""
+    messages = sent(resource, since)
+    assert messages[: len(HELD)] == HELD
+    assert messages[-len(PUT_BACK) :] == PUT_BACK
+    return messages[len(HELD) : -len(PUT_BACK)]
+
+
+def last_peek(resource: Fake8753A) -> str:
+    return [m for m in resource.written if m.startswith("PEEL")][-1]
+
+
+def test_read_memory_refuses_a_memory_that_is_not_readable_before_sending() -> None:
     vna, resource = analyzer()
+    other = Memory(name="other", addresses=range(0x70000, 0x70004, 2), word_bytes=2)
     since = len(resource.written)
-    with pytest.raises(ValueError, match="not within 0 to 8192"):
-        vna.read_memory(CMOS_RAM, words=range(8193), force=True)
-    assert sent(resource, since) == []
-
-
-@pytest.fixture
-def readable_ram(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The CMOS RAM among the memories `read_memory()` reads, as it is not:
-    for the reading of words, which the EEPROM has only the low byte of."""
-    monkeypatch.setattr(hp_8753a, "READABLE_MEMORY", (EEPROM, CMOS_RAM))
-
-
-def test_read_memory_refuses_the_cmos_ram_before_sending() -> None:
-    vna, resource = analyzer()
-    since = len(resource.written)
-    with pytest.raises(ValueError, match="CMOS RAM at 0x60000: not one of EEPROM"):
-        vna.read_memory(CMOS_RAM, words=range(1))
+    with pytest.raises(ValueError, match="other at 0x70000: not one of EEPROM, CMOS"):
+        vna.read_memory(other)
     assert sent(resource, since) == []
 
 
@@ -2880,7 +2875,7 @@ def test_read_memory_reads_an_eeprom_byte_a_message_and_checks_twice() -> None:
     )
     since = len(resource.written)
     assert vna.read_memory(EEPROM, words=range(3)) == bytes([0x12, 0x80, 0xFF])
-    assert sent(resource, since) == [
+    assert within_hold(resource, since) == [
         "PEEL 655360;PEEK;OUTPACTI;",
         *ERRORS_READ,
         "PEEL 655362;PEEK;OUTPACTI;",
@@ -2890,14 +2885,13 @@ def test_read_memory_reads_an_eeprom_byte_a_message_and_checks_twice() -> None:
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
 
 
-@pytest.mark.usefixtures("readable_ram")
 def test_read_memory_reads_a_ram_word_high_byte_first_though_negative() -> None:
     vna, resource = analyzer()
     resource.memory.update({RAM_START: 0x1234, RAM_START + 2: 0x8001})
     since = len(resource.written)
     assert vna.read_memory(CMOS_RAM, words=range(2)) == bytes([0x12, 0x34, 0x80, 0x01])
     assert resource.active == "  -3.276700000000000E+04"
-    assert sent(resource, since) == [
+    assert within_hold(resource, since) == [
         "PEEL 393216;PEEK;OUTPACTI;",
         *ERRORS_READ,
         "PEEL 393218;PEEK;OUTPACTI;",
@@ -2905,34 +2899,31 @@ def test_read_memory_reads_a_ram_word_high_byte_first_though_negative() -> None:
     ]
 
 
-@pytest.mark.usefixtures("readable_ram")
 def test_read_memory_of_one_word_reads_the_errors_once() -> None:
     vna, resource = analyzer()
     resource.memory[RAM_START] = 0x00FF
     since = len(resource.written)
     assert vna.read_memory(CMOS_RAM, words=range(1)) == bytes([0x00, 0xFF])
-    assert sent(resource, since) == [peek(RAM_START), *ERRORS_READ]
+    assert within_hold(resource, since) == [peek(RAM_START), *ERRORS_READ]
 
 
 def test_read_memory_reads_a_part_by_its_words() -> None:
     vna = opened(resource := holding(EEPROM, eeprom_image()))
     since = len(resource.written)
     assert vna.read_memory(EEPROM, words=range(2038, 2048)) == SERIAL
-    assert sent(resource, since)[0] == peek(EEPROM_START + 2 * 2038)
-    assert sent(resource, since)[-3] == peek(EEPROM_START + 2 * 2047)
+    assert within_hold(resource, since)[0] == peek(EEPROM_START + 2 * 2038)
+    assert within_hold(resource, since)[-3] == peek(EEPROM_START + 2 * 2047)
 
 
-@pytest.mark.usefixtures("readable_ram")
 def test_read_memory_reads_a_whole_memory_when_given_no_words() -> None:
     image = ram_image()
     vna = opened(resource := holding(CMOS_RAM, image))
     since = len(resource.written)
     assert vna.read_memory(CMOS_RAM) == image
-    peeks = [m for m in sent(resource, since) if m.startswith("PEEL")]
+    peeks = [m for m in within_hold(resource, since) if m.startswith("PEEL")]
     assert peeks == [peek(address) for address in range(0x60000, 0x64000, 2)]
 
 
-@pytest.mark.usefixtures("readable_ram")
 @pytest.mark.parametrize(
     ("memory", "answer", "read"),
     [
@@ -2954,7 +2945,6 @@ def test_read_memory_masks_what_is_answered(
     assert vna.read_memory(memory, words=range(1)) == read
 
 
-@pytest.mark.usefixtures("readable_ram")
 @pytest.mark.parametrize(
     ("memory", "words"),
     [
@@ -2997,7 +2987,7 @@ def test_read_memory_raises_an_error_peel_queues_after_the_first_word() -> None:
     since = len(resource.written)
     with pytest.raises(InstrumentError, match="memory read failed.*NOT ALLOWED"):
         vna.read_memory(EEPROM)
-    assert sent(resource, since) == [
+    assert within_hold(resource, since) == [
         peek(EEPROM_START),
         "OUTPERRO;",
         "OUTPERRO;",
@@ -3011,7 +3001,7 @@ def test_read_memory_raises_an_error_queued_by_a_later_word_at_the_end() -> None
     since = len(resource.written)
     with pytest.raises(InstrumentError, match="memory read failed.*NOT ALLOWED"):
         vna.read_memory(EEPROM, words=range(4))
-    assert sent(resource, since)[-4:] == [
+    assert within_hold(resource, since)[-4:] == [
         peek(EEPROM_START + 6),
         "OUTPERRO;",
         "OUTPERRO;",
@@ -3039,10 +3029,9 @@ def test_read_memory_raises_for_an_answer_that_is_not_a_word(answer: str) -> Non
     with pytest.raises(ValueError, match="OUTPACTI at 0xa0002 answered") as raised:
         vna.read_memory(EEPROM, words=range(3))
     assert repr(answer.strip()) in str(raised.value)
-    assert resource.written[-1] == peek(EEPROM_START + 2)
+    assert last_peek(resource) == peek(EEPROM_START + 2)
 
 
-@pytest.mark.usefixtures("readable_ram")
 def test_read_memory_with_no_answer_times_out_settles_and_reads_again() -> None:
     vna, resource = analyzer()
     resource.memory[RAM_START] = 0x1234
@@ -3053,12 +3042,11 @@ def test_read_memory_with_no_answer_times_out_settles_and_reads_again() -> None:
     assert raised.value.__notes__ == ["reading CMOS RAM at 0x60000"]
     assert resource.clears == clears + 1
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
-    assert resource.written[-1] == peek(RAM_START)
+    assert last_peek(resource) == peek(RAM_START)
     resource.silent.clear()
     assert vna.read_memory(CMOS_RAM, words=range(1)) == bytes([0x12, 0x34])
 
 
-@pytest.mark.usefixtures("readable_ram")
 def test_read_memory_logs_how_far_it_is(caplog: pytest.LogCaptureFixture) -> None:
     vna = opened(holding(CMOS_RAM, ram_image()))
     with caplog.at_level("INFO", logger=hp_8753a.__name__):
@@ -3075,7 +3063,7 @@ def test_read_memory_sends_nothing_that_writes_and_the_fake_takes_no_poke() -> N
     vna.read_memory(EEPROM)
     commands = {
         command.split()[0]
-        for message in sent(resource, since)
+        for message in within_hold(resource, since)
         for command in message.split(";")
         if command
     }
@@ -3084,7 +3072,7 @@ def test_read_memory_sends_nothing_that_writes_and_the_fake_takes_no_poke() -> N
         resource.write("POKE 1;")
 
 
-def test_cli_dump_ram_forced_writes_the_words_high_byte_first(
+def test_cli_dump_ram_writes_the_words_high_byte_first(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -3095,8 +3083,6 @@ def test_cli_dump_ram_forced_writes_the_words_high_byte_first(
         monkeypatch,
         "dump-ram",
         str(file),
-        "--force",
-        "--stacks",
         resource=holding(CMOS_RAM, image),
     )
     assert file.read_bytes() == image
@@ -3110,31 +3096,6 @@ def test_cli_dump_ram_forced_writes_the_words_high_byte_first(
         f"SHA-256 {hashlib.sha256(image).hexdigest()}",
     ]
     assert printed.err.splitlines()[-1] == "CMOS RAM: 8192 of 8192 words"
-
-
-def test_cli_dump_ram_reads_around_the_task_stacks_and_says_so(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    image = ram_image()
-    file = tmp_path / "ram.bin"
-    resource = cli(
-        monkeypatch, "dump-ram", str(file), "--force", resource=holding(CMOS_RAM, image)
-    )
-    expected = image[:0x1C0] + b"\xff" * (0x1100 - 0x1C0) + image[0x1100:]
-    assert file.read_bytes() == expected
-    asked = {
-        int(message.split(";")[0].split()[1])
-        for message in resource.written
-        if message.startswith("PEEL")
-    }
-    assert asked == {*range(0x60000, 0x601C0, 2), *range(0x61100, 0x64000, 2)}
-    assert capsys.readouterr().out.splitlines() == [
-        f"CMOS RAM of 16384 bytes written to {file}",
-        "not read: 0x601c0 to 0x610ff, bytes 0x1c0 to 0x10ff of the file, each 0xff",
-        f"SHA-256 {hashlib.sha256(expected).hexdigest()}",
-    ]
 
 
 @pytest.mark.parametrize(("sweeping", "restored"), [("1", "CONT;"), ("0", "HOLD;")])
@@ -3153,20 +3114,6 @@ def test_cli_dump_holds_the_sweep_and_leaves_it_as_found_though_the_read_fails(
     assert commands == ["HOLD;", restored]
     held = resource.written.index("HOLD;")
     assert all("PEEL" not in message for message in resource.written[:held])
-
-
-def test_cli_dump_ram_without_force_reads_nothing_and_writes_no_file(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    resource = holding(CMOS_RAM, ram_image())
-    monkeypatch.setattr(
-        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
-    )
-    file = tmp_path / "ram.bin"
-    with pytest.raises(SystemExit, match="give --force"):
-        hp_8753a.main(["dump-ram", str(file)])
-    assert not file.exists()
-    assert not any(message.startswith("PEEL") for message in resource.written)
 
 
 def test_cli_dump_eeprom_replaces_the_file_and_prints_its_hash_and_serial(
