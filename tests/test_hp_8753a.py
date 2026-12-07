@@ -3083,6 +3083,42 @@ def test_read_memory_sends_nothing_that_writes_and_the_fake_takes_no_poke() -> N
         resource.write("POKE 1;")
 
 
+def test_cli_dump_ram_forced_writes_the_words_high_byte_first(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    image = ram_image()
+    file = tmp_path / "ram.bin"
+    resource = cli(
+        monkeypatch, "dump-ram", str(file), "--force", resource=holding(CMOS_RAM, image)
+    )
+    assert file.read_bytes() == image
+    assert len(image) == 16384
+    assert resource.written[0] == peek(RAM_START)
+    assert not any("POKE" in message for message in resource.written)
+    printed = capsys.readouterr()
+    assert printed.out.splitlines() == [
+        f"CMOS RAM of 16384 bytes written to {file}",
+        f"SHA-256 {hashlib.sha256(image).hexdigest()}",
+    ]
+    assert printed.err.splitlines()[-1] == "CMOS RAM: 8192 of 8192 words"
+
+
+def test_cli_dump_ram_without_force_reads_nothing_and_writes_no_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = holding(CMOS_RAM, ram_image())
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    file = tmp_path / "ram.bin"
+    with pytest.raises(SystemExit, match="give --force"):
+        hp_8753a.main(["dump-ram", str(file)])
+    assert not file.exists()
+    assert not any(message.startswith("PEEL") for message in resource.written)
+
+
 def test_cli_dump_eeprom_replaces_the_file_and_prints_its_hash_and_serial(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

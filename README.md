@@ -247,7 +247,8 @@ trigger window is derived, what was verified on the scope) and
   (`channel 1|2`).  Not tried on an analyzer: `cal`, `cal-save`,
   `cal-restore` and `cal-kit` with a kit file.
   - State: `identify`, `errors`, `preset`, `state`, `save-register`,
-    `recall-register`, `dump-state`, `restore-state`, `dump-eeprom`
+    `recall-register`, `dump-state`, `restore-state`, `dump-eeprom`,
+    `dump-ram --force` (a read of the RAM hung an 8753A)
   - Stimulus: `stimulus`, `list-sweep`, `power-sweep`, `cw-time`,
     `low-pass-frequencies`
   - Measurement: `measure`, `autoscale`, `average`, `correction`,

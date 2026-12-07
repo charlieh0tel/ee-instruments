@@ -89,7 +89,7 @@ manual's valid characters (p. 11-11) do not include.
   battery-backed CMOS RAM (`CMOS_RAM`) is not among `READABLE_MEMORY`:
   an 8753A stopped answering part way through a read of it, until its
   power was cycled.  `force=True` reads it, or any `Memory`, all the
-  same.
+  same, as `dump-ram --force` does.
 - `set_limit_table()` replaces the active channel's limit table by the
   edit limits keys (p. 11-19, 11-20): EDITLIML, then SADD, the segment's
   type (LIMTSL, LIMTFL or LIMTSP), LIMS, LIMU, LIML and SDON a segment,
@@ -2738,20 +2738,32 @@ def _restore_state(vna: HP8753A, args: argparse.Namespace) -> None:
     print(f"learn string of {len(block)} bytes restored from {args.file}")
 
 
-def _dump_memory(vna: HP8753A, file: Path, memory: Memory) -> bytes:
+def _dump_memory(
+    vna: HP8753A, file: Path, memory: Memory, *, force: bool = False
+) -> bytes:
     """Write a memory to a file, replacing it, and print the file's size
     and SHA-256; returns what was written.  How far the read is goes to
-    standard error."""
+    standard error.  `force` is `read_memory()`'s."""
     total = len(memory.addresses)
     data = bytearray()
     for start in range(0, total, DUMP_CHUNK_WORDS):
         stop = min(start + DUMP_CHUNK_WORDS, total)
-        data += vna.read_memory(memory, words=range(start, stop))
+        data += vna.read_memory(memory, words=range(start, stop), force=force)
         print(f"{memory.name}: {stop} of {total} words", file=sys.stderr)
     file.write_bytes(data)
     print(f"{memory.name} of {len(data)} bytes written to {file}")
     print(f"SHA-256 {hashlib.sha256(data).hexdigest()}")
     return bytes(data)
+
+
+def _dump_ram(vna: HP8753A, args: argparse.Namespace) -> None:
+    """Only with --force: a read of the CMOS RAM hung an 8753A."""
+    if not args.force:
+        raise SystemExit(
+            "dump-ram: a read of the CMOS RAM hung an 8753A until its power was"
+            " cycled; give --force to read it all the same"
+        )
+    _dump_memory(vna, args.file, CMOS_RAM, force=True)
 
 
 def _dump_eeprom(vna: HP8753A, args: argparse.Namespace) -> None:
@@ -3137,6 +3149,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_dump_eeprom)
+    verb = verbs.add_parser(
+        "dump-ram",
+        help="write the battery-backed CMOS RAM, 16 KiB, read a word at a time"
+        " (8192 messages and answers); it hung an 8753A, and needs --force",
+    )
+    verb.add_argument("file", type=Path)
+    verb.add_argument(
+        "--force", action="store_true", help="read it though it may hang the analyzer"
+    )
+    verb.set_defaults(act=_dump_ram)
     verb = verbs.add_parser(
         "limit-table", help="replace the active channel's limit table"
     )
