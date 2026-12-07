@@ -9,6 +9,8 @@ from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keysight_53230a import Keysight53230A
 from ee_instruments.scpi import ScpiError, SettingsMismatch
 from ee_instruments.tic import (
+    FIFTY_OHM,
+    HIGH_IMPEDANCE_OHM,
     MEASUREMENT_TIMEOUT_S,
     TIME_INTERVAL,
     Arm,
@@ -27,8 +29,6 @@ from ee_instruments.tic import (
 )
 
 RESOURCE = "TCPIP::gateway::gpib0,3::INSTR"
-HIGH_IMPEDANCE_OHM = 1e6
-FIFTY_OHM = 50.0
 START = Channel(1.285, Slope.POSITIVE, Coupling.DC, HIGH_IMPEDANCE_OHM)
 STOP = Channel(1.435, Slope.NEGATIVE, Coupling.AC, FIFTY_OHM)
 MEASUREMENT = Measurement(START, STOP, Reference.EXTERNAL)
