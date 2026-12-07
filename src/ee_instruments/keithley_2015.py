@@ -2,14 +2,8 @@
 
 Commands are from the user's manual, 2015-900-01.
 
-Tried on a 2015 (firmware B15): terminals(), autozero, trigger delays (read
-back to 1 ms), several readings by READ? and by INIT and FETCh?, bus and
-external trigger sources, and each frequency and period aperture.  A range
-of 3 V takes the 10 V range with no error; 2000 V is refused (-222), as is
-a fundamental of 1 MHz.  configure_distortion() was tried with a set
-fundamental and with one acquired before every reading, and each cutoff.
-Not tried: the highest harmonic, a shaping filter other than none, and
-what the meter queues when an acquisition finds no signal.
+A range the meter has not takes the next one up (3 V the 10 V range) with no
+error; one beyond the highest is refused (-222), as is a fundamental of 1 MHz.
 
 With a trigger count above 1, FETCh? returned the last trigger's samples
 only; the manual calls its answer "the latest reading".  READ? with a sample
@@ -17,6 +11,8 @@ count above 1, repeated, worked, though the manual warns of error -225 while
 the buffer holds readings.
 A *TRG sent while the samples of the one before are still being taken is
 ignored (error -211), and the meter goes on waiting for it.
+
+Testing: docs/testing/keithley_2015.md.
 """
 
 from enum import StrEnum
