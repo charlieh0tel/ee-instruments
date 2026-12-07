@@ -2838,6 +2838,22 @@ def opened(resource: Fake8753A) -> HP8753A:
     return HP8753A(FakeManager(resource), RESOURCE).open()
 
 
+def test_read_memory_forced_reads_a_memory_that_is_not_readable() -> None:
+    vna = opened(resource := Fake8753A())
+    other = Memory(name="other", addresses=range(0x60000, 0x60004, 2), word_bytes=2)
+    resource.memory.update({0x60000: 0x0804, 0x60002: 0x5245})
+    assert vna.read_memory(other, force=True) == bytes([0x08, 0x04, 0x52, 0x45])
+    assert vna.read_memory(CMOS_RAM, words=range(1), force=True) == bytes([0x08, 0x04])
+
+
+def test_read_memory_forced_still_refuses_words_outside_the_memory() -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="not within 0 to 8192"):
+        vna.read_memory(CMOS_RAM, words=range(8193), force=True)
+    assert sent(resource, since) == []
+
+
 @pytest.fixture
 def readable_ram(monkeypatch: pytest.MonkeyPatch) -> None:
     """The CMOS RAM among the memories `read_memory()` reads, as it is not:

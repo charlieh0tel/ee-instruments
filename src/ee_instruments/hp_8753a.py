@@ -88,7 +88,8 @@ manual's valid characters (p. 11-11) do not include.
   queue is read after the first word and after the last.  The
   battery-backed CMOS RAM (`CMOS_RAM`) is not among `READABLE_MEMORY`:
   an 8753A stopped answering part way through a read of it, until its
-  power was cycled.
+  power was cycled.  `force=True` reads it, or any `Memory`, all the
+  same.
 - `set_limit_table()` replaces the active channel's limit table by the
   edit limits keys (p. 11-19, 11-20): EDITLIML, then SADD, the segment's
   type (LIMTSL, LIMTFL or LIMTSP), LIMS, LIMU, LIML and SDON a segment,
@@ -1981,20 +1982,27 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                 f" answered {answer!r}"
             ) from error
 
-    def read_memory(self, memory: Memory, *, words: range | None = None) -> bytes:
+    def read_memory(
+        self, memory: Memory, *, words: range | None = None, force: bool = False
+    ) -> bytes:
         """The bytes of `memory`, one of `READABLE_MEMORY`: all of it, or
         the words `words` counts from 0.  A word is `memory.word_bytes`
         bytes, the high one first.  Each word is `PEEL n;PEEK;OUTPACTI;`
         with n its bus address, in a message of its own, answered before
         the next is sent; the error queue is read after the first word
-        and after the last.  Nothing is written to the memory.  Raises
-        `ValueError`, before anything is sent, for a memory that is not
-        one of `READABLE_MEMORY` or words not within it, and for an
-        answer that is not one whole number a word holds, naming its
-        address; `InstrumentError` if the analyzer reports an error;
-        `TimeoutError`, after a device clear, if an answer does not
-        come."""
-        if memory not in READABLE_MEMORY:
+        and after the last.  Nothing is written to the memory.
+
+        With `force`, any `Memory` is read, `CMOS_RAM` or one the caller
+        makes: a read outside `READABLE_MEMORY` may do something, and one
+        of the CMOS RAM hung an 8753A until its power was cycled.
+
+        Raises `ValueError`, before anything is sent, for a memory that
+        is not one of `READABLE_MEMORY`, unless forced, or words not
+        within it, and for an answer that is not one whole number a word
+        holds, naming its address; `InstrumentError` if the analyzer
+        reports an error; `TimeoutError`, after a device clear, if an
+        answer does not come."""
+        if not force and memory not in READABLE_MEMORY:
             raise ValueError(
                 f"{memory.name} at {memory.addresses.start:#x}: not one of "
                 + ", ".join(allowed.name for allowed in READABLE_MEMORY)
