@@ -21,22 +21,13 @@ tests/e5810a/ has copies.  Nothing here uses VXI-11.
   the page), `responsearea` (the history shown; empty here) and `instrcmd`
   (empty).  The answer is the same page with the list filled in.
 
-Tried on a gateway with two instruments on its bus, an hour after a
-third had been unplugged: listed() and find() each answered within 0.3 s
-with the two.  So the list is of the bus as it is, not as a scan once left
-it, and whether find()'s request starts a scan of its own is not
-established (the page's JavaScript also writes "Looking for
-instruments..." into `responsearea` first).  A scan addresses every
-address of the bus, which disturbs whatever else is using it.  Not tried:
-a bus with no instrument on it.
-
-Also to check: the client table with no client, with several, and with a
-lock held (one row, with an empty lock, is all that was seen); that a
-plain GET of the instruments page drives nothing (its hidden
-`whichbutton` holds the last action).
+Whether find()'s request starts a scan of the bus is not established.  A scan
+addresses every address of the bus, which disturbs whatever else is using it.
 
 The other buttons of the page (`*IDN?`, device clear, send, query, read
 STB, clear all pending operations) are not here.
+
+Testing: docs/testing/e5810a.md.
 """
 
 import argparse
