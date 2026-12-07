@@ -42,6 +42,7 @@ pyvisa (it was used there with python-vxi11); bench/hp_436a.py.
 """
 
 import time
+from dataclasses import dataclass
 from enum import IntEnum
 from typing import Self
 
@@ -170,15 +171,13 @@ class HP436A(Connection):
             if time.time() >= timeout_at:
                 raise TimeoutError()
             self.write_bytes(b"Z1T")
-            (_, _, _, _, mantissa, _) = self._reading()
-            if abs(mantissa) <= 2:
+            if abs(self._reading().mantissa) <= 2:
                 break
         while True:
             if time.time() >= timeout_at:
                 raise TimeoutError()
             self.write_bytes(b"9+AI")
-            (_, status, _, _, _, _) = self._reading()
-            if status < self.StatusOutput.AutoZeroNormalRange1:
+            if self._reading().status < self.StatusOutput.AutoZeroNormalRange1:
                 break
 
     def read_with_settling_dBm(self, *, timeout_s: float = 100.0) -> float:
@@ -189,19 +188,18 @@ class HP436A(Connection):
         timeout_at = time.time() + timeout_s
         # Following Figure 3-8 of 436A Power Meter Operating and Service Manual.
         self.write_bytes(b"9D+V")
-        (_, _, range_, _, mantissa, _) = self._reading()
+        last = self._reading()
         while True:
-            last_mantissa = mantissa
             if time.time() >= timeout_at:
                 raise TimeoutError()
             self.write_bytes(b"9D+V")
-            if range_ == self.RangeOutput.Range1:
+            if last.range == self.RangeOutput.Range1:
                 time.sleep(4.0)
             settled = self._reading()
-            (value, _, range_, _, mantissa, _) = settled
-            if abs(last_mantissa - mantissa) <= 1:
+            if abs(last.mantissa - settled.mantissa) <= 1:
                 self._check(settled, self.ModeOutput.dBm)
-                return value
+                return settled.value
+            last = settled
 
     def set_range(self, range: Range) -> None:
         self._write_byte(range.value)
@@ -228,9 +226,11 @@ class HP436A(Connection):
         return self.ParseMessage(self._read())
 
     def _check(self, reading: "Reading", mode: "HP436A.ModeOutput | None") -> None:
-        (_, status, _, has, _, _) = reading
-        if status != self.StatusOutput.MeasurementValid or mode not in (None, has):
-            raise InvalidReading(self.resource_name, status, has, mode)
+        if reading.status != self.StatusOutput.MeasurementValid or mode not in (
+            None,
+            reading.mode,
+        ):
+            raise InvalidReading(self.resource_name, reading.status, reading.mode, mode)
 
     @classmethod
     def ParseMessage(cls, b: bytes) -> "Reading":
@@ -251,16 +251,25 @@ class HP436A(Connection):
             exponent = float(b[EXPONENT_AT:TERMINATOR_AT])
         except ValueError as error:
             raise BadMessage(b) from error
-        value = mantissa * (10**exponent)
-        return (value, status, range_, mode, mantissa, exponent)
+        return Reading(
+            value=mantissa * (10**exponent),
+            status=status,
+            range=range_,
+            mode=mode,
+            mantissa=mantissa,
+            exponent=exponent,
+        )
 
 
-# A parsed output message: (value, status, range, mode, mantissa, exponent).
-Reading = tuple[
-    float,
-    HP436A.StatusOutput,
-    HP436A.RangeOutput,
-    HP436A.ModeOutput,
-    float,
-    float,
-]
+@dataclass(frozen=True)
+class Reading:
+    """A parsed output message."""
+
+    # The measurement, mantissa * 10**exponent, in the mode's unit.
+    value: float
+    status: HP436A.StatusOutput
+    range: HP436A.RangeOutput
+    mode: HP436A.ModeOutput
+    # The four digits displayed, signed, and the power of ten they take.
+    mantissa: float
+    exponent: float
