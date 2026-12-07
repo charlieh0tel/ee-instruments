@@ -47,62 +47,11 @@ MAX_FREQUENCY_HZ gives, 2.5 MHz, and 200 kHz from 12288 points (user's
 guide, page 57): it is left to the generator, which queues -221, sets the
 most it takes and so raises ScpiError.
 
-Tried on a 33120A (firmware 8.0-5.0-1.0) through an 82357B, by what the
-generator read back and by its output on an oscilloscope (MSO-X 4054A,
-1 Mohm):
+For a square wave the SYNC signal stays on with set_sync(False), which reads
+back off.  A held output of a downloaded waveform sits at the level of its
+first point.
 
-- set_waveform() and waveform() of every function, in volts peak to peak,
-  volts RMS and dBm, into 50 ohm and high impedance, with an offset and
-  with a square wave's duty cycle of 30%;
-- set_output(False) and output() for a sine at 1 kHz, 1.5 MHz (a burst
-  count of 2) and 4.5 MHz (5) and for a triangle, then set_output(True);
-  the refusals at 10 MHz and for noise;
-- on the oscilloscope: a sine, a square wave of 30% duty cycle, a
-  triangle with an offset, a ramp and DC each measured as set, 100 Hz to
-  15 MHz; 0.5 Vpp set for 50 ohm measured 1.04 Vpp into 1 Mohm; a held
-  output was at its offset, 0.2 V, with no signal, and the signal was
-  back after set_output(True);
-- set_waveform() of a held output, the oscilloscope armed for a signal:
-  none for a sine, triangle or ramp, 100 Hz to 4.5 MHz, in volts peak to
-  peak and dBm, and the output still held; with APPLy and the burst set
-  again the signal showed for 40 to 100 ms;
-- set_sync() and sync(), and the SYNC terminal on the oscilloscope
-  (50 ohm): on, 0 to 1.8 V at the waveform's frequency, of 50% duty cycle
-  for a sine and a triangle, of the square wave's own (30%), and one
-  narrow pulse a cycle for the built-in SINC; off, a steady level for a
-  sine, triangle, ramp and SINC.  A steady level for noise, DC and a
-  held output;
-- for a square wave the SYNC signal stays with OUTP:SYNC OFF, which
-  reads back off: at 100 Hz, 1 kHz, 1 MHz and 10 MHz, turned off before
-  or after the square wave was selected, by APPLy or FUNC:SHAP, and
-  after *RST; it stops when another function is selected.  The same
-  through an 82357A;
-- download_arbitrary() of 8, 100, 12000 and 16000 points (0.3, 0.4, 5.7
-  and 7.5 s), with VOLATILE selected and output: a pulse of 25% at 2 Vpp
-  measured 25% and 2.1 Vpp, the next download replaced it on the output,
-  and points of -0.5 and +0.5 made half the amplitude.  While the output
-  was held, no signal: it sat at the level of the first point;
-- 16000 points at 1 MHz queued -221, "Settings conflict; frequency has
-  been adjusted", and left 200 kHz; 12000 points took 2.5 MHz and not
-  3 MHz;
-- select_arbitrary() of SINC and VOLATILE, arbitrary() and
-  arbitrary_names(); a name not in memory queues +785, "Specified arb
-  waveform does not exist"; a download of 7 points sent raw queues +790
-  and empties volatile memory;
-- `APPL:SIN 20e6,0.1,0` queues -222, "Data out of range; frequency", and
-  `VOLT:OFFS 5` at 0.1 Vpp -221, "Settings conflict; offset has been
-  adjusted"; each raised as ScpiError.
-
-- through an 82357A: store_arbitrary() under two names, the second
-  store under a name replacing the first (100 points, then 16000);
-  arbitrary_names() listed each and four places were free again after
-  delete_arbitrary() of both.  A store takes up to 2.4 s.  With nothing
-  in volatile memory a store queues +780, "VOLATILE arb waveform has
-  not been loaded"; deleting the waveform selected, though the function
-  was a sine, +787, "Cannot delete the currently selected arb
-  waveform"; deleting a name not in memory, +785.
-
-Not tried: through the gateway.
+Testing: docs/testing/hp_33120a.md.
 """
 
 import math
