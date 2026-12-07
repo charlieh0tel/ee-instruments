@@ -9,12 +9,20 @@ and `10ms` are refused, since `m` alone could be milli or meters.  The
 value is `float`'s of the number with the prefix's exponent, so `1.5M` is
 exactly `1.5e6`.
 
+`arguments` is what a command gives its parser: the command line, with
+a negative number joined to the option before it, `--start -10n` as
+`--start=-10n`.  argparse alone takes `-10` after an option and takes
+`-10n`, `-10e-9` and `-5,5` for options.
+
 An option whose unit is not a base unit (`--mhz`, a width in ns, a
 percentage, dBm) stays a `float`: a prefix on it would scale a unit
 already scaled, or read as another unit (`10m` dBm as 10 mW).
 """
 
 import argparse
+import re
+import sys
+from collections.abc import Sequence
 
 US_PER_S = 1e6
 NS_PER_S = 1e9
@@ -30,6 +38,14 @@ SI_EPILOG = (
     f"prefix, one of {' '.join(SI_EXPONENTS)}: 300M, 10n.  Case matters (1m is"
     " 0.001) and\nno unit follows it."
 )
+
+
+# How a negative number starts: an argument that is one, or a list of
+# them, and no option.
+NEGATIVE_NUMBER = re.compile(r"-\.?[0-9]")
+# The start of a long option, its value's separator, and the argument
+# after which none is an option.
+LONG_OPTION, OPTION_VALUE, END_OF_OPTIONS = "--", "=", "--"
 
 
 class SINumberError(argparse.ArgumentTypeError, ValueError):
@@ -51,3 +67,26 @@ def si_number(text: str) -> float:
                 f" prefix after it ({' '.join(SI_EXPONENTS)}; case matters, no"
                 " space, no unit)"
             ) from None
+
+
+def arguments(argv: Sequence[str] | None = None) -> list[str]:
+    """`argv`, the command line's by default, for `parse_args`: an argument
+    that starts as a negative number, straight after a long option given
+    without a value, is joined to it as its value.  Arguments after `--`
+    are left alone, so a negative positional still goes after `--`; an
+    option that takes no value must not come straight before one."""
+    joined: list[str] = []
+    given = sys.argv[1:] if argv is None else argv
+    for at, argument in enumerate(given):
+        if argument == END_OF_OPTIONS:
+            return [*joined, *given[at:]]
+        option = joined[-1] if joined else ""
+        if (
+            NEGATIVE_NUMBER.match(argument)
+            and option.startswith(LONG_OPTION)
+            and OPTION_VALUE not in option
+        ):
+            joined[-1] = f"{option}{OPTION_VALUE}{argument}"
+        else:
+            joined.append(argument)
+    return joined

@@ -1,11 +1,17 @@
-"""units: a number with an SI prefix."""
+"""units: a number with an SI prefix, and a negative one after its option."""
 
 import argparse
 import math
 
 import pytest
 
-from ee_instruments.units import SI_EPILOG, SI_EXPONENTS, SINumberError, si_number
+from ee_instruments.units import (
+    SI_EPILOG,
+    SI_EXPONENTS,
+    SINumberError,
+    arguments,
+    si_number,
+)
 
 
 @pytest.mark.parametrize(
@@ -120,3 +126,51 @@ def test_argparse_prints_what_is_accepted(capsys: pytest.CaptureFixture[str]) ->
         " with at most one SI prefix after it (G M k m u n p; case matters, no"
         " space, no unit)"
     )
+
+
+@pytest.mark.parametrize(
+    "number", ["-10n", "-10e-9", "-10", "-.5", "-1.5,1.5", "-10:1:-1"]
+)
+def test_a_negative_number_is_joined_to_the_long_option_before_it(number: str) -> None:
+    assert arguments(["verb", "--start", number, "--stop", "30n"]) == [
+        "verb",
+        f"--start={number}",
+        "--stop",
+        "30n",
+    ]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--start", "10n"],
+        ["--start", "-o"],
+        ["--start", "--stop"],
+        ["--start", "-inf"],
+        ["--start=1", "-10n"],
+        ["-s", "-10n"],
+        ["verb", "-10n"],
+        ["-10n"],
+        ["--start", "--", "-10n"],
+        ["--", "--start", "-10n"],
+        [],
+    ],
+)
+def test_other_arguments_are_left_as_they_are(argv: list[str]) -> None:
+    assert arguments(argv) == argv
+
+
+def test_the_command_lines_arguments_are_the_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sys.argv", ["command", "--start", "-10n"])
+    assert arguments() == ["--start=-10n"]
+
+
+@pytest.mark.parametrize("number", ["-10n", "-10e-9", "-10"])
+def test_argparse_takes_a_negative_number_after_an_option(number: str) -> None:
+    parser = argparse.ArgumentParser(prog="command")
+    parser.add_argument("--start", type=si_number)
+    parser.add_argument("--log", action="store_true")
+    argv = ["--log", "--start", number]
+    assert parser.parse_args(arguments(argv)).start == si_number(number)

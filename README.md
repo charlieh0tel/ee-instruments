@@ -97,7 +97,8 @@ to check is in `docs/testing/<module>.md`.
 - **tic** -- `TimeIntervalCounter`, the base of the time-interval counters
 - **touchstone** -- writes Touchstone `.s1p` and `.s2p` files
 - **units** -- scale factors between units of time; `si_number`, the
-  argparse type of a number with an SI prefix
+  argparse type of a number with an SI prefix; `arguments`, the command
+  line with a negative number joined to its option
 
 [bench/](bench/) has a script for most instruments that exercises it on
 the bench (`uv run python bench/hp_436a.py [RESOURCE]`); the drivers' tests
@@ -118,7 +119,9 @@ bench's as its default.
 
 A number of hertz, seconds, volts, amperes or ohms may end in an SI
 prefix, one of `G M k m u n p`: `--center 300M`, `--impedance 50,1M`,
-`--span 10n`.  Case matters (`1m` is 0.001) and no unit follows it.  dBm,
+`--span 10n`.  Case matters (`1m` is 0.001) and no unit follows it.  A
+negative number follows its option as any other does: `--start -10n`,
+`--levels -1.5,1.5`; a negative positional goes after `--`.  dBm,
 percentages, `--mhz`, widths in ns and bit rates are as each command's
 help says.
 

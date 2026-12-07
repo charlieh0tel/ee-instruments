@@ -45,7 +45,7 @@ from ee_instruments.scpi import (
     ScpiInstrument,
     resource_manager,
 )
-from ee_instruments.units import SI_EPILOG, si_number
+from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 # The address a supply ships at (user's guide, "Power-on checkout"), behind
 # the bench's gateway.
@@ -259,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("state", choices=sorted(ON_OFF))
     verb.set_defaults(act=_track)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments(argv))
     with HPE3631A(resource_manager(args.supply), args.supply) as supply:
         args.act(supply, args)
     return 0

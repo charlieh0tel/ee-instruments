@@ -55,7 +55,7 @@ from typing import Any, TypedDict
 from ee_instruments.canfd_eye_test import parse_rate
 from ee_instruments.keysight_mso import KeysightMSO
 from ee_instruments.scpi import resource_manager
-from ee_instruments.units import SI_EPILOG, si_number
+from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 CRC17_POLY = 0x1685B  # x^17+x^16+x^14+x^13+x^11+x^6+x^4+x^3+x+1, x^17 implicit
 GRAY = [0b000, 0b001, 0b011, 0b010, 0b110, 0b111, 0b101, 0b100]
@@ -370,7 +370,7 @@ def main() -> int:
         action="store_true",
         help="with --scope, stop any running eye test, then turn the wavegen off",
     )
-    args = ap.parse_args()
+    args = ap.parse_args(arguments())
 
     if not 0 <= args.id < 0x800:
         ap.error("--id must be 11 bits")

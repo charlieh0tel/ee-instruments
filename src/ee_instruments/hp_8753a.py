@@ -243,7 +243,7 @@ from ee_instruments.scpi import (
     resource_manager,
 )
 from ee_instruments.touchstone import check_frequencies, ports_of, touchstone
-from ee_instruments.units import SI_EPILOG, si_number
+from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 # The address it ships with (p. 11-8).
 FACTORY_ADDRESS = 16
@@ -3099,7 +3099,7 @@ def main(argv: list[str] | None = None) -> int:
         " say: a response calibration is not restored without it",
     )
     verb.set_defaults(act=_cal_restore)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments(argv))
     if (prepare := getattr(args, "prepare", None)) is not None:
         prepare(parser, args)
     with HP8753A(resource_manager(args.analyzer), args.analyzer) as vna:

@@ -208,6 +208,16 @@ def test_main_takes_an_si_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "INP2:IMP 1000000.0" in counter.written
 
 
+def test_main_takes_a_negative_level_after_its_option(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    counter = fake_counter()
+    argv = ["--levels", "-1.5,-500m", "--counter", "counter", *IMPEDANCE]
+    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    assert "INP1:LEV -1.5" in counter.written
+    assert "INP2:LEV -0.5" in counter.written
+
+
 def test_impedances_take_an_si_prefix_and_no_unit() -> None:
     assert tic_setup.parse_impedances("50,1M") == {1: 50.0, 2: 1e6}
     for text in ("50,1m", "50,1K", "50,1Mohm"):
