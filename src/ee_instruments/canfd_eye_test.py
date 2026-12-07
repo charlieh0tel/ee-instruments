@@ -61,6 +61,7 @@ from typing import TypedDict, TypeVar
 
 from ee_instruments.keysight_mso import Input, KeysightMSO
 from ee_instruments.scpi import resource_manager
+from ee_instruments.units import NS_PER_S, US_PER_S
 
 GLITCH_LEVEL = 0.7  # default glitch trigger level magnitude, V (Keysight's)
 NUM_BITS = 10  # sequencer tests the first 10 data-phase bits
@@ -131,7 +132,7 @@ def parse_window(text: str) -> Window:
     m = re.fullmatch(rf"\s*{NUMBER}\s*-\s*{NUMBER}\s*(?:ns)?\s*", text)
     if not m:
         raise argparse.ArgumentTypeError(f"bad window, want LO-HI in ns: {text!r}")
-    lo, hi = float(m.group(1)) * 1e-9, float(m.group(2)) * 1e-9
+    lo, hi = float(m.group(1)) / NS_PER_S, float(m.group(2)) / NS_PER_S
     if not 0 < lo < hi:
         raise argparse.ArgumentTypeError(f"need 0 < LO < HI: {text!r}")
     return lo, hi
@@ -180,7 +181,7 @@ def _region_lines(pair: int) -> list[str]:
 
 def us(seconds: float) -> str:
     """Seconds -> 'x.xx[x]E-06' in microseconds, at least two decimals."""
-    s = f"{seconds * 1e6:.4f}".rstrip("0")
+    s = f"{seconds * US_PER_S:.4f}".rstrip("0")
     whole, frac = s.split(".")
     return f"{whole}.{frac.ljust(2, '0')}E-06"
 
@@ -201,7 +202,7 @@ def _crc_delimiter(nominal: float, data: float, sp: float, dsp: float) -> float:
 
 def _ns(*seconds: float) -> str:
     """A width, or a range of widths, in whole nanoseconds."""
-    return "-".join(f"{s * 1e9:.0f}" for s in seconds) + " ns"
+    return "-".join(f"{s * NS_PER_S:.0f}" for s in seconds) + " ns"
 
 
 def _window_conflict(
@@ -277,7 +278,7 @@ def _build_mask(
         ":MTES:LOCK 1",
         ":MTES:SCAL:BIND OFF",
         ":MTES:SCAL:X1 0.0E-0",
-        f":MTES:SCAL:XDEL {xdel * 1e6:.4g}E-6",
+        f":MTES:SCAL:XDEL {xdel * US_PER_S:.4g}E-6",
         f":MTES:SCAL:Y1 {p['y1']}",
         f":MTES:SCAL:Y2 {p['y2']}",
         ":MTES:RMOD Forever",
@@ -645,7 +646,7 @@ def main() -> int:
         (outdir / name).write_bytes(text.encode("ascii"))
         print(outdir / name)
     print(
-        f"BRS trigger window {brs_min * 1e9:.1f}-{brs_max * 1e9:.1f} ns"
+        f"BRS trigger window {brs_min * NS_PER_S:.1f}-{brs_max * NS_PER_S:.1f} ns"
         + (" (--window)" if window else "")
         + ("" if args.level == GLITCH_LEVEL else f", level {args.level:g} V")
     )
