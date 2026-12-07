@@ -4,19 +4,6 @@ Written from the Operating and Programming Manual, 08753-99001, July 1988
 (third_party/hp/), chapter 11 and its appendixes A (key select codes) and
 B (HP-IB only commands).  Pages below are that manual's.
 
-Tried on an 8753A (`IDN?` revision 1.00, with an S-parameter test set)
-through an E5810A: identify, errors, state, stimulus (linear, by center
-and span, log), measure, average, sweep, marker (search and placing),
-autoscale, trace (a FORM2 array), grab, touchstone of one port and of two
-without correction, its refusal with correction off and the measurement
-put back after it, list-sweep and limit-table (each replacing a table
-already there, its segments counted by SEDI?), power-sweep, cw-time,
-limit-lines, limit-test, limit-results, `cal-kit --select`,
-save-register and recall-register, dump-state and restore-state (the
-learn string read after a recall and after a restore was the one saved).
-Not tried: any calibration (cal, cal-save, cal-restore, a kit
-definition, correction on), channel 2, and a timeout.
-
 The language is not SCPI.  A command is a key's mnemonic, a number or ON
 or OFF after it where it takes one, and a semicolon; `?` after a mnemonic
 reads it (p. 11-14).  Numbers are sent without an exponent, which the
@@ -170,96 +157,12 @@ restore_learn_string().  The front panel can change it unseen.  The
 command opens the analyzer anew each run, so it never knows the channel
 and `state` does not print one.
 
-Seen on the 8753A: OUTPERRO answers the number, a space, a comma and the
-text in quotes, in one message (`11 ,"CAUTION: SWEEP TIME INCREASED"`); a
-FORM2 array is as assumed (high byte first, the length counting bytes),
-and the device clear after it disturbs nothing; `OPC?;NOOP;` answers once
-settings are done; OUTPPLOT sends about 5 kB with nothing asked; a read
-with nothing to say queues 31, "CAUTION: ADDRESSED TO TALK WITH NOTHING TO
-SAY", so open() makes none; a limit table is tested in a linear sweep
-with each point's result and limits read back; POIN? in a list sweep
-answers the list's total; the learn string is 2262 bytes and INPULEAS
-takes it back as OUTPLEAS sent it.
-
-The manual does not say, so still to check on an instrument:
-- what separates the numbers of an ASCII array, and whether each line ends
-  the message; arrays are read message by message until all the numbers
-  are in, and split wherever a number ends;
-- whether an unknown mnemonic queues an error or only sets the syntax
-  error bit, and whether reading ESR clears that bit;
-- what SEAMAX, SEAMIN and OUTPMARK do with no marker on;
-- whether OUTPLIML answers with limit testing off, and with how many
-  points, in a list frequency sweep;
-- whether `SEDI 30;SEDI?;` answers 1 for a frequency list of no segments
-  as well as for one of one, as a limit table's does (1 was seen, of a
-  list with none or one), and what SDEL does to an empty frequency
-  list; whether POIN? in a list sweep answers the list's total (p. 3-4
-  says the points displayed are the total), as set_frequency_list()
-  expects;
-- whether STAR? and STOP? answer dBm in a power sweep and seconds, from 0
-  to the sweep time, in a CW time sweep, as appendix A's note 2 has their
-  ranges; whether a power sweep can go down, which set_power_sweep()
-  refuses; whether STAR above the stop it replaces is taken;
-- what RECAn of a register never saved does, and how long a save or a
-  recall with a calibration takes: REGISTER_TIMEOUT_S bounds each;
-- which of event status register B's bits 3 and 4 is which channel's
-  limit failure; whether OUTPLIMM answers four numbers, and what with no
-  marker on; whether LIMTSL, LIMTFL and LIMTSP are taken while a segment
-  is edited, as the example of p. 11-20 sends them, and whether a
-  stimulus value outside the sweep queues an error.
-- of the learn string: whether its count is of the bytes after the
-  header, and never above 3000; whether INPULEAS takes the header and
-  the count as OUTPLEAS sent them, in the message that names it, ended
-  by EOI with no semicolon after; whether FORM1 before it is needed, or
-  harmless; whether `OPC?;NOOP;` after it is answered only once the
-  state is in place, and how long that takes: LEARN_TIMEOUT_S bounds it;
-  whether one that is not taken queues an error; whether a state sent
-  presets the analyzer first, restarts the sweep, turns correction off
-  or changes the format; and whether one read from other firmware is
-  taken;
-- whether the user kit is CALKUSED (appendix A, p. 11-25) or CALKUSEK
-  (p. 5-12), and whether the kit queries answer 1 and 0 as appendix A
-  says;
-- whether a number after OFSL is ohm/s: the manual has ohm/ns or Gohm/s
-  (p. 5-34), Mohm/s (table 5-2) and a range to 1000 Tohm/s (appendix A),
-  and its example sends only 0;
-- what limits C1 to C3 have: appendix A's are not in the units sent, and
-  only C0 is checked;
-- which standard numbers a built-in kit has, of what type and in which
-  classes: the manual does not list them, and a kit file gives a type for
-  each standard it defines;
-- whether sending a standard's type again changes what is not sent: its
-  label;
-- whether the kit modified is still the one selected after KITD and
-  SAVEUSEK; define_kit() selects the user kit after them;
-- whether STANA is the male test port's open and short in a type N kit,
-  STANB being the female's (p. 11-22), and whether every other class of a
-  built-in kit has one standard, as the load's has there;
-- which letters the response class's standards have: the thru is STANC
-  with the type N kit (p. 11-22), and the short and the open are taken to
-  be STANA and STANB from the menu's order (figure 5-13); how a response
-  calibration's short or open is chosen by sex is not said;
-- whether OMII is waited for, and whether ISOD follows it as ISOLATION
-  DONE does on p. 5-24; it is sent with no wait, then ISOD with one;
-- whether a caution such as ADDITIONAL STANDARDS NEEDED is in the error
-  queue, where calibrate() looks after each step;
-- whether SAV1, SAV2 and RESPDONE leave correction on; calibrate() sends
-  CORRON after them and reads CORR? either way;
-- whether reading the error queue and ESR between a calibration's steps
-  disturbs it;
-- how an ASCII array is sent, which the manual does not say: each is sent
-  as INPUCALCnn, then in a message of its own its numbers parted by
-  commas, without exponents, ended by a semicolon; whether a message
-  of a 1601-point array, some 60 kB, is taken, and in how long:
-  ARRAY_TIMEOUT_S bounds each; and whether the device clear after one
-  that is not ends the transfer;
-- whether CALIS111? and the rest answer 1 only for the calibration in use
-  (p. 11-23), and whether the stimulus read with correction on is always
-  the calibration's;
-- whether SAVC turns correction on, and whether the sweep appendix B asks
-  for after it must come before CORRON, as restore_calibration() has it.
+A read with nothing to say queues 31, "CAUTION: ADDRESSED TO TALK WITH
+NOTHING TO SAY", so open() makes none.
 
 As a command, `hp_8753a VERB`: see main().
+
+Testing: docs/testing/hp_8753a.md.
 """
 
 import argparse
