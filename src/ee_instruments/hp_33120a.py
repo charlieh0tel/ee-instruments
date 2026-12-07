@@ -350,7 +350,7 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
 
     def set_sync(self, on: bool) -> None:
         """The SYNC terminal's output, on or off.  Off, a square wave's
-        SYNC signal stays all the same (see "Tried")."""
+        SYNC signal stays all the same (docs/testing/hp_33120a.md)."""
         self.set(SYNC.command(on))
 
     def sync(self) -> bool:
