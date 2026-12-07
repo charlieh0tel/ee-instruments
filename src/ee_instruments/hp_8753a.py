@@ -2001,7 +2001,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         within it, and for an answer that is not one whole number a word
         holds, naming its address; `InstrumentError` if the analyzer
         reports an error; `TimeoutError`, after a device clear, if an
-        answer does not come."""
+        answer does not come.  Each has a note of the address it was at."""
         if not force and memory not in READABLE_MEMORY:
             raise ValueError(
                 f"{memory.name} at {memory.addresses.start:#x}: not one of "
@@ -2023,10 +2023,20 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         data = bytearray()
         with self._bounded(self.TIMEOUT_S):
             for count, address in enumerate(addresses, start=1):
-                data += self._peek(address)[-memory.word_bytes :]
-                if count in (1, len(addresses)):
-                    self.check_errors("memory read failed")
-                elif count % PROGRESS_WORDS == 0:
+                try:
+                    data += self._peek(address)[-memory.word_bytes :]
+                    if count in (1, len(addresses)):
+                        self.check_errors("memory read failed")
+                except (
+                    TimeoutError,
+                    ValueError,
+                    InstrumentError,
+                    pyvisa.errors.VisaIOError,
+                ) as error:
+                    # Which word it was at, for a read that hangs.
+                    error.add_note(f"reading {memory.name} at {address:#x}")
+                    raise
+                if count % PROGRESS_WORDS == 0 and count != len(addresses):
                     logger.info(
                         "%s: %s: %d of %d words read",
                         self.resource_name,
