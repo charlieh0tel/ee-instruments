@@ -46,6 +46,7 @@ from pyvisa.resources import MessageBasedResource
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
+    INFINITY,
     INT,
     Codec,
     Mismatch,
@@ -86,9 +87,6 @@ RUN_BIT = 1 << 3
 # on what it acquired: after 20 segments, for 0.7 s, in which it refuses a
 # command (-221) and leaves a query unanswered.
 REMOTE_BIT = 1 << 4
-# What a :MEASure query answers when it cannot measure, e.g. with too little
-# of the waveform on screen.
-NO_RESULT = 9.9e37
 # :WAVeform:PREamble? fields.
 PREAMBLE_FIELDS = 10
 # Averages per acquisition :ACQuire:COUNt accepts.
@@ -1553,12 +1551,12 @@ class KeysightMSO(ScpiInstrument):
         self, channel: int, measure: Measurement, *options: str
     ) -> float:
         """The measurement on the channel's waveform, options before the
-        source; infinite when the scope cannot measure it (NO_RESULT, or its
-        negative)."""
+        source; infinite when the scope cannot measure it, as with too
+        little of the waveform on screen (`scpi.INFINITY`, or its negative)."""
         _check_channel(channel)
         options_string = ",".join([*options, f"CHAN{channel}"])
         v = float(self.query(f":MEAS:{measure}? {options_string}"))
-        return math.copysign(math.inf, v) if abs(v) >= NO_RESULT else v
+        return math.copysign(math.inf, v) if abs(v) >= INFINITY else v
 
     def edge(self, channel: int) -> Edge:
         """Top, base and 10-90% rise time of the channel's edge on screen."""
