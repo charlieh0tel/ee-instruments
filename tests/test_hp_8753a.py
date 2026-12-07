@@ -20,6 +20,8 @@ from ee_instruments.hp_8753a import (
     PRESET_TIMEOUT_S,
     REGISTER_TIMEOUT_S,
     CwTimeSweep,
+    GateShape,
+    GateState,
     LimitPoint,
     LimitResult,
     LimitSegment,
@@ -27,17 +29,24 @@ from ee_instruments.hp_8753a import (
     LimitType,
     ListSegment,
     MarkerState,
+    NotInstalled,
     PowerSweep,
     Search,
+    TimeSpan,
+    TransformMode,
+    TransformState,
+    Window,
     _block_payload,
     _block_points,
     _block_size,
     _check_learn_string,
     _cw_time_commands,
     _frequency_list_commands,
+    _gate_commands,
     _limit_table_commands,
     _power_sweep_commands,
     _stimulus_commands,
+    _transform_commands,
     comments,
     numbers,
     verdict,
@@ -2374,3 +2383,351 @@ def test_cli_limit_results_failures_only(
         "limit lines off, limit test on: fail",
         "124000000.0 fail -67.0 -73.0",
     ]
+
+
+# The time domain, Option 010.
+
+# What an analyzer without Option 010 queues for one of its functions.
+# The manual gives no error numbers; these are made up, not 0.
+NOT_INSTALLED = '99 ,"CAUTION: OPTIONAL FUNCTION; NOT INSTALLED"'
+GATE_NOT_ALLOWED = '98 ,"CAUTION: TRANSFORM, GATE NOT ALLOWED"'
+# The preset's time-domain display, -20 to 20 ns (table A-1).
+PRESET_TIME = TimeSpan.between(start_s=-20e-9, stop_s=20e-9)
+# The preset's gate, -10 to 10 ns and normal (table A-1), as read.
+GATE_ANSWERS = {"GATECENT": "0", "GATESPAN": "2E-08", "GATSNORM": "1"}
+
+
+def test_a_time_span_by_its_ends_is_its_center_and_span() -> None:
+    assert TimeSpan(center_s=0.0, span_s=40e-9) == PRESET_TIME
+    assert TimeSpan.between(start_s=10e-9, stop_s=0.0).span_s == -10e-9
+
+
+def test_the_mode_and_window_come_before_the_transform_and_the_span_after() -> None:
+    assert _transform_commands(
+        on=True, mode=TransformMode.LOW_PASS_STEP, span=PRESET_TIME, window=1e-9
+    ) == ["LOWPSTEP", "WINDOW 0.000000001", "TIMDTRANON", "CENT 0.0", "SPAN 0.00000004"]
+    assert _transform_commands(
+        on=False, mode=None, span=None, window=Window.MAXIMUM
+    ) == ["WINDMAXI", "TIMDTRANOFF"]
+    assert _transform_commands(on=True, mode=None, span=None, window=None) == [
+        "TIMDTRANON"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("mode", "mnemonic"),
+    [
+        (TransformMode.BANDPASS, "BANDPASS"),
+        (TransformMode.LOW_PASS_IMPULSE, "LOWPIMPU"),
+        (TransformMode.LOW_PASS_STEP, "LOWPSTEP"),
+    ],
+)
+def test_each_transform_mode(mode: TransformMode, mnemonic: str) -> None:
+    sent = _transform_commands(on=False, mode=mode, span=None, window=None)
+    assert sent == [mnemonic, "TIMDTRANOFF"]
+
+
+@pytest.mark.parametrize(
+    ("window", "mnemonic"),
+    [
+        (Window.MINIMUM, "WINDMINI"),
+        (Window.NORMAL, "WINDNORM"),
+        (Window.MAXIMUM, "WINDMAXI"),
+    ],
+)
+def test_each_window(window: Window, mnemonic: str) -> None:
+    sent = _transform_commands(on=False, mode=None, span=None, window=window)
+    assert sent == [mnemonic, "TIMDTRANOFF"]
+
+
+def linear() -> tuple[HP8753A, Fake8753A]:
+    """An analyzer in a linear frequency sweep."""
+    vna, resource = analyzer()
+    resource.answers["LINFREQ"] = "1"
+    return vna, resource
+
+
+def test_set_transform_reads_the_sweep_then_sends_waits_and_checks() -> None:
+    vna, resource = linear()
+    since = len(resource.written)
+    vna.set_transform(on=True, mode=TransformMode.BANDPASS, span=PRESET_TIME)
+    assert sent(resource, since) == [
+        "LINFREQ?;",
+        "BANDPASS;",
+        "TIMDTRANON;",
+        "CENT 0.0;",
+        "SPAN 0.00000004;",
+        *CHECKED,
+    ]
+
+
+def test_the_transform_off_reads_no_sweep() -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    vna.set_transform(on=False)
+    assert sent(resource, since) == ["TIMDTRANOFF;", *CHECKED]
+
+
+@pytest.mark.parametrize("mnemonic", ["LOGFREQ", "LISFREQ", "POWS", "CWTIME"])
+def test_the_transform_on_in_another_sweep_raises_before_a_setting_is_sent(
+    mnemonic: str,
+) -> None:
+    vna, resource = analyzer()
+    resource.answers[mnemonic] = "1"
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="the transform in a .* sweep: not linear"):
+        vna.set_transform(on=True)
+    assert all(command.endswith("?;") for command in sent(resource, since))
+
+
+@pytest.mark.parametrize(
+    ("settings", "match"),
+    [
+        ({"on": False, "span": PRESET_TIME}, "for the transform on"),
+        ({"on": True, "span": TimeSpan(center_s=0.0, span_s=0.0)}, "not positive"),
+        ({"on": True, "span": TimeSpan(center_s=0.0, span_s=-1e-9)}, "not positive"),
+        ({"on": True, "window": 0.0}, "not positive"),
+        ({"on": True, "window": -1e-9}, "not positive"),
+        ({"on": True, "window": float("nan")}, "not positive"),
+        (
+            {"on": True, "span": TimeSpan(center_s=float("inf"), span_s=1e-9)},
+            "not a finite number",
+        ),
+    ],
+)
+def test_a_transform_the_analyzer_would_not_take_raises_before_sending(
+    settings: dict[str, Any], match: str
+) -> None:
+    vna, resource = linear()
+    since = len(resource.written)
+    with pytest.raises(ValueError, match=match):
+        vna.set_transform(**settings)
+    assert sent(resource, since) == []
+
+
+def test_without_option_010_a_setter_raises_not_installed() -> None:
+    vna, resource = linear()
+    resource.refused["TIMDTRAN"] = NOT_INSTALLED
+    with pytest.raises(NotInstalled, match="Option 010") as raised:
+        vna.set_transform(on=True)
+    assert raised.value.errors == [NOT_INSTALLED]
+    assert isinstance(raised.value, InstrumentError)
+    resource.refused = {"GATEO": NOT_INSTALLED}
+    with pytest.raises(NotInstalled):
+        vna.set_gate(on=False)
+    resource.refused = {"SETF": NOT_INSTALLED}
+    with pytest.raises(NotInstalled):
+        vna.set_low_pass_frequencies()
+
+
+def test_another_refusal_is_not_not_installed() -> None:
+    vna, resource = linear()
+    resource.refused["TIMDTRAN"] = GATE_NOT_ALLOWED
+    with pytest.raises(InstrumentError, match="GATE NOT ALLOWED") as raised:
+        vna.set_transform(on=True)
+    assert not isinstance(raised.value, NotInstalled)
+
+
+def test_transform_is_the_mode_and_the_window_width() -> None:
+    vna, resource = analyzer()
+    resource.answers.update({"LOWPSTEP": "1", "WINDOW": "  1.480000000000000E-09"})
+    assert vna.transform() == TransformState(
+        mode=TransformMode.LOW_PASS_STEP, window_s=1.48e-9
+    )
+    assert "TIMDTRAN?;" not in resource.written
+
+
+def test_transform_with_no_mode_selected_raises() -> None:
+    vna, resource = analyzer()
+    resource.answers["WINDOW"] = "1E-9"
+    with pytest.raises(ValueError, match="none of BANDPASS, LOWPIMPU, LOWPSTEP"):
+        vna.transform()
+
+
+def test_set_low_pass_frequencies_is_setf() -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    vna.set_low_pass_frequencies()
+    assert sent(resource, since) == ["SETF;", *CHECKED]
+
+
+def test_the_gates_shape_and_span_come_before_it_is_turned_on() -> None:
+    gate = TimeSpan.between(start_s=-10e-9, stop_s=10e-9)
+    assert _gate_commands(on=True, span=gate, shape=GateShape.WIDE) == [
+        "GATSWIDE",
+        "GATECENT 0.0",
+        "GATESPAN 0.00000002",
+        "GATEOON",
+    ]
+    assert _gate_commands(on=False, span=None, shape=None) == ["GATEOOFF"]
+
+
+@pytest.mark.parametrize(
+    ("shape", "mnemonic"),
+    [
+        (GateShape.MINIMUM, "GATSMINI"),
+        (GateShape.NORMAL, "GATSNORM"),
+        (GateShape.WIDE, "GATSWIDE"),
+        (GateShape.MAXIMUM, "GATSMAXI"),
+    ],
+)
+def test_each_gate_shape(shape: GateShape, mnemonic: str) -> None:
+    assert _gate_commands(on=False, span=None, shape=shape) == [mnemonic, "GATEOOFF"]
+
+
+def test_a_negative_gate_span_is_taken_and_one_of_zero_is_not() -> None:
+    vna, resource = analyzer()
+    since = len(resource.written)
+    vna.set_gate(on=True, span=TimeSpan(center_s=5e-9, span_s=-2e-9))
+    assert sent(resource, since) == [
+        "GATECENT 0.000000005;",
+        "GATESPAN -0.000000002;",
+        "GATEOON;",
+        *CHECKED,
+    ]
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="gate span of 0"):
+        vna.set_gate(on=True, span=TimeSpan(center_s=5e-9, span_s=0.0))
+    with pytest.raises(ValueError, match="not a finite number"):
+        vna.set_gate(on=True, span=TimeSpan(center_s=float("nan"), span_s=1e-9))
+    assert sent(resource, since) == []
+
+
+def test_gate_reads_what_the_analyzer_has() -> None:
+    vna, resource = analyzer()
+    resource.answers.update(
+        {
+            "GATEO": "1",
+            "GATECENT": "  5.000000000000000E-09",
+            "GATESPAN": " -2.000000000000000E-09",
+            "GATSMAXI": "1",
+        }
+    )
+    assert vna.gate() == GateState(
+        on=True,
+        span=TimeSpan(center_s=5e-9, span_s=-2e-9),
+        shape=GateShape.MAXIMUM,
+    )
+
+
+def test_cli_time_domain(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = Fake8753A()
+    resource.answers.update({"LINFREQ": "1", "BANDPASS": "1", "WINDOW": "6.4E-10"})
+    cli(
+        monkeypatch,
+        *("time-domain", "on", "--mode", "bandpass", "--window", "normal"),
+        *("--start", "0", "--stop", "4e-8"),
+        resource=resource,
+    )
+    assert resource.written == [
+        "LINFREQ?;",
+        "BANDPASS;",
+        "WINDNORM;",
+        "TIMDTRANON;",
+        "CENT 0.00000002;",
+        "SPAN 0.00000004;",
+        *CHECKED,
+        "BANDPASS?;",
+        "WINDOW?;",
+    ]
+    expected = TransformState(mode=TransformMode.BANDPASS, window_s=6.4e-10)
+    assert capsys.readouterr().out == f"{expected}\n"
+
+
+def test_cli_time_domain_off_with_a_window_in_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = Fake8753A()
+    resource.answers.update({"BANDPASS": "1", "WINDOW": "1E-9"})
+    cli(monkeypatch, "time-domain", "off", "--window", "1e-9", resource=resource)
+    assert resource.written[:3] == ["WINDOW 0.000000001;", "TIMDTRANOFF;", CHECKED[0]]
+
+
+def test_cli_time_domain_alone_only_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = Fake8753A()
+    resource.answers.update({"BANDPASS": "1", "WINDOW": "1E-9"})
+    cli(monkeypatch, "time-domain", resource=resource)
+    assert resource.written == ["BANDPASS?;", "WINDOW?;"]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["time-domain", "--mode", "bandpass"],
+        ["time-domain", "--start", "0", "--stop", "1e-9"],
+        ["time-domain", "on", "--start", "0"],
+        ["gate", "--shape", "wide"],
+        ["gate", "on", "--center", "0"],
+    ],
+)
+def test_cli_time_domain_and_gate_refuse_settings_they_cannot_make(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    resource = Fake8753A()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(SystemExit, match="give"):
+        hp_8753a.main(argv)
+    assert resource.written == OPENED
+
+
+@pytest.mark.parametrize("window", ["wide", "1e-9s"])
+def test_cli_time_domain_refuses_a_window_it_cannot_read(
+    monkeypatch: pytest.MonkeyPatch, window: str
+) -> None:
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(Fake8753A())
+    )
+    with pytest.raises(SystemExit):
+        hp_8753a.main(["time-domain", "on", "--window", window])
+
+
+def test_cli_gate(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = Fake8753A()
+    resource.answers.update({**GATE_ANSWERS, "GATEO": "1"})
+    cli(
+        monkeypatch,
+        *("gate", "on", "--shape", "normal", "--center", "0", "--span", "2e-8"),
+        resource=resource,
+    )
+    assert resource.written == [
+        "GATSNORM;",
+        "GATECENT 0.0;",
+        "GATESPAN 0.00000002;",
+        "GATEOON;",
+        *CHECKED,
+        "GATEO?;",
+        "GATECENT?;",
+        "GATESPAN?;",
+        "GATSMINI?;",
+        "GATSNORM?;",
+    ]
+    expected = GateState(
+        on=True, span=TimeSpan(center_s=0.0, span_s=2e-8), shape=GateShape.NORMAL
+    )
+    assert capsys.readouterr().out == f"{expected}\n"
+
+
+def test_cli_gate_by_its_ends_negative_if_they_are_reversed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = Fake8753A()
+    resource.answers.update(GATE_ANSWERS)
+    cli(monkeypatch, "gate", "off", "--start", "1e-8", "--stop", "0", resource=resource)
+    assert resource.written[:3] == [
+        "GATECENT 0.000000005;",
+        "GATESPAN -0.00000001;",
+        "GATEOOFF;",
+    ]
+
+
+def test_cli_low_pass_frequencies(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = Fake8753A()
+    resource.answers.update(PRESET_ANSWERS)
+    cli(monkeypatch, "low-pass-frequencies", resource=resource)
+    assert resource.written[:4] == ["SETF;", *CHECKED]

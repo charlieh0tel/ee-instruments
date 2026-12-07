@@ -234,12 +234,14 @@ trigger window is derived, what was verified on the scope) and
 
 - **hp_8753a** -- the HP 8753A.  Settings are of the active channel
   (`channel 1|2`).  Not tried on an analyzer: `cal`, `cal-save`,
-  `cal-restore` and `cal-kit` with a kit file.
+  `cal-restore`, `cal-kit` with a kit file, and the time domain
+  (Option 010).
   - State: `identify`, `errors`, `preset`, `state`, `save-register`,
     `recall-register`, `dump-state`, `restore-state`
-  - Stimulus: `stimulus`, `list-sweep`, `power-sweep`, `cw-time`
+  - Stimulus: `stimulus`, `list-sweep`, `power-sweep`, `cw-time`,
+    `low-pass-frequencies`
   - Measurement: `measure`, `autoscale`, `average`, `correction`,
-    `trigger`, `sweep`, `marker`, `trace`
+    `trigger`, `sweep`, `marker`, `trace`, `time-domain`, `gate`
   - Limits: `limit-table`, `limit-lines`, `limit-test`, `limit-results`
   - `grab [FILE]` writes the display as SVG, drawn from the HP-GL the
     analyzer plots
