@@ -24,6 +24,14 @@ CI also type-checks with mypy (configured in `pyproject.toml`):
 uv run mypy
 ```
 
+The package's documentation is its docstrings, which CI builds with
+[pdoc](https://pdoc.dev) and publishes from main to
+<https://charlieh0tel.github.io/ee-instruments/>.  To build it here:
+
+```sh
+uv run pdoc ee_instruments --output-directory site
+```
+
 The modules are the `ee_instruments` package (`src/ee_instruments/`); each
 module with a `main` is also a command of the same name. Run commands through
 uv, which creates/updates `.venv` as needed:
@@ -39,10 +47,10 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
 
 ## Instruments
 
-Each module, in a line; [docs/modules.md](docs/modules.md) says what each
-does, and a module's docstring the rest.  What each driver was tried on,
-what was seen and what is still to check is in
-`docs/testing/<module>.md`.
+Each module, in a line; its docstring, in the
+[documentation](https://charlieh0tel.github.io/ee-instruments/), says what
+it does.  What each driver was tried on, what was seen and what is still
+to check is in `docs/testing/<module>.md`.
 
 - **agilent-82357** -- the Agilent 82357A/82357B USB/GPIB adapters' pyvisa
   backend and `agilent_82357` command; a dependency, [its own
