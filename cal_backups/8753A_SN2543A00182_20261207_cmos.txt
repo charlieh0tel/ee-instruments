@@ -1,0 +1,35 @@
+HP 8753A battery-backed CMOS RAM dump
+
+Instrument:   HEWLETT PACKARD,8753A,0,1.00  (IDN?); serial number 2543A00182
+              (from its EEPROM); an S-parameter test set connected
+Interface:    E5810 LAN/GPIB gateway, gpib0,16 (VXI-11)
+Read:         2026-12-07, with `hp_8753a dump-ram --force`: the sweep held
+              (HOLD), then word w by "PEEL n;PEEK;OUTPACTI;" with
+              n = 393216 + 2 * w (0x60000 + 2 * w, in decimal), each answer
+              a 16-bit word, written high byte first; then the sweep put
+              back (CONT).  6240 words in about 12 minutes.  The error queue
+              was empty after, and the stimulus unchanged.  Read once.
+File:         8753A_SN2543A00182_20261207_cmos.bin, 16384 bytes; a byte's offset is its address less
+              0x60000
+sha256:       e7ed5c7907ba6e99bd66a6ea3bf76aa23455df928b109c4c155240c93f3ae309
+
+Not read:     0x601C0 to 0x610FF, the firmware's task stacks.  Offsets
+              0x01C0 to 0x10FF of the file are 0xFF, written as filler:
+              they are not the memory's contents.  0xFF is also a value
+              the memory has elsewhere.
+
+PEEL and PEEK are not in HP's manuals; they are the revision 1.00
+firmware's.  Nothing was written: the firmware's POKE was not sent.  An
+earlier read of all of the RAM, the task stacks included and the sweep
+running, hung the analyzer until its power was cycled
+(docs/testing/hp_8753a.md).
+
+Contents known, as offsets into the file:
+
+  0000 - 0001  0x0804
+  0002 - 0005  "REG1" in ASCII
+  00A4         the option mask: 10 (options 002 and 010)
+
+The rest is not decoded here.
+
+Restore: not tried, and none is offered by `hp_8753a`.
