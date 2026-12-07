@@ -1,7 +1,7 @@
 """Measure RF power with a 436A, corrected by the sensor's cal factor.
 
-  measure_power --sensor rf_sensors/sensors/<model>_SN<serial>.toml --mhz F
-      [--meter RESOURCE] [--readings N] [--zero] [--strict]
+    measure_power --sensor rf_sensors/sensors/<model>_SN<serial>.toml --mhz F
+        [--meter RESOURCE] [--readings N] [--zero] [--strict]
 
 Set CAL ADJ first, as the sensor's label says.  The meter reads with its cal
 factor at 100% (its remote interface can set no other), and each reading is

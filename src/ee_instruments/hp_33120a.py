@@ -3,55 +3,54 @@
 Commands are from the user's guide, 33120-90006, chapter 4
 (third_party/keysight/).
 
-A FunctionGenerator.  set_waveform() checks the waveform against the limits
+A `FunctionGenerator`.  `set_waveform()` checks the waveform against the limits
 below, then sends the output termination, the amplitude's unit and one
 APPLy command, which sets function, frequency, amplitude and offset together:
 set one at a time, a value valid only with the others queues -221,
-"Settings conflict".  It raises ScpiError if the generator queues an error;
-nothing is read back.  waveform() reads what the generator has.
+"Settings conflict".  It raises `ScpiError` if the generator queues an error;
+nothing is read back.  `waveform()` reads what the generator has.
 
-There is no command for the output itself.  set_output(False) holds it off
+There is no command for the output itself.  `set_output(False)` holds it off
 with a burst that waits for a bus trigger nobody sends: in triggered burst
 mode the generator, waiting, outputs "no signal (zero volts or the dc offset
-level)" (user's guide, TRIGger:SOURce).  So an offset stays on the output,
+level)" (user's guide, `TRIGger:SOURce`).  So an offset stays on the output,
 and noise and DC, which cannot be burst, cannot be held off.  A burst's
 carrier is 10 mHz to 5 MHz, and a sine, square or arbitrary carrier above
 1 MHz needs a burst count of at least 2, up to 5 above 4 MHz (user's
-guide, "Burst Carrier Frequency", pages 84 and 85).  So set_output(False)
+guide, "Burst Carrier Frequency", pages 84 and 85).  So `set_output(False)`
 reads the function and frequency, refuses a frequency a burst cannot have
-(ValueError, nothing sent), and sets the burst count (BM:NCYC) to the
-least the carrier takes; set_output(True) leaves that count.
+(`ValueError`, nothing sent), and sets the burst count (BM:NCYC) to the
+least the carrier takes; `set_output(True)` leaves that count.
 
 Frequencies are 100 uHz to each function's maximum (user's guide, "Output
 Frequency", page 57).
 
-APPLy ends the burst.  So set_waveform() reads whether the output is held
+APPLy ends the burst.  So `set_waveform()` reads whether the output is held
 off, and if it is sends each setting alone in place of APPLy, which leaves
 it held: no signal appears.  A setting not valid with the others then
-queues -221 and raises ScpiError; a waveform a burst cannot hold raises
-ValueError with nothing sent.  A held square wave's output is not at its
+queues -221 and raises `ScpiError`; a waveform a burst cannot hold raises
+`ValueError` with nothing sent.  A held square wave's output is not at its
 offset but at one of its two levels.
 
-download_arbitrary() puts one cycle of a waveform, 8 to 16000 points from
--1 to +1, in volatile memory as DAC codes in a binary block (DATA:DAC
+`download_arbitrary()` puts one cycle of a waveform, 8 to 16000 points from
+-1 to +1, in volatile memory as DAC codes in a binary block (`DATA:DAC`
 VOLATILE; user's guide, "Arbitrary Waveform Commands").  The amplitude set
-is that of a waveform whose points reach -1 and +1.  select_arbitrary()
-names the waveform Function.USER makes: a built-in one (SINC, NEG_RAMP,
-EXP_RISE, EXP_FALL, CARDIAC), a stored one or VOLATILE.
-store_arbitrary() copies the waveform in volatile memory to one of four
+is that of a waveform whose points reach -1 and +1.  `select_arbitrary()`
+names the waveform Function.USER makes: a built-in one (SINC, `NEG_RAMP`,
+`EXP_RISE`, `EXP_FALL`, CARDIAC), a stored one or VOLATILE.
+`store_arbitrary()` copies the waveform in volatile memory to one of four
 places in non-volatile memory, under a name, replacing a stored one of
-that name without asking (DATA:COPY); delete_arbitrary() deletes one
-(DATA:DELete).  A waveform of
+that name without asking (`DATA:COPY`); `delete_arbitrary()` deletes one
+(`DATA:DELete`).  A waveform of
 more than 8192 points has a lower maximum frequency than
-MAX_FREQUENCY_HZ gives, 2.5 MHz, and 200 kHz from 12288 points (user's
+`MAX_FREQUENCY_HZ` gives, 2.5 MHz, and 200 kHz from 12288 points (user's
 guide, page 57): it is left to the generator, which queues -221, sets the
-most it takes and so raises ScpiError.
+most it takes and so raises `ScpiError`.
 
-For a square wave the SYNC signal stays on with set_sync(False), which reads
-back off.  A held output of a downloaded waveform sits at the level of its
-first point.
+# Testing
 
-Testing: docs/testing/hp_33120a.md.
+.. include:: ../../docs/testing/hp_33120a.md
+   :start-line: 2
 """
 
 import math

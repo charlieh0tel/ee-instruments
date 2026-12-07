@@ -4,25 +4,24 @@ Commands are from the 53131A/132A programming guide, 53131-90044; the
 operating guide is 53131-90055.
 
 It has no measurement timeout of its own: with no pulse, READ? waits until the
-resource times out, after the measurement's timeout, and recover() then
+resource times out, after the measurement's timeout, and `recover()` then
 aborts it.
 
-It takes a 10 MHz external reference only.  With ROSC:EXT:CHEC ON (the *RST
+It takes a 10 MHz external reference only.  With `ROSC:EXT:CHEC ON` (the `*RST`
 state) it checks the external reference at each measurement's end;
-ROSC:EXT:CHEC ONCE checks it then, queues +2009 if it is not valid, and
-turns the setting OFF, so check_reference() turns it back on.
+`ROSC:EXT:CHEC ONCE` checks it then, queues +2009 if it is not valid, and
+turns the setting OFF, so `check_reference()` turns it back on.
 
-Noise rejection is EVEN:HYST:REL, a percentage of the hysteresis there is:
+Noise rejection is `EVEN:HYST:REL`, a percentage of the hysteresis there is:
 100 is the most.  Firmware revisions 3317, 3335 and 3402 invert it, so 0 is
-the most there; the revision is the last field of *IDN?.  It reads back as
+the most there; the revision is the last field of `*IDN?`.  It reads back as
 on at the most hysteresis and off at the least; the front panel's medium
-sensitivity, 50, is neither, and channel_state() raises ValueError for it.
+sensitivity, 50, is neither, and `channel_state()` raises `ValueError` for it.
 
-With no external reference connected it refuses ROSC:SOUR EXT itself with
-+2009 and stays on external.  An impedance of 75 ohm becomes 50 ohm and a
-level the attenuation has not is rounded, with no error.
+# Testing
 
-Testing: docs/testing/hp_53132a.md.
+.. include:: ../../docs/testing/hp_53132a.md
+   :start-line: 2
 """
 
 from ee_instruments.scpi import BOOL, Codec, Parameter, keyword

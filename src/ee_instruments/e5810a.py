@@ -1,8 +1,8 @@
 """Agilent E5810A LAN/GPIB gateway, by its web pages.
 
-  e5810a [--host HOST] status
-  e5810a [--host HOST] list
-  e5810a [--host HOST] find [--timeout S]
+    e5810a [--host HOST] status
+    e5810a [--host HOST] list
+    e5810a [--host HOST] find [--timeout S]
 
 Source: the pages of a gateway with firmware A.01.10, read as HTML;
 tests/e5810a/ has copies.  Nothing here uses VXI-11.
@@ -21,13 +21,16 @@ tests/e5810a/ has copies.  Nothing here uses VXI-11.
   the page), `responsearea` (the history shown; empty here) and `instrcmd`
   (empty).  The answer is the same page with the list filled in.
 
-Whether find()'s request starts a scan of the bus is not established.  A scan
-addresses every address of the bus, which disturbs whatever else is using it.
+A scan addresses every address of the bus, which disturbs whatever else is
+using it.
 
 The other buttons of the page (`*IDN?`, device clear, send, query, read
 STB, clear all pending operations) are not here.
 
-Testing: docs/testing/e5810a.md.
+# Testing
+
+.. include:: ../../docs/testing/e5810a.md
+   :start-line: 2
 """
 
 import argparse

@@ -5,19 +5,21 @@ Commands are from the 34401A user's guide, 34401-90004; the 34461A's are in
 the Truevolt operating and service guide, 34460-90901, and its differences
 from the 34401A in application note 5991-2367EN.
 
-A range the meter has not takes the next one up (3 V the 10 V range) with no
-error; one beyond the highest is refused (-222).  SYST:ERR? sent after INIT,
-the trigger source immediate, is answered only when the readings are done, so
-initiate() checks the counts before sending and asks for no error after.
+`SYST:ERR?` sent after `INIT`, the trigger source immediate, is answered
+only when the readings are done, so `initiate()` checks the counts before
+sending and asks for no error after.
 
 A 34401A stores up to 512 readings after INITiate; with more configured (the
 trigger count times the sample count) INITiate is a memory error (user's
 guide, "Triggering Commands").  READ? has no such limit.
 
 A 34461A's reading memory is 10,000 readings; with more configured it queues
-no error and drops the oldest, so initiate() refuses them too.
+no error and drops the oldest, so `initiate()` refuses them too.
 
-Testing: docs/testing/hp_34401a.md.
+# Testing
+
+.. include:: ../../docs/testing/hp_34401a.md
+   :start-line: 2
 """
 
 from dataclasses import dataclass

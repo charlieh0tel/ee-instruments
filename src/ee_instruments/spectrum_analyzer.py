@@ -4,8 +4,8 @@ A Sweep is one to set up: the frequencies, as a center and span or a start
 and stop, the reference level, the detector, and the attenuation, bandwidths
 and sweep time, each a value or left to the analyzer.  It refuses, when
 made, frequencies that are no sweep; a model gives its limits as class data,
-checked before anything is sent.  take_sweep() takes one sweep and waits for
-it, with a bound; find_peak() and trace() read what that sweep left.
+checked before anything is sent.  `take_sweep()` takes one sweep and waits for
+it, with a bound; `find_peak()` and `trace()` read what that sweep left.
 """
 
 from abc import ABC, abstractmethod

@@ -1,6 +1,6 @@
 """Check each sensor's factory cal factors against the calibration runs.
 
-  check_sensors [--sensors DIR] [--generators DIR] [--runs DIR]
+    check_sensors [--sensors DIR] [--generators DIR] [--runs DIR]
 
 For each run (rf_sensors/runs/*.toml, with its CSV) and frequency, the
 residual is the mean over levels of the reading, corrected by the sensor
@@ -9,22 +9,22 @@ sensor file as it is now, not the run's CSV, so a corrected label value
 reaches the check.
 A factory point is:
 
-  suspect    if a run's residual exceeds the generator's level error plus the
-             mismatch between generator and sensor, or the sensor sits apart
-             from the other sensors run on the same generator at the same
-             frequency (a shared offset is the generator's; one sensor's alone
-             is the sensor's), each sensor counting once there, by the mean
-             of its runs;
-  trusted    if every run of it is within both;
-  consistent if so, but its CF% was not fully legible: the runs agree with the
-             value, but are too coarse to prove it;
-  unchecked  if no run measured it.
+    suspect    if a run's residual exceeds the generator's level error plus the
+               mismatch between generator and sensor, or the sensor sits apart
+               from the other sensors run on the same generator at the same
+               frequency (a shared offset is the generator's; one sensor's alone
+               is the sensor's), each sensor counting once there, by the mean
+               of its runs;
+    trusted    if every run of it is within both;
+    consistent if so, but its CF% was not fully legible: the runs agree with the
+               value, but are too coarse to prove it;
+    unchecked  if no run measured it.
 
 A sensor file's suspect_above_mhz marks every point above it suspect, with
 its suspect_why, whatever the runs say.
 
-Writes rf_sensors/sensors/checks/<sensor>.toml, read by measure_power, and prints the
-suspect points.
+Writes `rf_sensors/sensors/checks/<sensor>.toml`, read by measure_power, and
+prints the suspect points.
 """
 
 import argparse

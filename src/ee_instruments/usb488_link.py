@@ -5,7 +5,7 @@ pyvisa-py's USB instrument (`USB0::<vendor>::<product>::<serial>::0::INSTR`;
 pyvisa-py 0.8.1, pyvisa_py/usb.py `USBInstrSession`, protocols/usbtmc.py
 `USBTMC`) has no device clear, no read_stb and no go to local: `clear()`
 and `read_stb()` answer that the operation is not supported
-(sessions.py).  Of the USB488 requests it sends one, REN_CONTROL with
+(sessions.py).  Of the USB488 requests it sends one, `REN_CONTROL` with
 wValue 1, on open, to an interface whose capabilities have it.
 
 The session is reached through `resource.visalib.sessions[resource.session]`.
@@ -21,31 +21,31 @@ answer is USBTMC_status, 0x01 for success.  Seen on a Rohde & Schwarz
 SMB100A (USB ID 0aad:0054; interface class 0xFE, subclass 3, protocol 1,
 which is USB488):
 
-- GET_CAPABILITIES, bRequest 7, wValue 0, 0x18 bytes: answered
+- `GET_CAPABILITIES`, bRequest 7, wValue 0, 0x18 bytes: answered
   `01 00 00 01 00 01 00 00 00 00 00 00 00 01 07 0f` and zeros.  Byte 14 is
   the USB488 interface capabilities: bit 2 a 488.2 USB488 interface, bit 1
-  REN_CONTROL, GO_TO_LOCAL and LOCAL_LOCKOUT accepted, bit 0 TRIGGER
+  `REN_CONTROL`, `GO_TO_LOCAL` and `LOCAL_LOCKOUT` accepted, bit 0 TRIGGER
   accepted.  Byte 15 is the device capabilities.
-- GO_TO_LOCAL, bRequest 161, wValue 0, 1 byte: answered 0x01, and the
+- `GO_TO_LOCAL`, bRequest 161, wValue 0, 1 byte: answered 0x01, and the
   generator went to its front panel.  Sent last in a session it leaves the
   generator in local; a query after it puts the generator in remote again.
-- REN_CONTROL, bRequest 160, wValue 1 or 0, 1 byte: answered 0x01 for both.
+- `REN_CONTROL`, bRequest 160, wValue 1 or 0, 1 byte: answered 0x01 for both.
   Not sent here.
-- READ_STATUS_BYTE, bRequest 128, wValue a tag from 2 to 127, 3 bytes:
+- `READ_STATUS_BYTE`, bRequest 128, wValue a tag from 2 to 127, 3 bytes:
   answered `01 <tag> 00`, and the status byte then came as a packet of two
   bytes on the interrupt-IN endpoint, `0x80 | tag` and the status byte
   (`85 00` for tag 5).  With earlier interrupt packets left unread, the
-  request answered status 0x20 (STATUS_INTERRUPT_IN_BUSY) instead.
+  request answered status 0x20 (`STATUS_INTERRUPT_IN_BUSY`) instead.
 
-So status_byte() reads and drops what the interrupt endpoint holds, with a
+So `status_byte()` reads and drops what the interrupt endpoint holds, with a
 short timeout, before each request, takes 0x20 to mean that again and a new
 request, and always reads the packet it asked for.  Service request
 packets (`81 <status byte>`) are dropped with the rest: nothing here reads
 them.  For an interface with no interrupt-IN endpoint, USB488 (rev. 1.0)
 puts the status byte in the third byte of the answer.
 
-local() asks the capabilities for bit 1 before GO_TO_LOCAL, and
-status_byte() for bit 2 before READ_STATUS_BYTE; they are read once for a
+`local()` asks the capabilities for bit 1 before `GO_TO_LOCAL`, and
+`status_byte()` for bit 2 before `READ_STATUS_BYTE`; they are read once for a
 resource.
 
 pyproject.toml holds pyvisa-py to the versions this is read against, and
@@ -53,16 +53,19 @@ scpi imports this module only when it uses it.
 
 NO DEVICE CLEAR, and none is to be added from the standard alone.
 USBTMC's (rev. 1.0) was tried on the SMB100A as the
-standard has it: INITIATE_CLEAR (bRequest 5), CHECK_CLEAR_STATUS (6) until
+standard has it: `INITIATE_CLEAR` (bRequest 5), `CHECK_CLEAR_STATUS` (6) until
 it is no longer pending, then the bulk-OUT halt cleared.  Every step
 answered success, and the generator then refused every bulk-OUT write
 until its USB cable was unplugged and plugged in.  Reading the bulk-IN
 endpoint empty, clearing the halt of both endpoints,
-INITIATE_ABORT_BULK_OUT and a port reset did not recover it.  So this
+`INITIATE_ABORT_BULK_OUT` and a port reset did not recover it.  So this
 module can send three requests (Request) and no other, and
-scpi.Connection.clear() logs that a USB resource has no device clear.
+`scpi.Connection.clear()` logs that a USB resource has no device clear.
 
-Testing: docs/testing/usb488_link.md.
+# Testing
+
+.. include:: ../../docs/testing/usb488_link.md
+   :start-line: 2
 """
 
 import itertools

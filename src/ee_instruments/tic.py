@@ -1,21 +1,21 @@
 """Time-interval counters: a time interval from a start channel to a stop
 channel, one reading per pulse pair, for a 1 PPS logger.
 
-configure() sets every setting the measurement depends on, after a reset.
-set_channel() and set_reference() set one input's settings or the timebase
+`configure()` sets every setting the measurement depends on, after a reset.
+`set_channel()` and `set_reference()` set one input's settings or the timebase
 and nothing else, leaving the rest as it is.  A setter sends its commands and
-raises ScpiError if the counter queues an error; nothing is read back, so a
+raises `ScpiError` if the counter queues an error; nothing is read back, so a
 value the counter rounds (a level, to its step) is taken without complaint.
-The getters read what the counter has: channel_state(), arm(), function(),
-reference(), reference_auto().
-The timebase is the exception: it is set once and every reading depends on
-it, so it is read back and a difference raises SettingsMismatch.
+The getters read what the counter has: `channel_state()`, `arm()`,
+`function()`, `reference()`, `reference_auto()`.  The timebase is the
+exception: it is set once and every reading depends on it, so it is read back
+and a difference raises SettingsMismatch.
 
 A measurement's timebase, when given, is set explicitly with automatic
 selection off: an external reference that fails would otherwise go unnoticed.
 Without one, the counter's timebase settings are left exactly as they are.
-The 53230A keeps them in non-volatile memory through *RST, so each is read
-first and written only when it differs; the 53132A's *RST turns automatic
+The 53230A keeps them in non-volatile memory through `*RST`, so each is read
+first and written only when it differs; the 53132A's `*RST` turns automatic
 selection on.
 """
 

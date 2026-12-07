@@ -1,9 +1,9 @@
 """Calibrate an RF power sensor on a 436A against a signal generator.
 
-  cal_rf_sensor --sensor rf_sensors/sensors/<model>_SN<serial>.toml [--siggen NAME]
-      [--notes TEXT]
+    cal_rf_sensor --sensor rf_sensors/sensors/<model>_SN<serial>.toml [--siggen NAME]
+        [--notes TEXT]
 
-Writes the readings to sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv in
+Writes the readings to `sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` in
 rf_sensors/runs (or --out-dir), and the run's settings beside it, in a .toml
 of the same name.  The settings are written once POWER REF is read and each
 reading as it is taken, so a run that fails keeps what it measured.
