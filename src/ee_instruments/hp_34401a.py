@@ -5,40 +5,19 @@ Commands are from the 34401A user's guide, 34401-90004; the 34461A's are in
 the Truevolt operating and service guide, 34460-90901, and its differences
 from the 34401A in application note 5991-2367EN.
 
-Tried on a 34461A (firmware A.03.03): every Function at auto and fixed range,
-each aperture, triggering (immediate, bus and external sources, delays,
-several readings by READ? and by INIT, *TRG and FETCh?), autozero, input
-impedance, terminals() and statistics.  It rounds a trigger delay to 1 us:
-0.0123456 s reads back as 0.012346 s.  A range of 3 V takes the 10 V range
-and one of -1 V the 1 V range, with no error; 2000 V is refused (-222).
-
-Tried on two 34401As (firmware 10-5-2 and 6-4-2, addresses 23 and 22 on one
-bus) through an 82357B, their inputs open, each the same: every Function at
-auto range and a reading of each, fixed ranges, each integration time and
-aperture, autozero, input impedance, terminals(), statistics, and triggering
-(immediate, bus by INIT, *TRG and FETCh?, the external source set, a delay,
-two triggers of three readings by READ?).  As the 34461A: a range of 3 V takes
-the 10 V range and one of -1 V the 1 V range, and 2000 V is refused (-222).  A
-trigger delay of 0.0123456 s reads back as 0.01234533 s.  512 readings by INIT
-and FETCh? and 600 by READ? came; INIT with 513 configured, or two triggers of
-512, queues +531, "Insufficient memory", and the meter then answers FETCh?
-with nothing and queues -230, "Data stale".  So initiate() refuses them
-before sending.  SYST:ERR? sent after INIT, the trigger source immediate,
-is answered only when the readings are done; it is not what initiate()
-asks.
+A range the meter has not takes the next one up (3 V the 10 V range) with no
+error; one beyond the highest is refused (-222).  SYST:ERR? sent after INIT,
+the trigger source immediate, is answered only when the readings are done, so
+initiate() checks the counts before sending and asks for no error after.
 
 A 34401A stores up to 512 readings after INITiate; with more configured (the
 trigger count times the sample count) INITiate is a memory error (user's
 guide, "Triggering Commands").  READ? has no such limit.
 
-A 34461A's reading memory is 10,000 readings; with more configured it
-queues no error and drops the oldest, so initiate() refuses them too.  Tried
-on the 34461A, DC volts at 0.02 NPLC, by INIT and FETCh?: 10,000 readings,
-as one trigger and as two of 5000, came in 11.6 s.  Past 10,000 the error
-queue stayed empty: 10,337 came whole; of 12,000, FETCh? sent after they
-were done returned 10,336, DATA:POIN? answered 10336 and the questionable
-data register had bit 14 (16384, memory overflow) set.  FETCh? sent straight
-after INIT returned all 12,000, and a second FETCh? 10,336.
+A 34461A's reading memory is 10,000 readings; with more configured it queues
+no error and drops the oldest, so initiate() refuses them too.
+
+Testing: docs/testing/hp_34401a.md.
 """
 
 from dataclasses import dataclass
