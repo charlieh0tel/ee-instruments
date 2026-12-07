@@ -66,6 +66,7 @@ from ee_instruments.keysight_mso import (
     Timebase,
 )
 from ee_instruments.scpi import resource_manager
+from ee_instruments.units import NS_PER_S, US_PER_S
 
 THRESHOLD = 0.7  # differential volts, as the glitch trigger and decoder use
 # (default; --level changes it, and a capture's meta records the one used)
@@ -466,7 +467,7 @@ def _classify_glitch(
         p[2] - p[1] for p in ps if -near <= p[1] < DATA_BITS_AFTER * td and p[2] < t_end
     ]
     data_bits = any(one_bit[0] * td < w < one_bit[1] * td for w in after)
-    why = f"width {width * 1e9:.0f} ns, data-rate bits {data_bits}"
+    why = f"width {width * NS_PER_S:.0f} ns, data-rate bits {data_bits}"
     if not lo - WINDOW_SLACK * td < width < hi + WINDOW_SLACK * td:
         return "wrong", width, why + ", width far outside window"
     if hdr is None:
@@ -475,7 +476,7 @@ def _classify_glitch(
         k = ps.index(trig)
         res_w = ps[k - 1][2] - ps[k - 1][1] if k >= 2 else 0
         fdf_w = ps[k - 2][2] - ps[k - 2][1] if k >= 2 else 0
-        why += f", res {res_w * 1e9:.0f} ns, FDF {fdf_w * 1e9:.0f} ns"
+        why += f", res {res_w * NS_PER_S:.0f} ns, FDF {fdf_w * NS_PER_S:.0f} ns"
         res = one_bit[0] * tn < res_w < one_bit[1] * tn
         if res and fdf_w > one_bit[0] * tn and data_bits:
             return "ambiguous", width, why + ", frame start not decoded"
@@ -592,13 +593,15 @@ def _analyze(path: str | Path) -> int:
                 "segment": i + 1,
                 "ttag_s": tags[i],
                 "verdict": verdict,
-                "trigger_width_ns": None if width is None else round(width * 1e9, 1),
+                "trigger_width_ns": None
+                if width is None
+                else round(width * NS_PER_S, 1),
                 "id": None if not hdr else f"0x{h['id']:X}",
                 "ide": h.get("ide"),
                 "fdf": h.get("fdf"),
                 "brs": h.get("brs"),
                 "esi": h.get("esi"),
-                "brs_width_ns": None if brs_w is None else round(brs_w * 1e9, 1),
+                "brs_width_ns": None if brs_w is None else round(brs_w * NS_PER_S, 1),
                 "why": why,
             }
         )
@@ -610,13 +613,13 @@ def _analyze(path: str | Path) -> int:
     print(out)
     dt = t[1] - t[0]
     print(
-        f"{len(segs)} segments, {len(t)} points each, {dt * 1e9:.2f} ns apart, "
-        f"{t[0] * 1e6:.1f} to {t[-1] * 1e6:.1f} us"
+        f"{len(segs)} segments, {len(t)} points each, {dt * NS_PER_S:.2f} ns apart, "
+        f"{t[0] * US_PER_S:.1f} to {t[-1] * US_PER_S:.1f} us"
     )
     span = tags.max() - tags.min() if len(tags) > 1 else 0
     if span > 0:
         print(f"segments over {span:.3f} s: {(len(segs) - 1) / span:.0f}/s")
-    print(f"window {lo * 1e9:.1f}-{hi * 1e9:.1f} ns, level {level:g} V")
+    print(f"window {lo * NS_PER_S:.1f}-{hi * NS_PER_S:.1f} ns, level {level:g} V")
     n = len(rows)
     if meta["trigger"] == "glitch":
         counts = {
@@ -650,7 +653,7 @@ def _analyze(path: str | Path) -> int:
     print(f"{'id':>10} {'n':>5} {'min':>7} {'median':>7} {'max':>7}  in window")
     for k in sorted(by_id, key=str):
         w = np.array(by_id[k])
-        inside = np.mean((w > lo * 1e9) & (w < hi * 1e9))
+        inside = np.mean((w > lo * NS_PER_S) & (w < hi * NS_PER_S))
         print(
             f"{k!s:>10} {len(w):5d} {w.min():7.1f} {np.median(w):7.1f} "
             f"{w.max():7.1f}  {inside:6.1%}"
@@ -781,7 +784,7 @@ def _suggest_at(args: argparse.Namespace) -> int:
     print("BRS width, ns (error-active frames with BRS)")
     print(f"{'id':>10} {'n':>5} {'min':>7} {'median':>7} {'max':>7}")
     for k in sorted(by_id):
-        w = np.array(by_id[k]) * 1e9
+        w = np.array(by_id[k]) * NS_PER_S
         print(
             f"{f'0x{k:X}':>10} {len(w):5d} {w.min():7.1f} {np.median(w):7.1f} "
             f"{w.max():7.1f}"
@@ -789,9 +792,9 @@ def _suggest_at(args: argparse.Namespace) -> int:
     brs = np.concatenate([by_id[k] for k in by_id])
     b_lo, b_hi = brs.min(), brs.max()
     other_widths = np.array(others)
-    near_lo, near_hi = (f * 1e9 / nominal for f in NEAR_BITS)
-    step = NEAR_BIN * 1e9 / nominal
-    widths_ns = other_widths * 1e9
+    near_lo, near_hi = (f * NS_PER_S / nominal for f in NEAR_BITS)
+    step = NEAR_BIN * NS_PER_S / nominal
+    widths_ns = other_widths * NS_PER_S
     near = np.sort(widths_ns[(widths_ns > near_lo) & (widths_ns < near_hi)])
     print(f"other recessive pulses {near_lo:.0f}-{near_hi:.0f} ns: {len(near)}")
     for b in np.unique(np.floor(near / step) * step):
@@ -800,13 +803,13 @@ def _suggest_at(args: argparse.Namespace) -> int:
     inside = other_widths[(other_widths >= b_lo) & (other_widths <= b_hi)]
     below = other_widths[other_widths < b_lo]
     above = other_widths[other_widths > b_hi]
-    m = args.margin * 1e-9
+    m = args.margin / NS_PER_S
     lo, hi = b_lo - m, b_hi + m
     ok = True
     if len(inside):
         print(
             f"{len(inside)} other pulses as wide as BRS pulses "
-            f"({inside.min() * 1e9:.1f}-{inside.max() * 1e9:.1f} ns)"
+            f"({inside.min() * NS_PER_S:.1f}-{inside.max() * NS_PER_S:.1f} ns)"
         )
         ok = False
     # The CRC delimiter (about dsp data bits + 1 - sp nominal) is often past
@@ -817,33 +820,34 @@ def _suggest_at(args: argparse.Namespace) -> int:
     crc_del = dsp * td + (1 - sp) * tn - shrink
     print(
         f"CRC delimiter, estimated from sp {sp:.0%} dsp {dsp:.0%} and the BRS "
-        f"shrinking {shrink * 1e9:.0f} ns: {crc_del * 1e9:.0f} ns"
+        f"shrinking {shrink * NS_PER_S:.0f} ns: {crc_del * NS_PER_S:.0f} ns"
     )
     below = np.append(below, crc_del)
     gap = b_lo - below.max()
     print(
-        f"longest shorter pulse {below.max() * 1e9:.1f} ns, "
-        f"{gap * 1e9:.1f} ns below the shortest BRS"
+        f"longest shorter pulse {below.max() * NS_PER_S:.1f} ns, "
+        f"{gap * NS_PER_S:.1f} ns below the shortest BRS"
     )
     ok &= gap >= 2 * m
     if len(above):
         gap = above.min() - b_hi
         print(
-            f"shortest longer pulse {above.min() * 1e9:.1f} ns (nominal bits, "
-            f"2-bit data runs, ...), {gap * 1e9:.1f} ns above the longest BRS"
+            f"shortest longer pulse {above.min() * NS_PER_S:.1f} ns (nominal bits, "
+            f"2-bit data runs, ...), {gap * NS_PER_S:.1f} ns above the longest BRS"
         )
         ok &= gap >= 2 * m
     if hi >= 1 / nominal:
-        print(f"window would reach {hi * 1e9:.0f} ns, a whole nominal bit")
+        print(f"window would reach {hi * NS_PER_S:.0f} ns, a whole nominal bit")
         ok = False
     print(
-        f"BRS {b_lo * 1e9:.1f}-{b_hi * 1e9:.1f} ns, margin {args.margin:g} ns: "
-        f"window {lo * 1e9:.0f}-{hi * 1e9:.0f} ns"
+        f"BRS {b_lo * NS_PER_S:.1f}-{b_hi * NS_PER_S:.1f} ns, "
+        f"margin {args.margin:g} ns: "
+        f"window {lo * NS_PER_S:.0f}-{hi * NS_PER_S:.0f} ns"
     )
     if not ok:
         print(f"no safe window at this level (needs {2 * args.margin:g} ns gaps)")
         return 1
-    opt = f"--window {math.floor(lo * 1e9)}-{math.ceil(hi * 1e9)}"
+    opt = f"--window {math.floor(lo * NS_PER_S)}-{math.ceil(hi * NS_PER_S)}"
     if args.level:
         opt += f" --level {args.level:g}"
     print(opt)

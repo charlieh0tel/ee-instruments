@@ -96,6 +96,7 @@ to check is in `docs/testing/<module>.md`.
   analyzers
 - **tic** -- `TimeIntervalCounter`, the base of the time-interval counters
 - **touchstone** -- writes Touchstone `.s1p` and `.s2p` files
+- **units** -- scale factors between units of time
 
 [bench/](bench/) has a script for most instruments that exercises it on
 the bench (`uv run python bench/hp_436a.py [RESOURCE]`); the drivers' tests

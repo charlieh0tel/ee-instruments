@@ -64,12 +64,12 @@ from ee_instruments.tic import (
     Slope,
     TimeIntervalCounter,
 )
+from ee_instruments.units import NS_PER_S
 
 logger = logging.getLogger(__name__)
 
 # The 10-90% rise time covers this much of the swing.
 RISE_FRACTION = 0.8
-NS_PER_S = 1e9
 # The single level for both channels that the report compares against.
 FIXED_THRESHOLD_V = 1.0
 MIDPOINT = 0.5
