@@ -3096,7 +3096,8 @@ def test_cli_dump_ram_forced_writes_the_words_high_byte_first(
     )
     assert file.read_bytes() == image
     assert len(image) == 16384
-    assert resource.written[0] == peek(RAM_START)
+    assert resource.written[:3] == ["CONT?;", "HOLD;", CHECKED[0]]
+    assert peek(RAM_START) in resource.written
     assert not any("POKE" in message for message in resource.written)
     printed = capsys.readouterr()
     assert printed.out.splitlines() == [
@@ -3104,6 +3105,24 @@ def test_cli_dump_ram_forced_writes_the_words_high_byte_first(
         f"SHA-256 {hashlib.sha256(image).hexdigest()}",
     ]
     assert printed.err.splitlines()[-1] == "CMOS RAM: 8192 of 8192 words"
+
+
+@pytest.mark.parametrize(("sweeping", "restored"), [("1", "CONT;"), ("0", "HOLD;")])
+def test_cli_dump_holds_the_sweep_and_leaves_it_as_found_though_the_read_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sweeping: str, restored: str
+) -> None:
+    resource = holding(EEPROM, eeprom_image())
+    resource.answers["CONT"] = sweeping
+    resource.peeked[EEPROM_START + 2] = "?"
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match="0xa0002"):
+        hp_8753a.main(["dump-eeprom", str(tmp_path / "eeprom.bin")])
+    commands = [m for m in resource.written if m in ("HOLD;", "CONT;")]
+    assert commands == ["HOLD;", restored]
+    held = resource.written.index("HOLD;")
+    assert all("PEEL" not in message for message in resource.written[:held])
 
 
 def test_cli_dump_ram_without_force_reads_nothing_and_writes_no_file(
