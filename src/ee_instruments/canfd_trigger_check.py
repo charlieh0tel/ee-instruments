@@ -66,7 +66,7 @@ from ee_instruments.keysight_mso import (
     Timebase,
 )
 from ee_instruments.scpi import resource_manager
-from ee_instruments.units import NS_PER_S, US_PER_S
+from ee_instruments.units import NS_PER_S, SI_EPILOG, US_PER_S, si_number
 
 THRESHOLD = 0.7  # differential volts, as the glitch trigger and decoder use
 # (default; --level changes it, and a capture's meta records the one used)
@@ -949,7 +949,9 @@ def segments(args: argparse.Namespace) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=__doc__,
+        epilog=SI_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
     sg = sub.add_parser("segments", help="capture and classify segments")
@@ -968,7 +970,7 @@ def main() -> int:
     )
     sg.add_argument(
         "--level",
-        type=float,
+        type=si_number,
         default=THRESHOLD,
         metavar="V",
         help="trigger/decode level magnitude, V; sign follows --polarity "
@@ -988,7 +990,11 @@ def main() -> int:
     )
     sg.add_argument("--segments", type=int, default=500)
     sg.add_argument(
-        "--timeout", type=float, default=20.0, metavar="S", help="capture timeout, s"
+        "--timeout",
+        type=si_number,
+        default=20.0,
+        metavar="S",
+        help="capture timeout, s",
     )
     sg.add_argument("--scope", required=True, metavar="RESOURCE")
     sg.add_argument("--note", default="", help="saved with the data")
@@ -1007,7 +1013,7 @@ def main() -> int:
     )
     su.add_argument(
         "--level",
-        type=float,
+        type=si_number,
         metavar="V",
         help="re-measure pulse widths at this level magnitude, V (default: the "
         "capture's, 0.7 for older files)",

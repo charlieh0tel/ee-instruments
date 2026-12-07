@@ -64,7 +64,7 @@ from ee_instruments.tic import (
     Slope,
     TimeIntervalCounter,
 )
-from ee_instruments.units import NS_PER_S
+from ee_instruments.units import NS_PER_S, SI_EPILOG, si_number
 
 logger = logging.getLogger(__name__)
 
@@ -170,14 +170,14 @@ def _scope_channel(text: str) -> int:
 
 def level(text: str) -> float:
     """A level in volts, within the counters' range at x1 attenuation."""
-    if abs(volts := float(text)) > MAX_LEVEL_V:
+    if abs(volts := si_number(text)) > MAX_LEVEL_V:
         raise ValueError(f"beyond +/-{MAX_LEVEL_V} V")
     return volts
 
 
 def impedance(text: str) -> float:
     """An input impedance in ohms that both counters have."""
-    if (ohms := float(text)) not in IMPEDANCES_OHM:
+    if (ohms := si_number(text)) not in IMPEDANCES_OHM:
         raise ValueError(f"not one of {', '.join(f'{z:g}' for z in IMPEDANCES_OHM)}")
     return ohms
 
@@ -273,7 +273,9 @@ def _set_up(
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=__doc__,
+        epilog=SI_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--scope", help="VISA resource of the scope seeing both lines")

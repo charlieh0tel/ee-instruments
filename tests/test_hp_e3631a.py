@@ -180,6 +180,11 @@ def test_cli_status(
     ]
 
 
+def test_cli_set_takes_si_prefixes(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, sent = run(monkeypatch, "set", "p6v", "--voltage", "3300m", "--current", "250m")
+    assert sent == ["APPL P6V,3.3,0.25", *CHECKED]
+
+
 def test_cli_set(monkeypatch: pytest.MonkeyPatch) -> None:
     _, sent = run(monkeypatch, "set", "n25v", "--voltage", "-12", "--current", "0.25")
     assert sent == ["APPL N25V,-12.0,0.25", *CHECKED]

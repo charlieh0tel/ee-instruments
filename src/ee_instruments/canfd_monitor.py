@@ -37,6 +37,7 @@ from ee_instruments.canfd_eye_test import (
 )
 from ee_instruments.keysight_mso import CanFdBus, CanTrigger, KeysightMSO
 from ee_instruments.scpi import resource_manager
+from ee_instruments.units import SI_EPILOG, si_number
 
 # The faults --trigger takes, as a 4054A (fw 07.60) accepts them.
 ERROR_TRIGGERS = [
@@ -54,7 +55,9 @@ FIELDS = ["frames", "error_frames", "spec_errors", "overload", "utilization"]
 
 def main() -> int:
     ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=__doc__,
+        epilog=SI_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("nominal", type=parse_rate, help="nominal bit rate, e.g. 1M")
     ap.add_argument("data", type=parse_rate, help="data-phase bit rate, e.g. 2M")
@@ -72,7 +75,7 @@ def main() -> int:
     )
     ap.add_argument(
         "--level",
-        type=float,
+        type=si_number,
         help="decode threshold, V (default 0.7 or -0.7: between the receiver "
         "thresholds)",
     )
@@ -103,10 +106,10 @@ def main() -> int:
         help="fault to trigger (and so screenshot) on (default ALLerrors)",
     )
     ap.add_argument(
-        "--seconds", type=float, default=math.inf, help="run time (default: Ctrl-C)"
+        "--seconds", type=si_number, default=math.inf, help="run time (default: Ctrl-C)"
     )
     ap.add_argument(
-        "--interval", type=float, default=1.0, help="seconds between readings"
+        "--interval", type=si_number, default=1.0, help="seconds between readings"
     )
     ap.add_argument(
         "--no-reset",

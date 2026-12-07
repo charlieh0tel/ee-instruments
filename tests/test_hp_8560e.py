@@ -678,6 +678,27 @@ def test_cli_sweep_sets_takes_and_prints_the_peak(
     assert capsys.readouterr().out == "300000000.0 Hz -10.67 dBm\n"
 
 
+def test_cli_sweep_takes_si_prefixes(monkeypatch: pytest.MonkeyPatch) -> None:
+    prefixed, plain = (
+        cli(monkeypatch, "sweep", *arguments).written
+        for arguments in (
+            ("--center", "300M", "--span", "1M", "--rbw", "10k", "--timeout", "500m"),
+            ("--center", "300e6", "--span", "1e6", "--rbw", "1e4", "--timeout", "0.5"),
+        )
+    )
+    assert "CF 300000000.0HZ;" in prefixed
+    assert prefixed == plain
+
+
+def test_cli_sweep_refuses_a_unit_and_a_prefix_on_dbm(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for option, value in (("--center", "300MHz"), ("--reference-level", "10m")):
+        with pytest.raises(SystemExit):
+            cli(monkeypatch, "sweep", "--span", "1M", option, value)
+        assert f"argument {option}: invalid" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("detector", "sent"),
     [("positive-peak", "DET POS;"), ("negative-peak", "DET NEG;")],

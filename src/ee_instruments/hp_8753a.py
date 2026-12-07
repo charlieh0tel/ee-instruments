@@ -243,6 +243,7 @@ from ee_instruments.scpi import (
     resource_manager,
 )
 from ee_instruments.touchstone import check_frequencies, ports_of, touchstone
+from ee_instruments.units import SI_EPILOG, si_number
 
 # The address it ships with (p. 11-8).
 FACTORY_ADDRESS = 16
@@ -2523,10 +2524,12 @@ def _list_segment(text: str) -> ListSegment:
     fields = text.split(":")
     try:
         if len(fields) == 1:
-            return ListSegment.cw(float(text))
+            return ListSegment.cw(si_number(text))
         start_hz, stop_hz, points = fields
         return ListSegment(
-            start_hz=float(start_hz), stop_hz=float(stop_hz), points=int(points)
+            start_hz=si_number(start_hz),
+            stop_hz=si_number(stop_hz),
+            points=int(points),
         )
     except ValueError as error:
         raise argparse.ArgumentTypeError(f"{text!r}: {error}") from error
@@ -2593,7 +2596,7 @@ def _limit_segment(text: str) -> LimitSegment:
     STIMULUS:UPPER:LOWER[:TYPE]."""
     fields = text.split(":")
     try:
-        stimulus, upper, lower = (float(field) for field in fields[:3])
+        stimulus, upper, lower = (si_number(field) for field in fields[:3])
         (limit_type,) = fields[3:] or [LimitType.SLOPING]
         return LimitSegment(
             stimulus=stimulus, upper=upper, lower=lower, type=LimitType(limit_type)
@@ -2631,7 +2634,7 @@ def _window(text: str) -> Window | float:
     if text in set(Window):
         return Window(text)
     try:
-        return float(text)
+        return si_number(text)
     except ValueError as error:
         raise argparse.ArgumentTypeError(
             f"{text!r}: not one of {', '.join(Window)}, nor seconds"
@@ -2763,7 +2766,8 @@ def _cal_restore(vna: HP8753A, args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 8753A network analyzer, by HP-IB.  Settings are"
-        " of the active channel."
+        " of the active channel.",
+        epilog=SI_EPILOG,
     )
     parser.add_argument(
         "--analyzer",
@@ -2788,14 +2792,14 @@ def main(argv: list[str] | None = None) -> int:
         "stimulus", help="set a frequency sweep, by its ends or center and span"
     )
     for name in ("start", "stop", "center", "span"):
-        verb.add_argument(f"--{name}", type=float, metavar="HZ")
+        verb.add_argument(f"--{name}", type=si_number, metavar="HZ")
     verb.add_argument("--points", type=int, default=PRESET_POINTS)
     verb.add_argument("--power", type=float, default=PRESET_POWER_DBM, metavar="DBM")
     verb.add_argument(
         "--if-bandwidth", type=int, default=PRESET_IF_BANDWIDTH_HZ, metavar="HZ"
     )
     verb.add_argument(
-        "--sweep-time", type=float, metavar="S", help="default: the fastest"
+        "--sweep-time", type=si_number, metavar="S", help="default: the fastest"
     )
     verb.add_argument("--log", action="store_true", help="a log sweep")
     verb.set_defaults(act=_stimulus)
@@ -2835,7 +2839,7 @@ def main(argv: list[str] | None = None) -> int:
         "marker", help="place or search with a marker, and print the active one"
     )
     verb.add_argument("--marker", type=int, choices=MARKERS, default=MARKERS[0])
-    verb.add_argument("--at", type=float, metavar="HZ", help="put --marker here")
+    verb.add_argument("--at", type=si_number, metavar="HZ", help="put --marker here")
     verb.add_argument("--search", type=Search, choices=list(Search))
     verb.add_argument("--off", action="store_true", help="all markers off")
     verb.set_defaults(act=_marker)
@@ -2878,7 +2882,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         verb.add_argument(
             "--timeout",
-            type=float,
+            type=si_number,
             default=SWEEP_TIMEOUT_S,
             metavar="S",
             help="the longest to wait for them (default %(default)s)",
@@ -2907,13 +2911,13 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_cw_time)
     one_frequency.append(verb)
     for verb in one_frequency:
-        verb.add_argument("--cw", type=float, required=True, metavar="HZ")
+        verb.add_argument("--cw", type=si_number, required=True, metavar="HZ")
         verb.add_argument("--points", type=int, default=PRESET_POINTS)
         verb.add_argument(
             "--if-bandwidth", type=int, default=PRESET_IF_BANDWIDTH_HZ, metavar="HZ"
         )
         verb.add_argument(
-            "--sweep-time", type=float, metavar="S", help="default: the fastest"
+            "--sweep-time", type=si_number, metavar="S", help="default: the fastest"
         )
     verb = verbs.add_parser(
         "trace",
@@ -2944,7 +2948,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", type=Path)
     verb.add_argument(
         "--timeout",
-        type=float,
+        type=si_number,
         default=LEARN_TIMEOUT_S,
         metavar="S",
         help="the longest to wait for it (default %(default)s)",
@@ -3007,7 +3011,7 @@ def main(argv: list[str] | None = None) -> int:
     timed.append(verb)
     for verb in timed:
         for name in ("start", "stop", "center", "span"):
-            verb.add_argument(f"--{name}", type=float, metavar="S")
+            verb.add_argument(f"--{name}", type=si_number, metavar="S")
     verb = verbs.add_parser(
         "low-pass-frequencies",
         help="make the sweep's start its stop over its points, for a low pass"
@@ -3055,7 +3059,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument(
         "--timeout",
-        type=float,
+        type=si_number,
         default=SWEEP_TIMEOUT_S,
         metavar="S",
         help="the longest to wait for each standard (default %(default)s)",
@@ -3082,7 +3086,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", type=Path)
     verb.add_argument(
         "--timeout",
-        type=float,
+        type=si_number,
         default=SWEEP_TIMEOUT_S,
         metavar="S",
         help="the longest to wait for the sweep after it (default %(default)s)",

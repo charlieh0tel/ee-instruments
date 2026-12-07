@@ -783,6 +783,21 @@ def test_cli_configure_a_time_interval(monkeypatch: pytest.MonkeyPatch) -> None:
     assert resource.written == ["FN5", *PPS_COMMANDS, *PRESETS, *RESTARTED]
 
 
+def test_cli_configure_takes_si_prefixes(monkeypatch: pytest.MonkeyPatch) -> None:
+    prefixed, plain = (
+        cli(
+            monkeypatch,
+            *("configure", "time-interval", "--level-a", level),
+            *("--impedance-b", impedance, "--gate-time", gate_time),
+        ).written
+        for level, impedance, gate_time in (
+            ("500m", "1M", "100m"),
+            ("0.5", "1e6", "0.1"),
+        )
+    )
+    assert prefixed == plain
+
+
 def test_cli_configure_every_option(monkeypatch: pytest.MonkeyPatch) -> None:
     resource = cli(
         monkeypatch,

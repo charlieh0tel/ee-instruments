@@ -96,7 +96,8 @@ to check is in `docs/testing/<module>.md`.
   analyzers
 - **tic** -- `TimeIntervalCounter`, the base of the time-interval counters
 - **touchstone** -- writes Touchstone `.s1p` and `.s2p` files
-- **units** -- scale factors between units of time
+- **units** -- scale factors between units of time; `si_number`, the
+  argparse type of a number with an SI prefix
 
 [bench/](bench/) has a script for most instruments that exercises it on
 the bench (`uv run python bench/hp_436a.py [RESOURCE]`); the drivers' tests
@@ -114,6 +115,12 @@ verbs and options, and its docstring, in the
 [documentation](https://charlieh0tel.github.io/ee-instruments/), says the
 rest.  A command takes its instrument as a VISA resource and has the
 bench's as its default.
+
+A number of hertz, seconds, volts, amperes or ohms may end in an SI
+prefix, one of `G M k m u n p`: `--center 300M`, `--impedance 50,1M`,
+`--span 10n`.  Case matters (`1m` is 0.001) and no unit follows it.  dBm,
+percentages, `--mhz`, widths in ns and bit rates are as each command's
+help says.
 
 ### Agilent E5810A LAN/GPIB gateway
 
@@ -155,7 +162,7 @@ firmware, the board numbering and the timeouts.
   default: it depends on the cabling.  `--channel C` sets one input
   alone, without resetting the counter:
   `uv run tic_setup --scope RESOURCE --scope-channels 1,3 --counter RESOURCE
-  --model 53132A --impedance 50,1e6 --reference external`
+  --model 53132A --impedance 50,1M --reference external`
 - **hp_5334** -- an HP 5334A or 5334B (`--model`, by default the 5334A):
   `identify`, `status`, `errors`, `initialize`, `restart`, `hold`,
   `configure FUNCTION`, `read`, `levels`, `peaks`, `store`, `recall`.

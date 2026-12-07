@@ -1,0 +1,122 @@
+"""units: a number with an SI prefix."""
+
+import argparse
+import math
+
+import pytest
+
+from ee_instruments.units import SI_EPILOG, SI_EXPONENTS, SINumberError, si_number
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("1k", 1e3),
+        ("1M", 1e6),
+        ("1G", 1e9),
+        ("1m", 1e-3),
+        ("1u", 1e-6),
+        ("1n", 1e-9),
+        ("1p", 1e-12),
+    ],
+)
+def test_each_prefix_scales(text: str, value: float) -> None:
+    assert si_number(text) == value
+
+
+def test_every_prefix_is_tested_and_in_the_help() -> None:
+    assert sorted(SI_EXPONENTS) == sorted("kMGmunp")
+    assert " ".join(SI_EXPONENTS) in SI_EPILOG
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("1.5M", 1.5e6),
+        ("2.2M", 2.2e6),
+        ("0.1u", 0.1e-6),
+        ("4.7n", 4.7e-9),
+        ("22p", 22e-12),
+        ("300M", 300e6),
+        ("1.1k", 1.1e3),
+        ("-10n", -10e-9),
+        ("+3G", 3e9),
+        (".5k", 500.0),
+        ("5.k", 5000.0),
+    ],
+)
+def test_a_prefixed_number_is_exactly_the_exponent_form(
+    text: str, value: float
+) -> None:
+    assert si_number(text) == value
+
+
+@pytest.mark.parametrize(
+    "text", ["1e6", "300e6", "-3.5", ".5", "50", "+2", "1E-9", "-10e-9", "0", " 1 "]
+)
+def test_a_number_without_a_prefix_is_as_float_takes_it(text: str) -> None:
+    assert si_number(text) == float(text)
+
+
+def test_infinity_and_nan_are_as_float_takes_them() -> None:
+    assert si_number("inf") == math.inf
+    assert si_number("-inf") == -math.inf
+    assert math.isnan(si_number("nan"))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        " ",
+        "k",
+        "-k",
+        "M",
+        "1kk",
+        "1Mk",
+        "1K",
+        "1g",
+        "1U",
+        "1T",
+        "1f",
+        "1\N{MICRO SIGN}",
+        "1 k",
+        "1k ",
+        "1 M",
+        "1e3k",
+        "1e-3m",
+        "infM",
+        "nank",
+        "300MHz",
+        "10ms",
+        "1x",
+        "0x10",
+        "1,5k",
+        "--1k",
+        "1.5.k",
+    ],
+)
+def test_anything_else_is_refused(text: str) -> None:
+    with pytest.raises(SINumberError, match="invalid value") as raised:
+        si_number(text)
+    assert repr(text) in str(raised.value)
+    assert "G M k m u n p" in str(raised.value)
+
+
+def test_the_error_is_a_value_error_and_an_argparse_one() -> None:
+    assert issubclass(SINumberError, ValueError)
+    assert issubclass(SINumberError, argparse.ArgumentTypeError)
+
+
+def test_argparse_prints_what_is_accepted(capsys: pytest.CaptureFixture[str]) -> None:
+    parser = argparse.ArgumentParser(prog="command")
+    parser.add_argument("--center", type=si_number, metavar="HZ")
+    assert parser.parse_args(["--center", "300M"]).center == 300e6
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--center", "300x"])
+    error = capsys.readouterr().err.splitlines()[-1]
+    assert error == (
+        "command: error: argument --center: invalid value: '300x'; want a number,"
+        " with at most one SI prefix after it (G M k m u n p; case matters, no"
+        " space, no unit)"
+    )
