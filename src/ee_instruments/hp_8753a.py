@@ -77,6 +77,18 @@ manual's valid characters (p. 11-11) do not include.
   and appendix B says of INPULEAS only that it accepts the learn string.
   INPULEAS cannot be waited for (table 11-1), so `OPC?;NOOP;` follows
   it.  The active channel is then not known.
+- `read_memory()` reads the EEPROM by address, a word a message:
+  `PEEL n;PEEK;OUTPACTI;`.  PEEL sets an address, in decimal; PEEK
+  loads the 16-bit word there, sign-extended, as the value OUTPACTI
+  then outputs (appendix B: the active function's value), and becomes
+  the active function on the display.  PEEL and PEEK are the revision
+  1.00 firmware's, not the manual's.  The EEPROM's 2048 bytes are one
+  to an even address from 0xA0000, the low byte of what is read.
+  Nothing is written: the firmware's POKE is never sent.  The error
+  queue is read after the first word and after the last.  The
+  battery-backed CMOS RAM (`CMOS_RAM`) is not among `READABLE_MEMORY`:
+  an 8753A stopped answering part way through a read of it, until its
+  power was cycled.
 - `set_limit_table()` replaces the active channel's limit table by the
   edit limits keys (p. 11-19, 11-20): EDITLIML, then SADD, the segment's
   type (LIMTSL, LIMTFL or LIMTSP), LIMS, LIMU, LIML and SDON a segment,
@@ -194,6 +206,7 @@ As a command, `hp_8753a VERB`: see `main()`.
 """
 
 import argparse
+import hashlib
 import logging
 import math
 import re
@@ -703,6 +716,69 @@ def _check_learn_string(block: bytes) -> None:
         raise ValueError(
             f"learn string of {size} bytes: not from 1 to {MAX_LEARN_BYTES}"
         )
+
+
+# Memory read by address.  PEEL sets an address, in decimal, which the
+# analyzer makes even; PEEK loads the 16-bit word there, sign-extended, as
+# the value OUTPACTI (appendix B: the active function's value) then
+# outputs, latched when PEEK runs.  PEEL and PEEK are the revision 1.00
+# firmware's, not the manual's.  PEEK?
+# answers only 0 or 1.  POKE, which writes, is never sent.
+SET_ADDRESS = Parameter(header="PEEL", codec=INT)
+LOAD_WORD = "PEEK"
+OUTPUT_ACTIVE = "OUTPACTI"
+# A word's bytes, and how many values it has.
+WORD_BYTES = 2
+WORD_VALUES = 1 << 16
+# What OUTPACTI may answer for a word: sign-extended, so the upper half
+# of the values reads negative; one that is not sign-extended is taken too.
+WORD_ANSWERS = range(-WORD_VALUES // 2, WORD_VALUES)
+# How many words read_memory() reads between two lines of its log.
+PROGRESS_WORDS = 256
+# How many words the dump verbs read at a time, each time saying how far
+# they are.
+DUMP_CHUNK_WORDS = 1024
+
+
+@dataclass(frozen=True, kw_only=True)
+class Memory:
+    """A memory `HP8753A.read_memory()` reads, a word an address."""
+
+    name: str
+    # The bus address of each word, every one even.
+    addresses: range
+    # How many of a word's bytes are memory, the low ones: the rest of
+    # what is read is dropped.
+    word_bytes: int
+
+
+# The EEPROM, 2048 bytes: byte i is at 0xA0000 + 2 * i, an address with
+# (address & 0x1E0000) == 0xA0000 making PEEK read the EEPROM, and only
+# the low byte of what is read is its.  Bytes 0x7F3 to 0x7F5 are the
+# option mask, inverted, in three copies; the last ten are the serial
+# number.
+EEPROM = Memory(name="EEPROM", addresses=range(0xA0000, 0xA1000, 2), word_bytes=1)
+# The serial number in an EEPROM dump: 10 ASCII characters.
+EEPROM_SERIAL = slice(0x7F6, 0x800)
+# The battery-backed CMOS RAM, 8192 words, the high byte at the even
+# address.  Not readable: an 8753A read its first four words, then
+# stopped answering within the first 1024 of a whole read, PEEK and
+# 13107 (0x3333) on its display, until its power was cycled.
+CMOS_RAM = Memory(
+    name="CMOS RAM", addresses=range(0x60000, 0x64000, 2), word_bytes=WORD_BYTES
+)
+# The memory read_memory() reads: what is at other addresses is not
+# known, and a read there may do something.
+READABLE_MEMORY = (EEPROM,)
+
+
+def _parse_word(answer: str) -> bytes:
+    """The word OUTPACTI answered, high byte first.  Raises ValueError
+    for what is not one whole number within WORD_ANSWERS."""
+    value = INT.parse(answer)
+    if value not in WORD_ANSWERS:
+        raise ValueError(f"not a word: {answer!r}")
+    return (value % WORD_VALUES).to_bytes(WORD_BYTES, "big")
 
 
 # Limit lines and limit testing (p. 7-8 to 7-15, 11-19, 11-20; appendix A,
@@ -1889,6 +1965,69 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self._complete(NO_OPERATION, timeout_s)
         self.check_errors("learn string refused")
 
+    def _peek(self, address: int) -> bytes:
+        """The word at a bus address, high byte first: PEEL, PEEK and
+        OUTPACTI in one message, and its answer read.  Raises ValueError
+        for an answer _parse_word() refuses."""
+        command = TERMINATOR.join(
+            (SET_ADDRESS.command(address), LOAD_WORD, OUTPUT_ACTIVE)
+        )
+        answer = self.query(command)
+        try:
+            return _parse_word(answer)
+        except ValueError as error:
+            raise ValueError(
+                f"{self.resource_name}: {OUTPUT_ACTIVE} at {address:#x}"
+                f" answered {answer!r}"
+            ) from error
+
+    def read_memory(self, memory: Memory, *, words: range | None = None) -> bytes:
+        """The bytes of `memory`, one of `READABLE_MEMORY`: all of it, or
+        the words `words` counts from 0.  A word is `memory.word_bytes`
+        bytes, the high one first.  Each word is `PEEL n;PEEK;OUTPACTI;`
+        with n its bus address, in a message of its own, answered before
+        the next is sent; the error queue is read after the first word
+        and after the last.  Nothing is written to the memory.  Raises
+        `ValueError`, before anything is sent, for a memory that is not
+        one of `READABLE_MEMORY` or words not within it, and for an
+        answer that is not one whole number a word holds, naming its
+        address; `InstrumentError` if the analyzer reports an error;
+        `TimeoutError`, after a device clear, if an answer does not
+        come."""
+        if memory not in READABLE_MEMORY:
+            raise ValueError(
+                f"{memory.name} at {memory.addresses.start:#x}: not one of "
+                + ", ".join(allowed.name for allowed in READABLE_MEMORY)
+            )
+        whole = range(len(memory.addresses))
+        words = whole if words is None else words
+        if (
+            words.step != 1
+            or not words
+            or words.start not in whole
+            or words[-1] not in whole
+        ):
+            raise ValueError(
+                f"{memory.name}: words {words.start} to {words.stop} by"
+                f" {words.step}: not within {whole.start} to {whole.stop}"
+            )
+        addresses = memory.addresses[words.start : words.stop]
+        data = bytearray()
+        with self._bounded(self.TIMEOUT_S):
+            for count, address in enumerate(addresses, start=1):
+                data += self._peek(address)[-memory.word_bytes :]
+                if count in (1, len(addresses)):
+                    self.check_errors("memory read failed")
+                elif count % PROGRESS_WORDS == 0:
+                    logger.info(
+                        "%s: %s: %d of %d words read",
+                        self.resource_name,
+                        memory.name,
+                        count,
+                        len(addresses),
+                    )
+        return bytes(data)
+
     def check_limit_table(self, segments: Sequence[LimitSegment]) -> None:
         """Raises ValueError for a limit table outside the analyzer's
         limits (p. 7-8, 7-13; appendix A, note 3)."""
@@ -2591,6 +2730,35 @@ def _restore_state(vna: HP8753A, args: argparse.Namespace) -> None:
     print(f"learn string of {len(block)} bytes restored from {args.file}")
 
 
+def _dump_memory(vna: HP8753A, file: Path, memory: Memory) -> bytes:
+    """Write a memory to a file, replacing it, and print the file's size
+    and SHA-256; returns what was written.  How far the read is goes to
+    standard error."""
+    total = len(memory.addresses)
+    data = bytearray()
+    for start in range(0, total, DUMP_CHUNK_WORDS):
+        stop = min(start + DUMP_CHUNK_WORDS, total)
+        data += vna.read_memory(memory, words=range(start, stop))
+        print(f"{memory.name}: {stop} of {total} words", file=sys.stderr)
+    file.write_bytes(data)
+    print(f"{memory.name} of {len(data)} bytes written to {file}")
+    print(f"SHA-256 {hashlib.sha256(data).hexdigest()}")
+    return bytes(data)
+
+
+def _dump_eeprom(vna: HP8753A, args: argparse.Namespace) -> None:
+    """The serial number field is printed as a check of the read: no
+    query reads the serial number."""
+    serial = _dump_memory(vna, args.file, EEPROM)[EEPROM_SERIAL]
+    if serial.isascii() and serial.decode("ascii").isprintable():
+        print(f"serial number field: {serial.decode('ascii')}")
+    else:
+        print(
+            f"serial number field is not {len(serial)} printable ASCII"
+            f" characters ({serial.hex()}): the read may be wrong"
+        )
+
+
 def _limit_segment(text: str) -> LimitSegment:
     """A limit segment as the command takes it:
     STIMULUS:UPPER:LOWER[:TYPE]."""
@@ -2954,6 +3122,13 @@ def main(argv: list[str] | None = None) -> int:
         help="the longest to wait for it (default %(default)s)",
     )
     verb.set_defaults(act=_restore_state)
+    verb = verbs.add_parser(
+        "dump-eeprom",
+        help="write the EEPROM, 2 KiB, read a byte at a time, and print the"
+        " serial number in it (2048 messages and answers)",
+    )
+    verb.add_argument("file", type=Path)
+    verb.set_defaults(act=_dump_eeprom)
     verb = verbs.add_parser(
         "limit-table", help="replace the active channel's limit table"
     )
