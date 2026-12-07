@@ -29,6 +29,7 @@ from typing import Any, ClassVar, Generic, TypeVar
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
+    INFINITY,
     INT,
     MS_PER_S,
     Codec,
@@ -43,8 +44,6 @@ logger = logging.getLogger(__name__)
 # A parameter's value.
 T = TypeVar("T")
 
-# At or above this a reading means no measurement (SCPI's 9.91e37).
-NO_MEASUREMENT = 9.9e37
 # Longer than a 1 PPS period, so one pulse pair is always caught.
 MEASUREMENT_TIMEOUT_S = 5.0
 # The measurement timeouts there are: the 53230A's SYST:TIM range.
@@ -483,7 +482,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
                 time.monotonic() - started,
             )
             return None
-        if value >= NO_MEASUREMENT:
+        if value >= INFINITY:
             logger.warning("%s: no measurement", self.resource_name)
             # The counter queues an error for it (53230A: +321 measurement
             # timeout), which a later set() would take for a refusal.

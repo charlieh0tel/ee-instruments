@@ -71,6 +71,7 @@ from ee_instruments.function_generator import (
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
+    INFINITY,
     INT,
     Codec,
     Parameter,
@@ -81,8 +82,6 @@ from ee_instruments.scpi import (
 # The address a generator ships at (user's guide 33120-90006), behind the
 # bench's gateway.
 DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,10::INSTR"
-# What a query of the termination answers for high impedance, at least.
-HIGH_IMPEDANCE_OHM = 9.9e37
 # Duty cycle limits, percent, and the narrower ones above a frequency.
 DUTY_CYCLE_PCT = (20.0, 80.0)
 FAST_DUTY_CYCLE_PCT = (40.0, 60.0)
@@ -143,7 +142,7 @@ def _parse_load(answer: str) -> Load:
     ohms = float(answer)
     if ohms == float(Load.FIFTY.value):
         return Load.FIFTY
-    if ohms >= HIGH_IMPEDANCE_OHM:
+    if ohms >= INFINITY:
         return Load.HIGH_IMPEDANCE
     raise ValueError(f"not a Load: {answer!r}")
 

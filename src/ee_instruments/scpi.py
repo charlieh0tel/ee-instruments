@@ -90,6 +90,9 @@ VXI11_LINK = "ee_instruments.vxi11_link"
 USB488_LINK = "ee_instruments.usb488_link"
 
 MS_PER_S = 1000
+# SCPI's INFinity; its not-a-number is 9.91e37.  A query answers one of
+# them, or more, for a value there is not: no measurement, an open load.
+INFINITY = 9.9e37
 # VISA errors meaning the instrument gave no answer; the I/O error is also
 # what pyvisa-py makes of every other error of a VXI-11 read.
 NO_ANSWER = (StatusCode.error_timeout, StatusCode.error_io)
