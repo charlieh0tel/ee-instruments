@@ -12,7 +12,13 @@ from fake_vxi11 import (
     FakeGateway,
 )
 
-from ee_instruments.hp_436a import HP436A, BadMessage, InvalidReading, NoReading
+from ee_instruments.hp_436a import (
+    HP436A,
+    BadMessage,
+    InvalidReading,
+    NoReading,
+    Reading,
+)
 
 RESOURCE = "TCPIP::gateway::gpib0,13::INSTR"
 # Output messages: status, range, mode, a five-character mantissa, the
@@ -95,17 +101,18 @@ def test_each_setting_is_one_byte_with_no_terminator() -> None:
 def test_reading_is_fourteen_bytes_parsed() -> None:
     meter = Meter(VALID_RANGE_3_DBM, VALID_WATT)
     with HP436A(FakeManager(meter), RESOURCE) as pm:
-        value, *rest = pm.reading()
-        assert value == pytest.approx(-12.34)
-        assert rest == [
-            pm.StatusOutput.MeasurementValid,
-            pm.RangeOutput.Range3,
-            pm.ModeOutput.dBm,
-            -1234.0,
-            -2.0,
-        ]
+        reading = pm.reading()
+        assert reading.value == pytest.approx(-12.34)
+        assert reading == Reading(
+            value=reading.value,
+            status=pm.StatusOutput.MeasurementValid,
+            range=pm.RangeOutput.Range3,
+            mode=pm.ModeOutput.dBm,
+            mantissa=-1234.0,
+            exponent=-2.0,
+        )
         assert meter.raw == VALID_WATT
-        assert pm.reading()[0] == pytest.approx(1e-6)
+        assert pm.reading().value == pytest.approx(1e-6)
 
 
 @pytest.mark.parametrize(
@@ -173,7 +180,7 @@ def test_a_reading_that_is_not_valid_raises_with_its_status(
 def test_a_reading_in_another_mode_than_asked_raises() -> None:
     meter = Meter(VALID_WATT, VALID_WATT)
     with HP436A(FakeManager(meter), RESOURCE) as pm:
-        assert pm.reading(mode=pm.ModeOutput.Watt)[0] == pytest.approx(1e-6)
+        assert pm.reading(mode=pm.ModeOutput.Watt).value == pytest.approx(1e-6)
         with pytest.raises(InvalidReading, match="dBm asked") as raised:
             pm.reading(mode=pm.ModeOutput.dBm)
         assert raised.value.mode is pm.ModeOutput.Watt

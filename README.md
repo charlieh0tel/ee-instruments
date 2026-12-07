@@ -167,7 +167,8 @@ beyond the core drivers: `grab` (keysight_mso_grab), `plot`
   program codes: `HP436A(resource_manager, resource_name)`, as every
   driver here.  Opening sends a device clear and closing returns the
   meter to local; `zero_meter()`, `read_with_settling_dBm()` and
-  `reading()`, a 14-byte output message read by count.  A reading that
+  `reading()`, a 14-byte output message read by count and parsed to a
+  `Reading` (value, status, range, mode, mantissa, exponent).  A reading that
   does not come raises `NoReading`; one whose status is not measurement
   valid, or whose mode is not the one asked, raises `InvalidReading`
   (`reading()` for any message, `read_with_settling_dBm()` for the
