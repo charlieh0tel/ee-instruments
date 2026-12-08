@@ -20,7 +20,8 @@ The file is JSON, an object of:
                   reference_level_dBm, sweep_time_s (as the analyzer had
                   it), flags (the decade's)
     points        the result, by rising offset, a point a line: offset_hz,
-                  noise_dBc_Hz, resolution_bandwidth_hz, trace_points,
+                  noise_dBc_Hz (null where every trace point was a
+                  spur's), resolution_bandwidth_hz, trace_points,
                   analyzer_dBc_Hz (the analyzer's own noise there), flags
     spurs         each discrete signal found, by rising offset: offset_hz,
                   level_dBc (against the carrier, not corrected as noise
@@ -299,7 +300,11 @@ def _parse_point(value: object, where: str) -> Point:
     )
     return Point(
         offset_hz=_number(table, "offset_hz", where),
-        noise_dBc_Hz=_number(table, "noise_dBc_Hz", where),
+        noise_dBc_Hz=(
+            None
+            if table["noise_dBc_Hz"] is None
+            else _number(table, "noise_dBc_Hz", where)
+        ),
         resolution_bandwidth_hz=_number(table, "resolution_bandwidth_hz", where),
         trace_points=_whole(table, "trace_points", where),
         analyzer_dBc_Hz=_number(table, "analyzer_dBc_Hz", where),

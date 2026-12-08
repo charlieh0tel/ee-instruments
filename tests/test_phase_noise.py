@@ -399,8 +399,73 @@ def test_a_bin_with_a_discrete_signal_is_flagged_a_spur() -> None:
     flagged = [p for p in points if Flag.SPUR in p.flags]
     assert len(flagged) == 1
     assert flagged[0].offset_hz == pytest.approx(5.3e3, rel=0.1)
-    # The bin's mean includes it.
-    assert flagged[0].noise_dBc_Hz > vco(flagged[0].offset_hz) + 1
+    # The bin's mean is of the rest of it: the source's noise.
+    assert flagged[0].noise_dBc_Hz == pytest.approx(vco(flagged[0].offset_hz), abs=1e-4)
+    assert flagged[0].trace_points == 20
+
+
+def test_a_spurs_trace_points_are_those_it_is_a_tenth_or_more_of() -> None:
+    # -60 dBc on a point of a trace that reads -92.3 dBc: through the
+    # 100 Hz Gaussian filter it is 42.3 dB down, a tenth of that reading,
+    # 187 Hz out, and the 15 Hz trace points to 12 either side are its own.
+    trace = toned(1e3, (3010.0, -60.0))
+    found = phase_noise.find_spurs(trace, carrier=CARRIER, bandwidth_hz=100.0)
+    theirs = phase_noise.spur_points(
+        trace, found, carrier=CARRIER, bandwidth_hz=100.0, noise=NOISE
+    )
+    peak = round((3010.0 - 1e3) / 15.0)
+    assert sorted(theirs) == list(range(peak - 12, peak + 13))
+    # More than the points over the criterion, 10 dB above the median.
+    assert phase_noise.spurs(trace.amplitudes, window=34) < theirs
+    # A stronger one has more, and plain noise none.
+    stronger = toned(1e3, (3010.0, -40.0))
+    assert len(
+        phase_noise.spur_points(
+            stronger,
+            phase_noise.find_spurs(stronger, carrier=CARRIER, bandwidth_hz=100.0),
+            carrier=CARRIER,
+            bandwidth_hz=100.0,
+            noise=NOISE,
+        )
+    ) > len(theirs)
+    plain = decade_trace(1e3, quiet)
+    assert not phase_noise.spur_points(
+        plain, [], carrier=CARRIER, bandwidth_hz=100.0, noise=NOISE
+    )
+
+
+def test_a_bins_mean_is_of_the_noise_beside_a_tone() -> None:
+    plain = reduced(decade_trace(1e3, quiet))
+    points = reduced(toned(1e3, (5305.0, -60.0)))
+    assert [p.offset_hz for p in points] != [p.offset_hz for p in plain]
+    flagged = [p for p in points if Flag.SPUR in p.flags]
+    assert len(flagged) == 1
+    (beside,) = [p for p in plain if abs(p.offset_hz / flagged[0].offset_hz - 1) < 0.05]
+    # 25 of the bin's 41 trace points left out; what the tone is of the
+    # rest, each under a tenth, raises the mean a tenth of a dB.
+    assert (beside.trace_points, flagged[0].trace_points) == (41, 16)
+    assert flagged[0].noise_dBc_Hz == pytest.approx(-110.0, abs=0.1)
+    for reduced_point, without in zip(points, plain, strict=True):
+        if reduced_point is not flagged[0]:
+            assert reduced_point.noise_dBc_Hz == pytest.approx(-110.0, abs=0.02)
+            assert reduced_point.trace_points == without.trace_points
+
+
+def test_a_bin_that_is_all_a_spurs_has_no_noise_value() -> None:
+    # A strong tone where the decade starts: the first bin's 9 trace points
+    # and all but one of the second's are its own.
+    points = reduced(toned(1e3, (1010.0, -40.0)))
+    assert len(points) == phase_noise.POINTS_PER_DECADE
+    first, second, third = points[:3]
+    assert (first.noise_dBc_Hz, first.trace_points) == (None, 0)
+    assert first.flags == {Flag.SPUR}
+    # Where the bin is: the geometric mean of all its trace points.
+    assert first.offset_hz == pytest.approx(1059.29, abs=0.01)
+    assert second.trace_points == 1
+    assert second.noise_dBc_Hz == pytest.approx(-110.0, abs=0.05)
+    assert Flag.SPUR in second.flags
+    assert Flag.SPUR not in third.flags
+    assert third.trace_points == 10
 
 
 def test_points_at_the_top_and_in_the_bottom_division_are_flagged() -> None:
@@ -626,11 +691,26 @@ def test_measure_gives_each_tones_offset_and_level() -> None:
     for found, (tone_hz, tone_dBc) in zip(measured.spurs, resource.tones, strict=True):
         assert found.offset_hz == pytest.approx(tone_hz, abs=tone_hz / 60)
         assert found.level_dBc == pytest.approx(tone_dBc, abs=0.8)
-    # The points keep their flags: one bin for each tone, and the two
-    # either side of 10 kHz.
-    flagged = [p.offset_hz for p in measured.points if Flag.SPUR in p.flags]
-    assert len(flagged) == 5
-    assert flagged[1] < 10e3 < flagged[2] < 11.3e3
+    # The points keep their flags, the bins either side of 10 kHz both, and
+    # are the source's noise but for what little of a tone is left in.
+    flagged = [p for p in measured.points if Flag.SPUR in p.flags]
+    assert [round(p.offset_hz, -2) for p in flagged] == [
+        2700,
+        3000,
+        3400,
+        9400,
+        11100,
+        29900,
+        299100,
+    ]
+    # -60 dBc is all of the bin at 3 kHz.
+    assert [p.noise_dBc_Hz for p in flagged].count(None) == 1
+    assert flagged[1].noise_dBc_Hz is None
+    for averaged in measured.points:
+        if averaged.noise_dBc_Hz is not None:
+            assert averaged.noise_dBc_Hz == pytest.approx(
+                floor(averaged.offset_hz), abs=0.35
+            )
     # Without tones, none.
     spectrum, _ = source(FakeSource(model=floor))
     plain = phase_noise.measure(
@@ -1422,6 +1502,39 @@ def test_each_flag_has_a_mark_of_its_own_shape_and_size() -> None:
     assert len(set(shapes)) == len(set(sizes)) == len(Flag)
 
 
+def test_a_plots_line_breaks_at_a_point_without_a_noise_value(tmp_path: Path) -> None:
+    whole = measurement()
+    points = list(whole.points)
+    points[1] = dataclasses.replace(
+        points[1], noise_dBc_Hz=None, flags=frozenset({Flag.SPUR})
+    )
+    gapped = dataclasses.replace(
+        whole, points=tuple(points), spurs=(spur(3e3, -45.0, 100.0),)
+    )
+    for suffix in phase_noise.PLOT_SUFFIXES:
+        phase_noise.plot([saved(measurement=gapped)], tmp_path / f"gap{suffix}")
+        assert (tmp_path / f"gap{suffix}").stat().st_size > 1000
+    # The spur's level is still written, by the nearest point there is.
+    assert levels(tmp_path / "gap.svg") == ["-45.0 dBc"]
+    # A run of nothing but gaps is no plot.
+    empty = dataclasses.replace(whole, points=(points[1],))
+    with pytest.raises(ValueError, match="needs a run, and points in each"):
+        phase_noise.plot([saved(measurement=empty)], tmp_path / "none.png")
+
+
+def test_the_integrals_pass_over_a_point_without_a_noise_value() -> None:
+    """The noise is a power law between the points either side of it."""
+    points = [point(offset, vco(offset)) for offset in (1e3, 3e3, 2e4, 1e5)]
+    whole = phase_noise.integrals(points, low_hz=1e3, high_hz=1e5)
+    points[1] = dataclasses.replace(points[1], noise_dBc_Hz=None)
+    assert phase_noise.integrals(points, low_hz=1e3, high_hz=1e5) == pytest.approx(
+        whole
+    )
+    # At the end, the points with a value are what there is to span.
+    points[0] = dataclasses.replace(points[0], noise_dBc_Hz=None)
+    assert phase_noise.integrals(points, low_hz=1e3, high_hz=1e5).low_hz == 2e4
+
+
 def test_a_plot_of_another_suffix_or_of_nothing_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="one of .png .svg"):
         phase_noise.check_plot(tmp_path / "plot.pdf")
@@ -1629,7 +1742,7 @@ def test_cli_prints_each_spur_and_saves_it(
         "spur at 30100.0 Hz: -80.0 dBc, in a 300 Hz bandwidth",
     ]
     # A tone astride two bins flags both.
-    assert "spur: 3 of 80 points" in printed
+    assert "spur: 4 of 80 points" in printed
     run = phase_noise_file.parse(file.read_text(encoding="ascii"))
     assert [round(s.offset_hz) for s in run.measurement.spurs] == [3010, 30100]
     assert [round(s.level_dBc, 1) for s in run.measurement.spurs] == [-60.0, -80.0]
@@ -1639,7 +1752,12 @@ def test_cli_prints_each_spur_and_saves_it(
     # The CSV is the points, as without spurs.
     lines = table.read_text(encoding="ascii").splitlines()
     assert lines[0] == CSV_HEADER
-    assert len([line for line in lines if line.endswith("spur")]) == 3
+    assert len([line for line in lines if line.endswith("spur")]) == 4
+    # The bin that is all the -60 dBc tone's has no noise.
+    (gap,) = [line for line in lines if ",," in line]
+    assert gap.startswith("2993.35,,100,0,")
+    (saved_gap,) = [p for p in run.measurement.points if p.noise_dBc_Hz is None]
+    assert saved_gap.flags == {Flag.SPUR}
 
 
 def test_cli_prints_the_integrals_and_a_weak_carrier(

@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import math
 from collections.abc import Callable
@@ -442,3 +443,31 @@ def test_a_label_that_is_not_a_line_of_text_is_refused(label: str, why: str) -> 
         phase_noise.check_label(label)
     with pytest.raises(ValueError, match=why):
         run(label=label)
+
+
+def test_a_point_without_a_noise_value_is_null_and_reads_back() -> None:
+    saved = run(integrate=False)
+    points = list(saved.measurement.points)
+    points[2] = Point(
+        offset_hz=945.4716,
+        noise_dBc_Hz=None,
+        resolution_bandwidth_hz=10.0,
+        trace_points=0,
+        analyzer_dBc_Hz=-96.0,
+        flags=frozenset({Flag.SPUR}),
+    )
+    gapped = dataclasses.replace(
+        saved, measurement=dataclasses.replace(saved.measurement, points=tuple(points))
+    )
+    text = phase_noise_file.as_json(gapped)
+    assert json.loads(text)["points"][2]["noise_dBc_Hz"] is None
+    assert phase_noise_file.parse(text) == gapped
+    assert phase_noise_file.as_json(phase_noise_file.parse(text)) == text
+    # The key is still required, and of a number or null.
+    file = json.loads(text)
+    file["points"][2].pop("noise_dBc_Hz")
+    with pytest.raises(ValueError, match="point 3 lacks noise_dBc_Hz"):
+        phase_noise_file.parse(json.dumps(file))
+    file["points"][2]["noise_dBc_Hz"] = "none"
+    with pytest.raises(ValueError, match="point 3 noise_dBc_Hz is not a number"):
+        phase_noise_file.parse(json.dumps(file))
