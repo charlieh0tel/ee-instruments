@@ -1149,7 +1149,9 @@ class FakeModule(Fake8560E):
     `split_catalog`, in two, or `catalog_answers` if there are any; MEM?
     answers the bytes free.  FUNCDEF stores a function's text in place of
     one of the same name, or lists the error `fails` has for its name, or
-    806 if it does not fit."""
+    806 if it does not fit.  DISPOSE deletes what is stored under a name,
+    of the kind given if one is, or lists 810; DISPOSE ALL deletes
+    everything."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1200,6 +1202,16 @@ class FakeModule(Fake8560E):
                 self.errors.append("806")
             else:
                 self.stored[name] = ("DLP", text)
+        elif command == "DISPOSE ALL":
+            self.stored.clear()
+        elif command.startswith("DISPOSE "):
+            name, kind = command.removeprefix("DISPOSE "), ""
+            if name.endswith((".TRC", ".VAR", ".DLP", ".LIM")):
+                name, _, kind = name.rpartition(".")
+            if name in self.stored and kind in ("", self.stored[name][0]):
+                del self.stored[name]
+            else:
+                self.errors.append("810")
         else:
             return False
         return True
@@ -1572,3 +1584,78 @@ def test_cli_loaddlp_refuses_a_file_before_the_analyzer_is_opened(
     with pytest.raises(ValueError, match="B: statement 1"):
         module_cli(monkeypatch, resource, "load-dlp", str(tmp_path))
     assert resource.written == []
+
+
+@pytest.mark.parametrize("name", ["ZOOM", "ZOOM.DLP"])
+def test_dispose_deletes_what_is_stored_under_a_name(name: str) -> None:
+    spectrum, resource = with_module()
+    resource.stored = {"ZOOM": ("DLP", ZOOM.text), "KEPT": ("VAR", "12345678")}
+    spectrum.dispose(name=name)
+    assert resource.written == [*SELECTED, f"DISPOSE {name};", *CHECKED]
+    assert list(resource.stored) == ["KEPT"]
+
+
+def test_dispose_of_what_the_module_has_not_raises_with_the_error() -> None:
+    spectrum, resource = with_module()
+    resource.stored = {"ZOOM": ("DLP", ZOOM.text)}
+    with pytest.raises(InstrumentError, match=r"DISPOSE ZOOM.VAR refused: 810"):
+        spectrum.dispose(name="ZOOM.VAR")
+    assert "ZOOM" in resource.stored
+
+
+def test_dispose_takes_a_trace_with_its_time_stamp() -> None:
+    spectrum, resource = with_module()
+    resource.stored = {"TRACE.961225101522": ("TRC", "x" * 1234)}
+    spectrum.dispose(name="TRACE.961225101522.TRC")
+    assert "DISPOSE TRACE.961225101522.TRC;" in resource.written
+    assert resource.stored == {}
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["ALL", "ONEOS", "", "zoom", "A B", "A;DISPOSE ALL", "A" * 17, "A.EXE", "A."],
+)
+def test_dispose_refuses_what_is_no_name_before_sending(name: str) -> None:
+    spectrum, resource = with_module()
+    with pytest.raises(ValueError, match="not a name to dispose of"):
+        spectrum.dispose(name=name)
+    assert resource.written == []
+
+
+def test_dispose_all_deletes_everything() -> None:
+    spectrum, resource = with_module()
+    resource.stored = {"ZOOM": ("DLP", ZOOM.text), "N": ("VAR", "12345678")}
+    spectrum.dispose_all()
+    assert resource.written == [*SELECTED, "DISPOSE ALL;", *CHECKED]
+    assert resource.stored == {}
+
+
+@pytest.mark.parametrize("method", ["dispose", "dispose_all"])
+def test_nothing_is_disposed_of_without_a_module_or_after_a_module_error(
+    method: str,
+) -> None:
+    arguments = {"name": "ZOOM"} if method == "dispose" else {}
+    spectrum, resource = without_module()
+    with pytest.raises(NoModule):
+        getattr(spectrum, method)(**arguments)
+    assert resource.written == SELECTED
+    spectrum, stored = with_module("810")
+    stored.stored = {"ZOOM": ("DLP", ZOOM.text)}
+    with pytest.raises(InstrumentError, match="module error was listed.*: 810"):
+        getattr(spectrum, method)(**arguments)
+    assert stored.written == SELECTED
+    assert "ZOOM" in stored.stored
+
+
+def test_cli_dispose_and_dispose_all(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = FakeModule()
+    resource.stored = {
+        "ZOOM": ("DLP", ZOOM.text),
+        "N": ("VAR", "12345678"),
+        "M": ("VAR", "12345678"),
+    }
+    module_cli(monkeypatch, resource, "dispose", "N.VAR")
+    assert list(resource.stored) == ["ZOOM", "M"]
+    module_cli(monkeypatch, resource, "dispose-all")
+    assert resource.stored == {}
+    assert not resource.clears

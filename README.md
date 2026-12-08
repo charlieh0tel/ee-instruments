@@ -251,6 +251,10 @@ trigger window is derived, what was verified on the scope) and
     holding the function's text, or from a directory of them, and stops
     at the first one the analyzer refuses:
     `uv run hp_8560e load-dlp utilities/`
+  - `dispose NAME` deletes one thing the module stores and
+    `dispose-all` everything in its memory, the traces and limit lines
+    too; neither asks, and the functions cannot be saved first (the
+    module has no query for their text)
   - `measure-phase-noise FILE --carrier HZ` presets, measures the carrier's
     single-sideband noise from 100 Hz to 1 MHz of offset and writes the run
     as JSON (`phase_noise_file`); it prints each spur's offset and level in
