@@ -246,7 +246,8 @@ trigger window is derived, what was verified on the scope) and
     file already there
   - With an HP 85620A mass memory module fitted: `catalog` prints what
     its memory stores (functions, variables, traces, limit lines), each
-    with its bytes, and the bytes free; `load-dlp PATH...` defines
+    with its bytes, and the bytes free, or with `--card` what its memory
+    card holds (the card stays selected); `load-dlp PATH...` defines
     functions (downloadable programs) in it, each from a file `NAME.dlp`
     holding the function's text, or from a directory of them, and stops
     at the first one the analyzer refuses:
