@@ -1240,7 +1240,7 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     if args.csv is not None:
         args.csv.write_text(phase_noise.as_csv(measurement), encoding="ascii")
     if args.plot is not None:
-        phase_noise.plot([run], args.plot)
+        phase_noise.plot([run], args.plot, noise=own_noise(serial_number))
 
 
 def _plotphasenoise(args: argparse.Namespace) -> None:
@@ -1283,7 +1283,7 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             print(f"{file}: {text}")
             run = dataclasses.replace(run, integrals=integrated)
         runs.append(run)
-    phase_noise.plot(runs, picture)
+    phase_noise.plot(runs, picture, noise=own_noise(runs[0].serial_number))
 
 
 def main(argv: list[str] | None = None) -> int:
