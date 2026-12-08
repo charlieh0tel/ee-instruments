@@ -74,6 +74,24 @@ over another, and opens no analyzer; its `--label`, given once for each
 run, names them anew, and its `--integrate` integrates each between two
 offsets.
 
+# The mass memory module
+
+An HP 85620A mass memory module on the rear connector adds commands
+(its manual, 85620-90041, third_party/keysight/, chapter 4), among them
+those that store what the user defines in its battery-backed RAM, 128 KiB
+(p. 4-6).  Every method here for the module first sends `MSDEV MEM;`
+(p. 4-127), which selects the module's memory, not its card, and raises
+`NoModule` if the analyzer lists a programming error for it: a command and
+not a query, since a query the analyzer does not know is not answered, and
+the device clear after the read's timeout presets.  `catalog()` is
+`CATALOG?` (p. 4-47), what is stored and the bytes free; `free_memory()` is
+`MEM?` (p. 4-115).
+
+The module's errors are 800 to 899 (p. 1-18).  After a command to the
+module one of those raises `InstrumentError` though it was listed when the
+connection opened, so that a failure is not taken for the error left from
+before; the manual has a preset clear them.
+
 # Testing
 
 .. include:: ../../docs/testing/hp_8560e.md
@@ -519,6 +537,76 @@ IDENTITY = "ID?;"
 SERIAL_NUMBER = "SER?;"
 FIRMWARE_REVISION = "REV?;"
 
+# The mass memory module's error codes (85620-90041, p. 1-18).
+MODULE_ERRORS = range(800, 900)
+# The module's memory, not its card, as what CATALOG? lists (MSDEV,
+# p. 4-127).
+SELECT_MODULE_MEMORY = "MSDEV MEM;"
+# Answered with what is stored and the bytes free (p. 4-47).
+CATALOG = "CATALOG?;"
+# What separates the entries of CATALOG?'s listing, and the listing from
+# the line that gives the bytes free.
+ENTRY_SEPARATOR = ","
+# An entry of the listing: a name, of up to 16 characters and for a trace
+# its time stamp of 12 after a period, the kind and the length in bytes.
+CATALOG_ENTRY = re.compile(r"(?P<name>.+)\.(?P<kind>[A-Z]{3}) +(?P<size>\d+)")
+# The line after the listing.
+BYTES_FREE = re.compile(r"BYTES FREE +(?P<free>\d+)")
+# The module's unused memory in bytes (p. 4-115).
+FREE_MEMORY = Setting(
+    header="MEM", codec=Codec(_no_command, lambda answer: int(float(answer)))
+)
+
+
+class NoModule(InstrumentError):
+    """No mass memory module is fitted: the analyzer listed a programming
+    error for a command of the module's."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Entry:
+    """Something the module stores, as CATALOG? lists it (85620-90041,
+    p. 4-47)."""
+
+    # As listed; a trace's has its time stamp after a period.
+    name: str
+    # DLP, a function (FUNCDEF); VAR, a variable, a trace or an array
+    # (VARDEF, TRDEF, ARRAYDEF); TRC, a saved trace; LIM, a limit line.
+    kind: str
+    # The length listed, in bytes.
+    size: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class Catalog:
+    """The module's memory: what it stores, in the order listed, and the
+    bytes free."""
+
+    entries: tuple[Entry, ...]
+    free: int
+
+
+def parse_catalog(answer: str) -> Catalog:
+    """CATALOG?'s answer: the listing, a line feed, `BYTES FREE` and a
+    number.  Raises ValueError for any other."""
+    listing, _, last = answer.strip("\r\n").rpartition("\n")
+    free = BYTES_FREE.fullmatch(last.strip())
+    if free is None:
+        raise ValueError(f"no bytes free in the catalog: {answer!r}")
+    entries = []
+    # Blanks only: a name the module made itself can start with a control
+    # character (p. 4-50).
+    for text in filter(
+        None, (e.strip(" \r\n") for e in listing.split(ENTRY_SEPARATOR))
+    ):
+        entry = CATALOG_ENTRY.fullmatch(text)
+        if entry is None:
+            raise ValueError(f"not a catalog entry: {text!r}")
+        entries.append(
+            Entry(name=entry["name"], kind=entry["kind"], size=int(entry["size"]))
+        )
+    return Catalog(entries=tuple(entries), free=int(free["free"]))
+
 
 def commands(sweep: Sweep) -> list[str]:
     """The center before the span: the analyzer narrows a span the center
@@ -678,7 +766,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         every ERR?, so one there at open is passed over;
         hardware_errors() reads them all."""
         return [
-            str(code) if code in PROGRAMMING_ERRORS else f"{code} ({NOT_PROGRAMMING})"
+            _described(code)
             for code in self.error_codes()
             if code not in self._baseline
         ]
@@ -939,6 +1027,86 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             unit=self.get(AMPLITUDE_UNIT),
         )
 
+    def _check_module(self, context: str) -> None:
+        """Raises InstrumentError, with context, for an error listed that
+        was not there when the connection opened, or one of the module's
+        though it was."""
+        listed = [
+            _described(code)
+            for code in self.error_codes()
+            if code in MODULE_ERRORS or code not in self._baseline
+        ]
+        if listed:
+            raise InstrumentError(f"{self.resource_name}: {context}", listed)
+
+    def _select_module(self) -> None:
+        """Select the module's memory (`MSDEV MEM`, 85620-90041, p. 4-127).
+        Raises `NoModule` if the analyzer lists a programming error for
+        it, as one without a module would; `InstrumentError` for any
+        other error."""
+        self.write(SELECT_MODULE_MEMORY)
+        self.wait()
+        codes = self.error_codes()
+        if unknown := [str(c) for c in codes if c in PROGRAMMING_ERRORS]:
+            raise NoModule(f"{self.resource_name}: no mass memory module", unknown)
+        if listed := [_described(c) for c in codes if c not in self._baseline]:
+            raise InstrumentError(
+                f"{self.resource_name}: {SELECT_MODULE_MEMORY} failed", listed
+            )
+
+    def module_fitted(self) -> bool:
+        """Whether a mass memory module is fitted: whether the analyzer
+        takes `MSDEV MEM` (85620-90041, p. 4-127), which is sent."""
+        try:
+            self._select_module()
+        except NoModule:
+            return False
+        return True
+
+    def _module_query(self, query: str) -> str:
+        """A query of the module's, after `_select_module()`.  Raises
+        TimeoutError, after a device clear, which presets, if no answer
+        comes."""
+        self._select_module()
+        try:
+            return self.query(query)
+        except TimeoutError:
+            self.settle()
+            raise
+
+    def catalog(self) -> Catalog:
+        """What the module's memory stores and the bytes free (`CATALOG?`,
+        85620-90041, p. 4-47; firmware 910116 and later).  Raises
+        `NoModule` without a module; ValueError for an answer that is no
+        catalog."""
+        answer = self._module_query(CATALOG)
+        if BYTES_FREE.search(answer) is None:
+            # The listing came as a message of its own.
+            try:
+                answer = f"{answer}\n{self.read()}"
+            except TimeoutError:
+                self.settle()
+                raise
+        try:
+            return parse_catalog(answer)
+        except ValueError as error:
+            raise ValueError(f"{self.resource_name}: {error}") from error
+
+    def free_memory(self) -> int:
+        """The module's unused memory in bytes (`MEM?`, 85620-90041,
+        p. 4-115).  Raises `NoModule` without a module."""
+        self._select_module()
+        try:
+            return self.get(FREE_MEMORY)
+        except TimeoutError:
+            self.settle()
+            raise
+
+
+def _described(code: int) -> str:
+    """An error code as errors() gives it."""
+    return str(code) if code in PROGRAMMING_ERRORS else f"{code} ({NOT_PROGRAMMING})"
+
 
 def restored(options: Collection[str]) -> list[Restored]:
     """Those of RESTORED an analyzer with these options takes."""
@@ -1142,6 +1310,15 @@ def _grab(analyzer: HP8560E, args: argparse.Namespace) -> None:
         sys.stdout.write(picture)
     else:
         args.file.write_text(picture, encoding="ascii")
+
+
+def _catalog(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """What the module stores, a line each: the name, the kind and the
+    bytes; then the bytes free."""
+    catalog = analyzer.catalog()
+    for entry in catalog.entries:
+        print(f"{entry.name} {entry.kind} {entry.size}")
+    print(f"{catalog.free} bytes free")
 
 
 def _checkphasenoise(args: argparse.Namespace) -> None:
@@ -1378,6 +1555,12 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.add_argument("--hpgl", type=Path, metavar="FILE", help="the raw HP-GL too")
     verb.set_defaults(act=_grab)
+    verb = verbs.add_parser(
+        "catalog",
+        help="print what the mass memory module stores, a name, a kind (DLP,"
+        " VAR, TRC or LIM) and its bytes a line, then the bytes free",
+    )
+    verb.set_defaults(act=_catalog)
     verb = verbs.add_parser(
         "measure-phase-noise",
         help="preset, measure a carrier's single-sideband noise against offset"

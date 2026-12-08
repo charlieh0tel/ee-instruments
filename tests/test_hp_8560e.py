@@ -24,8 +24,12 @@ from ee_instruments.hp_8560e import (
     TERMINATOR,
     TRACE_A,
     TRACE_POINTS,
+    Catalog,
+    Entry,
+    NoModule,
     _calibration_commands,
     commands,
+    parse_catalog,
 )
 from ee_instruments.scpi import MS_PER_S, InstrumentError, ScpiError
 from ee_instruments.spectrum_analyzer import (
@@ -1125,3 +1129,206 @@ def test_dump_state_leaves_out_the_queries_that_change_or_fail() -> None:
     """MBIAS? selects the external mixer's band; PWRBW? lists an error."""
     assert "MBIAS?" not in STATE_QUERIES
     assert "PWRBW?" not in STATE_QUERIES
+
+
+# The module's RAM (85620-90041, p. 4-6).
+MODULE_BYTES = 131072
+# What every method for the module sends first.
+SELECTED = ["MSDEV MEM;", *CHECKED]
+
+
+class FakeModule(Fake8560E):
+    """An 8560E with a mass memory module: MSDEV is taken; CATALOG? answers
+    what is stored and the bytes free, in one message or, with
+    `split_catalog`, in two, or `catalog_answers` if there are any; MEM?
+    answers the bytes free."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        # Name -> (kind, text) of each thing stored.
+        self.stored: dict[str, tuple[str, str]] = {}
+        self.split_catalog = False
+        self.catalog_answers: list[str] = []
+
+    @property
+    def free(self) -> int:
+        return MODULE_BYTES - sum(len(text) for _, text in self.stored.values())
+
+    def _write(self, message: str) -> None:
+        command = message.removesuffix(TERMINATOR)
+        if command in self.silent or not self._module(command):
+            super()._write(message)
+        else:
+            self.written.append(message)
+
+    def _module(self, command: str) -> bool:
+        """Do a command of the module's; False for any other."""
+        if command == "MSDEV MEM":
+            pass
+        elif command == "CATALOG?":
+            listing = ",".join(
+                f"{name}.{kind} {len(text)}"
+                for name, (kind, text) in self.stored.items()
+            )
+            free = f"BYTES FREE {self.free}"
+            if self.catalog_answers:
+                self.output.extend(self.catalog_answers)
+            elif self.split_catalog:
+                self.output.extend([listing, free])
+            else:
+                self.output.append(f"{listing}\n{free}")
+        elif command == "MEM?":
+            self.output.append(str(self.free))
+        else:
+            return False
+        return True
+
+
+def with_module(*persistent: str) -> tuple[HP8560E, FakeModule]:
+    """An analyzer with a module, opened; nothing written is kept."""
+    resource = FakeModule()
+    resource.persistent = list(persistent)
+    spectrum = HP8560E(FakeManager(resource), RESOURCE).open()
+    resource.written.clear()
+    return spectrum, resource
+
+
+def without_module() -> tuple[HP8560E, Fake8560E]:
+    """An analyzer that lists an unrecognized command for MSDEV, opened;
+    nothing written is kept."""
+    spectrum, resource = analyzer()
+    resource.refused.add("MSDEV")
+    resource.written.clear()
+    return spectrum, resource
+
+
+def test_parse_catalog_reads_each_kind_and_the_bytes_free() -> None:
+    answer = (
+        "ANALYZER.DLP 966,D_DATA.VAR 8, TRACE.961225101522.TRC 1234,"
+        "B CDMA.LIM 40\nBYTES FREE 103886\n"
+    )
+    assert parse_catalog(answer) == Catalog(
+        entries=(
+            Entry(name="ANALYZER", kind="DLP", size=966),
+            Entry(name="D_DATA", kind="VAR", size=8),
+            Entry(name="TRACE.961225101522", kind="TRC", size=1234),
+            Entry(name="B CDMA", kind="LIM", size=40),
+        ),
+        free=103886,
+    )
+
+
+def test_parse_catalog_keeps_a_control_character_that_starts_a_name() -> None:
+    assert parse_catalog("\x1fIF.DLP 12\nBYTES FREE 5").entries == (
+        Entry(name="\x1fIF", kind="DLP", size=12),
+    )
+
+
+def test_an_empty_catalog_has_no_entries() -> None:
+    assert parse_catalog("\nBYTES FREE 131072") == Catalog(entries=(), free=131072)
+    assert parse_catalog("BYTES FREE 131072") == Catalog(entries=(), free=131072)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["A.DLP 12", "A.DLP 12\nBYTES 5", "A.DLP\nBYTES FREE 5", "A 12\nBYTES FREE 5", ""],
+)
+def test_an_answer_that_is_no_catalog_raises(answer: str) -> None:
+    with pytest.raises(ValueError):
+        parse_catalog(answer)
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_catalog_selects_the_modules_memory_then_asks(split: bool) -> None:
+    spectrum, resource = with_module()
+    resource.split_catalog = split
+    resource.stored = {"PH_MEAS": ("DLP", "TS;"), "PH_FMIN": ("VAR", "12345678")}
+    assert spectrum.catalog() == Catalog(
+        entries=(
+            Entry(name="PH_MEAS", kind="DLP", size=3),
+            Entry(name="PH_FMIN", kind="VAR", size=8),
+        ),
+        free=MODULE_BYTES - 11,
+    )
+    assert resource.written == [*SELECTED, "CATALOG?;"]
+    assert not resource.output
+
+
+def test_free_memory_is_mem() -> None:
+    spectrum, resource = with_module()
+    resource.stored = {"A": ("DLP", "IP;")}
+    assert spectrum.free_memory() == MODULE_BYTES - 3
+    assert resource.written == [*SELECTED, "MEM?;"]
+
+
+def test_module_fitted_is_whether_msdev_is_taken() -> None:
+    assert with_module()[0].module_fitted()
+    spectrum, resource = without_module()
+    assert not spectrum.module_fitted()
+    assert resource.written == SELECTED
+
+
+@pytest.mark.parametrize("method", ["catalog", "free_memory"])
+def test_without_a_module_no_query_of_the_modules_is_sent(method: str) -> None:
+    """It would not be answered, and the device clear after would preset."""
+    spectrum, resource = without_module()
+    with pytest.raises(NoModule, match="no mass memory module: 112"):
+        getattr(spectrum, method)()
+    assert resource.written == SELECTED
+    assert not resource.clears
+
+
+def test_another_error_for_msdev_is_not_no_module() -> None:
+    spectrum, resource = with_module()
+    resource.errors.append("804")
+    with pytest.raises(InstrumentError, match="MSDEV MEM; failed: 804") as raised:
+        spectrum.catalog()
+    assert not isinstance(raised.value, NoModule)
+    assert resource.written == SELECTED
+
+
+def test_a_catalog_not_answered_raises_and_clears_the_device() -> None:
+    spectrum, resource = with_module()
+    resource.silent.add("CATALOG?")
+    with pytest.raises(TimeoutError):
+        spectrum.catalog()
+    assert resource.clears == 1
+
+
+def test_a_catalog_answer_that_is_none_raises() -> None:
+    spectrum, resource = with_module()
+    resource.catalog_answers = ["A.DLP 3", "what"]
+    with pytest.raises(ValueError, match="no bytes free"):
+        spectrum.catalog()
+
+
+def module_cli(
+    monkeypatch: pytest.MonkeyPatch, resource: Fake8560E, *argv: str
+) -> None:
+    """Run the command against a fake analyzer."""
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert hp_8560e.main(list(argv)) == 0
+
+
+def test_cli_catalog_prints_each_entry_and_the_bytes_free(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeModule()
+    resource.stored = {"PH_MEAS": ("DLP", "TS;"), "PH_FMIN": ("VAR", "12345678")}
+    module_cli(monkeypatch, resource, "catalog")
+    assert capsys.readouterr().out.splitlines() == [
+        "PH_MEAS DLP 3",
+        "PH_FMIN VAR 8",
+        f"{MODULE_BYTES - 11} bytes free",
+    ]
+    assert not resource.clears
+
+
+def test_cli_catalog_without_a_module_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = Fake8560E()
+    resource.refused.add("MSDEV")
+    with pytest.raises(NoModule):
+        module_cli(monkeypatch, resource, "catalog")
+    assert "CATALOG?;" not in resource.written
