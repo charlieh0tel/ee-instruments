@@ -132,6 +132,20 @@ The manual has no query for the time.  The year is two digits: one from
 read are taken for a year from 2000.  What the module's clock makes of
 them, as for a leap year, is not known.
 
+The module takes a memory card, a RAM card in the Logical Interchange
+Format (LIF), which holds functions, limit lines and traces (pp. 2-29 and
+4-45).  `catalog(card=True)` selects the card (`MSDEV CARD;`, p. 4-127)
+and lists it with `CATALOG?`: a name of up to 9 characters, and for a
+trace a title and a time stamp after the kind (p. 4-47).  It leaves the
+card selected, as every other method here leaves the module's memory:
+`MODSAVT` and `MODRCLT`, at the front panel or in a function, save and
+recall traces there until `MSDEV MEM;` (p. 4-127).  The analyzer lists
+an error of the card's for a card missing (851), a ROM or write-protected
+card (852), a name it cannot take (853), a card full (854) and a file
+not found (855) (p. 1-19); `errors()` says which.  After `CATALOG?` on
+the card the errors are read too: what the module answers without a card
+is not in the manual (at the front panel it shows no entries, p. 2-29).
+
 The module's errors are 800 to 899 (p. 1-18).  One listed when the
 connection opened is passed over from then on, as a hardware error is, so
 a method that changes what the module holds raises `InstrumentError`
@@ -622,14 +636,29 @@ MODULE_ERRORS = range(800, 900)
 # The module's memory, not its card, as what CATALOG? lists (MSDEV,
 # p. 4-127).
 SELECT_MODULE_MEMORY = "MSDEV MEM;"
+# The module's memory card, as what CATALOG? lists (p. 4-127).
+SELECT_CARD = "MSDEV CARD;"
+# What the card's errors are (p. 1-19).
+CARD_ERRORS = {
+    851: "memory card not inserted",
+    852: "ROM or write-protected card",
+    853: "memory card operation error",
+    854: "memory card full",
+    855: "memory card file not found",
+}
 # Answered with what is stored and the bytes free (p. 4-47).
 CATALOG = "CATALOG?;"
 # What separates the entries of CATALOG?'s listing, and the listing from
 # the line that gives the bytes free.
 ENTRY_SEPARATOR = ","
 # An entry of the listing: a name, of up to 16 characters and for a trace
-# its time stamp of 12 after a period, the kind and the length in bytes.
-CATALOG_ENTRY = re.compile(r"(?P<name>.+)\.(?P<kind>[A-Z]{3}) +(?P<size>\d+)")
+# in the module's memory its time stamp of 12 after a period; the kind;
+# for a trace on the card its title and time stamp, each followed by a
+# colon; and the length in bytes.
+CATALOG_ENTRY = re.compile(
+    r"(?P<name>.+)\.(?P<kind>[A-Z]{3})"
+    r"(?: :(?P<title>[^:]*):(?P<stamp>[^:]*):)? +(?P<size>\d+)"
+)
 # The line after the listing.
 BYTES_FREE = re.compile(r"BYTES FREE +(?P<free>\d+)")
 # The module's unused memory in bytes (p. 4-115).
@@ -696,6 +725,10 @@ class Entry:
     kind: str
     # The length listed, in bytes.
     size: int
+    # A trace on the card's title and time stamp, which it is copied to
+    # the module's memory under; None for anything else.
+    title: str | None = None
+    stamp: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -828,7 +861,13 @@ def parse_catalog(answer: str) -> Catalog:
         if entry is None:
             raise ValueError(f"not a catalog entry: {text!r}")
         entries.append(
-            Entry(name=entry["name"], kind=entry["kind"], size=int(entry["size"]))
+            Entry(
+                name=entry["name"],
+                kind=entry["kind"],
+                size=int(entry["size"]),
+                title=entry["title"],
+                stamp=entry["stamp"],
+            )
         )
     return Catalog(entries=tuple(entries), free=int(free["free"]))
 
@@ -1303,12 +1342,22 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             self.settle()
             raise
 
-    def catalog(self) -> Catalog:
+    def catalog(self, *, card: bool = False) -> Catalog:
         """What the module's memory stores and the bytes free (`CATALOG?`,
-        85620-90041, p. 4-47; firmware 910116 and later).  Raises
-        `NoModule` without a module; ValueError for an answer that is no
-        catalog."""
-        answer = self._module_query(CATALOG)
+        85620-90041, p. 4-47; firmware 910116 and later), or with `card`
+        what its memory card holds, after `MSDEV CARD` (p. 4-127), which
+        leaves the card selected.  Raises `NoModule` without a module;
+        `InstrumentError` if the analyzer lists an error, as for no card
+        (851, p. 1-19); ValueError for an answer that is no catalog."""
+        if card:
+            self._select_device(SELECT_CARD)
+            try:
+                answer = self.query(CATALOG)
+            except TimeoutError:
+                self.settle()
+                raise
+        else:
+            answer = self._module_query(CATALOG)
         if BYTES_FREE.search(answer) is None:
             # The listing came as a message of its own.
             try:
@@ -1316,6 +1365,8 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             except TimeoutError:
                 self.settle()
                 raise
+        if card:
+            self.check_errors(f"{CATALOG} of the memory card failed")
         try:
             return parse_catalog(answer)
         except ValueError as error:
@@ -1453,8 +1504,10 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
 
 
 def _described(code: int) -> str:
-    """An error code as errors() gives it."""
-    return str(code) if code in PROGRAMMING_ERRORS else f"{code} ({NOT_PROGRAMMING})"
+    """An error code as errors() gives it: a card's with what it is."""
+    if code in PROGRAMMING_ERRORS:
+        return str(code)
+    return f"{code} ({CARD_ERRORS.get(code, NOT_PROGRAMMING)})"
 
 
 def restored(options: Collection[str]) -> list[Restored]:
@@ -1662,11 +1715,13 @@ def _grab(analyzer: HP8560E, args: argparse.Namespace) -> None:
 
 
 def _catalog(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    """What the module stores, a line each: the name, the kind and the
-    bytes; then the bytes free."""
-    catalog = analyzer.catalog()
+    """What the module or its card stores, a line each: the name, the
+    kind and the bytes, and a trace on the card's title and time stamp;
+    then the bytes free."""
+    catalog = analyzer.catalog(card=args.card)
     for entry in catalog.entries:
-        print(f"{entry.name} {entry.kind} {entry.size}")
+        trace = "" if entry.title is None else f" {entry.title} {entry.stamp}"
+        print(f"{entry.name} {entry.kind} {entry.size}{trace}")
     print(f"{catalog.free} bytes free")
 
 
@@ -1936,6 +1991,12 @@ def main(argv: list[str] | None = None) -> int:
         "catalog",
         help="print what the mass memory module stores, a name, a kind (DLP,"
         " VAR, TRC or LIM) and its bytes a line, then the bytes free",
+    )
+    verb.add_argument(
+        "--card",
+        action="store_true",
+        help="list the module's memory card instead, a trace with its title and"
+        " time stamp; the card stays selected (MSDEV CARD)",
     )
     verb.set_defaults(act=_catalog)
     verb = verbs.add_parser(

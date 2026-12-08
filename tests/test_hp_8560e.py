@@ -1154,12 +1154,20 @@ class FakeModule(Fake8560E):
     806 if it does not fit.  DISPOSE deletes what is stored under a name,
     of the kind given if one is, or lists 810; DISPOSE ALL deletes
     everything.  SETDATE and SETTIME set `date` and `time`; TIMEDATE?
-    answers the date as a number."""
+    answers the date as a number.  MSDEV CARD selects the card, which
+    CATALOG? then lists, or lists 851 for if there is none."""
 
     def __init__(self) -> None:
         super().__init__()
         # Name -> (kind, text) of each thing stored.
         self.stored: dict[str, tuple[str, str]] = {}
+        # The memory card, None for none: each file's name and kind as
+        # CATALOG? lists them (NAME.DLP, NAME.LIM) -> its text.
+        self.card: dict[str, str] | None = {}
+        # Bytes free on the card.
+        self.card_free = 32768
+        # What MSDEV selected, MEM or CARD.
+        self.device = "MEM"
         self.split_catalog = False
         self.catalog_answers: list[str] = []
         # A function's name -> the error its definition lists.
@@ -1183,8 +1191,14 @@ class FakeModule(Fake8560E):
 
     def _module(self, command: str) -> bool:
         """Do a command of the module's; False for any other."""
-        if command == "MSDEV MEM":
-            pass
+        if command in ("MSDEV MEM", "MSDEV CARD"):
+            self.device = command.removeprefix("MSDEV ")
+        elif command == "CATALOG?" and self.device == "CARD":
+            if self.card is None:
+                self.errors.append("851")
+            files = self.card or {}
+            listing = ",".join(f"{file} {len(text)}" for file, text in files.items())
+            self.output.append(f"{listing}\nBYTES FREE {self.card_free}")
         elif command == "CATALOG?":
             listing = ",".join(
                 f"{name}.{kind} {len(text)}"
@@ -1382,6 +1396,76 @@ def test_cli_catalog_without_a_module_raises(monkeypatch: pytest.MonkeyPatch) ->
     with pytest.raises(NoModule):
         module_cli(monkeypatch, resource, "catalog")
     assert "CATALOG?;" not in resource.written
+
+
+# What a method for the card sends first.
+CARD_SELECTED = ["MSDEV CARD;", *CHECKED]
+
+
+def test_parse_catalog_reads_a_trace_on_the_card_with_its_title_and_stamp() -> None:
+    answer = "BOX.DLP 120,CAL_OUT.TRC :CAL OUT:961225101522: 1234,UPPER.LIM 40\n"
+    assert parse_catalog(f"{answer}BYTES FREE 30000").entries == (
+        Entry(name="BOX", kind="DLP", size=120),
+        Entry(
+            name="CAL_OUT",
+            kind="TRC",
+            size=1234,
+            title="CAL OUT",
+            stamp="961225101522",
+        ),
+        Entry(name="UPPER", kind="LIM", size=40),
+    )
+
+
+def test_catalog_of_the_card_selects_it_lists_it_and_reads_the_errors() -> None:
+    spectrum, resource = with_module()
+    resource.stored = {"PH_MEAS": ("DLP", "TS;")}
+    resource.card = {"BOX.DLP": "IP;CLRDSP;"}
+    assert spectrum.catalog(card=True) == Catalog(
+        entries=(Entry(name="BOX", kind="DLP", size=10),), free=32768
+    )
+    assert resource.written == [*CARD_SELECTED, "CATALOG?;", "ERR?;"]
+    # The card stays selected.
+    assert resource.device == "CARD"
+
+
+def test_catalog_of_no_card_raises_with_the_cards_error() -> None:
+    spectrum, resource = with_module()
+    resource.card = None
+    with pytest.raises(
+        InstrumentError,
+        match=r"CATALOG\?; of the memory card failed: 851 \(memory card not inserted\)",
+    ):
+        spectrum.catalog(card=True)
+
+
+def test_catalog_of_the_card_without_a_module_asks_nothing() -> None:
+    spectrum, resource = without_module()
+    with pytest.raises(NoModule):
+        spectrum.catalog(card=True)
+    assert resource.written == CARD_SELECTED
+
+
+def test_the_cards_errors_say_what_they_are() -> None:
+    spectrum, resource = with_module()
+    resource.errors += ["852", "806"]
+    assert spectrum.errors() == [
+        "852 (ROM or write-protected card)",
+        "806 (a hardware or user error)",
+    ]
+
+
+def test_cli_catalog_card_prints_a_traces_title_and_stamp(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeModule()
+    resource.card = {"BOX.DLP": "IP;", "CAL_OUT.TRC :CAL OUT:961225101522:": "x" * 9}
+    module_cli(monkeypatch, resource, "catalog", "--card")
+    assert capsys.readouterr().out.splitlines() == [
+        "BOX DLP 3",
+        "CAL_OUT TRC 9 CAL OUT 961225101522",
+        "32768 bytes free",
+    ]
 
 
 ZOOM = Function(name="ZOOM", text="IP;CF 300MHZ;SP 10MHZ;")
