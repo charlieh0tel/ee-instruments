@@ -59,10 +59,9 @@ Each point of the result carries what makes it doubtful:
 - `Flag.ANALYZER_NOISE`: within `ANALYZER_MARGIN_DB` of the analyzer's own
   specified noise.  A reading 10 dB above the analyzer's noise is under
   0.5 dB high (AN 270-2, p. 3); one nearer is mostly the analyzer.
-- `Flag.SPUR`: a trace point stands `SPUR_CRITERION_DB` above the median of
-  those around it, a discrete signal (after the peak criterion of AN 270-2,
-  p. 3), or belongs to one.  The bin's mean is of its other trace points;
-  the signal's own level is a `Spur`'s.
+- `Flag.SPUR`: some of the bin's trace points are a discrete signal's
+  (`find_spurs()`, after the peak criterion of AN 270-2, p. 3).  The bin's
+  mean is of its other trace points; the signal's own level is a `Spur`'s.
 - `Flag.TOP` and `Flag.BOTTOM`: a trace point at the reference level, or in
   the bottom division, which is less accurate (the 85671A guide, p. 2-9).
 - `Flag.CARRIER_SKIRT`: the carrier through the skirt of the resolution
@@ -81,15 +80,30 @@ nothing of its level.  `find_spurs()` gives each one of a decade's trace as a
 those around them, those within a resolution bandwidth of one another taken
 as one signal, and of each the highest point: its offset from the carrier and
 its level against the carrier's in dBc, with none of the corrections for
-noise.  The level is the trace point's: a signal between two trace points
+noise.
+
+A point of noise alone can stand as high: of single samples of noise on a log
+display, one in a thousand is 10 dB over the median, and the trace of a
+decade swept with a digital bandwidth is 601 of them, or nearly, since the
+video bandwidth does little there.  So a signal must also be as wide as the
+filter (`spans_filter()`): a steady signal swept through the resolution
+bandwidth's filter raises the trace points either side of its peak as the
+filter's shape has them, 4 either side within the filter's 6 dB width
+(`SPUR_WIDTH_DB`) with the digital filters and 1 with the four-pole ones,
+and a peak of the noise does not.  Each of those points may read
+`SPUR_SHAPE_TOLERANCE_DB` under the shape, for the noise on it.  A signal
+under 20 dB over the noise in a digital bandwidth can fail that and be
+passed over; it is then in its bin's mean.
+
+A spur's level is the trace point's: a signal between two trace points
 reads low by what the filter passes less there, under 1 dB with the trace
 points half a bandwidth apart or nearer.
 
 A spur's trace points are not in a bin's mean.  They are, by
-`spur_points()`, those over the criterion and those where the spur through
-the resolution bandwidth filter, by the model's filter shape
-(`AnalyzerNoise.skirt_dB()`), is within `SPUR_MARGIN_DB` of the reading: there
-the signal is a tenth or more of what was read.  A bin of which nothing is
+`spur_points()`, those where the spur through the resolution bandwidth
+filter, by the model's filter shape (`AnalyzerNoise.skirt_dB()`), is within
+`SPUR_MARGIN_DB` of the reading: there the signal is a tenth or more of what
+was read.  A bin of which nothing is
 left has `None` for its noise.
 
 A signal where two decades join is on both traces.  `merge_spurs()` keeps one
@@ -226,6 +240,21 @@ SPUR_WINDOW_BANDWIDTHS = 5.0
 # Where on a decade the noise marker is read for the cross-check, as a
 # fraction of the decade in the log of the offset.
 CROSS_CHECK_DECADE_FRACTION = 0.5
+# A spur is as wide as the filter: the trace points either side of its peak
+# where the filter passes a signal within SPUR_WIDTH_DB of its peak, the
+# filter's 6 dB width, must be raised with it.  That is 4 points either
+# side with the digital filters, 0.15 of a bandwidth a point, and 1 with
+# the four-pole ones, half a bandwidth a point.
+SPUR_WIDTH_DB = 6.0
+# How far under the filter's shape such a point may read, dB: what noise
+# on a signal's skirt may take from it.  With 6 dB, of simulated traces of
+# unsmoothed noise, 601 single samples, about half have a point over the
+# criterion and 1 in 200 has a spur; a signal 14 dB over the noise's
+# median in such a trace is found 3 times in 4, one 20 dB over nearly
+# always, and through the four-pole filters, whose trace is smoothed, one
+# 14 dB over always.  With 10 dB the noise's peaks pass about ten times
+# as often.
+SPUR_SHAPE_TOLERANCE_DB = 6.0
 # A trace point where a spur through the filter is no more than this
 # below the reading is the spur's: a tenth of the power read or more, dB.
 SPUR_MARGIN_DB = 10.0
@@ -846,12 +875,45 @@ def _spurious(trace: Trace, bandwidth_hz: float) -> frozenset[int]:
     return spurs(trace.amplitudes, window=window)
 
 
-def find_spurs(trace: Trace, *, carrier: Carrier, bandwidth_hz: float) -> list[Spur]:
+def spans_filter(
+    trace: Trace, peak: int, *, bandwidth_hz: float, noise: AnalyzerNoise
+) -> bool:
+    """Whether the trace about its point `peak` is as wide as a steady
+    signal through the resolution bandwidth's filter, by the model's shape.
+
+    The trace points either side that are within the filter's
+    `SPUR_WIDTH_DB` width of the peak must each read no more than
+    `SPUR_SHAPE_TOLERANCE_DB` under what the filter passes there of a
+    signal of the peak's level, taken half a trace point further off, as
+    far as the signal's center may be from the peak.  A peak at the
+    trace's first or last point is a signal the trace's end cuts short,
+    and is taken for one."""
+    last = len(trace.amplitudes) - 1
+    if peak in (0, last):
+        return True
+    step_hz, level = _step_hz(trace), trace.amplitudes[peak]
+    for side in (-1, 1):
+        at = peak + side
+        while 0 <= at <= last:
+            apart_hz = abs(at - peak) * step_hz
+            if noise.skirt_dB(bandwidth_hz, apart_hz) < -SPUR_WIDTH_DB:
+                break
+            passed = noise.skirt_dB(bandwidth_hz, apart_hz + step_hz / 2)
+            if trace.amplitudes[at] < level + passed - SPUR_SHAPE_TOLERANCE_DB:
+                return False
+            at += side
+    return True
+
+
+def find_spurs(
+    trace: Trace, *, carrier: Carrier, bandwidth_hz: float, noise: AnalyzerNoise
+) -> list[Spur]:
     """The discrete signals of a decade's trace, taken with a resolution
     bandwidth, by rising offset: of the trace points `spurs()` finds, those
     within a resolution bandwidth of one another are one signal, and its
-    highest point is the spur.  Raises ValueError for a trace that is not
-    in dBm."""
+    highest point is the spur if the trace there `spans_filter()`; one
+    narrower is a peak of the noise, and no spur.  Raises ValueError for a
+    trace that is not in dBm."""
     if trace.unit is not AmplitudeUnit.DBM:
         raise ValueError(f"the trace is in {trace.unit}, not dBm")
     apart = math.ceil(bandwidth_hz / _step_hz(trace))
@@ -866,6 +928,8 @@ def find_spurs(trace: Trace, *, carrier: Carrier, bandwidth_hz: float) -> list[S
     found = []
     for signal in signals:
         peak = max(signal, key=lambda at: trace.amplitudes[at])
+        if not spans_filter(trace, peak, bandwidth_hz=bandwidth_hz, noise=noise):
+            continue
         found.append(
             Spur(
                 offset_hz=frequencies[peak] - carrier.frequency_hz,
@@ -904,11 +968,10 @@ def spur_points(
     noise: AnalyzerNoise,
 ) -> frozenset[int]:
     """The indexes of the trace points that are a spur's and no noise, of
-    a decade's trace and the spurs `find_spurs()` found in it: the points
-    over the criterion, and those where a spur at its level, through the
-    resolution bandwidth's filter as the model shapes it, is within
-    `SPUR_MARGIN_DB` of the reading."""
-    theirs = set(_spurious(trace, bandwidth_hz))
+    a decade's trace and the spurs `find_spurs()` found in it: those where
+    a spur at its level, through the resolution bandwidth's filter as the
+    model shapes it, is within `SPUR_MARGIN_DB` of the reading."""
+    theirs: set[int] = set()
     offsets = [frequency - carrier.frequency_hz for frequency in trace.frequencies_hz]
     for spur in found:
         level = spur.level_dBc + carrier.level_dBm
@@ -941,7 +1004,7 @@ def reduce(
     correction = noise.correction_dB(bandwidth_hz) - carrier.level_dBm
     spurious = spur_points(
         trace,
-        find_spurs(trace, carrier=carrier, bandwidth_hz=bandwidth_hz),
+        find_spurs(trace, carrier=carrier, bandwidth_hz=bandwidth_hz, noise=noise),
         carrier=carrier,
         bandwidth_hz=bandwidth_hz,
         noise=noise,
@@ -1126,7 +1189,9 @@ def measure(
             points_per_decade=points_per_decade,
             flags=flags,
         )
-        signals += find_spurs(trace, carrier=carrier, bandwidth_hz=bandwidth_hz)
+        signals += find_spurs(
+            trace, carrier=carrier, bandwidth_hz=bandwidth_hz, noise=noise
+        )
         if cross_check_marker:
             offset_hz = decade_hz * DECADE**CROSS_CHECK_DECADE_FRACTION
             marker = analyzer.read_noise_marker(
