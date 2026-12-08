@@ -80,6 +80,14 @@ marker's corrections are the analyzer's, so the difference is a check of
 `LOG_DISPLAY_CORRECTION_DB` and of the noise bandwidth in each resolution
 bandwidth.  The result is the same with it and without.
 
+# Results
+
+`measure()` gives a `PhaseNoise`: the carrier, the points, how each decade
+was swept (`Decade`) and the cross-checks.  A `Run` is that with when it was
+made, the analyzer's identity, the `Settings` asked and the integrals;
+`phase_noise_file` writes a `Run` as a JSON file and reads it back.
+`as_csv()` gives the points as a table.
+
 # Integrals
 
 `integrals()` gives, between two offsets, the noise to carrier ratio
@@ -190,6 +198,10 @@ CARRIER_OFFSCREEN_DB = 20.0
 # The first line of the result as CSV: a point's fields.
 CSV_HEADER = (
     "offset_hz,noise_dBc_Hz,resolution_bandwidth_hz,trace_points,analyzer_dBc_Hz,flags"
+)
+# The columns a measurement with cross-checks has after those.
+CROSS_CHECK_CSV_HEADER = (
+    "cross_check_offset_hz,cross_check_noise_dBc_Hz,marker_dBc_Hz,difference_dB"
 )
 # What a plot may be, by its file's suffix.
 PLOT_SUFFIXES = (".png", ".svg")
@@ -454,6 +466,25 @@ class CrossCheck:
 
 
 @dataclass(frozen=True, kw_only=True)
+class Decade:
+    """How one decade of offsets was swept."""
+
+    # Its first offset.
+    offset_hz: float
+    # As found just before it: what it was tuned from and is against.
+    carrier: Carrier
+    # As set.
+    resolution_bandwidth_hz: float
+    video_bandwidth_hz: float
+    reference_level_dBm: float
+    # As the analyzer had it, coupled.
+    sweep_time_s: float
+    # What is on each of its points for the decade's sake: the carrier
+    # having moved.
+    flags: frozenset[Flag]
+
+
+@dataclass(frozen=True, kw_only=True)
 class PhaseNoise:
     """A measurement."""
 
@@ -464,6 +495,8 @@ class PhaseNoise:
     points: tuple[Point, ...]
     # One for each decade, by rising offset, if asked for.
     cross_checks: tuple[CrossCheck, ...] = ()
+    # Each decade, by rising offset.
+    decades: tuple[Decade, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -480,6 +513,43 @@ class Integrals:
     def time_jitter_s(self, carrier_hz: float) -> float:
         """The phase jitter as time, rms, at a carrier frequency."""
         return self.phase_jitter_rad / (2.0 * math.pi * carrier_hz)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Settings:
+    """What a measurement was asked for: `measure()`'s arguments."""
+
+    # Where the carrier was looked for.
+    carrier_hz: float
+    min_offset_hz: float
+    max_offset_hz: float
+    points_per_decade: int
+    carrier_offscreen_dB: float
+    # None left it to `attenuation_for()`.
+    attenuation_dB: int | None
+    cross_check: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class Run:
+    """A measurement with what made it: what `phase_noise_file` saves."""
+
+    when: datetime
+    # The analyzer's model and options as it names them, its serial number
+    # and its firmware's revision.
+    identity: str
+    serial_number: str
+    firmware: str
+    settings: Settings
+    measurement: PhaseNoise
+    # Of the measurement's points, if asked for.
+    integrals: Integrals | None = None
+
+    @property
+    def instrument(self) -> str:
+        """The analyzer in a few words: its model and firmware."""
+        model = self.identity.split(",", maxsplit=1)[0]
+        return f"{model}, firmware {self.firmware}"
 
 
 def decades(*, min_offset_hz: float, max_offset_hz: float) -> tuple[float, ...]:
@@ -804,7 +874,7 @@ def measure(
     first, fixed = find_carrier(
         analyzer, near_hz=carrier_hz, attenuation_dB=attenuation_dB
     )
-    carrier, points, checks = first, [], []
+    carrier, points, checks, swept = first, [], [], []
     for decade_hz in decades(min_offset_hz=min_offset_hz, max_offset_hz=max_offset_hz):
         _take(
             analyzer,
@@ -829,15 +899,26 @@ def measure(
         reference_level = round(
             carrier.level_dBm - carrier_offscreen_dB, REFERENCE_LEVEL_DECIMALS
         )
-        _take(
-            analyzer,
-            noise_sweep(
-                carrier_hz=carrier.frequency_hz,
-                decade_hz=decade_hz,
-                bandwidth_hz=bandwidth_hz,
+        sweep = noise_sweep(
+            carrier_hz=carrier.frequency_hz,
+            decade_hz=decade_hz,
+            bandwidth_hz=bandwidth_hz,
+            reference_level_dBm=reference_level,
+            attenuation_dB=fixed,
+        )
+        _take(analyzer, sweep)
+        flags = frozenset({Flag.CARRIER_MOVED} if moved else ())
+        assert sweep.video_bandwidth_hz is not None
+        swept.append(
+            Decade(
+                offset_hz=decade_hz,
+                carrier=carrier,
+                resolution_bandwidth_hz=bandwidth_hz,
+                video_bandwidth_hz=sweep.video_bandwidth_hz,
                 reference_level_dBm=reference_level,
-                attenuation_dB=fixed,
-            ),
+                sweep_time_s=analyzer.sweep().sweep_time_s,
+                flags=flags,
+            )
         )
         trace = analyzer.trace()
         points += reduce(
@@ -849,7 +930,7 @@ def measure(
             reference_level_dBm=reference_level,
             noise=noise,
             points_per_decade=points_per_decade,
-            flags=frozenset({Flag.CARRIER_MOVED} if moved else ()),
+            flags=flags,
         )
         if cross_check_marker:
             offset_hz = decade_hz * DECADE**CROSS_CHECK_DECADE_FRACTION
@@ -870,6 +951,7 @@ def measure(
         attenuation_dB=fixed,
         points=tuple(points),
         cross_checks=tuple(checks),
+        decades=tuple(swept),
     )
 
 
@@ -927,15 +1009,48 @@ def integrals(points: Sequence[Point], *, low_hz: float, high_hz: float) -> Inte
 def as_csv(measurement: PhaseNoise) -> str:
     """The points as CSV, a line each: the offset, the noise, the
     resolution bandwidth, the trace points averaged, the analyzer's own
-    noise and the flags, blank between them."""
-    lines = [CSV_HEADER]
-    lines += [
-        f"{point.offset_hz:.2f},{point.noise_dBc_Hz:.2f},"
-        f"{point.resolution_bandwidth_hz:g},{point.trace_points},"
-        f"{point.analyzer_dBc_Hz:.2f},{' '.join(sorted(point.flags))}"
-        for point in measurement.points
-    ]
-    return "\n".join(lines) + "\n"
+    noise and the flags, blank between them.
+
+    A measurement with cross-checks has `CROSS_CHECK_CSV_HEADER`'s columns
+    too: each cross-check's offset, this module's figure, the noise
+    marker's and the difference, on the line of the point of its
+    resolution bandwidth nearest it in the log of the offset, and empty on
+    the others.  So the file stays one table, a line a point, and one
+    without cross-checks is as it was."""
+    # Point's index -> its cross-check.
+    beside: dict[int, CrossCheck] = {}
+    for check in measurement.cross_checks:
+        decade = [
+            at
+            for at, point in enumerate(measurement.points)
+            if point.resolution_bandwidth_hz == check.resolution_bandwidth_hz
+        ]
+        if decade:
+            nearest = min(
+                decade,
+                key=lambda at: abs(
+                    math.log(measurement.points[at].offset_hz / check.offset_hz)
+                ),
+            )
+            beside[nearest] = check
+    header, lines = CSV_HEADER, []
+    if measurement.cross_checks:
+        header = f"{CSV_HEADER},{CROSS_CHECK_CSV_HEADER}"
+    for at, point in enumerate(measurement.points):
+        line = (
+            f"{point.offset_hz:.2f},{point.noise_dBc_Hz:.2f},"
+            f"{point.resolution_bandwidth_hz:g},{point.trace_points},"
+            f"{point.analyzer_dBc_Hz:.2f},{' '.join(sorted(point.flags))}"
+        )
+        if (reading := beside.get(at)) is not None:
+            line += (
+                f",{reading.offset_hz:.2f},{reading.noise_dBc_Hz:.2f},"
+                f"{reading.marker_dBc_Hz:.2f},{reading.difference_dB:.2f}"
+            )
+        elif measurement.cross_checks:
+            line += "," * len(CROSS_CHECK_CSV_HEADER.split(","))
+        lines.append(line)
+    return "\n".join([header, *lines]) + "\n"
 
 
 def require_matplotlib() -> None:
