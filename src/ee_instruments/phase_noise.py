@@ -186,7 +186,7 @@ CROSS_CHECK_DECADE_FRACTION = 0.5
 # How many points of the result a decade gives, unless told.
 POINTS_PER_DECADE = 20
 # How far the carrier is put above the reference level, unless told, dB.
-CARRIER_OFFSCREEN_DB = 10.0
+CARRIER_OFFSCREEN_DB = 20.0
 # The first line of the result as CSV: a point's fields.
 CSV_HEADER = (
     "offset_hz,noise_dBc_Hz,resolution_bandwidth_hz,trace_points,analyzer_dBc_Hz,flags"
