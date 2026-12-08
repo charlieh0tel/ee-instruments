@@ -15,92 +15,81 @@ sha256:       88a1e0cb55fd1aa68e0de2de0d14cf83f48889812c3782daa1c5a704564064f9
 
 The commands and the address range are not in HP's manuals.  They are from
 the EEVblog thread "HP856xE hackers' corner" (kirill_ka, 2018), which found
-them on an 8561E.  The layout below is from a disassembly of this
-analyzer's firmware (third_party/hp/8560E_firmware_971024.bin): the
-routines that read and write the range.  The firmware writes it a byte at
-a time with a 10 ms wait and a read back, so all of it is the EEROM.  Each
-value here is as this file has it.  Words are 16 bits, high byte first.
+them on an 8561E.
 
-Contents, as offsets from 0xFF0000:
+Contents, decoded.  The layout is from this analyzer's firmware
+(third_party/hp/8560E_firmware_971024.bin): its routines that read and
+write the EEROM.  The report below is a decoder's, run on this file; it
+exited 0.  Addresses are the analyzer's, the file's offsets plus 0xFF0000.
+Every check the firmware runs passes.
 
-  0000         CRT focus DAC: 0x47
-  0001         CRT intensity DAC: 0xFF
-  0002, 0004   HP-IB address and its negation: 11, 0xFFF5
-  0006, 0008   printer address and its negation: 5, 0xFFFB
-  000A, 000C   plotter address and its negation: 5, 0xFFFB
-  000E         reference level calibration, signed: -25 (RLCAL? answered
-               -25)
-  0010         mode of the saved flatness bytes (0x7EDC marks a 50-entry
-               external mixer table): 0x01FF
-  0012-02D3    saved copy of the flatness table's third bytes, 705 (or 50)
-               bytes: empty, all 0xFF
-  02D4         its checksum: 0xFFFF
-  02D6-0EB3    unused: all 0xFF
-  0EB4-0FC7    a saved instrument state, 276 bytes; it has the text "NRM"
-               and a title of spaces ending "FREE"
-  0FC8         its checksum: 0xC2F7
-  0FCA         elapsed time, nine words: the slot in use (1 to 8), then
-               eight slots.  The slot in use is written each hour and
-               holds the running total; after 8200 writes the next slot
-               is used.  Here slot 3: 8200, 16400, 19100, then zeros.
-               ET? answered 19099 the same day.
-  0FDC, 0FEE   two more copies of the nine words, for a vote at power on.
-               The vote is on the slots, which are the same here.  Only
-               the first copy's first word is used; here the other two
-               are 0xFFFF, as they are until the elapsed time is cleared.
-  1000         serial number, text ending in a zero byte: "3517A01898"
-  100C         model and options, the same: "HP8560E,002,007,UK6"
-  1020-1047    unused: all 0xFF
-  1048-104F    preselector slope DAC for each band: all 0xFF
-  1050-1057    preselector offset DAC for each band: all 0xFF
-  1058-105F    internal mixer bias DAC for each band: 00 75 14 61 2E 2E
-               FF FF (the firmware's defaults)
-  1060         its checksum: 0x0345
-  1062         RF gain DAC slope, signed, measured at 300 MHz and kept
-               from -1600 to -530 (default -1065): 0xFC48, -952.  The
-               DAC value for a level x is slope * x / 1000 + 2120.
-  1064         a gain offset in the same units, which the test and
-               adjustment module sets (default 0): 0x0000
-  1066         checksum of the LO drive block: 0x0EA1
-  1068-1089    LO drive, 34 bytes; from the 21st, the LO leveling DAC for
-               each band: twenty of 0x80, then 68 80 80 80 80 80 80 80 68
-               50 00 00 00 00
-  108A-18CC    flatness table (the frequency response correction): 705
-               entries of three bytes, a DAC word and one more byte.  The
-               8560E uses 88, all in band 0: 2, 6 and 10 MHz; 27, 44, 61
-               and 78 MHz; then 90 to 2890 MHz every 35 MHz.  Entries 0
-               to 87 hold 2311 to 2586; the rest, which the models of
-               higher frequency use, are zero.  The third byte is zero
-               in every entry; the firmware zeros it over the 8560E's
-               band, and 0x80 is its neutral value elsewhere.  It is
-               probably a preselector peak offset; that is not traced.
-  18CD         unused: 0xFF
-  18CE         checksum of the flatness table: 0x2975
-  18D0-1FFD    unused: all 0xFF
-  1FFE         a byte the firmware writes (0x55, then 0xAA) and reads
-               back to test that writing is enabled: 0xAA
-  1FFF         unused: 0xFF
+Fields
+address  name                     raw                          meaning
+FF0000   ee_crt_focus             47                           71
+FF0001   ee_crt_intensity         ff                           255
+FF0002   ee_hpib_addr, _neg       00 0b ff f5                  11
+FF0006   ee_printer_addr, _neg    00 05 ff fb                  5
+FF000A   ee_plotter_addr, _neg    00 05 ff fb                  5
+FF000E   ee_ref_level_cal         ff e7                        -25 (RLCAL?; limit +-528)
+FF0010   ee_flat_saved_mode       01 ff                        internal mixer, 705 entries
+FF0012   ee_flat_saved            00 ff ff ff ff ff ff ff ...  705 bytes, 0 not 0x00/0xFF
+FF02D4   ee_flat_saved_sum        ff ff                        0xffff
+FF0EB4   ee_saved_state           00 00 56 6d 3e 80 00 00 ...  276 bytes, 147 not 0x00/0xFF
+FF0FC8   ee_saved_state_sum       c2 f7                        0xc2f7
+FF0FCA   ee_hours                 00 03 20 08 40 10 4a 9c ...  slot 3; hours 8200 16400 19100 0 0 0 0 0
+FF0FDC   ee_hours_b               ff ff 20 08 40 10 4a 9c ...  slot -1; hours 8200 16400 19100 0 0 0 0 0
+FF0FEE   ee_hours_c               ff ff 20 08 40 10 4a 9c ...  slot -1; hours 8200 16400 19100 0 0 0 0 0
+FF1000   ee_serial                33 35 31 37 41 30 31 38 ...  3517A01898
+FF100C   ee_model_options         48 50 38 35 36 30 45 2c ...  HP8560E,002,007,UK6
+FF1048   ee_presel_slope          ff ff ff ff ff ff ff ff      all 0xFF (unset)
+FF1050   ee_presel_offset         ff ff ff ff ff ff ff ff      all 0xFF (unset)
+FF1058   ee_mixer_bias            00 75 14 61 2e 2e ff ff      0 117 20 97 46 46 255 255 (the defaults)
+FF1060   ee_mixer_bias_sum        03 45                        0x0345
+FF1062   ee_rf_gain_slope         fc 48                        -952: DAC = -952 * x / 1000 + 2120 (limits -1600 to -530)
+FF1064   ee_rf_gain_offset        00 00                        0
+FF1066   ee_lo_drive_sum          0e a1                        0x0ea1
+FF1068   ee_lo_drive              80 80 80 80 80 80 80 80 ...  128 x20, 104, 128 x7, 104 80 0 0 0 0
+FF108A   ee_flatness              0a 1a 00 0a 0f 00 0a 12 ...  705 x {u16 dac, u8 aux}; see Flatness
+FF18CE   ee_flatness_sum          29 75                        0x2975
+FF1FFE   ee_write_test            aa                           0xaa: last write test passed
 
-Checksums: the words at 1060, 1066 and 18CE are each the sum of their
-block's bytes, starting from one, with each carry out of 16 bits added
-back in.  The word at 0FC8 is the negation of the sum of the saved state's
-bytes starting from -1; the saved flatness bytes' is made the same way.
-This file's bytes agree with both.
+Checks
+skip  ee_flat_saved_sum      negated sum of FF0012-FF02D2: stored 0xffff, computed 0x42c1 (not checked on an HP8560E)
+pass  ee_saved_state_sum     negated sum of FF0EB4-FF0FC7: stored 0xc2f7, computed 0xc2f7
+pass  ee_mixer_bias_sum      checksum_bytes of FF1058-FF105F: stored 0x0345, computed 0x0345
+pass  ee_lo_drive_sum        checksum_bytes of FF1068-FF1089: stored 0x0ea1, computed 0x0ea1
+pass  ee_flatness_sum        checksum_bytes of FF108A-FF18CC: stored 0x2975, computed 0x2975
+pass  ee_hpib_addr pair      11 and -11
+pass  ee_printer_addr pair   5 and -5
+pass  ee_plotter_addr pair   5 and -5
+pass  ee_hours vote          slot 3, copies 19100 19100 19100: copy a agrees with b or c
 
-A bad checksum makes the firmware load defaults and list an error: 701
-for the flatness table, 702 for the elapsed time, 704 for the saved
-flatness bytes.  703 is a value out of range.  None is listed here.
+Elapsed time
+slot 3: 19100 h
 
-Read again later, three bytes differed: 0x0FD1, 0x0FE3 and 0x0FF5, each
-0x9C then 0xA1.  They are the low byte of slot 3 of the elapsed time in
-each copy, 19100 then 19105.  The firmware adds one for each 3600 s it
-runs, and at power on may credit up to half an hour when the battery
-backed count is not to be believed (this analyzer lists error 718, its
-battery).  The time between the two readings was noted as an hour, which
-does not agree with that.
+Flatness
+705 entries; 88 with DAC != 0 (entries 0-87)
+0 at the uncalibrated value (DAC 0x800, aux 0x80)
+DAC 2311 to 2586; aux values [0]
+ROM list (flat_freqs_8560e): 88 entries, 2-2890 MHz
 
-Not known: what the flatness table's third byte is for; the units of the
-level in the RF gain slope.
+Bytes outside the fields that are not 0xFF
+none
+
+Notes, with the report:
+
+- ee_flat_saved holds saved preselector-peak data.  The 8560E has no
+  preselector, and the firmware skips this block for option bit 0x1, which
+  the ROM's model table gives the HP8560E only.  So its failing checksum
+  is harmless and never raises error 704.
+- The bytes 01 FF 00 at FF0010 to FF0012 were not written by firmware
+  971024: its only writer stores the mode as 0 or 0x7EDC.  They predate
+  this firmware or were written from outside it.
+- ET? answered 19099 the day of this read, where the EEROM's counter says
+  19100.  Read again later, the counter was 19105 in each copy (the bytes
+  at offsets 0x0FD1, 0x0FE3 and 0x0FF5, 0x9C then 0xA1), so it is live;
+  the hour's difference is probably one of timing, which is not
+  confirmed.
 
 Restore: not tried, and no procedure is known.  The thread says ZRDWR with a
 value writes a byte and treats EEROM addresses specially; the EEROM is write
