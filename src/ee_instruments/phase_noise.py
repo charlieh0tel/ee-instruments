@@ -1033,6 +1033,18 @@ def integrals(points: Sequence[Point], *, low_hz: float, high_hz: float) -> Inte
     )
 
 
+def integrals_text(integrated: Integrals, *, carrier_hz: float) -> str:
+    """The integrals of a carrier's noise in a line."""
+    jitter_s = integrated.time_jitter_s(carrier_hz)
+    return (
+        f"{integrated.low_hz:.1f} to {integrated.high_hz:.1f} Hz:"
+        f" noise/carrier {integrated.noise_to_carrier_dB:.2f} dB,"
+        f" phase jitter {integrated.phase_jitter_rad:.4g} rad rms,"
+        f" time jitter {si_text(jitter_s, 's')} rms,"
+        f" residual FM {integrated.residual_fm_hz:.4g} Hz rms"
+    )
+
+
 def as_csv(measurement: PhaseNoise) -> str:
     """The points as CSV, a line each: the offset, the noise, the
     resolution bandwidth, the trace points averaged, the analyzer's own
@@ -1108,14 +1120,23 @@ def _plain(text: str) -> str:
 
 def _run_label(run: Run) -> str:
     """What the legend says of one run among several: its label, or
-    without one its carrier, and its date."""
+    without one its carrier, and its date; and on a line below, the
+    integrals it has, briefly."""
     carrier, when = run.measurement.carrier, run.when
     named = (
         _plain(run.label)
         if run.label
         else (f"{frequency_text(carrier.frequency_hz)}, {carrier.level_dBm:.1f} dBm")
     )
-    return f"{named}, {when.isoformat(sep=' ', timespec='minutes')}"
+    entry = f"{named}, {when.isoformat(sep=' ', timespec='minutes')}"
+    if (integrated := run.integrals) is not None:
+        jitter_s = integrated.time_jitter_s(carrier.frequency_hz)
+        entry += (
+            f"\n{integrated.low_hz:g} to {integrated.high_hz:g} Hz:"
+            f" {si_text(jitter_s, 's')} rms, {integrated.phase_jitter_rad:.3g} rad,"
+            f" FM {integrated.residual_fm_hz:.3g} Hz"
+        )
+    return entry
 
 
 def plot(runs: Sequence[Run], path: Path) -> None:
@@ -1125,7 +1146,9 @@ def plot(runs: Sequence[Run], path: Path) -> None:
     specified noise dashed, as the first run has it.  One run alone has
     its label, carrier, analyzer and date in the title and its integrated range
     shaded, with the integrals; several are told apart in the legend, by
-    label, or without one carrier, and date.  Raises as `check_plot()`
+    label, or without one carrier, and date, each with the integrals it
+    has on a line below, and the offsets any is integrated over are
+    shaded.  Raises as `check_plot()`
     does, and ValueError for no run or a run without points."""
     check_plot(path)
     if not runs or not all(run.measurement.points for run in runs):
@@ -1193,6 +1216,14 @@ def plot(runs: Sequence[Run], path: Path) -> None:
             bbox={"facecolor": "white", "edgecolor": "0.5"},
         )
     drawn = [point for run in runs for point in run.measurement.points]
+    ranges = [run.integrals for run in runs if run.integrals is not None]
+    if ranges and not alone:
+        axes.axvspan(
+            min(integrated.low_hz for integrated in ranges),
+            max(integrated.high_hz for integrated in ranges),
+            color="0.5",
+            alpha=0.1,
+        )
     levels = [level for p in drawn for level in (p.noise_dBc_Hz, p.analyzer_dBc_Hz)]
     axes.set_ylim(
         math.floor(min(levels) / PLOT_STEP_DB) * PLOT_STEP_DB,

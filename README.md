@@ -254,7 +254,8 @@ trigger window is derived, what was verified on the scope) and
     `uv run hp_8560e measure-phase-noise vco.json --carrier 300M --label "VCO board 3" --plot vco.png`
   - `plot-phase-noise FILE... PLOT` draws runs saved by
     `measure-phase-noise`, one over another, without the analyzer;
-    `--label TEXT` for each run names it anew:
+    `--label TEXT` for each run names it anew, and `--integrate LOW_HZ
+    HIGH_HZ` integrates each between two offsets:
     `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`
 
 ### Network analyzer

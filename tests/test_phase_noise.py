@@ -1,3 +1,4 @@
+import dataclasses
 import html
 import logging
 import math
@@ -1414,6 +1415,113 @@ def test_cli_saves_a_label_and_refuses_one_that_is_no_line(
             hp_8560e.main(["measure-phase-noise", *arguments, "--label", refused])
         assert not resource.written
     assert not file.exists()
+
+
+def test_a_plot_of_several_runs_has_each_ones_integrals_in_the_legend(
+    tmp_path: Path,
+) -> None:
+    second = quieter()
+    integrated = dataclasses.replace(
+        second,
+        label="quiet",
+        integrals=phase_noise.integrals(
+            second.measurement.points, low_hz=1e3, high_hz=100e3
+        ),
+    )
+    runs = [saved(label="noisy", integrate=True), integrated, saved(label="bare")]
+    phase_noise.plot(runs, tmp_path / "plot.svg")
+    said = texts(tmp_path / "plot.svg")
+    # Each under its own name: the time jitter, the radians and the
+    # residual FM over the offsets it was integrated between.
+    at = said.index("noisy, 2026-12-07 12:00+00:00")
+    assert said[at + 1] == "2000 to 50000 Hz: 16.4 ps rms, 0.031 rad, FM 310 Hz"
+    at = said.index("quiet, 2026-12-08 09:30+00:00")
+    assert said[at + 1] == "1200 to 80000 Hz: 2.15 ps rms, 0.00405 rad, FM 39.7 Hz"
+    at = said.index("bare, 2026-12-07 12:00+00:00")
+    assert " rad, FM " not in said[at + 1]
+    # No box: that is one run's.
+    assert not [text for text in said if text.startswith("noise/carrier")]
+    plain = tmp_path / "plain.svg"
+    phase_noise.plot([saved(label="noisy"), second, saved(label="bare")], plain)
+    assert not [text for text in texts(plain) if " rad, FM " in text]
+
+
+def test_cli_plot_integrates_each_saved_run_and_prints_it(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    unopened(monkeypatch)
+    first, second = tmp_path / "first.json", tmp_path / "second.json"
+    first.write_text(phase_noise_file.as_json(saved(integrate=True)))
+    second.write_text(phase_noise_file.as_json(quieter()))
+    picture = tmp_path / "plot.svg"
+    # Without it one run has the integrals its file has, and nothing is
+    # printed.
+    assert hp_8560e.main(["plot-phase-noise", str(first), str(picture)]) == 0
+    assert "2000 to 50000 Hz:" in texts(picture)
+    assert not capsys.readouterr().out
+    # L = k / f^2 from 3 kHz to 12 kHz, as the closed form has it; the
+    # file's own integrals give way, and the file keeps them.
+    k = 10.0 ** (-60.0 / 10) * 1e6
+    noise = k * (1 / 3e3 - 1 / 12e3)
+    line = (
+        "3000.0 to 12000.0 Hz:"
+        f" noise/carrier {10 * math.log10(noise):.2f} dB,"
+        f" phase jitter {math.sqrt(2 * noise):.4g} rad rms,"
+        " time jitter 11.9 ps rms,"
+        f" residual FM {math.sqrt(2 * k * 9e3):.4g} Hz rms"
+    )
+    plot = ["plot-phase-noise", str(first), str(picture), "--integrate", "3k", "12k"]
+    assert hp_8560e.main(plot) == 0
+    assert capsys.readouterr().out.splitlines() == [f"{first}: {line}"]
+    said = texts(picture)
+    assert "3000 to 12000 Hz:" in said
+    assert "time jitter 11.9 ps rms" in said
+    assert "2000 to 50000 Hz:" not in said
+    saved_integrals = phase_noise_file.parse(first.read_text()).integrals
+    assert saved_integrals is not None
+    assert saved_integrals.low_hz == 2e3
+    # Several: a line each, and limits beyond a run's points are its
+    # points' ends.  From 1.2 kHz to 80 kHz the closed form is 0.0405 rad,
+    # 21.5 ps of 300 MHz, and 397 Hz; the second run is 20 dB quieter.
+    both = [str(first), str(second), str(picture), "--integrate", "100", "1M"]
+    assert hp_8560e.main(["plot-phase-noise", *both]) == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert len(printed) == 2
+    assert printed[0].startswith(f"{first}: 1200.0 to 80000.0 Hz: noise/carrier ")
+    assert printed[1].startswith(f"{second}: 1200.0 to 80000.0 Hz: noise/carrier ")
+    assert printed[0].endswith(" time jitter 21.5 ps rms, residual FM 397 Hz rms")
+    assert printed[1].endswith(" time jitter 2.15 ps rms, residual FM 39.7 Hz rms")
+    said = texts(picture)
+    assert said.count("1200 to 80000 Hz: 21.5 ps rms, 0.0405 rad, FM 397 Hz") == 1
+    assert said.count("1200 to 80000 Hz: 2.15 ps rms, 0.00405 rad, FM 39.7 Hz") == 1
+
+
+@pytest.mark.parametrize(
+    ("limits", "why"),
+    [
+        (["10k", "1k"], "first.json: integration from 10000.0 to 1000.0 Hz does not"),
+        (["1M", "10M"], "first.json: the points span none"),
+        (["10", "100"], "first.json: the points span none"),
+    ],
+)
+def test_cli_plot_refuses_limits_a_run_has_nothing_between(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    limits: list[str],
+    why: str,
+) -> None:
+    unopened(monkeypatch)
+    first, picture = tmp_path / "first.json", tmp_path / "plot.png"
+    first.write_text(phase_noise_file.as_json(saved()))
+    with pytest.raises(ValueError, match=why):
+        hp_8560e.main(
+            ["plot-phase-noise", str(first), str(picture), "--integrate", *limits]
+        )
+    assert not picture.exists()
+    assert not capsys.readouterr().out
 
 
 def test_cli_plot_labels_saved_runs_in_their_order(
