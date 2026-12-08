@@ -14,6 +14,7 @@ from ee_instruments import hp_8560e
 from ee_instruments.hp_8560e import (
     ATTENUATION_DB,
     CALIBRATION_QUERIES,
+    CARD_TIMEOUT_S,
     CONFIGURATION_MEMORY,
     DETECTOR,
     DIAGNOSTIC_QUERIES,
@@ -31,6 +32,7 @@ from ee_instruments.hp_8560e import (
     InsufficientMemory,
     NoModule,
     _calibration_commands,
+    card_files,
     check_function,
     commands,
     definition,
@@ -1155,7 +1157,10 @@ class FakeModule(Fake8560E):
     of the kind given if one is, or lists 810; DISPOSE ALL deletes
     everything.  SETDATE and SETTIME set `date` and `time`; TIMEDATE?
     answers the date as a number.  MSDEV CARD selects the card, which
-    CATALOG? then lists, or lists 851 for if there is none."""
+    CATALOG? then lists, or lists 851 if there is none.  CARDSTORE copies
+    a function or limit line to the card, its name cut to 9 characters,
+    or lists 851 for no card, 852 for a write-protected one, the error
+    `card_fails` has for the file or 808 for one the module has not."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1166,6 +1171,10 @@ class FakeModule(Fake8560E):
         self.card: dict[str, str] | None = {}
         # Bytes free on the card.
         self.card_free = 32768
+        # The card's write-protect switch is set.
+        self.protected = False
+        # A card file's name -> the error copying it lists.
+        self.card_fails: dict[str, str] = {}
         # What MSDEV selected, MEM or CARD.
         self.device = "MEM"
         self.split_catalog = False
@@ -1189,10 +1198,26 @@ class FakeModule(Fake8560E):
         else:
             self.written.append(message)
 
+    def _card_store(self, file: str) -> None:
+        name, _, suffix = file.partition(".")
+        kind = "LIM" if suffix == "LMT" else suffix
+        if self.card is None:
+            self.errors.append("851")
+        elif self.protected:
+            self.errors.append("852")
+        elif file in self.card_fails:
+            self.errors.append(self.card_fails[file])
+        elif self.stored.get(name, ("", ""))[0] != kind:
+            self.errors.append("808")
+        else:
+            self.card[f"{name[:9]}.{kind}"] = self.stored[name][1]
+
     def _module(self, command: str) -> bool:
         """Do a command of the module's; False for any other."""
         if command in ("MSDEV MEM", "MSDEV CARD"):
             self.device = command.removeprefix("MSDEV ")
+        elif command.startswith("CARDSTORE %"):
+            self._card_store(command.removeprefix("CARDSTORE %").removesuffix("%"))
         elif command == "CATALOG?" and self.device == "CARD":
             if self.card is None:
                 self.errors.append("851")
@@ -1466,6 +1491,205 @@ def test_cli_catalog_card_prints_a_traces_title_and_stamp(
         "CAL_OUT TRC 9 CAL OUT 961225101522",
         "32768 bytes free",
     ]
+
+
+def test_card_files_are_dlp_and_lmt() -> None:
+    assert card_files(["PH_MEAS.DLP", "UPPER.LIM", "LOWER.LMT", "A" * 9 + ".DLP"]) == [
+        "PH_MEAS.DLP",
+        "UPPER.LMT",
+        "LOWER.LMT",
+        "A" * 9 + ".DLP",
+    ]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "zoom.DLP",
+        "ZOOM",
+        "ZOOM.VAR",
+        "ZOOM.TRC",
+        "A B.DLP",
+        "A%.DLP",
+        "A" * 17 + ".DLP",
+    ],
+)
+def test_card_files_refuses_what_is_no_name(name: str) -> None:
+    with pytest.raises(ValueError, match="not NAME.DLP or NAME.LIM"):
+        card_files([name])
+
+
+def test_card_files_refuses_a_file_given_twice() -> None:
+    with pytest.raises(ValueError, match="given more than once: A.LMT"):
+        card_files(["A.LIM", "B.DLP", "A.LMT"])
+
+
+@pytest.mark.parametrize(
+    ("names", "alike"),
+    [
+        (
+            ["PH_MEASURE1.DLP", "PH_MEASURE2.DLP"],
+            "PH_MEASURE1.DLP, PH_MEASURE2.DLP as PH_MEASUR.DLP",
+        ),
+        (["PH_MEASUR.DLP", "PH_MEASURE.DLP"], "PH_MEASUR.DLP, PH_MEASURE.DLP as"),
+    ],
+)
+def test_card_files_refuses_names_alike_in_their_first_9(
+    names: list[str], alike: str
+) -> None:
+    with pytest.raises(ValueError, match=f"one file on the card: {alike}"):
+        card_files(names)
+
+
+def test_card_files_refuses_a_name_the_card_would_cut() -> None:
+    with pytest.raises(ValueError, match="longer than 9 characters.*: PH_MEASURE.DLP"):
+        card_files(["A.DLP", "PH_MEASURE.DLP", "PH_MEASURE.LIM"])
+
+
+def test_card_store_copies_each_name_in_order() -> None:
+    spectrum, resource = with_module()
+    resource.stored = {"PH_MEAS": ("DLP", "TS;"), "UPPER": ("LIM", "LIMIT")}
+    assert spectrum.card_store(names=["PH_MEAS.DLP", "UPPER.LIM"]) == [
+        "PH_MEAS.DLP",
+        "UPPER.LMT",
+    ]
+    assert resource.written == [
+        *SELECTED,
+        "CARDSTORE %PH_MEAS.DLP%;",
+        *CHECKED,
+        "CARDSTORE %UPPER.LMT%;",
+        *CHECKED,
+    ]
+    assert resource.card == {"PH_MEAS.DLP": "TS;", "UPPER.LIM": "LIMIT"}
+
+
+def test_card_store_refuses_a_name_cut_or_alike_before_sending() -> None:
+    spectrum, resource = with_module()
+    resource.stored = {"PH_MEASURE1": ("DLP", "TS;"), "PH_MEASURE2": ("DLP", "IP;")}
+    with pytest.raises(ValueError, match="longer than 9"):
+        spectrum.card_store(names=["PH_MEASURE1.DLP"])
+    with pytest.raises(ValueError, match="one file on the card"):
+        spectrum.card_store(names=["PH_MEASURE1.DLP", "PH_MEASURE2.DLP"])
+    assert resource.written == []
+    assert resource.card == {}
+
+
+def test_card_store_without_names_copies_every_function_and_limit_line(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    spectrum, resource = with_module()
+    resource.stored = {
+        "PH_MEAS": ("DLP", "TS;"),
+        "PH_FMIN": ("VAR", "12345678"),
+        "TRACE.961225101522": ("TRC", "x" * 12),
+        "UPPER": ("LIM", "LIMIT"),
+        "\x1fIF": ("DLP", "IP;"),
+        "B CDMA": ("LIM", "LIMIT"),
+    }
+    with caplog.at_level(logging.WARNING):
+        assert spectrum.card_store() == ["PH_MEAS.DLP", "UPPER.LMT"]
+    assert resource.written == [
+        *SELECTED,
+        "CATALOG?;",
+        *SELECTED,
+        "CARDSTORE %PH_MEAS.DLP%;",
+        *CHECKED,
+        "CARDSTORE %UPPER.LMT%;",
+        *CHECKED,
+    ]
+    assert "'\\x1fIF.DLP' not copied" in caplog.text
+    assert "'B CDMA.LIM' not copied" in caplog.text
+
+
+def test_card_store_without_names_refuses_a_long_name_before_copying() -> None:
+    spectrum, resource = with_module()
+    resource.stored = {"A": ("DLP", "TS;"), "PH_MEASURE": ("DLP", "IP;")}
+    with pytest.raises(ValueError, match="longer than 9.*: PH_MEASURE.DLP"):
+        spectrum.card_store()
+    assert resource.written == [*SELECTED, "CATALOG?;"]
+
+
+def test_card_store_without_a_module_copies_nothing() -> None:
+    spectrum, resource = without_module()
+    with pytest.raises(NoModule):
+        spectrum.card_store(names=["A.DLP"])
+    assert resource.written == SELECTED
+
+
+@pytest.mark.parametrize(
+    ("card", "protected", "error"),
+    [
+        (None, False, r"851 \(memory card not inserted\)"),
+        ({}, True, r"852 \(ROM or write-protected card\)"),
+    ],
+)
+def test_card_store_to_no_card_or_a_protected_one_raises_with_its_error(
+    card: dict[str, str] | None, protected: bool, error: str
+) -> None:
+    spectrum, resource = with_module()
+    resource.stored = {"A": ("DLP", "TS;"), "B": ("DLP", "IP;")}
+    resource.card, resource.protected = card, protected
+    with pytest.raises(
+        InstrumentError,
+        match=rf"CARDSTORE A.DLP refused, after 0 of 2 files were copied: {error}",
+    ):
+        spectrum.card_store(names=["A.DLP", "B.DLP"])
+    assert "CARDSTORE %B.DLP%;" not in resource.written
+
+
+def test_card_store_stops_at_the_first_error_and_names_the_file() -> None:
+    spectrum, resource = with_module()
+    resource.stored = dict.fromkeys("ABC", ("DLP", "IP;"))
+    resource.card_fails = {"B.DLP": "854"}
+    with pytest.raises(
+        InstrumentError,
+        match=r"CARDSTORE B.DLP refused, after 1 of 3 files were copied: 854",
+    ):
+        spectrum.card_store()
+    assert resource.card == {"A.DLP": "IP;"}
+    assert "CARDSTORE %C.DLP%;" not in resource.written
+
+
+def test_card_store_refuses_to_start_after_a_module_error_at_open() -> None:
+    spectrum, resource = with_module("852")
+    with pytest.raises(InstrumentError, match="module error was listed.*: 852"):
+        spectrum.card_store(names=["A.DLP"])
+    assert resource.written == SELECTED
+
+
+def test_a_copy_not_done_in_time_raises_and_clears_the_device() -> None:
+    spectrum, resource = with_module()
+    resource.silent.add("DONE?")
+    with pytest.raises(TimeoutError, match="CARDSTORE A.DLP not done in 60 s"):
+        spectrum._send_slowly(
+            "CARDSTORE %A.DLP%;", timeout_s=CARD_TIMEOUT_S, what="CARDSTORE A.DLP"
+        )
+    assert resource.clears == 1
+    assert resource.done_timeouts[-1] == 60.0 * MS_PER_S
+    assert resource.timeout == HP8560E.TIMEOUT_S * MS_PER_S
+
+
+def test_cli_cardstore_copies_everything_or_the_names_given(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeModule()
+    resource.stored = {"PH_MEAS": ("DLP", "TS;"), "UPPER": ("LIM", "LIMIT")}
+    module_cli(monkeypatch, resource, "card-store")
+    assert capsys.readouterr().out == "PH_MEAS.DLP\nUPPER.LMT\n"
+    assert resource.card == {"PH_MEAS.DLP": "TS;", "UPPER.LIM": "LIMIT"}
+    resource.card = {}
+    module_cli(monkeypatch, resource, "card-store", "UPPER.LIM")
+    assert capsys.readouterr().out == "UPPER.LMT\n"
+    assert resource.card == {"UPPER.LIM": "LIMIT"}
+
+
+def test_cli_cardstore_refuses_a_long_name_before_the_analyzer_is_opened(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = FakeModule()
+    with pytest.raises(ValueError, match="longer than 9"):
+        module_cli(monkeypatch, resource, "card-store", "PH_MEASURE.DLP")
+    assert resource.written == []
 
 
 ZOOM = Function(name="ZOOM", text="IP;CF 300MHZ;SP 10MHZ;")

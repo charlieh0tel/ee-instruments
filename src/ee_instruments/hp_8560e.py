@@ -115,8 +115,7 @@ chapter 1), so the order of a load does not matter.  Their functions,
 third_party/hp/Phase_Noise_and_Spur_Measurement_Utilities_Firmware_EPROM_A/dlp/.
 
 The manual has no query for a function's text, so a module's functions
-cannot be saved through HP-IB: only to a memory card (`CARDSTORE`,
-p. 4-45).
+cannot be saved through HP-IB: only to a memory card (`card_store()`).
 
 `dispose()` deletes one thing by its name (`DISPOSE`, p. 4-63), and
 `dispose_all()` everything the module's memory stores, the traces, limit
@@ -145,6 +144,20 @@ card (852), a name it cannot take (853), a card full (854) and a file
 not found (855) (p. 1-19); `errors()` says which.  After `CATALOG?` on
 the card the errors are read too: what the module answers without a card
 is not in the manual (at the front panel it shows no entries, p. 2-29).
+
+`card_store()` copies functions and limit lines from the module's memory
+to the card (`CARDSTORE %NAME.DLP%;`, p. 4-45), those named or every one
+the module's catalog lists, and stops at the first the analyzer lists an
+error for; those before it stay copied.  A card file's name is 1 to 9 of
+A to Z, 0 to 9 and underscore, then `.DLP` or `.LMT` (a limit line, LIM
+in the catalogs, goes as LMT, which firmware before 950829 needs and later
+firmware takes).  The module cuts a longer name to 9 characters, so two
+names alike in their first 9 are one file, the second written over the
+first (p. 4-45); `card_files()` refuses, before anything is sent, a name
+longer than 9 and names that would be one file.  So a function of 10 to
+16 characters cannot be copied under its own name.  A card written by a
+module of firmware 910116 or later cannot be read by a module of earlier
+firmware (pp. 4-43 and 4-45).
 
 The module's errors are 800 to 899 (p. 1-18).  One listed when the
 connection opened is passed over from then on, as a hardware error is, so
@@ -673,6 +686,23 @@ DATE = "TIMEDATE?;"
 DATE_DIGITS = 6
 CLOCK_YEARS = range(2000, 2100)
 
+# Copies a file from the module's memory to its card (p. 4-45).
+CARD_STORE = "CARDSTORE"
+# What delimits a card file's name: the manual's examples' (p. 4-43).
+CARD_DELIMITER = "%"
+# The characters of a name a card file keeps (LIF, p. 4-45).
+CARD_NAME_LENGTH = 9
+# Each kind a card file is given as -> its suffix sent: a limit line,
+# LIM in the catalogs, goes as LMT, which firmware before 950829 needs
+# and later firmware takes (p. 4-45).
+CARD_SUFFIXES = {"DLP": "DLP", "LIM": "LMT", "LMT": "LMT"}
+# The kinds of the module's catalog CARDSTORE copies (p. 4-45).
+CARD_KINDS = frozenset({"DLP", "LIM"})
+# A card file as given: a name, as the module's (p. 4-20), and a kind.
+CARD_FILE = re.compile(r"(?P<name>[A-Z0-9_]{1,16})\.(?P<kind>DLP|LIM|LMT)")
+# How long a copy to or from the card may take: a guess.
+CARD_TIMEOUT_S = 60.0
+
 
 class NoModule(InstrumentError):
     """No mass memory module is fitted: the analyzer listed a programming
@@ -836,6 +866,45 @@ def parse_catalog(answer: str) -> Catalog:
             )
         )
     return Catalog(entries=tuple(entries), free=int(free["free"]))
+
+
+def card_files(names: Collection[str]) -> list[str]:
+    """The card file of each name, `NAME.DLP` or `NAME.LMT`, from
+    `NAME.DLP`, or `NAME.LIM` or `NAME.LMT` for a limit line (85620-90041,
+    pp. 4-43 and 4-45).  Raises ValueError for a name that is none; one
+    given twice; names alike in their first CARD_NAME_LENGTH characters,
+    which would be one file on the card; and a name longer than that,
+    which the module would cut (p. 4-45)."""
+    files = []
+    for name in names:
+        parts = CARD_FILE.fullmatch(name)
+        if parts is None:
+            raise ValueError(
+                f"{name!r}: not NAME.DLP or NAME.LIM, the name 1 to 16 of A to Z,"
+                " 0 to 9 and underscore"
+            )
+        files.append(f"{parts['name']}.{CARD_SUFFIXES[parts['kind']]}")
+    if twice := [file for file, count in Counter(files).items() if count > 1]:
+        raise ValueError(f"given more than once: {', '.join(twice)}")
+    # Each file as the card would keep it -> the files given for it.
+    kept: dict[str, list[str]] = {}
+    for file in files:
+        name, _, suffix = file.partition(".")
+        kept.setdefault(f"{name[:CARD_NAME_LENGTH]}.{suffix}", []).append(file)
+    if alike := [
+        f"{', '.join(given)} as {file}"
+        for file, given in kept.items()
+        if len(given) > 1
+    ]:
+        raise ValueError(f"one file on the card: {'; '.join(alike)}")
+    if cut := [
+        file for file in files if len(file.partition(".")[0]) > CARD_NAME_LENGTH
+    ]:
+        raise ValueError(
+            f"longer than {CARD_NAME_LENGTH} characters, which a card file's name"
+            f" is cut to: {', '.join(cut)}"
+        )
+    return files
 
 
 def commands(sweep: Sweep) -> list[str]:
@@ -1468,6 +1537,73 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         except ValueError as error:
             raise ValueError(f"{self.resource_name}: {DATE} {error}") from error
 
+    def _copy_card(self, header: str, files: list[str]) -> None:
+        """Send `header` for each card file, in the order given, each
+        waited for CARD_TIMEOUT_S at most and checked.  Raises `NoModule`
+        without a module; `InstrumentError`, before any is sent, if a
+        module error was listed when the connection opened, and at the
+        first file the analyzer lists an error for, which names it and
+        says how many were copied before; TimeoutError as
+        `_send_slowly()` does."""
+        self._select_module()
+        self._check_module_errors()
+        for done, file in enumerate(files):
+            what = f"{header} {file}"
+            self._send_slowly(
+                f"{header} {CARD_DELIMITER}{file}{CARD_DELIMITER}{TERMINATOR}",
+                timeout_s=CARD_TIMEOUT_S,
+                what=what,
+            )
+            self.check_errors(
+                f"{what} refused, after {done} of {len(files)} files were copied"
+            )
+            logger.info("%s: %s", self.resource_name, what)
+
+    def card_store(self, *, names: Collection[str] | None = None) -> list[str]:
+        """Copy functions and limit lines from the module's memory to its
+        memory card (`CARDSTORE`, 85620-90041, p. 4-45), in the order
+        given, and give the card files written.  This is the only way to
+        keep a copy of what the module stores: the manual has no query for
+        a function's text.  Each name is `NAME.DLP` or `NAME.LIM`, as
+        `catalog()` gives it, and goes to `NAME.DLP` or `NAME.LMT` on the
+        card (`card_files()`); a file there of the same name is written
+        over (p. 4-45).
+
+        With no names, every function and limit line of `catalog()` is
+        copied, but for a name that is not A to Z, 0 to 9 and underscore
+        (as one the module made itself, p. 4-50), which is passed over and
+        logged.  Variables and traces are not copied: `CARDSTORE` takes a
+        function or a limit line (p. 4-45), and a variable cannot go on a
+        card (p. 4-49).
+
+        A card written by a module of firmware 910116 or later cannot be
+        read by a module of earlier firmware (p. 4-45).
+
+        Raises ValueError for what `card_files()` refuses, before
+        anything is sent, but for `catalog()` with no names; `NoModule`
+        without a module; `InstrumentError` as `_copy_card()` does, as
+        for no card (851) or a ROM or write-protected one (852,
+        p. 1-19)."""
+        if names is None:
+            # What the catalog has that a card file can be made of.
+            found: list[str] = []
+            names = found
+            for entry in self.catalog().entries:
+                if entry.kind not in CARD_KINDS:
+                    continue
+                name = f"{entry.name}.{entry.kind}"
+                if CARD_FILE.fullmatch(name) is None:
+                    logger.warning(
+                        "%s: %r not copied: no name a card file can have",
+                        self.resource_name,
+                        name,
+                    )
+                    continue
+                found.append(name)
+        files = card_files(names)
+        self._copy_card(CARD_STORE, files)
+        return files
+
 
 def _described(code: int) -> str:
     """An error code as errors() gives it: a card's with what it is."""
@@ -1708,6 +1844,19 @@ def _dispose(analyzer: HP8560E, args: argparse.Namespace) -> None:
 
 def _disposeall(analyzer: HP8560E, args: argparse.Namespace) -> None:
     analyzer.dispose_all()
+
+
+def _checkcardstore(args: argparse.Namespace) -> None:
+    """Refuse, before the analyzer is opened, names that would not be
+    copied as they are."""
+    card_files(args.names)
+
+
+def _cardstore(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """The names given, or with none everything the card takes; print
+    each card file written."""
+    for file in analyzer.card_store(names=args.names or None):
+        print(file)
 
 
 def _date(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -1997,6 +2146,22 @@ def main(argv: list[str] | None = None) -> int:
         " back",
     )
     verb.set_defaults(act=_disposeall)
+    verb = verbs.add_parser(
+        "card-store",
+        help="copy functions and limit lines from the mass memory module to its"
+        " memory card, the only way to keep a copy of them; it stops at the"
+        " first one refused.  A card written by module firmware 910116 or later"
+        " cannot be read by an earlier module",
+    )
+    verb.add_argument(
+        "names",
+        nargs="*",
+        metavar="NAME",
+        help="NAME.DLP or NAME.LIM, as catalog prints it (PH_MEAS DLP is"
+        " PH_MEAS.DLP), the name 1 to 9 characters (default: every function"
+        " and limit line)",
+    )
+    verb.set_defaults(act=_cardstore, check=_checkcardstore)
     verb = verbs.add_parser(
         "date",
         help="print the date of the mass memory module's clock; it has no"

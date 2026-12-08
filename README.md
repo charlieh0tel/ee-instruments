@@ -255,8 +255,13 @@ trigger window is derived, what was verified on the scope) and
     (the functions of HP's 85671A and 85672A utilities)
   - `dispose NAME` deletes one thing the module stores and
     `dispose-all` everything in its memory, the traces and limit lines
-    too; neither asks, and the functions cannot be saved first (the
-    module has no query for their text)
+    too; neither asks
+  - `card-store [NAME...]` copies functions and limit lines
+    (`NAME.DLP`, `NAME.LIM`, names of 1 to 9 characters) to the module's
+    memory card, every one unless told; the card is the only way to keep
+    a copy of them (the module has no query for a function's text).  A
+    card written by module firmware 910116 or later cannot be read by an
+    earlier module
   - `set-clock [WHEN]` sets the module's clock, to the computer's
     local time unless told (`2026-12-08T14:30:00`); `date` prints its
     date (the module has no query for the time)
