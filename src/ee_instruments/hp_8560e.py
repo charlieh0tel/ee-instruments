@@ -1265,20 +1265,23 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
                 [str(code) for code in left],
             )
 
-    def _select_module(self) -> None:
-        """Select the module's memory (`MSDEV MEM`, 85620-90041, p. 4-127).
+    def _select_device(self, command: str) -> None:
+        """Send an `MSDEV` command (85620-90041, p. 4-127) and wait.
         Raises `NoModule` if the analyzer lists a programming error for
         it, as one without a module would; `InstrumentError` for any
         other error."""
-        self.write(SELECT_MODULE_MEMORY)
+        self.write(command)
         self.wait()
         codes = self.error_codes()
         if unknown := [str(c) for c in codes if c in PROGRAMMING_ERRORS]:
             raise NoModule(f"{self.resource_name}: no mass memory module", unknown)
         if listed := [_described(c) for c in codes if c not in self._baseline]:
-            raise InstrumentError(
-                f"{self.resource_name}: {SELECT_MODULE_MEMORY} failed", listed
-            )
+            raise InstrumentError(f"{self.resource_name}: {command} failed", listed)
+
+    def _select_module(self) -> None:
+        """Select the module's memory (`MSDEV MEM`, 85620-90041, p. 4-127).
+        Raises as `_select_device()` does."""
+        self._select_device(SELECT_MODULE_MEMORY)
 
     def module_fitted(self) -> bool:
         """Whether a mass memory module is fitted: whether the analyzer
@@ -1328,14 +1331,13 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             self.settle()
             raise
 
-    def _define(self, function: Function) -> None:
-        """Send a function's definition and wait for it, DEFINE_TIMEOUT_S
-        at most.  Raises TimeoutError, after a device clear, which presets
-        and empties the input buffer, if it is not taken in that time;
-        InstrumentError if the analyzer lists an error."""
-        command = definition(function)
+    def _send_slowly(self, command: str, *, timeout_s: float, what: str) -> None:
+        """Send a command and wait for it, `timeout_s` at most.  Raises
+        TimeoutError, after a device clear, which presets and empties the
+        input buffer, if it is not done in that time; `what` names the
+        command there."""
         resource = self._resource()
-        saved, resource.timeout = resource.timeout, DEFINE_TIMEOUT_S * MS_PER_S
+        saved, resource.timeout = resource.timeout, timeout_s * MS_PER_S
         try:
             with self._answered():
                 self.write(command)
@@ -1343,12 +1345,18 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         except TimeoutError as error:
             self.settle()
             raise TimeoutError(
-                f"{self.resource_name}: {DEFINE_FUNCTION} {function.name} not done"
-                f" in {DEFINE_TIMEOUT_S:g} s"
+                f"{self.resource_name}: {what} not done in {timeout_s:g} s"
             ) from error
         finally:
             resource.timeout = saved
-        self.check_errors(f"{DEFINE_FUNCTION} {function.name} refused")
+
+    def _define(self, function: Function) -> None:
+        """Send a function's definition and wait for it, DEFINE_TIMEOUT_S
+        at most.  Raises TimeoutError as `_send_slowly()` does;
+        InstrumentError if the analyzer lists an error."""
+        what = f"{DEFINE_FUNCTION} {function.name}"
+        self._send_slowly(definition(function), timeout_s=DEFINE_TIMEOUT_S, what=what)
+        self.check_errors(f"{what} refused")
 
     def load_functions(self, functions: Collection[Function]) -> None:
         """Define each function in the module (`FUNCDEF`, 85620-90041,
