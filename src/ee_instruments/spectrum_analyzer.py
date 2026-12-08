@@ -5,7 +5,8 @@ and stop, the reference level, the detector, and the attenuation, bandwidths
 and sweep time, each a value or left to the analyzer.  It refuses, when
 made, frequencies that are no sweep; a model gives its limits as class data,
 checked before anything is sent.  `take_sweep()` takes one sweep and waits for
-it, with a bound; `find_peak()` and `trace()` read what that sweep left.
+it, with a bound; `find_peak()`, `read_marker()`, `read_noise_marker()` and
+`trace()` read what that sweep left.
 """
 
 from abc import ABC, abstractmethod
@@ -198,6 +199,17 @@ class SpectrumAnalyzer(ABC):
     @abstractmethod
     def find_peak(self) -> MarkerState:
         """Put the marker on the highest point of the trace and read it."""
+
+    @abstractmethod
+    def read_marker(self, *, frequency_hz: float) -> MarkerState:
+        """Put the marker at a frequency of the trace and read it; it goes
+        to the nearest trace point, whose frequency is the one read."""
+
+    @abstractmethod
+    def read_noise_marker(self, *, frequency_hz: float) -> MarkerState:
+        """As `read_marker()`, the amplitude being the noise there in a
+        1 Hz bandwidth as the analyzer's own noise marker works it out,
+        for a trace taken with the sample detector."""
 
     @abstractmethod
     def trace(self) -> Trace:

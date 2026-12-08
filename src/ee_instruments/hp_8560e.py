@@ -17,8 +17,13 @@ to 999).  `take_sweep()` raises likewise.  Nothing is read back.  `sweep()`
 reads what the analyzer has.
 
 `take_sweep()` selects single sweep (`SNGLS`), takes one (`TS`) and waits for
-it with a bound; the analyzer stays in single sweep.  `find_peak()` and
-`trace()` read the trace that sweep left: a setting changed since is not in it.
+it with a bound; the analyzer stays in single sweep.  `find_peak()`,
+`read_marker()`, `read_noise_marker()` and `trace()` read the trace that sweep
+left: a setting changed since is not in it.  `read_noise_marker()` turns the
+noise marker on (`MKNOISE`, p. 525), reads it and turns it off: the average of
+the 33 trace points about the marker, corrected by the analyzer for its log
+amplifier, detector and bandwidth to a 1 Hz bandwidth.  On, it selects the
+sample detector for the sweeps that follow; off, the detector is as it was.
 `trace()` asks for format P (`TDF P`), numbers in the amplitude unit, which the
 analyzer scales itself.
 
@@ -226,6 +231,12 @@ DETECTOR = Setting(header="DET", codec=mnemonics(DETECTORS))
 # The active marker's frequency, and its amplitude in the amplitude unit,
 # which only reads.
 MARKER_HZ = Setting(header="MKF", codec=HERTZ)
+# The marker to a frequency of the trace (MKN, p. 523).
+MARKER_NORMAL_HZ = Setting(header="MKN", codec=HERTZ)
+# The noise marker (MKNOISE, p. 525), and how many trace points it averages.
+MARKER_NOISE_ON = "MKNOISE ON;"
+MARKER_NOISE_OFF = "MKNOISE OFF;"
+NOISE_MARKER_POINTS = 33
 MARKER_AMPLITUDE = Setting(header="MKA", codec=Codec(_no_command, float))
 # Trace A's amplitudes in the trace data format; read here in format P.
 TRACE_A = Setting(header="TRA", codec=Codec(_no_command, _parse_trace))
@@ -733,11 +744,38 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         """As SpectrumAnalyzer's.  With no trace point above the peak
         threshold, the marker goes to the center of the trace."""
         self.set(PEAK_SEARCH)
+        return self._marker()
+
+    def _marker(self) -> MarkerState:
         return MarkerState(
             frequency_hz=self.get(MARKER_HZ),
             amplitude=self.get(MARKER_AMPLITUDE),
             unit=self.get(AMPLITUDE_UNIT),
         )
+
+    def _check_marker(self, frequency_hz: float) -> None:
+        low, high = self.FREQUENCY_RANGE_HZ
+        if not low <= frequency_hz <= high:
+            raise ValueError(f"marker at {frequency_hz} Hz not within {low} to {high}")
+
+    def read_marker(self, *, frequency_hz: float) -> MarkerState:
+        """As SpectrumAnalyzer's (`MKN`, p. 523).  Raises ValueError,
+        before anything is sent, for a frequency the analyzer has not got;
+        one outside the trace puts the marker at the trace's end."""
+        self._check_marker(frequency_hz)
+        self.set(MARKER_NORMAL_HZ.command(frequency_hz))
+        return self._marker()
+
+    def read_noise_marker(self, *, frequency_hz: float) -> MarkerState:
+        """As SpectrumAnalyzer's (`MKNOISE`, p. 525): the marker noise is
+        turned on, read and turned off.  The amplitude is in the amplitude
+        unit, in 1 Hz.  Raises as `read_marker()` does."""
+        self._check_marker(frequency_hz)
+        self.set(MARKER_NORMAL_HZ.command(frequency_hz), MARKER_NOISE_ON)
+        try:
+            return self._marker()
+        finally:
+            self.set(MARKER_NOISE_OFF)
 
     def plot(self) -> str:
         """The display as HP-GL, for a plotter: the analyzer has no bitmap
@@ -991,9 +1029,20 @@ def _sweep(analyzer: HP8560E, args: argparse.Namespace) -> None:
     _peak(analyzer, args)
 
 
+def _print_marker(marker: MarkerState, per: str = "") -> None:
+    print(f"{marker.frequency_hz:.1f} Hz {marker.amplitude} {marker.unit}{per}")
+
+
 def _peak(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    marker = analyzer.find_peak()
-    print(f"{marker.frequency_hz:.1f} Hz {marker.amplitude} {marker.unit}")
+    _print_marker(analyzer.find_peak())
+
+
+def _marker(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """The trace at a frequency, or with --noise the noise there in 1 Hz."""
+    if args.noise:
+        _print_marker(analyzer.read_noise_marker(frequency_hz=args.frequency), "/Hz")
+    else:
+        _print_marker(analyzer.read_marker(frequency_hz=args.frequency))
 
 
 def _trace(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -1192,6 +1241,15 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_sweep)
     verb = verbs.add_parser("peak", help="print the highest point of the trace")
     verb.set_defaults(act=_peak)
+    verb = verbs.add_parser("marker", help="print the trace at a frequency")
+    verb.add_argument("frequency", type=si_number, metavar="HZ")
+    verb.add_argument(
+        "--noise",
+        action="store_true",
+        help="the noise there in 1 Hz, by the analyzer's noise marker: for a"
+        " trace taken with the sample detector",
+    )
+    verb.set_defaults(act=_marker)
     verb = verbs.add_parser("trace", help="write trace A as CSV")
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.set_defaults(act=_trace)
