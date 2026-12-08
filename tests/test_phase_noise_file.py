@@ -56,11 +56,19 @@ def run(
             reference_level_dBm=-31.2,
             sweep_time_s=3.33,
             flags=frozenset(),
-            trace=Trace(
-                start_hz=300000098.0,
-                stop_hz=300000998.0,
-                amplitudes=(-95.17, -101.33, -1.0 / 3, -98.5),
-                unit=AmplitudeUnit.DBM,
+            traces=(
+                Trace(
+                    start_hz=300000098.0,
+                    stop_hz=300000998.0,
+                    amplitudes=(-95.17, -101.33, -1.0 / 3, -98.5),
+                    unit=AmplitudeUnit.DBM,
+                ),
+                Trace(
+                    start_hz=300000098.0,
+                    stop_hz=300000998.0,
+                    amplitudes=(-99.02, -97.5, -100.11, -96.0),
+                    unit=AmplitudeUnit.DBM,
+                ),
             ),
         ),
         Decade(
@@ -71,11 +79,13 @@ def run(
             reference_level_dBm=-31.2,
             sweep_time_s=0.1 + 0.2,
             flags=frozenset({Flag.CARRIER_MOVED}),
-            trace=Trace(
-                start_hz=300000999.7,
-                stop_hz=300009999.7,
-                amplitudes=(-120.0, -119.67),
-                unit=AmplitudeUnit.DBM,
+            traces=(
+                Trace(
+                    start_hz=300000999.7,
+                    stop_hz=300009999.7,
+                    amplitudes=(-120.0, -119.67),
+                    unit=AmplitudeUnit.DBM,
+                ),
             ),
         ),
     )
@@ -213,18 +223,18 @@ def test_the_file_is_json_of_the_documented_keys_with_their_units() -> None:
         "reference_level_dBm": -31.2,
         "sweep_time_s": 0.1 + 0.2,
         "flags": ["carrier-moved"],
-        "trace": {
-            "start_hz": 300000999.7,
-            "stop_hz": 300009999.7,
-            "unit": "dBm",
-            "amplitudes": [-120.0, -119.67],
-        },
+        "traces": [
+            {
+                "start_hz": 300000999.7,
+                "stop_hz": 300009999.7,
+                "unit": "dBm",
+                "amplitudes": [-120.0, -119.67],
+            }
+        ],
     }
-    assert file["decades"][0]["trace"]["amplitudes"] == [
-        -95.17,
-        -101.33,
-        -1.0 / 3,
-        -98.5,
+    assert [trace["amplitudes"] for trace in file["decades"][0]["traces"]] == [
+        [-95.17, -101.33, -1.0 / 3, -98.5],
+        [-99.02, -97.5, -100.11, -96.0],
     ]
     assert file["points"][1] == {
         "offset_hz": 316.2,
@@ -271,8 +281,10 @@ def test_a_point_a_line_and_nothing_of_where_it_was_measured() -> None:
     text = phase_noise_file.as_json(run())
     lines = text.splitlines()
     assert sum(line.startswith('  {"offset_hz"') for line in lines) == 2 + 5 + 2 + 2
-    # A decade a line, its trace with it.
-    assert sum('"amplitudes": [' in line for line in lines) == 2
+    # A decade a line, and each of its sweeps' traces a line after it.
+    assert sum(line.endswith('"traces": [') for line in lines) == 2
+    assert sum(line.startswith('   {"start_hz"') for line in lines) == 3
+    assert sum('"amplitudes": [' in line for line in lines) == 3
     for told in ("TCPIP", "gpib", "INSTR", "e5810a"):
         assert told not in text
     empty = phase_noise_file.as_json(run(cross_check=False, integrate=False))
@@ -363,32 +375,34 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
             "the file attenuation_dB is not a whole number",
         ),
         (changed(lambda f: f.update(points={})), "points is not a list"),
-        (changed(lambda f: f["decades"][0].pop("trace")), "decade 1 lacks trace"),
+        (changed(lambda f: f["decades"][0].pop("traces")), "decade 1 lacks traces"),
         (
-            changed(lambda f: f["decades"][1].update(trace=[-120.0])),
-            "decade 2 trace is not an object",
+            changed(lambda f: f["decades"][1].update(traces={})),
+            "decade 2 traces is not a list",
         ),
         (
-            changed(lambda f: f["decades"][1]["trace"].pop("unit")),
-            "decade 2 trace lacks unit",
+            changed(lambda f: f["decades"][1]["traces"][0].pop("unit")),
+            "decade 2 trace 1 lacks unit",
         ),
         (
-            changed(lambda f: f["decades"][1]["trace"].update(unit="dBx")),
-            "decade 2 trace unit: 'dBx' is not a valid AmplitudeUnit",
+            changed(lambda f: f["decades"][1]["traces"][0].update(unit="dBx")),
+            "decade 2 trace 1 unit: 'dBx' is not a valid AmplitudeUnit",
         ),
         (
-            changed(lambda f: f["decades"][1]["trace"].update(amplitudes="-120")),
-            "decade 2 trace amplitudes is not a list",
+            changed(lambda f: f["decades"][1]["traces"][0].update(amplitudes="-120")),
+            "decade 2 trace 1 amplitudes is not a list",
         ),
         (
             changed(
-                lambda f: f["decades"][0]["trace"]["amplitudes"].__setitem__(2, None)
+                lambda f: f["decades"][0]["traces"][1]["amplitudes"].__setitem__(
+                    2, None
+                )
             ),
-            "decade 1 trace amplitude 3 is not a number",
+            "decade 1 trace 2 amplitude 3 is not a number",
         ),
         (
-            changed(lambda f: f["decades"][0]["trace"].update(points=601)),
-            "decade 1 trace has 'points'",
+            changed(lambda f: f["decades"][0]["traces"][0].update(points=601)),
+            "decade 1 trace 1 has 'points'",
         ),
         (changed(lambda f: f.pop("spurs")), "the file lacks spurs"),
         (changed(lambda f: f.update(spurs=None)), "spurs is not a list"),

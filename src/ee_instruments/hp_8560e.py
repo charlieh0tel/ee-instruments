@@ -63,7 +63,10 @@ swept with a thirtieth of its first offset, and the specified
 noise sidebands and displayed average noise of the calibration guide,
 08560-90171, chapter 2 (pp. 67 and 74), which depend on the serial number's
 prefix.  The figures are those of an analyzer without Option 103.  With
-`--cross-check` it reads the noise marker in each decade too.  It writes the
+`--cross-check` it reads the noise marker in each decade too.  The decades
+swept with the digital filters, to 10 kHz of offset, are swept 8 times each
+and the sweeps' mean in power taken: the video bandwidth does not smooth
+their traces enough.  It writes the
 run as a JSON file (`phase_noise_file`), each decade's trace in it as the
 analyzer gave it, which says of the analyzer its
 identity, serial number and firmware, and nothing of where it is; `--csv`
@@ -570,7 +573,14 @@ NOISE_BANDWIDTH_FACTORS = ((300.0, 1.128), (0.0, 1.055))
 # the wider skirt.  Seen at 1 kHz: the carrier 10.6, 11.9 and 13.4
 # bandwidths away read -78.1, -82.4 and -86.1 dBc, where the poles give
 # -77.4, -81.5 and -85.4 (docs/testing/hp_8560e.md).
-FILTERS = ((300.0, Filter(poles=4)), (0.0, Filter(poles=None)))
+# The video bandwidth smooths the trace through the poles, 1.9 dB rms, and
+# less through the digital filters: there a trace point scattered 3.5 dB
+# rms from sweep to sweep with 10 Hz and 2.3 dB with 100 Hz, and peaks of
+# the noise were taken for spurs.
+FILTERS = (
+    (300.0, Filter(poles=4, smoothed=True)),
+    (0.0, Filter(poles=None, smoothed=False)),
+)
 # The carrier frequency the noise sidebands are specified up to; above it
 # each has an allowance (08560-90171, p. 67 and its footnotes).
 SIDEBAND_REFERENCE_HZ = 1e9

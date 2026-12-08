@@ -4,6 +4,7 @@ import logging
 import math
 import random
 import re
+import statistics
 import sys
 import xml.etree.ElementTree
 from collections.abc import Callable
@@ -40,13 +41,25 @@ CARRIER_HZ = 300e6
 CARRIER = Carrier(frequency_hz=CARRIER_HZ, level_dBm=-10.0)
 # What is added to a reading in each resolution bandwidth: 2.5 dB less ten
 # times the log of 1.055 or 1.128 times the bandwidth.
+# What the noise's power in each resolution bandwidth is over its density:
+# ten times the log of 1.055 or 1.128 times the bandwidth.
+NOISE_BANDWIDTHS_DB = {
+    10.0: 10.2325,
+    100.0: 20.2325,
+    300.0: 25.2943,
+    1e3: 30.5231,
+    3e3: 35.2943,
+    30e3: 45.2943,
+}
+# What noise on the log display reads low, smoothed or its mean in dB
+# taken.
+LOG_LOW_DB = 2.5
+# How many sweeps a decade's trace is the mean of, by its resolution
+# bandwidth: 8 through the digital filters.
+SWEEPS = {10.0: 8, 100.0: 8, 300.0: 1, 1e3: 1, 3e3: 1, 30e3: 1}
+# What is added to a reading in each resolution bandwidth.
 CORRECTIONS_DB = {
-    10.0: -7.7325,
-    100.0: -17.7325,
-    300.0: -22.7943,
-    1e3: -28.0231,
-    3e3: -32.7943,
-    30e3: -42.7943,
+    bandwidth: LOG_LOW_DB - over for bandwidth, over in NOISE_BANDWIDTHS_DB.items()
 }
 # The resolution bandwidth each decade is swept with, by its first offset:
 # a tenth of it through the digital filters, a thirtieth through the
@@ -61,14 +74,31 @@ def vco(offset_hz: float) -> float:
     return -60.0 - 20.0 * math.log10(offset_hz / 1e3)
 
 
-# How many samples of the noise a trace point of the fake is the mean of,
-# in dB, by its resolution bandwidth, when the fake's noise is random.  As
-# the bench's runs scattered: the digital bandwidths' points as single
-# samples, 5.6 dB rms; the four-pole ones' 1.9 dB rms.
-NOISE_LOOKS = {10.0: 1, 100.0: 1, 300.0: 8, 3e3: 8, 30e3: 8}
-# What the mean of single samples of noise in dB is under the dB of its
-# mean power.
-LOG_MEAN_DB = 2.51
+# How many samples of the noise a trace point of a single sweep of the fake
+# is the mean of, in dB, by its resolution bandwidth, when the fake's noise
+# is random.  As the bench's traces: the digital bandwidths' points single
+# samples, the four-pole ones' 1.9 dB rms.
+NOISE_LOOKS = {10.0: 1, 100.0: 1, 300.0: 8, 1e3: 8, 3e3: 8, 30e3: 8}
+# How far, in trace points, the fake's random noise through a digital
+# filter is alike: the standard deviation of the Gaussian weights that
+# make each sample of those around it.  It gives the dB of neighboring
+# points about the correlation a 10 Hz trace of the bench's had less its
+# slope's, 0.90, 0.69, 0.41 and 0.18 at 1 to 4 points: 0.88, 0.68, 0.48
+# and 0.32.
+NOISE_ALIKE_POINTS = 3.2
+NOISE_KERNEL_REACH = 12
+
+
+def tone_amplitude(
+    *, offset_hz: float, bandwidth_hz: float, tones: list[tuple[float, float]]
+) -> float:
+    """What each tone, an offset and a level in dBc, adds at an offset as
+    the resolution bandwidth's filter passes it, as an amplitude against
+    the carrier's."""
+    return math.fsum(
+        10 ** ((tone_dBc + NOISE.skirt_dB(bandwidth_hz, abs(offset_hz - tone_hz))) / 20)
+        for tone_hz, tone_dBc in tones
+    )
 
 
 def with_tones(
@@ -77,32 +107,60 @@ def with_tones(
     offset_hz: float,
     bandwidth_hz: float,
     tones: list[tuple[float, float]],
-    chance: random.Random | None = None,
 ) -> float:
-    """A reading against the carrier with the power of each tone, an offset
-    and a level in dBc, as the resolution bandwidth's filter passes it.
-    With `chance` the noise is random: the reading is the mean, in dB, of
-    `NOISE_LOOKS` samples of each tone on noise whose own mean in dB is
-    `reading_dBc`."""
-    amplitude = 0.0
-    for tone_hz, tone_dBc in tones:
-        passed = NOISE.skirt_dB(bandwidth_hz, abs(offset_hz - tone_hz))
-        amplitude += 10 ** ((tone_dBc + passed) / 20)
-    if chance is None:
-        return 10 * math.log10(10 ** (reading_dBc / 10) + amplitude**2)
-    spread = math.sqrt(10 ** ((reading_dBc + LOG_MEAN_DB) / 10) / 2)
-    looks = NOISE_LOOKS[bandwidth_hz]
-    return (
-        math.fsum(
-            10
-            * math.log10(
-                (amplitude + chance.gauss(0.0, spread)) ** 2
-                + chance.gauss(0.0, spread) ** 2
-            )
-            for _ in range(looks)
-        )
-        / looks
+    """A reading against the carrier with the power of each tone."""
+    amplitude = tone_amplitude(
+        offset_hz=offset_hz, bandwidth_hz=bandwidth_hz, tones=tones
     )
+    return 10 * math.log10(10 ** (reading_dBc / 10) + amplitude**2)
+
+
+def noise_samples(
+    chance: random.Random, bandwidth_hz: float, points: int = TRACE_POINTS
+) -> list[list[complex]]:
+    """Random noise of unit mean power for a sweep's trace points: for each
+    of the `NOISE_LOOKS` a point is the mean of, a sample a point, those of
+    a digital bandwidth alike over `NOISE_ALIKE_POINTS`."""
+
+    def white(count: int) -> list[complex]:
+        deviation = math.sqrt(0.5)
+        return [
+            complex(chance.gauss(0.0, deviation), chance.gauss(0.0, deviation))
+            for _ in range(count)
+        ]
+
+    looks = NOISE_LOOKS[bandwidth_hz]
+    if SWEEPS[bandwidth_hz] == 1:
+        return [white(points) for _ in range(looks)]
+    reach = NOISE_KERNEL_REACH
+    weights = [
+        math.exp(-(lag**2) / (2 * NOISE_ALIKE_POINTS**2))
+        for lag in range(-reach, reach + 1)
+    ]
+    scale = math.sqrt(math.fsum(weight**2 for weight in weights))
+    sampled = []
+    for _ in range(looks):
+        raw = white(points + 2 * reach)
+        sampled.append(
+            [
+                sum(
+                    w * z
+                    for w, z in zip(weights, raw[at : at + 2 * reach + 1], strict=True)
+                )
+                / scale
+                for at in range(points)
+            ]
+        )
+    return sampled
+
+
+def sampled_dBc(power_dBc: float, amplitude: float, samples: list[complex]) -> float:
+    """The mean, in dB, of readings of a tone's amplitude on noise of a mean
+    power, one for each of the noise's samples."""
+    deviation = 10 ** (power_dBc / 20)
+    return math.fsum(
+        20 * math.log10(abs(amplitude + deviation * sample)) for sample in samples
+    ) / len(samples)
 
 
 class FakeSource(Fake8560E):
@@ -110,6 +168,8 @@ class FakeSource(Fake8560E):
     of `carriers`, the last one from then on, and a sweep with the sample
     detector leaves the trace `model` gives, in dBc/Hz against offset,
     read as the analyzer would read it in the resolution bandwidth set.
+    Without `chance` every sweep reads the same, `LOG_LOW_DB` low; with it
+    the noise is random, `noise_samples()`.
     The noise marker reads `model` at its frequency, `marker_error_dB`
     high."""
 
@@ -132,6 +192,8 @@ class FakeSource(Fake8560E):
         self.tones: list[tuple[float, float]] = []
         # What makes the noise random, if anything does.
         self.chance: random.Random | None = None
+        # How many sweeps of the decade set have been taken.
+        self.swept = 0
         self.answers.update({"AUNITS?": "DBM", "ST?": "1", "SER?": SERIAL})
         self.answers["REV?"] = "971024"
 
@@ -150,6 +212,8 @@ class FakeSource(Fake8560E):
         # Coupled, the sweep time is still a number.
         if value == "AUTO":
             self.answers["ST?"] = self.sweep_times[0]
+        if header == "FA":
+            self.swept = 0
         if header == "MKN":
             self.answers["MKF?"] = self.answers["MKN?"]
         if command == "MKNOISE ON":
@@ -175,19 +239,32 @@ class FakeSource(Fake8560E):
     def _trace(self) -> list[float]:
         start, stop = float(self.answers["FA?"]), float(self.answers["FB?"])
         carrier, level = self.found
-        correction = CORRECTIONS_DB[float(self.answers["RB?"])]
-        step = (stop - start) / (TRACE_POINTS - 1)
         bandwidth = float(self.answers["RB?"])
+        step = (stop - start) / (TRACE_POINTS - 1)
+        offsets = [start + at * step - carrier for at in range(TRACE_POINTS)]
+        self.swept += 1
+        if self.chance is None:
+            return [
+                level
+                + with_tones(
+                    self.model(offset) - CORRECTIONS_DB[bandwidth],
+                    offset_hz=offset,
+                    bandwidth_hz=bandwidth,
+                    tones=self.tones,
+                )
+                for offset in offsets
+            ]
+        samples = noise_samples(self.chance, bandwidth)
         return [
             level
-            + with_tones(
-                self.model(offset) - correction,
-                offset_hz=offset,
-                bandwidth_hz=bandwidth,
-                tones=self.tones,
-                chance=self.chance,
+            + sampled_dBc(
+                self.model(offset) + NOISE_BANDWIDTHS_DB[bandwidth],
+                tone_amplitude(
+                    offset_hz=offset, bandwidth_hz=bandwidth, tones=self.tones
+                ),
+                [look[at] for look in samples],
             )
-            for offset in (start + at * step - carrier for at in range(TRACE_POINTS))
+            for at, offset in enumerate(offsets)
         ]
 
 
@@ -282,6 +359,42 @@ def test_the_correction_is_the_log_displays_less_the_noise_bandwidths(
     bandwidth_hz: float, correction: float
 ) -> None:
     assert NOISE.correction_dB(bandwidth_hz) == pytest.approx(correction, abs=1e-4)
+
+
+def test_a_decade_is_8_sweeps_where_the_video_bandwidth_does_not_smooth() -> None:
+    assert phase_noise.AVERAGED_SWEEPS == 8
+    assert [NOISE.sweeps(bandwidth) for bandwidth in (1.0, 10.0, 100.0)] == [8, 8, 8]
+    assert [NOISE.sweeps(bandwidth) for bandwidth in (300.0, 3e3, 2e6)] == [1, 1, 1]
+    assert [SWEEPS[bandwidth] for bandwidth in BANDWIDTHS_HZ.values()] == [
+        NOISE.sweeps(bandwidth) for bandwidth in BANDWIDTHS_HZ.values()
+    ]
+
+
+def test_traces_are_averaged_in_power_point_by_point() -> None:
+    def trace(*amplitudes: float, start_hz: float = 1e6) -> Trace:
+        return Trace(
+            start_hz=start_hz,
+            stop_hz=2e6,
+            amplitudes=amplitudes,
+            unit=AmplitudeUnit.DBM,
+        )
+
+    # 0 dBm and -10 dBm are 0.55 mW: -2.596 dBm, not the -5 dBm of their dB.
+    mean = phase_noise.average([trace(0.0, -30.0, -50.0), trace(-10.0, -30.0, -60.0)])
+    assert mean.amplitudes == pytest.approx((-2.5964, -30.0, -52.5964), abs=1e-4)
+    assert (mean.start_hz, mean.stop_hz, mean.unit) == (1e6, 2e6, AmplitudeUnit.DBM)
+    # One is itself, to the bit.
+    one = trace(-95.17, -101.33)
+    assert phase_noise.average([one]) is one
+    with pytest.raises(ValueError, match="no trace"):
+        phase_noise.average([])
+    with pytest.raises(ValueError, match="not of the same sweep"):
+        phase_noise.average([trace(0.0, 0.0), trace(0.0, 0.0, 0.0)])
+    with pytest.raises(ValueError, match="not of the same sweep"):
+        phase_noise.average([trace(0.0, 0.0), trace(0.0, 0.0, start_hz=1.5e6)])
+    volts = dataclasses.replace(one, unit=AmplitudeUnit.VOLT)
+    with pytest.raises(ValueError, match="not dBm"):
+        phase_noise.average([one, volts])
 
 
 def test_the_noise_bandwidth_is_wider_for_the_analog_filters() -> None:
@@ -514,7 +627,10 @@ def test_points_at_the_top_and_in_the_bottom_division_are_flagged() -> None:
 
 
 def test_a_filters_skirt_is_its_shapes() -> None:
-    poles, gaussian = phase_noise.Filter(poles=4), phase_noise.Filter(poles=None)
+    poles, gaussian = (
+        phase_noise.Filter(poles=4, smoothed=True),
+        phase_noise.Filter(poles=None, smoothed=False),
+    )
     for shape in (poles, gaussian):
         assert shape.response_dB(0.0) == 0.0
         assert shape.response_dB(0.5) == pytest.approx(-3.0103, abs=1e-4)
@@ -668,33 +784,244 @@ def test_a_tone_at_a_traces_end_is_a_spur() -> None:
     assert cut.level_dBc == pytest.approx(-60.48, abs=0.02)
 
 
+def noisy_sweeps(
+    decade_hz: float,
+    seed: int,
+    *tones: tuple[float, float],
+    power_dBc: float = -91.5,
+    sweeps: int | None = None,
+) -> list[Trace]:
+    """Sweeps of a decade of random noise of a mean power in its bandwidth,
+    with tones: as many as the decade has, or `sweeps`."""
+    chance, bandwidth = random.Random(seed), BANDWIDTHS_HZ[decade_hz]
+    start, stop = CARRIER_HZ + decade_hz, CARRIER_HZ + 10 * decade_hz
+    step = (stop - start) / (TRACE_POINTS - 1)
+    amplitudes = [
+        tone_amplitude(
+            offset_hz=decade_hz + at * step, bandwidth_hz=bandwidth, tones=list(tones)
+        )
+        for at in range(TRACE_POINTS)
+    ]
+    traces = []
+    for _ in range(sweeps or SWEEPS[bandwidth]):
+        samples = noise_samples(chance, bandwidth)
+        traces.append(
+            Trace(
+                start_hz=start,
+                stop_hz=stop,
+                amplitudes=tuple(
+                    CARRIER.level_dBm
+                    + sampled_dBc(power_dBc, amplitude, [look[at] for look in samples])
+                    for at, amplitude in enumerate(amplitudes)
+                ),
+                unit=AmplitudeUnit.DBM,
+            )
+        )
+    return traces
+
+
 def noisy(
     decade_hz: float,
     seed: int,
     *tones: tuple[float, float],
-    reading_dBc: float = -94.0,
+    power_dBc: float = -91.5,
+    sweeps: int | None = None,
 ) -> Trace:
-    """A decade's trace of random noise that reads `reading_dBc` in its
-    bandwidth, with tones."""
-    chance, bandwidth = random.Random(seed), BANDWIDTHS_HZ[decade_hz]
-    start, stop = CARRIER_HZ + decade_hz, CARRIER_HZ + 10 * decade_hz
-    step = (stop - start) / (TRACE_POINTS - 1)
-    return Trace(
-        start_hz=start,
-        stop_hz=stop,
-        amplitudes=tuple(
-            CARRIER.level_dBm
-            + with_tones(
-                reading_dBc,
-                offset_hz=decade_hz + at * step,
-                bandwidth_hz=bandwidth,
-                tones=list(tones),
-                chance=chance,
-            )
-            for at in range(TRACE_POINTS)
-        ),
-        unit=AmplitudeUnit.DBM,
+    """A decade's trace of such sweeps: their mean."""
+    return phase_noise.average(
+        noisy_sweeps(decade_hz, seed, *tones, power_dBc=power_dBc, sweeps=sweeps)
     )
+
+
+def spurs_of(trace: Trace, decade_hz: float) -> list[Spur]:
+    return phase_noise.find_spurs(
+        trace, carrier=CARRIER, bandwidth_hz=BANDWIDTHS_HZ[decade_hz]
+    )
+
+
+def correlation(amplitudes: tuple[float, ...], lag: int) -> float:
+    """Of a trace's points with those `lag` on."""
+    mean = math.fsum(amplitudes) / len(amplitudes)
+    pairs = zip(amplitudes, amplitudes[lag:], strict=False)
+    return math.fsum((a - mean) * (b - mean) for a, b in pairs) / math.fsum(
+        (a - mean) ** 2 for a in amplitudes
+    )
+
+
+def scatter(amplitudes: tuple[float, ...]) -> float:
+    mean = math.fsum(amplitudes) / len(amplitudes)
+    return math.sqrt(math.fsum((a - mean) ** 2 for a in amplitudes) / len(amplitudes))
+
+
+def test_the_fakes_noise_through_a_digital_filter_is_as_the_benchs() -> None:
+    """Single samples, 5 dB rms and more, alike from a point to the next
+    few; through a four-pole filter 1.9 dB rms and each point its own."""
+    digital = [noisy(100.0, seed, sweeps=1).amplitudes for seed in range(20)]
+    assert math.fsum(map(scatter, digital)) / 20 == pytest.approx(5.3, abs=0.3)
+    for lag, alike in ((1, 0.88), (2, 0.68), (4, 0.32), (8, 0.03)):
+        assert math.fsum(correlation(a, lag) for a in digital) / 20 == pytest.approx(
+            alike, abs=0.05
+        )
+    poles = [noisy(10e3, seed).amplitudes for seed in range(20)]
+    assert math.fsum(map(scatter, poles)) / 20 == pytest.approx(1.9, abs=0.2)
+    assert abs(math.fsum(correlation(a, 1) for a in poles) / 20) < 0.05
+
+
+# How many traces of noise alone are tried for a decade.
+NOISE_TRIALS = 100
+
+
+@pytest.mark.parametrize("decade_hz", [100.0, 1e3])
+def test_one_sweep_of_noise_has_spurs_and_the_mean_of_8_has_none(
+    decade_hz: float,
+) -> None:
+    """Through a digital filter, of noise alike over a few points as the
+    bench's is: a third of single sweeps have a point 10 dB over the median
+    of those around it, a spur where there is no signal.  The mean of 8 is
+    1.6 dB rms and its highest point about 5 dB over."""
+    with_one = 0
+    for seed in range(NOISE_TRIALS):
+        with_one += bool(spurs_of(noisy(decade_hz, seed, sweeps=1), decade_hz))
+    assert 0.2 * NOISE_TRIALS < with_one < 0.5 * NOISE_TRIALS
+    highest, scatters = 0.0, []
+    for seed in range(NOISE_TRIALS):
+        trace = noisy(decade_hz, seed)
+        assert spurs_of(trace, decade_hz) == []
+        scatters.append(scatter(trace.amplitudes))
+        highest = max(
+            highest, max(trace.amplitudes) - statistics.median(trace.amplitudes)
+        )
+    assert math.fsum(scatters) / NOISE_TRIALS == pytest.approx(1.6, abs=0.1)
+    assert 4.0 < highest < 7.0
+
+
+@pytest.mark.parametrize("decade_hz", [10e3, 100e3, 1e6])
+def test_a_smoothed_sweep_of_noise_has_no_spur(decade_hz: float) -> None:
+    for seed in range(NOISE_TRIALS):
+        assert spurs_of(noisy(decade_hz, seed), decade_hz) == []
+
+
+@pytest.mark.parametrize("decade_hz", BANDWIDTHS_HZ)
+def test_a_tone_on_random_noise_is_a_spur_of_its_level(decade_hz: float) -> None:
+    """-60 dBc, 34 dB over the noise, and -80 dBc, 14 dB over it, each
+    found in every trial and nothing else."""
+    bandwidth = BANDWIDTHS_HZ[decade_hz]
+    step = 9 * decade_hz / (TRACE_POINTS - 1)
+    tone_hz = decade_hz + 140 * step
+    for tone_dBc, within_dB in ((-60.0, 0.3), (-80.0, 1.5)):
+        for seed in range(20):
+            trace = noisy(decade_hz, seed, (tone_hz, tone_dBc), power_dBc=-94.0)
+            (found,) = spurs_of(trace, decade_hz)
+            assert abs(found.offset_hz - tone_hz) <= bandwidth
+            assert found.level_dBc == pytest.approx(tone_dBc, abs=within_dB)
+
+
+def mean_noise(points: list[Point]) -> float:
+    return math.fsum(p.noise_dBc_Hz or 0.0 for p in points) / len(points)
+
+
+def test_a_decades_noise_is_the_mean_in_db_of_its_sweeps() -> None:
+    """Noise of -110 dBc/Hz, as 8 sweeps of single samples through the
+    100 Hz filter and as one smoothed sweep through the 300 Hz one: each
+    decade's points are that within the scatter of their mean."""
+    for decade_hz in (1e3, 10e3):
+        bandwidth = BANDWIDTHS_HZ[decade_hz]
+        power = -110.0 + NOISE_BANDWIDTHS_DB[bandwidth]
+        means = []
+        for seed in range(10):
+            traces = noisy_sweeps(decade_hz, seed, power_dBc=power)
+            points = reduced(phase_noise.average(traces), decade_hz, sweeps=traces)
+            means.append(mean_noise(points))
+            assert not [p for p in points if Flag.SPUR in p.flags]
+        assert math.fsum(means) / len(means) == pytest.approx(-110.0, abs=0.15)
+    # Taken from the mean in power of 8 sweeps of single samples it would
+    # read 2.2 dB high: that is 0.28 dB low, not 2.5 dB.
+    high = mean_noise(reduced(noisy(1e3, 0, power_dBc=-110.0 + 20.2325), 1e3))
+    assert high == pytest.approx(-110.0 + 2.22, abs=0.3)
+
+
+def test_a_decades_noise_is_right_however_each_sweep_is_smoothed() -> None:
+    """Sweeps of single samples over the first half of the trace and of
+    readings smoothed to 1.9 dB rms over the second, of the same noise: the
+    points of both halves read it, where the mean in power reads the first
+    half 1.8 dB over the second."""
+    power = -110.0 + NOISE_BANDWIDTHS_DB[100.0]
+    half = TRACE_POINTS // 2
+    rough = noisy_sweeps(1e3, 5, power_dBc=power)
+    # The 10 kHz decade's are smoothed; of its 8, each as a sweep of this.
+    smooth = noisy_sweeps(10e3, 5, power_dBc=power, sweeps=8)
+    traces = [
+        dataclasses.replace(
+            first, amplitudes=first.amplitudes[:half] + second.amplitudes[half:]
+        )
+        for first, second in zip(rough, smooth, strict=True)
+    ]
+    mean = phase_noise.average(traces)
+    points = reduced(mean, 1e3, sweeps=traces)
+    # The trace's halves meet at 5.5 kHz.
+    low = [p for p in points if p.offset_hz < 5e3]
+    high = [p for p in points if p.offset_hz > 6e3]
+    assert mean_noise(low) == pytest.approx(-110.0, abs=0.3)
+    assert mean_noise(high) == pytest.approx(-110.0, abs=0.3)
+    of_the_mean = reduced(mean, 1e3)
+    assert mean_noise([p for p in of_the_mean if p.offset_hz < 5e3]) - mean_noise(
+        [p for p in of_the_mean if p.offset_hz > 6e3]
+    ) == pytest.approx(1.8, abs=0.4)
+
+
+def test_one_sweeps_points_are_the_same_with_the_sweep_given() -> None:
+    trace = decade_trace(10e3, vco)
+    assert reduced(trace, 10e3, sweeps=[trace]) == reduced(trace, 10e3)
+
+
+def test_a_spur_is_of_the_mean_of_the_sweeps_and_out_of_each_sweeps_noise() -> None:
+    power = -110.0 + NOISE_BANDWIDTHS_DB[100.0]
+    traces = noisy_sweeps(1e3, 2, (5305.0, -60.0), power_dBc=power)
+    mean = phase_noise.average(traces)
+    (found,) = spurs_of(mean, 1e3)
+    assert found.level_dBc == pytest.approx(-60.0, abs=0.1)
+    points = reduced(mean, 1e3, sweeps=traces)
+    (flagged,) = [p for p in points if Flag.SPUR in p.flags]
+    assert 0 < flagged.trace_points < 41
+    assert flagged.noise_dBc_Hz == pytest.approx(-110.0, abs=1.5)
+
+
+def test_measure_on_random_noise_finds_the_tones_and_no_other_spur() -> None:
+    def floor(offset_hz: float) -> float:
+        return max(vco(offset_hz) - 55.0, -120.0)
+
+    tones = [(3e3, -60.0), (10e3, -60.0), (30e3, -80.0), (300e3, -60.0)]
+    for seed in range(5):
+        resource = FakeSource(model=floor)
+        resource.tones = tones
+        resource.chance = random.Random(seed)
+        spectrum, resource = source(resource)
+        measured = phase_noise.measure(
+            spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=1e6
+        )
+        # Each tone once, the one where two decades join too.
+        assert len(measured.spurs) == len(tones)
+        for found, (tone_hz, tone_dBc) in zip(measured.spurs, tones, strict=True):
+            assert found.offset_hz == pytest.approx(tone_hz, abs=tone_hz / 60)
+            assert found.level_dBc == pytest.approx(tone_dBc, abs=1.5)
+        # The noise, within the scatter of a bin's mean.
+        for averaged in measured.points:
+            if averaged.noise_dBc_Hz is not None and Flag.SPUR not in averaged.flags:
+                assert averaged.noise_dBc_Hz == pytest.approx(
+                    floor(averaged.offset_hz), abs=3.5
+                )
+        resource = FakeSource(model=floor)
+        resource.chance = random.Random(seed)
+        spectrum, resource = source(resource)
+        plain = phase_noise.measure(
+            spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=1e6
+        )
+        assert plain.spurs == ()
+        assert not [p for p in plain.points if Flag.SPUR in p.flags]
+        mean = math.fsum(
+            (p.noise_dBc_Hz or 0.0) - floor(p.offset_hz) for p in plain.points
+        ) / len(plain.points)
+        assert mean == pytest.approx(0.0, abs=0.25)
 
 
 def test_spurs_of_a_trace_not_in_dbm_are_refused() -> None:
@@ -953,6 +1280,20 @@ def test_measure_presets_finds_the_carrier_and_sweeps_each_decade() -> None:
     spectrum, resource = source()
     sent = len(resource.written)
     phase_noise.measure(spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=10e3)
+    # Each sweep after a decade's first, of the 8 through a digital filter:
+    # taken and read with nothing set anew.
+    again = [
+        "ST?;",
+        "SNGLS;",
+        "TS;",
+        *CHECKED,
+        "TDF P;",
+        *CHECKED,
+        "FA?;",
+        "FB?;",
+        "TRA?;",
+        "AUNITS?;",
+    ]
     assert resource.written[sent:] == [
         "IP;",
         "DONE?;",
@@ -962,8 +1303,10 @@ def test_measure_presets_finds_the_carrier_and_sweeps_each_decade() -> None:
         *search("300000000.0", "1000.0", "0.0", "10DB"),
         *search("300000000.0", "1000.0", "0.0", "10DB"),
         *noise_sweep("300000100.0", "300001000.0", "10", "1"),
+        *again * 7,
         *search("300000000.0", "1000.0", "0.0", "10DB"),
         *noise_sweep("300001000.0", "300010000.0", "100", "10"),
+        *again * 7,
     ]
 
 
@@ -1259,7 +1602,7 @@ def test_measure_records_how_each_decade_was_swept() -> None:
         spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=10e3
     )
     first, second = measured.decades
-    assert dataclasses.replace(first, trace=second.trace) == Decade(
+    assert dataclasses.replace(first, traces=()) == Decade(
         offset_hz=100.0,
         carrier=CARRIER,
         resolution_bandwidth_hz=10.0,
@@ -1267,9 +1610,9 @@ def test_measure_records_how_each_decade_was_swept() -> None:
         reference_level_dBm=-30.0,
         sweep_time_s=3.3,
         flags=frozenset(),
-        trace=second.trace,
+        traces=(),
     )
-    assert dataclasses.replace(second, trace=first.trace) == Decade(
+    assert dataclasses.replace(second, traces=()) == Decade(
         offset_hz=1e3,
         carrier=Carrier(frequency_hz=300e6 + 150, level_dBm=-10.5),
         resolution_bandwidth_hz=100.0,
@@ -1277,23 +1620,25 @@ def test_measure_records_how_each_decade_was_swept() -> None:
         reference_level_dBm=-30.5,
         sweep_time_s=0.25,
         flags=frozenset({Flag.CARRIER_MOVED}),
-        trace=first.trace,
+        traces=(),
     )
-    # Each with its trace as the analyzer gave it, from the carrier found
-    # before it.
-    assert (first.trace.start_hz, first.trace.stop_hz) == (300e6 + 100, 300e6 + 1e3)
-    assert (second.trace.start_hz, second.trace.stop_hz) == (
-        300e6 + 150 + 1e3,
-        300e6 + 150 + 10e3,
-    )
+    # Each with every sweep's trace as the analyzer gave it, from the
+    # carrier found before it.
     for decade in measured.decades:
-        assert decade.trace.unit is AmplitudeUnit.DBM
-        assert len(decade.trace.amplitudes) == TRACE_POINTS
+        assert len(decade.traces) == phase_noise.AVERAGED_SWEEPS
+        for trace in decade.traces:
+            assert trace.unit is AmplitudeUnit.DBM
+            assert len(trace.amplitudes) == TRACE_POINTS
+            assert trace.stop_hz - trace.start_hz == 9 * decade.offset_hz
+    assert first.traces[0].start_hz == 300e6 + 100
+    assert second.traces[-1].start_hz == 300e6 + 150 + 1e3
     # To a hundredth of a dB, as the analyzer answers: the source's noise at
-    # the decade's start, as read in 10 Hz.
-    assert first.trace.amplitudes[0] == round(
-        -10.0 + vco(100.0) - CORRECTIONS_DB[10.0], 2
-    )
+    # the decade's start, as read in 10 Hz.  The decade's trace is the
+    # sweeps' mean in power: here they are alike.
+    reading = round(-10.0 + vco(100.0) - CORRECTIONS_DB[10.0], 2)
+    assert {trace.amplitudes[0] for trace in first.traces} == {reading}
+    assert first.trace.amplitudes[0] == pytest.approx(reading, abs=1e-9)
+    assert first.trace == phase_noise.average(first.traces)
 
 
 def test_a_runs_points_and_spurs_are_worked_out_again_from_its_file() -> None:
@@ -1313,7 +1658,8 @@ def test_a_runs_points_and_spurs_are_worked_out_again_from_its_file() -> None:
         points_per_decade=15,
         cross_check_marker=True,
     )
-    assert len(measured.spurs) >= 4
+    assert len(measured.spurs) == 4
+    assert [len(d.traces) for d in measured.decades] == [8, 8, 1, 1]
     integrated = phase_noise.integrals(
         measured.points, low_hz=1e3, high_hz=100e3, spurs=measured.spurs
     )
