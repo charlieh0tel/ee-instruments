@@ -74,9 +74,11 @@ Each point of the result carries what makes it doubtful:
 `integrals()` gives, between two offsets, the noise to carrier ratio
 (the integral of `L`), the rms phase jitter (the root of twice that, in
 radians) and the rms residual FM (the root of twice the integral of
-`L f^2`, in hertz): AN 270-2, p. 4.  `L` is taken as a power law between
-neighboring points.  They assume the noise is all phase noise and both
-sidebands alike, and they include any spur and the analyzer's own noise.
+`L f^2`, in hertz): AN 270-2, p. 4.  `Integrals.time_jitter_s()` is the
+phase jitter as time, its radians over `2 pi` times the carrier frequency.
+`L` is taken as a power law between neighboring points.  They assume the
+noise is all phase noise and both sidebands alike, and they include any spur
+and the analyzer's own noise.
 
 # Limits
 
@@ -188,6 +190,46 @@ FLAT_EXPONENT = 1e-9
 # A power ratio's decibels are this times its log; and the ratio of a decade.
 DB_PER_LOG10 = 10.0
 DECADE = 10.0
+
+
+# Each SI prefix `si_text()` writes, by its power of ten.  ASCII only: `u`
+# is micro.
+SI_PREFIXES = {
+    9: "G",
+    6: "M",
+    3: "k",
+    0: "",
+    -3: "m",
+    -6: "u",
+    -9: "n",
+    -12: "p",
+    -15: "f",
+}
+# The powers of ten between one prefix and the next.
+SI_STEP = 3
+
+
+def _si_exponent(value: float) -> int:
+    """The power of ten of the prefix a value is written with: the
+    greatest that leaves it 1 or more, within the prefixes there are."""
+    if value == 0:
+        return 0
+    exponent = math.floor(math.log10(abs(value)) / SI_STEP) * SI_STEP
+    return max(min(exponent, max(SI_PREFIXES)), min(SI_PREFIXES))
+
+
+def si_text(value: float, unit: str, *, digits: int = 3) -> str:
+    """A value to `digits` significant digits with an SI prefix on its
+    unit, as `360 fs`."""
+    exponent = _si_exponent(value)
+    return f"{value / 10.0**exponent:.{digits}g} {SI_PREFIXES[exponent]}{unit}"
+
+
+def frequency_text(frequency_hz: float) -> str:
+    """A frequency of 1 Hz or more to the hertz, with an SI prefix:
+    `299.999998 MHz`."""
+    exponent = max(_si_exponent(frequency_hz), 0)
+    return f"{frequency_hz / 10.0**exponent:.{exponent}f} {SI_PREFIXES[exponent]}Hz"
 
 
 class Flag(StrEnum):
@@ -396,6 +438,10 @@ class Integrals:
     noise_to_carrier_dB: float
     phase_jitter_rad: float
     residual_fm_hz: float
+
+    def time_jitter_s(self, carrier_hz: float) -> float:
+        """The phase jitter as time, rms, at a carrier frequency."""
+        return self.phase_jitter_rad / (2.0 * math.pi * carrier_hz)
 
 
 def decades(*, min_offset_hz: float, max_offset_hz: float) -> tuple[float, ...]:
@@ -869,13 +915,15 @@ def plot(
                 markersize=9,
                 label=FLAG_LEGENDS[flag],
             )
-    notes = []
+    carrier = measurement.carrier
     if integrated is not None:
         axes.axvspan(integrated.low_hz, integrated.high_hz, color="C0", alpha=0.1)
+        jitter_s = integrated.time_jitter_s(carrier.frequency_hz)
         notes = [
             f"{integrated.low_hz:g} to {integrated.high_hz:g} Hz:",
             f"noise/carrier {integrated.noise_to_carrier_dB:.1f} dB",
             f"phase jitter {integrated.phase_jitter_rad:.3g} rad rms",
+            f"time jitter {si_text(jitter_s, 's')} rms",
             f"residual FM {integrated.residual_fm_hz:.3g} Hz rms",
         ]
         axes.text(
@@ -900,9 +948,8 @@ def plot(
     axes.grid(visible=True, which="minor", color="0.85")
     axes.set_xlabel("Offset from carrier (Hz)")
     axes.set_ylabel("Noise (dBc/Hz)")
-    carrier = measurement.carrier
     axes.set_title(
-        f"{PLOT_KIND}\ncarrier {carrier.frequency_hz:.1f} Hz,"
+        f"{PLOT_KIND}\ncarrier {frequency_text(carrier.frequency_hz)},"
         f" {carrier.level_dBm:.1f} dBm; {instrument};"
         f" {when.isoformat(sep=' ', timespec='seconds')}",
         fontsize="medium",
