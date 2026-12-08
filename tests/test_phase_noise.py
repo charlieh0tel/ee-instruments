@@ -33,10 +33,15 @@ CARRIER = Carrier(frequency_hz=CARRIER_HZ, level_dBm=-10.0)
 CORRECTIONS_DB = {
     10.0: -7.7325,
     100.0: -17.7325,
+    300.0: -22.7943,
     1e3: -28.0231,
-    10e3: -38.0231,
-    100e3: -48.0231,
+    3e3: -32.7943,
+    30e3: -42.7943,
 }
+# The resolution bandwidth each decade is swept with, by its first offset:
+# a tenth of it through the digital filters, a thirtieth through the
+# analog ones.
+BANDWIDTHS_HZ = {100.0: 10.0, 1e3: 100.0, 10e3: 300.0, 100e3: 3e3, 1e6: 30e3}
 # The units a command's value ends with, the longest first.
 UNITS = ("DBM", "DB", "HZ", "S")
 
@@ -105,15 +110,19 @@ def source(resource: FakeSource | None = None) -> tuple[HP8560E, FakeSource]:
 
 
 def decade_trace(
-    decade_hz: float, model: Callable[[float], float], carrier: Carrier = CARRIER
+    decade_hz: float,
+    model: Callable[[float], float],
+    carrier: Carrier = CARRIER,
+    bandwidth_hz: float | None = None,
 ) -> Trace:
-    """The trace of a decade of `model`, as read in its bandwidth."""
+    """The trace of a decade of `model`, as read in its bandwidth or the
+    one given."""
     start, stop = (
         carrier.frequency_hz + decade_hz,
         carrier.frequency_hz + 10 * decade_hz,
     )
     step = (stop - start) / (TRACE_POINTS - 1)
-    correction = CORRECTIONS_DB[decade_hz / 10]
+    correction = CORRECTIONS_DB[bandwidth_hz or BANDWIDTHS_HZ[decade_hz]]
     return Trace(
         start_hz=start,
         stop_hz=stop,
@@ -129,6 +138,7 @@ def reduced(trace: Trace, decade_hz: float = 1e3, **changes: object) -> list[Poi
     arguments: dict[str, object] = {
         "carrier": CARRIER,
         "decade_hz": decade_hz,
+        "bandwidth_hz": BANDWIDTHS_HZ[decade_hz],
         "attenuation_dB": 10,
         "reference_level_dBm": -20.0,
         "noise": NOISE,
@@ -141,7 +151,9 @@ def point(offset_hz: float, noise_dBc_Hz: float, *flags: Flag) -> Point:
     return Point(
         offset_hz=offset_hz,
         noise_dBc_Hz=noise_dBc_Hz,
-        resolution_bandwidth_hz=10 ** math.floor(math.log10(offset_hz)) / 10,
+        resolution_bandwidth_hz=BANDWIDTHS_HZ[
+            10.0 ** math.floor(math.log10(offset_hz))
+        ],
         trace_points=30,
         analyzer_dBc_Hz=-110.0,
         flags=frozenset(flags),
@@ -349,6 +361,62 @@ def test_points_at_the_top_and_in_the_bottom_division_are_flagged() -> None:
     assert not any(p.flags for p in reduced(trace, reference_level_dBm=lowest + 89.9))
 
 
+def test_a_filters_skirt_is_its_shapes() -> None:
+    poles, gaussian = phase_noise.Filter(poles=4), phase_noise.Filter(poles=None)
+    for shape in (poles, gaussian):
+        assert shape.response_dB(0.0) == 0.0
+        assert shape.response_dB(0.5) == pytest.approx(-3.0103, abs=1e-4)
+    # Four synchronously tuned poles are 60 dB down 6.36 bandwidths out, a
+    # 60 to 3 dB ratio of 12.7; a Gaussian filter 2.23 out, a ratio of 4.5.
+    assert poles.response_dB(6.36) == pytest.approx(-60.0, abs=0.1)
+    assert gaussian.response_dB(2.232) == pytest.approx(-60.0, abs=0.1)
+    # As the 8560E's 1 kHz filter read its calibrator's carrier.
+    assert NOISE.skirt_dB(1e3, 10592.92) == pytest.approx(-77.4, abs=0.05)
+    assert NOISE.skirt_dB(1e3, 13368.06) == pytest.approx(-85.4, abs=0.05)
+    assert NOISE.skirt_dB(100.0, 1e3) < -1000
+
+
+@pytest.mark.parametrize(("decade_hz", "bandwidth_hz"), BANDWIDTHS_HZ.items())
+def test_a_decades_bandwidth_keeps_the_carriers_skirt_off_the_display(
+    decade_hz: float, bandwidth_hz: float
+) -> None:
+    assert (
+        phase_noise.resolution_bandwidth_hz(
+            decade_hz, bandwidths_hz=HP8560E.RESOLUTION_BANDWIDTHS_HZ, noise=NOISE
+        )
+        == bandwidth_hz
+    )
+    assert NOISE.skirt_dB(bandwidth_hz, decade_hz) <= -100.0
+
+
+def test_a_decade_no_bandwidth_suits_is_refused() -> None:
+    # A tenth of the first offset is all there is: its skirt is 75 dB down.
+    assert NOISE.skirt_dB(1e3, 10e3) == pytest.approx(-75.4, abs=0.05)
+    with pytest.raises(ValueError, match="no resolution bandwidth"):
+        phase_noise.resolution_bandwidth_hz(10e3, bandwidths_hz=[1e3], noise=NOISE)
+    with pytest.raises(ValueError, match="no resolution bandwidth"):
+        phase_noise.resolution_bandwidth_hz(100.0, bandwidths_hz=[30.0], noise=NOISE)
+
+
+def test_a_point_near_the_carrier_in_the_filters_skirt_is_flagged() -> None:
+    # Swept with a tenth of the first offset, as the calibrator was: the
+    # carrier through the skirt reads as -103.4 dBc/Hz at 10 kHz and as
+    # -120, 10 dB below the source, 15.9 kHz out.
+    def quiet(offset_hz: float) -> float:
+        return -110.0
+
+    trace = decade_trace(10e3, quiet, bandwidth_hz=1e3)
+    points = reduced(trace, 10e3, bandwidth_hz=1e3)
+    flagged = [p for p in points if Flag.CARRIER_SKIRT in p.flags]
+    assert flagged == points[: len(flagged)]
+    # The bins that start at 10, 11.2, 12.6, 14.1 and 15.8 kHz.
+    assert len(flagged) == 5
+    assert flagged[-1].offset_hz < 17.8e3
+    # With a thirtieth, none.
+    points = reduced(decade_trace(10e3, quiet), 10e3)
+    assert not any(Flag.CARRIER_SKIRT in p.flags for p in points)
+
+
 def test_a_decades_flag_is_on_each_of_its_points() -> None:
     points = reduced(decade_trace(1e3, vco), flags=frozenset({Flag.CARRIER_MOVED}))
     assert all(p.flags == {Flag.CARRIER_MOVED} for p in points)
@@ -487,6 +555,27 @@ def test_measure_presets_finds_the_carrier_and_sweeps_each_decade() -> None:
     ]
 
 
+def test_measure_sweeps_the_decades_from_10_khz_with_a_thirtieth() -> None:
+    spectrum, resource = source()
+    phase_noise.measure(spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=10e6)
+    sent = [
+        message
+        for message in resource.written
+        if message.startswith(("FA ", "RB ", "VB ")) and "AUTO" not in message
+    ]
+    assert sent[-9:] == [
+        "FA 300010000.0HZ;",
+        "RB 300HZ;",
+        "VB 30HZ;",
+        "FA 300100000.0HZ;",
+        "RB 3000HZ;",
+        "VB 300HZ;",
+        "FA 301000000.0HZ;",
+        "RB 30000HZ;",
+        "VB 3000HZ;",
+    ]
+
+
 def test_measure_recovers_the_sources_noise() -> None:
     spectrum, resource = source()
     measured = phase_noise.measure(
@@ -501,7 +590,9 @@ def test_measure_recovers_the_sources_noise() -> None:
     # The trace is read to a hundredth of a dB.
     for found in measured.points:
         assert found.noise_dBc_Hz == pytest.approx(vco(found.offset_hz), abs=0.006)
-    assert {p.resolution_bandwidth_hz for p in measured.points} == set(CORRECTIONS_DB)
+    assert {p.resolution_bandwidth_hz for p in measured.points} == set(
+        BANDWIDTHS_HZ.values()
+    )
     # From 430 kHz the source is within 10 dB of the displayed noise, which
     # reads -122.7 dBc/Hz.
     flagged = [p for p in measured.points if p.flags]
@@ -529,7 +620,7 @@ def test_measure_tunes_each_decade_from_where_the_carrier_is_and_flags_a_move() 
         p.resolution_bandwidth_hz: Flag.CARRIER_MOVED in p.flags
         for p in measured.points
     }
-    assert moved == {10.0: False, 100.0: True, 1e3: False}
+    assert moved == {10.0: False, 100.0: True, 300.0: False}
     assert measured.carrier.frequency_hz == 300e6
     for found in measured.points:
         assert found.noise_dBc_Hz == pytest.approx(vco(found.offset_hz), abs=0.006)
@@ -631,7 +722,7 @@ def test_the_csv_has_a_line_for_each_point() -> None:
     lines = phase_noise.as_csv(measurement(Flag.SPUR, Flag.BOTTOM)).splitlines()
     assert lines[0] == CSV_HEADER
     assert lines[1] == "1200.00,-61.58,100,30,-110.00,"
-    assert lines[4] == "12000.00,-81.58,1000,30,-110.00,bottom spur"
+    assert lines[4] == "12000.00,-81.58,300,30,-110.00,bottom spur"
     assert len(lines) == 6
 
 
