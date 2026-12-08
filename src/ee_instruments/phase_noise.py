@@ -47,7 +47,10 @@ seminar's worksheet, p. 30), where the correction is
 
 The 601 points of a decade are averaged, in dB as the video filter averaged
 them, into bins evenly spaced in log offset; a bin's offset is the geometric
-mean of its points', which is where a power law has the bin's mean.
+mean of its points', which is where a power law has the bin's mean.  The
+trace points of a discrete signal are no noise and are left out
+(`spur_points()`); a bin left with none has no noise value, and stays in the
+result as a gap.
 
 # Flags
 
@@ -58,8 +61,8 @@ Each point of the result carries what makes it doubtful:
   0.5 dB high (AN 270-2, p. 3); one nearer is mostly the analyzer.
 - `Flag.SPUR`: a trace point stands `SPUR_CRITERION_DB` above the median of
   those around it, a discrete signal (after the peak criterion of AN 270-2,
-  p. 3).  The bin's mean includes it, and so do the integrals; its own
-  level is a `Spur`'s.
+  p. 3), or belongs to one.  The bin's mean is of its other trace points;
+  the signal's own level is a `Spur`'s.
 - `Flag.TOP` and `Flag.BOTTOM`: a trace point at the reference level, or in
   the bottom division, which is less accurate (the 85671A guide, p. 2-9).
 - `Flag.CARRIER_SKIRT`: the carrier through the skirt of the resolution
@@ -81,6 +84,13 @@ its level against the carrier's in dBc, with none of the corrections for
 noise.  The level is the trace point's: a signal between two trace points
 reads low by what the filter passes less there, under 1 dB with the trace
 points half a bandwidth apart or nearer.
+
+A spur's trace points are not in a bin's mean.  They are, by
+`spur_points()`, those over the criterion and those where the spur through
+the resolution bandwidth filter, by the model's filter shape
+(`AnalyzerNoise.skirt_dB()`), is within `SPUR_MARGIN_DB` of the reading: there
+the signal is a tenth or more of what was read.  A bin of which nothing is
+left has `None` for its noise.
 
 A signal where two decades join is on both traces.  `merge_spurs()` keeps one
 reading of it, the higher: at a trace's end a signal may be cut short, and a
@@ -212,6 +222,9 @@ SPUR_WINDOW_BANDWIDTHS = 5.0
 # Where on a decade the noise marker is read for the cross-check, as a
 # fraction of the decade in the log of the offset.
 CROSS_CHECK_DECADE_FRACTION = 0.5
+# A trace point where a spur through the filter is no more than this
+# below the reading is the spur's: a tenth of the power read or more, dB.
+SPUR_MARGIN_DB = 10.0
 # How many points of the result a decade gives, unless told.
 POINTS_PER_DECADE = 20
 # How far the carrier is put above the reference level, unless told, dB.
@@ -468,12 +481,14 @@ class Carrier:
 class Point:
     """One point of the result: the mean of a bin of trace points."""
 
-    # The geometric mean of the trace points' offsets.
+    # The geometric mean of the offsets of the trace points averaged, or
+    # with none averaged of all the bin's.
     offset_hz: float
-    noise_dBc_Hz: float
+    # None for a bin whose trace points were all a spur's.
+    noise_dBc_Hz: float | None
     # What the decade was swept with.
     resolution_bandwidth_hz: float
-    # How many trace points the bin held.
+    # How many trace points were averaged: the bin's, less a spur's.
     trace_points: int
     # The analyzer's own specified noise there.
     analyzer_dBc_Hz: float
@@ -865,6 +880,30 @@ def merge_spurs(found: Sequence[Spur]) -> tuple[Spur, ...]:
     return tuple(merged)
 
 
+def spur_points(
+    trace: Trace,
+    found: Sequence[Spur],
+    *,
+    carrier: Carrier,
+    bandwidth_hz: float,
+    noise: AnalyzerNoise,
+) -> frozenset[int]:
+    """The indexes of the trace points that are a spur's and no noise, of
+    a decade's trace and the spurs `find_spurs()` found in it: the points
+    over the criterion, and those where a spur at its level, through the
+    resolution bandwidth's filter as the model shapes it, is within
+    `SPUR_MARGIN_DB` of the reading."""
+    theirs = set(_spurious(trace, bandwidth_hz))
+    offsets = [frequency - carrier.frequency_hz for frequency in trace.frequencies_hz]
+    for spur in found:
+        level = spur.level_dBc + carrier.level_dBm
+        for at, amplitude in enumerate(trace.amplitudes):
+            passed = noise.skirt_dB(bandwidth_hz, abs(offsets[at] - spur.offset_hz))
+            if level + passed >= amplitude - SPUR_MARGIN_DB:
+                theirs.add(at)
+    return frozenset(theirs)
+
+
 def reduce(
     trace: Trace,
     *,
@@ -879,11 +918,19 @@ def reduce(
 ) -> list[Point]:
     """A decade's trace, taken with a resolution bandwidth, as points of
     the result, each also carrying `flags`.  A bin no trace point falls in
-    gives no point.  Raises ValueError for a trace that is not in dBm."""
+    gives no point; one whose trace points are all a spur's, by
+    `spur_points()`, gives a point without a noise value.  Raises ValueError
+    for a trace that is not in dBm."""
     if trace.unit is not AmplitudeUnit.DBM:
         raise ValueError(f"the trace is in {trace.unit}, not dBm")
     correction = noise.correction_dB(bandwidth_hz) - carrier.level_dBm
-    spurious = _spurious(trace, bandwidth_hz)
+    spurious = spur_points(
+        trace,
+        find_spurs(trace, carrier=carrier, bandwidth_hz=bandwidth_hz),
+        carrier=carrier,
+        bandwidth_hz=bandwidth_hz,
+        noise=noise,
+    )
     bottom = reference_level_dBm - noise.display_range_dB + noise.division_dB
     # Bin -> its trace points' indexes.
     bins: dict[int, list[int]] = {}
@@ -897,8 +944,14 @@ def reduce(
     points = []
     for _, members in sorted(bins.items()):
         amplitudes = [trace.amplitudes[at] for at in members]
-        offset_hz = math.exp(statistics.fmean(math.log(offsets[at]) for at in members))
-        level = statistics.fmean(amplitudes) + correction
+        averaged = [at for at in members if at not in spurious]
+        offset_hz = math.exp(
+            statistics.fmean(math.log(offsets[at]) for at in averaged or members)
+        )
+        level = None
+        if averaged:
+            level = statistics.fmean(trace.amplitudes[at] for at in averaged)
+            level += correction
         own = noise.own_dBc_Hz(
             offset_hz,
             carrier_hz=carrier.frequency_hz,
@@ -906,13 +959,14 @@ def reduce(
             attenuation_dB=attenuation_dB,
         )
         found = set(flags)
-        if level - own < ANALYZER_MARGIN_DB:
-            found.add(Flag.ANALYZER_NOISE)
-        if spurious.intersection(members):
+        if len(averaged) < len(members):
             found.add(Flag.SPUR)
         # The carrier through the skirt reads as its level there does.
         skirt = noise.skirt_dB(bandwidth_hz, offsets[members[0]])
-        if level - (skirt + noise.correction_dB(bandwidth_hz)) < SKIRT_MARGIN_DB:
+        skirt += noise.correction_dB(bandwidth_hz)
+        if level is not None and level - own < ANALYZER_MARGIN_DB:
+            found.add(Flag.ANALYZER_NOISE)
+        if level is not None and level - skirt < SKIRT_MARGIN_DB:
             found.add(Flag.CARRIER_SKIRT)
         if max(amplitudes) >= reference_level_dBm:
             found.add(Flag.TOP)
@@ -923,7 +977,7 @@ def reduce(
                 offset_hz=offset_hz,
                 noise_dBc_Hz=level,
                 resolution_bandwidth_hz=bandwidth_hz,
-                trace_points=len(members),
+                trace_points=len(averaged),
                 analyzer_dBc_Hz=own,
                 flags=frozenset(found),
             )
@@ -1098,8 +1152,11 @@ def _power_law_integral(
 
 def integrals(points: Sequence[Point], *, low_hz: float, high_hz: float) -> Integrals:
     """The integrals of the noise from `low_hz` to `high_hz`, or as much of
-    that as the points span (AN 270-2, p. 4).  Raises ValueError for limits
-    that do not rise or that the points span none of."""
+    that as the points with a noise value span (AN 270-2, p. 4); a point
+    without one is passed over, the noise taken as a power law between the
+    points either side of it.  Raises ValueError for limits that do not
+    rise or that the points span none of."""
+    points = [point for point in points if point.noise_dBc_Hz is not None]
     if not low_hz < high_hz:
         raise ValueError(f"integration from {low_hz} to {high_hz} Hz does not rise")
     low_hz = max(low_hz, points[0].offset_hz) if points else low_hz
@@ -1111,6 +1168,8 @@ def integrals(points: Sequence[Point], *, low_hz: float, high_hz: float) -> Inte
         start_hz, stop_hz = max(first.offset_hz, low_hz), min(second.offset_hz, high_hz)
         if not start_hz < stop_hz:
             continue
+        assert first.noise_dBc_Hz is not None
+        assert second.noise_dBc_Hz is not None
         slope = (second.noise_dBc_Hz - first.noise_dBc_Hz) / math.log(
             second.offset_hz / first.offset_hz
         )
@@ -1148,7 +1207,8 @@ def integrals_text(integrated: Integrals, *, carrier_hz: float) -> str:
 def as_csv(measurement: PhaseNoise) -> str:
     """The points as CSV, a line each: the offset, the noise, the
     resolution bandwidth, the trace points averaged, the analyzer's own
-    noise and the flags, blank between them.
+    noise and the flags, blank between them.  A point without a noise
+    value has that field empty.
 
     A measurement with cross-checks has `CROSS_CHECK_CSV_HEADER`'s columns
     too: each cross-check's offset, this module's figure, the noise
@@ -1176,8 +1236,9 @@ def as_csv(measurement: PhaseNoise) -> str:
     if measurement.cross_checks:
         header = f"{CSV_HEADER},{CROSS_CHECK_CSV_HEADER}"
     for at, point in enumerate(measurement.points):
+        level = "" if point.noise_dBc_Hz is None else f"{point.noise_dBc_Hz:.2f}"
         line = (
-            f"{point.offset_hz:.2f},{point.noise_dBc_Hz:.2f},"
+            f"{point.offset_hz:.2f},{level},"
             f"{point.resolution_bandwidth_hz:g},{point.trace_points},"
             f"{point.analyzer_dBc_Hz:.2f},{' '.join(sorted(point.flags))}"
         )
@@ -1218,6 +1279,12 @@ def _plain(text: str) -> str:
     return text.replace("$", r"\$")
 
 
+def _drawn(point: Point) -> float:
+    """Where a plot has a point: nowhere, which breaks its line, for one
+    without a noise value."""
+    return math.nan if point.noise_dBc_Hz is None else point.noise_dBc_Hz
+
+
 def _run_label(run: Run) -> str:
     """What the legend says of one run among several: its label, or
     without one its carrier, and its date; and on a line below, the
@@ -1242,7 +1309,8 @@ def _run_label(run: Run) -> str:
 def plot(runs: Sequence[Run], path: Path) -> None:
     """Draw runs as a PNG or an SVG, by the file's suffix: each run's
     noise against the log of the offset, a line for each decade so the
-    joins show, and each flagged point marked; the analyzer's own
+    joins show and broken where a point has no noise value, and each
+    flagged point marked; the analyzer's own
     specified noise dashed, as the first run has it.  One run alone has
     its label, carrier, analyzer and date in the title and its integrated range
     shaded, with the integrals; several are told apart in the legend, by
@@ -1251,7 +1319,10 @@ def plot(runs: Sequence[Run], path: Path) -> None:
     shaded.  Raises as `check_plot()`
     does, and ValueError for no run or a run without points."""
     check_plot(path)
-    if not runs or not all(run.measurement.points for run in runs):
+    if not runs or not all(
+        any(point.noise_dBc_Hz is not None for point in run.measurement.points)
+        for run in runs
+    ):
         raise ValueError("a plot needs a run, and points in each")
     from matplotlib import rc_context  # noqa: PLC0415
     from matplotlib.figure import Figure  # noqa: PLC0415
@@ -1262,24 +1333,25 @@ def plot(runs: Sequence[Run], path: Path) -> None:
     marked: set[Flag] = set()
     for at, run in enumerate(runs):
         points, color = run.measurement.points, f"C{at % PLOT_COLORS}"
+        valued = [p for p in points if p.noise_dBc_Hz is not None]
         bandwidths = sorted({point.resolution_bandwidth_hz for point in points})
         for bandwidth_hz in bandwidths:
             decade = [p for p in points if p.resolution_bandwidth_hz == bandwidth_hz]
             label = "measured" if alone else _run_label(run)
             axes.plot(
                 [p.offset_hz for p in decade],
-                [p.noise_dBc_Hz for p in decade],
+                [_drawn(p) for p in decade],
                 color=color,
                 marker=".",
                 label=label if bandwidth_hz == bandwidths[0] else None,
             )
         for flag in Flag:
-            flagged = [p for p in points if flag in p.flags]
+            flagged = [p for p in valued if flag in p.flags]
             if flagged:
                 marker, size = FLAG_MARKERS[flag]
                 axes.plot(
                     [p.offset_hz for p in flagged],
-                    [p.noise_dBc_Hz for p in flagged],
+                    [_drawn(p) for p in flagged],
                     linestyle="none",
                     color=color,
                     marker=marker,
@@ -1288,7 +1360,7 @@ def plot(runs: Sequence[Run], path: Path) -> None:
                     label=None if flag in marked else FLAG_LEGENDS[flag],
                 )
                 marked.add(flag)
-        flagged = [p for p in points if Flag.SPUR in p.flags] or list(points)
+        flagged = [p for p in valued if Flag.SPUR in p.flags] or valued
         for spur in run.measurement.spurs:
             # Of the decade it was read in, where two join.
             bandwidth_hz = spur.resolution_bandwidth_hz
@@ -1301,7 +1373,7 @@ def plot(runs: Sequence[Run], path: Path) -> None:
             # on white so that it reads over the lines.
             axes.annotate(
                 f"{spur.level_dBc:.1f} dBc",
-                xy=(beside.offset_hz, beside.noise_dBc_Hz),
+                xy=(beside.offset_hz, _drawn(beside)),
                 xytext=(SPUR_TEXT_POINTS, SPUR_TEXT_POINTS * at),
                 textcoords="offset points",
                 verticalalignment="center",
@@ -1346,7 +1418,8 @@ def plot(runs: Sequence[Run], path: Path) -> None:
             color="0.5",
             alpha=0.1,
         )
-    levels = [level for p in drawn for level in (p.noise_dBc_Hz, p.analyzer_dBc_Hz)]
+    levels = [p.analyzer_dBc_Hz for p in drawn]
+    levels += [p.noise_dBc_Hz for p in drawn if p.noise_dBc_Hz is not None]
     axes.set_ylim(
         math.floor(min(levels) / PLOT_STEP_DB) * PLOT_STEP_DB,
         math.ceil(max(levels) / PLOT_STEP_DB) * PLOT_STEP_DB,
