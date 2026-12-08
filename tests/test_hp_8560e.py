@@ -444,6 +444,61 @@ def test_peak_searches_then_reads_the_marker() -> None:
     ]
 
 
+def test_read_marker_places_it_then_reads_it() -> None:
+    spectrum, resource = analyzer()
+    resource.answers.update({"MKF?": "300001500", "MKA?": "-71.33", "AUNITS?": "DBM"})
+    sent = len(resource.written)
+    assert spectrum.read_marker(frequency_hz=300.0015e6) == MarkerState(
+        frequency_hz=300.0015e6, amplitude=-71.33, unit=AmplitudeUnit.DBM
+    )
+    assert resource.written[sent:] == [
+        "MKN 300001500.0HZ;",
+        *CHECKED,
+        "MKF?;",
+        "MKA?;",
+        "AUNITS?;",
+    ]
+
+
+def test_read_noise_marker_turns_it_on_reads_it_and_turns_it_off() -> None:
+    spectrum, resource = analyzer()
+    resource.answers.update({"MKF?": "300001500", "MKA?": "-98.5", "AUNITS?": "DBM"})
+    sent = len(resource.written)
+    assert spectrum.read_noise_marker(frequency_hz=300.0015e6) == MarkerState(
+        frequency_hz=300.0015e6, amplitude=-98.5, unit=AmplitudeUnit.DBM
+    )
+    assert resource.written[sent:] == [
+        "MKN 300001500.0HZ;",
+        "MKNOISE ON;",
+        *CHECKED,
+        "MKF?;",
+        "MKA?;",
+        "AUNITS?;",
+        "MKNOISE OFF;",
+        *CHECKED,
+    ]
+
+
+def test_the_noise_marker_is_turned_off_though_its_reading_fails() -> None:
+    spectrum, resource = analyzer()
+    resource.answers.update({"MKF?": "300001500", "MKA?": "#A", "AUNITS?": "DBM"})
+    with pytest.raises(ValueError, match="MKA.; answered"):
+        spectrum.read_noise_marker(frequency_hz=300.0015e6)
+    assert resource.written[-3:] == ["MKNOISE OFF;", *CHECKED]
+
+
+@pytest.mark.parametrize("frequency_hz", [-1.0, 2.9e9 + 1])
+def test_a_marker_outside_the_analyzers_frequencies_raises_before_sending(
+    frequency_hz: float,
+) -> None:
+    spectrum, resource = analyzer()
+    sent = len(resource.written)
+    for read in (spectrum.read_marker, spectrum.read_noise_marker):
+        with pytest.raises(ValueError, match="not within"):
+            read(frequency_hz=frequency_hz)
+    assert len(resource.written) == sent
+
+
 def test_trace_is_read_in_the_amplitude_unit_with_its_frequencies() -> None:
     spectrum, resource = analyzer()
     points = [-90.0 + 0.1 * i for i in range(TRACE_POINTS)]
@@ -676,6 +731,20 @@ def test_cli_sweep_sets_takes_and_prints_the_peak(
     assert "CF 300000000.0HZ;" in resource.written
     assert resource.written.index("TS;") < resource.written.index("MKPK HI;")
     assert capsys.readouterr().out == "300000000.0 Hz -10.67 dBm\n"
+
+
+def test_cli_marker_prints_the_trace_or_the_noise_at_a_frequency(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = cli(monkeypatch, "marker", "300M")
+    assert "MKN 300000000.0HZ;" in resource.written
+    assert "MKNOISE ON;" not in resource.written
+    assert capsys.readouterr().out == "300000000.0 Hz -10.67 dBm\n"
+    resource = cli(monkeypatch, "marker", "300e6", "--noise")
+    at = resource.written.index("MKN 300000000.0HZ;")
+    assert resource.written[at + 1] == "MKNOISE ON;"
+    assert "MKNOISE OFF;" in resource.written
+    assert capsys.readouterr().out == "300000000.0 Hz -10.67 dBm/Hz\n"
 
 
 def test_cli_sweep_takes_si_prefixes(monkeypatch: pytest.MonkeyPatch) -> None:

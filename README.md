@@ -231,7 +231,8 @@ trigger window is derived, what was verified on the scope) and
   front panel's setup stays.
   - `identify`, `errors`, `drain`, `preset`, `state`
   - `sweep` sets a sweep, takes it and prints its peak; `peak`;
-    `trace [FILE]` writes the trace as CSV
+    `marker HZ [--noise]` prints the trace, or the noise in 1 Hz, at a
+    frequency; `trace [FILE]` writes the trace as CSV
   - `grab [FILE]` writes the screen as SVG, drawn from the HP-GL the
     analyzer plots
   - `dump-state [FILE]` and `restore-state FILE` (JSON).  A restored

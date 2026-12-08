@@ -58,6 +58,12 @@ class Analyzer(SpectrumAnalyzer):
     def find_peak(self) -> MarkerState:
         raise NotImplementedError
 
+    def read_marker(self, *, frequency_hz: float) -> MarkerState:
+        raise NotImplementedError
+
+    def read_noise_marker(self, *, frequency_hz: float) -> MarkerState:
+        raise NotImplementedError
+
     def trace(self) -> Trace:
         raise NotImplementedError
 
