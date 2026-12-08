@@ -4,7 +4,9 @@
 The file is JSON, an object of:
 
     format        FORMAT, which says what the file is
-    version       VERSION
+    version       VERSION; a version 1 file, which has no label, is read
+                  too
+    label         what was measured, a line of the user's text, or null
     date          when it was measured, ISO 8601, to the second
     analyzer      identity (the model and options as the analyzer names
                   them), serial_number, firmware
@@ -35,7 +37,12 @@ Nothing in the file names a computer or an instrument's address.
 same: a number is written so that it reads back exactly.  `difference_dB`
 and `time_jitter_s` follow from the others; `parse()` requires them and
 works them out again.  It refuses a file that is not of this form: a key
-missing or one too many, a value of another type, a number not finite.
+missing or one too many, a value of another type, a number not finite, a
+label `phase_noise.check_label()` refuses.  A version 1 file reads as a run
+without a label, and is written again as version 2.
+
+The file is ASCII: a label's other characters are written as JSON's
+escapes, and read back as they were.
 """
 
 import functools
@@ -60,8 +67,11 @@ FORMAT = "ee-instruments phase noise"
 # JSON text of a value; a number that is not finite is refused, as JSON has
 # none.
 _dumps = functools.partial(json.dumps, allow_nan=False)
-# The version written, and the only one read.
-VERSION = 1
+# The version written.
+VERSION = 2
+# The version without `label`.
+VERSION_WITHOUT_LABEL = 1
+VERSIONS = (VERSION_WITHOUT_LABEL, VERSION)
 
 
 def _carrier(carrier: Carrier) -> dict[str, float]:
@@ -121,6 +131,7 @@ def as_json(run: Run) -> str:
     header = {
         "format": FORMAT,
         "version": VERSION,
+        "label": run.label,
         "date": run.when.isoformat(timespec="seconds"),
         "analyzer": {
             "identity": run.identity,
@@ -337,9 +348,9 @@ def _parse_integrals(value: object) -> Integrals | None:
 
 def parse(text: str) -> Run:
     """A file's text as a run.  Raises ValueError for text that is not
-    JSON, not this format or not this version of it, a key missing or not
-    of the form, a value of the wrong type, a number not finite or a flag
-    that is none."""
+    JSON, not this format or not a version of it, a key missing or not
+    of the form, a value of the wrong type, a number not finite, a flag
+    that is none or a label that is not a line of text."""
     try:
         file = json.loads(text)
     except json.JSONDecodeError as error:
@@ -347,13 +358,17 @@ def parse(text: str) -> Run:
     if not isinstance(file, dict) or file.get("format") != FORMAT:
         raise ValueError(f"not a file of the format {FORMAT!r}")
     version = file.get("version")
-    if isinstance(version, bool) or version != VERSION:
-        raise ValueError(f"version {version!r}: not {VERSION}")
+    if isinstance(version, bool) or version not in VERSIONS:
+        raise ValueError(
+            f"version {version!r}: not one of {', '.join(map(str, VERSIONS))}"
+        )
     where = "the file"
+    labeled = () if version == VERSION_WITHOUT_LABEL else ("label",)
     file = _table(
         file,
         where,
         (
+            *labeled,
             "format",
             "version",
             "date",
@@ -371,6 +386,9 @@ def parse(text: str) -> Run:
         when = datetime.fromisoformat(_string(file, "date", where))
     except ValueError as error:
         raise ValueError(f"date: {error}") from error
+    label = None
+    if labeled and file["label"] is not None:
+        label = _string(file, "label", where)
     analyzer = _table(
         file["analyzer"], "analyzer", ("identity", "serial_number", "firmware")
     )
@@ -398,4 +416,5 @@ def parse(text: str) -> Run:
         settings=_parse_settings(file["settings"]),
         measurement=measurement,
         integrals=_parse_integrals(file["integrals"]),
+        label=label,
     )

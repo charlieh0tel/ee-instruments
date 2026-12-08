@@ -84,7 +84,8 @@ bandwidth.  The result is the same with it and without.
 
 `measure()` gives a `PhaseNoise`: the carrier, the points, how each decade
 was swept (`Decade`) and the cross-checks.  A `Run` is that with when it was
-made, the analyzer's identity, the `Settings` asked and the integrals;
+made, the analyzer's identity, the `Settings` asked, the integrals and a
+label, a line of the user's text saying what was measured;
 `phase_noise_file` writes a `Run` as a JSON file and reads it back.
 `as_csv()` gives the points as a table.
 
@@ -122,6 +123,7 @@ needs matplotlib, which is in the `plot` extra (`uv sync --extra plot`);
 
 import math
 import statistics
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -203,6 +205,10 @@ CSV_HEADER = (
 CROSS_CHECK_CSV_HEADER = (
     "cross_check_offset_hz,cross_check_noise_dBc_Hz,marker_dBc_Hz,difference_dB"
 )
+# The Unicode categories a label has no character of: control characters,
+# among them the line feed and the tab, and the line and paragraph
+# separators.
+LABEL_REFUSED = ("Cc", "Zl", "Zp")
 # What a plot may be, by its file's suffix.
 PLOT_SUFFIXES = (".png", ".svg")
 # A plot's size in inches, its resolution as a PNG, and the step its
@@ -518,6 +524,17 @@ class Integrals:
         return self.phase_jitter_rad / (2.0 * math.pi * carrier_hz)
 
 
+def check_label(label: str) -> None:
+    """Raises ValueError for a label that is not a line of text: empty or
+    blank, or with a control character or a line break in it.  Any other
+    character will do, ASCII or not."""
+    if not label.strip():
+        raise ValueError("a label is not empty or blank")
+    for character in label:
+        if unicodedata.category(character) in LABEL_REFUSED:
+            raise ValueError(f"a label has no {character!r}: it is one line of text")
+
+
 @dataclass(frozen=True, kw_only=True)
 class Settings:
     """What a measurement was asked for: `measure()`'s arguments."""
@@ -547,6 +564,13 @@ class Run:
     measurement: PhaseNoise
     # Of the measurement's points, if asked for.
     integrals: Integrals | None = None
+    # What was measured, in the user's words, if given: `check_label()`
+    # says what it may be.
+    label: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.label is not None:
+            check_label(self.label)
 
     @property
     def instrument(self) -> str:
@@ -1076,13 +1100,22 @@ def check_plot(path: Path) -> None:
     require_matplotlib()
 
 
+def _plain(text: str) -> str:
+    """Text as matplotlib draws it as it is: between two dollar signs it
+    would set mathematics."""
+    return text.replace("$", r"\$")
+
+
 def _run_label(run: Run) -> str:
-    """What the legend says of one run among several."""
-    carrier = run.measurement.carrier
-    return (
-        f"{frequency_text(carrier.frequency_hz)}, {carrier.level_dBm:.1f} dBm,"
-        f" {run.when.isoformat(sep=' ', timespec='minutes')}"
+    """What the legend says of one run among several: its label, or
+    without one its carrier, and its date."""
+    carrier, when = run.measurement.carrier, run.when
+    named = (
+        _plain(run.label)
+        if run.label
+        else (f"{frequency_text(carrier.frequency_hz)}, {carrier.level_dBm:.1f} dBm")
     )
+    return f"{named}, {when.isoformat(sep=' ', timespec='minutes')}"
 
 
 def plot(runs: Sequence[Run], path: Path) -> None:
@@ -1090,10 +1123,10 @@ def plot(runs: Sequence[Run], path: Path) -> None:
     noise against the log of the offset, a line for each decade so the
     joins show, and each flagged point marked; the analyzer's own
     specified noise dashed, as the first run has it.  One run alone has
-    its carrier, analyzer and date in the title and its integrated range
+    its label, carrier, analyzer and date in the title and its integrated range
     shaded, with the integrals; several are told apart in the legend, by
-    carrier and date.  Raises as `check_plot()` does, and ValueError for
-    no run or a run without points."""
+    label, or without one carrier, and date.  Raises as `check_plot()`
+    does, and ValueError for no run or a run without points."""
     check_plot(path)
     if not runs or not all(run.measurement.points for run in runs):
         raise ValueError("a plot needs a run, and points in each")
@@ -1176,6 +1209,8 @@ def plot(runs: Sequence[Run], path: Path) -> None:
     axes.set_ylabel("Noise (dBc/Hz)")
     title = [PLOT_KIND]
     if alone:
+        if first.label is not None:
+            title.append(_plain(first.label))
         title.append(
             f"carrier {frequency_text(carrier.frequency_hz)},"
             f" {carrier.level_dBm:.1f} dBm; {first.instrument};"

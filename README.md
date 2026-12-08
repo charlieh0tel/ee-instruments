@@ -249,11 +249,12 @@ trigger window is derived, what was verified on the scope) and
     as JSON (`phase_noise_file`); `--integrate LOW_HZ HIGH_HZ` prints the
     noise/carrier ratio, the jitter and the residual FM between two offsets;
     `--cross-check` prints the analyzer's own noise marker beside it in each
-    decade; `--csv FILE` writes the points as CSV too; `--plot FILE` (a PNG
-    or an SVG; the `plot` extra):
-    `uv run hp_8560e measure-phase-noise vco.json --carrier 300M --plot vco.png`
+    decade; `--label TEXT` says what is measured; `--csv FILE` writes the
+    points as CSV too; `--plot FILE` (a PNG or an SVG; the `plot` extra):
+    `uv run hp_8560e measure-phase-noise vco.json --carrier 300M --label "VCO board 3" --plot vco.png`
   - `plot-phase-noise FILE... PLOT` draws runs saved by
-    `measure-phase-noise`, one over another, without the analyzer:
+    `measure-phase-noise`, one over another, without the analyzer;
+    `--label TEXT` for each run names it anew:
     `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`
 
 ### Network analyzer
