@@ -57,7 +57,9 @@ least span but zero; 100 Hz is from its description of `FB`.
 
 `measure-phase-noise` is `phase_noise.measure()` with this model's noise:
 `own_noise()` gives the noise bandwidth of each resolution bandwidth
-(chapter 2, "Adjacent Channel Power Measurement", p. 117) and the specified
+(chapter 2, "Adjacent Channel Power Measurement", p. 117), the shape of its
+filter (08560-90171, p. 69), by which a decade of offsets from 10 kHz up is
+swept with a thirtieth of its first offset, and the specified
 noise sidebands and displayed average noise of the calibration guide,
 08560-90171, chapter 2 (pp. 67 and 74), which depend on the serial number's
 prefix.  The figures are those of an analyzer without Option 103.
@@ -85,7 +87,7 @@ import pyvisa
 
 from ee_instruments import phase_noise
 from ee_instruments.hpgl import svg
-from ee_instruments.phase_noise import AnalyzerNoise, Sideband
+from ee_instruments.phase_noise import AnalyzerNoise, Filter, Sideband
 from ee_instruments.scpi import (
     FLOAT,
     INT,
@@ -454,6 +456,14 @@ STATE_QUERIES = tuple(f"{mnemonic}?" for mnemonic in STATE_MNEMONICS)
 # resolution bandwidth in Hz, factor): the synchronously tuned filters of
 # 300 Hz and more, and the digital ones below (user's guide, p. 117).
 NOISE_BANDWIDTH_FACTORS = ((300.0, 1.128), (0.0, 1.055))
+# The shape of each resolution bandwidth's filter, as (least resolution
+# bandwidth in Hz, shape): four synchronously tuned poles from 300 Hz to
+# 300 kHz, and below that digital, approximately Gaussian (08560-90171,
+# p. 69).  1 and 2 MHz, approximately Gaussian, are taken with the poles:
+# the wider skirt.  Seen at 1 kHz: the carrier 10.6, 11.9 and 13.4
+# bandwidths away read -78.1, -82.4 and -86.1 dBc, where the poles give
+# -77.4, -81.5 and -85.4 (docs/testing/hp_8560e.md).
+FILTERS = ((300.0, Filter(poles=4)), (0.0, Filter(poles=None)))
 # The carrier frequency the noise sidebands are specified up to; above it
 # each has an allowance (08560-90171, p. 67 and its footnotes).
 SIDEBAND_REFERENCE_HZ = 1e9
@@ -957,6 +967,7 @@ def own_noise(serial_number: str) -> AnalyzerNoise:
     lower = prefix >= LOWER_NOISE_PREFIX
     return AnalyzerNoise(
         noise_bandwidth_factors=NOISE_BANDWIDTH_FACTORS,
+        filters=FILTERS,
         sidebands=SIDEBANDS if improved else EARLY_SIDEBANDS,
         sideband_reference_hz=SIDEBAND_REFERENCE_HZ,
         displayed_noise_dBm=(

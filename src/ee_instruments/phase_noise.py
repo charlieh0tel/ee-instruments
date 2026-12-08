@@ -21,10 +21,15 @@ at or below `MAX_MIXER_DBM` at the mixer and no less than
 
 Each decade of offset, from `f` to `10 f`, is one sweep of the upper sideband
 from the carrier + `f` to the carrier + `10 f`, the carrier off the screen:
-the sample detector, a resolution bandwidth of `f / 10`
-(`DECADE_PER_RESOLUTION_BANDWIDTH`) and a video bandwidth a tenth of that
-(`RESOLUTION_PER_VIDEO_BANDWIDTH`; the 85671A's "medium" filtering, its guide,
-p. 2-2), so the video filter averages the log display.  The reference level is
+the sample detector, the resolution bandwidth `resolution_bandwidth_hz()`
+gives and a video bandwidth a tenth of that (`RESOLUTION_PER_VIDEO_BANDWIDTH`;
+the 85671A's "medium" filtering, its guide, p. 2-2), so the video filter
+averages the log display.  The resolution bandwidth is the widest the
+analyzer has that is no more than `f / 10`
+(`DECADE_PER_RESOLUTION_BANDWIDTH`) and through whose skirt the carrier, `f`
+away, is below the display's whole range (`AnalyzerNoise.skirt_dB()`): the
+carrier read through a filter's skirt is taken for noise (the seminar,
+p. 32).  The reference level is
 `carrier_offscreen_dB` below the carrier, which brings low noise up the
 screen (AN 270-2, p. 2).  Before each decade the carrier is found again with
 one narrow sweep and that frequency and level are used.
@@ -56,6 +61,9 @@ Each point of the result carries what makes it doubtful:
   p. 3).  The bin's mean includes it, and so do the integrals.
 - `Flag.TOP` and `Flag.BOTTOM`: a trace point at the reference level, or in
   the bottom division, which is less accurate (the 85671A guide, p. 2-9).
+- `Flag.CARRIER_SKIRT`: the carrier through the skirt of the resolution
+  bandwidth filter, by the model's filter shape, would read within
+  `SKIRT_MARGIN_DB` of the point.
 - `Flag.CARRIER_MOVED`: the carrier was found more than
   `CARRIER_MOVEMENT_FRACTION` of the decade's first offset from where it was
   before the last decade.  A drifting source reads high or low (the 85671A
@@ -80,8 +88,9 @@ sidebands alike, and they include any spur and the analyzer's own noise.
   just before it.
 - The least offset is `MIN_OFFSET_HZ`; the carrier must be at least half the
   widest search span above the analyzer's lowest frequency.
-- The filter's skirt: at a decade's first offset the carrier is 10
-  resolution bandwidths away (the seminar, p. 32).
+- The filter's skirt is a model, the shape the analyzer's specification
+  names; a real filter with a wider skirt shows as a hump where a decade
+  starts, and a step where two join.
 
 # Plot
 
@@ -108,13 +117,21 @@ from ee_instruments.spectrum_analyzer import (
     Trace,
 )
 
-# The least offset measured: its decade's resolution bandwidth is 10 Hz.
+# The least offset measured: its decade's resolution bandwidth is 10 Hz at
+# the most.
 MIN_OFFSET_HZ = 100.0
-# The greatest: its decade's resolution bandwidth is 100 kHz, among those
-# whose bandwidth accuracy is 10% (08560-90171, p. 69).
+# The greatest: its decade's resolution bandwidth is 100 kHz at the most,
+# among those whose bandwidth accuracy is 10% (08560-90171, p. 69).
 MAX_OFFSET_HZ = 10e6
-# A decade's first offset over its resolution bandwidth.
+# A decade's first offset over its resolution bandwidth, at the least.
 DECADE_PER_RESOLUTION_BANDWIDTH = 10.0
+# How far above the carrier read through the filter's skirt a reading is
+# little raised by it, dB: as ANALYZER_MARGIN_DB.
+SKIRT_MARGIN_DB = 10.0
+# The power ratio of a filter's 3 dB bandwidth, and that bandwidth over the
+# offset from its center of its 3 dB point.
+HALF_POWER = 2.0
+BANDWIDTH_PER_HALF = 2.0
 # The resolution bandwidth over the video bandwidth: the 85671A's "medium"
 # filtering (85671-90010, p. 2-2).
 RESOLUTION_PER_VIDEO_BANDWIDTH = 10.0
@@ -180,6 +197,7 @@ class Flag(StrEnum):
     SPUR = "spur"
     TOP = "top"
     BOTTOM = "bottom"
+    CARRIER_SKIRT = "carrier-skirt"
     CARRIER_MOVED = "carrier-moved"
 
 
@@ -189,6 +207,7 @@ FLAG_MARKERS = {
     Flag.SPUR: "x",
     Flag.TOP: "^",
     Flag.BOTTOM: "s",
+    Flag.CARRIER_SKIRT: "<",
     Flag.CARRIER_MOVED: "D",
 }
 # What the plot's legend says of each.
@@ -197,6 +216,9 @@ FLAG_LEGENDS = {
     Flag.SPUR: "likely spur in the bin",
     Flag.TOP: "trace at the top of the display",
     Flag.BOTTOM: "trace in the bottom division",
+    Flag.CARRIER_SKIRT: (
+        f"within {SKIRT_MARGIN_DB:g} dB of the carrier in the filter's skirt"
+    ),
     Flag.CARRIER_MOVED: "carrier moved before the decade",
 }
 
@@ -219,12 +241,33 @@ class Sideband:
 
 
 @dataclass(frozen=True, kw_only=True)
+class Filter:
+    """The shape of a resolution bandwidth filter."""
+
+    # How many synchronously tuned poles; None is a Gaussian filter.
+    poles: int | None
+
+    def response_dB(self, bandwidths: float) -> float:
+        """What the filter passes of a signal `bandwidths` 3 dB bandwidths
+        from its center, against one at its center."""
+        squared = (BANDWIDTH_PER_HALF * bandwidths) ** 2
+        half_dB = DB_PER_LOG10 * math.log10(HALF_POWER)
+        if self.poles is None:
+            return -half_dB * squared
+        pole = math.pow(HALF_POWER, 1 / self.poles) - 1.0
+        return -DB_PER_LOG10 * self.poles * math.log10(1.0 + pole * squared)
+
+
+@dataclass(frozen=True, kw_only=True)
 class AnalyzerNoise:
     """What a model of analyzer does to noise, and its own noise."""
 
     # A resolution bandwidth's noise bandwidth over its 3 dB bandwidth, as
     # (least resolution bandwidth in Hz, factor), the widest first.
     noise_bandwidth_factors: tuple[tuple[float, float], ...]
+    # The shape of each resolution bandwidth's filter, as (least resolution
+    # bandwidth in Hz, shape), the widest first.
+    filters: tuple[tuple[float, Filter], ...]
     # The specified noise sidebands, by rising offset.
     sidebands: tuple[Sideband, ...]
     # The carrier frequency the sidebands are specified up to, Hz.
@@ -251,6 +294,14 @@ class AnalyzerNoise:
         bandwidth on the log display, to give dBm in 1 Hz."""
         bandwidth_hz = self.noise_bandwidth_hz(resolution_bandwidth_hz)
         return LOG_DISPLAY_CORRECTION_DB - DB_PER_LOG10 * math.log10(bandwidth_hz)
+
+    def skirt_dB(self, resolution_bandwidth_hz: float, offset_hz: float) -> float:
+        """What a resolution bandwidth's filter, tuned `offset_hz` from a
+        carrier, passes of it, against the carrier's level."""
+        for least_hz, shape in self.filters:
+            if resolution_bandwidth_hz >= least_hz:
+                return shape.response_dB(offset_hz / resolution_bandwidth_hz)
+        raise ValueError(f"no filter shape for {resolution_bandwidth_hz} Hz")
 
     def sideband_dBc_Hz(self, offset_hz: float, carrier_hz: float) -> float | None:
         """The specified noise sideband at an offset from a carrier, between
@@ -392,20 +443,32 @@ def search_sweep(
     )
 
 
-def resolution_bandwidth_hz(decade_hz: float) -> float:
-    """What the decade from `decade_hz` is swept with."""
-    return decade_hz / DECADE_PER_RESOLUTION_BANDWIDTH
+def resolution_bandwidth_hz(
+    decade_hz: float, *, bandwidths_hz: Sequence[float], noise: AnalyzerNoise
+) -> float:
+    """What the decade from `decade_hz` is swept with: the widest of
+    `bandwidths_hz` that is no more than a `DECADE_PER_RESOLUTION_BANDWIDTH`th
+    of `decade_hz` and whose filter, `decade_hz` from the carrier, passes
+    it below the display's range.  Raises ValueError if none is."""
+    for bandwidth_hz in sorted(bandwidths_hz, reverse=True):
+        if (
+            bandwidth_hz <= decade_hz / DECADE_PER_RESOLUTION_BANDWIDTH
+            and noise.skirt_dB(bandwidth_hz, decade_hz) <= -noise.display_range_dB
+        ):
+            return bandwidth_hz
+    raise ValueError(f"no resolution bandwidth for the decade from {decade_hz} Hz")
 
 
 def noise_sweep(
     *,
     carrier_hz: float,
     decade_hz: float,
+    bandwidth_hz: float,
     reference_level_dBm: float,
     attenuation_dB: int,
 ) -> Sweep:
-    """The sweep of the decade of offsets from `decade_hz`."""
-    bandwidth_hz = resolution_bandwidth_hz(decade_hz)
+    """The sweep of the decade of offsets from `decade_hz`, with a
+    resolution bandwidth."""
     return Sweep(
         frequency=StartStop(
             start_hz=carrier_hz + decade_hz,
@@ -421,6 +484,7 @@ def noise_sweep(
 
 def check(
     analyzer: SpectrumAnalyzer,
+    noise: AnalyzerNoise,
     *,
     carrier_hz: float,
     min_offset_hz: float,
@@ -452,6 +516,11 @@ def check(
             noise_sweep(
                 carrier_hz=carrier_hz,
                 decade_hz=decade_hz,
+                bandwidth_hz=resolution_bandwidth_hz(
+                    decade_hz,
+                    bandwidths_hz=analyzer.RESOLUTION_BANDWIDTHS_HZ,
+                    noise=noise,
+                ),
                 reference_level_dBm=least,
                 attenuation_dB=fixed,
             )
@@ -521,18 +590,18 @@ def reduce(
     *,
     carrier: Carrier,
     decade_hz: float,
+    bandwidth_hz: float,
     attenuation_dB: int,
     reference_level_dBm: float,
     noise: AnalyzerNoise,
     points_per_decade: int = POINTS_PER_DECADE,
     flags: frozenset[Flag] = frozenset(),
 ) -> list[Point]:
-    """A decade's trace as points of the result, each also carrying
-    `flags`.  A bin no trace point falls in gives no point.  Raises
-    ValueError for a trace that is not in dBm."""
+    """A decade's trace, taken with a resolution bandwidth, as points of
+    the result, each also carrying `flags`.  A bin no trace point falls in
+    gives no point.  Raises ValueError for a trace that is not in dBm."""
     if trace.unit is not AmplitudeUnit.DBM:
         raise ValueError(f"the trace is in {trace.unit}, not dBm")
-    bandwidth_hz = resolution_bandwidth_hz(decade_hz)
     correction = noise.correction_dB(bandwidth_hz) - carrier.level_dBm
     step_hz = (trace.stop_hz - trace.start_hz) / max(len(trace.amplitudes) - 1, 1)
     window = math.ceil(SPUR_WINDOW_BANDWIDTHS * bandwidth_hz / step_hz)
@@ -563,6 +632,10 @@ def reduce(
             found.add(Flag.ANALYZER_NOISE)
         if spurious.intersection(members):
             found.add(Flag.SPUR)
+        # The carrier through the skirt reads as its level there does.
+        skirt = noise.skirt_dB(bandwidth_hz, offsets[members[0]])
+        if level - (skirt + noise.correction_dB(bandwidth_hz)) < SKIRT_MARGIN_DB:
+            found.add(Flag.CARRIER_SKIRT)
         if max(amplitudes) >= reference_level_dBm:
             found.add(Flag.TOP)
         if min(amplitudes) <= bottom:
@@ -601,6 +674,7 @@ def measure(
     carrier found `CARRIER_LOST_DB` below its first level."""
     check(
         analyzer,
+        noise,
         carrier_hz=carrier_hz,
         min_offset_hz=min_offset_hz,
         max_offset_hz=max_offset_hz,
@@ -631,6 +705,9 @@ def measure(
             )
         moved_hz = abs(carrier.frequency_hz - before.frequency_hz)
         moved = moved_hz > CARRIER_MOVEMENT_FRACTION * decade_hz
+        bandwidth_hz = resolution_bandwidth_hz(
+            decade_hz, bandwidths_hz=analyzer.RESOLUTION_BANDWIDTHS_HZ, noise=noise
+        )
         reference_level = round(
             carrier.level_dBm - carrier_offscreen_dB, REFERENCE_LEVEL_DECIMALS
         )
@@ -639,6 +716,7 @@ def measure(
             noise_sweep(
                 carrier_hz=carrier.frequency_hz,
                 decade_hz=decade_hz,
+                bandwidth_hz=bandwidth_hz,
                 reference_level_dBm=reference_level,
                 attenuation_dB=fixed,
             ),
@@ -647,6 +725,7 @@ def measure(
             analyzer.trace(),
             carrier=carrier,
             decade_hz=decade_hz,
+            bandwidth_hz=bandwidth_hz,
             attenuation_dB=fixed,
             reference_level_dBm=reference_level,
             noise=noise,
