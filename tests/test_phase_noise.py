@@ -1393,26 +1393,86 @@ def test_measure_records_how_each_decade_was_swept() -> None:
     measured = phase_noise.measure(
         spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=10e3
     )
-    assert measured.decades == (
-        Decade(
-            offset_hz=100.0,
-            carrier=CARRIER,
-            resolution_bandwidth_hz=10.0,
-            video_bandwidth_hz=1.0,
-            reference_level_dBm=-30.0,
-            sweep_time_s=3.3,
-            flags=frozenset(),
-        ),
-        Decade(
-            offset_hz=1e3,
-            carrier=Carrier(frequency_hz=300e6 + 150, level_dBm=-10.5),
-            resolution_bandwidth_hz=100.0,
-            video_bandwidth_hz=10.0,
-            reference_level_dBm=-30.5,
-            sweep_time_s=0.25,
-            flags=frozenset({Flag.CARRIER_MOVED}),
-        ),
+    first, second = measured.decades
+    assert dataclasses.replace(first, trace=second.trace) == Decade(
+        offset_hz=100.0,
+        carrier=CARRIER,
+        resolution_bandwidth_hz=10.0,
+        video_bandwidth_hz=1.0,
+        reference_level_dBm=-30.0,
+        sweep_time_s=3.3,
+        flags=frozenset(),
+        trace=second.trace,
     )
+    assert dataclasses.replace(second, trace=first.trace) == Decade(
+        offset_hz=1e3,
+        carrier=Carrier(frequency_hz=300e6 + 150, level_dBm=-10.5),
+        resolution_bandwidth_hz=100.0,
+        video_bandwidth_hz=10.0,
+        reference_level_dBm=-30.5,
+        sweep_time_s=0.25,
+        flags=frozenset({Flag.CARRIER_MOVED}),
+        trace=first.trace,
+    )
+    # Each with its trace as the analyzer gave it, from the carrier found
+    # before it.
+    assert (first.trace.start_hz, first.trace.stop_hz) == (300e6 + 100, 300e6 + 1e3)
+    assert (second.trace.start_hz, second.trace.stop_hz) == (
+        300e6 + 150 + 1e3,
+        300e6 + 150 + 10e3,
+    )
+    for decade in measured.decades:
+        assert decade.trace.unit is AmplitudeUnit.DBM
+        assert len(decade.trace.amplitudes) == TRACE_POINTS
+    # To a hundredth of a dB, as the analyzer answers: the source's noise at
+    # the decade's start, as read in 10 Hz.
+    assert first.trace.amplitudes[0] == round(
+        -10.0 + vco(100.0) - CORRECTIONS_DB[10.0], 2
+    )
+
+
+def test_a_runs_points_and_spurs_are_worked_out_again_from_its_file() -> None:
+    def floor(offset_hz: float) -> float:
+        return max(vco(offset_hz) - 55.0, -120.0)
+
+    resource = FakeSource(model=floor)
+    resource.tones = [(3e3, -60.0), (10e3, -60.0), (30e3, -80.0), (300e3, -60.0)]
+    resource.chance = random.Random(3)
+    resource.carriers = [300e6] * 5 + [300e6 + 150]
+    spectrum, resource = source(resource)
+    measured = phase_noise.measure(
+        spectrum,
+        NOISE,
+        carrier_hz=CARRIER_HZ,
+        max_offset_hz=1e6,
+        points_per_decade=15,
+        cross_check_marker=True,
+    )
+    assert len(measured.spurs) == 4
+    integrated = phase_noise.integrals(
+        measured.points, low_hz=1e3, high_hz=100e3, spurs=measured.spurs
+    )
+    settings = dataclasses.replace(
+        saved().settings, points_per_decade=15, cross_check=True
+    )
+    run = saved(measurement=measured, integrals=integrated, settings=settings)
+    read = phase_noise_file.parse(phase_noise_file.as_json(run))
+    # With the points, spurs and integrals taken out of what was read, they
+    # are worked out the same from its traces.
+    bare = dataclasses.replace(
+        read,
+        measurement=dataclasses.replace(read.measurement, points=(), spurs=()),
+        integrals=dataclasses.replace(integrated, spurs=0, phase_jitter_rad=0.0),
+    )
+    again = phase_noise.reduce_run(bare, NOISE)
+    assert again.measurement.points == measured.points
+    assert again.measurement.spurs == measured.spurs
+    assert again.integrals == integrated
+    assert again == run
+    # Without integrals, none; and with another setting, other points.
+    assert phase_noise.reduce_run(saved(measurement=measured), NOISE).integrals is None
+    coarse = dataclasses.replace(run, settings=saved().settings)
+    assert len(phase_noise.reduce_run(coarse, NOISE).measurement.points) == 4 * 3
 
 
 def test_the_csv_of_a_measurement_with_cross_checks_has_them_beside() -> None:

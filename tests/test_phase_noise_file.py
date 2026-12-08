@@ -19,6 +19,7 @@ from ee_instruments.phase_noise import (
     Settings,
     Spur,
 )
+from ee_instruments.spectrum_analyzer import AmplitudeUnit, Trace
 
 CARRIER = Carrier(frequency_hz=299999998.0, level_dBm=-11.2)
 
@@ -55,6 +56,12 @@ def run(
             reference_level_dBm=-31.2,
             sweep_time_s=3.33,
             flags=frozenset(),
+            trace=Trace(
+                start_hz=300000098.0,
+                stop_hz=300000998.0,
+                amplitudes=(-95.17, -101.33, -1.0 / 3, -98.5),
+                unit=AmplitudeUnit.DBM,
+            ),
         ),
         Decade(
             offset_hz=1e3,
@@ -64,6 +71,12 @@ def run(
             reference_level_dBm=-31.2,
             sweep_time_s=0.1 + 0.2,
             flags=frozenset({Flag.CARRIER_MOVED}),
+            trace=Trace(
+                start_hz=300000999.7,
+                stop_hz=300009999.7,
+                amplitudes=(-120.0, -119.67),
+                unit=AmplitudeUnit.DBM,
+            ),
         ),
     )
     checks = (
@@ -200,7 +213,19 @@ def test_the_file_is_json_of_the_documented_keys_with_their_units() -> None:
         "reference_level_dBm": -31.2,
         "sweep_time_s": 0.1 + 0.2,
         "flags": ["carrier-moved"],
+        "trace": {
+            "start_hz": 300000999.7,
+            "stop_hz": 300009999.7,
+            "unit": "dBm",
+            "amplitudes": [-120.0, -119.67],
+        },
     }
+    assert file["decades"][0]["trace"]["amplitudes"] == [
+        -95.17,
+        -101.33,
+        -1.0 / 3,
+        -98.5,
+    ]
     assert file["points"][1] == {
         "offset_hz": 316.2,
         "noise_dBc_Hz": saved.measurement.points[1].noise_dBc_Hz,
@@ -246,6 +271,8 @@ def test_a_point_a_line_and_nothing_of_where_it_was_measured() -> None:
     text = phase_noise_file.as_json(run())
     lines = text.splitlines()
     assert sum(line.startswith('  {"offset_hz"') for line in lines) == 2 + 5 + 2 + 2
+    # A decade a line, its trace with it.
+    assert sum('"amplitudes": [' in line for line in lines) == 2
     for told in ("TCPIP", "gpib", "INSTR", "e5810a"):
         assert told not in text
     empty = phase_noise_file.as_json(run(cross_check=False, integrate=False))
@@ -336,6 +363,33 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
             "the file attenuation_dB is not a whole number",
         ),
         (changed(lambda f: f.update(points={})), "points is not a list"),
+        (changed(lambda f: f["decades"][0].pop("trace")), "decade 1 lacks trace"),
+        (
+            changed(lambda f: f["decades"][1].update(trace=[-120.0])),
+            "decade 2 trace is not an object",
+        ),
+        (
+            changed(lambda f: f["decades"][1]["trace"].pop("unit")),
+            "decade 2 trace lacks unit",
+        ),
+        (
+            changed(lambda f: f["decades"][1]["trace"].update(unit="dBx")),
+            "decade 2 trace unit: 'dBx' is not a valid AmplitudeUnit",
+        ),
+        (
+            changed(lambda f: f["decades"][1]["trace"].update(amplitudes="-120")),
+            "decade 2 trace amplitudes is not a list",
+        ),
+        (
+            changed(
+                lambda f: f["decades"][0]["trace"]["amplitudes"].__setitem__(2, None)
+            ),
+            "decade 1 trace amplitude 3 is not a number",
+        ),
+        (
+            changed(lambda f: f["decades"][0]["trace"].update(points=601)),
+            "decade 1 trace has 'points'",
+        ),
         (changed(lambda f: f.pop("spurs")), "the file lacks spurs"),
         (changed(lambda f: f.update(spurs=None)), "spurs is not a list"),
         (

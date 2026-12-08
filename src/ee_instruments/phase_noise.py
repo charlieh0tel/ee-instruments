@@ -126,7 +126,10 @@ bandwidth.  The result is the same with it and without.
 # Results
 
 `measure()` gives a `PhaseNoise`: the carrier, the points, how each decade
-was swept (`Decade`) and the cross-checks.  A `Run` is that with when it was
+was swept, with its trace as the analyzer gave it (`Decade`), and the
+cross-checks.  `reduce_run()` works a run's points, spurs and integrals out
+again from those traces, so a run's file answers what another criterion
+would have made of it.  A `Run` is that with when it was
 made, the analyzer's identity, the `Settings` asked, the integrals and a
 label, a line of the user's text saying what was measured;
 `phase_noise_file` writes a `Run` as a JSON file and reads it back.
@@ -168,6 +171,7 @@ needs matplotlib, which is in the `plot` extra (`uv sync --extra plot`);
 `require_matplotlib()` says whether it is there.
 """
 
+import dataclasses
 import math
 import statistics
 import unicodedata
@@ -576,6 +580,8 @@ class Decade:
     # What is on each of its points for the decade's sake: the carrier
     # having moved.
     flags: frozenset[Flag]
+    # As the analyzer gave it: what the decade's points and spurs are of.
+    trace: Trace
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1094,6 +1100,63 @@ def cross_check(
     )
 
 
+def _reduce_decade(
+    decade: Decade,
+    *,
+    attenuation_dB: int,
+    noise: AnalyzerNoise,
+    points_per_decade: int,
+) -> tuple[list[Point], list[Spur]]:
+    """The points and the spurs of a decade's trace."""
+    points = reduce(
+        decade.trace,
+        carrier=decade.carrier,
+        decade_hz=decade.offset_hz,
+        bandwidth_hz=decade.resolution_bandwidth_hz,
+        attenuation_dB=attenuation_dB,
+        reference_level_dBm=decade.reference_level_dBm,
+        noise=noise,
+        points_per_decade=points_per_decade,
+        flags=decade.flags,
+    )
+    found = find_spurs(
+        decade.trace,
+        carrier=decade.carrier,
+        bandwidth_hz=decade.resolution_bandwidth_hz,
+        noise=noise,
+    )
+    return points, found
+
+
+def reduce_run(run: Run, noise: AnalyzerNoise) -> Run:
+    """A run with its points, spurs and integrals worked out again from its
+    decades' traces, as `measure()` worked them out: the same, of a run
+    this module's own code made, and what a changed criterion or filter
+    shape gives, of any.  The integrals are between the offsets the run's
+    were; the cross-checks are left as they were read."""
+    measurement = run.measurement
+    points: list[Point] = []
+    signals: list[Spur] = []
+    for decade in measurement.decades:
+        reduced, found = _reduce_decade(
+            decade,
+            attenuation_dB=measurement.attenuation_dB,
+            noise=noise,
+            points_per_decade=run.settings.points_per_decade,
+        )
+        points += reduced
+        signals += found
+    spurs = merge_spurs(signals)
+    integrated = run.integrals and integrals(
+        points, low_hz=run.integrals.low_hz, high_hz=run.integrals.high_hz, spurs=spurs
+    )
+    return dataclasses.replace(
+        run,
+        measurement=dataclasses.replace(measurement, points=tuple(points), spurs=spurs),
+        integrals=integrated,
+    )
+
+
 def measure(
     analyzer: SpectrumAnalyzer,
     noise: AnalyzerNoise,
@@ -1164,34 +1227,28 @@ def measure(
             attenuation_dB=fixed,
         )
         _take(analyzer, sweep)
-        flags = frozenset({Flag.CARRIER_MOVED} if moved else ())
         assert sweep.video_bandwidth_hz is not None
-        swept.append(
-            Decade(
-                offset_hz=decade_hz,
-                carrier=carrier,
-                resolution_bandwidth_hz=bandwidth_hz,
-                video_bandwidth_hz=sweep.video_bandwidth_hz,
-                reference_level_dBm=reference_level,
-                sweep_time_s=analyzer.sweep().sweep_time_s,
-                flags=flags,
-            )
-        )
+        sweep_time_s = analyzer.sweep().sweep_time_s
         trace = analyzer.trace()
-        points += reduce(
-            trace,
+        decade = Decade(
+            offset_hz=decade_hz,
             carrier=carrier,
-            decade_hz=decade_hz,
-            bandwidth_hz=bandwidth_hz,
-            attenuation_dB=fixed,
+            resolution_bandwidth_hz=bandwidth_hz,
+            video_bandwidth_hz=sweep.video_bandwidth_hz,
             reference_level_dBm=reference_level,
+            sweep_time_s=sweep_time_s,
+            flags=frozenset({Flag.CARRIER_MOVED} if moved else ()),
+            trace=trace,
+        )
+        swept.append(decade)
+        reduced, found = _reduce_decade(
+            decade,
+            attenuation_dB=fixed,
             noise=noise,
             points_per_decade=points_per_decade,
-            flags=flags,
         )
-        signals += find_spurs(
-            trace, carrier=carrier, bandwidth_hz=bandwidth_hz, noise=noise
-        )
+        points += reduced
+        signals += found
         if cross_check_marker:
             offset_hz = decade_hz * DECADE**CROSS_CHECK_DECADE_FRACTION
             marker = analyzer.read_noise_marker(
