@@ -1160,7 +1160,9 @@ class FakeModule(Fake8560E):
     CATALOG? then lists, or lists 851 if there is none.  CARDSTORE copies
     a function or limit line to the card, its name cut to 9 characters,
     or lists 851 for no card, 852 for a write-protected one, the error
-    `card_fails` has for the file or 808 for one the module has not."""
+    `card_fails` has for the file or 808 for one the module has not.
+    CARDLOAD copies a file from the card to the module, or lists 851 for
+    no card, the error `card_fails` has or 855 for a file not there."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1212,12 +1214,26 @@ class FakeModule(Fake8560E):
         else:
             self.card[f"{name[:9]}.{kind}"] = self.stored[name][1]
 
+    def _card_load(self, file: str) -> None:
+        name, _, suffix = file.partition(".")
+        kind = "LIM" if suffix == "LMT" else suffix
+        if self.card is None:
+            self.errors.append("851")
+        elif file in self.card_fails:
+            self.errors.append(self.card_fails[file])
+        elif f"{name}.{kind}" not in self.card:
+            self.errors.append("855")
+        else:
+            self.stored[name] = (kind, self.card[f"{name}.{kind}"])
+
     def _module(self, command: str) -> bool:
         """Do a command of the module's; False for any other."""
         if command in ("MSDEV MEM", "MSDEV CARD"):
             self.device = command.removeprefix("MSDEV ")
         elif command.startswith("CARDSTORE %"):
             self._card_store(command.removeprefix("CARDSTORE %").removesuffix("%"))
+        elif command.startswith("CARDLOAD %"):
+            self._card_load(command.removeprefix("CARDLOAD %").removesuffix("%"))
         elif command == "CATALOG?" and self.device == "CARD":
             if self.card is None:
                 self.errors.append("851")
@@ -1689,6 +1705,88 @@ def test_cli_cardstore_refuses_a_long_name_before_the_analyzer_is_opened(
     resource = FakeModule()
     with pytest.raises(ValueError, match="longer than 9"):
         module_cli(monkeypatch, resource, "card-store", "PH_MEASURE.DLP")
+    assert resource.written == []
+
+
+def test_card_load_copies_each_file_in_order() -> None:
+    spectrum, resource = with_module()
+    resource.card = {"BOX.DLP": "IP;", "UPPER.LIM": "LIMIT"}
+    spectrum.card_load(files=["UPPER.LIM", "BOX.DLP"])
+    assert resource.written == [
+        *SELECTED,
+        "CARDLOAD %UPPER.LMT%;",
+        *CHECKED,
+        "CARDLOAD %BOX.DLP%;",
+        *CHECKED,
+    ]
+    assert resource.stored == {"UPPER": ("LIM", "LIMIT"), "BOX": ("DLP", "IP;")}
+
+
+@pytest.mark.parametrize(
+    ("files", "refused"),
+    [
+        (["BOX.TRC"], "not NAME.DLP"),
+        (["box.DLP"], "not NAME.DLP"),
+        (["PH_MEASURE.DLP"], "longer than 9"),
+        (["BOX.DLP", "BOX.DLP"], "given more than once"),
+    ],
+)
+def test_card_load_refuses_what_is_no_card_file_before_sending(
+    files: list[str], refused: str
+) -> None:
+    spectrum, resource = with_module()
+    with pytest.raises(ValueError, match=refused):
+        spectrum.card_load(files=files)
+    assert resource.written == []
+
+
+def test_card_load_without_a_module_copies_nothing() -> None:
+    spectrum, resource = without_module()
+    with pytest.raises(NoModule):
+        spectrum.card_load(files=["BOX.DLP"])
+    assert resource.written == SELECTED
+
+
+def test_card_load_from_no_card_raises_with_its_error() -> None:
+    spectrum, resource = with_module()
+    resource.card = None
+    with pytest.raises(
+        InstrumentError,
+        match=r"CARDLOAD BOX.DLP refused, after 0 of 1 files were copied: 851",
+    ):
+        spectrum.card_load(files=["BOX.DLP"])
+
+
+def test_card_load_stops_at_a_file_not_on_the_card_and_names_it() -> None:
+    spectrum, resource = with_module()
+    resource.card = {"A.DLP": "IP;", "C.DLP": "TS;"}
+    with pytest.raises(
+        InstrumentError,
+        match=r"CARDLOAD B.DLP refused, after 1 of 3 files were copied: 855"
+        r" \(memory card file not found\)",
+    ):
+        spectrum.card_load(files=["A.DLP", "B.DLP", "C.DLP"])
+    assert resource.stored == {"A": ("DLP", "IP;")}
+    assert "CARDLOAD %C.DLP%;" not in resource.written
+
+
+def test_card_load_refuses_to_start_after_a_module_error_at_open() -> None:
+    spectrum, resource = with_module("855")
+    with pytest.raises(InstrumentError, match="module error was listed.*: 855"):
+        spectrum.card_load(files=["A.DLP"])
+    assert resource.written == SELECTED
+
+
+def test_cli_cardload_copies_the_files_and_refuses_one_before_opening(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = FakeModule()
+    resource.card = {"BOX.DLP": "IP;"}
+    module_cli(monkeypatch, resource, "card-load", "BOX.DLP")
+    assert resource.stored == {"BOX": ("DLP", "IP;")}
+    resource.written.clear()
+    with pytest.raises(ValueError, match="not NAME.DLP"):
+        module_cli(monkeypatch, resource, "card-load", "BOX")
     assert resource.written == []
 
 
