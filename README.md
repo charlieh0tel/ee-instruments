@@ -244,6 +244,9 @@ trigger window is derived, what was verified on the scope) and
     `uv run hp_8560e dump-cal cal_backups/8560E_SN<serial>_<yyyymmdd>_eerom.bin`
   - `dump-rom FILE` writes the firmware; it takes hours, and resumes a
     file already there
+  - With an HP 85620A mass memory module fitted: `catalog` prints what
+    its memory stores (functions, variables, traces, limit lines), each
+    with its bytes, and the bytes free
   - `measure-phase-noise FILE --carrier HZ` presets, measures the carrier's
     single-sideband noise from 100 Hz to 1 MHz of offset and writes the run
     as JSON (`phase_noise_file`); it prints each spur's offset and level in
