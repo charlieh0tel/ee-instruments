@@ -88,7 +88,7 @@ the device clear after the read's timeout presets.  `catalog()` is
 `MEM?` (p. 4-115).
 
 `load_functions()` defines functions (downloadable programs, DLPs) from
-their text, each with `FUNCDEF NAME,@text@;` (p. 4-76).  A file `NAME.dlp`
+their text, each with `FUNCDEF NAME,@text@;` (p. 4-78).  A file `NAME.dlp`
 is one function: its name, and the text between the delimiters, byte for
 byte, with no line end added.  The text goes as it is, in one message
 however long: the analyzer takes it as its 64-character input buffer
@@ -654,7 +654,7 @@ FREE_MEMORY = Setting(
     header="MEM", codec=Codec(_no_command, lambda answer: int(float(answer)))
 )
 
-# Defines a function (p. 4-76).
+# Defines a function (p. 4-78).
 DEFINE_FUNCTION = "FUNCDEF"
 # What can delimit a function's text (pp. 4-18 and 4-22), in the order
 # tried: the manual's examples use the first two.
@@ -759,7 +759,7 @@ class InsufficientMemory(RuntimeError):
 @dataclass(frozen=True, kw_only=True)
 class Function:
     """A user-defined function, a downloadable program (FUNCDEF,
-    85620-90041, p. 4-76)."""
+    85620-90041, p. 4-78)."""
 
     name: str
     # What goes between the delimiters, as the module stores it.
@@ -829,7 +829,7 @@ def check_function(function: Function) -> None:
 
 
 def definition(function: Function) -> str:
-    """The command that defines a function (FUNCDEF, p. 4-76): its text
+    """The command that defines a function (FUNCDEF, p. 4-78): its text
     as it is, between a delimiter it has not got.  Raises ValueError as
     check_function() does."""
     check_function(function)
@@ -1462,7 +1462,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
 
     def load_functions(self, functions: Collection[Function]) -> None:
         """Define each function in the module (`FUNCDEF`, 85620-90041,
-        p. 4-76), in the order given.  Raises ValueError, before anything
+        p. 4-78), in the order given.  Raises ValueError, before anything
         is sent, for a function `check_function()` refuses; `NoModule`
         without a module; `InstrumentError`, before any is defined, if a
         module error was listed when the connection opened;
