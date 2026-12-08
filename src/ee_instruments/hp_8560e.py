@@ -68,7 +68,8 @@ run as a JSON file (`phase_noise_file`), which says of the analyzer its
 identity, serial number and firmware, and nothing of where it is; `--csv`
 writes the points as CSV too, and `--label` saves a line of text saying what
 was measured.  `plot-phase-noise` draws saved runs, one over another, and
-opens no analyzer; its `--label`, given once for each run, names them anew.
+opens no analyzer; its `--label`, given once for each run, names them anew,
+and its `--integrate` integrates each between two offsets.
 
 # Testing
 
@@ -1213,14 +1214,7 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         integrated = phase_noise.integrals(
             measurement.points, low_hz=low_hz, high_hz=high_hz
         )
-        jitter_s = integrated.time_jitter_s(carrier.frequency_hz)
-        print(
-            f"{integrated.low_hz:.1f} to {integrated.high_hz:.1f} Hz:"
-            f" noise/carrier {integrated.noise_to_carrier_dB:.2f} dB,"
-            f" phase jitter {integrated.phase_jitter_rad:.4g} rad rms,"
-            f" time jitter {phase_noise.si_text(jitter_s, 's')} rms,"
-            f" residual FM {integrated.residual_fm_hz:.4g} Hz rms"
-        )
+        print(phase_noise.integrals_text(integrated, carrier_hz=carrier.frequency_hz))
     run = phase_noise.Run(
         when=when,
         identity=identity,
@@ -1239,7 +1233,9 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
 
 
 def _plotphasenoise(args: argparse.Namespace) -> None:
-    """Draw saved runs; no analyzer is opened."""
+    """Draw saved runs, each with the label given for it and integrated
+    between the offsets given, which prints its integrals; no analyzer is
+    opened."""
     *files, picture = args.files
     if not files:
         raise ValueError("give a run's file, or several, then the plot's")
@@ -1258,7 +1254,21 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             run = phase_noise_file.parse(file.read_text(encoding="ascii"))
         except ValueError as error:
             raise ValueError(f"{file}: {error}") from error
-        runs.append(run if label is None else dataclasses.replace(run, label=label))
+        if label is not None:
+            run = dataclasses.replace(run, label=label)
+        if args.integrate is not None:
+            low_hz, high_hz = args.integrate
+            try:
+                integrated = phase_noise.integrals(
+                    run.measurement.points, low_hz=low_hz, high_hz=high_hz
+                )
+            except ValueError as error:
+                raise ValueError(f"{file}: {error}") from error
+            carrier_hz = run.measurement.carrier.frequency_hz
+            text = phase_noise.integrals_text(integrated, carrier_hz=carrier_hz)
+            print(f"{file}: {text}")
+            run = dataclasses.replace(run, integrals=integrated)
+        runs.append(run)
     phase_noise.plot(runs, picture)
 
 
@@ -1449,6 +1459,15 @@ def main(argv: list[str] | None = None) -> int:
         metavar="TEXT",
         help="a label for a run in place of its file's: once for each run, in"
         " the files' order",
+    )
+    verb.add_argument(
+        "--integrate",
+        type=si_number,
+        nargs=2,
+        metavar=("LOW_HZ", "HIGH_HZ"),
+        help="integrate each run between two offsets in place of what its file"
+        " has: print the noise/carrier ratio, jitter and residual FM, and"
+        " draw them",
     )
     verb.set_defaults(offline=_plotphasenoise)
     args = parser.parse_args(arguments(argv))
