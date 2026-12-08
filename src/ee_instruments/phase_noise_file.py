@@ -4,8 +4,7 @@
 The file is JSON, an object of:
 
     format        FORMAT, which says what the file is
-    version       VERSION; a version 1 file, which has no label, is read
-                  too
+    version       VERSION
     label         what was measured, a line of the user's text, or null
     date          when it was measured, ISO 8601, to the second
     analyzer      identity (the model and options as the analyzer names
@@ -38,8 +37,7 @@ same: a number is written so that it reads back exactly.  `difference_dB`
 and `time_jitter_s` follow from the others; `parse()` requires them and
 works them out again.  It refuses a file that is not of this form: a key
 missing or one too many, a value of another type, a number not finite, a
-label `phase_noise.check_label()` refuses.  A version 1 file reads as a run
-without a label, and is written again as version 2.
+label `phase_noise.check_label()` refuses.
 
 The file is ASCII: a label's other characters are written as JSON's
 escapes, and read back as they were.
@@ -67,11 +65,8 @@ FORMAT = "ee-instruments phase noise"
 # JSON text of a value; a number that is not finite is refused, as JSON has
 # none.
 _dumps = functools.partial(json.dumps, allow_nan=False)
-# The version written.
-VERSION = 2
-# The version without `label`.
-VERSION_WITHOUT_LABEL = 1
-VERSIONS = (VERSION_WITHOUT_LABEL, VERSION)
+# The format's version.
+VERSION = 1
 
 
 def _carrier(carrier: Carrier) -> dict[str, float]:
@@ -358,17 +353,14 @@ def parse(text: str) -> Run:
     if not isinstance(file, dict) or file.get("format") != FORMAT:
         raise ValueError(f"not a file of the format {FORMAT!r}")
     version = file.get("version")
-    if isinstance(version, bool) or version not in VERSIONS:
-        raise ValueError(
-            f"version {version!r}: not one of {', '.join(map(str, VERSIONS))}"
-        )
+    if isinstance(version, bool) or version != VERSION:
+        raise ValueError(f"version {version!r}: not {VERSION}")
     where = "the file"
-    labeled = () if version == VERSION_WITHOUT_LABEL else ("label",)
     file = _table(
         file,
         where,
         (
-            *labeled,
+            "label",
             "format",
             "version",
             "date",
@@ -387,7 +379,7 @@ def parse(text: str) -> Run:
     except ValueError as error:
         raise ValueError(f"date: {error}") from error
     label = None
-    if labeled and file["label"] is not None:
+    if file["label"] is not None:
         label = _string(file, "label", where)
     analyzer = _table(
         file["analyzer"], "analyzer", ("identity", "serial_number", "firmware")
