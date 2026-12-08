@@ -250,7 +250,8 @@ trigger window is derived, what was verified on the scope) and
     functions (downloadable programs) in it, each from a file `NAME.dlp`
     holding the function's text, or from a directory of them, and stops
     at the first one the analyzer refuses:
-    `uv run hp_8560e load-dlp utilities/`
+    `uv run hp_8560e load-dlp third_party/hp/Phase_Noise_and_Spur_Measurement_Utilities_Firmware_EPROM_A/dlp/`
+    (the functions of HP's 85671A and 85672A utilities)
   - `dispose NAME` deletes one thing the module stores and
     `dispose-all` everything in its memory, the traces and limit lines
     too; neither asks, and the functions cannot be saved first (the
