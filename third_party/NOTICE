@@ -137,6 +137,20 @@ In `hp/`.
                              0x100000 two that begin "HP85620B" and
                              "HP85629B".
                              SHA-256 dfbe6a1366679ea0a1ccf74efd9bb7ae5dbf8b53ad235cdf176cc4c5ed505b93.
+  5952-9350.pdf              "Automated Noise Sideband Measurements Using
+                             the HP 8568A Spectrum Analyzer", Application
+                             Note 270-2, 5952-9350, March 1980, scanned, as
+                             ke5fx.com serves it (gpib/an270-2.pdf).  Noise
+                             sidebands measured by a swept analyzer: the
+                             bandwidths by offset, the corrections, and the
+                             integrals for phase jitter and residual FM.
+                             SHA-256 46282f4b46f38851fa0b424f418820208c9ec89b8d9c97b9f5453f8dc20a2b28.
+  phase-noise-measurement-seminar.pdf
+                             "RF & Microwave Phase Noise Measurement
+                             Seminar", Hewlett-Packard, the notes of a
+                             seminar held in 1985, 124 pages, scanned, as
+                             ke5fx.com serves it (HP_PN_seminar.pdf).
+                             SHA-256 4a8aa38c0ac530f1b5a8aaa0e8efcdf53acc756c0722c6723ab5d56996e3b7d6.
 
 Keysight
 --------
