@@ -1595,9 +1595,9 @@ def quieter() -> Run:
 def test_plot_writes_a_picture(tmp_path: Path, suffix: str) -> None:
     plain, flagged = tmp_path / f"plain{suffix}", tmp_path / f"flagged{suffix}"
     several = tmp_path / f"several{suffix}"
-    phase_noise.plot([saved()], plain)
-    phase_noise.plot([saved(*Flag, integrate=True)], flagged)
-    phase_noise.plot([saved(), quieter()], several)
+    phase_noise.plot([saved()], plain, noise=NOISE)
+    phase_noise.plot([saved(*Flag, integrate=True)], flagged, noise=NOISE)
+    phase_noise.plot([saved(), quieter()], several, noise=NOISE)
     assert plain.stat().st_size > 1000
     assert flagged.stat().st_size > plain.stat().st_size
     assert several.stat().st_size > plain.stat().st_size
@@ -1606,7 +1606,7 @@ def test_plot_writes_a_picture(tmp_path: Path, suffix: str) -> None:
 def test_the_svg_plot_says_what_was_measured_and_what_each_mark_is(
     tmp_path: Path,
 ) -> None:
-    phase_noise.plot([saved(*Flag, integrate=True)], tmp_path / "plot.svg")
+    phase_noise.plot([saved(*Flag, integrate=True)], tmp_path / "plot.svg", noise=NOISE)
     picture = (tmp_path / "plot.svg").read_text(encoding="utf-8")
     assert picture.isascii()
     for said in (
@@ -1616,7 +1616,8 @@ def test_the_svg_plot_says_what_was_measured_and_what_each_mark_is(
         "Offset from carrier (Hz)",
         "Noise (dBc/Hz)",
         "<!-- measured -->",
-        "<!-- the analyzer's limit: its specified noise -->",
+        "<!-- the analyzer's specified noise sidebands -->",
+        "<!-- the analyzer's specified displayed noise, at 10 dB of attenuation -->",
         "2000 to 50000 Hz:",
         "phase jitter",
         "time jitter 16.4 ps rms",
@@ -1630,7 +1631,7 @@ def test_a_plot_of_several_runs_tells_them_apart_by_carrier_and_date(
     tmp_path: Path,
 ) -> None:
     runs = [saved(Flag.SPUR, integrate=True), quieter(), saved(Flag.SPUR)]
-    phase_noise.plot(runs, tmp_path / "plot.svg")
+    phase_noise.plot(runs, tmp_path / "plot.svg", noise=NOISE)
     picture = (tmp_path / "plot.svg").read_text(encoding="utf-8")
     assert picture.isascii()
     for said in (
@@ -1638,17 +1639,21 @@ def test_a_plot_of_several_runs_tells_them_apart_by_carrier_and_date(
         "<!-- HP8560E, firmware 971024 -->",
         "<!-- 300.000000 MHz, -10.0 dBm, 2026-12-07 12:00+00:00 -->",
         "<!-- 300.001000 MHz, 3.0 dBm, 2026-12-08 09:30+00:00 -->",
-        "<!-- the analyzer's limit: its specified noise, for the first -->",
+        "<!-- the analyzer's specified noise sidebands, for the first -->",
+        (
+            "<!-- the analyzer's specified displayed noise, at 10 dB of"
+            " attenuation, for the first -->"
+        ),
     ):
         assert said in picture
     # The limit and each mark's meaning once, and no run's integrals.
-    assert picture.count("the analyzer's limit") == 1
+    assert picture.count("the analyzer's specified") == 2
     assert picture.count(phase_noise.FLAG_LEGENDS[Flag.SPUR]) == 1
     for unsaid in ("measured", "phase jitter", "carrier 300"):
         assert unsaid not in picture
     # Runs of two analyzers: neither is named.
     other = saved(firmware="960830")
-    phase_noise.plot([saved(), other], tmp_path / "two.svg")
+    phase_noise.plot([saved(), other], tmp_path / "two.svg", noise=NOISE)
     assert "firmware" not in (tmp_path / "two.svg").read_text(encoding="utf-8")
 
 
@@ -1673,21 +1678,21 @@ def test_a_runs_label_is_in_its_plots_title_and_names_it_in_a_legend(
     tmp_path: Path, label: str
 ) -> None:
     alone, several = tmp_path / "alone.svg", tmp_path / "several.svg"
-    phase_noise.plot([saved(label=label)], alone)
+    phase_noise.plot([saved(label=label)], alone, noise=NOISE)
     said = texts(alone)
     assert html.unescape(said[said.index(phase_noise.PLOT_KIND) + 1]) == label
     assert (
         "carrier 300.000000 MHz, -10.0 dBm; HP8560E, firmware 971024;"
         " 2026-12-07 12:00:00+00:00"
     ) in said
-    phase_noise.plot([saved(label=label), quieter()], several)
+    phase_noise.plot([saved(label=label), quieter()], several, noise=NOISE)
     said = [html.unescape(text) for text in texts(several)]
     # The label and the date; the one without a label by its carrier.
     assert f"{label}, 2026-12-07 12:00+00:00" in said
     assert "300.001000 MHz, 3.0 dBm, 2026-12-08 09:30+00:00" in said
     assert not [text for text in said if text.startswith("300.000000 MHz")]
     for picture in (tmp_path / "alone.png", tmp_path / "several.png"):
-        phase_noise.plot([saved(label=label), quieter()], picture)
+        phase_noise.plot([saved(label=label), quieter()], picture, noise=NOISE)
         assert picture.stat().st_size > 1000
 
 
@@ -1704,7 +1709,7 @@ def levels(picture: Path) -> list[str]:
 
 def test_a_plot_writes_each_spurs_level_by_its_flagged_point(tmp_path: Path) -> None:
     alone, several = tmp_path / "alone.svg", tmp_path / "several.svg"
-    phase_noise.plot([spurious(spur(12.4e3, -60.31, 300.0))], alone)
+    phase_noise.plot([spurious(spur(12.4e3, -60.31, 300.0))], alone, noise=NOISE)
     said = texts(alone)
     assert "-60.3 dBc" in said
     assert "spur in the bin, with its level in dBc" in said
@@ -1714,10 +1719,10 @@ def test_a_plot_writes_each_spurs_level_by_its_flagged_point(tmp_path: Path) -> 
         quieter(),
         spurious(spur(11.9e3, -72.0, 300.0), spur(80e3, -85.52, 300.0), label="third"),
     ]
-    phase_noise.plot(runs, several)
+    phase_noise.plot(runs, several, noise=NOISE)
     said = texts(several)
     assert levels(several) == ["-60.3 dBc", "-72.0 dBc", "-85.5 dBc"]
-    phase_noise.plot([saved()], alone)
+    phase_noise.plot([saved()], alone, noise=NOISE)
     assert not levels(alone)
 
 
@@ -1736,18 +1741,40 @@ def test_a_spurs_level_is_by_the_point_of_the_decade_it_was_read_in(
         points=points,
         spurs=(spur(10e3, -70.0, 300.0),),
     )
-    phase_noise.plot([saved(measurement=measured)], tmp_path / "plot.svg")
+    phase_noise.plot([saved(measurement=measured)], tmp_path / "plot.svg", noise=NOISE)
     text = (tmp_path / "plot.svg").read_text(encoding="utf-8")
     # The text is drawn at the 300 Hz bandwidth's point, 10.6 kHz, which is
     # right of the middle of 9.45 kHz and 80 kHz on the log axis.
     at = text.index("<!-- -70.0 dBc -->")
     across = float(re.search(r"translate\(([\d.]+) ", text[at:]).group(1))  # type: ignore[union-attr]
     other = dataclasses.replace(measured, spurs=(spur(10e3, -70.0, 100.0),))
-    phase_noise.plot([saved(measurement=other)], tmp_path / "other.svg")
+    phase_noise.plot([saved(measurement=other)], tmp_path / "other.svg", noise=NOISE)
     text = (tmp_path / "other.svg").read_text(encoding="utf-8")
     at = text.index("<!-- -70.0 dBc -->")
     left = float(re.search(r"translate\(([\d.]+) ", text[at:]).group(1))  # type: ignore[union-attr]
     assert left < across
+
+
+def test_a_plot_has_the_analyzers_sidebands_where_specified_and_its_noise(
+    tmp_path: Path,
+) -> None:
+    """Two lines: the sidebands from the first offset they are specified at
+    to the last, 100 Hz to 100 kHz, and the displayed noise across the
+    plot, to 1 MHz here."""
+    points = tuple(point(offset, vco(offset)) for offset in (1.2e3, 12e3, 120e3, 800e3))
+    measured = PhaseNoise(carrier=CARRIER, attenuation_dB=20, points=points)
+    phase_noise.plot([saved(measurement=measured)], tmp_path / "plot.svg", noise=NOISE)
+    said = texts(tmp_path / "plot.svg")
+    assert "the analyzer's specified noise sidebands" in said
+    assert "the analyzer's specified displayed noise, at 20 dB of attenuation" in said
+    text = (tmp_path / "plot.svg").read_text(encoding="utf-8")
+    # A dashed line of the five offsets specified, and a dotted one of two
+    # ends: each line's points are an "M" and its "L"s.
+    dashed = re.findall(r'<path d="([^"]*)"[^>]*stroke-dasharray: 4\.44', text)
+    dotted = re.findall(r'<path d="([^"]*)"[^>]*stroke-dasharray: 1\.2', text)
+    # (The legend has a short piece of each too.)
+    assert max(path.count("L") for path in dashed) == 4
+    assert max(path.count("L") for path in dotted) <= 2
 
 
 def test_each_flag_has_a_mark_of_its_own_shape_and_size() -> None:
@@ -1768,14 +1795,16 @@ def test_a_plots_line_breaks_at_a_point_without_a_noise_value(tmp_path: Path) ->
         whole, points=tuple(points), spurs=(spur(3e3, -45.0, 100.0),)
     )
     for suffix in phase_noise.PLOT_SUFFIXES:
-        phase_noise.plot([saved(measurement=gapped)], tmp_path / f"gap{suffix}")
+        phase_noise.plot(
+            [saved(measurement=gapped)], tmp_path / f"gap{suffix}", noise=NOISE
+        )
         assert (tmp_path / f"gap{suffix}").stat().st_size > 1000
     # The spur's level is still written, by the nearest point there is.
     assert levels(tmp_path / "gap.svg") == ["-45.0 dBc"]
     # A run of nothing but gaps is no plot.
     empty = dataclasses.replace(whole, points=(points[1],))
     with pytest.raises(ValueError, match="needs a run, and points in each"):
-        phase_noise.plot([saved(measurement=empty)], tmp_path / "none.png")
+        phase_noise.plot([saved(measurement=empty)], tmp_path / "none.png", noise=NOISE)
 
 
 def test_the_integrals_add_each_spur_between_the_limits_once() -> None:
@@ -1856,13 +1885,13 @@ def test_a_plot_has_the_integrals_without_the_spurs_too(tmp_path: Path) -> None:
     )
     assert integrated.spurs == 1
     run = saved(measurement=measured, integrals=integrated, label="spurious")
-    phase_noise.plot([run], tmp_path / "alone.svg")
+    phase_noise.plot([run], tmp_path / "alone.svg", noise=NOISE)
     said = texts(tmp_path / "alone.svg")
     at = said.index("without 1 spur:")
     # The totals above it, the noise alone below: 16.4 ps as without a spur.
     assert said[at - 2] == "time jitter 18.1 ps rms"
     assert said[at + 1 : at + 3] == ["-33.2 dB, 0.031 rad,", "16.4 ps, 310 Hz"]
-    phase_noise.plot([run, quieter()], tmp_path / "several.svg")
+    phase_noise.plot([run, quieter()], tmp_path / "several.svg", noise=NOISE)
     said = texts(tmp_path / "several.svg")
     at = said.index("spurious, 2026-12-07 12:00+00:00")
     assert said[at + 1] == (
@@ -1925,11 +1954,11 @@ def test_a_plot_of_another_suffix_or_of_nothing_is_refused(tmp_path: Path) -> No
     with pytest.raises(ValueError, match="one of .png .svg"):
         phase_noise.check_plot(tmp_path / "plot.pdf")
     with pytest.raises(ValueError, match="one of .png .svg"):
-        phase_noise.plot([saved()], tmp_path / "plot")
+        phase_noise.plot([saved()], tmp_path / "plot", noise=NOISE)
     empty = saved(measurement=PhaseNoise(carrier=CARRIER, attenuation_dB=10, points=()))
     for runs in ([], [saved(), empty]):
         with pytest.raises(ValueError, match="needs a run, and points in each"):
-            phase_noise.plot(runs, tmp_path / "plot.png")
+            phase_noise.plot(runs, tmp_path / "plot.png", noise=NOISE)
     assert not list(tmp_path.iterdir())
 
 
@@ -2228,7 +2257,7 @@ def test_a_plot_of_several_runs_has_each_ones_integrals_in_the_legend(
         ),
     )
     runs = [saved(label="noisy", integrate=True), integrated, saved(label="bare")]
-    phase_noise.plot(runs, tmp_path / "plot.svg")
+    phase_noise.plot(runs, tmp_path / "plot.svg", noise=NOISE)
     said = texts(tmp_path / "plot.svg")
     # Each under its own name: the time jitter, the radians and the
     # residual FM over the offsets it was integrated between.
@@ -2241,7 +2270,9 @@ def test_a_plot_of_several_runs_has_each_ones_integrals_in_the_legend(
     # No box: that is one run's.
     assert not [text for text in said if text.startswith("noise/carrier")]
     plain = tmp_path / "plain.svg"
-    phase_noise.plot([saved(label="noisy"), second, saved(label="bare")], plain)
+    phase_noise.plot(
+        [saved(label="noisy"), second, saved(label="bare")], plain, noise=NOISE
+    )
     assert not [text for text in texts(plain) if " rad, FM " in text]
 
 

@@ -166,7 +166,10 @@ they include the analyzer's own noise.
 
 # Plot
 
-`plot()` draws a `Run`, or several over one another, as a PNG or an SVG.  It
+`plot()` draws a `Run`, or several over one another, as a PNG or an SVG,
+with the analyzer's own noise as two lines: its specified noise sidebands
+over the offsets they are specified at, and its specified displayed noise
+against the carrier at the run's attenuation.  It
 needs matplotlib, which is in the `plot` extra (`uv sync --extra plot`);
 `require_matplotlib()` says whether it is there.
 """
@@ -288,6 +291,13 @@ PLOT_SUFFIXES = (".png", ".svg")
 PLOT_SIZE_IN = (10.0, 6.5)
 PLOT_DPI = 150
 PLOT_STEP_DB = 10.0
+# The analyzer's own noise on a plot: gray, thin and under the runs'
+# lines, so as not to be taken for one.
+PLOT_ANALYZER_COLOR = "0.4"
+PLOT_ANALYZER_WIDTH = 1.2
+PLOT_ANALYZER_ORDER = 1.5
+# How many columns the legend under a plot has.
+PLOT_LEGEND_COLUMNS = 2
 # How many colors matplotlib's cycle has, C0 to C9: a run more takes the
 # first again.
 PLOT_COLORS = 10
@@ -1480,12 +1490,15 @@ def _run_label(run: Run) -> str:
     return entry
 
 
-def plot(runs: Sequence[Run], path: Path) -> None:
+def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
     """Draw runs as a PNG or an SVG, by the file's suffix: each run's
     noise against the log of the offset, a line for each decade so the
     joins show and broken where a point has no noise value, and each
-    flagged point marked; the analyzer's own
-    specified noise dashed, as the first run has it.  One run alone has
+    flagged point marked.  The analyzer's own noise, `noise`, is two gray
+    lines, as the first run has them: its specified noise sidebands,
+    dashed, over the offsets they are specified at, and its specified
+    displayed noise against the carrier at the run's attenuation, dotted,
+    across the plot.  The legend is under the plot, clear of it.  One run alone has
     its label, carrier, analyzer and date in the title and its integrated range
     shaded, with the integrals; several are told apart in the legend, by
     label, or without one carrier, and date, each with the integrals it
@@ -1556,15 +1569,40 @@ def plot(runs: Sequence[Run], path: Path) -> None:
                 bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0},
             )
     first = runs[0]
-    limit = "the analyzer's limit: its specified noise"
-    axes.plot(
-        [p.offset_hz for p in first.measurement.points],
-        [p.analyzer_dBc_Hz for p in first.measurement.points],
-        color="black",
-        linestyle="--",
-        label=limit if alone else f"{limit}, for the first",
-    )
     carrier, integrated = first.measurement.carrier, first.integrals
+    whose = "" if alone else ", for the first"
+    # Offset -> the sideband specified there, for this carrier.
+    sidebands = {
+        sideband.offset_hz: level
+        for sideband in noise.sidebands
+        if (level := noise.sideband_dBc_Hz(sideband.offset_hz, carrier.frequency_hz))
+        is not None
+    }
+    axes.plot(
+        list(sidebands),
+        list(sidebands.values()),
+        color=PLOT_ANALYZER_COLOR,
+        linestyle="--",
+        linewidth=PLOT_ANALYZER_WIDTH,
+        zorder=PLOT_ANALYZER_ORDER,
+        label=f"the analyzer's specified noise sidebands{whose}",
+    )
+    attenuation_dB = first.measurement.attenuation_dB
+    axes.axhline(
+        noise.broadband_dBc_Hz(
+            carrier_hz=carrier.frequency_hz,
+            carrier_dBm=carrier.level_dBm,
+            attenuation_dB=attenuation_dB,
+        ),
+        color=PLOT_ANALYZER_COLOR,
+        linestyle=":",
+        linewidth=PLOT_ANALYZER_WIDTH,
+        zorder=PLOT_ANALYZER_ORDER,
+        label=(
+            "the analyzer's specified displayed noise, at"
+            f" {attenuation_dB} dB of attenuation{whose}"
+        ),
+    )
     if alone and integrated is not None:
         axes.axvspan(integrated.low_hz, integrated.high_hz, color="C0", alpha=0.1)
         jitter_s = integrated.time_jitter_s(carrier.frequency_hz)
@@ -1629,7 +1667,9 @@ def plot(runs: Sequence[Run], path: Path) -> None:
     elif len({run.instrument for run in runs}) == 1:
         title.append(first.instrument)
     axes.set_title("\n".join(title), fontsize="medium")
-    axes.legend(loc="upper right", fontsize="small")
+    figure.legend(
+        loc="outside lower center", fontsize="small", ncols=PLOT_LEGEND_COLUMNS
+    )
     # ASCII only: a hyphen for a minus sign.
     with rc_context({"axes.unicode_minus": False}):
         figure.savefig(path, dpi=PLOT_DPI)
