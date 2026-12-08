@@ -152,40 +152,6 @@ a method that changes what the module holds raises `InstrumentError`
 before sending anything if there was one: the same error after would not
 be seen.  The manual has a preset clear them.
 
-`load_functions()` defines functions (downloadable programs, DLPs) from
-their text, each with `FUNCDEF NAME,@text@;` (p. 4-76).  A file `NAME.dlp`
-is one function: its name, and the text between the delimiters, byte for
-byte, with no line end added.  The text goes as it is, in one message
-however long: the analyzer takes it as its 64-character input buffer
-empties (user's guide, chapter 5, "Input and Output Buffers"), and a
-carriage return or line feed within it is stored with it (85620-90041,
-p. 4-3).  The delimiter is the first of the manual's (p. 4-18) that the
-text has not got.  `check_function()` refuses, before anything is sent, a
-name that is not 1 to 16 of A to Z, 0 to 9 and underscore; an empty text;
-a character that is not printable ASCII, a carriage return or a line
-feed; a text with every delimiter in it; and a statement that starts with
-`)`, which the module's firmware is reported to run past a table for (not
-in the manual).  A statement is taken to start after each `;`, in a
-string too, so a text may be refused that would do no harm.
-
-The free memory is checked first against the bytes of the texts; what
-else each function takes is not known, so a load that passes can still
-fill the memory (error 806).  The load stops at the first function the
-analyzer lists an error for, and those before it stay defined.  The
-firmware is reported to replace a function of the same name (not in the
-manual).  The functions of HP's 85671A and 85672A utilities define their
-variables, arrays and keys when run (`PH_SETUP`, `SP_SETUP`; 85671-90010,
-chapter 1), so the order of a load does not matter.
-
-The manual has no query for a function's text, so a module's functions
-cannot be saved through HP-IB: only to a memory card (`CARDSTORE`,
-p. 4-45).
-
-The module's errors are 800 to 899 (p. 1-18).  After a command to the
-module one of those raises `InstrumentError` though it was listed when the
-connection opened, so that a failure is not taken for the error left from
-before; the manual has a preset clear them.
-
 # Testing
 
 .. include:: ../../docs/testing/hp_8560e.md
