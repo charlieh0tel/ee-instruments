@@ -1,0 +1,834 @@
+"""Single-sideband noise of a carrier against offset frequency, by a swept
+spectrum analyzer: HP's direct spectrum method.
+
+The method is that of HP's Application Note 270-2, "Automated Noise Sideband
+Measurements Using the HP 8568A Spectrum Analyzer"
+(third_party/hp/5952-9350.pdf), of the direct spectrum chapter of HP's "RF &
+Microwave Phase Noise Measurement Seminar"
+(third_party/hp/phase-noise-measurement-seminar.pdf, pp. 24 to 35) and of the
+85671A Phase Noise Utility (third_party/keysight/85671-90010.pdf).  Prior art
+on a PC: KE5FX's PN, http://www.ke5fx.com/gpib/pn.htm.
+
+# Method
+
+`measure()` presets the analyzer, which leaves a 10 dB per division log scale
+and dBm.  It finds the carrier near the frequency given with positive-peak
+sweeps over narrowing spans (`SEARCH_SPANS_HZ`), the first at the highest
+reference level, and takes the last one's peak as the carrier's frequency and
+level.  The attenuation is then fixed, the least step that keeps the carrier
+at or below `MAX_MIXER_DBM` at the mixer and no less than
+`MIN_ATTENUATION_DB`.
+
+Each decade of offset, from `f` to `10 f`, is one sweep of the upper sideband
+from the carrier + `f` to the carrier + `10 f`, the carrier off the screen:
+the sample detector, a resolution bandwidth of `f / 10`
+(`DECADE_PER_RESOLUTION_BANDWIDTH`) and a video bandwidth a tenth of that
+(`RESOLUTION_PER_VIDEO_BANDWIDTH`; the 85671A's "medium" filtering, its guide,
+p. 2-2), so the video filter averages the log display.  The reference level is
+`carrier_offscreen_dB` below the carrier, which brings low noise up the
+screen (AN 270-2, p. 2).  Before each decade the carrier is found again with
+one narrow sweep and that frequency and level are used.
+
+# Corrections
+
+A trace point `P` dBm becomes `L = P - carrier + correction` dBc/Hz (the
+seminar's worksheet, p. 30), where the correction is
+
+- `-10 log10(B)`, to a 1 Hz bandwidth, `B` the noise bandwidth of the
+  resolution bandwidth: the analyzer's own factor times the 3 dB bandwidth
+  (`AnalyzerNoise.noise_bandwidth_factors`; the seminar, pp. 28 and 29);
+- `+ LOG_DISPLAY_CORRECTION_DB`, 2.5 dB: an envelope detector after a log
+  amplifier, smoothed, reads random noise that much low (the seminar, p. 30).
+
+The 601 points of a decade are averaged, in dB as the video filter averaged
+them, into bins evenly spaced in log offset; a bin's offset is the geometric
+mean of its points', which is where a power law has the bin's mean.
+
+# Flags
+
+Each point of the result carries what makes it doubtful:
+
+- `Flag.ANALYZER_NOISE`: within `ANALYZER_MARGIN_DB` of the analyzer's own
+  specified noise.  A reading 10 dB above the analyzer's noise is under
+  0.5 dB high (AN 270-2, p. 3); one nearer is mostly the analyzer.
+- `Flag.SPUR`: a trace point stands `SPUR_CRITERION_DB` above the median of
+  those around it, a discrete signal (after the peak criterion of AN 270-2,
+  p. 3).  The bin's mean includes it, and so do the integrals.
+- `Flag.TOP` and `Flag.BOTTOM`: a trace point at the reference level, or in
+  the bottom division, which is less accurate (the 85671A guide, p. 2-9).
+- `Flag.CARRIER_MOVED`: the carrier was found more than
+  `CARRIER_MOVEMENT_FRACTION` of the decade's first offset from where it was
+  before the last decade.  A drifting source reads high or low (the 85671A
+  guide, p. 4-1; the seminar, p. 34).
+
+# Integrals
+
+`integrals()` gives, between two offsets, the noise to carrier ratio
+(the integral of `L`), the rms phase jitter (the root of twice that, in
+radians) and the rms residual FM (the root of twice the integral of
+`L f^2`, in hertz): AN 270-2, p. 4.  `L` is taken as a power law between
+neighboring points.  They assume the noise is all phase noise and both
+sidebands alike, and they include any spur and the analyzer's own noise.
+
+# Limits
+
+- The analyzer's own noise: a source quieter than the analyzer's local
+  oscillator shows the analyzer (the seminar, pp. 33 to 35).
+- AM and PM are not told apart: the result is their sum (AN 270-2, p. 1).
+- One sideband, the upper.
+- A drifting carrier: each decade is tuned from where the carrier was found
+  just before it.
+- The least offset is `MIN_OFFSET_HZ`; the carrier must be at least half the
+  widest search span above the analyzer's lowest frequency.
+- The filter's skirt: at a decade's first offset the carrier is 10
+  resolution bandwidths away (the seminar, p. 32).
+
+# Plot
+
+`plot()` draws the result as a PNG or an SVG.  It needs matplotlib, which is
+in the `plot` extra (`uv sync --extra plot`); `require_matplotlib()` says
+whether it is there.
+"""
+
+import math
+import statistics
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from pathlib import Path
+
+from ee_instruments.spectrum_analyzer import (
+    AmplitudeUnit,
+    CenterSpan,
+    Detector,
+    SpectrumAnalyzer,
+    StartStop,
+    Sweep,
+    Trace,
+)
+
+# The least offset measured: its decade's resolution bandwidth is 10 Hz.
+MIN_OFFSET_HZ = 100.0
+# The greatest: its decade's resolution bandwidth is 100 kHz, among those
+# whose bandwidth accuracy is 10% (08560-90171, p. 69).
+MAX_OFFSET_HZ = 10e6
+# A decade's first offset over its resolution bandwidth.
+DECADE_PER_RESOLUTION_BANDWIDTH = 10.0
+# The resolution bandwidth over the video bandwidth: the 85671A's "medium"
+# filtering (85671-90010, p. 2-2).
+RESOLUTION_PER_VIDEO_BANDWIDTH = 10.0
+# What a log display with an envelope detector reads random noise low by,
+# dB (the seminar, p. 30).
+LOG_DISPLAY_CORRECTION_DB = 2.5
+# The spans the carrier is searched over, widest first; the last is the one
+# it is found again in before each decade.
+SEARCH_SPANS_HZ = (1e6, 100e3, 10e3, 1e3)
+# The reference level above the carrier while it is searched for, dB.
+SEARCH_HEADROOM_DB = 10.0
+# The step a reference level is set in, as decimal places of a dB
+# (08560-90171, chapter 2, "Reference Level").
+REFERENCE_LEVEL_DECIMALS = 1
+# The highest level at the mixer, the carrier's less the attenuation, dBm:
+# where the analyzer's coupled attenuation holds a signal at the reference
+# level; gain compression is under 1 dB to -5 dBm (08560-90171, p. 73).
+MAX_MIXER_DBM = -10.0
+# The least attenuation chosen, dB: the preset's (08560-90158, table 7-7).
+MIN_ATTENUATION_DB = 10
+# The carrier levels AN 270-2 calls optimum, dBm (p. 3).
+OPTIMUM_CARRIER_DBM = (-10.0, 20.0)
+# A carrier found this far below its first level is taken for lost, dB.
+CARRIER_LOST_DB = 6.0
+# The carrier's movement between decades that is flagged, as a fraction of
+# the decade's first offset.
+CARRIER_MOVEMENT_FRACTION = 0.1
+# How far above the analyzer's own noise a reading is under 0.5 dB high, dB
+# (AN 270-2, p. 3).
+ANALYZER_MARGIN_DB = 10.0
+# A discrete signal stands this far above the median of the trace points
+# around it, dB, taken over this many resolution bandwidths to each side.
+SPUR_CRITERION_DB = 10.0
+SPUR_WINDOW_BANDWIDTHS = 5.0
+# How many points of the result a decade gives, unless told.
+POINTS_PER_DECADE = 20
+# How far the carrier is put above the reference level, unless told, dB.
+CARRIER_OFFSCREEN_DB = 10.0
+# The first line of the result as CSV: a point's fields.
+CSV_HEADER = (
+    "offset_hz,noise_dBc_Hz,resolution_bandwidth_hz,trace_points,analyzer_dBc_Hz,flags"
+)
+# What a plot may be, by its file's suffix.
+PLOT_SUFFIXES = (".png", ".svg")
+# A plot's size in inches, its resolution as a PNG, and the step its
+# vertical limits are rounded to, dB.
+PLOT_SIZE_IN = (10.0, 6.5)
+PLOT_DPI = 150
+PLOT_STEP_DB = 10.0
+# What the plot says of the measurement, whatever the source.
+PLOT_KIND = "SSB noise, AM + PM, upper sideband"
+# A power law's exponent nearer zero than this integrates as a logarithm.
+FLAT_EXPONENT = 1e-9
+# A power ratio's decibels are this times its log; and the ratio of a decade.
+DB_PER_LOG10 = 10.0
+DECADE = 10.0
+
+
+class Flag(StrEnum):
+    """What makes a point of the result doubtful."""
+
+    ANALYZER_NOISE = "analyzer-noise"
+    SPUR = "spur"
+    TOP = "top"
+    BOTTOM = "bottom"
+    CARRIER_MOVED = "carrier-moved"
+
+
+# How the plot marks each flag: a matplotlib marker.
+FLAG_MARKERS = {
+    Flag.ANALYZER_NOISE: "v",
+    Flag.SPUR: "x",
+    Flag.TOP: "^",
+    Flag.BOTTOM: "s",
+    Flag.CARRIER_MOVED: "D",
+}
+# What the plot's legend says of each.
+FLAG_LEGENDS = {
+    Flag.ANALYZER_NOISE: f"within {ANALYZER_MARGIN_DB:g} dB of the analyzer's noise",
+    Flag.SPUR: "likely spur in the bin",
+    Flag.TOP: "trace at the top of the display",
+    Flag.BOTTOM: "trace in the bottom division",
+    Flag.CARRIER_MOVED: "carrier moved before the decade",
+}
+
+
+class CarrierLostError(RuntimeError):
+    """The carrier was not where it was found before."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Sideband:
+    """An analyzer's specified noise sideband at one offset."""
+
+    offset_hz: float
+    # At carriers up to the reference frequency.
+    noise_dBc_Hz: float
+    # Above the reference frequency: dB added for each time the reference
+    # the carrier is above it, and dB added whatever the carrier.
+    slope_dB: float = 0.0
+    step_dB: float = 0.0
+
+
+@dataclass(frozen=True, kw_only=True)
+class AnalyzerNoise:
+    """What a model of analyzer does to noise, and its own noise."""
+
+    # A resolution bandwidth's noise bandwidth over its 3 dB bandwidth, as
+    # (least resolution bandwidth in Hz, factor), the widest first.
+    noise_bandwidth_factors: tuple[tuple[float, float], ...]
+    # The specified noise sidebands, by rising offset.
+    sidebands: tuple[Sideband, ...]
+    # The carrier frequency the sidebands are specified up to, Hz.
+    sideband_reference_hz: float
+    # The displayed average noise with no attenuation, in the resolution
+    # bandwidth below, as (least tuned frequency in Hz, dBm), the highest
+    # frequency first.
+    displayed_noise_dBm: tuple[tuple[float, float], ...]
+    displayed_noise_bandwidth_hz: float
+    # The log display from the reference level down, and its bottom
+    # division, dB.
+    display_range_dB: float
+    division_dB: float
+
+    def noise_bandwidth_hz(self, resolution_bandwidth_hz: float) -> float:
+        """The noise bandwidth of a resolution bandwidth."""
+        for least_hz, factor in self.noise_bandwidth_factors:
+            if resolution_bandwidth_hz >= least_hz:
+                return factor * resolution_bandwidth_hz
+        raise ValueError(f"no noise bandwidth for {resolution_bandwidth_hz} Hz")
+
+    def correction_dB(self, resolution_bandwidth_hz: float) -> float:
+        """What is added to a noise reading in dBm, taken in a resolution
+        bandwidth on the log display, to give dBm in 1 Hz."""
+        bandwidth_hz = self.noise_bandwidth_hz(resolution_bandwidth_hz)
+        return LOG_DISPLAY_CORRECTION_DB - DB_PER_LOG10 * math.log10(bandwidth_hz)
+
+    def sideband_dBc_Hz(self, offset_hz: float, carrier_hz: float) -> float | None:
+        """The specified noise sideband at an offset from a carrier, between
+        the offsets it is specified at as a straight line against the log
+        of the offset; None outside them."""
+        excess = max(carrier_hz / self.sideband_reference_hz - 1.0, 0.0)
+
+        def at(sideband: Sideband) -> float:
+            step = sideband.step_dB if excess > 0 else 0.0
+            return sideband.noise_dBc_Hz + sideband.slope_dB * excess + step
+
+        for low, high in zip(self.sidebands, self.sidebands[1:], strict=False):
+            if low.offset_hz <= offset_hz <= high.offset_hz:
+                along = math.log(offset_hz / low.offset_hz) / math.log(
+                    high.offset_hz / low.offset_hz
+                )
+                return at(low) + along * (at(high) - at(low))
+        return None
+
+    def broadband_dBc_Hz(
+        self, *, carrier_hz: float, carrier_dBm: float, attenuation_dB: float
+    ) -> float:
+        """The displayed average noise as this measurement would read it,
+        against the carrier."""
+        for least_hz, displayed in self.displayed_noise_dBm:
+            if carrier_hz >= least_hz:
+                correction = self.correction_dB(self.displayed_noise_bandwidth_hz)
+                return displayed + attenuation_dB - carrier_dBm + correction
+        raise ValueError(f"no displayed noise for {carrier_hz} Hz")
+
+    def own_dBc_Hz(
+        self,
+        offset_hz: float,
+        *,
+        carrier_hz: float,
+        carrier_dBm: float,
+        attenuation_dB: float,
+    ) -> float:
+        """The analyzer's own noise at an offset: the greater of its
+        specified sideband, where there is one, and its displayed noise."""
+        broadband = self.broadband_dBc_Hz(
+            carrier_hz=carrier_hz,
+            carrier_dBm=carrier_dBm,
+            attenuation_dB=attenuation_dB,
+        )
+        sideband = self.sideband_dBc_Hz(offset_hz, carrier_hz)
+        return broadband if sideband is None else max(sideband, broadband)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Carrier:
+    """The carrier as a positive-peak sweep found it."""
+
+    frequency_hz: float
+    level_dBm: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class Point:
+    """One point of the result: the mean of a bin of trace points."""
+
+    # The geometric mean of the trace points' offsets.
+    offset_hz: float
+    noise_dBc_Hz: float
+    # What the decade was swept with.
+    resolution_bandwidth_hz: float
+    # How many trace points the bin held.
+    trace_points: int
+    # The analyzer's own specified noise there.
+    analyzer_dBc_Hz: float
+    flags: frozenset[Flag]
+
+
+@dataclass(frozen=True, kw_only=True)
+class PhaseNoise:
+    """A measurement."""
+
+    # As first found.
+    carrier: Carrier
+    attenuation_dB: int
+    # By rising offset.
+    points: tuple[Point, ...]
+
+
+@dataclass(frozen=True, kw_only=True)
+class Integrals:
+    """What `integrals()` gives."""
+
+    # The offsets integrated between: those asked, within the points.
+    low_hz: float
+    high_hz: float
+    noise_to_carrier_dB: float
+    phase_jitter_rad: float
+    residual_fm_hz: float
+
+
+def decades(*, min_offset_hz: float, max_offset_hz: float) -> tuple[float, ...]:
+    """Each decade's first offset.  Raises ValueError unless the two are
+    powers of ten, from `MIN_OFFSET_HZ` to `MAX_OFFSET_HZ`, the second
+    above the first."""
+    for offset_hz in (min_offset_hz, max_offset_hz):
+        if offset_hz <= 0 or not math.log10(offset_hz).is_integer():
+            raise ValueError(f"offset {offset_hz} Hz is not a power of ten")
+    if not MIN_OFFSET_HZ <= min_offset_hz < max_offset_hz <= MAX_OFFSET_HZ:
+        raise ValueError(
+            f"offsets {min_offset_hz} to {max_offset_hz} Hz not rising within"
+            f" {MIN_OFFSET_HZ} to {MAX_OFFSET_HZ}"
+        )
+    first, last = round(math.log10(min_offset_hz)), round(math.log10(max_offset_hz))
+    return tuple(10.0**exponent for exponent in range(first, last))
+
+
+def attenuation_for(level_dBm: float, attenuations_dB: Sequence[int]) -> int:
+    """The least attenuation, no less than `MIN_ATTENUATION_DB`, that keeps
+    a carrier at or below `MAX_MIXER_DBM` at the mixer.  Raises ValueError
+    for a carrier no step does that for."""
+    for attenuation in sorted(attenuations_dB):
+        if (
+            attenuation >= MIN_ATTENUATION_DB
+            and level_dBm - attenuation <= MAX_MIXER_DBM
+        ):
+            return attenuation
+    raise ValueError(f"no attenuation for a carrier of {level_dBm} dBm")
+
+
+def search_sweep(
+    *,
+    center_hz: float,
+    span_hz: float,
+    reference_level_dBm: float,
+    attenuation_dB: int | None,
+) -> Sweep:
+    """A sweep the carrier is found in."""
+    return Sweep(
+        frequency=CenterSpan(center_hz=center_hz, span_hz=span_hz),
+        reference_level_dBm=reference_level_dBm,
+        detector=Detector.POSITIVE_PEAK,
+        attenuation_dB=attenuation_dB,
+    )
+
+
+def resolution_bandwidth_hz(decade_hz: float) -> float:
+    """What the decade from `decade_hz` is swept with."""
+    return decade_hz / DECADE_PER_RESOLUTION_BANDWIDTH
+
+
+def noise_sweep(
+    *,
+    carrier_hz: float,
+    decade_hz: float,
+    reference_level_dBm: float,
+    attenuation_dB: int,
+) -> Sweep:
+    """The sweep of the decade of offsets from `decade_hz`."""
+    bandwidth_hz = resolution_bandwidth_hz(decade_hz)
+    return Sweep(
+        frequency=StartStop(
+            start_hz=carrier_hz + decade_hz,
+            stop_hz=carrier_hz + decade_hz * DECADE,
+        ),
+        reference_level_dBm=reference_level_dBm,
+        detector=Detector.SAMPLE,
+        attenuation_dB=attenuation_dB,
+        resolution_bandwidth_hz=bandwidth_hz,
+        video_bandwidth_hz=bandwidth_hz / RESOLUTION_PER_VIDEO_BANDWIDTH,
+    )
+
+
+def check(
+    analyzer: SpectrumAnalyzer,
+    *,
+    carrier_hz: float,
+    min_offset_hz: float,
+    max_offset_hz: float,
+    points_per_decade: int,
+    carrier_offscreen_dB: float,
+    attenuation_dB: int | None,
+) -> None:
+    """Raises ValueError for a measurement that is not one or that the
+    analyzer could not sweep, as far as can be told before the carrier's
+    level is known."""
+    if points_per_decade < 1:
+        raise ValueError(f"{points_per_decade} points per decade is not one")
+    if carrier_offscreen_dB < 0:
+        raise ValueError(f"carrier {carrier_offscreen_dB} dB off screen is negative")
+    least, most = analyzer.REFERENCE_LEVEL_RANGE_DBM
+    fixed = min(analyzer.ATTENUATIONS_DB) if attenuation_dB is None else attenuation_dB
+    for span_hz in SEARCH_SPANS_HZ:
+        analyzer.check_sweep(
+            search_sweep(
+                center_hz=carrier_hz,
+                span_hz=span_hz,
+                reference_level_dBm=most,
+                attenuation_dB=attenuation_dB,
+            )
+        )
+    for decade_hz in decades(min_offset_hz=min_offset_hz, max_offset_hz=max_offset_hz):
+        analyzer.check_sweep(
+            noise_sweep(
+                carrier_hz=carrier_hz,
+                decade_hz=decade_hz,
+                reference_level_dBm=least,
+                attenuation_dB=fixed,
+            )
+        )
+
+
+def _take(analyzer: SpectrumAnalyzer, sweep: Sweep) -> None:
+    analyzer.set_sweep(sweep)
+    analyzer.take_sweep()
+
+
+def _peak(analyzer: SpectrumAnalyzer) -> Carrier:
+    marker = analyzer.find_peak()
+    if marker.unit is not AmplitudeUnit.DBM:
+        raise ValueError(f"the analyzer reads in {marker.unit}, not dBm")
+    return Carrier(frequency_hz=marker.frequency_hz, level_dBm=marker.amplitude)
+
+
+def _search_level(carrier: Carrier) -> float:
+    """The reference level a carrier is searched for at."""
+    return round(carrier.level_dBm + SEARCH_HEADROOM_DB, REFERENCE_LEVEL_DECIMALS)
+
+
+def find_carrier(
+    analyzer: SpectrumAnalyzer, *, near_hz: float, attenuation_dB: int | None
+) -> tuple[Carrier, int]:
+    """The carrier near a frequency, and the attenuation to measure it
+    with: the one given, or `attenuation_for()` its level in the widest
+    span."""
+    carrier = Carrier(
+        frequency_hz=near_hz, level_dBm=analyzer.REFERENCE_LEVEL_RANGE_DBM[1]
+    )
+    reference_level, fixed = carrier.level_dBm, attenuation_dB
+    for span_hz in SEARCH_SPANS_HZ:
+        _take(
+            analyzer,
+            search_sweep(
+                center_hz=carrier.frequency_hz,
+                span_hz=span_hz,
+                reference_level_dBm=reference_level,
+                attenuation_dB=fixed,
+            ),
+        )
+        carrier = _peak(analyzer)
+        if fixed is None:
+            fixed = attenuation_for(carrier.level_dBm, analyzer.ATTENUATIONS_DB)
+        reference_level = _search_level(carrier)
+    assert fixed is not None
+    return carrier, fixed
+
+
+def spurs(
+    amplitudes: Sequence[float], *, window: int, criterion_dB: float = SPUR_CRITERION_DB
+) -> frozenset[int]:
+    """The indexes of the trace points that stand `criterion_dB` or more
+    above the median of the points within `window` of them."""
+    found = set()
+    for at, amplitude in enumerate(amplitudes):
+        around = amplitudes[max(at - window, 0) : at + window + 1]
+        if amplitude - statistics.median(around) >= criterion_dB:
+            found.add(at)
+    return frozenset(found)
+
+
+def reduce(
+    trace: Trace,
+    *,
+    carrier: Carrier,
+    decade_hz: float,
+    attenuation_dB: int,
+    reference_level_dBm: float,
+    noise: AnalyzerNoise,
+    points_per_decade: int = POINTS_PER_DECADE,
+    flags: frozenset[Flag] = frozenset(),
+) -> list[Point]:
+    """A decade's trace as points of the result, each also carrying
+    `flags`.  A bin no trace point falls in gives no point.  Raises
+    ValueError for a trace that is not in dBm."""
+    if trace.unit is not AmplitudeUnit.DBM:
+        raise ValueError(f"the trace is in {trace.unit}, not dBm")
+    bandwidth_hz = resolution_bandwidth_hz(decade_hz)
+    correction = noise.correction_dB(bandwidth_hz) - carrier.level_dBm
+    step_hz = (trace.stop_hz - trace.start_hz) / max(len(trace.amplitudes) - 1, 1)
+    window = math.ceil(SPUR_WINDOW_BANDWIDTHS * bandwidth_hz / step_hz)
+    spurious = spurs(trace.amplitudes, window=window)
+    bottom = reference_level_dBm - noise.display_range_dB + noise.division_dB
+    # Bin -> its trace points' indexes.
+    bins: dict[int, list[int]] = {}
+    offsets = [frequency - carrier.frequency_hz for frequency in trace.frequencies_hz]
+    for at, offset_hz in enumerate(offsets):
+        if offset_hz <= 0:
+            continue
+        along = max(math.log10(offset_hz / decade_hz), 0.0)
+        bin_at = min(int(along * points_per_decade), points_per_decade - 1)
+        bins.setdefault(bin_at, []).append(at)
+    points = []
+    for _, members in sorted(bins.items()):
+        amplitudes = [trace.amplitudes[at] for at in members]
+        offset_hz = math.exp(statistics.fmean(math.log(offsets[at]) for at in members))
+        level = statistics.fmean(amplitudes) + correction
+        own = noise.own_dBc_Hz(
+            offset_hz,
+            carrier_hz=carrier.frequency_hz,
+            carrier_dBm=carrier.level_dBm,
+            attenuation_dB=attenuation_dB,
+        )
+        found = set(flags)
+        if level - own < ANALYZER_MARGIN_DB:
+            found.add(Flag.ANALYZER_NOISE)
+        if spurious.intersection(members):
+            found.add(Flag.SPUR)
+        if max(amplitudes) >= reference_level_dBm:
+            found.add(Flag.TOP)
+        if min(amplitudes) <= bottom:
+            found.add(Flag.BOTTOM)
+        points.append(
+            Point(
+                offset_hz=offset_hz,
+                noise_dBc_Hz=level,
+                resolution_bandwidth_hz=bandwidth_hz,
+                trace_points=len(members),
+                analyzer_dBc_Hz=own,
+                flags=frozenset(found),
+            )
+        )
+    return points
+
+
+def measure(
+    analyzer: SpectrumAnalyzer,
+    noise: AnalyzerNoise,
+    *,
+    carrier_hz: float,
+    min_offset_hz: float = MIN_OFFSET_HZ,
+    max_offset_hz: float,
+    points_per_decade: int = POINTS_PER_DECADE,
+    carrier_offscreen_dB: float = CARRIER_OFFSCREEN_DB,
+    attenuation_dB: int | None = None,
+) -> PhaseNoise:
+    """Preset the analyzer and measure the noise of the carrier near
+    `carrier_hz` over whole decades of offset; the analyzer is left as the
+    last sweep set it, in single sweep.
+
+    Raises ValueError, before anything is sent, for what `check()` refuses,
+    and after the carrier is found for a reference level the analyzer has
+    not got or a carrier no attenuation suits; CarrierLostError for a
+    carrier found `CARRIER_LOST_DB` below its first level."""
+    check(
+        analyzer,
+        carrier_hz=carrier_hz,
+        min_offset_hz=min_offset_hz,
+        max_offset_hz=max_offset_hz,
+        points_per_decade=points_per_decade,
+        carrier_offscreen_dB=carrier_offscreen_dB,
+        attenuation_dB=attenuation_dB,
+    )
+    analyzer.preset()
+    first, fixed = find_carrier(
+        analyzer, near_hz=carrier_hz, attenuation_dB=attenuation_dB
+    )
+    carrier, points = first, []
+    for decade_hz in decades(min_offset_hz=min_offset_hz, max_offset_hz=max_offset_hz):
+        _take(
+            analyzer,
+            search_sweep(
+                center_hz=carrier.frequency_hz,
+                span_hz=SEARCH_SPANS_HZ[-1],
+                reference_level_dBm=_search_level(carrier),
+                attenuation_dB=fixed,
+            ),
+        )
+        before, carrier = carrier, _peak(analyzer)
+        if carrier.level_dBm < first.level_dBm - CARRIER_LOST_DB:
+            raise CarrierLostError(
+                f"carrier of {first.level_dBm} dBm found at {carrier.level_dBm} dBm"
+                f" before the decade from {decade_hz} Hz"
+            )
+        moved_hz = abs(carrier.frequency_hz - before.frequency_hz)
+        moved = moved_hz > CARRIER_MOVEMENT_FRACTION * decade_hz
+        reference_level = round(
+            carrier.level_dBm - carrier_offscreen_dB, REFERENCE_LEVEL_DECIMALS
+        )
+        _take(
+            analyzer,
+            noise_sweep(
+                carrier_hz=carrier.frequency_hz,
+                decade_hz=decade_hz,
+                reference_level_dBm=reference_level,
+                attenuation_dB=fixed,
+            ),
+        )
+        points += reduce(
+            analyzer.trace(),
+            carrier=carrier,
+            decade_hz=decade_hz,
+            attenuation_dB=fixed,
+            reference_level_dBm=reference_level,
+            noise=noise,
+            points_per_decade=points_per_decade,
+            flags=frozenset({Flag.CARRIER_MOVED} if moved else ()),
+        )
+    return PhaseNoise(carrier=first, attenuation_dB=fixed, points=tuple(points))
+
+
+def _power_law_integral(
+    low_hz: float, low: float, high_hz: float, high: float, *, power: int
+) -> float:
+    """The integral from `low_hz` to `high_hz` of `f^power` times the power
+    law through `low` at the one and `high` at the other."""
+    slope = math.log(high / low) / math.log(high_hz / low_hz)
+    exponent = slope + power + 1
+    scale = low * low_hz**power * low_hz
+    ratio = high_hz / low_hz
+    if math.isclose(exponent, 0.0, abs_tol=FLAT_EXPONENT):
+        return scale * math.log(ratio)
+    return scale * (math.pow(ratio, exponent) - 1.0) / exponent
+
+
+def integrals(points: Sequence[Point], *, low_hz: float, high_hz: float) -> Integrals:
+    """The integrals of the noise from `low_hz` to `high_hz`, or as much of
+    that as the points span (AN 270-2, p. 4).  Raises ValueError for limits
+    that do not rise or that the points span none of."""
+    if not low_hz < high_hz:
+        raise ValueError(f"integration from {low_hz} to {high_hz} Hz does not rise")
+    low_hz = max(low_hz, points[0].offset_hz) if points else low_hz
+    high_hz = min(high_hz, points[-1].offset_hz) if points else high_hz
+    if not points or not low_hz < high_hz:
+        raise ValueError("the points span none of the integration limits")
+    noise_sum = fm_sum = 0.0
+    for first, second in zip(points, points[1:], strict=False):
+        start_hz, stop_hz = max(first.offset_hz, low_hz), min(second.offset_hz, high_hz)
+        if not start_hz < stop_hz:
+            continue
+        slope = (second.noise_dBc_Hz - first.noise_dBc_Hz) / math.log(
+            second.offset_hz / first.offset_hz
+        )
+        start, stop = (
+            10.0
+            ** (
+                (first.noise_dBc_Hz + slope * math.log(edge_hz / first.offset_hz))
+                / DB_PER_LOG10
+            )
+            for edge_hz in (start_hz, stop_hz)
+        )
+        noise_sum += _power_law_integral(start_hz, start, stop_hz, stop, power=0)
+        fm_sum += _power_law_integral(start_hz, start, stop_hz, stop, power=2)
+    return Integrals(
+        low_hz=low_hz,
+        high_hz=high_hz,
+        noise_to_carrier_dB=DB_PER_LOG10 * math.log10(noise_sum),
+        phase_jitter_rad=math.sqrt(2.0 * noise_sum),
+        residual_fm_hz=math.sqrt(2.0 * fm_sum),
+    )
+
+
+def as_csv(measurement: PhaseNoise) -> str:
+    """The points as CSV, a line each: the offset, the noise, the
+    resolution bandwidth, the trace points averaged, the analyzer's own
+    noise and the flags, blank between them."""
+    lines = [CSV_HEADER]
+    lines += [
+        f"{point.offset_hz:.2f},{point.noise_dBc_Hz:.2f},"
+        f"{point.resolution_bandwidth_hz:g},{point.trace_points},"
+        f"{point.analyzer_dBc_Hz:.2f},{' '.join(sorted(point.flags))}"
+        for point in measurement.points
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def require_matplotlib() -> None:
+    """Raises ImportError, saying which extra has it, unless matplotlib
+    can be imported."""
+    try:
+        import matplotlib.figure  # noqa: F401, PLC0415
+    except ImportError as error:
+        raise ImportError(
+            "a plot needs matplotlib, which is in the plot extra:"
+            " uv sync --extra plot, or pip install 'ee-instruments[plot]'"
+        ) from error
+
+
+def check_plot(path: Path) -> None:
+    """Raises ValueError for a file `plot()` could not write, ImportError
+    without matplotlib."""
+    if path.suffix.lower() not in PLOT_SUFFIXES:
+        raise ValueError(f"{path}: a plot is one of {' '.join(PLOT_SUFFIXES)}")
+    require_matplotlib()
+
+
+def plot(
+    measurement: PhaseNoise,
+    path: Path,
+    *,
+    instrument: str,
+    when: datetime,
+    integrated: Integrals | None = None,
+) -> None:
+    """Draw the measurement as a PNG or an SVG, by the file's suffix:
+    the noise against the log of the offset, a line for each decade so the
+    joins show, the analyzer's own specified noise dashed, each flagged
+    point marked, and the integrated range shaded.  `instrument` names
+    the analyzer in the title.  Raises as `check_plot()` does."""
+    check_plot(path)
+    from matplotlib import rc_context  # noqa: PLC0415
+    from matplotlib.figure import Figure  # noqa: PLC0415
+
+    points = measurement.points
+    figure = Figure(figsize=PLOT_SIZE_IN, layout="constrained")
+    axes = figure.subplots()
+    bandwidths = sorted({point.resolution_bandwidth_hz for point in points})
+    for bandwidth_hz in bandwidths:
+        decade = [p for p in points if p.resolution_bandwidth_hz == bandwidth_hz]
+        axes.plot(
+            [p.offset_hz for p in decade],
+            [p.noise_dBc_Hz for p in decade],
+            color="C0",
+            marker=".",
+            label="measured" if bandwidth_hz == bandwidths[0] else None,
+        )
+    axes.plot(
+        [p.offset_hz for p in points],
+        [p.analyzer_dBc_Hz for p in points],
+        color="C3",
+        linestyle="--",
+        label="the analyzer's limit: its specified noise",
+    )
+    for flag in Flag:
+        flagged = [p for p in points if flag in p.flags]
+        if flagged:
+            axes.plot(
+                [p.offset_hz for p in flagged],
+                [p.noise_dBc_Hz for p in flagged],
+                linestyle="none",
+                marker=FLAG_MARKERS[flag],
+                markerfacecolor="none",
+                markersize=9,
+                label=FLAG_LEGENDS[flag],
+            )
+    notes = []
+    if integrated is not None:
+        axes.axvspan(integrated.low_hz, integrated.high_hz, color="C0", alpha=0.1)
+        notes = [
+            f"{integrated.low_hz:g} to {integrated.high_hz:g} Hz:",
+            f"noise/carrier {integrated.noise_to_carrier_dB:.1f} dB",
+            f"phase jitter {integrated.phase_jitter_rad:.3g} rad rms",
+            f"residual FM {integrated.residual_fm_hz:.3g} Hz rms",
+        ]
+        axes.text(
+            0.02,
+            0.03,
+            "\n".join(notes),
+            transform=axes.transAxes,
+            verticalalignment="bottom",
+            bbox={"facecolor": "white", "edgecolor": "0.5"},
+        )
+    levels = [level for p in points for level in (p.noise_dBc_Hz, p.analyzer_dBc_Hz)]
+    axes.set_ylim(
+        math.floor(min(levels) / PLOT_STEP_DB) * PLOT_STEP_DB,
+        math.ceil(max(levels) / PLOT_STEP_DB) * PLOT_STEP_DB,
+    )
+    axes.set_xscale("log")
+    axes.set_xlim(
+        10.0 ** math.floor(math.log10(points[0].offset_hz)),
+        10.0 ** math.ceil(math.log10(points[-1].offset_hz)),
+    )
+    axes.grid(visible=True, which="major", color="0.6")
+    axes.grid(visible=True, which="minor", color="0.85")
+    axes.set_xlabel("Offset from carrier (Hz)")
+    axes.set_ylabel("Noise (dBc/Hz)")
+    carrier = measurement.carrier
+    axes.set_title(
+        f"{PLOT_KIND}\ncarrier {carrier.frequency_hz:.1f} Hz,"
+        f" {carrier.level_dBm:.1f} dBm; {instrument};"
+        f" {when.isoformat(sep=' ', timespec='seconds')}",
+        fontsize="medium",
+    )
+    axes.legend(loc="upper right", fontsize="small")
+    # ASCII only: a hyphen for a minus sign.
+    with rc_context({"axes.unicode_minus": False}):
+        figure.savefig(path, dpi=PLOT_DPI)

@@ -27,7 +27,7 @@ dependencies = [
 [project.optional-dependencies]
 # keysight_mso_grab.
 grab = ["beautifulsoup4", "requests"]
-# rf_sensors/runs/.
+# rf_sensors/runs/, and phase_noise.plot() (matplotlib alone).
 plot = ["matplotlib", "pandas", "pyarrow"]
 
 [project.scripts]

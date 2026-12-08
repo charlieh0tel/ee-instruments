@@ -50,6 +50,13 @@ The manual has no query for whether the attenuation, a bandwidth or the sweep
 time is coupled (AUTO) or manual, so `sweep()` does not say.  It gives no
 least span but zero; 100 Hz is from its description of `FB`.
 
+`measure-phase-noise` is `phase_noise.measure()` with this model's noise:
+`own_noise()` gives the noise bandwidth of each resolution bandwidth
+(chapter 2, "Adjacent Channel Power Measurement", p. 117) and the specified
+noise sidebands and displayed average noise of the calibration guide,
+08560-90171, chapter 2 (pp. 67 and 74), which depend on the serial number's
+prefix.  The figures are those of an analyzer without Option 103.
+
 # Testing
 
 .. include:: ../../docs/testing/hp_8560e.md
@@ -62,14 +69,18 @@ import json
 import logging
 import re
 import sys
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Self, TypeVar
 
 import pyvisa
 
+from ee_instruments import phase_noise
 from ee_instruments.hpgl import svg
+from ee_instruments.phase_noise import AnalyzerNoise, Sideband
 from ee_instruments.scpi import (
     FLOAT,
     INT,
@@ -428,6 +439,47 @@ STATE_MNEMONICS = (
 )
 STATE_QUERIES = tuple(f"{mnemonic}?" for mnemonic in STATE_MNEMONICS)
 # Answered 1 once every command before it is done.
+# A resolution bandwidth's noise bandwidth over its 3 dB bandwidth, as (least
+# resolution bandwidth in Hz, factor): the synchronously tuned filters of
+# 300 Hz and more, and the digital ones below (user's guide, p. 117).
+NOISE_BANDWIDTH_FACTORS = ((300.0, 1.128), (0.0, 1.055))
+# The carrier frequency the noise sidebands are specified up to; above it
+# each has an allowance (08560-90171, p. 67 and its footnotes).
+SIDEBAND_REFERENCE_HZ = 1e9
+# The specified noise sidebands of an analyzer whose serial number prefix
+# is IMPROVED_SIDEBANDS_PREFIX or later, and of an earlier one.
+IMPROVED_SIDEBANDS_PREFIX = 3424
+SIDEBANDS = (
+    Sideband(offset_hz=100.0, noise_dBc_Hz=-88.0, slope_dB=5.2),
+    Sideband(offset_hz=1e3, noise_dBc_Hz=-97.0, slope_dB=5.2),
+    Sideband(offset_hz=10e3, noise_dBc_Hz=-113.0, slope_dB=2.5),
+    Sideband(offset_hz=30e3, noise_dBc_Hz=-113.0, slope_dB=3.0),
+    Sideband(offset_hz=100e3, noise_dBc_Hz=-117.0, step_dB=2.0),
+)
+EARLY_SIDEBANDS = (
+    Sideband(offset_hz=100.0, noise_dBc_Hz=-80.0, slope_dB=5.2),
+    *SIDEBANDS[1:4],
+    Sideband(offset_hz=100e3, noise_dBc_Hz=-113.0, slope_dB=2.5),
+)
+# The displayed average noise in a 1 Hz resolution bandwidth with no
+# attenuation, as (least tuned frequency in Hz, dBm), below 10 MHz; from
+# 10 MHz, for a serial number prefix of LOWER_NOISE_PREFIX or later and for
+# an earlier one (08560-90171, p. 74).
+DISPLAYED_NOISE_DBM = ((1e6, -140.0), (10e3, -120.0), (1e3, -105.0), (0.0, -90.0))
+DISPLAYED_NOISE_FROM_HZ = 10e6
+LOWER_NOISE_PREFIX = 3632
+LOWER_DISPLAYED_NOISE_DBM = -151.0
+EARLY_DISPLAYED_NOISE_DBM = -145.0
+DISPLAYED_NOISE_BANDWIDTH_HZ = 1.0
+# The log display at 10 dB a division, the preset's (user's guide, table
+# 7-7): ten divisions.
+DIVISION_DB = 10.0
+DISPLAY_RANGE_DB = 100.0
+# A serial number's prefix: the four digits before its letter.
+# The greatest offset measure-phase-noise measures unless told.
+DEFAULT_MAX_OFFSET_HZ = 1e6
+SERIAL_PREFIX = re.compile(r"(\d{4})[A-Z]")
+
 DONE = "DONE?;"
 # Answered with the error codes, which it clears.
 ERRORS = "ERR?;"
@@ -852,6 +904,36 @@ def _calibration_commands(
     return [r.command(dumped) for r in restored(options)]
 
 
+def own_noise(serial_number: str) -> AnalyzerNoise:
+    """The noise of the analyzer of a serial number, as specified.  One
+    whose prefix cannot be read is taken for an early one, whose figures
+    are the higher, and that is logged."""
+    match = SERIAL_PREFIX.match(serial_number)
+    if match is None:
+        logger.warning(
+            "serial number %r has no prefix; taking the noise of an early analyzer",
+            serial_number,
+        )
+    prefix = 0 if match is None else int(match.group(1))
+    improved = prefix >= IMPROVED_SIDEBANDS_PREFIX
+    lower = prefix >= LOWER_NOISE_PREFIX
+    return AnalyzerNoise(
+        noise_bandwidth_factors=NOISE_BANDWIDTH_FACTORS,
+        sidebands=SIDEBANDS if improved else EARLY_SIDEBANDS,
+        sideband_reference_hz=SIDEBAND_REFERENCE_HZ,
+        displayed_noise_dBm=(
+            (
+                DISPLAYED_NOISE_FROM_HZ,
+                LOWER_DISPLAYED_NOISE_DBM if lower else EARLY_DISPLAYED_NOISE_DBM,
+            ),
+            *DISPLAYED_NOISE_DBM,
+        ),
+        displayed_noise_bandwidth_hz=DISPLAYED_NOISE_BANDWIDTH_HZ,
+        display_range_dB=DISPLAY_RANGE_DB,
+        division_dB=DIVISION_DB,
+    )
+
+
 def _identify(analyzer: HP8560E, args: argparse.Namespace) -> None:
     print(analyzer.identity())
     print(f"serial number {analyzer.serial_number()}")
@@ -991,6 +1073,75 @@ def _grab(analyzer: HP8560E, args: argparse.Namespace) -> None:
         args.file.write_text(picture, encoding="ascii")
 
 
+def _checkphasenoise(args: argparse.Namespace) -> None:
+    """Refuse, before the analyzer is opened, offsets and integration
+    limits that are none and a plot that could not be written; without
+    matplotlib that ends the command with its message."""
+    phase_noise.decades(min_offset_hz=args.min_offset, max_offset_hz=args.max_offset)
+    if args.integrate is not None:
+        low_hz, high_hz = args.integrate
+        if not args.min_offset <= low_hz < high_hz <= args.max_offset:
+            raise ValueError(
+                f"integration from {low_hz} to {high_hz} Hz not rising within the"
+                " offsets measured"
+            )
+    if args.plot is not None:
+        try:
+            phase_noise.check_plot(args.plot)
+        except ImportError as error:
+            sys.exit(str(error))
+
+
+def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """Measure, write the CSV, print the carrier, how many points carry
+    each flag and the integrals asked for, and draw the plot asked for."""
+    noise = own_noise(analyzer.serial_number())
+    model = analyzer.identity().split(SEPARATOR)[0]
+    instrument = f"{model}, firmware {analyzer.firmware_revision()}"
+    measurement = phase_noise.measure(
+        analyzer,
+        noise,
+        carrier_hz=args.carrier,
+        min_offset_hz=args.min_offset,
+        max_offset_hz=args.max_offset,
+        points_per_decade=args.points_per_decade,
+        carrier_offscreen_dB=args.carrier_offscreen,
+        attenuation_dB=args.attenuation,
+    )
+    args.file.write_text(phase_noise.as_csv(measurement), encoding="ascii")
+    carrier = measurement.carrier
+    print(
+        f"carrier {carrier.frequency_hz:.1f} Hz {carrier.level_dBm} dBm,"
+        f" attenuation {measurement.attenuation_dB} dB"
+    )
+    low_dBm, high_dBm = phase_noise.OPTIMUM_CARRIER_DBM
+    if not low_dBm <= carrier.level_dBm <= high_dBm:
+        print(f"carrier not from {low_dBm:g} to {high_dBm:g} dBm, the optimum")
+    flagged = Counter(flag for point in measurement.points for flag in point.flags)
+    for flag in sorted(flagged):
+        print(f"{flag}: {flagged[flag]} of {len(measurement.points)} points")
+    integrated = None
+    if args.integrate is not None:
+        low_hz, high_hz = args.integrate
+        integrated = phase_noise.integrals(
+            measurement.points, low_hz=low_hz, high_hz=high_hz
+        )
+        print(
+            f"{integrated.low_hz:.1f} to {integrated.high_hz:.1f} Hz:"
+            f" noise/carrier {integrated.noise_to_carrier_dB:.2f} dB,"
+            f" phase jitter {integrated.phase_jitter_rad:.4g} rad rms,"
+            f" residual FM {integrated.residual_fm_hz:.4g} Hz rms"
+        )
+    if args.plot is not None:
+        phase_noise.plot(
+            measurement,
+            args.plot,
+            instrument=instrument,
+            when=datetime.now().astimezone(),
+            integrated=integrated,
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 8560E spectrum analyzer, by HP-IB.  Opening it"
@@ -1074,7 +1225,75 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.add_argument("--hpgl", type=Path, metavar="FILE", help="the raw HP-GL too")
     verb.set_defaults(act=_grab)
+    verb = verbs.add_parser(
+        "measure-phase-noise",
+        help="preset, measure a carrier's single-sideband noise against offset"
+        " and write it as CSV",
+    )
+    verb.add_argument("file", type=Path)
+    verb.add_argument(
+        "--carrier",
+        type=si_number,
+        required=True,
+        metavar="HZ",
+        help="within half the widest search span,"
+        f" {phase_noise.SEARCH_SPANS_HZ[0] / 2:g} Hz",
+    )
+    verb.add_argument(
+        "--min-offset",
+        type=si_number,
+        default=phase_noise.MIN_OFFSET_HZ,
+        metavar="HZ",
+        help="a power of ten (default %(default)g)",
+    )
+    verb.add_argument(
+        "--max-offset",
+        type=si_number,
+        default=DEFAULT_MAX_OFFSET_HZ,
+        metavar="HZ",
+        help="a power of ten (default %(default)g)",
+    )
+    verb.add_argument(
+        "--points-per-decade",
+        type=int,
+        default=phase_noise.POINTS_PER_DECADE,
+        metavar="N",
+        help="default %(default)s",
+    )
+    verb.add_argument(
+        "--carrier-offscreen",
+        type=float,
+        default=phase_noise.CARRIER_OFFSCREEN_DB,
+        metavar="DB",
+        help="the reference level below the carrier (default %(default)g)",
+    )
+    verb.add_argument(
+        "--attenuation",
+        type=int,
+        metavar="DB",
+        help="default: the least that keeps the carrier at"
+        f" {phase_noise.MAX_MIXER_DBM:g} dBm or less at the mixer",
+    )
+    verb.add_argument(
+        "--integrate",
+        type=si_number,
+        nargs=2,
+        metavar=("LOW_HZ", "HIGH_HZ"),
+        help="print the noise/carrier ratio, phase jitter and residual FM"
+        " between two offsets",
+    )
+    verb.add_argument(
+        "--plot",
+        type=Path,
+        metavar="FILE",
+        help="draw the result too, a .png or .svg (needs the plot extra)",
+    )
+    verb.set_defaults(act=_measurephasenoise, check=_checkphasenoise)
     args = parser.parse_args(arguments(argv))
+    # What a verb refuses before the analyzer is opened.
+    check: Callable[[argparse.Namespace], None] | None = vars(args).get("check")
+    if check is not None:
+        check(args)
     with HP8560E(resource_manager(args.analyzer), args.analyzer) as analyzer:
         args.act(analyzer, args)
     return 0

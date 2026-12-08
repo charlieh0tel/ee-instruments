@@ -1,0 +1,886 @@
+import logging
+import math
+import sys
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+import pyvisa
+from fake_scpi import FakeManager
+from test_hp_8560e import CHECKED, RESOURCE, Fake8560E
+
+from ee_instruments import hp_8560e, phase_noise
+from ee_instruments.hp_8560e import HP8560E, TERMINATOR, TRACE_POINTS, own_noise
+from ee_instruments.phase_noise import (
+    CSV_HEADER,
+    Carrier,
+    CarrierLostError,
+    Flag,
+    PhaseNoise,
+    Point,
+)
+from ee_instruments.spectrum_analyzer import AmplitudeUnit, Trace
+
+# The bench's analyzer: its sidebands are the improved ones, its displayed
+# noise the early one.
+SERIAL = "3517A01898"
+NOISE = own_noise(SERIAL)
+CARRIER_HZ = 300e6
+CARRIER = Carrier(frequency_hz=CARRIER_HZ, level_dBm=-10.0)
+# What is added to a reading in each resolution bandwidth: 2.5 dB less ten
+# times the log of 1.055 or 1.128 times the bandwidth.
+CORRECTIONS_DB = {
+    10.0: -7.7325,
+    100.0: -17.7325,
+    1e3: -28.0231,
+    10e3: -38.0231,
+    100e3: -48.0231,
+}
+# The units a command's value ends with, the longest first.
+UNITS = ("DBM", "DB", "HZ", "S")
+
+
+def vco(offset_hz: float) -> float:
+    """A noisy source: -60 dBc/Hz at 1 kHz, falling 20 dB a decade."""
+    return -60.0 - 20.0 * math.log10(offset_hz / 1e3)
+
+
+class FakeSource(Fake8560E):
+    """An 8560E with a carrier at its input: a peak search finds the next
+    of `carriers`, the last one from then on, and a sweep with the sample
+    detector leaves the trace `model` gives, in dBc/Hz against offset,
+    read as the analyzer would read it in the resolution bandwidth set."""
+
+    def __init__(
+        self, model: Callable[[float], float] = vco, level_dBm: float = -10.0
+    ) -> None:
+        super().__init__()
+        self.model = model
+        # Where each peak search finds the carrier, and at what level.
+        self.carriers = [CARRIER_HZ]
+        self.levels = [level_dBm]
+        self.answers.update({"AUNITS?": "DBM", "ST?": "1", "SER?": SERIAL})
+        self.answers["REV?"] = "971024"
+
+    def _write(self, message: str) -> None:
+        super()._write(message)
+        command = message.removesuffix(TERMINATOR)
+        header, _, value = command.partition(" ")
+        for unit in UNITS:
+            if value.endswith(unit) and value != unit:
+                self.answers[f"{header}?"] = value.removesuffix(unit)
+                break
+        if header in ("CF", "SP") and {"CF?", "SP?"} <= self.answers.keys():
+            center, span = float(self.answers["CF?"]), float(self.answers["SP?"])
+            self.answers["FA?"] = str(center - span / 2)
+            self.answers["FB?"] = str(center + span / 2)
+        # Coupled, the sweep time is still a number.
+        self.answers["ST?"] = "1"
+        if command == "MKPK HI":
+            self.answers["MKF?"] = str(self.carriers[0])
+            self.answers["MKA?"] = str(self.levels[0])
+            if len(self.carriers) > 1:
+                self.carriers.pop(0)
+            if len(self.levels) > 1:
+                self.levels.pop(0)
+        if command == "TS" and self.answers.get("DET?") == "SMP":
+            self.answers["TRA?"] = ",".join(f"{p:.2f}" for p in self._trace())
+
+    def _trace(self) -> list[float]:
+        start, stop = float(self.answers["FA?"]), float(self.answers["FB?"])
+        carrier = float(self.answers["MKF?"])
+        correction = CORRECTIONS_DB[float(self.answers["RB?"])]
+        level = float(self.answers["MKA?"])
+        step = (stop - start) / (TRACE_POINTS - 1)
+        return [
+            level + self.model(start + at * step - carrier) - correction
+            for at in range(TRACE_POINTS)
+        ]
+
+
+def source(resource: FakeSource | None = None) -> tuple[HP8560E, FakeSource]:
+    resource = resource or FakeSource()
+    return HP8560E(FakeManager(resource), RESOURCE).open(), resource
+
+
+def decade_trace(
+    decade_hz: float, model: Callable[[float], float], carrier: Carrier = CARRIER
+) -> Trace:
+    """The trace of a decade of `model`, as read in its bandwidth."""
+    start, stop = (
+        carrier.frequency_hz + decade_hz,
+        carrier.frequency_hz + 10 * decade_hz,
+    )
+    step = (stop - start) / (TRACE_POINTS - 1)
+    correction = CORRECTIONS_DB[decade_hz / 10]
+    return Trace(
+        start_hz=start,
+        stop_hz=stop,
+        amplitudes=tuple(
+            carrier.level_dBm + model(decade_hz + at * step) - correction
+            for at in range(TRACE_POINTS)
+        ),
+        unit=AmplitudeUnit.DBM,
+    )
+
+
+def reduced(trace: Trace, decade_hz: float = 1e3, **changes: object) -> list[Point]:
+    arguments: dict[str, object] = {
+        "carrier": CARRIER,
+        "decade_hz": decade_hz,
+        "attenuation_dB": 10,
+        "reference_level_dBm": -20.0,
+        "noise": NOISE,
+        **changes,
+    }
+    return phase_noise.reduce(trace, **arguments)  # type: ignore[arg-type]
+
+
+def point(offset_hz: float, noise_dBc_Hz: float, *flags: Flag) -> Point:
+    return Point(
+        offset_hz=offset_hz,
+        noise_dBc_Hz=noise_dBc_Hz,
+        resolution_bandwidth_hz=10 ** math.floor(math.log10(offset_hz)) / 10,
+        trace_points=30,
+        analyzer_dBc_Hz=-110.0,
+        flags=frozenset(flags),
+    )
+
+
+def test_decades_are_each_decades_first_offset() -> None:
+    assert phase_noise.decades(min_offset_hz=100.0, max_offset_hz=1e6) == (
+        100.0,
+        1e3,
+        10e3,
+        100e3,
+    )
+    assert phase_noise.decades(min_offset_hz=1e6, max_offset_hz=10e6) == (1e6,)
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "why"),
+    [
+        (10.0, 1e6, "not rising within"),
+        (100.0, 100e6, "not rising within"),
+        (1e3, 1e3, "not rising within"),
+        (1e4, 1e3, "not rising within"),
+        (300.0, 1e6, "not a power of ten"),
+        (100.0, 5e5, "not a power of ten"),
+        (0.0, 1e6, "not a power of ten"),
+        (-100.0, 1e6, "not a power of ten"),
+    ],
+)
+def test_offsets_that_are_no_decades_are_refused(
+    low: float, high: float, why: str
+) -> None:
+    with pytest.raises(ValueError, match=why):
+        phase_noise.decades(min_offset_hz=low, max_offset_hz=high)
+
+
+@pytest.mark.parametrize(("bandwidth_hz", "correction"), CORRECTIONS_DB.items())
+def test_the_correction_is_the_log_displays_less_the_noise_bandwidths(
+    bandwidth_hz: float, correction: float
+) -> None:
+    assert NOISE.correction_dB(bandwidth_hz) == pytest.approx(correction, abs=1e-4)
+
+
+def test_the_noise_bandwidth_is_wider_for_the_analog_filters() -> None:
+    assert NOISE.noise_bandwidth_hz(100.0) == pytest.approx(105.5)
+    assert NOISE.noise_bandwidth_hz(300.0) == pytest.approx(338.4)
+
+
+@pytest.mark.parametrize(
+    ("level", "attenuation"),
+    [(-30.0, 10), (-10.0, 10), (0.0, 10), (0.1, 20), (10.0, 20), (20.0, 30)],
+)
+def test_the_attenuation_keeps_the_mixer_at_minus_10_dbm_or_less(
+    level: float, attenuation: int
+) -> None:
+    assert phase_noise.attenuation_for(level, HP8560E.ATTENUATIONS_DB) == attenuation
+
+
+def test_a_carrier_no_attenuation_suits_is_refused() -> None:
+    with pytest.raises(ValueError, match="no attenuation"):
+        phase_noise.attenuation_for(61.0, HP8560E.ATTENUATIONS_DB)
+
+
+def test_the_sidebands_are_as_specified_and_straight_between() -> None:
+    assert NOISE.sideband_dBc_Hz(100.0, 1e9) == -88.0
+    assert NOISE.sideband_dBc_Hz(1e3, 300e6) == -97.0
+    assert NOISE.sideband_dBc_Hz(100e3, 300e6) == -117.0
+    # Half way, in the log of the offset, from -88 to -97 and from -97 to
+    # -113.
+    assert NOISE.sideband_dBc_Hz(10**2.5, 300e6) == pytest.approx(-92.5)
+    assert NOISE.sideband_dBc_Hz(10**3.5, 300e6) == pytest.approx(-105.0)
+    assert NOISE.sideband_dBc_Hz(99.0, 300e6) is None
+    assert NOISE.sideband_dBc_Hz(100.1e3, 300e6) is None
+
+
+def test_the_sidebands_have_their_allowances_above_1_ghz() -> None:
+    # 5.2, 2.5 and 3.0 dB for each GHz above 1 GHz, and 2 dB whatever.
+    assert NOISE.sideband_dBc_Hz(100.0, 2e9) == pytest.approx(-82.8)
+    assert NOISE.sideband_dBc_Hz(10e3, 2.9e9) == pytest.approx(-113.0 + 2.5 * 1.9)
+    assert NOISE.sideband_dBc_Hz(30e3, 2e9) == pytest.approx(-110.0)
+    assert NOISE.sideband_dBc_Hz(100e3, 1.5e9) == pytest.approx(-115.0)
+
+
+def test_the_displayed_noise_is_read_as_the_measurement_reads() -> None:
+    # -145 dBm in 1 Hz, 10 dB of attenuation, a carrier of -10 dBm, and the
+    # correction of a 1 Hz bandwidth: 2.5 dB less 0.23.
+    broadband = NOISE.broadband_dBc_Hz(
+        carrier_hz=300e6, carrier_dBm=-10.0, attenuation_dB=10
+    )
+    assert broadband == pytest.approx(-145.0 + 10 + 10 + 2.2675, abs=1e-4)
+    assert NOISE.broadband_dBc_Hz(
+        carrier_hz=5e6, carrier_dBm=0.0, attenuation_dB=10
+    ) == pytest.approx(-140.0 + 10 + 2.2675, abs=1e-4)
+
+
+def test_the_analyzers_own_noise_is_the_greater_of_the_two() -> None:
+    own = {
+        offset: NOISE.own_dBc_Hz(
+            offset, carrier_hz=300e6, carrier_dBm=-10.0, attenuation_dB=10
+        )
+        for offset in (1e3, 500e3)
+    }
+    assert own[1e3] == -97.0
+    assert own[500e3] == pytest.approx(-122.7325, abs=1e-4)
+    # A weak carrier under much attenuation: the displayed noise is the
+    # greater even where a sideband is specified.
+    assert NOISE.own_dBc_Hz(
+        100e3, carrier_hz=300e6, carrier_dBm=-40.0, attenuation_dB=30
+    ) == pytest.approx(-72.7325, abs=1e-4)
+
+
+def test_an_earlier_analyzer_has_higher_sidebands_and_a_later_one_less_noise() -> None:
+    early, late = own_noise("3310A00123"), own_noise("3632A00001")
+    assert early.sideband_dBc_Hz(100.0, 1e9) == -80.0
+    assert early.sideband_dBc_Hz(100e3, 1e9) == -113.0
+    assert early.sideband_dBc_Hz(100e3, 2e9) == pytest.approx(-110.5)
+    assert early.sideband_dBc_Hz(1e3, 1e9) == -97.0
+    assert late.sideband_dBc_Hz(100.0, 1e9) == -88.0
+    assert early.displayed_noise_dBm[0] == (10e6, -145.0)
+    assert late.displayed_noise_dBm[0] == (10e6, -151.0)
+    assert NOISE.displayed_noise_dBm[0] == (10e6, -145.0)
+
+
+def test_a_serial_number_without_a_prefix_is_logged_and_taken_for_early(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        assert own_noise("answer to SER?") == own_noise("0000A00000")
+    assert "has no prefix" in caplog.text
+
+
+def test_a_spur_stands_above_the_median_around_it() -> None:
+    amplitudes = [-80.0] * 100
+    amplitudes[40:43] = [-71.0, -60.0, -70.0]
+    assert phase_noise.spurs(amplitudes, window=30) == {41, 42}
+    assert phase_noise.spurs(amplitudes, window=30, criterion_dB=9.0) == {40, 41, 42}
+    # A slope is no spur, nor is the trace's end.
+    assert not phase_noise.spurs([-60.0 - 0.1 * at for at in range(100)], window=30)
+
+
+def test_a_decade_is_reduced_to_its_bins_on_the_power_law() -> None:
+    points = reduced(decade_trace(1e3, vco))
+    assert len(points) == phase_noise.POINTS_PER_DECADE
+    assert sum(p.trace_points for p in points) == TRACE_POINTS
+    assert [p.offset_hz for p in points] == sorted(p.offset_hz for p in points)
+    assert 1e3 < points[0].offset_hz < points[-1].offset_hz < 10e3
+    for found in points:
+        assert found.noise_dBc_Hz == pytest.approx(vco(found.offset_hz), abs=1e-4)
+        assert found.resolution_bandwidth_hz == 100.0
+        assert not found.flags
+    assert points[0].analyzer_dBc_Hz == pytest.approx(
+        NOISE.sideband_dBc_Hz(points[0].offset_hz, CARRIER_HZ)
+    )
+
+
+def test_fewer_bins_than_trace_points_and_bins_left_empty() -> None:
+    assert len(reduced(decade_trace(1e3, vco), points_per_decade=1)) == 1
+    # 2000 bins, narrower than the trace's step: each trace point has a bin
+    # to itself, the first at the decade's start, and the rest are empty.
+    fine = reduced(decade_trace(1e3, vco), points_per_decade=2000)
+    assert len(fine) == TRACE_POINTS
+    assert {p.trace_points for p in fine} == {1}
+    assert fine[0].offset_hz == pytest.approx(1e3)
+    assert fine[-1].offset_hz == pytest.approx(10e3)
+
+
+def test_a_point_near_the_analyzers_noise_is_flagged() -> None:
+    def quiet(offset_hz: float) -> float:
+        """9 dB above the specified sideband below 3 kHz, 11 dB above it
+        from there."""
+        sideband = NOISE.sideband_dBc_Hz(offset_hz, CARRIER_HZ)
+        assert sideband is not None
+        return sideband + (9.0 if offset_hz < 3e3 else 11.0)
+
+    points = reduced(decade_trace(1e3, quiet))
+    flagged = [p for p in points if Flag.ANALYZER_NOISE in p.flags]
+    assert flagged
+    assert all(p.offset_hz < 3e3 for p in flagged)
+    assert all(p.flags for p in points if p.offset_hz < 2.5e3)
+    assert not any(p.flags for p in points if p.offset_hz > 3.5e3)
+
+
+def test_a_bin_with_a_discrete_signal_is_flagged_a_spur() -> None:
+    def spurious(offset_hz: float) -> float:
+        return vco(offset_hz) + (20.0 if abs(offset_hz - 5.3e3) < 50 else 0.0)
+
+    points = reduced(decade_trace(1e3, spurious))
+    flagged = [p for p in points if Flag.SPUR in p.flags]
+    assert len(flagged) == 1
+    assert flagged[0].offset_hz == pytest.approx(5.3e3, rel=0.1)
+    # The bin's mean includes it.
+    assert flagged[0].noise_dBc_Hz > vco(flagged[0].offset_hz) + 1
+
+
+def test_points_at_the_top_and_in_the_bottom_division_are_flagged() -> None:
+    trace = decade_trace(1e3, vco)
+    highest, lowest = max(trace.amplitudes), min(trace.amplitudes)
+    top = reduced(trace, reference_level_dBm=highest)
+    assert [Flag.TOP in p.flags for p in top] == [True] + [False] * (len(top) - 1)
+    # The bottom division is from 90 to 100 dB below the reference level.
+    bottom = reduced(trace, reference_level_dBm=lowest + 90.0)
+    assert [Flag.BOTTOM in p.flags for p in bottom] == [False] * (len(bottom) - 1) + [
+        True
+    ]
+    assert not any(p.flags for p in reduced(trace, reference_level_dBm=lowest + 89.9))
+
+
+def test_a_decades_flag_is_on_each_of_its_points() -> None:
+    points = reduced(decade_trace(1e3, vco), flags=frozenset({Flag.CARRIER_MOVED}))
+    assert all(p.flags == {Flag.CARRIER_MOVED} for p in points)
+
+
+def test_a_trace_not_in_dbm_is_refused() -> None:
+    trace = decade_trace(1e3, vco)
+    volts = Trace(
+        start_hz=trace.start_hz,
+        stop_hz=trace.stop_hz,
+        amplitudes=trace.amplitudes,
+        unit=AmplitudeUnit.VOLT,
+    )
+    with pytest.raises(ValueError, match="not dBm"):
+        reduced(volts)
+
+
+def test_the_integrals_of_a_power_law_are_its_closed_form() -> None:
+    # L = k / f^2: the integral of L from a to b is k (1/a - 1/b), and of
+    # L f^2 is k (b - a).
+    k = 10.0 ** (-60.0 / 10) * 1e6
+    points = [point(offset, vco(offset)) for offset in (1e3, 3e3, 2e4, 1e5)]
+    found = phase_noise.integrals(points, low_hz=1e3, high_hz=1e5)
+    noise = k * (1 / 1e3 - 1 / 1e5)
+    assert (found.low_hz, found.high_hz) == (1e3, 1e5)
+    assert found.noise_to_carrier_dB == pytest.approx(10 * math.log10(noise))
+    assert found.phase_jitter_rad == pytest.approx(math.sqrt(2 * noise))
+    assert found.residual_fm_hz == pytest.approx(math.sqrt(2 * k * (1e5 - 1e3)))
+
+
+def test_the_integrals_of_flat_noise_and_of_a_slope_of_one_over_f() -> None:
+    flat = [point(offset, -100.0) for offset in (1e3, 1e4, 1e6)]
+    found = phase_noise.integrals(flat, low_hz=1e3, high_hz=1e6)
+    assert found.phase_jitter_rad == pytest.approx(math.sqrt(2 * 1e-10 * 999e3))
+    assert found.residual_fm_hz == pytest.approx(
+        math.sqrt(2 * 1e-10 * (1e18 - 1e9) / 3)
+    )
+    # L = k / f, whose integral is k log(b / a).
+    slope = [point(offset, -50.0 - 10 * math.log10(offset)) for offset in (1e3, 1e5)]
+    found = phase_noise.integrals(slope, low_hz=1e3, high_hz=1e5)
+    assert found.phase_jitter_rad == pytest.approx(
+        math.sqrt(2 * 1e-5 * math.log(100.0))
+    )
+
+
+def test_integration_limits_within_a_segment_and_beyond_the_points() -> None:
+    k = 10.0 ** (-60.0 / 10) * 1e6
+    points = [point(offset, vco(offset)) for offset in (1e3, 1e4, 1e5)]
+    inside = phase_noise.integrals(points, low_hz=2e3, high_hz=5e3)
+    assert inside.phase_jitter_rad == pytest.approx(
+        math.sqrt(2 * k * (1 / 2e3 - 1 / 5e3))
+    )
+    beyond = phase_noise.integrals(points, low_hz=100.0, high_hz=1e6)
+    assert (beyond.low_hz, beyond.high_hz) == (1e3, 1e5)
+    assert beyond == phase_noise.integrals(points, low_hz=1e3, high_hz=1e5)
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "why"),
+    [(1e4, 1e3, "does not rise"), (1e3, 1e3, "does not rise"), (1e6, 1e7, "span none")],
+)
+def test_integration_limits_that_are_none_are_refused(
+    low: float, high: float, why: str
+) -> None:
+    points = [point(offset, vco(offset)) for offset in (1e3, 1e4, 1e5)]
+    with pytest.raises(ValueError, match=why):
+        phase_noise.integrals(points, low_hz=low, high_hz=high)
+    with pytest.raises(ValueError, match="span none"):
+        phase_noise.integrals([], low_hz=1e3, high_hz=1e4)
+
+
+def search(center: str, span: str, level: str, attenuation: str) -> list[str]:
+    """What a search sweep and its peak send."""
+    return [
+        f"CF {center}HZ;",
+        f"SP {span}HZ;",
+        f"RL {level}DBM;",
+        f"AT {attenuation};",
+        "RB AUTO;",
+        "VB AUTO;",
+        "ST AUTO;",
+        "DET POS;",
+        *CHECKED,
+        "ST?;",
+        "SNGLS;",
+        "TS;",
+        *CHECKED,
+        "MKPK HI;",
+        *CHECKED,
+        "MKF?;",
+        "MKA?;",
+        "AUNITS?;",
+    ]
+
+
+def noise_sweep(start: str, stop: str, bandwidth: str, video: str) -> list[str]:
+    """What a decade's sweep and its trace send, the carrier at -10 dBm."""
+    return [
+        f"FA {start}HZ;",
+        f"FB {stop}HZ;",
+        "RL -20.0DBM;",
+        "AT 10DB;",
+        f"RB {bandwidth}HZ;",
+        f"VB {video}HZ;",
+        "ST AUTO;",
+        "DET SMP;",
+        *CHECKED,
+        "ST?;",
+        "SNGLS;",
+        "TS;",
+        *CHECKED,
+        "TDF P;",
+        *CHECKED,
+        "FA?;",
+        "FB?;",
+        "TRA?;",
+        "AUNITS?;",
+    ]
+
+
+def test_measure_presets_finds_the_carrier_and_sweeps_each_decade() -> None:
+    spectrum, resource = source()
+    sent = len(resource.written)
+    phase_noise.measure(spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=10e3)
+    assert resource.written[sent:] == [
+        "IP;",
+        "DONE?;",
+        *search("300000000.0", "1000000.0", "30.0", "AUTO"),
+        *search("300000000.0", "100000.0", "0.0", "10DB"),
+        *search("300000000.0", "10000.0", "0.0", "10DB"),
+        *search("300000000.0", "1000.0", "0.0", "10DB"),
+        *search("300000000.0", "1000.0", "0.0", "10DB"),
+        *noise_sweep("300000100.0", "300001000.0", "10", "1"),
+        *search("300000000.0", "1000.0", "0.0", "10DB"),
+        *noise_sweep("300001000.0", "300010000.0", "100", "10"),
+    ]
+
+
+def test_measure_recovers_the_sources_noise() -> None:
+    spectrum, resource = source()
+    measured = phase_noise.measure(
+        spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=10e6
+    )
+    assert measured.carrier == CARRIER
+    assert measured.attenuation_dB == 10
+    assert len(measured.points) == 5 * phase_noise.POINTS_PER_DECADE
+    offsets = [p.offset_hz for p in measured.points]
+    assert offsets == sorted(offsets)
+    assert 100.0 < offsets[0] < offsets[-1] < 10e6
+    # The trace is read to a hundredth of a dB.
+    for found in measured.points:
+        assert found.noise_dBc_Hz == pytest.approx(vco(found.offset_hz), abs=0.006)
+    assert {p.resolution_bandwidth_hz for p in measured.points} == set(CORRECTIONS_DB)
+    # From 430 kHz the source is within 10 dB of the displayed noise, which
+    # reads -122.7 dBc/Hz.
+    flagged = [p for p in measured.points if p.flags]
+    assert flagged
+    assert all(p.flags == {Flag.ANALYZER_NOISE} for p in flagged)
+    assert all(p.offset_hz > 430e3 for p in flagged)
+    assert all(p.flags for p in measured.points if p.offset_hz > 500e3)
+
+
+def test_measure_tunes_each_decade_from_where_the_carrier_is_and_flags_a_move() -> None:
+    resource = FakeSource()
+    # Found four times in the search, then before each of three decades: it
+    # has moved 5 Hz, a twentieth of 100 Hz, then 150 Hz more, over a tenth
+    # of 1 kHz, then 900 Hz, under a tenth of 10 kHz.
+    resource.carriers = [300e6] * 4 + [300e6 + 5, 300e6 + 155, 300e6 + 1055]
+    spectrum, resource = source(resource)
+    measured = phase_noise.measure(
+        spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=100e3
+    )
+    assert "FA 300000105.0HZ;" in resource.written
+    assert "FA 300001155.0HZ;" in resource.written
+    assert "FA 300011055.0HZ;" in resource.written
+    assert "CF 300000155.0HZ;" in resource.written
+    moved = {
+        p.resolution_bandwidth_hz: Flag.CARRIER_MOVED in p.flags
+        for p in measured.points
+    }
+    assert moved == {10.0: False, 100.0: True, 1e3: False}
+    assert measured.carrier.frequency_hz == 300e6
+    for found in measured.points:
+        assert found.noise_dBc_Hz == pytest.approx(vco(found.offset_hz), abs=0.006)
+
+
+def test_measure_normalizes_each_decade_to_the_carriers_level_then() -> None:
+    resource = FakeSource()
+    resource.levels = [-10.0] * 4 + [-10.5, -12.0]
+    spectrum, resource = source(resource)
+    measured = phase_noise.measure(
+        spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=10e3
+    )
+    assert "RL -20.5DBM;" in resource.written
+    assert "RL -22.0DBM;" in resource.written
+    # Searched for 10 dB above where it was last found.
+    assert "RL -0.5DBM;" in resource.written
+    for found in measured.points:
+        assert found.noise_dBc_Hz == pytest.approx(vco(found.offset_hz), abs=0.006)
+
+
+def test_a_carrier_found_much_lower_is_lost() -> None:
+    resource = FakeSource()
+    resource.levels = [-10.0] * 5 + [-16.1]
+    spectrum, resource = source(resource)
+    with pytest.raises(CarrierLostError, match="-16.1 dBm before the decade from 1000"):
+        phase_noise.measure(spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=1e6)
+    assert "FA 300010000.0HZ;" not in resource.written
+
+
+def test_a_strong_carrier_gets_more_attenuation_and_one_given_is_used() -> None:
+    spectrum, resource = source(FakeSource(level_dBm=5.0))
+    measured = phase_noise.measure(
+        spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=1e3
+    )
+    assert measured.attenuation_dB == 20
+    assert resource.written.count("AT AUTO;") == 1
+    assert resource.written.count("AT 20DB;") == 5
+    assert "RL 15.0DBM;" in resource.written
+    assert "RL -5.0DBM;" in resource.written
+
+    spectrum, resource = source()
+    measured = phase_noise.measure(
+        spectrum,
+        NOISE,
+        carrier_hz=CARRIER_HZ,
+        max_offset_hz=1e3,
+        attenuation_dB=30,
+        carrier_offscreen_dB=0.0,
+    )
+    assert measured.attenuation_dB == 30
+    assert "AT AUTO;" not in resource.written
+    assert resource.written.count("AT 30DB;") == 6
+    assert "RL -10.0DBM;" in resource.written
+
+
+def test_an_analyzer_not_reading_dbm_is_refused() -> None:
+    spectrum, resource = source()
+    resource.answers["AUNITS?"] = "DBMV"
+    with pytest.raises(ValueError, match="reads in dBmV, not dBm"):
+        phase_noise.measure(spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=1e3)
+
+
+@pytest.mark.parametrize(
+    ("changes", "why"),
+    [
+        ({"carrier_hz": 400e3}, "sweep from -100000.0"),
+        ({"carrier_hz": 2.8999e9}, "not within"),
+        ({"carrier_hz": 2.895e9, "max_offset_hz": 10e6}, "not within"),
+        ({"min_offset_hz": 10.0}, "not rising within"),
+        ({"max_offset_hz": 2e6}, "not a power of ten"),
+        ({"points_per_decade": 0}, "points per decade"),
+        ({"carrier_offscreen_dB": -1.0}, "is negative"),
+        ({"attenuation_dB": 15}, "attenuation 15"),
+    ],
+)
+def test_measure_refuses_before_anything_is_sent(
+    changes: dict[str, object], why: str
+) -> None:
+    spectrum, resource = source()
+    sent = len(resource.written)
+    arguments: dict[str, object] = {
+        "carrier_hz": CARRIER_HZ,
+        "max_offset_hz": 1e6,
+        **changes,
+    }
+    with pytest.raises(ValueError, match=why):
+        phase_noise.measure(spectrum, NOISE, **arguments)  # type: ignore[arg-type]
+    assert len(resource.written) == sent
+
+
+def measurement(*flags: Flag) -> PhaseNoise:
+    """Two decades of the fake source, the second's first point flagged."""
+    points = [point(offset, vco(offset)) for offset in (1.2e3, 3e3, 8e3)]
+    points += [point(12e3, vco(12e3), *flags), point(80e3, vco(80e3))]
+    return PhaseNoise(carrier=CARRIER, attenuation_dB=10, points=tuple(points))
+
+
+def test_the_csv_has_a_line_for_each_point() -> None:
+    lines = phase_noise.as_csv(measurement(Flag.SPUR, Flag.BOTTOM)).splitlines()
+    assert lines[0] == CSV_HEADER
+    assert lines[1] == "1200.00,-61.58,100,30,-110.00,"
+    assert lines[4] == "12000.00,-81.58,1000,30,-110.00,bottom spur"
+    assert len(lines) == 6
+
+
+@pytest.mark.parametrize("suffix", phase_noise.PLOT_SUFFIXES)
+def test_plot_writes_a_picture(tmp_path: Path, suffix: str) -> None:
+    when = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+    plain, flagged = tmp_path / f"plain{suffix}", tmp_path / f"flagged{suffix}"
+    phase_noise.plot(
+        measurement(), plain, instrument="HP8560E, firmware 971024", when=when
+    )
+    everything = measurement(*Flag)
+    phase_noise.plot(
+        everything,
+        flagged,
+        instrument="HP8560E, firmware 971024",
+        when=when,
+        integrated=phase_noise.integrals(everything.points, low_hz=2e3, high_hz=50e3),
+    )
+    assert plain.stat().st_size > 1000
+    assert flagged.stat().st_size > plain.stat().st_size
+
+
+def test_the_svg_plot_says_what_was_measured_and_what_each_mark_is(
+    tmp_path: Path,
+) -> None:
+    everything = measurement(*Flag)
+    phase_noise.plot(
+        everything,
+        tmp_path / "plot.svg",
+        instrument="HP8560E, firmware 971024",
+        when=datetime(2026, 12, 7, 12, 0, tzinfo=UTC),
+        integrated=phase_noise.integrals(everything.points, low_hz=2e3, high_hz=50e3),
+    )
+    picture = (tmp_path / "plot.svg").read_text(encoding="utf-8")
+    assert picture.isascii()
+    for said in (
+        phase_noise.PLOT_KIND,
+        "carrier 300000000.0 Hz, -10.0 dBm; HP8560E, firmware 971024;",
+        "2026-12-07 12:00:00+00:00",
+        "Offset from carrier (Hz)",
+        "Noise (dBc/Hz)",
+        "the analyzer's limit: its specified noise",
+        "2000 to 50000 Hz:",
+        "phase jitter",
+        "residual FM",
+        *phase_noise.FLAG_LEGENDS.values(),
+    ):
+        assert said in picture
+
+
+def test_a_plot_of_another_suffix_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="one of .png .svg"):
+        phase_noise.check_plot(tmp_path / "plot.pdf")
+    with pytest.raises(ValueError, match="one of .png .svg"):
+        phase_noise.plot(
+            measurement(),
+            tmp_path / "plot",
+            instrument="HP8560E",
+            when=datetime(2026, 12, 7, tzinfo=UTC),
+        )
+
+
+def test_without_matplotlib_a_plot_names_the_extra(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setitem(sys.modules, "matplotlib.figure", None)
+    with pytest.raises(ImportError, match="uv sync --extra plot"):
+        phase_noise.check_plot(tmp_path / "plot.png")
+
+
+def cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> FakeSource:
+    """Run the verb against the fake source."""
+    resource = FakeSource()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert hp_8560e.main(["measure-phase-noise", *argv]) == 0
+    return resource
+
+
+def test_cli_measures_writes_the_csv_and_prints_the_carrier_and_flags(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    file = tmp_path / "noise.csv"
+    resource = cli(monkeypatch, str(file), "--carrier", "300M", "--max-offset", "10M")
+    assert resource.written.index("SER?;") < resource.written.index("IP;")
+    lines = file.read_text(encoding="ascii").splitlines()
+    assert lines[0] == CSV_HEADER
+    assert len(lines) == 1 + 5 * phase_noise.POINTS_PER_DECADE
+    offset, noise, bandwidth, count, own, flags = lines[1].split(",")
+    assert float(noise) == pytest.approx(vco(float(offset)), abs=0.02)
+    assert (bandwidth, flags) == ("10", "")
+    assert int(count) > 1
+    assert float(own) == pytest.approx(-88.0, abs=1.0)
+    assert lines[-1].endswith(",analyzer-noise")
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[0] == "carrier 300000000.0 Hz -10.0 dBm, attenuation 10 dB"
+    assert len(printed) == 2
+    assert printed[1].startswith("analyzer-noise: ")
+    assert printed[1].endswith(" of 100 points")
+
+
+def test_cli_takes_si_prefixes_and_its_options(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    file = str(tmp_path / "noise.csv")
+    prefixed, plain = (
+        cli(monkeypatch, file, *arguments).written
+        for arguments in (
+            ("--carrier", "300M", "--min-offset", "1k", "--max-offset", "100k"),
+            ("--carrier", "300e6", "--min-offset", "1e3", "--max-offset", "1e5"),
+        )
+    )
+    assert prefixed == plain
+    assert "FA 300001000.0HZ;" in prefixed
+    assert "FB 300100000.0HZ;" in prefixed
+    assert "FA 300000100.0HZ;" not in prefixed
+    assert "FA 300100000.0HZ;" not in prefixed
+    written = cli(
+        monkeypatch,
+        file,
+        "--carrier",
+        "300M",
+        "--max-offset",
+        "1k",
+        "--points-per-decade",
+        "5",
+        "--carrier-offscreen",
+        "20",
+        "--attenuation",
+        "20",
+    ).written
+    assert "RL -30.0DBM;" in written
+    assert "AT 20DB;" in written
+    assert len(Path(file).read_text(encoding="ascii").splitlines()) == 6
+
+
+def test_cli_prints_the_integrals_and_a_weak_carrier(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resource = FakeSource(level_dBm=-30.0)
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    argv = ["measure-phase-noise", str(tmp_path / "noise.csv"), "--carrier", "300M"]
+    assert hp_8560e.main([*argv, "--integrate", "1k", "100k"]) == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[0] == "carrier 300000000.0 Hz -30.0 dBm, attenuation 10 dB"
+    assert printed[1] == "carrier not from -10 to 20 dBm, the optimum"
+    # L = k / f^2 from 1 kHz to 100 kHz, as the closed form has it.
+    k = 10.0 ** (-60.0 / 10) * 1e6
+    noise = k * (1 / 1e3 - 1 / 1e5)
+    assert printed[-1] == (
+        "1000.0 to 100000.0 Hz:"
+        f" noise/carrier {10 * math.log10(noise):.2f} dB,"
+        f" phase jitter {math.sqrt(2 * noise):.4g} rad rms,"
+        f" residual FM {math.sqrt(2 * k * 99e3):.4g} Hz rms"
+    )
+
+
+@pytest.mark.parametrize("suffix", phase_noise.PLOT_SUFFIXES)
+def test_cli_draws_the_plot(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, suffix: str
+) -> None:
+    picture = tmp_path / f"noise{suffix}"
+    cli(
+        monkeypatch,
+        str(tmp_path / "noise.csv"),
+        "--carrier",
+        "300M",
+        "--integrate",
+        "1k",
+        "100k",
+        "--plot",
+        str(picture),
+    )
+    assert picture.stat().st_size > 1000
+    if suffix == ".svg":
+        assert "HP8560E, firmware 971024" in picture.read_text(encoding="utf-8")
+
+
+def test_cli_without_matplotlib_ends_before_the_analyzer_is_opened(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setitem(sys.modules, "matplotlib.figure", None)
+    resource = FakeSource()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    file, picture = tmp_path / "noise.csv", tmp_path / "noise.png"
+    with pytest.raises(SystemExit) as ended:
+        hp_8560e.main(
+            [
+                "measure-phase-noise",
+                str(file),
+                "--carrier",
+                "300M",
+                "--plot",
+                str(picture),
+            ]
+        )
+    assert "uv sync --extra plot" in str(ended.value.code)
+    assert "\n" not in str(ended.value.code)
+    assert not resource.written
+    assert not file.exists()
+    assert not picture.exists()
+    assert not capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("arguments", "why"),
+    [
+        (["--min-offset", "10"], "not rising within"),
+        (["--max-offset", "300k"], "not a power of ten"),
+        (["--integrate", "10", "1k"], "not rising within the offsets"),
+        (["--integrate", "1k", "10M"], "not rising within the offsets"),
+        (["--integrate", "10k", "1k"], "not rising within the offsets"),
+        (["--plot", "noise.pdf"], "one of .png .svg"),
+    ],
+)
+def test_cli_refuses_before_the_analyzer_is_opened(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, arguments: list[str], why: str
+) -> None:
+    resource = FakeSource()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    argv = ["measure-phase-noise", str(tmp_path / "noise.csv"), "--carrier", "300M"]
+    with pytest.raises(ValueError, match=why):
+        hp_8560e.main([*argv, *arguments])
+    assert not resource.written
+
+
+def test_cli_needs_a_carrier_and_refuses_a_unit(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    file = str(tmp_path / "noise.csv")
+    with pytest.raises(SystemExit):
+        cli(monkeypatch, file)
+    assert "--carrier" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        cli(monkeypatch, file, "--carrier", "300MHz")
+    assert "argument --carrier: invalid" in capsys.readouterr().err
