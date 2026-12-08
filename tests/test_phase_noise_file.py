@@ -16,6 +16,7 @@ from ee_instruments.phase_noise import (
     Point,
     Run,
     Settings,
+    Spur,
 )
 
 CARRIER = Carrier(frequency_hz=299999998.0, level_dBm=-11.2)
@@ -84,6 +85,10 @@ def run(
         points=points,
         cross_checks=checks if cross_check else (),
         decades=decades,
+        spurs=(
+            Spur(offset_hz=316.2, level_dBc=-60.3, resolution_bandwidth_hz=10.0),
+            Spur(offset_hz=9985.0, level_dBc=-70.0 / 3, resolution_bandwidth_hz=100.0),
+        ),
     )
     return Run(
         when=datetime(2026, 12, 8, 9, 30, 15, tzinfo=timezone(timedelta(hours=-8))),
@@ -154,8 +159,17 @@ def test_the_file_is_json_of_the_documented_keys_with_their_units() -> None:
         "attenuation_dB",
         "decades",
         "points",
+        "spurs",
         "cross_checks",
         "integrals",
+    ]
+    assert file["spurs"] == [
+        {"offset_hz": 316.2, "level_dBc": -60.3, "resolution_bandwidth_hz": 10.0},
+        {
+            "offset_hz": 9985.0,
+            "level_dBc": -70.0 / 3,
+            "resolution_bandwidth_hz": 100.0,
+        },
     ]
     assert (file["format"], file["version"]) == ("ee-instruments phase noise", 1)
     assert file["label"] is None
@@ -215,7 +229,7 @@ def test_the_file_is_json_of_the_documented_keys_with_their_units() -> None:
 def test_a_point_a_line_and_nothing_of_where_it_was_measured() -> None:
     text = phase_noise_file.as_json(run())
     lines = text.splitlines()
-    assert sum(line.startswith('  {"offset_hz"') for line in lines) == 2 + 5 + 2
+    assert sum(line.startswith('  {"offset_hz"') for line in lines) == 2 + 5 + 2 + 2
     for told in ("TCPIP", "gpib", "INSTR", "e5810a"):
         assert told not in text
     empty = phase_noise_file.as_json(run(cross_check=False, integrate=False))
@@ -306,6 +320,20 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
             "the file attenuation_dB is not a whole number",
         ),
         (changed(lambda f: f.update(points={})), "points is not a list"),
+        (changed(lambda f: f.pop("spurs")), "the file lacks spurs"),
+        (changed(lambda f: f.update(spurs=None)), "spurs is not a list"),
+        (
+            changed(lambda f: f["spurs"][1].pop("level_dBc")),
+            "spur 2 lacks level_dBc",
+        ),
+        (
+            changed(lambda f: f["spurs"][0].update(level_dBc="-60 dBc")),
+            "spur 1 level_dBc is not a number",
+        ),
+        (
+            changed(lambda f: f["spurs"][0].update(noise_dBc_Hz=-90.0)),
+            "spur 1 has 'noise_dBc_Hz'",
+        ),
         (changed(lambda f: f.update(decades=None)), "decades is not a list"),
         (
             changed(lambda f: f["points"].__setitem__(2, [1, 2])),

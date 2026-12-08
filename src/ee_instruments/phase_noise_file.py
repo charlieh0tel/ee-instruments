@@ -22,6 +22,9 @@ The file is JSON, an object of:
     points        the result, by rising offset, a point a line: offset_hz,
                   noise_dBc_Hz, resolution_bandwidth_hz, trace_points,
                   analyzer_dBc_Hz (the analyzer's own noise there), flags
+    spurs         each discrete signal found, by rising offset: offset_hz,
+                  level_dBc (against the carrier, not corrected as noise
+                  is), resolution_bandwidth_hz
     cross_checks  the noise marker's readings, empty unless asked for:
                   offset_hz, resolution_bandwidth_hz, noise_dBc_Hz (the
                   measurement's figure), marker_dBc_Hz, difference_dB
@@ -59,6 +62,7 @@ from ee_instruments.phase_noise import (
     Point,
     Run,
     Settings,
+    Spur,
 )
 
 FORMAT = "ee-instruments phase noise"
@@ -105,6 +109,14 @@ def as_json(run: Run) -> str:
         }
         for point in measurement.points
     ]
+    spurs = [
+        {
+            "offset_hz": spur.offset_hz,
+            "level_dBc": spur.level_dBc,
+            "resolution_bandwidth_hz": spur.resolution_bandwidth_hz,
+        }
+        for spur in measurement.spurs
+    ]
     cross_checks = [
         {
             "offset_hz": check.offset_hz,
@@ -149,6 +161,7 @@ def as_json(run: Run) -> str:
     for key, rows in (
         ("decades", decades),
         ("points", points),
+        ("spurs", spurs),
         ("cross_checks", cross_checks),
     ):
         listed = ",\n".join(f"  {_dumps(row)}" for row in rows)
@@ -294,6 +307,15 @@ def _parse_point(value: object, where: str) -> Point:
     )
 
 
+def _parse_spur(value: object, where: str) -> Spur:
+    table = _table(value, where, ("offset_hz", "level_dBc", "resolution_bandwidth_hz"))
+    return Spur(
+        offset_hz=_number(table, "offset_hz", where),
+        level_dBc=_number(table, "level_dBc", where),
+        resolution_bandwidth_hz=_number(table, "resolution_bandwidth_hz", where),
+    )
+
+
 def _parse_cross_check(value: object, where: str) -> CrossCheck:
     table = _table(
         value,
@@ -370,6 +392,7 @@ def parse(text: str) -> Run:
             "attenuation_dB",
             "decades",
             "points",
+            "spurs",
             "cross_checks",
             "integrals",
         ),
@@ -398,6 +421,10 @@ def parse(text: str) -> Run:
         decades=tuple(
             _parse_decade(row, f"decade {at}")
             for at, row in enumerate(_rows(file["decades"], "decades"), start=1)
+        ),
+        spurs=tuple(
+            _parse_spur(row, f"spur {at}")
+            for at, row in enumerate(_rows(file["spurs"], "spurs"), start=1)
         ),
     )
     return Run(

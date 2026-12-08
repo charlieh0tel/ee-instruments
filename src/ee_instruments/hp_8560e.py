@@ -66,10 +66,12 @@ prefix.  The figures are those of an analyzer without Option 103.  With
 `--cross-check` it reads the noise marker in each decade too.  It writes the
 run as a JSON file (`phase_noise_file`), which says of the analyzer its
 identity, serial number and firmware, and nothing of where it is; `--csv`
-writes the points as CSV too, and `--label` saves a line of text saying what
-was measured.  `plot-phase-noise` draws saved runs, one over another, and
-opens no analyzer; its `--label`, given once for each run, names them anew,
-and its `--integrate` integrates each between two offsets.
+writes the points as CSV too (the spurs are in the JSON file and printed,
+a line each: an offset and a level in dBc), and `--label` saves a line of
+text saying what was measured.  `plot-phase-noise` draws saved runs, one
+over another, and opens no analyzer; its `--label`, given once for each
+run, names them anew, and its `--integrate` integrates each between two
+offsets.
 
 # Testing
 
@@ -1163,8 +1165,8 @@ def _checkphasenoise(args: argparse.Namespace) -> None:
 
 
 def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    """Measure; print the carrier, how many points carry each flag, the
-    cross-checks and the integrals asked for; write the run as JSON, and
+    """Measure; print the carrier, how many points carry each flag, each
+    spur, the cross-checks and the integrals asked for; write the run as JSON, and
     the CSV and the plot asked for."""
     serial_number = analyzer.serial_number()
     settings = phase_noise.Settings(
@@ -1201,6 +1203,11 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     flagged = Counter(flag for point in measurement.points for flag in point.flags)
     for flag in sorted(flagged):
         print(f"{flag}: {flagged[flag]} of {len(measurement.points)} points")
+    for spur in measurement.spurs:
+        print(
+            f"spur at {spur.offset_hz:.1f} Hz: {spur.level_dBc:.1f} dBc,"
+            f" in a {spur.resolution_bandwidth_hz:g} Hz bandwidth"
+        )
     for check in measurement.cross_checks:
         print(
             f"cross-check at {check.offset_hz:.1f} Hz,"
