@@ -568,7 +568,7 @@ def noise_sweep(start: str, stop: str, bandwidth: str, video: str) -> list[str]:
     return [
         f"FA {start}HZ;",
         f"FB {stop}HZ;",
-        "RL -20.0DBM;",
+        "RL -30.0DBM;",
         "AT 10DB;",
         f"RB {bandwidth}HZ;",
         f"VB {video}HZ;",
@@ -684,8 +684,8 @@ def test_measure_normalizes_each_decade_to_the_carriers_level_then() -> None:
     measured = phase_noise.measure(
         spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=10e3
     )
-    assert "RL -20.5DBM;" in resource.written
-    assert "RL -22.0DBM;" in resource.written
+    assert "RL -30.5DBM;" in resource.written
+    assert "RL -32.0DBM;" in resource.written
     # Searched for 10 dB above where it was last found.
     assert "RL -0.5DBM;" in resource.written
     for found in measured.points:
@@ -710,7 +710,7 @@ def test_a_strong_carrier_gets_more_attenuation_and_one_given_is_used() -> None:
     assert resource.written.count("AT AUTO;") == 1
     assert resource.written.count("AT 20DB;") == 5
     assert "RL 15.0DBM;" in resource.written
-    assert "RL -5.0DBM;" in resource.written
+    assert "RL -15.0DBM;" in resource.written
 
     spectrum, resource = source()
     measured = phase_noise.measure(
