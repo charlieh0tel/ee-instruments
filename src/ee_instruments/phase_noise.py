@@ -69,6 +69,17 @@ Each point of the result carries what makes it doubtful:
   before the last decade.  A drifting source reads high or low (the 85671A
   guide, p. 4-1; the seminar, p. 34).
 
+# Cross-check
+
+With `cross_check`, `measure()` also reads the analyzer's own noise marker
+(`SpectrumAnalyzer.read_noise_marker()`) on each decade's trace, after the
+trace is read, `CROSS_CHECK_DECADE_FRACTION` of the way up the decade in the
+log of the offset, and gives it beside this module's figure for the same
+trace points, those the marker averages (`cross_check()`).  The noise
+marker's corrections are the analyzer's, so the difference is a check of
+`LOG_DISPLAY_CORRECTION_DB` and of the noise bandwidth in each resolution
+bandwidth.  The result is the same with it and without.
+
 # Integrals
 
 `integrals()` gives, between two offsets, the noise to carrier ratio
@@ -113,6 +124,7 @@ from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
     CenterSpan,
     Detector,
+    MarkerState,
     SpectrumAnalyzer,
     StartStop,
     Sweep,
@@ -168,6 +180,9 @@ ANALYZER_MARGIN_DB = 10.0
 # around it, dB, taken over this many resolution bandwidths to each side.
 SPUR_CRITERION_DB = 10.0
 SPUR_WINDOW_BANDWIDTHS = 5.0
+# Where on a decade the noise marker is read for the cross-check, as a
+# fraction of the decade in the log of the offset.
+CROSS_CHECK_DECADE_FRACTION = 0.5
 # How many points of the result a decade gives, unless told.
 POINTS_PER_DECADE = 20
 # How far the carrier is put above the reference level, unless told, dB.
@@ -323,6 +338,9 @@ class AnalyzerNoise:
     # division, dB.
     display_range_dB: float
     division_dB: float
+    # How many trace points the noise marker averages, the marker's own
+    # among them.
+    noise_marker_points: int
 
     def noise_bandwidth_hz(self, resolution_bandwidth_hz: float) -> float:
         """The noise bandwidth of a resolution bandwidth."""
@@ -418,6 +436,24 @@ class Point:
 
 
 @dataclass(frozen=True, kw_only=True)
+class CrossCheck:
+    """The noise at one offset by this module and by the analyzer's own
+    noise marker, of the same trace points."""
+
+    offset_hz: float
+    resolution_bandwidth_hz: float
+    # This module's figure: the trace points' mean, corrected.
+    noise_dBc_Hz: float
+    # The noise marker's, against the carrier.
+    marker_dBc_Hz: float
+
+    @property
+    def difference_dB(self) -> float:
+        """This module's figure above the noise marker's."""
+        return self.noise_dBc_Hz - self.marker_dBc_Hz
+
+
+@dataclass(frozen=True, kw_only=True)
 class PhaseNoise:
     """A measurement."""
 
@@ -426,6 +462,8 @@ class PhaseNoise:
     attenuation_dB: int
     # By rising offset.
     points: tuple[Point, ...]
+    # One for each decade, by rising offset, if asked for.
+    cross_checks: tuple[CrossCheck, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -699,6 +737,37 @@ def reduce(
     return points
 
 
+def cross_check(
+    trace: Trace,
+    marker: MarkerState,
+    *,
+    carrier: Carrier,
+    bandwidth_hz: float,
+    noise: AnalyzerNoise,
+) -> CrossCheck:
+    """A noise marker's reading of a decade's trace beside this module's
+    figure for the trace points the marker averages: those about the one
+    nearest the marker's frequency, as many as there are within the trace.
+    Raises ValueError unless both are in dBm."""
+    for unit in (trace.unit, marker.unit):
+        if unit is not AmplitudeUnit.DBM:
+            raise ValueError(f"the analyzer reads in {unit}, not dBm")
+    frequencies = trace.frequencies_hz
+    at = min(
+        range(len(frequencies)),
+        key=lambda index: abs(frequencies[index] - marker.frequency_hz),
+    )
+    side = (noise.noise_marker_points - 1) // 2
+    averaged = trace.amplitudes[max(at - side, 0) : at + side + 1]
+    correction = noise.correction_dB(bandwidth_hz)
+    return CrossCheck(
+        offset_hz=frequencies[at] - carrier.frequency_hz,
+        resolution_bandwidth_hz=bandwidth_hz,
+        noise_dBc_Hz=statistics.fmean(averaged) + correction - carrier.level_dBm,
+        marker_dBc_Hz=marker.amplitude - carrier.level_dBm,
+    )
+
+
 def measure(
     analyzer: SpectrumAnalyzer,
     noise: AnalyzerNoise,
@@ -709,10 +778,13 @@ def measure(
     points_per_decade: int = POINTS_PER_DECADE,
     carrier_offscreen_dB: float = CARRIER_OFFSCREEN_DB,
     attenuation_dB: int | None = None,
+    cross_check_marker: bool = False,
 ) -> PhaseNoise:
     """Preset the analyzer and measure the noise of the carrier near
     `carrier_hz` over whole decades of offset; the analyzer is left as the
-    last sweep set it, in single sweep.
+    last sweep set it, in single sweep.  With `cross_check_marker` the
+    noise marker is read on each decade's trace too, which changes nothing
+    else of the result.
 
     Raises ValueError, before anything is sent, for what `check()` refuses,
     and after the carrier is found for a reference level the analyzer has
@@ -732,7 +804,7 @@ def measure(
     first, fixed = find_carrier(
         analyzer, near_hz=carrier_hz, attenuation_dB=attenuation_dB
     )
-    carrier, points = first, []
+    carrier, points, checks = first, [], []
     for decade_hz in decades(min_offset_hz=min_offset_hz, max_offset_hz=max_offset_hz):
         _take(
             analyzer,
@@ -767,8 +839,9 @@ def measure(
                 attenuation_dB=fixed,
             ),
         )
+        trace = analyzer.trace()
         points += reduce(
-            analyzer.trace(),
+            trace,
             carrier=carrier,
             decade_hz=decade_hz,
             bandwidth_hz=bandwidth_hz,
@@ -778,7 +851,26 @@ def measure(
             points_per_decade=points_per_decade,
             flags=frozenset({Flag.CARRIER_MOVED} if moved else ()),
         )
-    return PhaseNoise(carrier=first, attenuation_dB=fixed, points=tuple(points))
+        if cross_check_marker:
+            offset_hz = decade_hz * DECADE**CROSS_CHECK_DECADE_FRACTION
+            marker = analyzer.read_noise_marker(
+                frequency_hz=carrier.frequency_hz + offset_hz
+            )
+            checks.append(
+                cross_check(
+                    trace,
+                    marker,
+                    carrier=carrier,
+                    bandwidth_hz=bandwidth_hz,
+                    noise=noise,
+                )
+            )
+    return PhaseNoise(
+        carrier=first,
+        attenuation_dB=fixed,
+        points=tuple(points),
+        cross_checks=tuple(checks),
+    )
 
 
 def _power_law_integral(

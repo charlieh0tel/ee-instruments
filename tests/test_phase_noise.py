@@ -20,7 +20,7 @@ from ee_instruments.phase_noise import (
     PhaseNoise,
     Point,
 )
-from ee_instruments.spectrum_analyzer import AmplitudeUnit, Trace
+from ee_instruments.spectrum_analyzer import AmplitudeUnit, MarkerState, Trace
 
 # The bench's analyzer: its sidebands are the improved ones, its displayed
 # noise the early one.
@@ -55,7 +55,9 @@ class FakeSource(Fake8560E):
     """An 8560E with a carrier at its input: a peak search finds the next
     of `carriers`, the last one from then on, and a sweep with the sample
     detector leaves the trace `model` gives, in dBc/Hz against offset,
-    read as the analyzer would read it in the resolution bandwidth set."""
+    read as the analyzer would read it in the resolution bandwidth set.
+    The noise marker reads `model` at its frequency, `marker_error_dB`
+    high."""
 
     def __init__(
         self, model: Callable[[float], float] = vco, level_dBm: float = -10.0
@@ -65,6 +67,9 @@ class FakeSource(Fake8560E):
         # Where each peak search finds the carrier, and at what level.
         self.carriers = [CARRIER_HZ]
         self.levels = [level_dBm]
+        # Where the last peak search found it.
+        self.found = (CARRIER_HZ, level_dBm)
+        self.marker_error_dB = 0.0
         self.answers.update({"AUNITS?": "DBM", "ST?": "1", "SER?": SERIAL})
         self.answers["REV?"] = "971024"
 
@@ -82,7 +87,16 @@ class FakeSource(Fake8560E):
             self.answers["FB?"] = str(center + span / 2)
         # Coupled, the sweep time is still a number.
         self.answers["ST?"] = "1"
+        if header == "MKN":
+            self.answers["MKF?"] = self.answers["MKN?"]
+        if command == "MKNOISE ON":
+            carrier, level = self.found
+            offset = float(self.answers["MKF?"]) - carrier
+            self.answers["MKA?"] = str(
+                level + self.model(offset) + self.marker_error_dB
+            )
         if command == "MKPK HI":
+            self.found = (self.carriers[0], self.levels[0])
             self.answers["MKF?"] = str(self.carriers[0])
             self.answers["MKA?"] = str(self.levels[0])
             if len(self.carriers) > 1:
@@ -94,9 +108,8 @@ class FakeSource(Fake8560E):
 
     def _trace(self) -> list[float]:
         start, stop = float(self.answers["FA?"]), float(self.answers["FB?"])
-        carrier = float(self.answers["MKF?"])
+        carrier, level = self.found
         correction = CORRECTIONS_DB[float(self.answers["RB?"])]
-        level = float(self.answers["MKA?"])
         step = (stop - start) / (TRACE_POINTS - 1)
         return [
             level + self.model(start + at * step - carrier) - correction
@@ -749,6 +762,125 @@ def test_measure_refuses_before_anything_is_sent(
     assert len(resource.written) == sent
 
 
+def marker_at(offset_hz: float, noise_dBc_Hz: float, **changes: object) -> MarkerState:
+    """A noise marker's reading of the carrier's noise at an offset."""
+    arguments: dict[str, object] = {
+        "frequency_hz": CARRIER_HZ + offset_hz,
+        "amplitude": CARRIER.level_dBm + noise_dBc_Hz,
+        "unit": AmplitudeUnit.DBM,
+        **changes,
+    }
+    return MarkerState(**arguments)  # type: ignore[arg-type]
+
+
+def test_a_cross_check_is_of_the_trace_points_the_marker_averages() -> None:
+    trace = decade_trace(10e3, vco)
+    # 15 Hz off a trace point, which are 150 Hz apart, and reading 0.4 dB
+    # under this module.
+    found = phase_noise.cross_check(
+        trace,
+        marker_at(31615.0, vco(31600.0) - 0.4),
+        carrier=CARRIER,
+        bandwidth_hz=300.0,
+        noise=NOISE,
+    )
+    assert found.offset_hz == pytest.approx(31600.0)
+    assert found.resolution_bandwidth_hz == 300.0
+    # The mean over 33 points of a slope is its middle's, but for its
+    # curve.
+    assert found.noise_dBc_Hz == pytest.approx(vco(31600.0), abs=0.02)
+    assert found.marker_dBc_Hz == pytest.approx(vco(31600.0) - 0.4)
+    assert found.difference_dB == pytest.approx(0.4, abs=0.02)
+    # Exactly the 33 points' mean: a trace with one point 33 dB up reads
+    # 1 dB higher where the marker's points take it in, and only there.
+    amplitudes = [-90.0] * TRACE_POINTS
+    amplitudes[160] = -57.0
+    spiked = Trace(
+        start_hz=trace.start_hz,
+        stop_hz=trace.stop_hz,
+        amplitudes=tuple(amplitudes),
+        unit=AmplitudeUnit.DBM,
+    )
+    levels = {
+        at: phase_noise.cross_check(
+            spiked,
+            marker_at(10e3 + 150.0 * at, -100.0),
+            carrier=CARRIER,
+            bandwidth_hz=300.0,
+            noise=NOISE,
+        ).noise_dBc_Hz
+        for at in (143, 144, 176, 177)
+    }
+    assert levels[144] == pytest.approx(levels[143] + 1.0)
+    assert levels[176] == pytest.approx(levels[177] + 1.0)
+    assert levels[143] == pytest.approx(-90.0 + CORRECTIONS_DB[300.0] + 10.0, abs=1e-4)
+
+
+def test_a_cross_check_at_the_traces_end_is_of_the_points_there_are() -> None:
+    trace = decade_trace(1e3, lambda offset_hz: -80.0)
+    for offset_hz in (500.0, 1e3, 10e3, 20e3):
+        found = phase_noise.cross_check(
+            trace,
+            marker_at(offset_hz, -80.0),
+            carrier=CARRIER,
+            bandwidth_hz=100.0,
+            noise=NOISE,
+        )
+        assert found.offset_hz == pytest.approx(min(max(offset_hz, 1e3), 10e3))
+        assert found.noise_dBc_Hz == pytest.approx(-80.0, abs=1e-4)
+        assert found.difference_dB == pytest.approx(0.0, abs=1e-4)
+
+
+def test_a_cross_check_not_in_dbm_is_refused() -> None:
+    with pytest.raises(ValueError, match="reads in V, not dBm"):
+        phase_noise.cross_check(
+            decade_trace(1e3, vco),
+            marker_at(3e3, -70.0, unit=AmplitudeUnit.VOLT),
+            carrier=CARRIER,
+            bandwidth_hz=100.0,
+            noise=NOISE,
+        )
+
+
+def test_measure_reads_the_noise_marker_in_each_decade_if_asked() -> None:
+    spectrum, resource = source()
+    plain = phase_noise.measure(
+        spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=10e6
+    )
+    assert plain.cross_checks == ()
+    assert "MKNOISE ON;" not in resource.written
+    resource = FakeSource()
+    resource.marker_error_dB = -0.3
+    spectrum, resource = source(resource)
+    checked = phase_noise.measure(
+        spectrum,
+        NOISE,
+        carrier_hz=CARRIER_HZ,
+        max_offset_hz=10e6,
+        cross_check_marker=True,
+    )
+    # The result is the same.
+    assert checked.points == plain.points
+    assert checked.carrier == plain.carrier
+    assert [c.resolution_bandwidth_hz for c in checked.cross_checks] == list(
+        BANDWIDTHS_HZ.values()
+    )
+    for check, decade_hz in zip(checked.cross_checks, BANDWIDTHS_HZ, strict=True):
+        # Half way up the decade in the log of the offset, to a trace point.
+        assert check.offset_hz == pytest.approx(decade_hz * 10**0.5, rel=0.005)
+        assert check.noise_dBc_Hz == pytest.approx(vco(check.offset_hz), abs=0.03)
+        assert check.difference_dB == pytest.approx(0.3, abs=0.03)
+    # Each marker is read after its decade's trace and turned off before
+    # the next sweep is set.
+    written = resource.written
+    assert written.count("MKNOISE ON;") == written.count("MKNOISE OFF;") == 5
+    first = written.index("MKNOISE ON;")
+    assert written[first - 1] == "MKN 300000316.22776604HZ;"
+    assert written[first - 3 : first - 1] == ["TRA?;", "AUNITS?;"]
+    off = written.index("MKNOISE OFF;")
+    assert written[off + 1 : off + 4] == [*CHECKED, "CF 300000000.0HZ;"]
+
+
 def measurement(*flags: Flag) -> PhaseNoise:
     """Two decades of the fake source, the second's first point flagged."""
     points = [point(offset, vco(offset)) for offset in (1.2e3, 3e3, 8e3)]
@@ -900,6 +1032,40 @@ def test_cli_takes_si_prefixes_and_its_options(
     assert "RL -30.0DBM;" in written
     assert "AT 20DB;" in written
     assert len(Path(file).read_text(encoding="ascii").splitlines()) == 6
+
+
+def test_cli_prints_the_cross_checks(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    file, checked = tmp_path / "noise.csv", tmp_path / "checked.csv"
+    cli(monkeypatch, str(file), "--carrier", "300M", "--max-offset", "10k")
+    assert "cross-check" not in capsys.readouterr().out
+    resource = cli(
+        monkeypatch,
+        str(checked),
+        "--carrier",
+        "300M",
+        "--max-offset",
+        "10k",
+        "--cross-check",
+    )
+    assert resource.written.count("MKNOISE ON;") == 2
+    assert checked.read_text(encoding="ascii") == file.read_text(encoding="ascii")
+    printed = capsys.readouterr().out.splitlines()
+    # Each at a trace point, where the source is 0.02 dB above what it is
+    # at the frequency asked of the marker, 316.2 Hz and 3162 Hz.
+    assert printed[1:] == [
+        (
+            "cross-check at 316.0 Hz, 10 Hz bandwidth: -49.98 dBc/Hz,"
+            " noise marker -50.00, difference +0.02 dB"
+        ),
+        (
+            "cross-check at 3160.0 Hz, 100 Hz bandwidth: -69.98 dBc/Hz,"
+            " noise marker -70.00, difference +0.02 dB"
+        ),
+    ]
 
 
 def test_cli_prints_the_integrals_and_a_weak_carrier(

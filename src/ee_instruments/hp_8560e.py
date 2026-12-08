@@ -62,7 +62,8 @@ filter (08560-90171, p. 69), by which a decade of offsets from 10 kHz up is
 swept with a thirtieth of its first offset, and the specified
 noise sidebands and displayed average noise of the calibration guide,
 08560-90171, chapter 2 (pp. 67 and 74), which depend on the serial number's
-prefix.  The figures are those of an analyzer without Option 103.
+prefix.  The figures are those of an analyzer without Option 103.  With
+`--cross-check` it reads the noise marker in each decade too.
 
 # Testing
 
@@ -980,6 +981,7 @@ def own_noise(serial_number: str) -> AnalyzerNoise:
         displayed_noise_bandwidth_hz=DISPLAYED_NOISE_BANDWIDTH_HZ,
         display_range_dB=DISPLAY_RANGE_DB,
         division_dB=DIVISION_DB,
+        noise_marker_points=NOISE_MARKER_POINTS,
     )
 
 
@@ -1154,7 +1156,8 @@ def _checkphasenoise(args: argparse.Namespace) -> None:
 
 def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """Measure, write the CSV, print the carrier, how many points carry
-    each flag and the integrals asked for, and draw the plot asked for."""
+    each flag, the cross-checks and the integrals asked for, and draw the
+    plot asked for."""
     noise = own_noise(analyzer.serial_number())
     model = analyzer.identity().split(SEPARATOR)[0]
     instrument = f"{model}, firmware {analyzer.firmware_revision()}"
@@ -1167,6 +1170,7 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         points_per_decade=args.points_per_decade,
         carrier_offscreen_dB=args.carrier_offscreen,
         attenuation_dB=args.attenuation,
+        cross_check_marker=args.cross_check,
     )
     args.file.write_text(phase_noise.as_csv(measurement), encoding="ascii")
     carrier = measurement.carrier
@@ -1180,6 +1184,13 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     flagged = Counter(flag for point in measurement.points for flag in point.flags)
     for flag in sorted(flagged):
         print(f"{flag}: {flagged[flag]} of {len(measurement.points)} points")
+    for check in measurement.cross_checks:
+        print(
+            f"cross-check at {check.offset_hz:.1f} Hz,"
+            f" {check.resolution_bandwidth_hz:g} Hz bandwidth:"
+            f" {check.noise_dBc_Hz:.2f} dBc/Hz, noise marker"
+            f" {check.marker_dBc_Hz:.2f}, difference {check.difference_dB:+.2f} dB"
+        )
     integrated = None
     if args.integrate is not None:
         low_hz, high_hz = args.integrate
@@ -1352,6 +1363,12 @@ def main(argv: list[str] | None = None) -> int:
         metavar=("LOW_HZ", "HIGH_HZ"),
         help="print the noise/carrier ratio, phase jitter and residual FM"
         " between two offsets",
+    )
+    verb.add_argument(
+        "--cross-check",
+        action="store_true",
+        help="read the analyzer's noise marker in each decade too, and print it"
+        " beside this command's figure for the same trace points",
     )
     verb.add_argument(
         "--plot",
