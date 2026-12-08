@@ -64,7 +64,8 @@ noise sidebands and displayed average noise of the calibration guide,
 08560-90171, chapter 2 (pp. 67 and 74), which depend on the serial number's
 prefix.  The figures are those of an analyzer without Option 103.  With
 `--cross-check` it reads the noise marker in each decade too.  It writes the
-run as a JSON file (`phase_noise_file`), which says of the analyzer its
+run as a JSON file (`phase_noise_file`), each decade's trace in it as the
+analyzer gave it, which says of the analyzer its
 identity, serial number and firmware, and nothing of where it is; `--csv`
 writes the points as CSV too (the spurs are in the JSON file and printed,
 a line each: an offset and a level in dBc), and `--label` saves a line of

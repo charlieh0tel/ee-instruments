@@ -18,7 +18,9 @@ The file is JSON, an object of:
                   first), carrier (as found just before it),
                   resolution_bandwidth_hz, video_bandwidth_hz,
                   reference_level_dBm, sweep_time_s (as the analyzer had
-                  it), flags (the decade's)
+                  it), flags (the decade's), trace (as the analyzer gave
+                  it: start_hz, stop_hz, unit, amplitudes, evenly spaced
+                  from the one frequency to the other)
     points        the result, by rising offset, a point a line: offset_hz,
                   noise_dBc_Hz (null where every trace point was a
                   spur's), resolution_bandwidth_hz, trace_points,
@@ -39,6 +41,9 @@ The file is JSON, an object of:
 
 A flag is one of `phase_noise.Flag`'s values; flags are listed in order.
 Nothing in the file names a computer or an instrument's address.
+
+A decade's trace is what its points and the spurs are worked out from, so
+the file has what `phase_noise.reduce_run()` needs to work them out again.
 
 `as_json()` writes a `phase_noise.Run` and `parse()` reads one back, the
 same: a number is written so that it reads back exactly.  `difference_dB`
@@ -69,6 +74,7 @@ from ee_instruments.phase_noise import (
     Settings,
     Spur,
 )
+from ee_instruments.spectrum_analyzer import AmplitudeUnit, Trace
 
 FORMAT = "ee-instruments phase noise"
 # JSON text of a value; a number that is not finite is refused, as JSON has
@@ -100,6 +106,12 @@ def as_json(run: Run) -> str:
             "reference_level_dBm": decade.reference_level_dBm,
             "sweep_time_s": decade.sweep_time_s,
             "flags": _flags(decade.flags),
+            "trace": {
+                "start_hz": decade.trace.start_hz,
+                "stop_hz": decade.trace.stop_hz,
+                "unit": str(decade.trace.unit),
+                "amplitudes": list(decade.trace.amplitudes),
+            },
         }
         for decade in measurement.decades
     ]
@@ -210,13 +222,16 @@ def _string(table: dict[str, Any], key: str, where: str) -> str:
     return value
 
 
-def _number(table: dict[str, Any], key: str, where: str) -> float:
-    value = table[key]
+def _finite(value: object, what: str) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(f"{where} {key} is not a number: {value!r}")
+        raise ValueError(f"{what} is not a number: {value!r}")
     if not math.isfinite(value):
-        raise ValueError(f"{where} {key} is not finite: {value!r}")
+        raise ValueError(f"{what} is not finite: {value!r}")
     return float(value)
+
+
+def _number(table: dict[str, Any], key: str, where: str) -> float:
+    return _finite(table[key], f"{where} {key}")
 
 
 def _whole(table: dict[str, Any], key: str, where: str) -> int:
@@ -273,6 +288,24 @@ def _parse_settings(value: object) -> Settings:
     )
 
 
+def _parse_trace(value: object, where: str) -> Trace:
+    table = _table(value, where, ("start_hz", "stop_hz", "unit", "amplitudes"))
+    try:
+        unit = AmplitudeUnit(_string(table, "unit", where))
+    except ValueError as error:
+        raise ValueError(f"{where} unit: {error}") from error
+    amplitudes = _rows(table["amplitudes"], f"{where} amplitudes")
+    return Trace(
+        start_hz=_number(table, "start_hz", where),
+        stop_hz=_number(table, "stop_hz", where),
+        amplitudes=tuple(
+            _finite(amplitude, f"{where} amplitude {at}")
+            for at, amplitude in enumerate(amplitudes, start=1)
+        ),
+        unit=unit,
+    )
+
+
 def _parse_decade(value: object, where: str) -> Decade:
     table = _table(
         value,
@@ -285,6 +318,7 @@ def _parse_decade(value: object, where: str) -> Decade:
             "reference_level_dBm",
             "sweep_time_s",
             "flags",
+            "trace",
         ),
     )
     return Decade(
@@ -295,6 +329,7 @@ def _parse_decade(value: object, where: str) -> Decade:
         reference_level_dBm=_number(table, "reference_level_dBm", where),
         sweep_time_s=_number(table, "sweep_time_s", where),
         flags=_parse_flags(table, where),
+        trace=_parse_trace(table["trace"], f"{where} trace"),
     )
 
 
