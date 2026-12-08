@@ -110,7 +110,9 @@ analyzer lists an error for, and those before it stay defined.  The
 firmware is reported to replace a function of the same name (not in the
 manual).  The functions of HP's 85671A and 85672A utilities define their
 variables, arrays and keys when run (`PH_SETUP`, `SP_SETUP`; 85671-90010,
-chapter 1), so the order of a load does not matter.
+chapter 1), so the order of a load does not matter.  Their functions,
+278 of 96 850 bytes, are in
+third_party/hp/Phase_Noise_and_Spur_Measurement_Utilities_Firmware_EPROM_A/dlp/.
 
 The manual has no query for a function's text, so a module's functions
 cannot be saved through HP-IB: only to a memory card (`CARDSTORE`,

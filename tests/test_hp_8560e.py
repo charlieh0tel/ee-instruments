@@ -1782,3 +1782,19 @@ def test_cli_setclock_is_the_computers_time_unless_told(
         tzinfo=before.tzinfo
     )
     assert before <= sent <= after
+
+
+# The functions of HP's 85671A and 85672A utilities, a file each.
+UTILITIES = (
+    Path(__file__).parents[1]
+    / "third_party/hp/Phase_Noise_and_Spur_Measurement_Utilities_Firmware_EPROM_A/dlp"
+)
+
+
+def test_every_function_of_the_utilities_is_sent_and_they_fit_the_module() -> None:
+    functions = read_functions([UTILITIES])
+    assert len(functions) == 278
+    for function in functions:
+        text = (UTILITIES / f"{function.name}.dlp").read_bytes().decode("ascii")
+        assert definition(function) == f"FUNCDEF {function.name},@{text}@;"
+    assert sum(len(function.text) for function in functions) < MODULE_BYTES
