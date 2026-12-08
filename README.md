@@ -261,7 +261,8 @@ trigger window is derived, what was verified on the scope) and
     memory card, every one unless told; the card is the only way to keep
     a copy of them (the module has no query for a function's text).  A
     card written by module firmware 910116 or later cannot be read by an
-    earlier module
+    earlier module.  `card-load FILE...` copies files from the card to
+    the module
   - `set-clock [WHEN]` sets the module's clock, to the computer's
     local time unless told (`2026-12-08T14:30:00`); `date` prints its
     date (the module has no query for the time)

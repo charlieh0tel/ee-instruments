@@ -157,7 +157,9 @@ first (p. 4-45); `card_files()` refuses, before anything is sent, a name
 longer than 9 and names that would be one file.  So a function of 10 to
 16 characters cannot be copied under its own name.  A card written by a
 module of firmware 910116 or later cannot be read by a module of earlier
-firmware (pp. 4-43 and 4-45).
+firmware (pp. 4-43 and 4-45).  `card_load()` copies files from the card
+to the module's memory (`CARDLOAD %NAME.DLP%;`, p. 4-43) and stops
+likewise.
 
 The module's errors are 800 to 899 (p. 1-18).  One listed when the
 connection opened is passed over from then on, as a hardware error is, so
@@ -686,8 +688,10 @@ DATE = "TIMEDATE?;"
 DATE_DIGITS = 6
 CLOCK_YEARS = range(2000, 2100)
 
-# Copies a file from the module's memory to its card (p. 4-45).
+# Copies a file from the module's memory to its card (p. 4-45), and from
+# the card to the memory (p. 4-43).
 CARD_STORE = "CARDSTORE"
+CARD_LOAD = "CARDLOAD"
 # What delimits a card file's name: the manual's examples' (p. 4-43).
 CARD_DELIMITER = "%"
 # The characters of a name a card file keeps (LIF, p. 4-45).
@@ -1604,6 +1608,20 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         self._copy_card(CARD_STORE, files)
         return files
 
+    def card_load(self, *, files: Collection[str]) -> None:
+        """Copy files from the module's memory card to its memory
+        (`CARDLOAD`, 85620-90041, p. 4-43), in the order given.  Each is
+        `NAME.DLP`, or `NAME.LIM` or `NAME.LMT` for a limit line, as
+        `catalog(card=True)` gives it, the name 1 to 9 characters.  What
+        the module does with one of the same name in its memory is not in
+        the manual.  A card written by a module of firmware 910116 or
+        later cannot be read by a module of earlier firmware (p. 4-43).
+        Raises ValueError, before anything is sent, for what
+        `card_files()` refuses; `NoModule` without a module;
+        `InstrumentError` as `_copy_card()` does, as for no card (851) or
+        a file not on it (855, p. 1-19)."""
+        self._copy_card(CARD_LOAD, card_files(files))
+
 
 def _described(code: int) -> str:
     """An error code as errors() gives it: a card's with what it is."""
@@ -1857,6 +1875,15 @@ def _cardstore(analyzer: HP8560E, args: argparse.Namespace) -> None:
     each card file written."""
     for file in analyzer.card_store(names=args.names or None):
         print(file)
+
+
+def _checkcardload(args: argparse.Namespace) -> None:
+    """Refuse, before the analyzer is opened, files that are none."""
+    card_files(args.files)
+
+
+def _cardload(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    analyzer.card_load(files=args.files)
 
 
 def _date(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -2162,6 +2189,19 @@ def main(argv: list[str] | None = None) -> int:
         " and limit line)",
     )
     verb.set_defaults(act=_cardstore, check=_checkcardstore)
+    verb = verbs.add_parser(
+        "card-load",
+        help="copy files from the mass memory module's memory card to its"
+        " memory; it stops at the first one refused",
+    )
+    verb.add_argument(
+        "files",
+        nargs="+",
+        metavar="FILE",
+        help="NAME.DLP or NAME.LIM, as catalog --card prints it, the name 1 to 9"
+        " characters",
+    )
+    verb.set_defaults(act=_cardload, check=_checkcardload)
     verb = verbs.add_parser(
         "date",
         help="print the date of the mass memory module's clock; it has no"
