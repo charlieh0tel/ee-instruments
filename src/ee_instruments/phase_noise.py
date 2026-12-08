@@ -45,8 +45,30 @@ seminar's worksheet, p. 30), where the correction is
 - `+ LOG_DISPLAY_CORRECTION_DB`, 2.5 dB: an envelope detector after a log
   amplifier, smoothed, reads random noise that much low (the seminar, p. 30).
 
-The 601 points of a decade are averaged, in dB as the video filter averaged
-them, into bins evenly spaced in log offset; a bin's offset is the geometric
+# Averaged sweeps
+
+The video bandwidth smooths the trace less through some filters
+(`Filter.smoothed`).  Through the others, the 8560E's digital ones, a trace
+point scatters 3.5 dB rms from sweep to sweep with a 10 Hz bandwidth and
+2.3 dB with 100 Hz, where single samples of noise scatter 5.6 dB, and
+neighboring points are alike, so a peak of the noise in one sweep is like a
+weak signal.  A decade swept with such a filter is swept `AVERAGED_SWEEPS`
+times, and its trace is the mean of the sweeps' in power, point by point
+(`average()`): by this module, of single sweeps, not by the analyzer's
+video averaging.  Every sweep's trace is kept.
+
+The mean in dB of readings of noise on the log display is 2.5 dB under the
+dB of the noise's power, however much the video filter smoothed each
+reading.  The dB of a mean of readings' powers is under it by less, and by
+how much depends on how the readings scatter: 0.28 dB for 8 single samples,
+1.3 dB and 2.0 dB of the bench's two bandwidths, and from 1.2 dB to 2.0 dB
+along the one trace of its 10 Hz one.  So a decade's noise is not taken from its
+trace where that is a mean in power: a bin's noise is the mean in dB of its
+trace points in every sweep, with the 2.5 dB.  The decade's trace, the mean
+in power, is what its spurs are found in and their levels are of.
+
+The 601 points of a decade's sweeps are averaged, in dB as the video filter
+averaged them, into bins evenly spaced in log offset; a bin's offset is the geometric
 mean of its points', which is where a power law has the bin's mean.  The
 trace points of a discrete signal are no noise and are left out
 (`spur_points()`); a bin left with none has no noise value, and stays in the
@@ -82,6 +104,14 @@ as one signal, and of each the highest point: its offset from the carrier and
 its level against the carrier's in dBc, with none of the corrections for
 noise.
 
+The criterion is of a decade's trace, the mean of its sweeps.  In one sweep
+of single samples a point in a thousand is 10 dB over the median, and with
+the points of a digital bandwidth's trace alike over a few, a third of such
+sweeps have one: it has the filter's shape, and is not to be told from a
+weak signal.  The mean of 8 sweeps' powers is 10 dB over its median less
+than once in 10^20 points, and less often yet where each sweep is partly
+smoothed.
+
 A spur's level is the trace point's: a signal between two trace points
 reads low by what the filter passes less there, under 1 dB with the trace
 points half a bandwidth apart or nearer.
@@ -108,7 +138,9 @@ log of the offset, and gives it beside this module's figure for the same
 trace points, those the marker averages (`cross_check()`).  The noise
 marker's corrections are the analyzer's, so the difference is a check of
 `LOG_DISPLAY_CORRECTION_DB` and of the noise bandwidth in each resolution
-bandwidth.  The result is the same with it and without.
+bandwidth.  Of a decade of several sweeps the marker and this module's
+figure are of the last sweep, as one sweep is corrected.  The result is the
+same with it and without.
 
 # Results
 
@@ -203,6 +235,11 @@ RESOLUTION_PER_VIDEO_BANDWIDTH = 10.0
 # What a log display with an envelope detector reads random noise low by,
 # dB (the seminar, p. 30).
 LOG_DISPLAY_CORRECTION_DB = 2.5
+# How many sweeps a decade is the mean of, where the video bandwidth does
+# not smooth its trace enough.  The mean of 8 single samples is 1.6 dB rms,
+# as a smoothed trace is, and one 10 dB over the median of those around it
+# is then not to be met.
+AVERAGED_SWEEPS = 8
 # The spans the carrier is searched over, widest first; the last is the one
 # it is found again in before each decade.
 SEARCH_SPANS_HZ = (1e6, 100e3, 10e3, 1e3)
@@ -380,6 +417,9 @@ class Filter:
 
     # How many synchronously tuned poles; None is a Gaussian filter.
     poles: int | None
+    # Whether the video bandwidth smooths a trace taken through it enough
+    # that a peak of its noise is not taken for a signal.
+    smoothed: bool
 
     def response_dB(self, bandwidths: float) -> float:
         """What the filter passes of a signal `bandwidths` 3 dB bandwidths
@@ -426,9 +466,19 @@ class AnalyzerNoise:
                 return factor * resolution_bandwidth_hz
         raise ValueError(f"no noise bandwidth for {resolution_bandwidth_hz} Hz")
 
+    def sweeps(self, resolution_bandwidth_hz: float) -> int:
+        """How many sweeps a decade swept with a resolution bandwidth is the
+        mean of: `AVERAGED_SWEEPS` where the video bandwidth does not smooth
+        the trace enough, and otherwise one."""
+        for least_hz, shape in self.filters:
+            if resolution_bandwidth_hz >= least_hz:
+                return 1 if shape.smoothed else AVERAGED_SWEEPS
+        raise ValueError(f"no filter shape for {resolution_bandwidth_hz} Hz")
+
     def correction_dB(self, resolution_bandwidth_hz: float) -> float:
         """What is added to a noise reading in dBm, taken in a resolution
-        bandwidth on the log display, to give dBm in 1 Hz."""
+        bandwidth on the log display and smoothed or averaged in dB, to give
+        dBm in 1 Hz."""
         bandwidth_hz = self.noise_bandwidth_hz(resolution_bandwidth_hz)
         return LOG_DISPLAY_CORRECTION_DB - DB_PER_LOG10 * math.log10(bandwidth_hz)
 
@@ -545,6 +595,39 @@ class Spur:
     resolution_bandwidth_hz: float
 
 
+def average(traces: Sequence[Trace]) -> Trace:
+    """The mean of sweeps' traces in power, point by point; of one, itself.
+    Raises ValueError for none, for traces not in dBm, or for traces not of
+    the same frequencies and points."""
+    if not traces:
+        raise ValueError("no trace to average")
+    first = traces[0]
+    if len(traces) == 1:
+        return first
+    for trace in traces:
+        if trace.unit is not AmplitudeUnit.DBM:
+            raise ValueError(f"a trace is in {trace.unit}, not dBm")
+        if (trace.start_hz, trace.stop_hz, len(trace.amplitudes)) != (
+            first.start_hz,
+            first.stop_hz,
+            len(first.amplitudes),
+        ):
+            raise ValueError("the traces are not of the same sweep")
+    return Trace(
+        start_hz=first.start_hz,
+        stop_hz=first.stop_hz,
+        amplitudes=tuple(
+            DB_PER_LOG10
+            * math.log10(
+                math.fsum(10.0 ** (level / DB_PER_LOG10) for level in levels)
+                / len(levels)
+            )
+            for levels in zip(*(trace.amplitudes for trace in traces), strict=True)
+        ),
+        unit=first.unit,
+    )
+
+
 @dataclass(frozen=True, kw_only=True)
 class Decade:
     """How one decade of offsets was swept."""
@@ -562,8 +645,13 @@ class Decade:
     # What is on each of its points for the decade's sake: the carrier
     # having moved.
     flags: frozenset[Flag]
-    # As the analyzer gave it: what the decade's points and spurs are of.
-    trace: Trace
+    # Each sweep's trace as the analyzer gave it, in the order swept.
+    traces: tuple[Trace, ...]
+
+    @property
+    def trace(self) -> Trace:
+        """What the decade's points and spurs are of: the sweeps' mean."""
+        return average(self.traces)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -946,15 +1034,21 @@ def reduce(
     noise: AnalyzerNoise,
     points_per_decade: int = POINTS_PER_DECADE,
     flags: frozenset[Flag] = frozenset(),
+    sweeps: Sequence[Trace] = (),
 ) -> list[Point]:
     """A decade's trace, taken with a resolution bandwidth, as points of
-    the result, each also carrying `flags`.  A bin no trace point falls in
+    the result, each also carrying `flags`.  Where the trace is the mean
+    of `sweeps`, a point's noise is the mean in dB of its trace points in
+    each of them, and the trace is what the spurs and the display's top
+    and bottom are of.  A bin no trace point falls in
     gives no point; one whose trace points are all a spur's, by
     `spur_points()`, gives a point without a noise value.  Raises ValueError
     for a trace that is not in dBm."""
     if trace.unit is not AmplitudeUnit.DBM:
         raise ValueError(f"the trace is in {trace.unit}, not dBm")
-    correction = noise.correction_dB(bandwidth_hz) - carrier.level_dBm
+    to_1_hz = noise.correction_dB(bandwidth_hz)
+    readings = sweeps or (trace,)
+    correction = to_1_hz - carrier.level_dBm
     spurious = spur_points(
         trace,
         find_spurs(trace, carrier=carrier, bandwidth_hz=bandwidth_hz),
@@ -981,7 +1075,9 @@ def reduce(
         )
         level = None
         if averaged:
-            level = statistics.fmean(trace.amplitudes[at] for at in averaged)
+            level = statistics.fmean(
+                sweep.amplitudes[at] for sweep in readings for at in averaged
+            )
             level += correction
         own = noise.own_dBc_Hz(
             offset_hz,
@@ -994,7 +1090,7 @@ def reduce(
             found.add(Flag.SPUR)
         # The carrier through the skirt reads as its level there does.
         skirt = noise.skirt_dB(bandwidth_hz, offsets[members[0]])
-        skirt += noise.correction_dB(bandwidth_hz)
+        skirt += to_1_hz
         if level is not None and level - own < ANALYZER_MARGIN_DB:
             found.add(Flag.ANALYZER_NOISE)
         if level is not None and level - skirt < SKIRT_MARGIN_DB:
@@ -1055,8 +1151,9 @@ def _reduce_decade(
     points_per_decade: int,
 ) -> tuple[list[Point], list[Spur]]:
     """The points and the spurs of a decade's trace."""
+    trace = decade.trace
     points = reduce(
-        decade.trace,
+        trace,
         carrier=decade.carrier,
         decade_hz=decade.offset_hz,
         bandwidth_hz=decade.resolution_bandwidth_hz,
@@ -1065,11 +1162,10 @@ def _reduce_decade(
         noise=noise,
         points_per_decade=points_per_decade,
         flags=decade.flags,
+        sweeps=decade.traces,
     )
     found = find_spurs(
-        decade.trace,
-        carrier=decade.carrier,
-        bandwidth_hz=decade.resolution_bandwidth_hz,
+        trace, carrier=decade.carrier, bandwidth_hz=decade.resolution_bandwidth_hz
     )
     return points, found
 
@@ -1175,7 +1271,11 @@ def measure(
         _take(analyzer, sweep)
         assert sweep.video_bandwidth_hz is not None
         sweep_time_s = analyzer.sweep().sweep_time_s
-        trace = analyzer.trace()
+        traces = [analyzer.trace()]
+        for _ in range(1, noise.sweeps(bandwidth_hz)):
+            analyzer.take_sweep()
+            traces.append(analyzer.trace())
+        trace = traces[-1]
         decade = Decade(
             offset_hz=decade_hz,
             carrier=carrier,
@@ -1184,7 +1284,7 @@ def measure(
             reference_level_dBm=reference_level,
             sweep_time_s=sweep_time_s,
             flags=frozenset({Flag.CARRIER_MOVED} if moved else ()),
-            trace=trace,
+            traces=tuple(traces),
         )
         swept.append(decade)
         reduced, found = _reduce_decade(

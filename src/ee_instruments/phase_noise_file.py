@@ -18,9 +18,10 @@ The file is JSON, an object of:
                   first), carrier (as found just before it),
                   resolution_bandwidth_hz, video_bandwidth_hz,
                   reference_level_dBm, sweep_time_s (as the analyzer had
-                  it), flags (the decade's), trace (as the analyzer gave
-                  it: start_hz, stop_hz, unit, amplitudes, evenly spaced
-                  from the one frequency to the other)
+                  it), flags (the decade's), traces (each sweep's as the
+                  analyzer gave it, a line each: start_hz, stop_hz, unit,
+                  amplitudes, evenly spaced from the one frequency to the
+                  other)
     points        the result, by rising offset, a point a line: offset_hz,
                   noise_dBc_Hz (null where every trace point was a
                   spur's), resolution_bandwidth_hz, trace_points,
@@ -42,8 +43,9 @@ The file is JSON, an object of:
 A flag is one of `phase_noise.Flag`'s values; flags are listed in order.
 Nothing in the file names a computer or an instrument's address.
 
-A decade's trace is what its points and the spurs are worked out from, so
-the file has what `phase_noise.reduce_run()` needs to work them out again.
+A decade's points and the spurs are worked out from its sweeps' traces, their
+mean in power where there are several, so the file has what
+`phase_noise.reduce_run()` needs to work them out again.
 
 `as_json()` writes a `phase_noise.Run` and `parse()` reads one back, the
 same: a number is written so that it reads back exactly.  `difference_dB`
@@ -93,8 +95,8 @@ def _flags(flags: frozenset[Flag]) -> list[str]:
 
 
 def as_json(run: Run) -> str:
-    """The file's text: a key a line, and a decade, a point and a
-    cross-check a line."""
+    """The file's text: a key a line; a point, a spur and a cross-check a
+    line; a decade a line and each of its sweeps' traces a line after."""
     measurement, settings = run.measurement, run.settings
     carrier_hz = measurement.carrier.frequency_hz
     decades = [
@@ -106,13 +108,20 @@ def as_json(run: Run) -> str:
             "reference_level_dBm": decade.reference_level_dBm,
             "sweep_time_s": decade.sweep_time_s,
             "flags": _flags(decade.flags),
-            "trace": {
-                "start_hz": decade.trace.start_hz,
-                "stop_hz": decade.trace.stop_hz,
-                "unit": str(decade.trace.unit),
-                "amplitudes": list(decade.trace.amplitudes),
-            },
         }
+        for decade in measurement.decades
+    ]
+    # Each decade's sweeps' traces, to go a line each after its line.
+    traces = [
+        [
+            {
+                "start_hz": trace.start_hz,
+                "stop_hz": trace.stop_hz,
+                "unit": str(trace.unit),
+                "amplitudes": list(trace.amplitudes),
+            }
+            for trace in decade.traces
+        ]
         for decade in measurement.decades
     ]
     points = [
@@ -184,8 +193,14 @@ def as_json(run: Run) -> str:
         "attenuation_dB": measurement.attenuation_dB,
     }
     lines = [f" {_dumps(key)}: {_dumps(value)}," for key, value in header.items()]
+    swept = []
+    for decade, sweeps in zip(decades, traces, strict=True):
+        listed = ",\n".join(f"   {_dumps(trace)}" for trace in sweeps)
+        swept.append(f'  {_dumps(decade)[:-1]}, "traces": [\n{listed}\n  ]}}')
+    lines.append(
+        ' "decades": [\n' + ",\n".join(swept) + "\n ]," if swept else ' "decades": [],'
+    )
     for key, rows in (
-        ("decades", decades),
         ("points", points),
         ("spurs", spurs),
         ("cross_checks", cross_checks),
@@ -318,7 +333,7 @@ def _parse_decade(value: object, where: str) -> Decade:
             "reference_level_dBm",
             "sweep_time_s",
             "flags",
-            "trace",
+            "traces",
         ),
     )
     return Decade(
@@ -329,7 +344,10 @@ def _parse_decade(value: object, where: str) -> Decade:
         reference_level_dBm=_number(table, "reference_level_dBm", where),
         sweep_time_s=_number(table, "sweep_time_s", where),
         flags=_parse_flags(table, where),
-        trace=_parse_trace(table["trace"], f"{where} trace"),
+        traces=tuple(
+            _parse_trace(row, f"{where} trace {at}")
+            for at, row in enumerate(_rows(table["traces"], f"{where} traces"), 1)
+        ),
     )
 
 
