@@ -122,6 +122,14 @@ lines and variables with the functions (`DISPOSE ALL`, p. 4-64).  Neither
 asks, and nothing brings back what is deleted.  The utilities delete what
 is theirs with a function of their own (`PH_REMOVE`; 85671-90010, p. 1-8).
 
+The module has a clock.  `set_clock()` sets its date and its time
+(`SETDATE MMDDYY;`, p. 4-164, and `SETTIME HHMMSS;`, 24-hour, p. 4-166);
+`read_date()` reads the date (`TIMEDATE?`, p. 4-182, answered as MMDDYY).
+The manual has no query for the time.  The year is two digits: one from
+2000 to 2099 is sent as its last two, any other is refused, and the two
+read are taken for a year from 2000.  What the module's clock makes of
+them, as for a leap year, is not known.
+
 The module's errors are 800 to 899 (p. 1-18).  One listed when the
 connection opened is passed over from then on, as a hardware error is, so
 a method that changes what the module holds raises `InstrumentError`
@@ -177,7 +185,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Self, TypeVar
 
@@ -658,6 +666,16 @@ DISPOSE_KEYWORDS = frozenset({"ALL", "ONEOS"})
 # kind, which keeps DISPOSE to that kind (table 4-3).
 DISPOSED = re.compile(r"[A-Z0-9_]{1,16}(\.\d{12})?(\.(TRC|VAR|DLP|LIM))?")
 
+# Set the module's clock: the date as MMDDYY (p. 4-164) and the time as
+# HHMMSS, 24-hour (p. 4-166).
+SET_DATE = "SETDATE"
+SET_TIME = "SETTIME"
+# Answered with the date as MMDDYY (p. 4-182).
+DATE = "TIMEDATE?;"
+# The digits of a date, and the years its two of the year are taken for.
+DATE_DIGITS = 6
+CLOCK_YEARS = range(2000, 2100)
+
 
 class NoModule(InstrumentError):
     """No mass memory module is fitted: the analyzer listed a programming
@@ -773,6 +791,22 @@ def definition(function: Function) -> str:
         f"{DEFINE_FUNCTION} {function.name},{delimiter}{function.text}{delimiter}"
         f"{TERMINATOR}"
     )
+
+
+def parse_date(answer: str) -> date:
+    """TIMEDATE?'s answer, MMDDYY, a leading zero there or not; the year
+    is taken to be one of CLOCK_YEARS.  Raises ValueError for an answer
+    that is no date."""
+    text = answer.strip()
+    if not text.isascii() or not text.isdigit() or len(text) > DATE_DIGITS:
+        raise ValueError(f"not a date as MMDDYY: {answer!r}")
+    digits = text.zfill(DATE_DIGITS)
+    try:
+        return date(
+            CLOCK_YEARS.start + int(digits[4:]), int(digits[:2]), int(digits[2:4])
+        )
+    except ValueError as error:
+        raise ValueError(f"not a date as MMDDYY: {answer!r}") from error
 
 
 def parse_catalog(answer: str) -> Catalog:
@@ -1346,17 +1380,18 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
                 ) from error
             logger.info("%s: defined %s", self.resource_name, function.name)
 
-    def _change_module(self, command: str, context: str) -> None:
-        """Send a command that changes what the module holds, wait and
-        check.  Raises `NoModule` without a module; `InstrumentError`,
-        before the command is sent, if a module error was listed when the
-        connection opened, and after it, with context, if the analyzer
-        lists an error."""
+    def _change_module(self, *commands: str) -> None:
+        """Send each command that changes what the module holds, wait
+        and check.  Raises `NoModule` without a module; `InstrumentError`,
+        before any command is sent, if a module error was listed when the
+        connection opened, and after the first command the analyzer lists
+        an error for, which it names."""
         self._select_module()
         self._check_module_errors()
-        self.write(command)
-        self.wait()
-        self.check_errors(context)
+        for command in commands:
+            self.write(command)
+            self.wait()
+            self.check_errors(f"{command} refused")
 
     def dispose(self, *, name: str) -> None:
         """Delete what the module stores under a name (`DISPOSE`,
@@ -1370,15 +1405,41 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         the module has not (810)."""
         if DISPOSED.fullmatch(name) is None or name in DISPOSE_KEYWORDS:
             raise ValueError(f"not a name to dispose of: {name!r}")
-        self._change_module(
-            f"{DISPOSE} {name}{TERMINATOR}", f"{DISPOSE} {name} refused"
-        )
+        self._change_module(f"{DISPOSE} {name}{TERMINATOR}")
 
     def dispose_all(self) -> None:
         """Delete everything the module's memory stores: functions,
         variables, traces and limit lines (`DISPOSE ALL`, 85620-90041,
         p. 4-64).  Raises as `dispose()` does."""
-        self._change_module(DISPOSE_ALL, f"{DISPOSE_ALL} refused")
+        self._change_module(DISPOSE_ALL)
+
+    def set_clock(self, *, when: datetime) -> None:
+        """Set the module's clock to a date and a time of day, as they
+        stand in `when` (`SETDATE`, 85620-90041, p. 4-164, then `SETTIME`,
+        p. 4-166).  Raises ValueError, before anything is sent, for a year
+        not in CLOCK_YEARS: the module takes two digits of it; `NoModule`
+        without a module; `InstrumentError` if the analyzer lists an
+        error."""
+        if when.year not in CLOCK_YEARS:
+            raise ValueError(
+                f"year {when.year} not from {CLOCK_YEARS.start} to"
+                f" {CLOCK_YEARS[-1]}: the module's clock has two digits of it"
+            )
+        self._change_module(
+            f"{SET_DATE} {when:%m%d%y}{TERMINATOR}",
+            f"{SET_TIME} {when:%H%M%S}{TERMINATOR}",
+        )
+
+    def read_date(self) -> date:
+        """The date of the module's clock (`TIMEDATE?`, 85620-90041,
+        p. 4-182), its year taken to be one of CLOCK_YEARS.  The manual
+        has no query for the time.  Raises `NoModule` without a module;
+        ValueError for an answer that is no date."""
+        answer = self._module_query(DATE)
+        try:
+            return parse_date(answer)
+        except ValueError as error:
+            raise ValueError(f"{self.resource_name}: {DATE} {error}") from error
 
 
 def _described(code: int) -> str:
@@ -1616,6 +1677,15 @@ def _dispose(analyzer: HP8560E, args: argparse.Namespace) -> None:
 
 def _disposeall(analyzer: HP8560E, args: argparse.Namespace) -> None:
     analyzer.dispose_all()
+
+
+def _date(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    print(analyzer.read_date().isoformat())
+
+
+def _setclock(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """To the time given, or the computer's local time."""
+    analyzer.set_clock(when=args.when or datetime.now().astimezone())
 
 
 def _checkphasenoise(args: argparse.Namespace) -> None:
@@ -1890,6 +1960,24 @@ def main(argv: list[str] | None = None) -> int:
         " back",
     )
     verb.set_defaults(act=_disposeall)
+    verb = verbs.add_parser(
+        "date",
+        help="print the date of the mass memory module's clock; it has no"
+        " query for the time",
+    )
+    verb.set_defaults(act=_date)
+    verb = verbs.add_parser(
+        "set-clock", help="set the mass memory module's clock, date and time"
+    )
+    verb.add_argument(
+        "when",
+        nargs="?",
+        type=datetime.fromisoformat,
+        metavar="WHEN",
+        help="as 2026-12-08T14:30:00, of a year from 2000 to 2099 (default:"
+        " the computer's local time)",
+    )
+    verb.set_defaults(act=_setclock)
     verb = verbs.add_parser(
         "measure-phase-noise",
         help="preset, measure a carrier's single-sideband noise against offset"
