@@ -252,6 +252,9 @@ trigger window is derived, what was verified on the scope) and
     decade; `--csv FILE` writes the points as CSV too; `--plot FILE` (a PNG
     or an SVG; the `plot` extra):
     `uv run hp_8560e measure-phase-noise vco.json --carrier 300M --plot vco.png`
+  - `plot-phase-noise FILE... PLOT` draws runs saved by
+    `measure-phase-noise`, one over another, without the analyzer:
+    `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`
 
 ### Network analyzer
 
