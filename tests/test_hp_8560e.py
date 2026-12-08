@@ -18,7 +18,6 @@ from ee_instruments.hp_8560e import (
     CONFIGURATION_MEMORY,
     DETECTOR,
     DIAGNOSTIC_QUERIES,
-    FORMAT_TIMEOUT_S,
     HP8560E,
     MARKER_AMPLITUDE,
     PROGRAM_ROM,
@@ -1163,9 +1162,7 @@ class FakeModule(Fake8560E):
     or lists 851 for no card, 852 for a write-protected one, the error
     `card_fails` has for the file or 808 for one the module has not.
     CARDLOAD copies a file from the card to the module, or lists 851 for
-    no card, the error `card_fails` has or 855 for a file not there.
-    FORMAT empties the card, or lists 851 for none or 852 for a
-    write-protected one."""
+    no card, the error `card_fails` has or 855 for a file not there."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1237,13 +1234,6 @@ class FakeModule(Fake8560E):
             self._card_store(command.removeprefix("CARDSTORE %").removesuffix("%"))
         elif command.startswith("CARDLOAD %"):
             self._card_load(command.removeprefix("CARDLOAD %").removesuffix("%"))
-        elif command == "FORMAT":
-            if self.card is None:
-                self.errors.append("851")
-            elif self.protected:
-                self.errors.append("852")
-            else:
-                self.card.clear()
         elif command == "CATALOG?" and self.device == "CARD":
             if self.card is None:
                 self.errors.append("851")
@@ -1798,56 +1788,6 @@ def test_cli_cardload_copies_the_files_and_refuses_one_before_opening(
     with pytest.raises(ValueError, match="not NAME.DLP"):
         module_cli(monkeypatch, resource, "card-load", "BOX")
     assert resource.written == []
-
-
-def test_format_card_sends_format_and_checks() -> None:
-    spectrum, resource = with_module()
-    resource.card = {"BOX.DLP": "IP;"}
-    spectrum.format_card()
-    assert resource.written == [*SELECTED, "FORMAT;", *CHECKED]
-    assert resource.card == {}
-    assert resource.done_timeouts[-1] == FORMAT_TIMEOUT_S * MS_PER_S
-
-
-@pytest.mark.parametrize(
-    ("card", "protected", "error"),
-    [
-        (None, False, r"851 \(memory card not inserted\)"),
-        ({"BOX.DLP": "IP;"}, True, r"852 \(ROM or write-protected card\)"),
-    ],
-)
-def test_format_card_of_no_card_or_a_protected_one_raises_with_its_error(
-    card: dict[str, str] | None, protected: bool, error: str
-) -> None:
-    spectrum, resource = with_module()
-    resource.card, resource.protected = card, protected
-    with pytest.raises(InstrumentError, match=f"FORMAT refused: {error}"):
-        spectrum.format_card()
-    assert resource.card == card
-
-
-def test_format_card_sends_nothing_without_a_module_or_after_a_module_error() -> None:
-    spectrum, resource = without_module()
-    with pytest.raises(NoModule):
-        spectrum.format_card()
-    assert resource.written == SELECTED
-    spectrum, stored = with_module("853")
-    with pytest.raises(InstrumentError, match="module error was listed.*: 853"):
-        spectrum.format_card()
-    assert stored.written == SELECTED
-
-
-def test_cli_cardformat_without_yes_sends_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    resource = FakeModule()
-    resource.card = {"BOX.DLP": "IP;"}
-    with pytest.raises(ValueError, match="give --yes"):
-        module_cli(monkeypatch, resource, "card-format")
-    assert resource.written == []
-    assert resource.card == {"BOX.DLP": "IP;"}
-    module_cli(monkeypatch, resource, "card-format", "--yes")
-    assert resource.card == {}
 
 
 ZOOM = Function(name="ZOOM", text="IP;CF 300MHZ;SP 10MHZ;")
