@@ -1160,6 +1160,14 @@ def test_a_runs_label_is_in_its_plots_title_and_names_it_in_a_legend(
         assert picture.stat().st_size > 1000
 
 
+def test_each_flag_has_a_mark_of_its_own_shape_and_size() -> None:
+    """So that the marks of a point with several flags lie one within
+    another."""
+    assert set(phase_noise.FLAG_MARKERS) == set(Flag)
+    shapes, sizes = zip(*phase_noise.FLAG_MARKERS.values(), strict=True)
+    assert len(set(shapes)) == len(set(sizes)) == len(Flag)
+
+
 def test_a_plot_of_another_suffix_or_of_nothing_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="one of .png .svg"):
         phase_noise.check_plot(tmp_path / "plot.pdf")

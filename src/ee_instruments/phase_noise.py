@@ -279,14 +279,16 @@ class Flag(StrEnum):
     CARRIER_MOVED = "carrier-moved"
 
 
-# How the plot marks each flag: a matplotlib marker.
+# How the plot marks each flag: a matplotlib marker, drawn in outline, and
+# its size in points.  No two are of one size, so the marks of a point with
+# several flags lie one within another and each can be told.
 FLAG_MARKERS = {
-    Flag.ANALYZER_NOISE: "v",
-    Flag.SPUR: "x",
-    Flag.TOP: "^",
-    Flag.BOTTOM: "s",
-    Flag.CARRIER_SKIRT: "<",
-    Flag.CARRIER_MOVED: "D",
+    Flag.ANALYZER_NOISE: ("v", 6.0),
+    Flag.SPUR: ("o", 15.0),
+    Flag.TOP: ("^", 9.0),
+    Flag.BOTTOM: ("s", 11.0),
+    Flag.CARRIER_SKIRT: ("<", 13.0),
+    Flag.CARRIER_MOVED: ("D", 18.0),
 }
 # What the plot's legend says of each.
 FLAG_LEGENDS = {
@@ -1176,14 +1178,15 @@ def plot(runs: Sequence[Run], path: Path) -> None:
         for flag in Flag:
             flagged = [p for p in points if flag in p.flags]
             if flagged:
+                marker, size = FLAG_MARKERS[flag]
                 axes.plot(
                     [p.offset_hz for p in flagged],
                     [p.noise_dBc_Hz for p in flagged],
                     linestyle="none",
                     color=color,
-                    marker=FLAG_MARKERS[flag],
+                    marker=marker,
                     markerfacecolor="none",
-                    markersize=9,
+                    markersize=size,
                     label=None if flag in marked else FLAG_LEGENDS[flag],
                 )
                 marked.add(flag)
