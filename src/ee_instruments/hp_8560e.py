@@ -1186,10 +1186,12 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         integrated = phase_noise.integrals(
             measurement.points, low_hz=low_hz, high_hz=high_hz
         )
+        jitter_s = integrated.time_jitter_s(carrier.frequency_hz)
         print(
             f"{integrated.low_hz:.1f} to {integrated.high_hz:.1f} Hz:"
             f" noise/carrier {integrated.noise_to_carrier_dB:.2f} dB,"
             f" phase jitter {integrated.phase_jitter_rad:.4g} rad rms,"
+            f" time jitter {phase_noise.si_text(jitter_s, 's')} rms,"
             f" residual FM {integrated.residual_fm_hz:.4g} Hz rms"
         )
     if args.plot is not None:

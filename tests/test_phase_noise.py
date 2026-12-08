@@ -462,6 +462,44 @@ def test_the_integrals_of_flat_noise_and_of_a_slope_of_one_over_f() -> None:
     )
 
 
+def test_the_time_jitter_is_the_phase_jitter_over_the_carriers_rate() -> None:
+    flat = [point(offset, -100.0) for offset in (1e3, 1e6)]
+    found = phase_noise.integrals(flat, low_hz=1e3, high_hz=1e6)
+    # 0.014135 rad of a 300 MHz carrier, whose radian is 530.5 ps.
+    assert found.time_jitter_s(300e6) == pytest.approx(7.4989e-12, rel=1e-4)
+    assert found.time_jitter_s(3e9) == pytest.approx(7.4989e-13, rel=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (7.4989e-12, "7.5 ps"),
+        (3.6e-13, "360 fs"),
+        (1.234e-9, "1.23 ns"),
+        (0.999e-12, "999 fs"),
+        (2.5e-17, "0.025 fs"),
+        (0.0, "0 s"),
+        (1.5, "1.5 s"),
+    ],
+)
+def test_a_value_is_written_with_an_si_prefix(value: float, text: str) -> None:
+    assert phase_noise.si_text(value, "s") == text
+
+
+@pytest.mark.parametrize(
+    ("frequency_hz", "text"),
+    [
+        (299999998.0, "299.999998 MHz"),
+        (2.9e9, "2.900000000 GHz"),
+        (455e3, "455.000 kHz"),
+        (999.0, "999 Hz"),
+        (1e6, "1.000000 MHz"),
+    ],
+)
+def test_a_frequency_is_written_to_the_hertz(frequency_hz: float, text: str) -> None:
+    assert phase_noise.frequency_text(frequency_hz) == text
+
+
 def test_integration_limits_within_a_segment_and_beyond_the_points() -> None:
     k = 10.0 ** (-60.0 / 10) * 1e6
     points = [point(offset, vco(offset)) for offset in (1e3, 1e4, 1e5)]
@@ -760,13 +798,14 @@ def test_the_svg_plot_says_what_was_measured_and_what_each_mark_is(
     assert picture.isascii()
     for said in (
         phase_noise.PLOT_KIND,
-        "carrier 300000000.0 Hz, -10.0 dBm; HP8560E, firmware 971024;",
+        "carrier 300.000000 MHz, -10.0 dBm; HP8560E, firmware 971024;",
         "2026-12-07 12:00:00+00:00",
         "Offset from carrier (Hz)",
         "Noise (dBc/Hz)",
         "the analyzer's limit: its specified noise",
         "2000 to 50000 Hz:",
         "phase jitter",
+        "time jitter 16.4 ps rms",
         "residual FM",
         *phase_noise.FLAG_LEGENDS.values(),
     ):
@@ -884,6 +923,7 @@ def test_cli_prints_the_integrals_and_a_weak_carrier(
         "1000.0 to 100000.0 Hz:"
         f" noise/carrier {10 * math.log10(noise):.2f} dB,"
         f" phase jitter {math.sqrt(2 * noise):.4g} rad rms,"
+        " time jitter 23.6 ps rms,"
         f" residual FM {math.sqrt(2 * k * 99e3):.4g} Hz rms"
     )
 
