@@ -1,0 +1,21 @@
+SRAM_85620A.bin
+------------------------
+
+The Phase Noise Utility firmware 85671A and Spurious Response Utility 85672A - as RAM images for HP85620A Mass Memory Module.
+
+How to install the firmware:
+
+Copy SRAM_85620A.bin to a Maxim/Dallas DS1245Y/AB nonvolatile SRAM (128Kx8) and install it inside the HP85620A by removing the original DIP-32 SRAM ic. It is recommended to use a low profile 32-way socket, in case something goes wrong with the programming.
+The extrusion of the mounting screw on the box will need to be lowered by about 4-5mm to allow for it to close, as the DS1245 has a higher profile than the original SRAM ic.
+The only problem with using the DS1245 is that it consumes about 40uA from the 3V Li backup battery (the original SRAM ic consumes 1uA only in standby), so remember to install a new one each 2 years or so to keep the RTC going.
+The DS1245 will however retain its content after the external 3V battery is exhausted as it has its own internal backup.
+
+REV_A_MOLA_A_85620-80021.bin
+--------------------------------------------
+
+The EPROM AM27C020 firmware on the HP85620A module, Rev A.
+
+
+
+
+Also included in the zip file are the User Manuals and Service Manual for the two Utlities and the Mass Memory Module.
