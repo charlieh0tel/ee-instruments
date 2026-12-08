@@ -87,6 +87,70 @@ the device clear after the read's timeout presets.  `catalog()` is
 `CATALOG?` (p. 4-47), what is stored and the bytes free; `free_memory()` is
 `MEM?` (p. 4-115).
 
+`load_functions()` defines functions (downloadable programs, DLPs) from
+their text, each with `FUNCDEF NAME,@text@;` (p. 4-76).  A file `NAME.dlp`
+is one function: its name, and the text between the delimiters, byte for
+byte, with no line end added.  The text goes as it is, in one message
+however long: the analyzer takes it as its 64-character input buffer
+empties (user's guide, chapter 5, "Input and Output Buffers"), and a
+carriage return or line feed within it is stored with it (85620-90041,
+p. 4-3).  The delimiter is the first of the manual's (p. 4-18) that the
+text has not got.  `check_function()` refuses, before anything is sent, a
+name that is not 1 to 16 of A to Z, 0 to 9 and underscore; an empty text;
+a character that is not printable ASCII, a carriage return or a line
+feed; a text with every delimiter in it; and a statement that starts with
+`)`, which the module's firmware is reported to run past a table for (not
+in the manual).  A statement is taken to start after each `;`, in a
+string too, so a text may be refused that would do no harm.
+
+The free memory is checked first against the bytes of the texts; what
+else each function takes is not known, so a load that passes can still
+fill the memory (error 806).  The load stops at the first function the
+analyzer lists an error for, and those before it stay defined.  The
+firmware is reported to replace a function of the same name (not in the
+manual).  The functions of HP's 85671A and 85672A utilities define their
+variables, arrays and keys when run (`PH_SETUP`, `SP_SETUP`; 85671-90010,
+chapter 1), so the order of a load does not matter.
+
+The manual has no query for a function's text, so a module's functions
+cannot be saved through HP-IB: only to a memory card (`CARDSTORE`,
+p. 4-45).
+
+The module's errors are 800 to 899 (p. 1-18).  One listed when the
+connection opened is passed over from then on, as a hardware error is, so
+a method that changes what the module holds raises `InstrumentError`
+before sending anything if there was one: the same error after would not
+be seen.  The manual has a preset clear them.
+
+`load_functions()` defines functions (downloadable programs, DLPs) from
+their text, each with `FUNCDEF NAME,@text@;` (p. 4-76).  A file `NAME.dlp`
+is one function: its name, and the text between the delimiters, byte for
+byte, with no line end added.  The text goes as it is, in one message
+however long: the analyzer takes it as its 64-character input buffer
+empties (user's guide, chapter 5, "Input and Output Buffers"), and a
+carriage return or line feed within it is stored with it (85620-90041,
+p. 4-3).  The delimiter is the first of the manual's (p. 4-18) that the
+text has not got.  `check_function()` refuses, before anything is sent, a
+name that is not 1 to 16 of A to Z, 0 to 9 and underscore; an empty text;
+a character that is not printable ASCII, a carriage return or a line
+feed; a text with every delimiter in it; and a statement that starts with
+`)`, which the module's firmware is reported to run past a table for (not
+in the manual).  A statement is taken to start after each `;`, in a
+string too, so a text may be refused that would do no harm.
+
+The free memory is checked first against the bytes of the texts; what
+else each function takes is not known, so a load that passes can still
+fill the memory (error 806).  The load stops at the first function the
+analyzer lists an error for, and those before it stay defined.  The
+firmware is reported to replace a function of the same name (not in the
+manual).  The functions of HP's 85671A and 85672A utilities define their
+variables, arrays and keys when run (`PH_SETUP`, `SP_SETUP`; 85671-90010,
+chapter 1), so the order of a load does not matter.
+
+The manual has no query for a function's text, so a module's functions
+cannot be saved through HP-IB: only to a memory card (`CARDSTORE`,
+p. 4-45).
+
 The module's errors are 800 to 899 (p. 1-18).  After a command to the
 module one of those raises `InstrumentError` though it was listed when the
 connection opened, so that a failure is not taken for the error left from
@@ -557,6 +621,27 @@ FREE_MEMORY = Setting(
     header="MEM", codec=Codec(_no_command, lambda answer: int(float(answer)))
 )
 
+# Defines a function (p. 4-76).
+DEFINE_FUNCTION = "FUNCDEF"
+# What can delimit a function's text (pp. 4-18 and 4-22), in the order
+# tried: the manual's examples use the first two.
+DELIMITERS = "@$%!\"&'/\\:"
+# What a function's text is made of: printable ASCII, and the line ends
+# stored with it (p. 4-3).
+TEXT_CHARACTERS = frozenset(map(chr, range(0x20, 0x7F))) | {"\r", "\n"}
+# What a statement must not start with: the module's firmware is reported
+# to run past a table for it.
+UNSAFE_START = ")"
+# What can separate statements (p. 4-17), and so come before one.
+STATEMENT_SEPARATORS = " ,\r\n"
+# A function's name (p. 4-20).
+FUNCTION_NAME = re.compile(r"[A-Z0-9_]{1,16}")
+# The suffix of a function's file.
+FUNCTION_SUFFIX = ".dlp"
+# How long a function may take to be sent and defined: 5 kB go through a
+# 64-character buffer.
+DEFINE_TIMEOUT_S = 120.0
+
 
 class NoModule(InstrumentError):
     """No mass memory module is fitted: the analyzer listed a programming
@@ -584,6 +669,94 @@ class Catalog:
 
     entries: tuple[Entry, ...]
     free: int
+
+
+class InsufficientMemory(RuntimeError):
+    """The module's free memory is less than what is to be loaded."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Function:
+    """A user-defined function, a downloadable program (FUNCDEF,
+    85620-90041, p. 4-76)."""
+
+    name: str
+    # What goes between the delimiters, as the module stores it.
+    text: str
+
+
+def read_function(file: Path) -> Function:
+    """The function of a file: the file's name without its suffix is the
+    function's, and its bytes the text, none added or dropped.  Raises
+    ValueError for a file that is not ASCII."""
+    try:
+        text = file.read_bytes().decode("ascii")
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{file}: not ASCII: {error}") from error
+    return Function(name=file.stem, text=text)
+
+
+def read_functions(paths: Collection[Path]) -> list[Function]:
+    """The function of each file, and of each `.dlp` file of a directory
+    in the order of their names.  Raises ValueError for a directory with
+    none, a name given twice or a function check_function() refuses."""
+    functions = []
+    for path in paths:
+        files = sorted(path.glob(f"*{FUNCTION_SUFFIX}")) if path.is_dir() else [path]
+        if not files:
+            raise ValueError(f"{path}: no {FUNCTION_SUFFIX} file")
+        functions += [read_function(file) for file in files]
+    twice = [n for n, count in Counter(f.name for f in functions).items() if count > 1]
+    if twice:
+        raise ValueError(f"given more than once: {', '.join(twice)}")
+    for function in functions:
+        check_function(function)
+    return functions
+
+
+def _delimiter(function: Function) -> str:
+    """The first of DELIMITERS the text has not got; raises ValueError
+    if it has them all."""
+    for delimiter in DELIMITERS:
+        if delimiter not in function.text:
+            return delimiter
+    raise ValueError(f"{function.name}: its text has every delimiter in it")
+
+
+def check_function(function: Function) -> None:
+    """Raises ValueError for a function that is not sent: a name that is
+    none (p. 4-20), an empty text, a character outside TEXT_CHARACTERS, a
+    text that cannot be delimited, or a statement that starts with
+    UNSAFE_START.  A statement is taken to start after each terminator,
+    one in a string too."""
+    name, text = function.name, function.text
+    if FUNCTION_NAME.fullmatch(name) is None:
+        raise ValueError(
+            f"{name!r}: not a function's name, 1 to 16 of A to Z, 0 to 9 and underscore"
+        )
+    if not text:
+        raise ValueError(f"{name}: no text")
+    if strange := sorted(set(text) - TEXT_CHARACTERS):
+        raise ValueError(f"{name}: its text has {strange!r}, not sent")
+    _delimiter(function)
+    for number, statement in enumerate(text.split(TERMINATOR), start=1):
+        if statement.lstrip(STATEMENT_SEPARATORS).startswith(UNSAFE_START):
+            raise ValueError(
+                f"{name}: statement {number} starts with {UNSAFE_START!r}, which"
+                " is not safe to send"
+            )
+
+
+def definition(function: Function) -> str:
+    """The command that defines a function (FUNCDEF, p. 4-76): its text
+    as it is, between a delimiter it has not got.  Raises ValueError as
+    check_function() does."""
+    check_function(function)
+    delimiter = _delimiter(function)
+    return (
+        f"{DEFINE_FUNCTION} {function.name},{delimiter}{function.text}{delimiter}"
+        f"{TERMINATOR}"
+    )
 
 
 def parse_catalog(answer: str) -> Catalog:
@@ -1027,17 +1200,18 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             unit=self.get(AMPLITUDE_UNIT),
         )
 
-    def _check_module(self, context: str) -> None:
-        """Raises InstrumentError, with context, for an error listed that
-        was not there when the connection opened, or one of the module's
-        though it was."""
-        listed = [
-            _described(code)
-            for code in self.error_codes()
-            if code in MODULE_ERRORS or code not in self._baseline
-        ]
-        if listed:
-            raise InstrumentError(f"{self.resource_name}: {context}", listed)
+    def _check_module_errors(self) -> None:
+        """Raises InstrumentError if one of the module's errors was listed
+        when the connection opened: errors() passes over it from then on,
+        so a command of the module's that failed with it would not be
+        seen."""
+        if left := sorted(self._baseline & set(MODULE_ERRORS)):
+            raise InstrumentError(
+                f"{self.resource_name}: a module error was listed when the"
+                " connection opened, so one after would not be seen; open"
+                " again, after a preset if it is still listed",
+                [str(code) for code in left],
+            )
 
     def _select_module(self) -> None:
         """Select the module's memory (`MSDEV MEM`, 85620-90041, p. 4-127).
@@ -1101,6 +1275,60 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         except TimeoutError:
             self.settle()
             raise
+
+    def _define(self, function: Function) -> None:
+        """Send a function's definition and wait for it, DEFINE_TIMEOUT_S
+        at most.  Raises TimeoutError, after a device clear, which presets
+        and empties the input buffer, if it is not taken in that time;
+        InstrumentError if the analyzer lists an error."""
+        command = definition(function)
+        resource = self._resource()
+        saved, resource.timeout = resource.timeout, DEFINE_TIMEOUT_S * MS_PER_S
+        try:
+            with self._answered():
+                self.write(command)
+            self.wait()
+        except TimeoutError as error:
+            self.settle()
+            raise TimeoutError(
+                f"{self.resource_name}: {DEFINE_FUNCTION} {function.name} not done"
+                f" in {DEFINE_TIMEOUT_S:g} s"
+            ) from error
+        finally:
+            resource.timeout = saved
+        self.check_errors(f"{DEFINE_FUNCTION} {function.name} refused")
+
+    def load_functions(self, functions: Collection[Function]) -> None:
+        """Define each function in the module (`FUNCDEF`, 85620-90041,
+        p. 4-76), in the order given.  Raises ValueError, before anything
+        is sent, for a function `check_function()` refuses; `NoModule`
+        without a module; `InstrumentError`, before any is defined, if a
+        module error was listed when the connection opened;
+        `InsufficientMemory`, before any is defined, if
+        the texts are more bytes than are free (`MEM?`, p. 4-115);
+        `InstrumentError` at the first function the analyzer lists an
+        error for, which names it and says how many were defined before:
+        those stay."""
+        for function in functions:
+            check_function(function)
+        self._check_module_errors()
+        needed = sum(len(function.text) for function in functions)
+        if needed > (free := self.free_memory()):
+            raise InsufficientMemory(
+                f"{self.resource_name}: {len(functions)} functions of {needed}"
+                f" bytes, and {free} bytes free"
+            )
+        for done, function in enumerate(functions):
+            try:
+                self._define(function)
+            except InstrumentError as error:
+                raise InstrumentError(
+                    f"{self.resource_name}: {DEFINE_FUNCTION} {function.name}"
+                    f" refused, after {done} of {len(functions)} functions were"
+                    " defined",
+                    error.errors,
+                ) from error
+            logger.info("%s: defined %s", self.resource_name, function.name)
 
 
 def _described(code: int) -> str:
@@ -1319,6 +1547,17 @@ def _catalog(analyzer: HP8560E, args: argparse.Namespace) -> None:
     for entry in catalog.entries:
         print(f"{entry.name} {entry.kind} {entry.size}")
     print(f"{catalog.free} bytes free")
+
+
+def _checkloaddlp(args: argparse.Namespace) -> None:
+    """Read the functions and refuse, before the analyzer is opened, one
+    that is not sent."""
+    args.functions = read_functions(args.paths)
+
+
+def _loaddlp(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    analyzer.load_functions(args.functions)
+    print(f"{len(args.functions)} functions defined")
 
 
 def _checkphasenoise(args: argparse.Namespace) -> None:
@@ -1561,6 +1800,20 @@ def main(argv: list[str] | None = None) -> int:
         " VAR, TRC or LIM) and its bytes a line, then the bytes free",
     )
     verb.set_defaults(act=_catalog)
+    verb = verbs.add_parser(
+        "load-dlp",
+        help="define functions (downloadable programs) in the mass memory"
+        " module, each from a file NAME.dlp holding its text; it stops at the"
+        " first one refused",
+    )
+    verb.add_argument(
+        "paths",
+        nargs="+",
+        type=Path,
+        metavar="PATH",
+        help="a function's file, or a directory of them",
+    )
+    verb.set_defaults(act=_loaddlp, check=_checkloaddlp)
     verb = verbs.add_parser(
         "measure-phase-noise",
         help="preset, measure a carrier's single-sideband noise against offset"

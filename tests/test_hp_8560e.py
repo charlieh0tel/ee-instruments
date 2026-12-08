@@ -26,10 +26,16 @@ from ee_instruments.hp_8560e import (
     TRACE_POINTS,
     Catalog,
     Entry,
+    Function,
+    InsufficientMemory,
     NoModule,
     _calibration_commands,
+    check_function,
     commands,
+    definition,
     parse_catalog,
+    read_function,
+    read_functions,
 )
 from ee_instruments.scpi import MS_PER_S, InstrumentError, ScpiError
 from ee_instruments.spectrum_analyzer import (
@@ -1141,7 +1147,9 @@ class FakeModule(Fake8560E):
     """An 8560E with a mass memory module: MSDEV is taken; CATALOG? answers
     what is stored and the bytes free, in one message or, with
     `split_catalog`, in two, or `catalog_answers` if there are any; MEM?
-    answers the bytes free."""
+    answers the bytes free.  FUNCDEF stores a function's text in place of
+    one of the same name, or lists the error `fails` has for its name, or
+    806 if it does not fit."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1149,6 +1157,8 @@ class FakeModule(Fake8560E):
         self.stored: dict[str, tuple[str, str]] = {}
         self.split_catalog = False
         self.catalog_answers: list[str] = []
+        # A function's name -> the error its definition lists.
+        self.fails: dict[str, str] = {}
 
     @property
     def free(self) -> int:
@@ -1179,6 +1189,17 @@ class FakeModule(Fake8560E):
                 self.output.append(f"{listing}\n{free}")
         elif command == "MEM?":
             self.output.append(str(self.free))
+        elif command.startswith("FUNCDEF "):
+            name, delimited = command.removeprefix("FUNCDEF ").split(",", 1)
+            delimiter, text = delimited[0], delimited[1:-1]
+            assert delimited[-1] == delimiter
+            assert delimiter not in text
+            if name in self.fails:
+                self.errors.append(self.fails[name])
+            elif len(text) > self.free:
+                self.errors.append("806")
+            else:
+                self.stored[name] = ("DLP", text)
         else:
             return False
         return True
@@ -1332,3 +1353,222 @@ def test_cli_catalog_without_a_module_raises(monkeypatch: pytest.MonkeyPatch) ->
     with pytest.raises(NoModule):
         module_cli(monkeypatch, resource, "catalog")
     assert "CATALOG?;" not in resource.written
+
+
+ZOOM = Function(name="ZOOM", text="IP;CF 300MHZ;SP 10MHZ;")
+# What load_functions() sends before the first function.
+MEMORY_ASKED = [*SELECTED, "MEM?;"]
+
+
+def test_a_definition_is_the_text_between_at_signs() -> None:
+    """85620-90041, example 4-2."""
+    assert definition(ZOOM) == "FUNCDEF ZOOM,@IP;CF 300MHZ;SP 10MHZ;@;"
+
+
+def test_a_definition_keeps_the_text_as_it_is() -> None:
+    text = " IP;\r\n  TEXT %a b%;\r\n"
+    assert definition(Function(name="A_1", text=text)) == f"FUNCDEF A_1,@{text}@;"
+
+
+@pytest.mark.parametrize(
+    ("text", "delimiter"),
+    [("OUTPUT 18,K,@A;", "$"), ("TEXT @$%!\"&'/\\;", ":")],
+)
+def test_a_text_is_delimited_by_what_it_has_not_got(text: str, delimiter: str) -> None:
+    command = definition(Function(name="A", text=text))
+    assert command == f"FUNCDEF A,{delimiter}{text}{delimiter};"
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "message"),
+    [
+        ("zoom", "IP;", "not a function's name"),
+        ("", "IP;", "not a function's name"),
+        ("A" * 17, "IP;", "not a function's name"),
+        ("A.B", "IP;", "not a function's name"),
+        ("A,@IP;@;DISPOSE ALL", "IP;", "not a function's name"),
+        ("A", "", "no text"),
+        ("A", "IP;\x00", "not sent"),
+        ("A", "IP;\tTS;", "not sent"),
+        ("A", "TEXT %\xe9%;", "not sent"),
+        ("A", "TEXT @$%!\"&'/\\:;", "every delimiter"),
+        ("A", ")IP;", "statement 1 starts with"),
+        ("A", "IP;)TS;", "statement 2 starts with"),
+        ("A", "IP;\r\n )TS;", "statement 2 starts with"),
+        ("A", "IP;,)", "statement 2 starts with"),
+        ("A", "TEXT %a;)%;", "statement 2 starts with"),
+    ],
+)
+def test_a_function_that_is_not_sent_is_refused(
+    name: str, text: str, message: str
+) -> None:
+    function = Function(name=name, text=text)
+    with pytest.raises(ValueError, match=message):
+        check_function(function)
+    with pytest.raises(ValueError, match=message):
+        definition(function)
+    spectrum, resource = with_module()
+    with pytest.raises(ValueError, match=message):
+        spectrum.load_functions([ZOOM, function])
+    assert resource.written == []
+
+
+@pytest.mark.parametrize("text", ["IP;(A);", "TEXT %a)%;", "IF A,GT,(B) THEN;", ";"])
+def test_a_parenthesis_that_starts_no_statement_is_sent(text: str) -> None:
+    check_function(Function(name="A", text=text))
+
+
+def test_a_functions_file_is_its_name_and_its_text_byte_for_byte(
+    tmp_path: Path,
+) -> None:
+    file = tmp_path / "PH_MEAS.dlp"
+    file.write_bytes(b"IP;\r\nTS;")
+    assert read_function(file) == Function(name="PH_MEAS", text="IP;\r\nTS;")
+
+
+def test_a_file_that_is_not_ascii_raises(tmp_path: Path) -> None:
+    file = tmp_path / "A.dlp"
+    file.write_bytes(b"IP;\xff")
+    with pytest.raises(ValueError, match="not ASCII"):
+        read_function(file)
+
+
+def test_read_functions_takes_files_and_a_directorys_in_name_order(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "utilities"
+    directory.mkdir()
+    (directory / "SP_B.dlp").write_bytes(b"TS;")
+    (directory / "PH_A.dlp").write_bytes(b"IP;")
+    (directory / "notes.txt").write_bytes(b")")
+    alone = tmp_path / "ZOOM.dlp"
+    alone.write_bytes(ZOOM.text.encode("ascii"))
+    assert read_functions([alone, directory]) == [
+        ZOOM,
+        Function(name="PH_A", text="IP;"),
+        Function(name="SP_B", text="TS;"),
+    ]
+
+
+def test_read_functions_refuses_no_file_a_name_twice_and_an_unsafe_text(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValueError, match="no .dlp file"):
+        read_functions([tmp_path])
+    (tmp_path / "A.dlp").write_bytes(b"IP;")
+    with pytest.raises(ValueError, match="given more than once: A"):
+        read_functions([tmp_path, tmp_path / "A.dlp"])
+    (tmp_path / "B.dlp").write_bytes(b"IP;)")
+    with pytest.raises(ValueError, match="B: statement 2"):
+        read_functions([tmp_path])
+
+
+def test_load_functions_checks_the_memory_then_defines_each_and_checks() -> None:
+    spectrum, resource = with_module()
+    other = Function(name="PH_MEAS", text="TS;\r\nMKPK HI;")
+    spectrum.load_functions([ZOOM, other])
+    assert resource.written == [
+        *MEMORY_ASKED,
+        definition(ZOOM),
+        *CHECKED,
+        definition(other),
+        *CHECKED,
+    ]
+    assert resource.stored == {
+        "ZOOM": ("DLP", ZOOM.text),
+        "PH_MEAS": ("DLP", other.text),
+    }
+    # Selecting the memory waits the usual time; each definition longer.
+    assert resource.done_timeouts == [
+        HP8560E.TIMEOUT_S * MS_PER_S,
+        *[hp_8560e.DEFINE_TIMEOUT_S * MS_PER_S] * 2,
+    ]
+    assert resource.timeout == HP8560E.TIMEOUT_S * MS_PER_S
+
+
+def test_load_functions_without_a_module_defines_nothing() -> None:
+    spectrum, resource = without_module()
+    with pytest.raises(NoModule):
+        spectrum.load_functions([ZOOM])
+    assert resource.written == SELECTED
+
+
+def test_load_functions_refuses_more_bytes_than_are_free() -> None:
+    spectrum, resource = with_module()
+    resource.stored = {"BIG": ("VAR", "x" * (MODULE_BYTES - len(ZOOM.text) + 1))}
+    with pytest.raises(InsufficientMemory, match="1 functions of 22 bytes, and 21"):
+        spectrum.load_functions([ZOOM])
+    assert resource.written == MEMORY_ASKED
+
+
+def test_load_functions_takes_what_just_fits() -> None:
+    spectrum, resource = with_module()
+    resource.stored = {"BIG": ("VAR", "x" * (MODULE_BYTES - len(ZOOM.text)))}
+    spectrum.load_functions([ZOOM])
+    assert resource.free == 0
+
+
+def test_load_functions_stops_at_the_first_error_and_names_the_function() -> None:
+    spectrum, resource = with_module()
+    resource.fails = {"B": "857"}
+    functions = [Function(name=name, text="IP;") for name in "ABC"]
+    with pytest.raises(
+        InstrumentError,
+        match=r"FUNCDEF B refused, after 1 of 3 functions were defined: 857",
+    ):
+        spectrum.load_functions(functions)
+    assert list(resource.stored) == ["A"]
+    assert definition(functions[2]) not in resource.written
+
+
+def test_load_functions_refuses_to_start_after_a_module_error_at_open() -> None:
+    """errors() passes over it, so the same error for a function would not
+    be seen."""
+    spectrum, resource = with_module("857")
+    with pytest.raises(InstrumentError, match="module error was listed.*: 857"):
+        spectrum.load_functions([ZOOM])
+    assert resource.written == []
+
+
+def test_a_hardware_error_at_open_does_not_stop_a_load() -> None:
+    spectrum, resource = with_module("718")
+    spectrum.load_functions([ZOOM])
+    assert "ZOOM" in resource.stored
+
+
+def test_a_definition_not_done_in_time_raises_and_clears_the_device() -> None:
+    spectrum, resource = with_module()
+    spectrum.free_memory()
+    resource.silent.add("DONE?")
+    with pytest.raises(TimeoutError, match="FUNCDEF ZOOM not done in 120 s"):
+        spectrum._define(ZOOM)
+    assert resource.clears == 1
+    assert resource.timeout == HP8560E.TIMEOUT_S * MS_PER_S
+
+
+def test_cli_loaddlp_stores_each_files_bytes_as_they_are(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    texts = {"PH_SETUP": b"VARDEF PH_FMIN,0;\r\nTS;", "SP_A": b" IP; "}
+    for name, text in texts.items():
+        (tmp_path / f"{name}.dlp").write_bytes(text)
+    resource = FakeModule()
+    module_cli(monkeypatch, resource, "load-dlp", str(tmp_path))
+    assert capsys.readouterr().out == "2 functions defined\n"
+    assert {
+        name: text.encode("ascii") for name, (_, text) in resource.stored.items()
+    } == texts
+    assert not resource.clears
+
+
+def test_cli_loaddlp_refuses_a_file_before_the_analyzer_is_opened(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "A.dlp").write_bytes(b"IP;")
+    (tmp_path / "B.dlp").write_bytes(b")IP;")
+    resource = FakeModule()
+    with pytest.raises(ValueError, match="B: statement 1"):
+        module_cli(monkeypatch, resource, "load-dlp", str(tmp_path))
+    assert resource.written == []
