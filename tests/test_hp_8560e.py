@@ -1,6 +1,7 @@
 import json
 import logging
 from collections.abc import Callable
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,7 @@ from ee_instruments.hp_8560e import (
     commands,
     definition,
     parse_catalog,
+    parse_date,
     read_function,
     read_functions,
 )
@@ -1151,7 +1153,8 @@ class FakeModule(Fake8560E):
     one of the same name, or lists the error `fails` has for its name, or
     806 if it does not fit.  DISPOSE deletes what is stored under a name,
     of the kind given if one is, or lists 810; DISPOSE ALL deletes
-    everything."""
+    everything.  SETDATE and SETTIME set `date` and `time`; TIMEDATE?
+    answers the date as a number."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1161,6 +1164,11 @@ class FakeModule(Fake8560E):
         self.catalog_answers: list[str] = []
         # A function's name -> the error its definition lists.
         self.fails: dict[str, str] = {}
+        # The clock, as MMDDYY and HHMMSS.
+        self.date = "010100"
+        # SETDATE lists a syntax error.
+        self.fails_date = False
+        self.time = "000000"
 
     @property
     def free(self) -> int:
@@ -1202,6 +1210,15 @@ class FakeModule(Fake8560E):
                 self.errors.append("806")
             else:
                 self.stored[name] = ("DLP", text)
+        elif command.startswith("SETDATE "):
+            if self.fails_date:
+                self.errors.append("857")
+            else:
+                self.date = command.removeprefix("SETDATE ")
+        elif command.startswith("SETTIME "):
+            self.time = command.removeprefix("SETTIME ")
+        elif command == "TIMEDATE?":
+            self.output.append(str(int(self.date)))
         elif command == "DISPOSE ALL":
             self.stored.clear()
         elif command.startswith("DISPOSE "):
@@ -1598,7 +1615,7 @@ def test_dispose_deletes_what_is_stored_under_a_name(name: str) -> None:
 def test_dispose_of_what_the_module_has_not_raises_with_the_error() -> None:
     spectrum, resource = with_module()
     resource.stored = {"ZOOM": ("DLP", ZOOM.text)}
-    with pytest.raises(InstrumentError, match=r"DISPOSE ZOOM.VAR refused: 810"):
+    with pytest.raises(InstrumentError, match=r"DISPOSE ZOOM\.VAR; refused: 810"):
         spectrum.dispose(name="ZOOM.VAR")
     assert "ZOOM" in resource.stored
 
@@ -1659,3 +1676,109 @@ def test_cli_dispose_and_dispose_all(monkeypatch: pytest.MonkeyPatch) -> None:
     module_cli(monkeypatch, resource, "dispose-all")
     assert resource.stored == {}
     assert not resource.clears
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("120826", date(2026, 12, 8)),
+        ("91288", date(2088, 9, 12)),
+        ("10100", date(2000, 1, 1)),
+        ("022928", date(2028, 2, 29)),
+        (" 123199\n", date(2099, 12, 31)),
+    ],
+)
+def test_a_date_is_mmddyy_of_a_year_from_2000(answer: str, expected: date) -> None:
+    assert parse_date(answer) == expected
+
+
+@pytest.mark.parametrize(
+    "answer", ["", "ON", "1208026", "130126", "023026", "022927", "-10126", "1.2E5"]
+)
+def test_an_answer_that_is_no_date_raises(answer: str) -> None:
+    with pytest.raises(ValueError, match="not a date as MMDDYY"):
+        parse_date(answer)
+
+
+def test_set_clock_sends_the_date_then_the_time_each_checked() -> None:
+    spectrum, resource = with_module()
+    spectrum.set_clock(when=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC))
+    assert resource.written == [
+        *SELECTED,
+        "SETDATE 010226;",
+        *CHECKED,
+        "SETTIME 030405;",
+        *CHECKED,
+    ]
+    assert (resource.date, resource.time) == ("010226", "030405")
+
+
+def test_set_clock_sends_a_time_after_noon_in_24_hours() -> None:
+    spectrum, resource = with_module()
+    spectrum.set_clock(when=datetime(2099, 12, 31, 23, 59, 59, tzinfo=UTC))
+    assert (resource.date, resource.time) == ("123199", "235959")
+
+
+@pytest.mark.parametrize("year", [1999, 2100])
+def test_set_clock_refuses_a_year_two_digits_do_not_say(year: int) -> None:
+    spectrum, resource = with_module()
+    with pytest.raises(ValueError, match=f"year {year} not from 2000 to 2099"):
+        spectrum.set_clock(when=datetime(year, 6, 1, tzinfo=UTC))
+    assert resource.written == []
+
+
+def test_a_refused_date_raises_and_the_time_is_not_sent() -> None:
+    spectrum, resource = with_module()
+    resource.fails_date = True
+    with pytest.raises(InstrumentError, match="SETDATE 010226; refused: 857"):
+        spectrum.set_clock(when=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC))
+    assert not any(command.startswith("SETTIME") for command in resource.written)
+
+
+def test_read_date_is_the_date_set() -> None:
+    spectrum, resource = with_module()
+    spectrum.set_clock(when=datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC))
+    resource.written.clear()
+    assert spectrum.read_date() == date(2026, 1, 2)
+    assert resource.written == [*SELECTED, "TIMEDATE?;"]
+
+
+def test_a_date_answer_that_is_none_raises() -> None:
+    spectrum, resource = with_module()
+    resource.date = "139999"
+    with pytest.raises(ValueError, match="TIMEDATE\\?; not a date"):
+        spectrum.read_date()
+
+
+def test_the_clock_is_not_touched_without_a_module() -> None:
+    spectrum, resource = without_module()
+    with pytest.raises(NoModule):
+        spectrum.read_date()
+    with pytest.raises(NoModule):
+        spectrum.set_clock(when=datetime(2026, 1, 2, tzinfo=UTC))
+    assert resource.written == [*SELECTED, *SELECTED]
+    assert not resource.clears
+
+
+def test_cli_setclock_takes_a_time_and_date_prints_the_date(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeModule()
+    module_cli(monkeypatch, resource, "set-clock", "2026-12-08T14:30:59")
+    assert (resource.date, resource.time) == ("120826", "143059")
+    module_cli(monkeypatch, resource, "date")
+    assert capsys.readouterr().out == "2026-12-08\n"
+    assert not resource.clears
+
+
+def test_cli_setclock_is_the_computers_time_unless_told(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = FakeModule()
+    before = datetime.now().astimezone().replace(microsecond=0)
+    module_cli(monkeypatch, resource, "set-clock")
+    after = datetime.now().astimezone()
+    sent = datetime.strptime(resource.date + resource.time, "%m%d%y%H%M%S").replace(
+        tzinfo=before.tzinfo
+    )
+    assert before <= sent <= after
