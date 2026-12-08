@@ -248,7 +248,8 @@ trigger window is derived, what was verified on the scope) and
     single-sideband noise from 100 Hz to 1 MHz of offset and writes the run
     as JSON (`phase_noise_file`); it prints each spur's offset and level in
     dBc; `--integrate LOW_HZ HIGH_HZ` prints the
-    noise/carrier ratio, the jitter and the residual FM between two offsets;
+    noise/carrier ratio, the jitter and the residual FM between two offsets,
+    with the spurs there and without;
     `--cross-check` prints the analyzer's own noise marker beside it in each
     decade; `--label TEXT` says what is measured; `--csv FILE` writes the
     points as CSV too; `--plot FILE` (a PNG or an SVG; the `plot` extra):

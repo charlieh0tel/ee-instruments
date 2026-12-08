@@ -80,16 +80,17 @@ def run(
             marker_dBc_Hz=-113.33,
         ),
     )
+    spurs = (
+        Spur(offset_hz=316.2, level_dBc=-60.3, resolution_bandwidth_hz=10.0),
+        Spur(offset_hz=9985.0, level_dBc=-70.0 / 3, resolution_bandwidth_hz=100.0),
+    )
     measurement = PhaseNoise(
         carrier=CARRIER,
         attenuation_dB=10,
         points=points,
         cross_checks=checks if cross_check else (),
         decades=decades,
-        spurs=(
-            Spur(offset_hz=316.2, level_dBc=-60.3, resolution_bandwidth_hz=10.0),
-            Spur(offset_hz=9985.0, level_dBc=-70.0 / 3, resolution_bandwidth_hz=100.0),
-        ),
+        spurs=spurs,
     )
     return Run(
         when=datetime(2026, 12, 8, 9, 30, 15, tzinfo=timezone(timedelta(hours=-8))),
@@ -107,7 +108,7 @@ def run(
         ),
         measurement=measurement,
         integrals=(
-            phase_noise.integrals(points, low_hz=200.0, high_hz=5e3)
+            phase_noise.integrals(points, low_hz=200.0, high_hz=5e3, spurs=spurs)
             if integrate
             else None
         ),
@@ -224,7 +225,21 @@ def test_the_file_is_json_of_the_documented_keys_with_their_units() -> None:
         "phase_jitter_rad": saved.integrals.phase_jitter_rad,
         "time_jitter_s": saved.integrals.phase_jitter_rad / (2 * math.pi * 299999998.0),
         "residual_fm_hz": saved.integrals.residual_fm_hz,
+        "spurs": 1,
+        "noise_to_carrier_without_spurs_dB": (
+            saved.integrals.noise_to_carrier_without_spurs_dB
+        ),
+        "phase_jitter_without_spurs_rad": (
+            saved.integrals.phase_jitter_without_spurs_rad
+        ),
+        "time_jitter_without_spurs_s": saved.integrals.phase_jitter_without_spurs_rad
+        / (2 * math.pi * 299999998.0),
+        "residual_fm_without_spurs_hz": saved.integrals.residual_fm_without_spurs_hz,
     }
+    assert (
+        saved.integrals.phase_jitter_without_spurs_rad
+        < saved.integrals.phase_jitter_rad
+    )
 
 
 def test_a_point_a_line_and_nothing_of_where_it_was_measured() -> None:
@@ -377,6 +392,21 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
             "cross-check 1 marker_dBc_Hz is not a number",
         ),
         (changed(lambda f: f.update(integrals=[])), "integrals is not an object"),
+        (changed(lambda f: f["integrals"].pop("spurs")), "integrals lacks spurs"),
+        (
+            changed(lambda f: f["integrals"].update(spurs=1.5)),
+            "integrals spurs is not a whole number",
+        ),
+        (
+            changed(lambda f: f["integrals"].pop("time_jitter_without_spurs_s")),
+            "integrals lacks time_jitter_without_spurs_s",
+        ),
+        (
+            changed(
+                lambda f: f["integrals"].update(phase_jitter_without_spurs_rad="x")
+            ),
+            "integrals phase_jitter_without_spurs_rad is not a number",
+        ),
         (
             changed(lambda f: f["integrals"].pop("time_jitter_s")),
             "integrals lacks time_jitter_s",

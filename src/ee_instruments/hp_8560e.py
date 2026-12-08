@@ -1219,7 +1219,10 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     if args.integrate is not None:
         low_hz, high_hz = args.integrate
         integrated = phase_noise.integrals(
-            measurement.points, low_hz=low_hz, high_hz=high_hz
+            measurement.points,
+            low_hz=low_hz,
+            high_hz=high_hz,
+            spurs=measurement.spurs,
         )
         print(phase_noise.integrals_text(integrated, carrier_hz=carrier.frequency_hz))
     run = phase_noise.Run(
@@ -1267,7 +1270,10 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             low_hz, high_hz = args.integrate
             try:
                 integrated = phase_noise.integrals(
-                    run.measurement.points, low_hz=low_hz, high_hz=high_hz
+                    run.measurement.points,
+                    low_hz=low_hz,
+                    high_hz=high_hz,
+                    spurs=run.measurement.spurs,
                 )
             except ValueError as error:
                 raise ValueError(f"{file}: {error}") from error
