@@ -1522,6 +1522,136 @@ def test_a_plots_line_breaks_at_a_point_without_a_noise_value(tmp_path: Path) ->
         phase_noise.plot([saved(measurement=empty)], tmp_path / "none.png")
 
 
+def test_the_integrals_add_each_spur_between_the_limits_once() -> None:
+    # Flat noise of -100 dBc/Hz from 1 kHz to 1 MHz: 9.99e-5 of the carrier,
+    # and 1e-10 (1e18 - 1e9) / 3 Hz^2 of FM.
+    flat = [point(offset, -100.0) for offset in (1e3, 1e4, 1e6)]
+    noise, fm = 1e-10 * 999e3, 1e-10 * (1e18 - 1e9) / 3
+    plain = phase_noise.integrals(flat, low_hz=1e3, high_hz=1e6)
+    assert plain.spurs == 0
+    assert plain.phase_jitter_without_spurs_rad == plain.phase_jitter_rad
+    assert plain.noise_to_carrier_without_spurs_dB == plain.noise_to_carrier_dB
+    assert plain.residual_fm_without_spurs_hz == plain.residual_fm_hz
+    # A pair of -60 dBc sidebands is sqrt(2) mrad rms, and at 30 kHz
+    # 30 kHz times that of FM; one below the limits and one above are not
+    # in it, and one at a limit is.
+    spurs = [
+        spur(999.0, -20.0, 10.0),
+        spur(1e3, -80.0, 100.0),
+        spur(30e3, -60.0, 300.0),
+        spur(1.5e6, -20.0, 30e3),
+    ]
+    found = phase_noise.integrals(flat, low_hz=1e3, high_hz=1e6, spurs=spurs)
+    assert found.spurs == 2
+    total = noise + 1e-6 + 1e-8
+    assert found.noise_to_carrier_dB == pytest.approx(10 * math.log10(total))
+    assert found.phase_jitter_rad == pytest.approx(math.sqrt(2 * total))
+    assert found.residual_fm_hz == pytest.approx(
+        math.sqrt(2 * (fm + 1e-6 * 30e3**2 + 1e-8 * 1e3**2))
+    )
+    assert found.phase_jitter_without_spurs_rad == pytest.approx(math.sqrt(2 * noise))
+    assert found.noise_to_carrier_without_spurs_dB == plain.noise_to_carrier_dB
+    assert found.residual_fm_without_spurs_hz == plain.residual_fm_hz
+    assert found.time_jitter_without_spurs_s(300e6) == plain.time_jitter_s(300e6)
+    assert found.time_jitter_s(300e6) > plain.time_jitter_s(300e6)
+    # The spur alone, the noise far below it.
+    quiet_points = [point(offset, -200.0) for offset in (1e3, 1e6)]
+    alone = phase_noise.integrals(
+        quiet_points, low_hz=1e3, high_hz=1e6, spurs=[spur(30e3, -60.0, 300.0)]
+    )
+    assert alone.phase_jitter_rad == pytest.approx(math.sqrt(2) * 1e-3, rel=1e-6)
+    assert alone.residual_fm_hz == pytest.approx(30e3 * math.sqrt(2) * 1e-3, rel=1e-5)
+
+
+def test_the_integrals_in_a_line_have_the_figures_without_the_spurs() -> None:
+    flat = [point(offset, -100.0) for offset in (1e3, 1e4, 1e6)]
+    plain = phase_noise.integrals(flat, low_hz=1e3, high_hz=1e6)
+    assert phase_noise.integrals_text(plain, carrier_hz=300e6) == (
+        "1000.0 to 1000000.0 Hz: noise/carrier -40.00 dB,"
+        " phase jitter 0.01414 rad rms, time jitter 7.5 ps rms,"
+        " residual FM 8165 Hz rms"
+    )
+    one = phase_noise.integrals(
+        flat, low_hz=1e3, high_hz=1e6, spurs=[spur(30e3, -40.0, 300.0)]
+    )
+    assert phase_noise.integrals_text(one, carrier_hz=300e6) == (
+        "1000.0 to 1000000.0 Hz: noise/carrier -36.99 dB,"
+        " phase jitter 0.01999 rad rms, time jitter 10.6 ps rms,"
+        " residual FM 8176 Hz rms;"
+        " without 1 spur: -40.00 dB, 0.01414 rad, 7.5 ps, 8165 Hz"
+    )
+    two = phase_noise.integrals(
+        flat,
+        low_hz=1e3,
+        high_hz=1e6,
+        spurs=[spur(30e3, -40.0, 300.0), spur(50e3, -40.0, 300.0)],
+    )
+    assert phase_noise.integrals_text(two, carrier_hz=300e6).endswith(
+        "; without 2 spurs: -40.00 dB, 0.01414 rad, 7.5 ps, 8165 Hz"
+    )
+
+
+def test_a_plot_has_the_integrals_without_the_spurs_too(tmp_path: Path) -> None:
+    measured = dataclasses.replace(
+        measurement(Flag.SPUR), spurs=(spur(12.4e3, -40.0, 300.0),)
+    )
+    integrated = phase_noise.integrals(
+        measured.points, low_hz=2e3, high_hz=50e3, spurs=measured.spurs
+    )
+    assert integrated.spurs == 1
+    run = saved(measurement=measured, integrals=integrated, label="spurious")
+    phase_noise.plot([run], tmp_path / "alone.svg")
+    said = texts(tmp_path / "alone.svg")
+    at = said.index("without 1 spur:")
+    # The totals above it, the noise alone below: 16.4 ps as without a spur.
+    assert said[at - 2] == "time jitter 18.1 ps rms"
+    assert said[at + 1 : at + 3] == ["-33.2 dB, 0.031 rad,", "16.4 ps, 310 Hz"]
+    phase_noise.plot([run, quieter()], tmp_path / "several.svg")
+    said = texts(tmp_path / "several.svg")
+    at = said.index("spurious, 2026-12-07 12:00+00:00")
+    assert said[at + 1] == (
+        "2000 to 50000 Hz: 18.1 ps rms, 0.0341 rad, FM 356 Hz; 16.4 ps without 1 spur"
+    )
+
+
+def test_cli_integrals_are_with_the_spurs_and_without(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resource = FakeSource()
+    resource.tones = [(30.1e3, -40.0), (300.5e3, -30.0)]
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    file = tmp_path / "noise.json"
+    argv = ["measure-phase-noise", str(file), "--carrier", "300M"]
+    assert hp_8560e.main([*argv, "--integrate", "1k", "100k"]) == 0
+    printed = capsys.readouterr().out.splitlines()
+    # L = k / f^2 from 1 kHz to 100 kHz is 0.0445 rad, 23.6 ps; the spur at
+    # 30.1 kHz, -40 dBc, adds 2e-4 rad^2.  The one at 300 kHz is outside.
+    k = 10.0 ** (-60.0 / 10) * 1e6
+    noise = k * (1 / 1e3 - 1 / 1e5)
+    total = math.sqrt(2 * (noise + 1e-4))
+    assert printed[-1].startswith("1000.0 to 100000.0 Hz: noise/carrier ")
+    assert " rad rms, time jitter 24.8 ps rms," in printed[-1]
+    assert (
+        f"; without 1 spur: {10 * math.log10(noise):.2f} dB,"
+        f" {math.sqrt(2 * noise):.4g} rad, 23.6 ps, 445"
+    ) in printed[-1]
+    saved_integrals = phase_noise_file.parse(file.read_text()).integrals
+    assert saved_integrals is not None
+    assert saved_integrals.spurs == 1
+    assert saved_integrals.phase_jitter_rad == pytest.approx(total, rel=1e-3)
+    # Drawn again and integrated over both spurs.
+    unopened(monkeypatch)
+    picture = tmp_path / "plot.svg"
+    plot = ["plot-phase-noise", str(file), str(picture), "--integrate", "1k", "1M"]
+    assert hp_8560e.main(plot) == 0
+    assert "; without 2 spurs: " in capsys.readouterr().out
+    assert "without 2 spurs:" in texts(picture)
+
+
 def test_the_integrals_pass_over_a_point_without_a_noise_value() -> None:
     """The noise is a power law between the points either side of it."""
     points = [point(offset, vco(offset)) for offset in (1e3, 3e3, 2e4, 1e5)]

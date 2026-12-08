@@ -31,14 +31,18 @@ The file is JSON, an object of:
                   measurement's figure), marker_dBc_Hz, difference_dB
     integrals     null unless asked for: low_hz, high_hz (the limits used),
                   noise_to_carrier_dB, phase_jitter_rad, time_jitter_s,
-                  residual_fm_hz
+                  residual_fm_hz (of the noise and the spurs between the
+                  limits), spurs (how many those are), and the four of the
+                  noise without them: noise_to_carrier_without_spurs_dB,
+                  phase_jitter_without_spurs_rad,
+                  time_jitter_without_spurs_s, residual_fm_without_spurs_hz
 
 A flag is one of `phase_noise.Flag`'s values; flags are listed in order.
 Nothing in the file names a computer or an instrument's address.
 
 `as_json()` writes a `phase_noise.Run` and `parse()` reads one back, the
 same: a number is written so that it reads back exactly.  `difference_dB`
-and `time_jitter_s` follow from the others; `parse()` requires them and
+and the two time jitters follow from the others; `parse()` requires them and
 works them out again.  It refuses a file that is not of this form: a key
 missing or one too many, a value of another type, a number not finite, a
 label `phase_noise.check_label()` refuses.
@@ -135,6 +139,15 @@ def as_json(run: Run) -> str:
         "phase_jitter_rad": run.integrals.phase_jitter_rad,
         "time_jitter_s": run.integrals.time_jitter_s(carrier_hz),
         "residual_fm_hz": run.integrals.residual_fm_hz,
+        "spurs": run.integrals.spurs,
+        "noise_to_carrier_without_spurs_dB": (
+            run.integrals.noise_to_carrier_without_spurs_dB
+        ),
+        "phase_jitter_without_spurs_rad": run.integrals.phase_jitter_without_spurs_rad,
+        "time_jitter_without_spurs_s": run.integrals.time_jitter_without_spurs_s(
+            carrier_hz
+        ),
+        "residual_fm_without_spurs_hz": run.integrals.residual_fm_without_spurs_hz,
     }
     header = {
         "format": FORMAT,
@@ -356,15 +369,31 @@ def _parse_integrals(value: object) -> Integrals | None:
             "phase_jitter_rad",
             "time_jitter_s",
             "residual_fm_hz",
+            "spurs",
+            "noise_to_carrier_without_spurs_dB",
+            "phase_jitter_without_spurs_rad",
+            "time_jitter_without_spurs_s",
+            "residual_fm_without_spurs_hz",
         ),
     )
     _number(table, "time_jitter_s", where)
+    _number(table, "time_jitter_without_spurs_s", where)
     return Integrals(
         low_hz=_number(table, "low_hz", where),
         high_hz=_number(table, "high_hz", where),
         noise_to_carrier_dB=_number(table, "noise_to_carrier_dB", where),
         phase_jitter_rad=_number(table, "phase_jitter_rad", where),
         residual_fm_hz=_number(table, "residual_fm_hz", where),
+        spurs=_whole(table, "spurs", where),
+        noise_to_carrier_without_spurs_dB=_number(
+            table, "noise_to_carrier_without_spurs_dB", where
+        ),
+        phase_jitter_without_spurs_rad=_number(
+            table, "phase_jitter_without_spurs_rad", where
+        ),
+        residual_fm_without_spurs_hz=_number(
+            table, "residual_fm_without_spurs_hz", where
+        ),
     )
 
 

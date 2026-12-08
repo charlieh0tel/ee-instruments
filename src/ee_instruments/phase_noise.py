@@ -125,9 +125,13 @@ label, a line of the user's text saying what was measured;
 radians) and the rms residual FM (the root of twice the integral of
 `L f^2`, in hertz): AN 270-2, p. 4.  `Integrals.time_jitter_s()` is the
 phase jitter as time, its radians over `2 pi` times the carrier frequency.
-`L` is taken as a power law between neighboring points.  They assume the
-noise is all phase noise and both sidebands alike, and they include any spur
-and the analyzer's own noise.
+`L` is taken as a power law between neighboring points with a noise value,
+across a point without one.  Each spur between the two offsets is then added
+once, its power against the carrier's to the first integral and that times
+its offset squared to the last: the totals.  `Integrals` has the totals, how
+many spurs are in them and the figures without the spurs.  They assume the
+noise and the spurs are all phase modulation and both sidebands alike, and
+they include the analyzer's own noise.
 
 # Limits
 
@@ -569,13 +573,24 @@ class Integrals:
     # The offsets integrated between: those asked, within the points.
     low_hz: float
     high_hz: float
+    # Of the noise and the spurs between the offsets.
     noise_to_carrier_dB: float
     phase_jitter_rad: float
     residual_fm_hz: float
+    # How many spurs are between the offsets, and the three of the noise
+    # without them: the same as above with no spur.
+    spurs: int
+    noise_to_carrier_without_spurs_dB: float
+    phase_jitter_without_spurs_rad: float
+    residual_fm_without_spurs_hz: float
 
     def time_jitter_s(self, carrier_hz: float) -> float:
         """The phase jitter as time, rms, at a carrier frequency."""
         return self.phase_jitter_rad / (2.0 * math.pi * carrier_hz)
+
+    def time_jitter_without_spurs_s(self, carrier_hz: float) -> float:
+        """As `time_jitter_s()`, of the noise without the spurs."""
+        return self.phase_jitter_without_spurs_rad / (2.0 * math.pi * carrier_hz)
 
 
 def check_label(label: str) -> None:
@@ -1150,12 +1165,19 @@ def _power_law_integral(
     return scale * (math.pow(ratio, exponent) - 1.0) / exponent
 
 
-def integrals(points: Sequence[Point], *, low_hz: float, high_hz: float) -> Integrals:
+def integrals(
+    points: Sequence[Point],
+    *,
+    low_hz: float,
+    high_hz: float,
+    spurs: Sequence[Spur] = (),
+) -> Integrals:
     """The integrals of the noise from `low_hz` to `high_hz`, or as much of
     that as the points with a noise value span (AN 270-2, p. 4); a point
     without one is passed over, the noise taken as a power law between the
-    points either side of it.  Raises ValueError for limits that do not
-    rise or that the points span none of."""
+    points either side of it.  Each of `spurs` between the offsets
+    integrated over is added once, and counted.  Raises ValueError for
+    limits that do not rise or that the points span none of."""
     points = [point for point in points if point.noise_dBc_Hz is not None]
     if not low_hz < high_hz:
         raise ValueError(f"integration from {low_hz} to {high_hz} Hz does not rise")
@@ -1183,25 +1205,50 @@ def integrals(points: Sequence[Point], *, low_hz: float, high_hz: float) -> Inte
         )
         noise_sum += _power_law_integral(start_hz, start, stop_hz, stop, power=0)
         fm_sum += _power_law_integral(start_hz, start, stop_hz, stop, power=2)
+    within = [spur for spur in spurs if low_hz <= spur.offset_hz <= high_hz]
+    powers = [10.0 ** (spur.level_dBc / DB_PER_LOG10) for spur in within]
+    total = noise_sum + sum(powers)
+    fm_total = fm_sum + sum(
+        power * spur.offset_hz**2 for power, spur in zip(powers, within, strict=True)
+    )
     return Integrals(
         low_hz=low_hz,
         high_hz=high_hz,
-        noise_to_carrier_dB=DB_PER_LOG10 * math.log10(noise_sum),
-        phase_jitter_rad=math.sqrt(2.0 * noise_sum),
-        residual_fm_hz=math.sqrt(2.0 * fm_sum),
+        noise_to_carrier_dB=DB_PER_LOG10 * math.log10(total),
+        phase_jitter_rad=math.sqrt(2.0 * total),
+        residual_fm_hz=math.sqrt(2.0 * fm_total),
+        spurs=len(within),
+        noise_to_carrier_without_spurs_dB=DB_PER_LOG10 * math.log10(noise_sum),
+        phase_jitter_without_spurs_rad=math.sqrt(2.0 * noise_sum),
+        residual_fm_without_spurs_hz=math.sqrt(2.0 * fm_sum),
     )
 
 
+def _spurs_text(count: int) -> str:
+    return "1 spur" if count == 1 else f"{count} spurs"
+
+
 def integrals_text(integrated: Integrals, *, carrier_hz: float) -> str:
-    """The integrals of a carrier's noise in a line."""
+    """The integrals of a carrier's noise in a line: the totals, and with
+    a spur in them the figures without."""
     jitter_s = integrated.time_jitter_s(carrier_hz)
-    return (
+    text = (
         f"{integrated.low_hz:.1f} to {integrated.high_hz:.1f} Hz:"
         f" noise/carrier {integrated.noise_to_carrier_dB:.2f} dB,"
         f" phase jitter {integrated.phase_jitter_rad:.4g} rad rms,"
         f" time jitter {si_text(jitter_s, 's')} rms,"
         f" residual FM {integrated.residual_fm_hz:.4g} Hz rms"
     )
+    if integrated.spurs:
+        without_s = integrated.time_jitter_without_spurs_s(carrier_hz)
+        text += (
+            f"; without {_spurs_text(integrated.spurs)}:"
+            f" {integrated.noise_to_carrier_without_spurs_dB:.2f} dB,"
+            f" {integrated.phase_jitter_without_spurs_rad:.4g} rad,"
+            f" {si_text(without_s, 's')},"
+            f" {integrated.residual_fm_without_spurs_hz:.4g} Hz"
+        )
+    return text
 
 
 def as_csv(measurement: PhaseNoise) -> str:
@@ -1303,6 +1350,11 @@ def _run_label(run: Run) -> str:
             f" {si_text(jitter_s, 's')} rms, {integrated.phase_jitter_rad:.3g} rad,"
             f" FM {integrated.residual_fm_hz:.3g} Hz"
         )
+        if integrated.spurs:
+            without_s = integrated.time_jitter_without_spurs_s(carrier.frequency_hz)
+            entry += (
+                f"; {si_text(without_s, 's')} without {_spurs_text(integrated.spurs)}"
+            )
     return entry
 
 
@@ -1401,6 +1453,16 @@ def plot(runs: Sequence[Run], path: Path) -> None:
             f"time jitter {si_text(jitter_s, 's')} rms",
             f"residual FM {integrated.residual_fm_hz:.3g} Hz rms",
         ]
+        if integrated.spurs:
+            without_s = integrated.time_jitter_without_spurs_s(carrier.frequency_hz)
+            ratio = f"{integrated.noise_to_carrier_without_spurs_dB:.1f} dB"
+            jitter = f"{integrated.phase_jitter_without_spurs_rad:.3g} rad"
+            fm = f"{integrated.residual_fm_without_spurs_hz:.3g} Hz"
+            notes += [
+                f"without {_spurs_text(integrated.spurs)}:",
+                f"{ratio}, {jitter},",
+                f"{si_text(without_s, 's')}, {fm}",
+            ]
         axes.text(
             0.02,
             0.03,
