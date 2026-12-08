@@ -2,6 +2,7 @@ import json
 import math
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,7 +22,9 @@ from ee_instruments.phase_noise import (
 CARRIER = Carrier(frequency_hz=299999998.0, level_dBm=-11.2)
 
 
-def run(*, cross_check: bool = True, integrate: bool = True) -> Run:
+def run(
+    *, cross_check: bool = True, integrate: bool = True, label: str | None = None
+) -> Run:
     """A run of two decades, with numbers that have no short decimal."""
     points = tuple(
         Point(
@@ -103,6 +106,7 @@ def run(*, cross_check: bool = True, integrate: bool = True) -> Run:
             if integrate
             else None
         ),
+        label=label,
     )
 
 
@@ -143,6 +147,7 @@ def test_the_file_is_json_of_the_documented_keys_with_their_units() -> None:
     assert list(file) == [
         "format",
         "version",
+        "label",
         "date",
         "analyzer",
         "settings",
@@ -153,7 +158,8 @@ def test_the_file_is_json_of_the_documented_keys_with_their_units() -> None:
         "cross_checks",
         "integrals",
     ]
-    assert (file["format"], file["version"]) == ("ee-instruments phase noise", 1)
+    assert (file["format"], file["version"]) == ("ee-instruments phase noise", 2)
+    assert file["label"] is None
     assert file["date"] == "2026-12-08T09:30:15-08:00"
     assert file["analyzer"] == {
         "identity": "HP8560E,002,007",
@@ -251,10 +257,16 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
         ("[]", "not a file of the format"),
         ("{}", "not a file of the format"),
         ('{"format": "ee-instruments network analyzer calibration"}', "not a file of"),
-        (changed(lambda f: f.update(version=2)), "version 2: not 1"),
-        (changed(lambda f: f.update(version="1")), "version '1': not 1"),
-        (changed(lambda f: f.update(version=True)), "version True: not 1"),
-        (changed(lambda f: f.pop("version")), "version None: not 1"),
+        (changed(lambda f: f.update(version=3)), "version 3: not one of 1, 2"),
+        (changed(lambda f: f.update(version=0)), "version 0: not one of 1, 2"),
+        (changed(lambda f: f.update(version="1")), "version '1': not one of"),
+        (changed(lambda f: f.update(version=True)), "version True: not one of"),
+        (changed(lambda f: f.pop("version")), "version None: not one of"),
+        (changed(lambda f: f.update(version=1)), "the file has 'label'"),
+        (changed(lambda f: f.pop("label")), "the file lacks label"),
+        (changed(lambda f: f.update(label=3)), "the file label is not a string"),
+        (changed(lambda f: f.update(label="")), "a label is not empty or blank"),
+        (changed(lambda f: f.update(label="a\nb")), "a label has no '\\\\n'"),
         (changed(lambda f: f.pop("points")), "the file lacks points"),
         (changed(lambda f: f.pop("integrals")), "the file lacks integrals"),
         (changed(lambda f: f.update(host="bench")), "the file has 'host'"),
@@ -364,3 +376,80 @@ def test_a_whole_number_reads_as_a_number() -> None:
     """As another writer of JSON might put 100.0."""
     text = changed(lambda f: f["settings"].update(min_offset_hz=100))
     assert phase_noise_file.parse(text) == run()
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "VCO board 3",
+        "  10 MHz OCXO, after 2 h  ",
+        'the "quiet" one \\ 5 V',
+        "Z\u00e4hler 3, 10 \u00b5F \u2014 \u6e2c\u5b9a \U0001f4e1",
+    ],
+)
+def test_a_label_reads_back_as_it_was_given(label: str) -> None:
+    saved = run(label=label)
+    text = phase_noise_file.as_json(saved)
+    # Whatever the label, the file is ASCII.
+    assert text.isascii()
+    assert json.loads(text)["label"] == label
+    assert phase_noise_file.parse(text) == saved
+    assert phase_noise_file.parse(text).label == label
+    assert phase_noise_file.as_json(phase_noise_file.parse(text)) == text
+
+
+@pytest.mark.parametrize(
+    ("label", "why"),
+    [
+        ("", "not empty or blank"),
+        (" \u00a0 ", "not empty or blank"),
+        ("two\nlines", r"no '\\n'"),
+        ("a\tb", r"no '\\t'"),
+        ("bell\x07", r"no '\\x07'"),
+        ("del\x7f", r"no '\\x7f'"),
+        ("next\x85line", r"no '\\x85'"),
+        ("line\u2028separator", r"no '\\u2028'"),
+    ],
+)
+def test_a_label_that_is_not_a_line_of_text_is_refused(label: str, why: str) -> None:
+    with pytest.raises(ValueError, match=why):
+        phase_noise.check_label(label)
+    with pytest.raises(ValueError, match=why):
+        run(label=label)
+
+
+# A version 1 file as the analyzer's run of 2026-12-07 wrote it, less all
+# but two points of each decade.
+VERSION_1 = (Path(__file__).parent / "phase_noise_version_1.json").read_text(
+    encoding="ascii"
+)
+
+
+def test_a_version_1_file_reads_as_a_run_without_a_label() -> None:
+    saved = phase_noise_file.parse(VERSION_1)
+    assert saved.label is None
+    assert saved.when == datetime(
+        2026, 12, 7, 21, 25, 10, tzinfo=timezone(timedelta(hours=-8))
+    )
+    assert (saved.identity, saved.serial_number, saved.firmware) == (
+        "HP8560E,002,007,UK6",
+        "3517A01898",
+        "971024",
+    )
+    assert saved.settings.max_offset_hz == 100e3
+    assert saved.measurement.carrier == Carrier(frequency_hz=300e6, level_dBm=-10.8)
+    assert [d.resolution_bandwidth_hz for d in saved.measurement.decades] == [
+        100.0,
+        300.0,
+    ]
+    assert [p.trace_points for p in saved.measurement.points] == [9, 73, 9, 73]
+    assert saved.measurement.points[0].flags == {Flag.ANALYZER_NOISE}
+    assert saved.integrals is not None
+    assert saved.integrals.low_hz == pytest.approx(1059.29, abs=0.01)
+    # Written again it is a version 2 file, the same but for that.
+    again = json.loads(phase_noise_file.as_json(saved))
+    assert (again.pop("version"), again.pop("label", "none")) == (2, None)
+    first = json.loads(VERSION_1)
+    assert first.pop("version") == 1
+    assert again == first
+    assert phase_noise_file.parse(phase_noise_file.as_json(saved)) == saved

@@ -1,6 +1,9 @@
+import html
 import logging
 import math
+import re
 import sys
+import xml.etree.ElementTree
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1117,6 +1120,45 @@ def test_a_plot_of_several_runs_tells_them_apart_by_carrier_and_date(
     assert "firmware" not in (tmp_path / "two.svg").read_text(encoding="utf-8")
 
 
+def texts(picture: Path) -> list[str]:
+    """What an SVG plot says, which must be XML: the text matplotlib notes
+    beside each piece of text's shapes."""
+    text = picture.read_text(encoding="utf-8")
+    xml.etree.ElementTree.fromstring(text)
+    return re.findall(r"<!-- (.*?) -->", text)
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "VCO board 3",
+        "a - b <c> & 'd' \\ 100%",
+        "$5 and $6, x_1^2 {y}",
+        "Z\u00e4hler 3, 10 \u00b5F",
+    ],
+)
+def test_a_runs_label_is_in_its_plots_title_and_names_it_in_a_legend(
+    tmp_path: Path, label: str
+) -> None:
+    alone, several = tmp_path / "alone.svg", tmp_path / "several.svg"
+    phase_noise.plot([saved(label=label)], alone)
+    said = texts(alone)
+    assert html.unescape(said[said.index(phase_noise.PLOT_KIND) + 1]) == label
+    assert (
+        "carrier 300.000000 MHz, -10.0 dBm; HP8560E, firmware 971024;"
+        " 2026-12-07 12:00:00+00:00"
+    ) in said
+    phase_noise.plot([saved(label=label), quieter()], several)
+    said = [html.unescape(text) for text in texts(several)]
+    # The label and the date; the one without a label by its carrier.
+    assert f"{label}, 2026-12-07 12:00+00:00" in said
+    assert "300.001000 MHz, 3.0 dBm, 2026-12-08 09:30+00:00" in said
+    assert not [text for text in said if text.startswith("300.000000 MHz")]
+    for picture in (tmp_path / "alone.png", tmp_path / "several.png"):
+        phase_noise.plot([saved(label=label), quieter()], picture)
+        assert picture.stat().st_size > 1000
+
+
 def test_a_plot_of_another_suffix_or_of_nothing_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="one of .png .svg"):
         phase_noise.check_plot(tmp_path / "plot.pdf")
@@ -1349,6 +1391,58 @@ def test_cli_draws_the_plot(
     assert picture.stat().st_size > 1000
     if suffix == ".svg":
         assert "HP8560E, firmware 971024" in picture.read_text(encoding="utf-8")
+
+
+def test_cli_saves_a_label_and_refuses_one_that_is_no_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file, picture = tmp_path / "noise.json", tmp_path / "noise.svg"
+    arguments = [str(file), "--carrier", "300M", "--max-offset", "10k"]
+    cli(monkeypatch, *arguments)
+    assert phase_noise_file.parse(file.read_text(encoding="ascii")).label is None
+    label = "VCO board 3, 5 V \u00b1 1%"
+    cli(monkeypatch, *arguments, "--label", label, "--plot", str(picture))
+    assert phase_noise_file.parse(file.read_text(encoding="ascii")).label == label
+    assert label in map(html.unescape, texts(picture))
+    file.unlink()
+    for refused in ("", "   ", "two\nlines"):
+        resource = FakeSource()
+        monkeypatch.setattr(
+            pyvisa, "ResourceManager", lambda backend, r=resource: FakeManager(r)
+        )
+        with pytest.raises(ValueError, match="a label"):
+            hp_8560e.main(["measure-phase-noise", *arguments, "--label", refused])
+        assert not resource.written
+    assert not file.exists()
+
+
+def test_cli_plot_labels_saved_runs_in_their_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    unopened(monkeypatch)
+    first, second = tmp_path / "first.json", tmp_path / "second.json"
+    first.write_text(phase_noise_file.as_json(saved(label="as saved")))
+    second.write_text(phase_noise_file.as_json(quieter()))
+    picture = tmp_path / "plot.svg"
+    plot = ["plot-phase-noise", str(first), str(second), str(picture)]
+    assert hp_8560e.main(plot) == 0
+    said = texts(picture)
+    assert "as saved, 2026-12-07 12:00+00:00" in said
+    assert "300.001000 MHz, 3.0 dBm, 2026-12-08 09:30+00:00" in said
+    assert hp_8560e.main([*plot, "--label", "baseline", "--label", "VCO"]) == 0
+    said = texts(picture)
+    assert "baseline, 2026-12-07 12:00+00:00" in said
+    assert "VCO, 2026-12-08 09:30+00:00" in said
+    assert not [text for text in said if "as saved" in text or "MHz" in text]
+    # The files keep the labels they had.
+    assert phase_noise_file.parse(first.read_text()).label == "as saved"
+    assert phase_noise_file.parse(second.read_text()).label is None
+    picture.unlink()
+    with pytest.raises(ValueError, match="1 labels for 2 runs"):
+        hp_8560e.main([*plot, "--label", "baseline"])
+    with pytest.raises(ValueError, match="a label has no"):
+        hp_8560e.main([*plot, "--label", "baseline", "--label", "a\tb"])
+    assert not picture.exists()
 
 
 def unopened(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -66,8 +66,9 @@ prefix.  The figures are those of an analyzer without Option 103.  With
 `--cross-check` it reads the noise marker in each decade too.  It writes the
 run as a JSON file (`phase_noise_file`), which says of the analyzer its
 identity, serial number and firmware, and nothing of where it is; `--csv`
-writes the points as CSV too.  `plot-phase-noise` draws saved runs, one over
-another, and opens no analyzer.
+writes the points as CSV too, and `--label` saves a line of text saying what
+was measured.  `plot-phase-noise` draws saved runs, one over another, and
+opens no analyzer; its `--label`, given once for each run, names them anew.
 
 # Testing
 
@@ -1144,6 +1145,8 @@ def _checkphasenoise(args: argparse.Namespace) -> None:
     limits that are none and a plot that could not be written; without
     matplotlib that ends the command with its message."""
     phase_noise.decades(min_offset_hz=args.min_offset, max_offset_hz=args.max_offset)
+    if args.label is not None:
+        phase_noise.check_label(args.label)
     if args.integrate is not None:
         low_hz, high_hz = args.integrate
         if not args.min_offset <= low_hz < high_hz <= args.max_offset:
@@ -1226,6 +1229,7 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         settings=settings,
         measurement=measurement,
         integrals=integrated,
+        label=args.label,
     )
     args.file.write_text(phase_noise_file.as_json(run), encoding="ascii")
     if args.csv is not None:
@@ -1243,12 +1247,18 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
         phase_noise.check_plot(picture)
     except ImportError as error:
         sys.exit(str(error))
+    labels = args.label or [None] * len(files)
+    if len(labels) != len(files):
+        raise ValueError(f"{len(labels)} labels for {len(files)} runs")
+    for label in filter(None, labels):
+        phase_noise.check_label(label)
     runs = []
-    for file in files:
+    for file, label in zip(files, labels, strict=True):
         try:
-            runs.append(phase_noise_file.parse(file.read_text(encoding="ascii")))
+            run = phase_noise_file.parse(file.read_text(encoding="ascii"))
         except ValueError as error:
             raise ValueError(f"{file}: {error}") from error
+        runs.append(run if label is None else dataclasses.replace(run, label=label))
     phase_noise.plot(runs, picture)
 
 
@@ -1352,6 +1362,12 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", type=Path, help="the run, JSON")
     verb.add_argument("--csv", type=Path, metavar="FILE", help="the points as CSV too")
     verb.add_argument(
+        "--label",
+        metavar="TEXT",
+        help="what is measured, a line of text: saved with the run, and in"
+        " its plot's title and legend",
+    )
+    verb.add_argument(
         "--carrier",
         type=si_number,
         required=True,
@@ -1426,6 +1442,13 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         metavar="FILE",
         help="each run's JSON file, then the plot's file",
+    )
+    verb.add_argument(
+        "--label",
+        action="append",
+        metavar="TEXT",
+        help="a label for a run in place of its file's: once for each run, in"
+        " the files' order",
     )
     verb.set_defaults(offline=_plotphasenoise)
     args = parser.parse_args(arguments(argv))
