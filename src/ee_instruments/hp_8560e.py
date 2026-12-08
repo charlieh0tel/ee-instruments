@@ -63,7 +63,10 @@ swept with a thirtieth of its first offset, and the specified
 noise sidebands and displayed average noise of the calibration guide,
 08560-90171, chapter 2 (pp. 67 and 74), which depend on the serial number's
 prefix.  The figures are those of an analyzer without Option 103.  With
-`--cross-check` it reads the noise marker in each decade too.
+`--cross-check` it reads the noise marker in each decade too.  It writes the
+run as a JSON file (`phase_noise_file`), which says of the analyzer its
+identity, serial number and firmware, and nothing of where it is; `--csv`
+writes the points as CSV too.
 
 # Testing
 
@@ -86,7 +89,7 @@ from typing import Self, TypeVar
 
 import pyvisa
 
-from ee_instruments import phase_noise
+from ee_instruments import phase_noise, phase_noise_file
 from ee_instruments.hpgl import svg
 from ee_instruments.phase_noise import AnalyzerNoise, Filter, Sideband
 from ee_instruments.scpi import (
@@ -1155,24 +1158,33 @@ def _checkphasenoise(args: argparse.Namespace) -> None:
 
 
 def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    """Measure, write the CSV, print the carrier, how many points carry
-    each flag, the cross-checks and the integrals asked for, and draw the
-    plot asked for."""
-    noise = own_noise(analyzer.serial_number())
-    model = analyzer.identity().split(SEPARATOR)[0]
-    instrument = f"{model}, firmware {analyzer.firmware_revision()}"
-    measurement = phase_noise.measure(
-        analyzer,
-        noise,
+    """Measure; print the carrier, how many points carry each flag, the
+    cross-checks and the integrals asked for; write the run as JSON, and
+    the CSV and the plot asked for."""
+    serial_number = analyzer.serial_number()
+    settings = phase_noise.Settings(
         carrier_hz=args.carrier,
         min_offset_hz=args.min_offset,
         max_offset_hz=args.max_offset,
         points_per_decade=args.points_per_decade,
         carrier_offscreen_dB=args.carrier_offscreen,
         attenuation_dB=args.attenuation,
-        cross_check_marker=args.cross_check,
+        cross_check=args.cross_check,
     )
-    args.file.write_text(phase_noise.as_csv(measurement), encoding="ascii")
+    identity, firmware = analyzer.identity(), analyzer.firmware_revision()
+    # To the second, as the file has it.
+    when = datetime.now().astimezone().replace(microsecond=0)
+    measurement = phase_noise.measure(
+        analyzer,
+        own_noise(serial_number),
+        carrier_hz=settings.carrier_hz,
+        min_offset_hz=settings.min_offset_hz,
+        max_offset_hz=settings.max_offset_hz,
+        points_per_decade=settings.points_per_decade,
+        carrier_offscreen_dB=settings.carrier_offscreen_dB,
+        attenuation_dB=settings.attenuation_dB,
+        cross_check_marker=settings.cross_check,
+    )
     carrier = measurement.carrier
     print(
         f"carrier {carrier.frequency_hz:.1f} Hz {carrier.level_dBm} dBm,"
@@ -1205,12 +1217,24 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
             f" time jitter {phase_noise.si_text(jitter_s, 's')} rms,"
             f" residual FM {integrated.residual_fm_hz:.4g} Hz rms"
         )
+    run = phase_noise.Run(
+        when=when,
+        identity=identity,
+        serial_number=serial_number,
+        firmware=firmware,
+        settings=settings,
+        measurement=measurement,
+        integrals=integrated,
+    )
+    args.file.write_text(phase_noise_file.as_json(run), encoding="ascii")
+    if args.csv is not None:
+        args.csv.write_text(phase_noise.as_csv(measurement), encoding="ascii")
     if args.plot is not None:
         phase_noise.plot(
             measurement,
             args.plot,
-            instrument=instrument,
-            when=datetime.now().astimezone(),
+            instrument=run.instrument,
+            when=when,
             integrated=integrated,
         )
 
@@ -1310,9 +1334,10 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser(
         "measure-phase-noise",
         help="preset, measure a carrier's single-sideband noise against offset"
-        " and write it as CSV",
+        " and write the run as JSON",
     )
-    verb.add_argument("file", type=Path)
+    verb.add_argument("file", type=Path, help="the run, JSON")
+    verb.add_argument("--csv", type=Path, metavar="FILE", help="the points as CSV too")
     verb.add_argument(
         "--carrier",
         type=si_number,

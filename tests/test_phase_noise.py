@@ -10,15 +10,18 @@ import pyvisa
 from fake_scpi import FakeManager
 from test_hp_8560e import CHECKED, RESOURCE, Fake8560E
 
-from ee_instruments import hp_8560e, phase_noise
+from ee_instruments import hp_8560e, phase_noise, phase_noise_file
 from ee_instruments.hp_8560e import HP8560E, TERMINATOR, TRACE_POINTS, own_noise
 from ee_instruments.phase_noise import (
     CSV_HEADER,
     Carrier,
     CarrierLostError,
+    CrossCheck,
+    Decade,
     Flag,
     PhaseNoise,
     Point,
+    Settings,
 )
 from ee_instruments.spectrum_analyzer import AmplitudeUnit, MarkerState, Trace
 
@@ -69,6 +72,9 @@ class FakeSource(Fake8560E):
         self.levels = [level_dBm]
         # Where the last peak search found it.
         self.found = (CARRIER_HZ, level_dBm)
+        # What ST? answers after each sweep with the sample detector, the
+        # last from then on.
+        self.sweep_times = ["1"]
         self.marker_error_dB = 0.0
         self.answers.update({"AUNITS?": "DBM", "ST?": "1", "SER?": SERIAL})
         self.answers["REV?"] = "971024"
@@ -86,7 +92,8 @@ class FakeSource(Fake8560E):
             self.answers["FA?"] = str(center - span / 2)
             self.answers["FB?"] = str(center + span / 2)
         # Coupled, the sweep time is still a number.
-        self.answers["ST?"] = "1"
+        if value == "AUTO":
+            self.answers["ST?"] = self.sweep_times[0]
         if header == "MKN":
             self.answers["MKF?"] = self.answers["MKN?"]
         if command == "MKNOISE ON":
@@ -104,6 +111,9 @@ class FakeSource(Fake8560E):
             if len(self.levels) > 1:
                 self.levels.pop(0)
         if command == "TS" and self.answers.get("DET?") == "SMP":
+            self.answers["ST?"] = self.sweep_times[0]
+            if len(self.sweep_times) > 1:
+                self.sweep_times.pop(0)
             self.answers["TRA?"] = ",".join(f"{p:.2f}" for p in self._trace())
 
     def _trace(self) -> list[float]:
@@ -579,6 +589,16 @@ def noise_sweep(start: str, stop: str, bandwidth: str, video: str) -> list[str]:
         "SNGLS;",
         "TS;",
         *CHECKED,
+        # The sweep as the analyzer has it, for its sweep time.
+        "FA?;",
+        "FB?;",
+        "RL?;",
+        "AUNITS?;",
+        "DET?;",
+        "AT?;",
+        "RB?;",
+        "VB?;",
+        "ST?;",
         "TDF P;",
         *CHECKED,
         "FA?;",
@@ -888,6 +908,102 @@ def measurement(*flags: Flag) -> PhaseNoise:
     return PhaseNoise(carrier=CARRIER, attenuation_dB=10, points=tuple(points))
 
 
+def test_measure_records_how_each_decade_was_swept() -> None:
+    resource = FakeSource()
+    resource.carriers = [300e6] * 5 + [300e6 + 150]
+    resource.levels = [-10.0] * 5 + [-10.5]
+    resource.sweep_times = ["3.3", "0.25"]
+    spectrum, resource = source(resource)
+    measured = phase_noise.measure(
+        spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=10e3
+    )
+    assert measured.decades == (
+        Decade(
+            offset_hz=100.0,
+            carrier=CARRIER,
+            resolution_bandwidth_hz=10.0,
+            video_bandwidth_hz=1.0,
+            reference_level_dBm=-30.0,
+            sweep_time_s=3.3,
+            flags=frozenset(),
+        ),
+        Decade(
+            offset_hz=1e3,
+            carrier=Carrier(frequency_hz=300e6 + 150, level_dBm=-10.5),
+            resolution_bandwidth_hz=100.0,
+            video_bandwidth_hz=10.0,
+            reference_level_dBm=-30.5,
+            sweep_time_s=0.25,
+            flags=frozenset({Flag.CARRIER_MOVED}),
+        ),
+    )
+
+
+def test_the_csv_of_a_measurement_with_cross_checks_has_them_beside() -> None:
+    plain = measurement()
+    checks = (
+        # Nearest 3 kHz of the 100 Hz bandwidth's 1.2, 3 and 8 kHz.
+        CrossCheck(
+            offset_hz=3160.0,
+            resolution_bandwidth_hz=100.0,
+            noise_dBc_Hz=-70.1,
+            marker_dBc_Hz=-69.85,
+        ),
+        # Nearest 12 kHz of the 300 Hz bandwidth's 12 and 80 kHz, in the log
+        # of the offset: 31 kHz is 2.6 times the one and under the other by
+        # as much, less a hair.
+        CrossCheck(
+            offset_hz=30.9e3,
+            resolution_bandwidth_hz=300.0,
+            noise_dBc_Hz=-90.0,
+            marker_dBc_Hz=-90.5,
+        ),
+    )
+    checked = PhaseNoise(
+        carrier=plain.carrier,
+        attenuation_dB=plain.attenuation_dB,
+        points=plain.points,
+        cross_checks=checks,
+    )
+    lines = phase_noise.as_csv(checked).splitlines()
+    assert lines[0] == (
+        f"{CSV_HEADER},cross_check_offset_hz,cross_check_noise_dBc_Hz,"
+        "marker_dBc_Hz,difference_dB"
+    )
+    # One table: every line has the header's columns, and each point's own
+    # are as they are without cross-checks.
+    assert {line.count(",") for line in lines} == {9}
+    assert [line.rsplit(",", 4)[0] for line in lines[1:]] == phase_noise.as_csv(
+        plain
+    ).splitlines()[1:]
+    assert [line.split(",", 6)[6] for line in lines[1:]] == [
+        ",,,",
+        "3160.00,-70.10,-69.85,-0.25",
+        ",,,",
+        "30900.00,-90.00,-90.50,0.50",
+        ",,,",
+    ]
+
+
+def test_a_cross_check_in_a_bandwidth_with_no_point_is_on_no_line() -> None:
+    plain = measurement()
+    checked = PhaseNoise(
+        carrier=plain.carrier,
+        attenuation_dB=plain.attenuation_dB,
+        points=plain.points,
+        cross_checks=(
+            CrossCheck(
+                offset_hz=316.0,
+                resolution_bandwidth_hz=10.0,
+                noise_dBc_Hz=-50.0,
+                marker_dBc_Hz=-50.0,
+            ),
+        ),
+    )
+    lines = phase_noise.as_csv(checked).splitlines()
+    assert all(line.endswith(",,,,") for line in lines[1:])
+
+
 def test_the_csv_has_a_line_for_each_point() -> None:
     lines = phase_noise.as_csv(measurement(Flag.SPUR, Flag.BOTTOM)).splitlines()
     assert lines[0] == CSV_HEADER
@@ -974,15 +1090,47 @@ def cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> FakeSource:
     return resource
 
 
-def test_cli_measures_writes_the_csv_and_prints_the_carrier_and_flags(
+def test_cli_measures_writes_the_run_and_prints_the_carrier_and_flags(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    file = tmp_path / "noise.csv"
-    resource = cli(monkeypatch, str(file), "--carrier", "300M", "--max-offset", "10M")
+    file, table = tmp_path / "noise.json", tmp_path / "noise.csv"
+    resource = cli(
+        monkeypatch,
+        str(file),
+        "--carrier",
+        "300M",
+        "--max-offset",
+        "10M",
+        "--csv",
+        str(table),
+    )
     assert resource.written.index("SER?;") < resource.written.index("IP;")
-    lines = file.read_text(encoding="ascii").splitlines()
+    run = phase_noise_file.parse(file.read_text(encoding="ascii"))
+    assert (run.identity, run.serial_number, run.firmware) == (
+        "HP8560E,002,H03",
+        SERIAL,
+        "971024",
+    )
+    assert run.when.tzinfo is not None
+    assert run.when.microsecond == 0
+    assert run.settings == Settings(
+        carrier_hz=300e6,
+        min_offset_hz=100.0,
+        max_offset_hz=10e6,
+        points_per_decade=phase_noise.POINTS_PER_DECADE,
+        carrier_offscreen_dB=phase_noise.CARRIER_OFFSCREEN_DB,
+        attenuation_dB=None,
+        cross_check=False,
+    )
+    assert run.integrals is None
+    assert run.measurement.carrier == CARRIER
+    assert len(run.measurement.points) == 5 * phase_noise.POINTS_PER_DECADE
+    assert len(run.measurement.decades) == 5
+    # The CSV is the run's points.
+    assert table.read_text(encoding="ascii") == phase_noise.as_csv(run.measurement)
+    lines = table.read_text(encoding="ascii").splitlines()
     assert lines[0] == CSV_HEADER
     assert len(lines) == 1 + 5 * phase_noise.POINTS_PER_DECADE
     offset, noise, bandwidth, count, own, flags = lines[1].split(",")
@@ -998,13 +1146,20 @@ def test_cli_measures_writes_the_csv_and_prints_the_carrier_and_flags(
     assert printed[1].endswith(" of 100 points")
 
 
+def test_cli_writes_no_csv_unless_asked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cli(monkeypatch, str(tmp_path / "noise.json"), "--carrier", "300M")
+    assert [path.name for path in tmp_path.iterdir()] == ["noise.json"]
+
+
 def test_cli_takes_si_prefixes_and_its_options(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    file = str(tmp_path / "noise.csv")
+    file = tmp_path / "noise.json"
     prefixed, plain = (
-        cli(monkeypatch, file, *arguments).written
+        cli(monkeypatch, str(file), *arguments).written
         for arguments in (
             ("--carrier", "300M", "--min-offset", "1k", "--max-offset", "100k"),
             ("--carrier", "300e6", "--min-offset", "1e3", "--max-offset", "1e5"),
@@ -1017,7 +1172,7 @@ def test_cli_takes_si_prefixes_and_its_options(
     assert "FA 300100000.0HZ;" not in prefixed
     written = cli(
         monkeypatch,
-        file,
+        str(file),
         "--carrier",
         "300M",
         "--max-offset",
@@ -1025,34 +1180,58 @@ def test_cli_takes_si_prefixes_and_its_options(
         "--points-per-decade",
         "5",
         "--carrier-offscreen",
-        "20",
+        "10",
         "--attenuation",
         "20",
     ).written
-    assert "RL -30.0DBM;" in written
+    assert "RL -20.0DBM;" in written
     assert "AT 20DB;" in written
-    assert len(Path(file).read_text(encoding="ascii").splitlines()) == 6
+    run = phase_noise_file.parse(file.read_text(encoding="ascii"))
+    assert len(run.measurement.points) == 5
+    assert run.measurement.attenuation_dB == 20
+    assert run.settings == Settings(
+        carrier_hz=300e6,
+        min_offset_hz=100.0,
+        max_offset_hz=1e3,
+        points_per_decade=5,
+        carrier_offscreen_dB=10.0,
+        attenuation_dB=20,
+        cross_check=False,
+    )
 
 
-def test_cli_prints_the_cross_checks(
+def test_cli_prints_the_cross_checks_and_saves_them(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    file, checked = tmp_path / "noise.csv", tmp_path / "checked.csv"
-    cli(monkeypatch, str(file), "--carrier", "300M", "--max-offset", "10k")
+    file, checked = tmp_path / "noise.json", tmp_path / "checked.json"
+    table = tmp_path / "checked.csv"
+    arguments = ["--carrier", "300M", "--max-offset", "10k"]
+    cli(monkeypatch, str(file), *arguments)
     assert "cross-check" not in capsys.readouterr().out
     resource = cli(
-        monkeypatch,
-        str(checked),
-        "--carrier",
-        "300M",
-        "--max-offset",
-        "10k",
-        "--cross-check",
+        monkeypatch, str(checked), *arguments, "--cross-check", "--csv", str(table)
     )
     assert resource.written.count("MKNOISE ON;") == 2
-    assert checked.read_text(encoding="ascii") == file.read_text(encoding="ascii")
+    plain = phase_noise_file.parse(file.read_text(encoding="ascii"))
+    run = phase_noise_file.parse(checked.read_text(encoding="ascii"))
+    assert run.measurement.points == plain.measurement.points
+    assert plain.measurement.cross_checks == ()
+    assert [c.resolution_bandwidth_hz for c in run.measurement.cross_checks] == [
+        10.0,
+        100.0,
+    ]
+    assert run.settings.cross_check
+    lines = table.read_text(encoding="ascii").splitlines()
+    assert lines[0] == f"{CSV_HEADER},{phase_noise.CROSS_CHECK_CSV_HEADER}"
+    assert {line.count(",") for line in lines} == {9}
+    assert [at for at, line in enumerate(lines) if not line.endswith(",,,,")] == [
+        0,
+        10,
+        30,
+    ]
+    assert lines[10].endswith(",316.00,-49.98,-50.00,0.02")
     printed = capsys.readouterr().out.splitlines()
     # Each at a trace point, where the source is 0.02 dB above what it is
     # at the frequency asked of the marker, 316.2 Hz and 3162 Hz.
@@ -1077,7 +1256,7 @@ def test_cli_prints_the_integrals_and_a_weak_carrier(
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
-    argv = ["measure-phase-noise", str(tmp_path / "noise.csv"), "--carrier", "300M"]
+    argv = ["measure-phase-noise", str(tmp_path / "noise.json"), "--carrier", "300M"]
     assert hp_8560e.main([*argv, "--integrate", "1k", "100k"]) == 0
     printed = capsys.readouterr().out.splitlines()
     assert printed[0] == "carrier 300000000.0 Hz -30.0 dBm, attenuation 10 dB"
@@ -1101,7 +1280,7 @@ def test_cli_draws_the_plot(
     picture = tmp_path / f"noise{suffix}"
     cli(
         monkeypatch,
-        str(tmp_path / "noise.csv"),
+        str(tmp_path / "noise.json"),
         "--carrier",
         "300M",
         "--integrate",
@@ -1125,7 +1304,7 @@ def test_cli_without_matplotlib_ends_before_the_analyzer_is_opened(
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
-    file, picture = tmp_path / "noise.csv", tmp_path / "noise.png"
+    file, picture = tmp_path / "noise.json", tmp_path / "noise.png"
     with pytest.raises(SystemExit) as ended:
         hp_8560e.main(
             [
@@ -1163,7 +1342,7 @@ def test_cli_refuses_before_the_analyzer_is_opened(
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
-    argv = ["measure-phase-noise", str(tmp_path / "noise.csv"), "--carrier", "300M"]
+    argv = ["measure-phase-noise", str(tmp_path / "noise.json"), "--carrier", "300M"]
     with pytest.raises(ValueError, match=why):
         hp_8560e.main([*argv, *arguments])
     assert not resource.written
@@ -1174,7 +1353,7 @@ def test_cli_needs_a_carrier_and_refuses_a_unit(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    file = str(tmp_path / "noise.csv")
+    file = str(tmp_path / "noise.json")
     with pytest.raises(SystemExit):
         cli(monkeypatch, file)
     assert "--carrier" in capsys.readouterr().err

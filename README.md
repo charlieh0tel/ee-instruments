@@ -85,6 +85,7 @@ to check is in `docs/testing/<module>.md`.
   network analyzers
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
   `SpectrumAnalyzer`: HP's direct spectrum method
+- **phase_noise_file** -- a phase noise measurement as a JSON file
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators
@@ -244,12 +245,13 @@ trigger window is derived, what was verified on the scope) and
   - `dump-rom FILE` writes the firmware; it takes hours, and resumes a
     file already there
   - `measure-phase-noise FILE --carrier HZ` presets, measures the carrier's
-    single-sideband noise from 100 Hz to 1 MHz of offset and writes it as
-    CSV; `--integrate LOW_HZ HIGH_HZ` prints the noise/carrier ratio, the
-    jitter and the residual FM between two offsets; `--cross-check` prints
-    the analyzer's own noise marker beside it in each decade; `--plot FILE`
-    (a PNG or an SVG; the `plot` extra):
-    `uv run hp_8560e measure-phase-noise vco.csv --carrier 300M --plot vco.png`
+    single-sideband noise from 100 Hz to 1 MHz of offset and writes the run
+    as JSON (`phase_noise_file`); `--integrate LOW_HZ HIGH_HZ` prints the
+    noise/carrier ratio, the jitter and the residual FM between two offsets;
+    `--cross-check` prints the analyzer's own noise marker beside it in each
+    decade; `--csv FILE` writes the points as CSV too; `--plot FILE` (a PNG
+    or an SVG; the `plot` extra):
+    `uv run hp_8560e measure-phase-noise vco.json --carrier 300M --plot vco.png`
 
 ### Network analyzer
 
