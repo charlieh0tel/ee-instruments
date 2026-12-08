@@ -43,7 +43,7 @@ uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml
 As a library: `from ee_instruments.keysight_mso import KeysightMSO`.  The
 package is typed (`py.typed`) and checked with `mypy --strict`.  Extras
 beyond the core drivers: `grab` (keysight_mso_grab), `plot`
-(rf_sensors/runs/).
+(rf_sensors/runs/, and `phase_noise.plot()`).
 
 ## Instruments
 
@@ -83,6 +83,8 @@ to check is in `docs/testing/<module>.md`.
   SCPI; command `keysight_mso`
 - **network_analyzer** -- `NetworkAnalyzer`, the interface of the vector
   network analyzers
+- **phase_noise** -- a carrier's single-sideband noise against offset, by a
+  `SpectrumAnalyzer`: HP's direct spectrum method
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators
@@ -240,6 +242,11 @@ trigger window is derived, what was verified on the scope) and
     `uv run hp_8560e dump-cal cal_backups/8560E_SN<serial>_<yyyymmdd>_eerom.bin`
   - `dump-rom FILE` writes the firmware; it takes hours, and resumes a
     file already there
+  - `measure-phase-noise FILE --carrier HZ` presets, measures the carrier's
+    single-sideband noise from 100 Hz to 1 MHz of offset and writes it as
+    CSV; `--integrate LOW_HZ HIGH_HZ`, `--plot FILE` (a PNG or an SVG; the
+    `plot` extra):
+    `uv run hp_8560e measure-phase-noise vco.csv --carrier 300M --plot vco.png`
 
 ### Network analyzer
 

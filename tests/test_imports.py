@@ -2,9 +2,9 @@
 
 The dependency list in pyproject.toml is derived from what the code imports,
 so importing everything is what verifies it; in particular the two modules
-under rf_sensors/runs are the only consumers of matplotlib, pandas and
-pyarrow. Every module here is __main__-guarded, so importing them performs
-no I/O.
+under rf_sensors/runs are the only consumers of pandas and pyarrow, and
+with phase_noise.plot(), which imports it when called, of matplotlib. Every
+module here is __main__-guarded, so importing them performs no I/O.
 """
 
 import importlib
