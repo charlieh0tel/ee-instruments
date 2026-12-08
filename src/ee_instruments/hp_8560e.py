@@ -116,6 +116,12 @@ The manual has no query for a function's text, so a module's functions
 cannot be saved through HP-IB: only to a memory card (`CARDSTORE`,
 p. 4-45).
 
+`dispose()` deletes one thing by its name (`DISPOSE`, p. 4-63), and
+`dispose_all()` everything the module's memory stores, the traces, limit
+lines and variables with the functions (`DISPOSE ALL`, p. 4-64).  Neither
+asks, and nothing brings back what is deleted.  The utilities delete what
+is theirs with a function of their own (`PH_REMOVE`; 85671-90010, p. 1-8).
+
 The module's errors are 800 to 899 (p. 1-18).  One listed when the
 connection opened is passed over from then on, as a hardware error is, so
 a method that changes what the module holds raises `InstrumentError`
@@ -641,6 +647,16 @@ FUNCTION_SUFFIX = ".dlp"
 # How long a function may take to be sent and defined: 5 kB go through a
 # 64-character buffer.
 DEFINE_TIMEOUT_S = 120.0
+
+# Deletes what is stored under a name, or with ALL everything (pp. 4-63
+# and 4-64).
+DISPOSE = "DISPOSE"
+DISPOSE_ALL = f"{DISPOSE} ALL;"
+# What DISPOSE takes in place of a name.
+DISPOSE_KEYWORDS = frozenset({"ALL", "ONEOS"})
+# What dispose() takes: a name, a trace's time stamp after it, and the
+# kind, which keeps DISPOSE to that kind (table 4-3).
+DISPOSED = re.compile(r"[A-Z0-9_]{1,16}(\.\d{12})?(\.(TRC|VAR|DLP|LIM))?")
 
 
 class NoModule(InstrumentError):
@@ -1330,6 +1346,40 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
                 ) from error
             logger.info("%s: defined %s", self.resource_name, function.name)
 
+    def _change_module(self, command: str, context: str) -> None:
+        """Send a command that changes what the module holds, wait and
+        check.  Raises `NoModule` without a module; `InstrumentError`,
+        before the command is sent, if a module error was listed when the
+        connection opened, and after it, with context, if the analyzer
+        lists an error."""
+        self._select_module()
+        self._check_module_errors()
+        self.write(command)
+        self.wait()
+        self.check_errors(context)
+
+    def dispose(self, *, name: str) -> None:
+        """Delete what the module stores under a name (`DISPOSE`,
+        85620-90041, p. 4-63).  The name is as `catalog()` gives it, a
+        trace's with its time stamp, and may have the kind after a period
+        (`PH_MEAS.DLP`).  Without the kind the first of that name goes,
+        of a trace, a variable, a function and a limit line in that order.
+        Raises ValueError, before anything is sent, for a name that is
+        none, or `ALL` or `ONEOS`; `NoModule` without a module;
+        `InstrumentError` if the analyzer lists an error, as for a name
+        the module has not (810)."""
+        if DISPOSED.fullmatch(name) is None or name in DISPOSE_KEYWORDS:
+            raise ValueError(f"not a name to dispose of: {name!r}")
+        self._change_module(
+            f"{DISPOSE} {name}{TERMINATOR}", f"{DISPOSE} {name} refused"
+        )
+
+    def dispose_all(self) -> None:
+        """Delete everything the module's memory stores: functions,
+        variables, traces and limit lines (`DISPOSE ALL`, 85620-90041,
+        p. 4-64).  Raises as `dispose()` does."""
+        self._change_module(DISPOSE_ALL, f"{DISPOSE_ALL} refused")
+
 
 def _described(code: int) -> str:
     """An error code as errors() gives it."""
@@ -1558,6 +1608,14 @@ def _checkloaddlp(args: argparse.Namespace) -> None:
 def _loaddlp(analyzer: HP8560E, args: argparse.Namespace) -> None:
     analyzer.load_functions(args.functions)
     print(f"{len(args.functions)} functions defined")
+
+
+def _dispose(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    analyzer.dispose(name=args.name)
+
+
+def _disposeall(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    analyzer.dispose_all()
 
 
 def _checkphasenoise(args: argparse.Namespace) -> None:
@@ -1814,6 +1872,24 @@ def main(argv: list[str] | None = None) -> int:
         help="a function's file, or a directory of them",
     )
     verb.set_defaults(act=_loaddlp, check=_checkloaddlp)
+    verb = verbs.add_parser(
+        "dispose",
+        help="delete what the mass memory module stores under a name; it"
+        " cannot be brought back",
+    )
+    verb.add_argument(
+        "name",
+        help="as catalog prints it; with the kind after a period (PH_MEAS.DLP)"
+        " only that kind is deleted",
+    )
+    verb.set_defaults(act=_dispose)
+    verb = verbs.add_parser(
+        "dispose-all",
+        help="delete everything the mass memory module's memory stores:"
+        " functions, variables, traces and limit lines; it cannot be brought"
+        " back",
+    )
+    verb.set_defaults(act=_disposeall)
     verb = verbs.add_parser(
         "measure-phase-noise",
         help="preset, measure a carrier's single-sideband noise against offset"
