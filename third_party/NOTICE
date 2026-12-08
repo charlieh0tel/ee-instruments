@@ -151,6 +151,26 @@ In `hp/`.
                              seminar held in 1985, 124 pages, scanned, as
                              ke5fx.com serves it (HP_PN_seminar.pdf).
                              SHA-256 4a8aa38c0ac530f1b5a8aaa0e8efcdf53acc756c0722c6723ab5d56996e3b7d6.
+  Phase_Noise_and_Spur_Measurement_Utilities_Firmware_EPROM_A/
+                             An HP 85620A mass memory module's memory:
+                             SRAM_85620A.bin, its RAM, 131,072 bytes,
+                             holding the 85671A phase noise and 85672A
+                             spurious response utilities; and
+                             REV_A_MOLA_A_85620-80021.BIN, its EPROM,
+                             revision A, 262,144 bytes.  HP85620A.txt is
+                             the note that came with them; beside them
+                             are copies of the module's and the two
+                             utilities' guides.
+                             SHA-256 4fb4f7fa24d5ba0cb4fc3608c62af5ec1834fd142bc3a1132b6b356f3ad018a9 (SRAM_85620A.bin).
+                             dlp/ holds the 278 user-defined functions in
+                             SRAM_85620A.bin, 129 named PH_ (85671A) and
+                             149 SP_ (85672A), one file each, NAME.dlp:
+                             the function's body as stored, the bytes
+                             between its delimiters, ASCII with CR LF
+                             where stored, no newline added, 96,850
+                             bytes in all.
+                             SHA-256 6541c455015e9c82275d44510d66d743fa0bf1f5b8bfd4271becd3d97a6a0aa6 (the files'
+                             bytes in name order, concatenated).
 
 Keysight
 --------
