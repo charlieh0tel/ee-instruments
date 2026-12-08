@@ -246,8 +246,9 @@ trigger window is derived, what was verified on the scope) and
   - `measure-phase-noise FILE --carrier HZ` presets, measures the carrier's
     single-sideband noise from 100 Hz to 1 MHz of offset and writes it as
     CSV; `--integrate LOW_HZ HIGH_HZ` prints the noise/carrier ratio, the
-    jitter and the residual FM between two offsets; `--plot FILE` (a PNG or
-    an SVG; the `plot` extra):
+    jitter and the residual FM between two offsets; `--cross-check` prints
+    the analyzer's own noise marker beside it in each decade; `--plot FILE`
+    (a PNG or an SVG; the `plot` extra):
     `uv run hp_8560e measure-phase-noise vco.csv --carrier 300M --plot vco.png`
 
 ### Network analyzer
