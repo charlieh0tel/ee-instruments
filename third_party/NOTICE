@@ -288,6 +288,37 @@ In `keysight/`.
                              The module whose name begins the third
                              block of hp/8560E_firmware_971024.bin.
                              SHA-256 c43037086d341b1174609f1a9d0768430229664f754bf989fbf67ec30e1b75bc.
+  85620-90041.pdf            "Agilent Technologies 85620A Mass Memory Module
+                             Installation, Operation, Programming, and
+                             Service Guide", manufacturing part number
+                             85620-90041, March 2000, as keysight.com serves
+                             it (asset 9018-01154).  A block of
+                             hp/8560E_firmware_971024.bin begins
+                             "HP85620B".
+                             SHA-256 44549662974bbbacf4bf86860a56ffe4bdb6a9b11075ca8cbb2450cf42d3db15.
+  5954-9131.pdf              "HP 85620A Mass Memory Module", technical data,
+                             5954-9131, September 1, 1988, scanned; its
+                             source is not recorded.
+                             SHA-256 bb6f40838643ce19293367b7fef5819263d51c01e1453ae59f96ed8fdb95110c.
+  85671-90010.pdf            "Agilent Technologies 85671A Phase Noise
+                             Utility User's Guide", manufacturing part
+                             number 85671-90010, November 2000, as
+                             keysight.com serves it (asset 9018-40391).  A
+                             utility installed in the mass memory module.
+                             SHA-256 76dde5cb9b09bc648f548a8e5885915c1a175b710dbe15166ac7f86a7e28604a.
+  85671a-remote-programming-examples.pdf
+                             "85671A Remote Programming Examples", a BASIC
+                             program, PNU_REMOTE, that runs the phase noise
+                             utility over HP-IB, as keysight.com serves it
+                             (asset 9018-07915); the file is dated November
+                             2003.
+                             SHA-256 940ea6d771f3587861317db3598a378d189e5e4cc6e21c779849d38edc659640.
+  85672-90001.pdf            "Agilent Technologies 85672A Spurious Response
+                             Utility User's Guide", manufacturing part
+                             number 85672-90001, November 2000, as
+                             keysight.com serves it (asset 9018-40388).  A
+                             utility installed in the mass memory module.
+                             SHA-256 72483806d315bba22e053f49029adf4d7f33986a9e3cda198d245b0f3eb492f0.
   8481h-drawing.pdf          "8481H Power Sensor 2D Drawing", 2022, as
                              keysight.com serves it (asset 9018-07269).
                              SHA-256 1ca241c357f06c8b9928e558e524f99513ff497efe0942cc95c832c95ed83e7f.
