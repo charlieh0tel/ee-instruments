@@ -21,6 +21,7 @@ from ee_instruments.phase_noise import (
     Flag,
     PhaseNoise,
     Point,
+    Run,
     Settings,
 )
 from ee_instruments.spectrum_analyzer import AmplitudeUnit, MarkerState, Trace
@@ -1012,36 +1013,65 @@ def test_the_csv_has_a_line_for_each_point() -> None:
     assert len(lines) == 6
 
 
+def saved(*flags: Flag, integrate: bool = False, **changes: object) -> Run:
+    """A run of `measurement()`, as the bench's analyzer would have it."""
+    measured = measurement(*flags)
+    arguments: dict[str, object] = {
+        "when": datetime(2026, 12, 7, 12, 0, tzinfo=UTC),
+        "identity": "HP8560E,002,007",
+        "serial_number": SERIAL,
+        "firmware": "971024",
+        "settings": Settings(
+            carrier_hz=CARRIER_HZ,
+            min_offset_hz=1e3,
+            max_offset_hz=100e3,
+            points_per_decade=3,
+            carrier_offscreen_dB=20.0,
+            attenuation_dB=None,
+            cross_check=False,
+        ),
+        "measurement": measured,
+        "integrals": (
+            phase_noise.integrals(measured.points, low_hz=2e3, high_hz=50e3)
+            if integrate
+            else None
+        ),
+        **changes,
+    }
+    return Run(**arguments)  # type: ignore[arg-type]
+
+
+def quieter() -> Run:
+    """Another run: a carrier 1 kHz higher, a day later, 20 dB quieter."""
+    points = tuple(
+        point(offset, vco(offset) - 20.0) for offset in (1.2e3, 8e3, 12e3, 80e3)
+    )
+    return saved(
+        when=datetime(2026, 12, 8, 9, 30, tzinfo=UTC),
+        measurement=PhaseNoise(
+            carrier=Carrier(frequency_hz=CARRIER_HZ + 1e3, level_dBm=3.0),
+            attenuation_dB=20,
+            points=points,
+        ),
+    )
+
+
 @pytest.mark.parametrize("suffix", phase_noise.PLOT_SUFFIXES)
 def test_plot_writes_a_picture(tmp_path: Path, suffix: str) -> None:
-    when = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
     plain, flagged = tmp_path / f"plain{suffix}", tmp_path / f"flagged{suffix}"
-    phase_noise.plot(
-        measurement(), plain, instrument="HP8560E, firmware 971024", when=when
-    )
-    everything = measurement(*Flag)
-    phase_noise.plot(
-        everything,
-        flagged,
-        instrument="HP8560E, firmware 971024",
-        when=when,
-        integrated=phase_noise.integrals(everything.points, low_hz=2e3, high_hz=50e3),
-    )
+    several = tmp_path / f"several{suffix}"
+    phase_noise.plot([saved()], plain)
+    phase_noise.plot([saved(*Flag, integrate=True)], flagged)
+    phase_noise.plot([saved(), quieter()], several)
     assert plain.stat().st_size > 1000
     assert flagged.stat().st_size > plain.stat().st_size
+    assert several.stat().st_size > plain.stat().st_size
 
 
 def test_the_svg_plot_says_what_was_measured_and_what_each_mark_is(
     tmp_path: Path,
 ) -> None:
-    everything = measurement(*Flag)
-    phase_noise.plot(
-        everything,
-        tmp_path / "plot.svg",
-        instrument="HP8560E, firmware 971024",
-        when=datetime(2026, 12, 7, 12, 0, tzinfo=UTC),
-        integrated=phase_noise.integrals(everything.points, low_hz=2e3, high_hz=50e3),
-    )
+    phase_noise.plot([saved(*Flag, integrate=True)], tmp_path / "plot.svg")
     picture = (tmp_path / "plot.svg").read_text(encoding="utf-8")
     assert picture.isascii()
     for said in (
@@ -1050,7 +1080,8 @@ def test_the_svg_plot_says_what_was_measured_and_what_each_mark_is(
         "2026-12-07 12:00:00+00:00",
         "Offset from carrier (Hz)",
         "Noise (dBc/Hz)",
-        "the analyzer's limit: its specified noise",
+        "<!-- measured -->",
+        "<!-- the analyzer's limit: its specified noise -->",
         "2000 to 50000 Hz:",
         "phase jitter",
         "time jitter 16.4 ps rms",
@@ -1060,16 +1091,42 @@ def test_the_svg_plot_says_what_was_measured_and_what_each_mark_is(
         assert said in picture
 
 
-def test_a_plot_of_another_suffix_is_refused(tmp_path: Path) -> None:
+def test_a_plot_of_several_runs_tells_them_apart_by_carrier_and_date(
+    tmp_path: Path,
+) -> None:
+    runs = [saved(Flag.SPUR, integrate=True), quieter(), saved(Flag.SPUR)]
+    phase_noise.plot(runs, tmp_path / "plot.svg")
+    picture = (tmp_path / "plot.svg").read_text(encoding="utf-8")
+    assert picture.isascii()
+    for said in (
+        f"<!-- {phase_noise.PLOT_KIND} -->",
+        "<!-- HP8560E, firmware 971024 -->",
+        "<!-- 300.000000 MHz, -10.0 dBm, 2026-12-07 12:00+00:00 -->",
+        "<!-- 300.001000 MHz, 3.0 dBm, 2026-12-08 09:30+00:00 -->",
+        "<!-- the analyzer's limit: its specified noise, for the first -->",
+    ):
+        assert said in picture
+    # The limit and each mark's meaning once, and no run's integrals.
+    assert picture.count("the analyzer's limit") == 1
+    assert picture.count(phase_noise.FLAG_LEGENDS[Flag.SPUR]) == 1
+    for unsaid in ("measured", "phase jitter", "carrier 300"):
+        assert unsaid not in picture
+    # Runs of two analyzers: neither is named.
+    other = saved(firmware="960830")
+    phase_noise.plot([saved(), other], tmp_path / "two.svg")
+    assert "firmware" not in (tmp_path / "two.svg").read_text(encoding="utf-8")
+
+
+def test_a_plot_of_another_suffix_or_of_nothing_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="one of .png .svg"):
         phase_noise.check_plot(tmp_path / "plot.pdf")
     with pytest.raises(ValueError, match="one of .png .svg"):
-        phase_noise.plot(
-            measurement(),
-            tmp_path / "plot",
-            instrument="HP8560E",
-            when=datetime(2026, 12, 7, tzinfo=UTC),
-        )
+        phase_noise.plot([saved()], tmp_path / "plot")
+    empty = saved(measurement=PhaseNoise(carrier=CARRIER, attenuation_dB=10, points=()))
+    for runs in ([], [saved(), empty]):
+        with pytest.raises(ValueError, match="needs a run, and points in each"):
+            phase_noise.plot(runs, tmp_path / "plot.png")
+    assert not list(tmp_path.iterdir())
 
 
 def test_without_matplotlib_a_plot_names_the_extra(
@@ -1292,6 +1349,77 @@ def test_cli_draws_the_plot(
     assert picture.stat().st_size > 1000
     if suffix == ".svg":
         assert "HP8560E, firmware 971024" in picture.read_text(encoding="utf-8")
+
+
+def unopened(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Any analyzer opened from here on fails the test."""
+
+    def opened(backend: str) -> FakeManager:
+        raise AssertionError("an analyzer was opened")
+
+    monkeypatch.setattr(pyvisa, "ResourceManager", opened)
+
+
+def test_cli_plots_saved_runs_without_opening_an_analyzer(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    first, second = tmp_path / "first.json", tmp_path / "second.json"
+    measured = tmp_path / "measured.svg"
+    arguments = ["--carrier", "300M", "--integrate", "1k", "100k"]
+    cli(monkeypatch, str(first), *arguments, "--plot", str(measured))
+    cli(monkeypatch, str(second), "--carrier", "300M", "--max-offset", "10k")
+    capsys.readouterr()
+    unopened(monkeypatch)
+    again, both = tmp_path / "again.svg", tmp_path / "both.png"
+    assert hp_8560e.main(["plot-phase-noise", str(first), str(again)]) == 0
+    assert hp_8560e.main(["plot-phase-noise", str(first), str(second), str(both)]) == 0
+    assert not capsys.readouterr().out
+
+    def drawn(picture: Path) -> list[str]:
+        """What a plot says: the text matplotlib notes beside its shapes."""
+        text = picture.read_text(encoding="utf-8")
+        return [line for line in text.splitlines() if line.lstrip().startswith("<!--")]
+
+    # The saved run draws as the measurement did.
+    assert drawn(again) == drawn(measured)
+    assert "time jitter 23.6 ps rms" in again.read_text(encoding="utf-8")
+    assert both.stat().st_size > 1000
+
+
+@pytest.mark.parametrize(
+    ("files", "why"),
+    [
+        (["plot.png"], "give a run's file"),
+        (["run.json", "plot.pdf"], "one of .png .svg"),
+        (["other.json", "plot.png"], "other.json: not a file of the format"),
+        (["broken.json", "plot.png"], "broken.json: not JSON"),
+    ],
+)
+def test_cli_plot_refuses_what_it_cannot_draw(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, files: list[str], why: str
+) -> None:
+    unopened(monkeypatch)
+    (tmp_path / "run.json").write_text(phase_noise_file.as_json(saved()))
+    (tmp_path / "other.json").write_text('{"format": "another"}')
+    (tmp_path / "broken.json").write_text("{")
+    with pytest.raises(ValueError, match=why):
+        hp_8560e.main(["plot-phase-noise", *(str(tmp_path / file) for file in files)])
+    assert not (tmp_path / "plot.png").exists()
+
+
+def test_cli_plot_without_matplotlib_names_the_extra(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    unopened(monkeypatch)
+    monkeypatch.setitem(sys.modules, "matplotlib.figure", None)
+    (tmp_path / "run.json").write_text(phase_noise_file.as_json(saved()))
+    with pytest.raises(SystemExit) as ended:
+        hp_8560e.main(
+            ["plot-phase-noise", str(tmp_path / "run.json"), str(tmp_path / "p.png")]
+        )
+    assert "uv sync --extra plot" in str(ended.value.code)
 
 
 def test_cli_without_matplotlib_ends_before_the_analyzer_is_opened(

@@ -66,7 +66,8 @@ prefix.  The figures are those of an analyzer without Option 103.  With
 `--cross-check` it reads the noise marker in each decade too.  It writes the
 run as a JSON file (`phase_noise_file`), which says of the analyzer its
 identity, serial number and firmware, and nothing of where it is; `--csv`
-writes the points as CSV too.
+writes the points as CSV too.  `plot-phase-noise` draws saved runs, one over
+another, and opens no analyzer.
 
 # Testing
 
@@ -1230,13 +1231,25 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     if args.csv is not None:
         args.csv.write_text(phase_noise.as_csv(measurement), encoding="ascii")
     if args.plot is not None:
-        phase_noise.plot(
-            measurement,
-            args.plot,
-            instrument=run.instrument,
-            when=when,
-            integrated=integrated,
-        )
+        phase_noise.plot([run], args.plot)
+
+
+def _plotphasenoise(args: argparse.Namespace) -> None:
+    """Draw saved runs; no analyzer is opened."""
+    *files, picture = args.files
+    if not files:
+        raise ValueError("give a run's file, or several, then the plot's")
+    try:
+        phase_noise.check_plot(picture)
+    except ImportError as error:
+        sys.exit(str(error))
+    runs = []
+    for file in files:
+        try:
+            runs.append(phase_noise_file.parse(file.read_text(encoding="ascii")))
+        except ValueError as error:
+            raise ValueError(f"{file}: {error}") from error
+    phase_noise.plot(runs, picture)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1402,7 +1415,25 @@ def main(argv: list[str] | None = None) -> int:
         help="draw the result too, a .png or .svg (needs the plot extra)",
     )
     verb.set_defaults(act=_measurephasenoise, check=_checkphasenoise)
+    verb = verbs.add_parser(
+        "plot-phase-noise",
+        help="draw runs measure-phase-noise saved, one over another, as a .png"
+        " or .svg (needs the plot extra); the analyzer is not opened",
+    )
+    verb.add_argument(
+        "files",
+        nargs="+",
+        type=Path,
+        metavar="FILE",
+        help="each run's JSON file, then the plot's file",
+    )
+    verb.set_defaults(offline=_plotphasenoise)
     args = parser.parse_args(arguments(argv))
+    # A verb that needs no analyzer opens none.
+    offline: Callable[[argparse.Namespace], None] | None = vars(args).get("offline")
+    if offline is not None:
+        offline(args)
+        return 0
     # What a verb refuses before the analyzer is opened.
     check: Callable[[argparse.Namespace], None] | None = vars(args).get("check")
     if check is not None:

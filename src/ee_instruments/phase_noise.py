@@ -115,9 +115,9 @@ and the analyzer's own noise.
 
 # Plot
 
-`plot()` draws the result as a PNG or an SVG.  It needs matplotlib, which is
-in the `plot` extra (`uv sync --extra plot`); `require_matplotlib()` says
-whether it is there.
+`plot()` draws a `Run`, or several over one another, as a PNG or an SVG.  It
+needs matplotlib, which is in the `plot` extra (`uv sync --extra plot`);
+`require_matplotlib()` says whether it is there.
 """
 
 import math
@@ -210,6 +210,9 @@ PLOT_SUFFIXES = (".png", ".svg")
 PLOT_SIZE_IN = (10.0, 6.5)
 PLOT_DPI = 150
 PLOT_STEP_DB = 10.0
+# How many colors matplotlib's cycle has, C0 to C9: a run more takes the
+# first again.
+PLOT_COLORS = 10
 # What the plot says of the measurement, whatever the source.
 PLOT_KIND = "SSB noise, AM + PM, upper sideband"
 # A power law's exponent nearer zero than this integrates as a logarithm.
@@ -1073,57 +1076,72 @@ def check_plot(path: Path) -> None:
     require_matplotlib()
 
 
-def plot(
-    measurement: PhaseNoise,
-    path: Path,
-    *,
-    instrument: str,
-    when: datetime,
-    integrated: Integrals | None = None,
-) -> None:
-    """Draw the measurement as a PNG or an SVG, by the file's suffix:
-    the noise against the log of the offset, a line for each decade so the
-    joins show, the analyzer's own specified noise dashed, each flagged
-    point marked, and the integrated range shaded.  `instrument` names
-    the analyzer in the title.  Raises as `check_plot()` does."""
+def _run_label(run: Run) -> str:
+    """What the legend says of one run among several."""
+    carrier = run.measurement.carrier
+    return (
+        f"{frequency_text(carrier.frequency_hz)}, {carrier.level_dBm:.1f} dBm,"
+        f" {run.when.isoformat(sep=' ', timespec='minutes')}"
+    )
+
+
+def plot(runs: Sequence[Run], path: Path) -> None:
+    """Draw runs as a PNG or an SVG, by the file's suffix: each run's
+    noise against the log of the offset, a line for each decade so the
+    joins show, and each flagged point marked; the analyzer's own
+    specified noise dashed, as the first run has it.  One run alone has
+    its carrier, analyzer and date in the title and its integrated range
+    shaded, with the integrals; several are told apart in the legend, by
+    carrier and date.  Raises as `check_plot()` does, and ValueError for
+    no run or a run without points."""
     check_plot(path)
+    if not runs or not all(run.measurement.points for run in runs):
+        raise ValueError("a plot needs a run, and points in each")
     from matplotlib import rc_context  # noqa: PLC0415
     from matplotlib.figure import Figure  # noqa: PLC0415
 
-    points = measurement.points
+    alone = len(runs) == 1
     figure = Figure(figsize=PLOT_SIZE_IN, layout="constrained")
     axes = figure.subplots()
-    bandwidths = sorted({point.resolution_bandwidth_hz for point in points})
-    for bandwidth_hz in bandwidths:
-        decade = [p for p in points if p.resolution_bandwidth_hz == bandwidth_hz]
-        axes.plot(
-            [p.offset_hz for p in decade],
-            [p.noise_dBc_Hz for p in decade],
-            color="C0",
-            marker=".",
-            label="measured" if bandwidth_hz == bandwidths[0] else None,
-        )
-    axes.plot(
-        [p.offset_hz for p in points],
-        [p.analyzer_dBc_Hz for p in points],
-        color="C3",
-        linestyle="--",
-        label="the analyzer's limit: its specified noise",
-    )
-    for flag in Flag:
-        flagged = [p for p in points if flag in p.flags]
-        if flagged:
+    marked: set[Flag] = set()
+    for at, run in enumerate(runs):
+        points, color = run.measurement.points, f"C{at % PLOT_COLORS}"
+        bandwidths = sorted({point.resolution_bandwidth_hz for point in points})
+        for bandwidth_hz in bandwidths:
+            decade = [p for p in points if p.resolution_bandwidth_hz == bandwidth_hz]
+            label = "measured" if alone else _run_label(run)
             axes.plot(
-                [p.offset_hz for p in flagged],
-                [p.noise_dBc_Hz for p in flagged],
-                linestyle="none",
-                marker=FLAG_MARKERS[flag],
-                markerfacecolor="none",
-                markersize=9,
-                label=FLAG_LEGENDS[flag],
+                [p.offset_hz for p in decade],
+                [p.noise_dBc_Hz for p in decade],
+                color=color,
+                marker=".",
+                label=label if bandwidth_hz == bandwidths[0] else None,
             )
-    carrier = measurement.carrier
-    if integrated is not None:
+        for flag in Flag:
+            flagged = [p for p in points if flag in p.flags]
+            if flagged:
+                axes.plot(
+                    [p.offset_hz for p in flagged],
+                    [p.noise_dBc_Hz for p in flagged],
+                    linestyle="none",
+                    color=color,
+                    marker=FLAG_MARKERS[flag],
+                    markerfacecolor="none",
+                    markersize=9,
+                    label=None if flag in marked else FLAG_LEGENDS[flag],
+                )
+                marked.add(flag)
+    first = runs[0]
+    limit = "the analyzer's limit: its specified noise"
+    axes.plot(
+        [p.offset_hz for p in first.measurement.points],
+        [p.analyzer_dBc_Hz for p in first.measurement.points],
+        color="black",
+        linestyle="--",
+        label=limit if alone else f"{limit}, for the first",
+    )
+    carrier, integrated = first.measurement.carrier, first.integrals
+    if alone and integrated is not None:
         axes.axvspan(integrated.low_hz, integrated.high_hz, color="C0", alpha=0.1)
         jitter_s = integrated.time_jitter_s(carrier.frequency_hz)
         notes = [
@@ -1141,26 +1159,31 @@ def plot(
             verticalalignment="bottom",
             bbox={"facecolor": "white", "edgecolor": "0.5"},
         )
-    levels = [level for p in points for level in (p.noise_dBc_Hz, p.analyzer_dBc_Hz)]
+    drawn = [point for run in runs for point in run.measurement.points]
+    levels = [level for p in drawn for level in (p.noise_dBc_Hz, p.analyzer_dBc_Hz)]
     axes.set_ylim(
         math.floor(min(levels) / PLOT_STEP_DB) * PLOT_STEP_DB,
         math.ceil(max(levels) / PLOT_STEP_DB) * PLOT_STEP_DB,
     )
     axes.set_xscale("log")
     axes.set_xlim(
-        10.0 ** math.floor(math.log10(points[0].offset_hz)),
-        10.0 ** math.ceil(math.log10(points[-1].offset_hz)),
+        10.0 ** math.floor(math.log10(min(p.offset_hz for p in drawn))),
+        10.0 ** math.ceil(math.log10(max(p.offset_hz for p in drawn))),
     )
     axes.grid(visible=True, which="major", color="0.6")
     axes.grid(visible=True, which="minor", color="0.85")
     axes.set_xlabel("Offset from carrier (Hz)")
     axes.set_ylabel("Noise (dBc/Hz)")
-    axes.set_title(
-        f"{PLOT_KIND}\ncarrier {frequency_text(carrier.frequency_hz)},"
-        f" {carrier.level_dBm:.1f} dBm; {instrument};"
-        f" {when.isoformat(sep=' ', timespec='seconds')}",
-        fontsize="medium",
-    )
+    title = [PLOT_KIND]
+    if alone:
+        title.append(
+            f"carrier {frequency_text(carrier.frequency_hz)},"
+            f" {carrier.level_dBm:.1f} dBm; {first.instrument};"
+            f" {first.when.isoformat(sep=' ', timespec='seconds')}"
+        )
+    elif len({run.instrument for run in runs}) == 1:
+        title.append(first.instrument)
+    axes.set_title("\n".join(title), fontsize="medium")
     axes.legend(loc="upper right", fontsize="small")
     # ASCII only: a hyphen for a minus sign.
     with rc_context({"axes.unicode_minus": False}):
