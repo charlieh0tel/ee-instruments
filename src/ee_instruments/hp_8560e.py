@@ -161,6 +161,13 @@ firmware (pp. 4-43 and 4-45).  `card_load()` copies files from the card
 to the module's memory (`CARDLOAD %NAME.DLP%;`, p. 4-43) and stops
 likewise.
 
+`format_card()` formats the card, erasing it (`FORMAT;`).  The manual
+lists `FORMAT` (pp. 4-24 and 4-26) and gives no syntax; at the front panel
+FORMAT CARD needs module firmware 950829 or later and asks for the number
+of directory entries, a multiple of 8 (p. 2-30).  The command goes with
+no parameter, and what it does on earlier firmware is not known.  The
+`card-format` verb refuses, sending nothing, without `--yes`.
+
 The module's errors are 800 to 899 (p. 1-18).  One listed when the
 connection opened is passed over from then on, as a hardware error is, so
 a method that changes what the module holds raises `InstrumentError`
@@ -706,6 +713,11 @@ CARD_KINDS = frozenset({"DLP", "LIM"})
 CARD_FILE = re.compile(r"(?P<name>[A-Z0-9_]{1,16})\.(?P<kind>DLP|LIM|LMT)")
 # How long a copy to or from the card may take: a guess.
 CARD_TIMEOUT_S = 60.0
+# Formats the card.  The manual lists it (pp. 4-24 and 4-26) and gives
+# no syntax, so it goes with no parameter.
+FORMAT_CARD = "FORMAT;"
+# How long formatting may take: a guess.
+FORMAT_TIMEOUT_S = 120.0
 
 
 class NoModule(InstrumentError):
@@ -1622,6 +1634,24 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         a file not on it (855, p. 1-19)."""
         self._copy_card(CARD_LOAD, card_files(files))
 
+    def format_card(self) -> None:
+        """Format the module's memory card, which erases everything on it
+        (`FORMAT`, 85620-90041, pp. 4-24 and 4-26).  The manual lists the
+        command and gives no syntax, so it is sent with no parameter.  At
+        the front panel, FORMAT CARD (module firmware 950829 and later,
+        p. 2-30) asks for the number of directory entries, a multiple of
+        8; what the command takes for it is not known.  Raises `NoModule`
+        without a module; `InstrumentError`, before it is sent, if a
+        module error was listed when the connection opened, and if the
+        analyzer lists an error, as for no card (851) or a ROM or
+        write-protected one (852, p. 1-19); TimeoutError as
+        `_send_slowly()` does."""
+        self._select_module()
+        self._check_module_errors()
+        what = FORMAT_CARD.removesuffix(TERMINATOR)
+        self._send_slowly(FORMAT_CARD, timeout_s=FORMAT_TIMEOUT_S, what=what)
+        self.check_errors(f"{what} refused")
+
 
 def _described(code: int) -> str:
     """An error code as errors() gives it: a card's with what it is."""
@@ -1884,6 +1914,16 @@ def _checkcardload(args: argparse.Namespace) -> None:
 
 def _cardload(analyzer: HP8560E, args: argparse.Namespace) -> None:
     analyzer.card_load(files=args.files)
+
+
+def _checkcardformat(args: argparse.Namespace) -> None:
+    """Refuse, before the analyzer is opened, without `--yes`."""
+    if not args.yes:
+        raise ValueError("card-format erases everything on the card: give --yes")
+
+
+def _cardformat(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    analyzer.format_card()
 
 
 def _date(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -2202,6 +2242,17 @@ def main(argv: list[str] | None = None) -> int:
         " characters",
     )
     verb.set_defaults(act=_cardload, check=_checkcardload)
+    verb = verbs.add_parser(
+        "card-format",
+        help="format the mass memory module's memory card, erasing everything"
+        " on it (FORMAT; the manual gives no syntax for it)",
+    )
+    verb.add_argument(
+        "--yes",
+        action="store_true",
+        help="needed: without it nothing is sent",
+    )
+    verb.set_defaults(act=_cardformat, check=_checkcardformat)
     verb = verbs.add_parser(
         "date",
         help="print the date of the mass memory module's clock; it has no"
