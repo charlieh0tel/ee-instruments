@@ -58,7 +58,8 @@ Each point of the result carries what makes it doubtful:
   0.5 dB high (AN 270-2, p. 3); one nearer is mostly the analyzer.
 - `Flag.SPUR`: a trace point stands `SPUR_CRITERION_DB` above the median of
   those around it, a discrete signal (after the peak criterion of AN 270-2,
-  p. 3).  The bin's mean includes it, and so do the integrals.
+  p. 3).  The bin's mean includes it, and so do the integrals; its own
+  level is a `Spur`'s.
 - `Flag.TOP` and `Flag.BOTTOM`: a trace point at the reference level, or in
   the bottom division, which is less accurate (the 85671A guide, p. 2-9).
 - `Flag.CARRIER_SKIRT`: the carrier through the skirt of the resolution
@@ -68,6 +69,24 @@ Each point of the result carries what makes it doubtful:
   `CARRIER_MOVEMENT_FRACTION` of the decade's first offset from where it was
   before the last decade.  A drifting source reads high or low (the 85671A
   guide, p. 4-1; the seminar, p. 34).
+
+# Spurs
+
+A discrete signal is no noise, and a bin's mean, corrected as noise is, says
+nothing of its level.  `find_spurs()` gives each one of a decade's trace as a
+`Spur`: the trace points that stand `SPUR_CRITERION_DB` above the median of
+those around them, those within a resolution bandwidth of one another taken
+as one signal, and of each the highest point: its offset from the carrier and
+its level against the carrier's in dBc, with none of the corrections for
+noise.  The level is the trace point's: a signal between two trace points
+reads low by what the filter passes less there, under 1 dB with the trace
+points half a bandwidth apart or nearer.
+
+A signal where two decades join is on both traces.  `merge_spurs()` keeps one
+reading of it, the higher: at a trace's end a signal may be cut short, and a
+steady signal reads no higher than it is.  `PhaseNoise.spurs` has them by
+rising offset.  The points keep their `Flag.SPUR`, and a plot writes each
+spur's level by the flagged point nearest it of the decade it was read in.
 
 # Cross-check
 
@@ -209,6 +228,9 @@ CROSS_CHECK_CSV_HEADER = (
 # among them the line feed and the tab, and the line and paragraph
 # separators.
 LABEL_REFUSED = ("Cc", "Zl", "Zp")
+# How far right of a flagged point a plot writes its spur's level, in
+# points; each run after the first writes its own as much higher again.
+SPUR_TEXT_POINTS = 12
 # What a plot may be, by its file's suffix.
 PLOT_SUFFIXES = (".png", ".svg")
 # A plot's size in inches, its resolution as a PNG, and the step its
@@ -293,7 +315,7 @@ FLAG_MARKERS = {
 # What the plot's legend says of each.
 FLAG_LEGENDS = {
     Flag.ANALYZER_NOISE: f"within {ANALYZER_MARGIN_DB:g} dB of the analyzer's noise",
-    Flag.SPUR: "likely spur in the bin",
+    Flag.SPUR: "spur in the bin, with its level in dBc",
     Flag.TOP: "trace at the top of the display",
     Flag.BOTTOM: "trace in the bottom division",
     Flag.CARRIER_SKIRT: (
@@ -477,6 +499,19 @@ class CrossCheck:
 
 
 @dataclass(frozen=True, kw_only=True)
+class Spur:
+    """A discrete signal beside the carrier: the highest trace point of
+    it."""
+
+    # From the carrier.
+    offset_hz: float
+    # Against the carrier's level, as read: not corrected as noise is.
+    level_dBc: float
+    # What it was seen in.
+    resolution_bandwidth_hz: float
+
+
+@dataclass(frozen=True, kw_only=True)
 class Decade:
     """How one decade of offsets was swept."""
 
@@ -508,6 +543,8 @@ class PhaseNoise:
     cross_checks: tuple[CrossCheck, ...] = ()
     # Each decade, by rising offset.
     decades: tuple[Decade, ...] = ()
+    # Each discrete signal found, by rising offset.
+    spurs: tuple[Spur, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -768,6 +805,66 @@ def spurs(
     return frozenset(found)
 
 
+def _step_hz(trace: Trace) -> float:
+    """From one trace point to the next."""
+    return (trace.stop_hz - trace.start_hz) / max(len(trace.amplitudes) - 1, 1)
+
+
+def _spurious(trace: Trace, bandwidth_hz: float) -> frozenset[int]:
+    """`spurs()` of a trace taken with a resolution bandwidth."""
+    window = math.ceil(SPUR_WINDOW_BANDWIDTHS * bandwidth_hz / _step_hz(trace))
+    return spurs(trace.amplitudes, window=window)
+
+
+def find_spurs(trace: Trace, *, carrier: Carrier, bandwidth_hz: float) -> list[Spur]:
+    """The discrete signals of a decade's trace, taken with a resolution
+    bandwidth, by rising offset: of the trace points `spurs()` finds, those
+    within a resolution bandwidth of one another are one signal, and its
+    highest point is the spur.  Raises ValueError for a trace that is not
+    in dBm."""
+    if trace.unit is not AmplitudeUnit.DBM:
+        raise ValueError(f"the trace is in {trace.unit}, not dBm")
+    apart = math.ceil(bandwidth_hz / _step_hz(trace))
+    # Each signal's trace points' indexes.
+    signals: list[list[int]] = []
+    for at in sorted(_spurious(trace, bandwidth_hz)):
+        if signals and at - signals[-1][-1] <= apart:
+            signals[-1].append(at)
+        else:
+            signals.append([at])
+    frequencies = trace.frequencies_hz
+    found = []
+    for signal in signals:
+        peak = max(signal, key=lambda at: trace.amplitudes[at])
+        found.append(
+            Spur(
+                offset_hz=frequencies[peak] - carrier.frequency_hz,
+                level_dBc=trace.amplitudes[peak] - carrier.level_dBm,
+                resolution_bandwidth_hz=bandwidth_hz,
+            )
+        )
+    return found
+
+
+def merge_spurs(found: Sequence[Spur]) -> tuple[Spur, ...]:
+    """Spurs by rising offset, a signal read in two decades once: of two
+    readings in different resolution bandwidths, no further apart than the
+    wider, the higher is kept."""
+    merged: list[Spur] = []
+    for spur in sorted(found, key=lambda spur: spur.offset_hz):
+        last = merged[-1] if merged else None
+        if (
+            last is not None
+            and last.resolution_bandwidth_hz != spur.resolution_bandwidth_hz
+            and spur.offset_hz - last.offset_hz
+            <= max(last.resolution_bandwidth_hz, spur.resolution_bandwidth_hz)
+        ):
+            merged[-1] = max(last, spur, key=lambda spur: spur.level_dBc)
+        else:
+            merged.append(spur)
+    return tuple(merged)
+
+
 def reduce(
     trace: Trace,
     *,
@@ -786,9 +883,7 @@ def reduce(
     if trace.unit is not AmplitudeUnit.DBM:
         raise ValueError(f"the trace is in {trace.unit}, not dBm")
     correction = noise.correction_dB(bandwidth_hz) - carrier.level_dBm
-    step_hz = (trace.stop_hz - trace.start_hz) / max(len(trace.amplitudes) - 1, 1)
-    window = math.ceil(SPUR_WINDOW_BANDWIDTHS * bandwidth_hz / step_hz)
-    spurious = spurs(trace.amplitudes, window=window)
+    spurious = _spurious(trace, bandwidth_hz)
     bottom = reference_level_dBm - noise.display_range_dB + noise.division_dB
     # Bin -> its trace points' indexes.
     bins: dict[int, list[int]] = {}
@@ -904,6 +999,7 @@ def measure(
         analyzer, near_hz=carrier_hz, attenuation_dB=attenuation_dB
     )
     carrier, points, checks, swept = first, [], [], []
+    signals: list[Spur] = []
     for decade_hz in decades(min_offset_hz=min_offset_hz, max_offset_hz=max_offset_hz):
         _take(
             analyzer,
@@ -961,6 +1057,7 @@ def measure(
             points_per_decade=points_per_decade,
             flags=flags,
         )
+        signals += find_spurs(trace, carrier=carrier, bandwidth_hz=bandwidth_hz)
         if cross_check_marker:
             offset_hz = decade_hz * DECADE**CROSS_CHECK_DECADE_FRACTION
             marker = analyzer.read_noise_marker(
@@ -981,6 +1078,7 @@ def measure(
         points=tuple(points),
         cross_checks=tuple(checks),
         decades=tuple(swept),
+        spurs=merge_spurs(signals),
     )
 
 
@@ -1190,6 +1288,27 @@ def plot(runs: Sequence[Run], path: Path) -> None:
                     label=None if flag in marked else FLAG_LEGENDS[flag],
                 )
                 marked.add(flag)
+        flagged = [p for p in points if Flag.SPUR in p.flags] or list(points)
+        for spur in run.measurement.spurs:
+            # Of the decade it was read in, where two join.
+            bandwidth_hz = spur.resolution_bandwidth_hz
+            read = [p for p in flagged if p.resolution_bandwidth_hz == bandwidth_hz]
+            beside = min(
+                read or flagged,
+                key=lambda p: abs(math.log(p.offset_hz / spur.offset_hz)),
+            )
+            # Right of the point's mark, a run's above the run's before it,
+            # on white so that it reads over the lines.
+            axes.annotate(
+                f"{spur.level_dBc:.1f} dBc",
+                xy=(beside.offset_hz, beside.noise_dBc_Hz),
+                xytext=(SPUR_TEXT_POINTS, SPUR_TEXT_POINTS * at),
+                textcoords="offset points",
+                verticalalignment="center",
+                fontsize="small",
+                color=color,
+                bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0},
+            )
     first = runs[0]
     limit = "the analyzer's limit: its specified noise"
     axes.plot(

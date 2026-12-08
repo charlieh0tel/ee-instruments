@@ -27,6 +27,7 @@ from ee_instruments.phase_noise import (
     Point,
     Run,
     Settings,
+    Spur,
 )
 from ee_instruments.spectrum_analyzer import AmplitudeUnit, MarkerState, Trace
 
@@ -59,6 +60,22 @@ def vco(offset_hz: float) -> float:
     return -60.0 - 20.0 * math.log10(offset_hz / 1e3)
 
 
+def with_tones(
+    reading_dBc: float,
+    *,
+    offset_hz: float,
+    bandwidth_hz: float,
+    tones: list[tuple[float, float]],
+) -> float:
+    """A reading against the carrier with the power of each tone, an offset
+    and a level in dBc, as the resolution bandwidth's filter passes it."""
+    power = 10 ** (reading_dBc / 10)
+    for tone_hz, tone_dBc in tones:
+        passed = NOISE.skirt_dB(bandwidth_hz, abs(offset_hz - tone_hz))
+        power += 10 ** ((tone_dBc + passed) / 10)
+    return 10 * math.log10(power)
+
+
 class FakeSource(Fake8560E):
     """An 8560E with a carrier at its input: a peak search finds the next
     of `carriers`, the last one from then on, and a sweep with the sample
@@ -81,6 +98,9 @@ class FakeSource(Fake8560E):
         # last from then on.
         self.sweep_times = ["1"]
         self.marker_error_dB = 0.0
+        # Steady signals beside the carrier: each one's offset, Hz, and
+        # level, dBc.
+        self.tones: list[tuple[float, float]] = []
         self.answers.update({"AUNITS?": "DBM", "ST?": "1", "SER?": SERIAL})
         self.answers["REV?"] = "971024"
 
@@ -126,9 +146,16 @@ class FakeSource(Fake8560E):
         carrier, level = self.found
         correction = CORRECTIONS_DB[float(self.answers["RB?"])]
         step = (stop - start) / (TRACE_POINTS - 1)
+        bandwidth = float(self.answers["RB?"])
         return [
-            level + self.model(start + at * step - carrier) - correction
-            for at in range(TRACE_POINTS)
+            level
+            + with_tones(
+                self.model(offset) - correction,
+                offset_hz=offset,
+                bandwidth_hz=bandwidth,
+                tones=self.tones,
+            )
+            for offset in (start + at * step - carrier for at in range(TRACE_POINTS))
         ]
 
 
@@ -443,6 +470,174 @@ def test_a_point_near_the_carrier_in_the_filters_skirt_is_flagged() -> None:
     # With a thirtieth, none.
     points = reduced(decade_trace(10e3, quiet), 10e3)
     assert not any(Flag.CARRIER_SKIRT in p.flags for p in points)
+
+
+def quiet(offset_hz: float) -> float:
+    """-110 dBc/Hz at every offset: -92 dBc in a 100 Hz bandwidth."""
+    return -110.0
+
+
+def toned(decade_hz: float, *tones: tuple[float, float]) -> Trace:
+    """The trace of a decade of `quiet` with tones."""
+    trace, bandwidth = decade_trace(decade_hz, quiet), BANDWIDTHS_HZ[decade_hz]
+    offsets = [f - CARRIER_HZ for f in trace.frequencies_hz]
+    return Trace(
+        start_hz=trace.start_hz,
+        stop_hz=trace.stop_hz,
+        amplitudes=tuple(
+            CARRIER.level_dBm
+            + with_tones(
+                amplitude - CARRIER.level_dBm,
+                offset_hz=offset,
+                bandwidth_hz=bandwidth,
+                tones=list(tones),
+            )
+            for amplitude, offset in zip(trace.amplitudes, offsets, strict=True)
+        ),
+        unit=AmplitudeUnit.DBM,
+    )
+
+
+def found_in(decade_hz: float, *tones: tuple[float, float]) -> list[Spur]:
+    return phase_noise.find_spurs(
+        toned(decade_hz, *tones), carrier=CARRIER, bandwidth_hz=BANDWIDTHS_HZ[decade_hz]
+    )
+
+
+@pytest.mark.parametrize(
+    ("decade_hz", "tone_hz", "tone_dBc"),
+    [
+        (1e3, 3010.0, -60.0),
+        (1e3, 5.5e3, -55.0),
+        (10e3, 31.6e3, -60.0),
+        (100.0, 400.0, -45.5),
+    ],
+)
+def test_a_tone_on_a_trace_point_is_a_spur_of_its_offset_and_level(
+    decade_hz: float, tone_hz: float, tone_dBc: float
+) -> None:
+    """Its level against the carrier, with none of the noise's corrections:
+    the noise under it, 30 dB down or more, adds a hundredth of a dB."""
+    (found,) = found_in(decade_hz, (tone_hz, tone_dBc))
+    assert found.offset_hz == pytest.approx(tone_hz)
+    assert found.level_dBc == pytest.approx(tone_dBc, abs=0.01)
+    assert found.resolution_bandwidth_hz == BANDWIDTHS_HZ[decade_hz]
+
+
+def test_a_tone_near_the_noise_reads_high_by_the_noise() -> None:
+    # 12 dB above the -92 dBc the noise reads in the bandwidth: their sum.
+    (found,) = found_in(1e3, (5.5e3, -80.0))
+    assert found.level_dBc == pytest.approx(-79.75, abs=0.01)
+
+
+def test_a_tone_between_trace_points_reads_a_little_low_at_the_nearer() -> None:
+    # The 1 kHz decade's trace points are 15 Hz apart, the 10 kHz decade's
+    # 150 Hz, half the 300 Hz bandwidth: a quarter of a bandwidth from the
+    # center its four poles pass 0.8 dB less.
+    (spur,) = found_in(1e3, (3017.5, -60.0))
+    assert spur.offset_hz in (pytest.approx(3010.0), pytest.approx(3025.0))
+    assert spur.level_dBc == pytest.approx(-60.07, abs=0.01)
+    (spur,) = found_in(10e3, (31.675e3, -60.0))
+    assert abs(spur.offset_hz - 31.675e3) == pytest.approx(75.0)
+    assert spur.level_dBc == pytest.approx(-60.79, abs=0.02)
+
+
+def test_each_tone_is_one_spur_and_noise_alone_has_none() -> None:
+    assert found_in(1e3) == []
+    assert (
+        phase_noise.find_spurs(
+            decade_trace(1e3, vco), carrier=CARRIER, bandwidth_hz=100.0
+        )
+        == []
+    )
+    # Tones 3 bandwidths apart are two; the points of each over the
+    # criterion, a dozen and more, are one.
+    spurs = found_in(1e3, (2005.0, -50.0), (2305.0, -65.0), (8005.0, -70.0))
+    assert [round(s.offset_hz) for s in spurs] == [2005, 2305, 8005]
+    assert [round(s.level_dBc, 1) for s in spurs] == [-50.0, -65.0, -70.0]
+    trace = toned(1e3, (2005.0, -50.0))
+    assert len(phase_noise.spurs(trace.amplitudes, window=34)) > 12
+
+
+def test_a_tone_at_a_traces_end_is_a_spur() -> None:
+    (first,) = found_in(10e3, (10e3, -60.0))
+    (last,) = found_in(1e3, (10e3, -60.0))
+    assert first.offset_hz == pytest.approx(10e3)
+    assert last.offset_hz == pytest.approx(10e3)
+    # Beyond the end it is cut short: 20 Hz past the last point of a
+    # 100 Hz bandwidth's trace it reads half a dB low.
+    (cut,) = found_in(1e3, (10020.0, -60.0))
+    assert cut.offset_hz == pytest.approx(10e3)
+    assert cut.level_dBc == pytest.approx(-60.48, abs=0.02)
+
+
+def test_spurs_of_a_trace_not_in_dbm_are_refused() -> None:
+    trace = decade_trace(1e3, vco)
+    volts = Trace(
+        start_hz=trace.start_hz,
+        stop_hz=trace.stop_hz,
+        amplitudes=trace.amplitudes,
+        unit=AmplitudeUnit.VOLT,
+    )
+    with pytest.raises(ValueError, match="not dBm"):
+        phase_noise.find_spurs(volts, carrier=CARRIER, bandwidth_hz=100.0)
+
+
+def spur(offset_hz: float, level_dBc: float, bandwidth_hz: float) -> Spur:
+    return Spur(
+        offset_hz=offset_hz, level_dBc=level_dBc, resolution_bandwidth_hz=bandwidth_hz
+    )
+
+
+def test_a_signal_read_in_two_decades_is_one_spur_the_higher_reading() -> None:
+    low, high = spur(9985.0, -60.6, 100.0), spur(10000.0, -60.0, 300.0)
+    other = spur(31.6e3, -70.0, 300.0)
+    assert phase_noise.merge_spurs([other, high, low]) == (high, other)
+    cut, whole = spur(10150.0, -63.0, 300.0), spur(10000.0, -60.1, 100.0)
+    assert phase_noise.merge_spurs([cut, whole]) == (whole,)
+    # 300 Hz apart, the wider bandwidth, is one signal; further is two.
+    assert len(phase_noise.merge_spurs([low, spur(10285.0, -60.0, 300.0)])) == 1
+    assert len(phase_noise.merge_spurs([low, spur(10300.0, -60.0, 300.0)])) == 2
+    # Two in one decade are two signals, however near.
+    near = [spur(5000.0, -60.0, 100.0), spur(5050.0, -61.0, 100.0)]
+    assert phase_noise.merge_spurs(near) == tuple(near)
+    assert phase_noise.merge_spurs([]) == ()
+
+
+def test_measure_gives_each_tones_offset_and_level() -> None:
+    def floor(offset_hz: float) -> float:
+        return max(vco(offset_hz) - 40.0, -135.0)
+
+    resource = FakeSource(model=floor)
+    resource.tones = [(3e3, -60.0), (10e3, -70.0), (30e3, -80.0), (300e3, -60.0)]
+    spectrum, resource = source(resource)
+    measured = phase_noise.measure(
+        spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=1e6
+    )
+    # Each within a trace point's spacing and the 0.8 dB of a tone between
+    # two; the one where the decades join once, in the bandwidth that read
+    # it higher.
+    assert [s.resolution_bandwidth_hz for s in measured.spurs] == [
+        100.0,
+        300.0,
+        300.0,
+        3e3,
+    ]
+    for found, (tone_hz, tone_dBc) in zip(measured.spurs, resource.tones, strict=True):
+        assert found.offset_hz == pytest.approx(tone_hz, abs=tone_hz / 60)
+        assert found.level_dBc == pytest.approx(tone_dBc, abs=0.8)
+    # The points keep their flags: one bin for each tone, and the two
+    # either side of 10 kHz.
+    flagged = [p.offset_hz for p in measured.points if Flag.SPUR in p.flags]
+    assert len(flagged) == 5
+    assert flagged[1] < 10e3 < flagged[2] < 11.3e3
+    # Without tones, none.
+    spectrum, _ = source(FakeSource(model=floor))
+    plain = phase_noise.measure(
+        spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=1e6
+    )
+    assert plain.spurs == ()
+    assert not [p for p in plain.points if Flag.SPUR in p.flags]
 
 
 def test_a_decades_flag_is_on_each_of_its_points() -> None:
@@ -1160,6 +1355,65 @@ def test_a_runs_label_is_in_its_plots_title_and_names_it_in_a_legend(
         assert picture.stat().st_size > 1000
 
 
+def spurious(*found: Spur, label: str | None = None) -> Run:
+    """A run of `measurement()`, its 12 kHz point flagged, with spurs."""
+    measured = measurement(Flag.SPUR, Flag.ANALYZER_NOISE)
+    return saved(measurement=dataclasses.replace(measured, spurs=found), label=label)
+
+
+def levels(picture: Path) -> list[str]:
+    """The spurs' levels a plot writes."""
+    return [text for text in texts(picture) if re.fullmatch(r"-[\d.]+ dBc", text)]
+
+
+def test_a_plot_writes_each_spurs_level_by_its_flagged_point(tmp_path: Path) -> None:
+    alone, several = tmp_path / "alone.svg", tmp_path / "several.svg"
+    phase_noise.plot([spurious(spur(12.4e3, -60.31, 300.0))], alone)
+    said = texts(alone)
+    assert "-60.3 dBc" in said
+    assert "spur in the bin, with its level in dBc" in said
+    # Each run's own, and none for a run without.
+    runs = [
+        spurious(spur(12.4e3, -60.31, 300.0), label="first"),
+        quieter(),
+        spurious(spur(11.9e3, -72.0, 300.0), spur(80e3, -85.52, 300.0), label="third"),
+    ]
+    phase_noise.plot(runs, several)
+    said = texts(several)
+    assert levels(several) == ["-60.3 dBc", "-72.0 dBc", "-85.5 dBc"]
+    phase_noise.plot([saved()], alone)
+    assert not levels(alone)
+
+
+def test_a_spurs_level_is_by_the_point_of_the_decade_it_was_read_in(
+    tmp_path: Path,
+) -> None:
+    """Where two decades join and both have a flagged point."""
+    points = (
+        point(9.45e3, -100.0, Flag.SPUR),
+        point(10.6e3, -90.0, Flag.SPUR),
+        point(80e3, -120.0),
+    )
+    measured = PhaseNoise(
+        carrier=CARRIER,
+        attenuation_dB=10,
+        points=points,
+        spurs=(spur(10e3, -70.0, 300.0),),
+    )
+    phase_noise.plot([saved(measurement=measured)], tmp_path / "plot.svg")
+    text = (tmp_path / "plot.svg").read_text(encoding="utf-8")
+    # The text is drawn at the 300 Hz bandwidth's point, 10.6 kHz, which is
+    # right of the middle of 9.45 kHz and 80 kHz on the log axis.
+    at = text.index("<!-- -70.0 dBc -->")
+    across = float(re.search(r"translate\(([\d.]+) ", text[at:]).group(1))  # type: ignore[union-attr]
+    other = dataclasses.replace(measured, spurs=(spur(10e3, -70.0, 100.0),))
+    phase_noise.plot([saved(measurement=other)], tmp_path / "other.svg")
+    text = (tmp_path / "other.svg").read_text(encoding="utf-8")
+    at = text.index("<!-- -70.0 dBc -->")
+    left = float(re.search(r"translate\(([\d.]+) ", text[at:]).group(1))  # type: ignore[union-attr]
+    assert left < across
+
+
 def test_each_flag_has_a_mark_of_its_own_shape_and_size() -> None:
     """So that the marks of a point with several flags lie one within
     another."""
@@ -1353,6 +1607,39 @@ def test_cli_prints_the_cross_checks_and_saves_them(
             " noise marker -70.00, difference +0.02 dB"
         ),
     ]
+
+
+def test_cli_prints_each_spur_and_saves_it(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resource = FakeSource(model=lambda offset_hz: -130.0)
+    resource.tones = [(3010.0, -60.0), (30.1e3, -80.0)]
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    file, table = tmp_path / "noise.json", tmp_path / "noise.csv"
+    picture = tmp_path / "noise.svg"
+    argv = ["measure-phase-noise", str(file), "--carrier", "300M", "--csv", str(table)]
+    assert hp_8560e.main([*argv, "--plot", str(picture)]) == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert [line for line in printed if line.startswith("spur at")] == [
+        "spur at 3010.0 Hz: -60.0 dBc, in a 100 Hz bandwidth",
+        "spur at 30100.0 Hz: -80.0 dBc, in a 300 Hz bandwidth",
+    ]
+    # A tone astride two bins flags both.
+    assert "spur: 3 of 80 points" in printed
+    run = phase_noise_file.parse(file.read_text(encoding="ascii"))
+    assert [round(s.offset_hz) for s in run.measurement.spurs] == [3010, 30100]
+    assert [round(s.level_dBc, 1) for s in run.measurement.spurs] == [-60.0, -80.0]
+    said = texts(picture)
+    assert "-60.0 dBc" in said
+    assert "-80.0 dBc" in said
+    # The CSV is the points, as without spurs.
+    lines = table.read_text(encoding="ascii").splitlines()
+    assert lines[0] == CSV_HEADER
+    assert len([line for line in lines if line.endswith("spur")]) == 3
 
 
 def test_cli_prints_the_integrals_and_a_weak_carrier(
