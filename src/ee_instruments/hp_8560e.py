@@ -82,15 +82,20 @@ writes it, then measures the flatness (`hp_8560e_flatness.measure()`): a
 generator of `generators` (`--siggen`) into a power splitter, one arm to a
 power sensor on a 436A, the other to the analyzer's input.  It writes the
 readings, the table, a new image with the 8560E's flatness entries
-corrected, and the image's diff, each named by a prefix given and a
-suffix, and refuses to write over a file there.  It takes only an
+corrected, and the image's diff, in cal_backups/ unless told
+(`--out-dir`), named as a backup there:
+`8560E_SN<serial>_<yyyymmdd>_flatness_before_eerom.bin` (the memory
+read), `_flatness_readings.csv`, `_flatness_table.csv`,
+`_flatness_eerom.bin` and `_flatness_diff.csv`.  It refuses to write over
+a file there.  It takes only an
 analyzer whose `ID?` answer starts with `HP8560E`.  Nothing is written to
 the analyzer's memory: of the undocumented commands only `ZSETADDR` and
 `ZRDWR?` are sent.  The readings and the table carry the serial number
 `SER?` answers, and the memory read must hold the same.
 `reduce-flatness` computes the table, the image and the diff again from
-saved readings and a dump, and opens no analyzer; it refuses a dump
-whose serial number is not the readings'.
+saved readings and a dump, named by the readings' serial number and
+today's date, and opens no analyzer; it refuses a dump whose serial
+number is not the readings'.
 
 # The mass memory module
 
@@ -501,12 +506,18 @@ READABLE_MEMORY = (PROGRAM_ROM, CONFIGURATION_MEMORY)
 # Bytes dump-rom reads and writes at a time, so that a dump cut short
 # resumes near where it stopped.
 ROM_CHUNK = 4096
-# What measure-flatness and reduce-flatness write, after the prefix given:
-# the configuration memory read, the readings, the table, the new image and
-# its diff.
-DUMP_SUFFIX = "_eerom.bin"
-READINGS_SUFFIX = "_readings.csv"
-TABLE_SUFFIX = "_flatness.csv"
+# Where measure-flatness and reduce-flatness write unless told: the
+# repository's cal_backups/.
+CAL_BACKUPS = Path(__file__).resolve().parents[2] / "cal_backups"
+# What their files are named, as cal_backups/ names a backup: the model, the
+# serial number and the date, then the kind of file.  "flatness" keeps the
+# names off dump-cal's.
+FLATNESS_PREFIX = "8560E_SN{serial_number}_{day:%Y%m%d}"
+# The kinds: the configuration memory read, the readings, the table, the
+# new image and its diff.
+DUMP_SUFFIX = "_flatness_before_eerom.bin"
+READINGS_SUFFIX = "_flatness_readings.csv"
+TABLE_SUFFIX = "_flatness_table.csv"
 IMAGE_SUFFIX = "_flatness_eerom.bin"
 DIFF_SUFFIX = "_flatness_diff.csv"
 REDUCTION_SUFFIXES = (TABLE_SUFFIX, IMAGE_SUFFIX, DIFF_SUFFIX)
@@ -2080,6 +2091,16 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
     phase_noise.plot(runs, picture, noise=own_noise(runs[0].serial_number))
 
 
+def _today() -> date:
+    """The local date, which names the flatness verbs' files."""
+    return datetime.now().astimezone().date()
+
+
+def _flatness_prefix(directory: Path, serial_number: str) -> Path:
+    """The flatness files' names, but for their kinds."""
+    return directory / FLATNESS_PREFIX.format(serial_number=serial_number, day=_today())
+
+
 def _output(prefix: Path, suffix: str) -> Path:
     return prefix.with_name(prefix.name + suffix)
 
@@ -2149,9 +2170,8 @@ def _reduce_flatness(
 
 
 def _checkflatness(args: argparse.Namespace) -> None:
-    """Refuse, before the analyzer is opened, files that would be written
-    over and corrections that cannot be read; make the generator."""
-    _check_outputs(args.prefix, MEASUREMENT_SUFFIXES)
+    """Refuse, before the analyzer is opened, corrections that cannot be
+    read; make the generator."""
     _flatness_corrections(args)
     args.generator = generators.generator(args.siggen)
 
@@ -2178,8 +2198,10 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
         reference_level_dBm=args.reference_level,
     )
     serial_number = analyzer.serial_number()
+    prefix = _flatness_prefix(args.out_dir, serial_number)
+    _check_outputs(prefix, MEASUREMENT_SUFFIXES)
     image = analyzer.read_memory(CONFIGURATION_MEMORY)
-    _output(args.prefix, DUMP_SUFFIX).write_bytes(image)
+    _output(prefix, DUMP_SUFFIX).write_bytes(image)
     hp_8560e_flatness.check_image(image)
     if (dumped := hp_8560e_flatness.dump_serial(image)) != serial_number:
         raise ValueError(
@@ -2198,17 +2220,17 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
             reference_level_dBm=args.reference_level,
             report=_print_reading,
         )
-    _output(args.prefix, READINGS_SUFFIX).write_text(
+    _output(prefix, READINGS_SUFFIX).write_text(
         hp_8560e_flatness.readings_csv(readings, serial_number=serial_number),
         encoding="ascii",
     )
-    _reduce_flatness(args.prefix, readings, image, args, serial_number=serial_number)
+    _reduce_flatness(prefix, readings, image, args, serial_number=serial_number)
 
 
 def _reduceflatness(args: argparse.Namespace) -> None:
-    """The reduction again, from saved readings and a dump; no analyzer is
+    """The reduction again, from saved readings and a dump, its files named
+    by the readings' serial number and today's date; no analyzer is
     opened."""
-    _check_outputs(args.prefix, REDUCTION_SUFFIXES)
     _flatness_corrections(args)
     try:
         serial_number, readings = hp_8560e_flatness.parse_readings(
@@ -2216,8 +2238,10 @@ def _reduceflatness(args: argparse.Namespace) -> None:
         )
     except ValueError as error:
         raise ValueError(f"{args.readings}: {error}") from error
+    prefix = _flatness_prefix(args.out_dir, serial_number)
+    _check_outputs(prefix, REDUCTION_SUFFIXES)
     _reduce_flatness(
-        args.prefix,
+        prefix,
         readings,
         args.dump.read_bytes(),
         args,
@@ -2550,12 +2574,13 @@ def main(argv: list[str] | None = None) -> int:
         " analyzer",
     )
     verb.add_argument(
-        "prefix",
+        "--out-dir",
         type=Path,
-        metavar="PREFIX",
-        help="what the files' names start with, as"
-        " cal_backups/8560E_SN<serial>_<yyyymmdd>; it writes"
-        f" {', '.join(MEASUREMENT_SUFFIXES)} after it, none over a file there",
+        default=CAL_BACKUPS,
+        metavar="DIR",
+        help="where it writes 8560E_SN<serial>_<yyyymmdd> followed by"
+        f" {', '.join(MEASUREMENT_SUFFIXES)}, none over a file there (default:"
+        " cal_backups/)",
     )
     verb.add_argument(
         "--siggen", choices=generators.GENERATORS, required=True, help="the source"
@@ -2592,11 +2617,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("dump", type=Path, help="the configuration memory, as dump-cal")
     verb.add_argument(
-        "prefix",
+        "--out-dir",
         type=Path,
-        metavar="PREFIX",
-        help=f"it writes {', '.join(REDUCTION_SUFFIXES)} after it, none over a"
-        " file there",
+        default=CAL_BACKUPS,
+        metavar="DIR",
+        help="where it writes 8560E_SN<serial>_<yyyymmdd> followed by"
+        f" {', '.join(REDUCTION_SUFFIXES)}, the readings' serial number and"
+        " today's date, none over a file there (default: cal_backups/)",
     )
     _flatness_arguments(verb)
     verb.set_defaults(offline=_reduceflatness)
