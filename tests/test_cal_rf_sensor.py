@@ -289,7 +289,7 @@ def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
     monkeypatch.setattr("builtins.input", lambda prompt: "")
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: object())
-    monkeypatch.setattr(cal_rf_sensor, "_open_siggen", lambda name: generator)
+    monkeypatch.setattr(cal_rf_sensor, "generator", lambda name: generator)
     monkeypatch.setattr(hp_436a, "HP436A", RunMeter)
     # POWER REF, two points, then the meter stops answering.
     RunMeter.outcomes = [0.01, -20.0, -20.2, NoReading("meter")]
