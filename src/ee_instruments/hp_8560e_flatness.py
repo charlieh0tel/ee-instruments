@@ -47,13 +47,17 @@ copy of the image and stores its checksum; `verify()` raises
 `ImageError` unless the checksum recomputes and only the 8560E's entries
 and the checksum differ.
 
-The table file (`table_csv()`) has a row for each frequency: the meter's
+The readings file (`readings_csv()`) and the table file (`table_csv()`)
+start each row with the analyzer's serial number.  The table has a row
+for each frequency: the meter's
 reading, the cal factor and where it came from, the splitter ratio, the
 level at the input, the analyzer's reading, the error, the error less
 the error at 300 MHz, the old and the new DAC word.  `parse_readings()`
-reads back the frequency, the meter's and the analyzer's readings of a
-table or a readings file, so the reduction can be done again from them
-and a dump.  The diff (`diff_csv()`) is a row for each byte that changed:
+reads back the serial number, the frequency, the meter's and the
+analyzer's readings of a table or a readings file, so the reduction can
+be done again from them and a dump.  `reduce()` refuses a dump whose
+serial number (at 0xFF1000, ASCII, `dump_serial()`) is not the
+readings'.  The diff (`diff_csv()`) is a row for each byte that changed:
 its address, the old byte and the new.
 """
 
@@ -97,6 +101,10 @@ CHECKSUM = range(0xFF18CE, 0xFF18D0)
 CHECKSUM_START = 1
 WORD_BITS = 16
 WORD_MASK = (1 << WORD_BITS) - 1
+# The serial number, ASCII, ended by a NUL where it is shorter (this
+# 8560E's dump, decoded: cal_backups/8560E_SN3517A01898_20261202_eerom.txt).
+SERIAL_NUMBER = range(0xFF1000, 0xFF100C)
+SERIAL_END = b"\x00"
 # The RF gain slope, a signed big-endian word: 1000 times the DAC counts
 # per 0.01 dB of level.
 RF_GAIN_SLOPE = range(0xFF1062, 0xFF1064)
@@ -133,10 +141,10 @@ SETTLE_S = 1.0
 POWER_DBM = -4.0
 REFERENCE_LEVEL_DBM = -5.0
 
-# The table's columns, and those of a readings file, which the table's
-# start with.
-READING_COLUMNS = ("frequency_hz", "meter_dBm", "analyzer_dBm")
+# A readings file's columns, and the table's, which has them too.
+READING_COLUMNS = ("serial_number", "frequency_hz", "meter_dBm", "analyzer_dBm")
 TABLE_COLUMNS = (
+    "serial_number",
     "frequency_hz",
     "meter_dBm",
     "cal_factor_percent",
@@ -237,6 +245,16 @@ def check_image(image: bytes) -> None:
         )
 
 
+def dump_serial(image: bytes) -> str:
+    """The serial number an image holds.  Raises ImageError for one that is
+    empty or not printable ASCII."""
+    offset = SERIAL_NUMBER.start - CONFIGURATION_MEMORY.start
+    raw = image[offset : offset + len(SERIAL_NUMBER)].partition(SERIAL_END)[0]
+    if not raw or not raw.isascii() or not raw.decode("ascii").isprintable():
+        raise ImageError(f"no serial number at {SERIAL_NUMBER.start:#08x}: {raw!r}")
+    return raw.decode("ascii")
+
+
 def rf_gain_slope(image: bytes) -> int:
     """1000 times the DAC counts per 0.01 dB of level."""
     return _word(image, RF_GAIN_SLOPE, signed=True)
@@ -322,15 +340,21 @@ def parse_splitter(text: str) -> list[tuple[float, float]]:
 def reduce(
     readings: Sequence[Reading],
     *,
+    serial_number: str,
     image: bytes,
     sensor: SensorInfo,
     splitter: Sequence[tuple[float, float]],
 ) -> list[Point]:
     """Each reading corrected, and the DAC word that corrects its entry's
     error less the error at REFERENCE_HZ.
-    Raises ImageError as check_image() does; ValueError for readings not at
-    FREQUENCIES_HZ, in order, or an error beyond MAX_ERROR_DB."""
+    Raises ImageError as check_image() or dump_serial() does; ValueError
+    for an image of another serial number than the readings', readings not
+    at FREQUENCIES_HZ, in order, or an error beyond MAX_ERROR_DB."""
     check_image(image)
+    if (dumped := dump_serial(image)) != serial_number:
+        raise ValueError(
+            f"the dump is of serial number {dumped}, the readings of {serial_number}"
+        )
     if [r.frequency_hz for r in readings] != list(FREQUENCIES_HZ):
         raise ValueError(
             f"readings not at the 8560E's {len(FREQUENCIES_HZ)} frequencies, in order"
@@ -522,21 +546,26 @@ def _csv(columns: Sequence[str], rows: list[Sequence[object]]) -> str:
     return text.getvalue()
 
 
-def readings_csv(readings: Sequence[Reading]) -> str:
-    """The readings as CSV, READING_COLUMNS, each as read."""
+def readings_csv(readings: Sequence[Reading], *, serial_number: str) -> str:
+    """The readings of the analyzer of a serial number as CSV,
+    READING_COLUMNS, each as read."""
     return _csv(
         READING_COLUMNS,
-        [(r.frequency_hz, r.meter_dBm, r.analyzer_dBm) for r in readings],
+        [
+            (serial_number, r.frequency_hz, r.meter_dBm, r.analyzer_dBm)
+            for r in readings
+        ],
     )
 
 
-def table_csv(points: Sequence[Point]) -> str:
-    """The table as CSV, TABLE_COLUMNS: the readings as read, what is
-    computed to 0.001 dB."""
+def table_csv(points: Sequence[Point], *, serial_number: str) -> str:
+    """The table of the analyzer of a serial number as CSV, TABLE_COLUMNS:
+    the readings as read, what is computed to 0.001 dB."""
     return _csv(
         TABLE_COLUMNS,
         [
             (
+                serial_number,
                 p.reading.frequency_hz,
                 p.reading.meter_dBm,
                 f"{p.cal_factor.percent:.3f}",
@@ -554,19 +583,25 @@ def table_csv(points: Sequence[Point]) -> str:
     )
 
 
-def parse_readings(text: str) -> list[Reading]:
-    """The readings of a table or a readings file: READING_COLUMNS of each
-    row.  Raises ValueError for a file without them."""
+def parse_readings(text: str) -> tuple[str, list[Reading]]:
+    """The analyzer's serial number and the readings of a table or a
+    readings file: READING_COLUMNS of each row.  Raises ValueError for a
+    file without them, or with no row, or with more than one serial
+    number."""
     reader = csv.DictReader(io.StringIO(text))
     if reader.fieldnames is None or not set(READING_COLUMNS) <= set(reader.fieldnames):
         raise ValueError(f"not a table with {', '.join(READING_COLUMNS)}")
-    return [
+    rows = list(reader)
+    serials = sorted({row["serial_number"] for row in rows})
+    if len(serials) != 1:
+        raise ValueError(f"not one serial number: {serials}")
+    return serials[0], [
         Reading(
             frequency_hz=float(row["frequency_hz"]),
             meter_dBm=float(row["meter_dBm"]),
             analyzer_dBm=float(row["analyzer_dBm"]),
         )
-        for row in reader
+        for row in rows
     ]
 
 

@@ -86,8 +86,11 @@ corrected, and the image's diff, each named by a prefix given and a
 suffix, and refuses to write over a file there.  It takes only an
 analyzer whose `ID?` answer starts with `HP8560E`.  Nothing is written to
 the analyzer's memory: of the undocumented commands only `ZSETADDR` and
-`ZRDWR?` are sent.  `reduce-flatness` computes the table, the image and
-the diff again from saved readings and a dump, and opens no analyzer.
+`ZRDWR?` are sent.  The readings and the table carry the serial number
+`SER?` answers, and the memory read must hold the same.
+`reduce-flatness` computes the table, the image and the diff again from
+saved readings and a dump, and opens no analyzer; it refuses a dump
+whose serial number is not the readings'.
 
 # The mass memory module
 
@@ -2107,14 +2110,22 @@ def _reduce_flatness(
     readings: list[hp_8560e_flatness.Reading],
     image: bytes,
     args: argparse.Namespace,
+    *,
+    serial_number: str,
 ) -> None:
-    """Reduce the readings against the image; write the table, then the new
-    image and its diff once verified; print each entry and a summary."""
+    """Reduce the readings of the analyzer of a serial number against the
+    image; write the table, then the new image and its diff once verified;
+    print each entry and a summary."""
     points = hp_8560e_flatness.reduce(
-        readings, image=image, sensor=args.sensor_info, splitter=args.ratios
+        readings,
+        serial_number=serial_number,
+        image=image,
+        sensor=args.sensor_info,
+        splitter=args.ratios,
     )
     _output(prefix, TABLE_SUFFIX).write_text(
-        hp_8560e_flatness.table_csv(points), encoding="ascii"
+        hp_8560e_flatness.table_csv(points, serial_number=serial_number),
+        encoding="ascii",
     )
     new = hp_8560e_flatness.flatness_image(image, [p.new_dac for p in points])
     hp_8560e_flatness.verify(image, new)
@@ -2166,9 +2177,15 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
         power_dBm=args.power,
         reference_level_dBm=args.reference_level,
     )
+    serial_number = analyzer.serial_number()
     image = analyzer.read_memory(CONFIGURATION_MEMORY)
     _output(args.prefix, DUMP_SUFFIX).write_bytes(image)
     hp_8560e_flatness.check_image(image)
+    if (dumped := hp_8560e_flatness.dump_serial(image)) != serial_number:
+        raise ValueError(
+            f"the memory read holds serial number {dumped}, and {SERIAL_QUERY}"
+            f" answers {serial_number}"
+        )
     with (
         args.generator as generator,
         hp_436a.HP436A(resource_manager(args.meter), args.meter) as meter,
@@ -2182,9 +2199,10 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
             report=_print_reading,
         )
     _output(args.prefix, READINGS_SUFFIX).write_text(
-        hp_8560e_flatness.readings_csv(readings), encoding="ascii"
+        hp_8560e_flatness.readings_csv(readings, serial_number=serial_number),
+        encoding="ascii",
     )
-    _reduce_flatness(args.prefix, readings, image, args)
+    _reduce_flatness(args.prefix, readings, image, args, serial_number=serial_number)
 
 
 def _reduceflatness(args: argparse.Namespace) -> None:
@@ -2193,12 +2211,18 @@ def _reduceflatness(args: argparse.Namespace) -> None:
     _check_outputs(args.prefix, REDUCTION_SUFFIXES)
     _flatness_corrections(args)
     try:
-        readings = hp_8560e_flatness.parse_readings(
+        serial_number, readings = hp_8560e_flatness.parse_readings(
             args.readings.read_text(encoding="ascii")
         )
     except ValueError as error:
         raise ValueError(f"{args.readings}: {error}") from error
-    _reduce_flatness(args.prefix, readings, args.dump.read_bytes(), args)
+    _reduce_flatness(
+        args.prefix,
+        readings,
+        args.dump.read_bytes(),
+        args,
+        serial_number=serial_number,
+    )
 
 
 def _flatness_arguments(verb: argparse.ArgumentParser) -> None:

@@ -17,6 +17,7 @@ from ee_instruments.hp_8560e_flatness import (
     FREQUENCIES_HZ,
     REFERENCE_ENTRY,
     REFERENCE_HZ,
+    SERIAL_NUMBER,
     TABLE_ADDRESS,
     USED,
     CalFactor,
@@ -29,6 +30,7 @@ from ee_instruments.hp_8560e_flatness import (
     dac_words,
     diff,
     diff_csv,
+    dump_serial,
     flatness_image,
     measure,
     parse_readings,
@@ -52,6 +54,8 @@ DUMP = (
 # Its stored checksum and RF gain slope.
 DUMP_CHECKSUM = 0x2975
 DUMP_SLOPE = -952
+# Its serial number.
+SERIAL = "3517A01898"
 # The first DAC words of its flatness table.
 DUMP_FIRST_DACS = [2586, 2575, 2578, 2576, 2582]
 # The level each fake reads, dBm, and the error the analyzer is made to
@@ -295,7 +299,13 @@ def test_verify_refuses_a_checksum_that_does_not_recompute() -> None:
 
 
 def test_reduce() -> None:
-    points = reduce(readings(), image=DUMP, sensor=FLAT_SENSOR, splitter=[(0.0, 0.0)])
+    points = reduce(
+        readings(),
+        serial_number=SERIAL,
+        image=DUMP,
+        sensor=FLAT_SENSOR,
+        splitter=[(0.0, 0.0)],
+    )
     assert [p.old_dac for p in points] == dac_words(DUMP)
     assert [p.new_dac for p in points] == corrected()
     first = points[0]
@@ -310,6 +320,7 @@ def test_reduce_takes_the_errors_relative_to_300_mhz() -> None:
     word is moved by the others' errors less it, and 300 MHz's not at all."""
     points = reduce(
         readings(error_dB=ERROR_DB + 0.5, reference_error_dB=0.5),
+        serial_number=SERIAL,
         image=DUMP,
         sensor=FLAT_SENSOR,
         splitter=[(0.0, 0.0)],
@@ -324,6 +335,7 @@ def test_reduce_takes_the_errors_relative_to_300_mhz() -> None:
 def test_an_error_the_same_everywhere_changes_no_word() -> None:
     points = reduce(
         readings(reference_error_dB=ERROR_DB),
+        serial_number=SERIAL,
         image=DUMP,
         sensor=FLAT_SENSOR,
         splitter=[(0.0, 0.0)],
@@ -337,7 +349,11 @@ def test_reduce_takes_the_cal_factor_and_the_splitter() -> None:
     sensor = a_sensor((100, 50.0), (3000, 50.0))
     ratio_dB = -3.0103
     points = reduce(
-        readings(error_dB=0.0), image=DUMP, sensor=sensor, splitter=[(0.0, ratio_dB)]
+        readings(error_dB=0.0),
+        serial_number=SERIAL,
+        image=DUMP,
+        sensor=sensor,
+        splitter=[(0.0, ratio_dB)],
     )
     assert all(p.error_dB == pytest.approx(0.0, abs=1e-4) for p in points)
     assert [p.new_dac for p in points] == dac_words(DUMP)
@@ -345,13 +361,20 @@ def test_reduce_takes_the_cal_factor_and_the_splitter() -> None:
 
 def test_reduce_refuses_readings_at_other_frequencies() -> None:
     with pytest.raises(ValueError, match="88 frequencies, in order"):
-        reduce(readings()[1:], image=DUMP, sensor=FLAT_SENSOR, splitter=[(0.0, 0.0)])
+        reduce(
+            readings()[1:],
+            serial_number=SERIAL,
+            image=DUMP,
+            sensor=FLAT_SENSOR,
+            splitter=[(0.0, 0.0)],
+        )
 
 
 def test_reduce_refuses_an_error_beyond_the_limit() -> None:
     with pytest.raises(ValueError, match=r"error \+3\.50 dB, beyond 3 dB"):
         reduce(
             readings(error_dB=3.5),
+            serial_number=SERIAL,
             image=DUMP,
             sensor=FLAT_SENSOR,
             splitter=[(0.0, 0.0)],
@@ -359,20 +382,59 @@ def test_reduce_refuses_an_error_beyond_the_limit() -> None:
 
 
 def test_the_table_s_readings_read_back() -> None:
-    points = reduce(readings(), image=DUMP, sensor=FLAT_SENSOR, splitter=[(0.0, 0.0)])
-    text = table_csv(points)
+    points = reduce(
+        readings(),
+        serial_number=SERIAL,
+        image=DUMP,
+        sensor=FLAT_SENSOR,
+        splitter=[(0.0, 0.0)],
+    )
+    text = table_csv(points, serial_number=SERIAL)
     assert text.splitlines()[0] == (
-        "frequency_hz,meter_dBm,cal_factor_percent,cal_factor_source,splitter_dB,"
+        "serial_number,frequency_hz,meter_dBm,cal_factor_percent,cal_factor_source,splitter_dB,"
         "input_dBm,analyzer_dBm,error_dB,relative_error_dB,old_dac,new_dac"
     )
     assert text.splitlines()[1] == (
-        "2000000.0,-10.0,100.000,"
+        "3517A01898,2000000.0,-10.0,100.000,"
         '"nearest, label 100 MHz",0.000,-10.000,-10.1,0.100,0.100,2586,2576'
     )
-    assert parse_readings(text) == readings()
-    assert parse_readings(readings_csv(readings())) == readings()
+    assert parse_readings(text) == (SERIAL, readings())
+    assert parse_readings(readings_csv(readings(), serial_number=SERIAL)) == (
+        SERIAL,
+        readings(),
+    )
     with pytest.raises(ValueError, match="not a table"):
         parse_readings("frequency_hz,meter_dBm\n1,2\n")
+
+
+@pytest.mark.parametrize(
+    "rows", ["", "A,1,2,3\nB,1,2,3\n"], ids=["no row", "two serial numbers"]
+)
+def test_parse_readings_wants_one_serial_number(rows: str) -> None:
+    with pytest.raises(ValueError, match="not one serial number"):
+        parse_readings("serial_number,frequency_hz,meter_dBm,analyzer_dBm\n" + rows)
+
+
+def test_the_dump_s_serial_number() -> None:
+    assert dump_serial(DUMP) == SERIAL
+
+
+def test_a_dump_without_a_serial_number_is_refused() -> None:
+    blank = bytearray(DUMP)
+    blank[offset(SERIAL_NUMBER.start)] = 0
+    with pytest.raises(ImageError, match="no serial number at 0xff1000"):
+        dump_serial(bytes(blank))
+
+
+def test_reduce_refuses_a_dump_of_another_analyzer() -> None:
+    with pytest.raises(ValueError, match="dump is of serial number 3517A01898"):
+        reduce(
+            readings(),
+            serial_number="3517A00001",
+            image=DUMP,
+            sensor=FLAT_SENSOR,
+            splitter=[(0.0, 0.0)],
+        )
 
 
 def test_diff_csv() -> None:
@@ -444,6 +506,7 @@ class Swept8560E(Fake8560E):
     def __init__(self) -> None:
         super().__init__()
         self.memory = dict(zip(CONFIGURATION_MEMORY, DUMP, strict=True))
+        self.answers["SER?"] = SERIAL
         self.error_dB = ERROR_DB
 
     def _answer(self, query: str) -> str:
@@ -572,9 +635,12 @@ def test_cli_measure_flatness_writes_the_dump_readings_table_image_and_diff(
     )
     no_write(resource.written)
     assert (tmp_path / "8560E_eerom.bin").read_bytes() == DUMP
-    assert parse_readings((tmp_path / "8560E_readings.csv").read_text()) == readings()
+    assert parse_readings((tmp_path / "8560E_readings.csv").read_text()) == (
+        SERIAL,
+        readings(),
+    )
     table = (tmp_path / "8560E_flatness.csv").read_text()
-    assert parse_readings(table) == readings()
+    assert parse_readings(table) == (SERIAL, readings())
     new = (tmp_path / "8560E_flatness_eerom.bin").read_bytes()
     verify(DUMP, new)
     assert dac_words(new) == corrected()
@@ -640,7 +706,9 @@ def test_cli_reduce_flatness_opens_nothing(
     monkeypatch.setattr(pyvisa, "ResourceManager", refuse)
     sensor = tmp_path / "sensor.toml"
     sensor.write_text(SENSOR_TOML)
-    (tmp_path / "readings.csv").write_text(readings_csv(readings()))
+    (tmp_path / "readings.csv").write_text(
+        readings_csv(readings(), serial_number=SERIAL)
+    )
     (tmp_path / "dump.bin").write_bytes(DUMP)
     (tmp_path / "splitter.csv").write_text("frequency_hz,ratio_dB\n1e6,0\n3e9,0\n")
     assert (
@@ -670,7 +738,9 @@ def test_cli_reduce_flatness_refuses_a_dump_with_a_bad_checksum(
 ) -> None:
     sensor = tmp_path / "sensor.toml"
     sensor.write_text(SENSOR_TOML)
-    (tmp_path / "readings.csv").write_text(readings_csv(readings()))
+    (tmp_path / "readings.csv").write_text(
+        readings_csv(readings(), serial_number=SERIAL)
+    )
     bad = bytearray(DUMP)
     bad[offset(TABLE_ADDRESS)] ^= 1
     (tmp_path / "dump.bin").write_bytes(bytes(bad))
@@ -686,3 +756,48 @@ def test_cli_reduce_flatness_refuses_a_dump_with_a_bad_checksum(
             ]
         )
     assert not (tmp_path / "again_flatness_eerom.bin").exists()
+
+
+def test_cli_reduce_flatness_refuses_a_dump_of_another_analyzer(
+    tmp_path: Path,
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    (tmp_path / "readings.csv").write_text(
+        readings_csv(readings(), serial_number="3517A00001")
+    )
+    (tmp_path / "dump.bin").write_bytes(DUMP)
+    with pytest.raises(ValueError, match="dump is of serial number 3517A01898"):
+        hp_8560e.main(
+            [
+                "reduce-flatness",
+                str(tmp_path / "readings.csv"),
+                str(tmp_path / "dump.bin"),
+                str(tmp_path / "again"),
+                "--sensor",
+                str(sensor),
+            ]
+        )
+    assert not list(tmp_path.glob("again*"))
+
+
+def test_cli_measure_flatness_refuses_a_memory_of_another_serial_number(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    resource = Swept8560E()
+    resource.answers["SER?"] = "3517A00001"
+    with pytest.raises(ValueError, match="holds serial number 3517A01898"):
+        flatness_cli(
+            monkeypatch,
+            resource,
+            "measure-flatness",
+            str(tmp_path / "x"),
+            "--siggen",
+            "rssmb100a",
+            "--sensor",
+            str(sensor),
+        )
+    # Nothing was measured.
+    assert not any(w.startswith("IP") for w in resource.written)
