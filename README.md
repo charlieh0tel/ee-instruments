@@ -69,6 +69,8 @@ to check is in `docs/testing/<module>.md`.
 - **hp_34401a** -- HP 34401A and Keysight 34461A multimeters, by SCPI
 - **hp_8560e** -- HP 8560E spectrum analyzer, by its own commands; command
   `hp_8560e`
+- **hp_8560e_flatness** -- the 8560E's flatness table in its configuration
+  memory: measured, and a corrected image computed
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
 - **hp_53132a** -- HP 53132A counter as a time-interval counter, by SCPI
 - **hp_436a** -- HP 436A power meter, by HP-IB program codes
@@ -284,6 +286,18 @@ trigger window is derived, what was verified on the scope) and
     `--label TEXT` for each run names it anew, and `--integrate LOW_HZ
     HIGH_HZ` integrates each between two offsets:
     `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`
+  - `measure-flatness PREFIX --siggen NAME --sensor FILE` reads the
+    configuration memory, measures the flatness at the 8560E's 88
+    frequencies (2 MHz to 2.89 GHz) against a 436A through a power
+    splitter (`--splitter DB` or `--splitter-table FILE`, the analyzer
+    arm less the meter arm), and writes the memory read, the readings, a
+    table, a new 8 KiB image with the flatness entries corrected and its
+    diff, named by PREFIX; it writes nothing to the analyzer and over no
+    file.  The image is not loaded by any command here:
+    `uv run hp_8560e measure-flatness cal_backups/8560E_SN<serial>_<yyyymmdd> --siggen rssmb100a --sensor rf_sensors/sensors/<file>.toml --splitter 0`
+  - `reduce-flatness READINGS DUMP PREFIX --sensor FILE` computes the
+    table, image and diff again from saved readings and a dump, without
+    the analyzer
 
 ### Network analyzer
 

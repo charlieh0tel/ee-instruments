@@ -77,6 +77,18 @@ over another, and opens no analyzer; its `--label`, given once for each
 run, names them anew, and its `--integrate` integrates each between two
 offsets.
 
+`measure-flatness` reads the configuration memory, as `dump-cal` does, and
+writes it, then measures the flatness (`hp_8560e_flatness.measure()`): a
+generator of `generators` (`--siggen`) into a power splitter, one arm to a
+power sensor on a 436A, the other to the analyzer's input.  It writes the
+readings, the table, a new image with the 8560E's flatness entries
+corrected, and the image's diff, each named by a prefix given and a
+suffix, and refuses to write over a file there.  It takes only an
+analyzer whose `ID?` answer starts with `HP8560E`.  Nothing is written to
+the analyzer's memory: of the undocumented commands only `ZSETADDR` and
+`ZRDWR?` are sent.  `reduce-flatness` computes the table, the image and
+the diff again from saved readings and a dump, and opens no analyzer.
+
 # The mass memory module
 
 An HP 85620A mass memory module on the rear connector adds commands
@@ -195,9 +207,17 @@ from typing import Self, TypeVar
 
 import pyvisa
 
-from ee_instruments import phase_noise, phase_noise_file
+from ee_instruments import (
+    generators,
+    hp_436a,
+    hp_8560e_flatness,
+    phase_noise,
+    phase_noise_file,
+)
+from ee_instruments.hp_8560e_flatness import CONFIGURATION_MEMORY
 from ee_instruments.hpgl import svg
 from ee_instruments.phase_noise import AnalyzerNoise, Filter, Sideband
+from ee_instruments.rf_sensor import HZ_PER_MHZ, load_sensor
 from ee_instruments.scpi import (
     FLOAT,
     INT,
@@ -466,12 +486,6 @@ RESTORED = (
 )
 SERIAL_QUERY = "SER?"
 
-# The configuration memory, as the processor addresses it: the serial
-# number, the model and options, and the calibration constants (the
-# frequency response correction).  The first half holds the addresses, a
-# saved state and three copies of the elapsed time, whose low byte changes
-# from one reading to the next; the serial number is halfway.
-CONFIGURATION_MEMORY = range(0xFF0000, 0xFF2000)
 # The program ROM, as the processor addresses it: the firmware.  It starts
 # with the 68000's vectors, the stack pointer and the entry point; the
 # 85620B mass memory module's code (from 0x0D0000) and the 85629B test and
@@ -484,6 +498,18 @@ READABLE_MEMORY = (PROGRAM_ROM, CONFIGURATION_MEMORY)
 # Bytes dump-rom reads and writes at a time, so that a dump cut short
 # resumes near where it stopped.
 ROM_CHUNK = 4096
+# What measure-flatness and reduce-flatness write, after the prefix given:
+# the configuration memory read, the readings, the table, the new image and
+# its diff.
+DUMP_SUFFIX = "_eerom.bin"
+READINGS_SUFFIX = "_readings.csv"
+TABLE_SUFFIX = "_flatness.csv"
+IMAGE_SUFFIX = "_flatness_eerom.bin"
+DIFF_SUFFIX = "_flatness_diff.csv"
+REDUCTION_SUFFIXES = (TABLE_SUFFIX, IMAGE_SUFFIX, DIFF_SUFFIX)
+MEASUREMENT_SUFFIXES = (DUMP_SUFFIX, READINGS_SUFFIX, *REDUCTION_SUFFIXES)
+# The model whose flatness table hp_8560e_flatness knows, as ID? starts.
+FLATNESS_MODEL = "HP8560E"
 # Undocumented commands: ZSETADDR sets an address, in decimal, and ZRDWR?
 # answers the byte there, in decimal, and advances the address (EEVblog,
 # "HP856xE hackers' corner"; tried on this 8560E).  ZRDWR with a value
@@ -2051,6 +2077,157 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
     phase_noise.plot(runs, picture, noise=own_noise(runs[0].serial_number))
 
 
+def _output(prefix: Path, suffix: str) -> Path:
+    return prefix.with_name(prefix.name + suffix)
+
+
+def _check_outputs(prefix: Path, suffixes: Collection[str]) -> None:
+    """Raises FileExistsError for a file a flatness verb would write that is
+    there already."""
+    if there := [
+        str(_output(prefix, s)) for s in suffixes if _output(prefix, s).exists()
+    ]:
+        raise FileExistsError(f"not written over: {', '.join(there)}")
+
+
+def _flatness_corrections(args: argparse.Namespace) -> None:
+    """Read the sensor's file and the splitter's ratios into `args`."""
+    args.sensor_info = load_sensor(args.sensor)
+    args.ratios = (
+        [(0.0, args.splitter)]
+        if args.splitter_table is None
+        else hp_8560e_flatness.parse_splitter(
+            args.splitter_table.read_text(encoding="ascii")
+        )
+    )
+
+
+def _reduce_flatness(
+    prefix: Path,
+    readings: list[hp_8560e_flatness.Reading],
+    image: bytes,
+    args: argparse.Namespace,
+) -> None:
+    """Reduce the readings against the image; write the table, then the new
+    image and its diff once verified; print each entry and a summary."""
+    points = hp_8560e_flatness.reduce(
+        readings, image=image, sensor=args.sensor_info, splitter=args.ratios
+    )
+    _output(prefix, TABLE_SUFFIX).write_text(
+        hp_8560e_flatness.table_csv(points), encoding="ascii"
+    )
+    new = hp_8560e_flatness.flatness_image(image, [p.new_dac for p in points])
+    hp_8560e_flatness.verify(image, new)
+    changes = hp_8560e_flatness.diff(image, new)
+    _output(prefix, IMAGE_SUFFIX).write_bytes(new)
+    _output(prefix, DIFF_SUFFIX).write_text(
+        hp_8560e_flatness.diff_csv(changes), encoding="ascii"
+    )
+    for point in points:
+        print(
+            f"{point.reading.frequency_hz / HZ_PER_MHZ:g} MHz: error"
+            f" {point.error_dB:+.2f} dB, DAC {point.old_dac} -> {point.new_dac}"
+            f" (cal factor {point.cal_factor.source})"
+        )
+    changed = sum(p.new_dac != p.old_dac for p in points)
+    print(
+        f"{changed} of {len(points)} DAC words changed, {len(changes)} bytes;"
+        f" written to {_output(prefix, IMAGE_SUFFIX)}, nothing to the analyzer"
+    )
+
+
+def _checkflatness(args: argparse.Namespace) -> None:
+    """Refuse, before the analyzer is opened, files that would be written
+    over and corrections that cannot be read; make the generator."""
+    _check_outputs(args.prefix, MEASUREMENT_SUFFIXES)
+    _flatness_corrections(args)
+    args.generator = generators.generator(args.siggen)
+
+
+def _print_reading(reading: hp_8560e_flatness.Reading) -> None:
+    print(
+        f"{reading.frequency_hz / HZ_PER_MHZ:g} MHz: meter {reading.meter_dBm:.2f}"
+        f" dBm, analyzer {reading.analyzer_dBm:.2f} dBm"
+    )
+
+
+def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """Read the configuration memory and write it; measure, writing the
+    readings; then reduce them.  Nothing is written to the analyzer."""
+    model = analyzer.identity().split(SEPARATOR)[0]
+    if model != FLATNESS_MODEL:
+        raise ValueError(
+            f"the flatness table of the {FLATNESS_MODEL} only, not {model}"
+        )
+    hp_8560e_flatness.check(
+        analyzer,
+        args.generator,
+        power_dBm=args.power,
+        reference_level_dBm=args.reference_level,
+    )
+    image = analyzer.read_memory(CONFIGURATION_MEMORY)
+    _output(args.prefix, DUMP_SUFFIX).write_bytes(image)
+    hp_8560e_flatness.check_image(image)
+    with (
+        args.generator as generator,
+        hp_436a.HP436A(resource_manager(args.meter), args.meter) as meter,
+    ):
+        readings = hp_8560e_flatness.measure(
+            analyzer,
+            generator,
+            meter,
+            power_dBm=args.power,
+            reference_level_dBm=args.reference_level,
+            report=_print_reading,
+        )
+    _output(args.prefix, READINGS_SUFFIX).write_text(
+        hp_8560e_flatness.readings_csv(readings), encoding="ascii"
+    )
+    _reduce_flatness(args.prefix, readings, image, args)
+
+
+def _reduceflatness(args: argparse.Namespace) -> None:
+    """The reduction again, from saved readings and a dump; no analyzer is
+    opened."""
+    _check_outputs(args.prefix, REDUCTION_SUFFIXES)
+    _flatness_corrections(args)
+    try:
+        readings = hp_8560e_flatness.parse_readings(
+            args.readings.read_text(encoding="ascii")
+        )
+    except ValueError as error:
+        raise ValueError(f"{args.readings}: {error}") from error
+    _reduce_flatness(args.prefix, readings, args.dump.read_bytes(), args)
+
+
+def _flatness_arguments(verb: argparse.ArgumentParser) -> None:
+    """The sensor and the splitter, which measure-flatness and
+    reduce-flatness both take."""
+    verb.add_argument(
+        "--sensor",
+        type=Path,
+        required=True,
+        metavar="FILE",
+        help="the power sensor's file, in rf_sensors/sensors/: its label's cal"
+        " factors, linear between points, the nearest point's outside them",
+    )
+    splitter = verb.add_mutually_exclusive_group()
+    splitter.add_argument(
+        "--splitter",
+        type=float,
+        default=0.0,
+        metavar="DB",
+        help="the splitter's analyzer arm less its meter arm, at every frequency"
+        " (default %(default)g)",
+    )
+    splitter.add_argument(
+        "--splitter-table",
+        type=Path,
+        metavar="FILE",
+        help="the same, as CSV of frequency_hz and ratio_dB, linear between rows",
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 8560E spectrum analyzer, by HP-IB.  Opening it"
@@ -2340,6 +2517,64 @@ def main(argv: list[str] | None = None) -> int:
         " draw them",
     )
     verb.set_defaults(offline=_plotphasenoise)
+    verb = verbs.add_parser(
+        "measure-flatness",
+        help="read the configuration memory, measure the flatness against a power"
+        " meter through a splitter, and write a new image with the 8560E's"
+        " flatness entries corrected, and its diff; nothing is written to the"
+        " analyzer",
+    )
+    verb.add_argument(
+        "prefix",
+        type=Path,
+        metavar="PREFIX",
+        help="what the files' names start with, as"
+        " cal_backups/8560E_SN<serial>_<yyyymmdd>; it writes"
+        f" {', '.join(MEASUREMENT_SUFFIXES)} after it, none over a file there",
+    )
+    verb.add_argument(
+        "--siggen", choices=generators.GENERATORS, required=True, help="the source"
+    )
+    verb.add_argument(
+        "--meter",
+        metavar="RESOURCE",
+        default=hp_436a.DEFAULT_RESOURCE,
+        help=f"the 436A's VISA resource (default {hp_436a.DEFAULT_RESOURCE})",
+    )
+    verb.add_argument(
+        "--power",
+        type=float,
+        default=hp_8560e_flatness.POWER_DBM,
+        metavar="DBM",
+        help="the generator's level (default %(default)g)",
+    )
+    verb.add_argument(
+        "--reference-level",
+        type=float,
+        default=hp_8560e_flatness.REFERENCE_LEVEL_DBM,
+        metavar="DBM",
+        help="a few dB above the level at the input (default %(default)g)",
+    )
+    _flatness_arguments(verb)
+    verb.set_defaults(act=_measureflatness, check=_checkflatness)
+    verb = verbs.add_parser(
+        "reduce-flatness",
+        help="what measure-flatness computes, again, from its readings and a"
+        " dump; the analyzer is not opened",
+    )
+    verb.add_argument(
+        "readings", type=Path, help="measure-flatness's readings or table, CSV"
+    )
+    verb.add_argument("dump", type=Path, help="the configuration memory, as dump-cal")
+    verb.add_argument(
+        "prefix",
+        type=Path,
+        metavar="PREFIX",
+        help=f"it writes {', '.join(REDUCTION_SUFFIXES)} after it, none over a"
+        " file there",
+    )
+    _flatness_arguments(verb)
+    verb.set_defaults(offline=_reduceflatness)
     args = parser.parse_args(arguments(argv))
     # A verb that needs no analyzer opens none.
     offline: Callable[[argparse.Namespace], None] | None = vars(args).get("offline")

@@ -1,0 +1,640 @@
+import logging
+import re
+import time
+from pathlib import Path
+from typing import Self
+
+import pytest
+import pyvisa
+from fake_hp_8560e import RESOURCE, Fake8560E
+from fake_scpi import FakeManager
+
+from ee_instruments import generators, hp_436a, hp_8560e
+from ee_instruments.hp_8560e import HP8560E
+from ee_instruments.hp_8560e_flatness import (
+    CHECKSUM,
+    CONFIGURATION_MEMORY,
+    FREQUENCIES_HZ,
+    TABLE_ADDRESS,
+    USED,
+    CalFactor,
+    ImageError,
+    Reading,
+    cal_factor,
+    check_image,
+    checksum,
+    corrected_dac,
+    dac_words,
+    diff,
+    diff_csv,
+    flatness_image,
+    measure,
+    parse_readings,
+    parse_splitter,
+    readings_csv,
+    reduce,
+    rf_gain_slope,
+    splitter_dB,
+    table_csv,
+    verify,
+)
+from ee_instruments.rf_sensor import CalPoint, SensorInfo
+from ee_instruments.signal_generator import SignalGenerator
+
+# This 8560E's configuration memory, dump-cal's.
+DUMP = (
+    Path(__file__).resolve().parents[1]
+    / "cal_backups"
+    / "8560E_SN3517A01898_20261202_eerom.bin"
+).read_bytes()
+# Its stored checksum and RF gain slope.
+DUMP_CHECKSUM = 0x2975
+DUMP_SLOPE = -952
+# The first DAC words of its flatness table.
+DUMP_FIRST_DACS = [2586, 2575, 2578, 2576, 2582]
+# The level each fake reads, dBm, and the error the analyzer is made to
+# read with, dB.
+LEVEL_DBM = -10.0
+ERROR_DB = 0.1
+# What an error of ERROR_DB moves this 8560E's DAC words by: -952 * 10 / 1000.
+ERROR_STEP = -10
+# A sensor file whose label gives 100% from 100 MHz to 3 GHz.
+SENSOR_TOML = """\
+model = "8481H"
+serial = "1"
+min_dBm = -10
+max_dBm = 35
+levels_dBm = [0]
+[factory]
+points = [{ mhz = 100, cf_percent = 100 }, { mhz = 3000, cf_percent = 100 }]
+"""
+
+
+def offset(address: int) -> int:
+    return address - CONFIGURATION_MEMORY.start
+
+
+def a_sensor(*points: tuple[float, float]) -> SensorInfo:
+    """A sensor whose label has (MHz, CF%) points."""
+    return SensorInfo(
+        model="8481H",
+        serial="1",
+        min_dBm=-10.0,
+        max_dBm=35.0,
+        cal_points=[CalPoint(mhz * 1e6, cf, 0.01) for mhz, cf in points],
+    )
+
+
+FLAT_SENSOR = a_sensor((100, 100.0), (3000, 100.0))
+
+
+def readings(*, error_dB: float = ERROR_DB) -> list[Reading]:
+    """At every frequency, the meter LEVEL_DBM and the analyzer `error_dB`
+    below it."""
+    return [
+        Reading(frequency_hz=f, meter_dBm=LEVEL_DBM, analyzer_dBm=LEVEL_DBM - error_dB)
+        for f in FREQUENCIES_HZ
+    ]
+
+
+def test_the_frequencies_are_the_8560e_s_88() -> None:
+    assert len(FREQUENCIES_HZ) == 88
+    assert FREQUENCIES_HZ[:8] == (2e6, 6e6, 10e6, 27e6, 44e6, 61e6, 78e6, 90e6)
+    assert FREQUENCIES_HZ[-1] == 2890e6
+    assert range(0xFF108A, 0xFF1192) == USED
+
+
+def test_the_dump_s_checksum_is_the_one_stored() -> None:
+    table = DUMP[offset(0xFF108A) : offset(0xFF18CD)]
+    assert checksum(table) == DUMP_CHECKSUM
+    assert DUMP[offset(CHECKSUM.start) : offset(CHECKSUM.stop)] == bytes([0x29, 0x75])
+    check_image(DUMP)
+
+
+def test_the_dump_s_slope_and_dac_words() -> None:
+    assert rf_gain_slope(DUMP) == DUMP_SLOPE
+    words = dac_words(DUMP)
+    assert len(words) == len(FREQUENCIES_HZ)
+    assert words[: len(DUMP_FIRST_DACS)] == DUMP_FIRST_DACS
+
+
+def test_checksum_starts_at_one() -> None:
+    assert checksum(b"") == 1
+    assert checksum(b"\xfe") == 0xFF
+
+
+def test_checksum_carries_into_the_next_byte_and_not_past_the_last() -> None:
+    # 1 + 257 * 255 is 0x10000: the sum wraps to 0 and the carry waits.
+    assert checksum(b"\xff" * 257) == 0
+    assert checksum(b"\xff" * 257 + b"\x00") == 1
+    # A plain sum, kept to 16 bits, would give 0 for both.
+    assert (1 + 257 * 255) & 0xFFFF == 0
+
+
+@pytest.mark.parametrize(
+    ("old", "error_dB", "new"),
+    [
+        (2586, 0.0, 2586),
+        (2586, 0.1, 2586 + ERROR_STEP),
+        # -952 * 100 / 1000 is -95.2.
+        (2586, 1.0, 2586 - 95),
+        (2586, -1.0, 2586 + 95),
+        # Clamped.
+        (10, 1.0, 0),
+        (4090, -1.0, 4095),
+        (0, 0.0, 0),
+        (4095, 0.0, 4095),
+    ],
+)
+def test_corrected_dac(old: int, error_dB: float, new: int) -> None:
+    assert corrected_dac(old_dac=old, slope=DUMP_SLOPE, error_dB=error_dB) == new
+
+
+def test_a_clamp_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING):
+        corrected_dac(old_dac=10, slope=DUMP_SLOPE, error_dB=1.0)
+    assert "DAC word -85 for an error of +1.00 dB clamped to 0" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("mhz", "percent", "source"),
+    [
+        (2, 99.0, "nearest, label 100 MHz"),
+        (100, 99.0, "label 100 MHz"),
+        (1050, 98.0, "label 100 to 2000 MHz"),
+        (2000, 97.0, "label 2000 MHz"),
+        (2890, 97.0, "nearest, label 2000 MHz"),
+    ],
+)
+def test_cal_factor(mhz: float, percent: float, source: str) -> None:
+    sensor = a_sensor((2000, 97.0), (100, 99.0))
+    assert cal_factor(sensor, mhz * 1e6) == CalFactor(percent=percent, source=source)
+
+
+def test_one_splitter_ratio_is_at_every_frequency() -> None:
+    assert splitter_dB([(0.0, 0.4)], 2890e6) == 0.4
+
+
+def test_splitter_ratios_are_linear_between_rows() -> None:
+    ratios = [(1e6, 0.0), (3e9, 1.0)]
+    assert splitter_dB(ratios, 1e6) == 0.0
+    assert splitter_dB(ratios, 1500.5e6) == pytest.approx(0.5)
+    with pytest.raises(ValueError, match="outside the splitter's"):
+        splitter_dB(ratios, 3.1e9)
+    with pytest.raises(ValueError, match="no splitter ratio"):
+        splitter_dB([], 1e6)
+
+
+def test_parse_splitter() -> None:
+    assert parse_splitter("frequency_hz,ratio_dB\n1e6,0.1\n3e9,0.2\n") == [
+        (1e6, 0.1),
+        (3e9, 0.2),
+    ]
+    with pytest.raises(ValueError, match="do not rise"):
+        parse_splitter("frequency_hz,ratio_dB\n3e9,0.1\n1e6,0.2\n")
+    with pytest.raises(ValueError, match="not a splitter table"):
+        parse_splitter("hz,dB\n1e6,0.1\n")
+    with pytest.raises(ValueError, match="no splitter ratio"):
+        parse_splitter("frequency_hz,ratio_dB\n")
+
+
+def test_check_image_refuses_a_bad_size_or_checksum() -> None:
+    with pytest.raises(ImageError, match="8191 bytes, not 8192"):
+        check_image(DUMP[:-1])
+    bad = bytearray(DUMP)
+    bad[offset(TABLE_ADDRESS)] ^= 1
+    with pytest.raises(ImageError, match="stored checksum 0x2975"):
+        check_image(bytes(bad))
+
+
+def test_the_same_words_give_the_same_image() -> None:
+    assert flatness_image(DUMP, dac_words(DUMP)) == DUMP
+
+
+def test_a_new_image_keeps_the_aux_bytes_and_stores_its_checksum() -> None:
+    words = [word + 1 for word in dac_words(DUMP)]
+    new = flatness_image(DUMP, words)
+    check_image(new)
+    verify(DUMP, new)
+    assert dac_words(new) == words
+    for address in USED[2::3]:
+        assert new[offset(address)] == DUMP[offset(address)]
+    changed = {address for address, _, _ in diff(DUMP, new)}
+    assert changed <= set(USED) | set(CHECKSUM)
+    assert changed & set(CHECKSUM)
+    # What follows the 8560E's entries is as it was.
+    assert (
+        new[offset(USED.stop) : offset(CHECKSUM.start)]
+        == DUMP[offset(USED.stop) : offset(CHECKSUM.start)]
+    )
+
+
+@pytest.mark.parametrize("bad", [-1, 4096])
+def test_a_word_outside_the_dac_s_range_is_refused(bad: int) -> None:
+    words = dac_words(DUMP)
+    words[5] = bad
+    with pytest.raises(ValueError, match="DAC words outside 0 to 4095"):
+        flatness_image(DUMP, words)
+
+
+def test_a_word_for_each_entry() -> None:
+    with pytest.raises(ValueError, match="87 DAC words, not 88"):
+        flatness_image(DUMP, dac_words(DUMP)[:-1])
+
+
+def with_checksum(image: bytearray) -> bytes:
+    """The image with its table's checksum stored."""
+    table = image[offset(0xFF108A) : offset(0xFF18CD)]
+    image[offset(CHECKSUM.start) : offset(CHECKSUM.stop)] = checksum(
+        bytes(table)
+    ).to_bytes(2, "big")
+    return bytes(image)
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        # Entry 88, another model's, in the checksum's range.
+        USED.stop,
+        # Before the table: the RF gain slope.
+        0xFF1062,
+        # The padding.
+        0xFF18CD,
+    ],
+)
+def test_verify_refuses_a_change_outside_the_entries(address: int) -> None:
+    changed = bytearray(DUMP)
+    changed[offset(address)] ^= 1
+    with pytest.raises(ImageError, match=f"{address:#08x}"):
+        verify(DUMP, with_checksum(changed))
+
+
+def test_verify_refuses_a_checksum_that_does_not_recompute() -> None:
+    changed = bytearray(flatness_image(DUMP, [w + 1 for w in dac_words(DUMP)]))
+    changed[offset(CHECKSUM.start)] ^= 1
+    with pytest.raises(ImageError, match="stored checksum"):
+        verify(DUMP, bytes(changed))
+
+
+def test_reduce() -> None:
+    points = reduce(readings(), image=DUMP, sensor=FLAT_SENSOR, splitter=[(0.0, 0.0)])
+    assert [p.old_dac for p in points] == dac_words(DUMP)
+    assert [p.new_dac for p in points] == [w + ERROR_STEP for w in dac_words(DUMP)]
+    first = points[0]
+    assert first.cal_factor.source == "nearest, label 100 MHz"
+    assert first.error_dB == pytest.approx(ERROR_DB)
+
+
+def test_reduce_takes_the_cal_factor_and_the_splitter() -> None:
+    # 10 log(0.5) is -3.01 dB, so the input is 3.01 dB above the reading,
+    # less the splitter's 3.01: the analyzer reads the meter's level.
+    sensor = a_sensor((100, 50.0), (3000, 50.0))
+    ratio_dB = -3.0103
+    points = reduce(
+        readings(error_dB=0.0), image=DUMP, sensor=sensor, splitter=[(0.0, ratio_dB)]
+    )
+    assert all(p.error_dB == pytest.approx(0.0, abs=1e-4) for p in points)
+    assert [p.new_dac for p in points] == dac_words(DUMP)
+
+
+def test_reduce_refuses_readings_at_other_frequencies() -> None:
+    with pytest.raises(ValueError, match="88 frequencies, in order"):
+        reduce(readings()[1:], image=DUMP, sensor=FLAT_SENSOR, splitter=[(0.0, 0.0)])
+
+
+def test_reduce_refuses_an_error_beyond_the_limit() -> None:
+    with pytest.raises(ValueError, match=r"error \+3\.50 dB, beyond 3 dB"):
+        reduce(
+            readings(error_dB=3.5),
+            image=DUMP,
+            sensor=FLAT_SENSOR,
+            splitter=[(0.0, 0.0)],
+        )
+
+
+def test_the_table_s_readings_read_back() -> None:
+    points = reduce(readings(), image=DUMP, sensor=FLAT_SENSOR, splitter=[(0.0, 0.0)])
+    text = table_csv(points)
+    assert text.splitlines()[0] == (
+        "frequency_hz,meter_dBm,cal_factor_percent,cal_factor_source,splitter_dB,"
+        "input_dBm,analyzer_dBm,error_dB,old_dac,new_dac"
+    )
+    assert text.splitlines()[1] == (
+        "2000000.0,-10.0,100.000,"
+        '"nearest, label 100 MHz",0.000,-10.000,-10.1,0.100,2586,2576'
+    )
+    assert parse_readings(text) == readings()
+    assert parse_readings(readings_csv(readings())) == readings()
+    with pytest.raises(ValueError, match="not a table"):
+        parse_readings("frequency_hz,meter_dBm\n1,2\n")
+
+
+def test_diff_csv() -> None:
+    assert diff_csv([(0xFF108A, 0x0A, 0x09)]) == "address,old,new\n0xff108a,0x0a,0x09\n"
+
+
+class Generator(SignalGenerator):
+    """A SignalGenerator that keeps what it was told, in order."""
+
+    FREQUENCY_RANGE_HZ = (100e3, 3.2e9)
+    POWER_RANGE_DBM = (-100.0, 10.0)
+
+    def __init__(self) -> None:
+        # ("open",), ("output", on), ("power", dBm), ("frequency", Hz), ...
+        self.calls: list[tuple[object, ...]] = []
+
+    def open(self) -> Self:
+        self.calls.append(("open",))
+        return self
+
+    def close(self) -> None:
+        self.calls.append(("close",))
+
+    def reset(self) -> None:
+        self.calls.append(("reset",))
+
+    def system_preset(self) -> None:
+        self.calls.append(("preset",))
+
+    def set_output(self, on: bool) -> None:
+        self.calls.append(("output", on))
+
+    def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
+        raise NotImplementedError
+
+    def _set_frequency(self, frequency_hz: float) -> None:
+        self.calls.append(("frequency", frequency_hz))
+
+    def _set_power(self, power_dBm: float) -> None:
+        self.calls.append(("power", power_dBm))
+
+
+class Meter:
+    """An HP436A that reads LEVEL_DBM; it is also its own resource
+    manager's opener."""
+
+    zeros = 0
+
+    def __init__(self, *args: object) -> None:
+        pass
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        pass
+
+    def zero_meter(self) -> None:
+        Meter.zeros += 1
+
+    def read_with_settling_dBm(self) -> float:
+        return LEVEL_DBM
+
+
+class Swept8560E(Fake8560E):
+    """An 8560E whose peak is at the center frequency, `error_dB` below
+    LEVEL_DBM, and whose configuration memory is DUMP."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.memory = dict(zip(CONFIGURATION_MEMORY, DUMP, strict=True))
+        self.error_dB = ERROR_DB
+
+    def _answer(self, query: str) -> str:
+        if query == "ST?":
+            return "0.05"
+        if query == "MKF?":
+            return self.answers["CF?"].removesuffix("HZ")
+        if query == "MKA?":
+            return str(LEVEL_DBM - self.error_dB)
+        if query == "AUNITS?":
+            return "DBM"
+        return super()._answer(query)
+
+
+def no_write(written: list[str]) -> None:
+    """Asserts that nothing written writes the configuration memory: no
+    ZRDWR with a value, ZET, ZENTID or ZENTSER, and an address set only to
+    the configuration memory's start."""
+    for message in written:
+        for command in filter(None, message.split(";")):
+            assert re.fullmatch(r"ZRDWR\s*\S+", command) is None or command == "ZRDWR?"
+            assert not command.startswith(("ZET", "ZENTID", "ZENTSER"))
+            if command.startswith("ZSETADDR"):
+                assert command == f"ZSETADDR {CONFIGURATION_MEMORY.start}"
+
+
+def test_no_write_catches_each_write_command() -> None:
+    for command in ("ZRDWR 5;", "ZET;", "ZENTID 1;", "ZENTSER 1;", "ZSETADDR 0;"):
+        with pytest.raises(AssertionError):
+            no_write([command])
+    no_write(["ZSETADDR 16711680;", "ZRDWR?;ZRDWR?;"])
+
+
+def test_measure_sweeps_each_frequency_and_reads_the_meter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    resource = Swept8560E()
+    analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
+    generator = Generator()
+    reported: list[Reading] = []
+    measured = measure(analyzer, generator, Meter(), report=reported.append)
+    assert measured == reported
+    assert [r.frequency_hz for r in measured] == list(FREQUENCIES_HZ)
+    assert measured[0] == Reading(
+        frequency_hz=2e6, meter_dBm=LEVEL_DBM, analyzer_dBm=LEVEL_DBM - ERROR_DB
+    )
+    assert generator.calls[:4] == [
+        ("preset",),
+        ("power", -4.0),
+        ("frequency", 2e6),
+        ("output", True),
+    ]
+    assert generator.calls[-1] == ("output", False)
+    assert "IP;" in resource.written
+    for command in ("AT 10DB;", "RB 3000HZ;", "SP 100000.0HZ;", "RL -5.0DBM;"):
+        assert command in resource.written
+    assert "CF 2890000000.0HZ;" in resource.written
+    assert not any(w.startswith("RLCAL") for w in resource.written)
+
+
+class ShortGenerator(Generator):
+    """An 8663A's frequencies."""
+
+    FREQUENCY_RANGE_HZ = (100e3, 2.56e9)
+
+
+def test_measure_refuses_a_generator_short_of_the_frequencies() -> None:
+    resource = Swept8560E()
+    analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
+    sent = len(resource.written)
+    generator = ShortGenerator()
+    with pytest.raises(ValueError, match="2560 MHz, not 2575, 2610"):
+        measure(analyzer, generator, Meter())
+    assert len(resource.written) == sent
+    assert generator.calls == []
+
+
+def test_measure_refuses_a_peak_above_the_reference_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    resource = Swept8560E()
+    analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
+    generator = Generator()
+    with pytest.raises(ValueError, match="above the reference level"):
+        measure(analyzer, generator, Meter(), reference_level_dBm=-12.0)
+    assert generator.calls[-1] == ("output", False)
+
+
+def flatness_cli(
+    monkeypatch: pytest.MonkeyPatch, resource: Fake8560E, *argv: str
+) -> Generator:
+    """Run the command against a fake analyzer, generator and meter."""
+    generator = Generator()
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    monkeypatch.setattr(generators, "generator", lambda name: generator)
+    monkeypatch.setattr(hp_436a, "HP436A", Meter)
+    assert hp_8560e.main(list(argv)) == 0
+    return generator
+
+
+def test_cli_measure_flatness_writes_the_dump_readings_table_image_and_diff(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    resource = Swept8560E()
+    prefix = tmp_path / "8560E"
+    flatness_cli(
+        monkeypatch,
+        resource,
+        "measure-flatness",
+        str(prefix),
+        "--siggen",
+        "rssmb100a",
+        "--sensor",
+        str(sensor),
+    )
+    no_write(resource.written)
+    assert (tmp_path / "8560E_eerom.bin").read_bytes() == DUMP
+    assert parse_readings((tmp_path / "8560E_readings.csv").read_text()) == readings()
+    table = (tmp_path / "8560E_flatness.csv").read_text()
+    assert parse_readings(table) == readings()
+    new = (tmp_path / "8560E_flatness_eerom.bin").read_bytes()
+    verify(DUMP, new)
+    assert dac_words(new) == [w + ERROR_STEP for w in dac_words(DUMP)]
+    rows = (tmp_path / "8560E_flatness_diff.csv").read_text().splitlines()
+    assert rows[0] == "address,old,new"
+    assert len(rows) - 1 == len(diff(DUMP, new))
+    out = capsys.readouterr().out
+    assert "2 MHz: meter -10.00 dBm, analyzer -10.10 dBm" in out
+    assert "2 MHz: error +0.10 dB, DAC 2586 -> 2576" in out
+    assert "88 of 88 DAC words changed" in out
+    assert "nothing to the analyzer" in out
+
+
+def test_cli_measure_flatness_refuses_another_model(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    resource = Swept8560E()
+    resource.idn = "HP8561E,002"
+    with pytest.raises(ValueError, match="HP8560E only, not HP8561E"):
+        flatness_cli(
+            monkeypatch,
+            resource,
+            "measure-flatness",
+            str(tmp_path / "x"),
+            "--siggen",
+            "hp8663a",
+            "--sensor",
+            str(sensor),
+        )
+    assert not any(w.startswith("ZSETADDR") for w in resource.written)
+
+
+def test_cli_measure_flatness_writes_over_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    (tmp_path / "x_flatness_diff.csv").write_text("kept")
+    resource = Swept8560E()
+    with pytest.raises(FileExistsError, match="x_flatness_diff.csv"):
+        flatness_cli(
+            monkeypatch,
+            resource,
+            "measure-flatness",
+            str(tmp_path / "x"),
+            "--siggen",
+            "hp8663a",
+            "--sensor",
+            str(sensor),
+        )
+    assert not resource.written
+    assert (tmp_path / "x_flatness_diff.csv").read_text() == "kept"
+
+
+def test_cli_reduce_flatness_opens_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def refuse(backend: str) -> None:
+        raise AssertionError("opened")
+
+    monkeypatch.setattr(pyvisa, "ResourceManager", refuse)
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    (tmp_path / "readings.csv").write_text(readings_csv(readings()))
+    (tmp_path / "dump.bin").write_bytes(DUMP)
+    (tmp_path / "splitter.csv").write_text("frequency_hz,ratio_dB\n1e6,0\n3e9,0\n")
+    assert (
+        hp_8560e.main(
+            [
+                "reduce-flatness",
+                str(tmp_path / "readings.csv"),
+                str(tmp_path / "dump.bin"),
+                str(tmp_path / "again"),
+                "--sensor",
+                str(sensor),
+                "--splitter-table",
+                str(tmp_path / "splitter.csv"),
+            ]
+        )
+        == 0
+    )
+    new = (tmp_path / "again_flatness_eerom.bin").read_bytes()
+    assert dac_words(new) == [w + ERROR_STEP for w in dac_words(DUMP)]
+    assert (tmp_path / "again_flatness.csv").exists()
+    assert (tmp_path / "again_flatness_diff.csv").exists()
+    assert not (tmp_path / "again_eerom.bin").exists()
+
+
+def test_cli_reduce_flatness_refuses_a_dump_with_a_bad_checksum(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    (tmp_path / "readings.csv").write_text(readings_csv(readings()))
+    bad = bytearray(DUMP)
+    bad[offset(TABLE_ADDRESS)] ^= 1
+    (tmp_path / "dump.bin").write_bytes(bytes(bad))
+    with pytest.raises(ImageError):
+        hp_8560e.main(
+            [
+                "reduce-flatness",
+                str(tmp_path / "readings.csv"),
+                str(tmp_path / "dump.bin"),
+                str(tmp_path / "again"),
+                "--sensor",
+                str(sensor),
+            ]
+        )
+    assert not (tmp_path / "again_flatness_eerom.bin").exists()

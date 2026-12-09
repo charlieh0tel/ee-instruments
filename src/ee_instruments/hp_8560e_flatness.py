@@ -1,0 +1,558 @@
+"""The 8560E's flatness (frequency response) correction: measured, and a new
+configuration memory image computed.  Nothing is written to the analyzer.
+
+The configuration memory (an EEPROM, 0xFF0000 to 0xFF1FFF as the processor
+addresses it) holds a flatness table at 0xFF108A: 705 entries of 3 bytes, a
+big-endian 16-bit DAC word then an auxiliary byte, through 0xFF18CC.
+0xFF18CD is padding; the checksum is a big-endian 16-bit word at 0xFF18CE.
+The 8560E uses entries 0 to 87 (0xFF108A to 0xFF1191), at
+`FREQUENCIES_HZ`: 2, 6, 10, 27, 44, 61 and 78 MHz, then 90 to 2890 MHz in
+35 MHz steps.  The rest of the table is another model's, and is left as it
+is, as are the auxiliary bytes.  The layout is from an analysis of the
+8560E's firmware; the checksum and the table's entries match this
+8560E's dump, cal_backups/8560E_SN3517A01898_20261202_eerom.bin.
+
+The checksum (`checksum()`) runs over 0xFF108A to 0xFF18CC: from 1, each
+byte is added with the carry out of the last addition, kept to 16 bits.
+
+The RF gain slope, a signed big-endian 16-bit word at 0xFF1062 (-952 on
+this 8560E), is 1000 times the DAC counts per 0.01 dB of level.  An error
+e, the true level less the analyzer's in 0.01 dB, takes a DAC word to the
+word plus `round(slope * e / 1000)` (Python's `round()`, half to even),
+clamped to 0 to 4095 (`corrected_dac()`, which logs a clamp).
+
+`measure()`: a signal generator into a power splitter, one arm to a power
+sensor on a 436A, the other to the analyzer's input.  It checks the
+generator, the levels and the sweeps first; presets the analyzer and the
+generator, whose output the preset turns off; zeroes the meter; turns the
+output on at the generator's level; then at each frequency sets the
+generator, waits `SETTLE_S`, sweeps `SPAN_HZ` about it with 10 dB of
+attenuation, a `RESOLUTION_BANDWIDTH_HZ` resolution bandwidth and the
+reference level given, reads the peak marker, then the meter (settled, its
+cal factor at 100%).  It raises if the peak is above the reference level.
+REF LVL CAL is not touched.  The generator's output is turned off after.
+
+`reduce()` corrects each meter reading by the sensor's cal factor at the
+frequency (`cal_factor()`: linear between the label's points; outside them
+the nearest point's, which the table records) and adds the splitter's arm
+ratio (`splitter_dB()`: the analyzer's arm less the meter's, in dB, one
+ratio for every frequency or linear between a table's), which gives the
+level at the analyzer's input.  The error is that less the analyzer's
+reading; one beyond `MAX_ERROR_DB` raises, as a cable or a setting gone
+wrong would make it.  `flatness_image()` writes the new DAC words into a
+copy of the image and stores its checksum; `verify()` raises
+`ImageError` unless the checksum recomputes and only the 8560E's entries
+and the checksum differ.
+
+The table file (`table_csv()`) has a row for each frequency: the meter's
+reading, the cal factor and where it came from, the splitter ratio, the
+level at the input, the analyzer's reading, the error, the old and the new
+DAC word.  `parse_readings()` reads back the frequency, the meter's and
+the analyzer's readings of a table or a readings file, so the reduction
+can be done again from them and a dump.  The diff (`diff_csv()`) is a row
+for each byte that changed: its address, the old byte and the new.
+"""
+
+import csv
+import io
+import logging
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Protocol
+
+from ee_instruments.rf_sensor import HZ_PER_MHZ, SensorInfo, corrected_dBm
+from ee_instruments.signal_generator import SignalGenerator
+from ee_instruments.spectrum_analyzer import (
+    AmplitudeUnit,
+    CenterSpan,
+    Detector,
+    SpectrumAnalyzer,
+    Sweep,
+)
+
+logger = logging.getLogger(__name__)
+
+# The configuration memory, as the processor addresses it: the serial
+# number, the model and options, and the calibration constants (the
+# flatness table among them).  The first
+# half holds the addresses, a saved state and three copies of the elapsed
+# time, whose low byte changes from one reading to the next; the serial
+# number is halfway.
+CONFIGURATION_MEMORY = range(0xFF0000, 0xFF2000)
+# The flatness table: entries of a big-endian DAC word and an auxiliary
+# byte.
+TABLE_ADDRESS = 0xFF108A
+ENTRY_BYTES = 3
+DAC_BYTES = 2
+TABLE_ENTRIES = 705
+# What the checksum runs over: the whole table.
+CHECKED = range(TABLE_ADDRESS, TABLE_ADDRESS + TABLE_ENTRIES * ENTRY_BYTES)
+# The checksum, a big-endian word, and what it starts from.
+CHECKSUM = range(0xFF18CE, 0xFF18D0)
+CHECKSUM_START = 1
+WORD_BITS = 16
+WORD_MASK = (1 << WORD_BITS) - 1
+# The RF gain slope, a signed big-endian word: 1000 times the DAC counts
+# per 0.01 dB of level.
+RF_GAIN_SLOPE = range(0xFF1062, 0xFF1064)
+SLOPE_SCALE = 1000
+# The error's unit in the slope: 0.01 dB.
+ERROR_UNITS_PER_DB = 100
+# The frequencies of the 8560E's entries, 0 to 87, in order.
+FIRST_FREQUENCIES_MHZ = (2, 6, 10, 27, 44, 61, 78)
+STEPPED_MHZ = range(90, 2891, 35)
+FREQUENCIES_HZ = tuple(
+    mhz * HZ_PER_MHZ for mhz in (*FIRST_FREQUENCIES_MHZ, *STEPPED_MHZ)
+)
+# The bytes of the 8560E's entries.
+USED = range(TABLE_ADDRESS, TABLE_ADDRESS + len(FREQUENCIES_HZ) * ENTRY_BYTES)
+# What a new image may differ from the old in.
+CHANGEABLE = (USED, CHECKSUM)
+# What a DAC word can be.
+DAC_RANGE = range(4096)
+# An error larger than this, dB, is taken for a fault of the setup.
+MAX_ERROR_DB = 3.0
+
+# The sweep at each frequency: span, attenuation, resolution bandwidth.
+SPAN_HZ = 100e3
+ATTENUATION_DB = 10
+RESOLUTION_BANDWIDTH_HZ = 3e3
+# How long the generator is given at a new frequency before a reading.
+SETTLE_S = 1.0
+# The generator's level and the reference level unless told: about -10 dBm
+# at the input through a resistive splitter's 6 dB.
+POWER_DBM = -4.0
+REFERENCE_LEVEL_DBM = -5.0
+
+# The table's columns, and those of a readings file, which the table's
+# start with.
+READING_COLUMNS = ("frequency_hz", "meter_dBm", "analyzer_dBm")
+TABLE_COLUMNS = (
+    "frequency_hz",
+    "meter_dBm",
+    "cal_factor_percent",
+    "cal_factor_source",
+    "splitter_dB",
+    "input_dBm",
+    "analyzer_dBm",
+    "error_dB",
+    "old_dac",
+    "new_dac",
+)
+DIFF_COLUMNS = ("address", "old", "new")
+# A splitter ratio table's columns.
+SPLITTER_COLUMNS = ("frequency_hz", "ratio_dB")
+
+
+class ImageError(RuntimeError):
+    """An image is not what it must be: its checksum does not recompute, or
+    it differs from the old where it must not."""
+
+
+class PowerMeter(Protocol):
+    """What measure() needs of a power meter: an HP436A."""
+
+    def zero_meter(self) -> None: ...
+
+    def read_with_settling_dBm(self) -> float: ...
+
+
+@dataclass(frozen=True, kw_only=True)
+class Reading:
+    """What was read at one frequency."""
+
+    frequency_hz: float
+    # The meter's reading, its cal factor at 100%.
+    meter_dBm: float
+    # The analyzer's peak marker.
+    analyzer_dBm: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class CalFactor:
+    """A sensor's cal factor at a frequency, and which label points it is
+    from."""
+
+    percent: float
+    source: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class Point:
+    """A row of the table: a reading reduced."""
+
+    reading: Reading
+    cal_factor: CalFactor
+    splitter_dB: float
+    # The level at the analyzer's input, and that less the analyzer's
+    # reading.
+    input_dBm: float
+    error_dB: float
+    old_dac: int
+    new_dac: int
+
+
+def _word(image: bytes, addresses: range, *, signed: bool = False) -> int:
+    offset = addresses.start - CONFIGURATION_MEMORY.start
+    return int.from_bytes(image[offset : offset + len(addresses)], "big", signed=signed)
+
+
+def checksum(data: bytes) -> int:
+    """The flatness table's checksum of `data`: from CHECKSUM_START, each
+    byte added with the carry out of the addition before, kept to 16
+    bits."""
+    total, carry = CHECKSUM_START, 0
+    for byte in data:
+        added = total + byte + carry
+        carry = added >> WORD_BITS
+        total = added & WORD_MASK
+    return total
+
+
+def _checked(image: bytes) -> bytes:
+    offset = CHECKED.start - CONFIGURATION_MEMORY.start
+    return image[offset : offset + len(CHECKED)]
+
+
+def check_image(image: bytes) -> None:
+    """Raises ImageError for an image that is not the configuration
+    memory's size, or whose stored checksum is not its table's."""
+    if len(image) != len(CONFIGURATION_MEMORY):
+        raise ImageError(f"{len(image)} bytes, not {len(CONFIGURATION_MEMORY)}")
+    stored, computed = _word(image, CHECKSUM), checksum(_checked(image))
+    if stored != computed:
+        raise ImageError(
+            f"stored checksum {stored:#06x}, and the table's is {computed:#06x}"
+        )
+
+
+def rf_gain_slope(image: bytes) -> int:
+    """1000 times the DAC counts per 0.01 dB of level."""
+    return _word(image, RF_GAIN_SLOPE, signed=True)
+
+
+def dac_words(image: bytes) -> list[int]:
+    """The DAC word of each of the 8560E's entries."""
+    return [
+        _word(image, range(address, address + DAC_BYTES))
+        for address in USED[::ENTRY_BYTES]
+    ]
+
+
+def corrected_dac(*, old_dac: int, slope: int, error_dB: float) -> int:
+    """The DAC word that corrects an error, the true level less the
+    analyzer's, clamped to DAC_RANGE; a clamp is logged."""
+    error = error_dB * ERROR_UNITS_PER_DB
+    wanted = old_dac + round(slope * error / SLOPE_SCALE)
+    clamped = min(max(wanted, DAC_RANGE.start), DAC_RANGE[-1])
+    if clamped != wanted:
+        logger.warning(
+            "DAC word %d for an error of %+.2f dB clamped to %d",
+            wanted,
+            error_dB,
+            clamped,
+        )
+    return clamped
+
+
+def cal_factor(sensor: SensorInfo, frequency_hz: float) -> CalFactor:
+    """The sensor's cal factor at a frequency: linear between its label's
+    points, and outside them the nearest point's."""
+    points = sorted(sensor.cal_points)
+    low, high = points[0], points[-1]
+    if not low.hz <= frequency_hz <= high.hz:
+        nearest = low if frequency_hz < low.hz else high
+        return CalFactor(
+            percent=nearest.cf_percent,
+            source=f"nearest, label {nearest.hz / HZ_PER_MHZ:g} MHz",
+        )
+    below, above = sensor.bracket(frequency_hz)
+    source = (
+        f"label {below.hz / HZ_PER_MHZ:g} MHz"
+        if below == above
+        else f"label {below.hz / HZ_PER_MHZ:g} to {above.hz / HZ_PER_MHZ:g} MHz"
+    )
+    return CalFactor(percent=sensor.cf_at(frequency_hz), source=source)
+
+
+def splitter_dB(ratios: Sequence[tuple[float, float]], frequency_hz: float) -> float:
+    """The splitter's arm ratio at a frequency, the analyzer's arm less the
+    meter's, from (frequency in Hz, dB) in rising frequency: with one, its
+    ratio at every frequency; with more, linear between them.  Raises
+    ValueError outside them, or for none."""
+    if not ratios:
+        raise ValueError("no splitter ratio")
+    if len(ratios) == 1:
+        return ratios[0][1]
+    for (low_hz, low_dB), (high_hz, high_dB) in zip(ratios, ratios[1:], strict=False):
+        if low_hz <= frequency_hz <= high_hz:
+            fraction = (frequency_hz - low_hz) / (high_hz - low_hz)
+            return low_dB + fraction * (high_dB - low_dB)
+    raise ValueError(
+        f"{frequency_hz:g} Hz is outside the splitter's {ratios[0][0]:g} to"
+        f" {ratios[-1][0]:g} Hz"
+    )
+
+
+def parse_splitter(text: str) -> list[tuple[float, float]]:
+    """A splitter ratio table: CSV with SPLITTER_COLUMNS, frequencies
+    rising.  Raises ValueError for any other."""
+    reader = csv.DictReader(io.StringIO(text))
+    if reader.fieldnames is None or not set(SPLITTER_COLUMNS) <= set(reader.fieldnames):
+        raise ValueError(f"not a splitter table with {', '.join(SPLITTER_COLUMNS)}")
+    ratios = [(float(row["frequency_hz"]), float(row["ratio_dB"])) for row in reader]
+    if not ratios:
+        raise ValueError("no splitter ratio")
+    if any(b[0] <= a[0] for a, b in zip(ratios, ratios[1:], strict=False)):
+        raise ValueError("the splitter table's frequencies do not rise")
+    return ratios
+
+
+def reduce(
+    readings: Sequence[Reading],
+    *,
+    image: bytes,
+    sensor: SensorInfo,
+    splitter: Sequence[tuple[float, float]],
+) -> list[Point]:
+    """Each reading corrected, and the DAC word that corrects its entry.
+    Raises ImageError as check_image() does; ValueError for readings not at
+    FREQUENCIES_HZ, in order, or an error beyond MAX_ERROR_DB."""
+    check_image(image)
+    if [r.frequency_hz for r in readings] != list(FREQUENCIES_HZ):
+        raise ValueError(
+            f"readings not at the 8560E's {len(FREQUENCIES_HZ)} frequencies, in order"
+        )
+    slope = rf_gain_slope(image)
+    points = []
+    for reading, old_dac in zip(readings, dac_words(image), strict=True):
+        factor = cal_factor(sensor, reading.frequency_hz)
+        ratio_dB = splitter_dB(splitter, reading.frequency_hz)
+        input_dBm = corrected_dBm(reading.meter_dBm, factor.percent) + ratio_dB
+        error_dB = input_dBm - reading.analyzer_dBm
+        if abs(error_dB) > MAX_ERROR_DB:
+            raise ValueError(
+                f"{reading.frequency_hz:g} Hz: error {error_dB:+.2f} dB, beyond"
+                f" {MAX_ERROR_DB:g} dB; check the setup"
+            )
+        points.append(
+            Point(
+                reading=reading,
+                cal_factor=factor,
+                splitter_dB=ratio_dB,
+                input_dBm=input_dBm,
+                error_dB=error_dB,
+                old_dac=old_dac,
+                new_dac=corrected_dac(old_dac=old_dac, slope=slope, error_dB=error_dB),
+            )
+        )
+    return points
+
+
+def flatness_image(image: bytes, dacs: Sequence[int]) -> bytes:
+    """A copy of the image with the 8560E's entries' DAC words, their
+    auxiliary bytes kept, and the table's checksum stored.  Raises
+    ValueError, for a word outside DAC_RANGE or not one for each entry;
+    ImageError as check_image() does."""
+    check_image(image)
+    if len(dacs) != len(FREQUENCIES_HZ):
+        raise ValueError(f"{len(dacs)} DAC words, not {len(FREQUENCIES_HZ)}")
+    if outside := [dac for dac in dacs if dac not in DAC_RANGE]:
+        raise ValueError(f"DAC words outside 0 to {DAC_RANGE[-1]}: {outside}")
+    new = bytearray(image)
+    for address, dac in zip(USED[::ENTRY_BYTES], dacs, strict=True):
+        offset = address - CONFIGURATION_MEMORY.start
+        new[offset : offset + DAC_BYTES] = dac.to_bytes(DAC_BYTES, "big")
+    offset = CHECKSUM.start - CONFIGURATION_MEMORY.start
+    new[offset : offset + len(CHECKSUM)] = checksum(_checked(bytes(new))).to_bytes(
+        len(CHECKSUM), "big"
+    )
+    return bytes(new)
+
+
+def diff(old: bytes, new: bytes) -> list[tuple[int, int, int]]:
+    """Each byte that differs: its address, the old byte and the new.
+    Raises ImageError for images of different sizes."""
+    if len(old) != len(new):
+        raise ImageError(f"images of {len(old)} and {len(new)} bytes")
+    return [
+        (address, a, b)
+        for address, a, b in zip(CONFIGURATION_MEMORY, old, new, strict=False)
+        if a != b
+    ]
+
+
+def verify(old: bytes, new: bytes) -> None:
+    """Raises ImageError unless the new image's checksum recomputes and it
+    differs from the old only in CHANGEABLE."""
+    check_image(new)
+    if strays := [
+        address
+        for address, _, _ in diff(old, new)
+        if not any(address in changeable for changeable in CHANGEABLE)
+    ]:
+        raise ImageError(
+            "changed outside the 8560E's flatness entries and the checksum: "
+            + ", ".join(f"{address:#08x}" for address in strays)
+        )
+
+
+def check(
+    analyzer: SpectrumAnalyzer,
+    generator: SignalGenerator,
+    *,
+    power_dBm: float,
+    reference_level_dBm: float,
+) -> None:
+    """Raises ValueError for a frequency or a level the generator cannot
+    make, or a sweep the analyzer cannot.  Nothing is sent."""
+    low_hz, high_hz = generator.FREQUENCY_RANGE_HZ
+    if beyond := [f for f in FREQUENCIES_HZ if not low_hz <= f <= high_hz]:
+        raise ValueError(
+            f"the generator makes {low_hz / HZ_PER_MHZ:g} to"
+            f" {high_hz / HZ_PER_MHZ:g} MHz, not"
+            f" {', '.join(f'{f / HZ_PER_MHZ:g}' for f in beyond)} MHz"
+        )
+    low_dBm, high_dBm = generator.POWER_RANGE_DBM
+    if not low_dBm <= power_dBm <= high_dBm:
+        raise ValueError(
+            f"the generator makes {low_dBm:g} to {high_dBm:g} dBm, not {power_dBm:g}"
+        )
+    for frequency_hz in FREQUENCIES_HZ:
+        analyzer.check_sweep(
+            sweep(frequency_hz=frequency_hz, reference_level_dBm=reference_level_dBm)
+        )
+
+
+def sweep(*, frequency_hz: float, reference_level_dBm: float) -> Sweep:
+    """The sweep about one frequency."""
+    return Sweep(
+        frequency=CenterSpan(center_hz=frequency_hz, span_hz=SPAN_HZ),
+        reference_level_dBm=reference_level_dBm,
+        detector=Detector.NORMAL,
+        attenuation_dB=ATTENUATION_DB,
+        resolution_bandwidth_hz=RESOLUTION_BANDWIDTH_HZ,
+    )
+
+
+def measure(
+    analyzer: SpectrumAnalyzer,
+    generator: SignalGenerator,
+    meter: PowerMeter,
+    *,
+    power_dBm: float = POWER_DBM,
+    reference_level_dBm: float = REFERENCE_LEVEL_DBM,
+    report: Callable[[Reading], None] | None = None,
+) -> list[Reading]:
+    """Preset the analyzer and the generator (output off, no modulation),
+    zero the meter, then read the meter and the analyzer at each of
+    FREQUENCIES_HZ; `report` takes each reading as it is made.  The
+    generator's output is off after.  Raises ValueError, before anything is
+    sent, for what `check()` refuses, and for a peak above the reference
+    level or not in dBm."""
+    check(
+        analyzer,
+        generator,
+        power_dBm=power_dBm,
+        reference_level_dBm=reference_level_dBm,
+    )
+    analyzer.preset()
+    generator.system_preset()
+    meter.zero_meter()
+    readings = []
+    try:
+        generator.set_power(power_dBm)
+        generator.set_frequency(FREQUENCIES_HZ[0])
+        generator.set_output(True)
+        for frequency_hz in FREQUENCIES_HZ:
+            generator.set_frequency(frequency_hz)
+            time.sleep(SETTLE_S)
+            analyzer.set_sweep(
+                sweep(
+                    frequency_hz=frequency_hz, reference_level_dBm=reference_level_dBm
+                )
+            )
+            analyzer.take_sweep()
+            peak = analyzer.find_peak()
+            if peak.unit != AmplitudeUnit.DBM:
+                raise ValueError(f"the peak is in {peak.unit}, not dBm")
+            if peak.amplitude > reference_level_dBm:
+                raise ValueError(
+                    f"{frequency_hz:g} Hz: the peak, {peak.amplitude:g} dBm, is above"
+                    f" the reference level, {reference_level_dBm:g} dBm"
+                )
+            reading = Reading(
+                frequency_hz=frequency_hz,
+                meter_dBm=meter.read_with_settling_dBm(),
+                analyzer_dBm=peak.amplitude,
+            )
+            readings.append(reading)
+            if report is not None:
+                report(reading)
+    finally:
+        generator.set_output(False)
+    return readings
+
+
+def _csv(columns: Sequence[str], rows: list[Sequence[object]]) -> str:
+    text = io.StringIO()
+    writer = csv.writer(text, lineterminator="\n")
+    writer.writerow(columns)
+    writer.writerows(rows)
+    return text.getvalue()
+
+
+def readings_csv(readings: Sequence[Reading]) -> str:
+    """The readings as CSV, READING_COLUMNS, each as read."""
+    return _csv(
+        READING_COLUMNS,
+        [(r.frequency_hz, r.meter_dBm, r.analyzer_dBm) for r in readings],
+    )
+
+
+def table_csv(points: Sequence[Point]) -> str:
+    """The table as CSV, TABLE_COLUMNS: the readings as read, what is
+    computed to 0.001 dB."""
+    return _csv(
+        TABLE_COLUMNS,
+        [
+            (
+                p.reading.frequency_hz,
+                p.reading.meter_dBm,
+                f"{p.cal_factor.percent:.3f}",
+                p.cal_factor.source,
+                f"{p.splitter_dB:.3f}",
+                f"{p.input_dBm:.3f}",
+                p.reading.analyzer_dBm,
+                f"{p.error_dB:.3f}",
+                p.old_dac,
+                p.new_dac,
+            )
+            for p in points
+        ],
+    )
+
+
+def parse_readings(text: str) -> list[Reading]:
+    """The readings of a table or a readings file: READING_COLUMNS of each
+    row.  Raises ValueError for a file without them."""
+    reader = csv.DictReader(io.StringIO(text))
+    if reader.fieldnames is None or not set(READING_COLUMNS) <= set(reader.fieldnames):
+        raise ValueError(f"not a table with {', '.join(READING_COLUMNS)}")
+    return [
+        Reading(
+            frequency_hz=float(row["frequency_hz"]),
+            meter_dBm=float(row["meter_dBm"]),
+            analyzer_dBm=float(row["analyzer_dBm"]),
+        )
+        for row in reader
+    ]
+
+
+def diff_csv(changes: Sequence[tuple[int, int, int]]) -> str:
+    """The diff as CSV, DIFF_COLUMNS, in hexadecimal."""
+    return _csv(
+        DIFF_COLUMNS,
+        [(f"{a:#08x}", f"{old:#04x}", f"{new:#04x}") for a, old, new in changes],
+    )
