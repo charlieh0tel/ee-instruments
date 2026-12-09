@@ -1,6 +1,7 @@
 import logging
 import re
 import time
+from datetime import date
 from pathlib import Path
 from typing import Self
 
@@ -56,6 +57,9 @@ DUMP_CHECKSUM = 0x2975
 DUMP_SLOPE = -952
 # Its serial number.
 SERIAL = "3517A01898"
+# The day the flatness verbs are run on, and what their files are named.
+TODAY = date(2026, 12, 8)
+NAME = "8560E_SN3517A01898_20261208"
 # The first DAC words of its flatness table.
 DUMP_FIRST_DACS = [2586, 2575, 2578, 2576, 2582]
 # The level each fake reads, dBm, and the error the analyzer is made to
@@ -74,6 +78,15 @@ levels_dBm = [0]
 [factory]
 points = [{ mhz = 100, cf_percent = 100 }, { mhz = 3000, cf_percent = 100 }]
 """
+
+
+@pytest.fixture(autouse=True)
+def today(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hp_8560e, "_today", lambda: TODAY)
+
+
+def test_the_files_go_to_cal_backups_unless_told() -> None:
+    assert Path(__file__).resolve().parents[1] / "cal_backups" == hp_8560e.CAL_BACKUPS
 
 
 def offset(address: int) -> int:
@@ -622,29 +635,31 @@ def test_cli_measure_flatness_writes_the_dump_readings_table_image_and_diff(
     sensor = tmp_path / "sensor.toml"
     sensor.write_text(SENSOR_TOML)
     resource = Swept8560E()
-    prefix = tmp_path / "8560E"
+    # dump-cal's backup of the same day is no flatness file.
+    (tmp_path / f"{NAME}_eerom.bin").write_bytes(b"kept")
     flatness_cli(
         monkeypatch,
         resource,
         "measure-flatness",
-        str(prefix),
+        "--out-dir",
+        str(tmp_path),
         "--siggen",
         "rssmb100a",
         "--sensor",
         str(sensor),
     )
     no_write(resource.written)
-    assert (tmp_path / "8560E_eerom.bin").read_bytes() == DUMP
-    assert parse_readings((tmp_path / "8560E_readings.csv").read_text()) == (
+    assert (tmp_path / f"{NAME}_flatness_before_eerom.bin").read_bytes() == DUMP
+    assert parse_readings((tmp_path / f"{NAME}_flatness_readings.csv").read_text()) == (
         SERIAL,
         readings(),
     )
-    table = (tmp_path / "8560E_flatness.csv").read_text()
+    table = (tmp_path / f"{NAME}_flatness_table.csv").read_text()
     assert parse_readings(table) == (SERIAL, readings())
-    new = (tmp_path / "8560E_flatness_eerom.bin").read_bytes()
+    new = (tmp_path / f"{NAME}_flatness_eerom.bin").read_bytes()
     verify(DUMP, new)
     assert dac_words(new) == corrected()
-    rows = (tmp_path / "8560E_flatness_diff.csv").read_text().splitlines()
+    rows = (tmp_path / f"{NAME}_flatness_diff.csv").read_text().splitlines()
     assert rows[0] == "address,old,new"
     assert len(rows) - 1 == len(diff(DUMP, new))
     out = capsys.readouterr().out
@@ -666,7 +681,8 @@ def test_cli_measure_flatness_refuses_another_model(
             monkeypatch,
             resource,
             "measure-flatness",
-            str(tmp_path / "x"),
+            "--out-dir",
+            str(tmp_path),
             "--siggen",
             "hp8663a",
             "--sensor",
@@ -680,21 +696,23 @@ def test_cli_measure_flatness_writes_over_nothing(
 ) -> None:
     sensor = tmp_path / "sensor.toml"
     sensor.write_text(SENSOR_TOML)
-    (tmp_path / "x_flatness_diff.csv").write_text("kept")
+    (tmp_path / f"{NAME}_flatness_diff.csv").write_text("kept")
     resource = Swept8560E()
-    with pytest.raises(FileExistsError, match="x_flatness_diff.csv"):
+    with pytest.raises(FileExistsError, match=f"{NAME}_flatness_diff.csv"):
         flatness_cli(
             monkeypatch,
             resource,
             "measure-flatness",
-            str(tmp_path / "x"),
+            "--out-dir",
+            str(tmp_path),
             "--siggen",
             "hp8663a",
             "--sensor",
             str(sensor),
         )
-    assert not resource.written
-    assert (tmp_path / "x_flatness_diff.csv").read_text() == "kept"
+    # The names need the serial number; nothing more is asked.
+    assert resource.written == ["ID?;", "ERR?;", "ID?;", "SER?;"]
+    assert (tmp_path / f"{NAME}_flatness_diff.csv").read_text() == "kept"
 
 
 def test_cli_reduce_flatness_opens_nothing(
@@ -717,7 +735,8 @@ def test_cli_reduce_flatness_opens_nothing(
                 "reduce-flatness",
                 str(tmp_path / "readings.csv"),
                 str(tmp_path / "dump.bin"),
-                str(tmp_path / "again"),
+                "--out-dir",
+                str(tmp_path),
                 "--sensor",
                 str(sensor),
                 "--splitter-table",
@@ -726,11 +745,11 @@ def test_cli_reduce_flatness_opens_nothing(
         )
         == 0
     )
-    new = (tmp_path / "again_flatness_eerom.bin").read_bytes()
+    new = (tmp_path / f"{NAME}_flatness_eerom.bin").read_bytes()
     assert dac_words(new) == corrected()
-    assert (tmp_path / "again_flatness.csv").exists()
-    assert (tmp_path / "again_flatness_diff.csv").exists()
-    assert not (tmp_path / "again_eerom.bin").exists()
+    assert (tmp_path / f"{NAME}_flatness_table.csv").exists()
+    assert (tmp_path / f"{NAME}_flatness_diff.csv").exists()
+    assert not (tmp_path / f"{NAME}_flatness_before_eerom.bin").exists()
 
 
 def test_cli_reduce_flatness_refuses_a_dump_with_a_bad_checksum(
@@ -750,12 +769,13 @@ def test_cli_reduce_flatness_refuses_a_dump_with_a_bad_checksum(
                 "reduce-flatness",
                 str(tmp_path / "readings.csv"),
                 str(tmp_path / "dump.bin"),
-                str(tmp_path / "again"),
+                "--out-dir",
+                str(tmp_path),
                 "--sensor",
                 str(sensor),
             ]
         )
-    assert not (tmp_path / "again_flatness_eerom.bin").exists()
+    assert not (tmp_path / f"{NAME}_flatness_eerom.bin").exists()
 
 
 def test_cli_reduce_flatness_refuses_a_dump_of_another_analyzer(
@@ -773,12 +793,13 @@ def test_cli_reduce_flatness_refuses_a_dump_of_another_analyzer(
                 "reduce-flatness",
                 str(tmp_path / "readings.csv"),
                 str(tmp_path / "dump.bin"),
-                str(tmp_path / "again"),
+                "--out-dir",
+                str(tmp_path),
                 "--sensor",
                 str(sensor),
             ]
         )
-    assert not list(tmp_path.glob("again*"))
+    assert not list(tmp_path.glob(f"{NAME}*"))
 
 
 def test_cli_measure_flatness_refuses_a_memory_of_another_serial_number(
@@ -793,7 +814,8 @@ def test_cli_measure_flatness_refuses_a_memory_of_another_serial_number(
             monkeypatch,
             resource,
             "measure-flatness",
-            str(tmp_path / "x"),
+            "--out-dir",
+            str(tmp_path),
             "--siggen",
             "rssmb100a",
             "--sensor",

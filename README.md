@@ -286,20 +286,25 @@ trigger window is derived, what was verified on the scope) and
     `--label TEXT` for each run names it anew, and `--integrate LOW_HZ
     HIGH_HZ` integrates each between two offsets:
     `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`
-  - `measure-flatness PREFIX --siggen NAME --sensor FILE` reads the
+  - `measure-flatness --siggen NAME --sensor FILE` reads the
     configuration memory, measures the flatness at the 8560E's 88
     frequencies (2 MHz to 2.89 GHz) against a 436A through a power
     splitter (`--splitter DB` or `--splitter-table FILE`, the analyzer
     arm less the meter arm), and writes the memory read, the readings, a
     table, a new 8 KiB image with the flatness entries corrected for
     each error less the error at 300 MHz (whose entry stays), and its
-    diff, named by PREFIX; it writes nothing to the analyzer and over no
-    file.  The image is not loaded by any command here:
-    `uv run hp_8560e measure-flatness cal_backups/8560E_SN<serial>_<yyyymmdd> --siggen rssmb100a --sensor rf_sensors/sensors/<file>.toml --splitter 0`
-  - `reduce-flatness READINGS DUMP PREFIX --sensor FILE` computes the
-    table, image and diff again from saved readings and a dump, without
-    the analyzer; the readings carry the analyzer's serial number, and a
-    dump holding another is refused
+    diff.  They go to cal_backups/ (`--out-dir DIR`), named
+    `8560E_SN<serial>_<yyyymmdd>_flatness_before_eerom.bin`,
+    `_flatness_readings.csv`, `_flatness_table.csv`,
+    `_flatness_eerom.bin` and `_flatness_diff.csv`.  It writes nothing to
+    the analyzer and over no file.  The image is not loaded by any
+    command here:
+    `uv run hp_8560e measure-flatness --siggen rssmb100a --sensor rf_sensors/sensors/8482A_SN2652A12432.toml --splitter 0`
+  - `reduce-flatness READINGS DUMP --sensor FILE` computes the table,
+    image and diff again from saved readings and a dump, without the
+    analyzer, named by the readings' serial number and today's date; the
+    readings carry the analyzer's serial number, and a dump holding
+    another is refused
 
 ### Network analyzer
 
