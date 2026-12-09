@@ -291,7 +291,8 @@ trigger window is derived, what was verified on the scope) and
     frequencies (2 MHz to 2.89 GHz) against a 436A through a power
     splitter (`--splitter DB` or `--splitter-table FILE`, the analyzer
     arm less the meter arm), and writes the memory read, the readings, a
-    table, a new 8 KiB image with the flatness entries corrected and its
+    table, a new 8 KiB image with the flatness entries corrected for
+    each error less the error at 300 MHz (whose entry stays), and its
     diff, named by PREFIX; it writes nothing to the analyzer and over no
     file.  The image is not loaded by any command here:
     `uv run hp_8560e measure-flatness cal_backups/8560E_SN<serial>_<yyyymmdd> --siggen rssmb100a --sensor rf_sensors/sensors/<file>.toml --splitter 0`

@@ -39,18 +39,22 @@ ratio (`splitter_dB()`: the analyzer's arm less the meter's, in dB, one
 ratio for every frequency or linear between a table's), which gives the
 level at the analyzer's input.  The error is that less the analyzer's
 reading; one beyond `MAX_ERROR_DB` raises, as a cable or a setting gone
-wrong would make it.  `flatness_image()` writes the new DAC words into a
+wrong would make it.  The DAC words correct each error less the error at
+300 MHz (entry 13), whose word so stays as it is: the level there is
+the reference level calibration's (RLCAL), adjusted on the 300 MHz
+calibrator.  `flatness_image()` writes the new DAC words into a
 copy of the image and stores its checksum; `verify()` raises
 `ImageError` unless the checksum recomputes and only the 8560E's entries
 and the checksum differ.
 
 The table file (`table_csv()`) has a row for each frequency: the meter's
 reading, the cal factor and where it came from, the splitter ratio, the
-level at the input, the analyzer's reading, the error, the old and the new
-DAC word.  `parse_readings()` reads back the frequency, the meter's and
-the analyzer's readings of a table or a readings file, so the reduction
-can be done again from them and a dump.  The diff (`diff_csv()`) is a row
-for each byte that changed: its address, the old byte and the new.
+level at the input, the analyzer's reading, the error, the error less
+the error at 300 MHz, the old and the new DAC word.  `parse_readings()`
+reads back the frequency, the meter's and the analyzer's readings of a
+table or a readings file, so the reduction can be done again from them
+and a dump.  The diff (`diff_csv()`) is a row for each byte that changed:
+its address, the old byte and the new.
 """
 
 import csv
@@ -105,6 +109,10 @@ STEPPED_MHZ = range(90, 2891, 35)
 FREQUENCIES_HZ = tuple(
     mhz * HZ_PER_MHZ for mhz in (*FIRST_FREQUENCIES_MHZ, *STEPPED_MHZ)
 )
+# The entry the errors are taken relative to: 300 MHz, the frequency of
+# the calibrator the reference level is adjusted on (RLCAL).
+REFERENCE_HZ = 300 * HZ_PER_MHZ
+REFERENCE_ENTRY = FREQUENCIES_HZ.index(REFERENCE_HZ)
 # The bytes of the 8560E's entries.
 USED = range(TABLE_ADDRESS, TABLE_ADDRESS + len(FREQUENCIES_HZ) * ENTRY_BYTES)
 # What a new image may differ from the old in.
@@ -137,6 +145,7 @@ TABLE_COLUMNS = (
     "input_dBm",
     "analyzer_dBm",
     "error_dB",
+    "relative_error_dB",
     "old_dac",
     "new_dac",
 )
@@ -185,10 +194,11 @@ class Point:
     reading: Reading
     cal_factor: CalFactor
     splitter_dB: float
-    # The level at the analyzer's input, and that less the analyzer's
-    # reading.
+    # The level at the analyzer's input; that less the analyzer's reading;
+    # and that less the error at REFERENCE_HZ, which the DAC word corrects.
     input_dBm: float
     error_dB: float
+    relative_error_dB: float
     old_dac: int
     new_dac: int
 
@@ -316,7 +326,8 @@ def reduce(
     sensor: SensorInfo,
     splitter: Sequence[tuple[float, float]],
 ) -> list[Point]:
-    """Each reading corrected, and the DAC word that corrects its entry.
+    """Each reading corrected, and the DAC word that corrects its entry's
+    error less the error at REFERENCE_HZ.
     Raises ImageError as check_image() does; ValueError for readings not at
     FREQUENCIES_HZ, in order, or an error beyond MAX_ERROR_DB."""
     check_image(image)
@@ -324,9 +335,9 @@ def reduce(
         raise ValueError(
             f"readings not at the 8560E's {len(FREQUENCIES_HZ)} frequencies, in order"
         )
-    slope = rf_gain_slope(image)
-    points = []
-    for reading, old_dac in zip(readings, dac_words(image), strict=True):
+    # Each reading's cal factor, splitter ratio, input level and error.
+    corrected = []
+    for reading in readings:
         factor = cal_factor(sensor, reading.frequency_hz)
         ratio_dB = splitter_dB(splitter, reading.frequency_hz)
         input_dBm = corrected_dBm(reading.meter_dBm, factor.percent) + ratio_dB
@@ -336,18 +347,26 @@ def reduce(
                 f"{reading.frequency_hz:g} Hz: error {error_dB:+.2f} dB, beyond"
                 f" {MAX_ERROR_DB:g} dB; check the setup"
             )
-        points.append(
-            Point(
-                reading=reading,
-                cal_factor=factor,
-                splitter_dB=ratio_dB,
-                input_dBm=input_dBm,
-                error_dB=error_dB,
-                old_dac=old_dac,
-                new_dac=corrected_dac(old_dac=old_dac, slope=slope, error_dB=error_dB),
-            )
+        corrected.append((reading, factor, ratio_dB, input_dBm, error_dB))
+    reference_dB = corrected[REFERENCE_ENTRY][-1]
+    slope = rf_gain_slope(image)
+    return [
+        Point(
+            reading=reading,
+            cal_factor=factor,
+            splitter_dB=ratio_dB,
+            input_dBm=input_dBm,
+            error_dB=error_dB,
+            relative_error_dB=error_dB - reference_dB,
+            old_dac=old_dac,
+            new_dac=corrected_dac(
+                old_dac=old_dac, slope=slope, error_dB=error_dB - reference_dB
+            ),
         )
-    return points
+        for (reading, factor, ratio_dB, input_dBm, error_dB), old_dac in zip(
+            corrected, dac_words(image), strict=True
+        )
+    ]
 
 
 def flatness_image(image: bytes, dacs: Sequence[int]) -> bytes:
@@ -526,6 +545,7 @@ def table_csv(points: Sequence[Point]) -> str:
                 f"{p.input_dBm:.3f}",
                 p.reading.analyzer_dBm,
                 f"{p.error_dB:.3f}",
+                f"{p.relative_error_dB:.3f}",
                 p.old_dac,
                 p.new_dac,
             )

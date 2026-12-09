@@ -15,6 +15,8 @@ from ee_instruments.hp_8560e_flatness import (
     CHECKSUM,
     CONFIGURATION_MEMORY,
     FREQUENCIES_HZ,
+    REFERENCE_ENTRY,
+    REFERENCE_HZ,
     TABLE_ADDRESS,
     USED,
     CalFactor,
@@ -88,12 +90,28 @@ def a_sensor(*points: tuple[float, float]) -> SensorInfo:
 FLAT_SENSOR = a_sensor((100, 100.0), (3000, 100.0))
 
 
-def readings(*, error_dB: float = ERROR_DB) -> list[Reading]:
+def readings(
+    *, error_dB: float = ERROR_DB, reference_error_dB: float = 0.0
+) -> list[Reading]:
     """At every frequency, the meter LEVEL_DBM and the analyzer `error_dB`
-    below it."""
+    below it, but at 300 MHz `reference_error_dB` below it."""
     return [
-        Reading(frequency_hz=f, meter_dBm=LEVEL_DBM, analyzer_dBm=LEVEL_DBM - error_dB)
+        Reading(
+            frequency_hz=f,
+            meter_dBm=LEVEL_DBM,
+            analyzer_dBm=LEVEL_DBM
+            - (reference_error_dB if f == REFERENCE_HZ else error_dB),
+        )
         for f in FREQUENCIES_HZ
+    ]
+
+
+def corrected() -> list[int]:
+    """The DUMP's words corrected for readings(): each moved by ERROR_STEP,
+    but 300 MHz's."""
+    return [
+        word if entry == REFERENCE_ENTRY else word + ERROR_STEP
+        for entry, word in enumerate(dac_words(DUMP))
     ]
 
 
@@ -279,10 +297,38 @@ def test_verify_refuses_a_checksum_that_does_not_recompute() -> None:
 def test_reduce() -> None:
     points = reduce(readings(), image=DUMP, sensor=FLAT_SENSOR, splitter=[(0.0, 0.0)])
     assert [p.old_dac for p in points] == dac_words(DUMP)
-    assert [p.new_dac for p in points] == [w + ERROR_STEP for w in dac_words(DUMP)]
+    assert [p.new_dac for p in points] == corrected()
     first = points[0]
     assert first.cal_factor.source == "nearest, label 100 MHz"
     assert first.error_dB == pytest.approx(ERROR_DB)
+    assert first.relative_error_dB == pytest.approx(ERROR_DB)
+    assert points[REFERENCE_ENTRY].relative_error_dB == 0.0
+
+
+def test_reduce_takes_the_errors_relative_to_300_mhz() -> None:
+    """An error at 300 MHz is the reference level calibration's: every
+    word is moved by the others' errors less it, and 300 MHz's not at all."""
+    points = reduce(
+        readings(error_dB=ERROR_DB + 0.5, reference_error_dB=0.5),
+        image=DUMP,
+        sensor=FLAT_SENSOR,
+        splitter=[(0.0, 0.0)],
+    )
+    assert points[0].error_dB == pytest.approx(ERROR_DB + 0.5)
+    assert points[0].relative_error_dB == pytest.approx(ERROR_DB)
+    assert points[REFERENCE_ENTRY].error_dB == pytest.approx(0.5)
+    assert points[REFERENCE_ENTRY].relative_error_dB == 0.0
+    assert [p.new_dac for p in points] == corrected()
+
+
+def test_an_error_the_same_everywhere_changes_no_word() -> None:
+    points = reduce(
+        readings(reference_error_dB=ERROR_DB),
+        image=DUMP,
+        sensor=FLAT_SENSOR,
+        splitter=[(0.0, 0.0)],
+    )
+    assert [p.new_dac for p in points] == dac_words(DUMP)
 
 
 def test_reduce_takes_the_cal_factor_and_the_splitter() -> None:
@@ -317,11 +363,11 @@ def test_the_table_s_readings_read_back() -> None:
     text = table_csv(points)
     assert text.splitlines()[0] == (
         "frequency_hz,meter_dBm,cal_factor_percent,cal_factor_source,splitter_dB,"
-        "input_dBm,analyzer_dBm,error_dB,old_dac,new_dac"
+        "input_dBm,analyzer_dBm,error_dB,relative_error_dB,old_dac,new_dac"
     )
     assert text.splitlines()[1] == (
         "2000000.0,-10.0,100.000,"
-        '"nearest, label 100 MHz",0.000,-10.000,-10.1,0.100,2586,2576'
+        '"nearest, label 100 MHz",0.000,-10.000,-10.1,0.100,0.100,2586,2576'
     )
     assert parse_readings(text) == readings()
     assert parse_readings(readings_csv(readings())) == readings()
@@ -406,6 +452,8 @@ class Swept8560E(Fake8560E):
         if query == "MKF?":
             return self.answers["CF?"].removesuffix("HZ")
         if query == "MKA?":
+            if float(self.answers["CF?"].removesuffix("HZ")) == REFERENCE_HZ:
+                return str(LEVEL_DBM)
             return str(LEVEL_DBM - self.error_dB)
         if query == "AUNITS?":
             return "DBM"
@@ -529,14 +577,14 @@ def test_cli_measure_flatness_writes_the_dump_readings_table_image_and_diff(
     assert parse_readings(table) == readings()
     new = (tmp_path / "8560E_flatness_eerom.bin").read_bytes()
     verify(DUMP, new)
-    assert dac_words(new) == [w + ERROR_STEP for w in dac_words(DUMP)]
+    assert dac_words(new) == corrected()
     rows = (tmp_path / "8560E_flatness_diff.csv").read_text().splitlines()
     assert rows[0] == "address,old,new"
     assert len(rows) - 1 == len(diff(DUMP, new))
     out = capsys.readouterr().out
     assert "2 MHz: meter -10.00 dBm, analyzer -10.10 dBm" in out
-    assert "2 MHz: error +0.10 dB, DAC 2586 -> 2576" in out
-    assert "88 of 88 DAC words changed" in out
+    assert "2 MHz: error +0.10 dB, +0.10 dB from 300 MHz's, DAC 2586 -> 2576" in out
+    assert "87 of 88 DAC words changed" in out
     assert "nothing to the analyzer" in out
 
 
@@ -611,7 +659,7 @@ def test_cli_reduce_flatness_opens_nothing(
         == 0
     )
     new = (tmp_path / "again_flatness_eerom.bin").read_bytes()
-    assert dac_words(new) == [w + ERROR_STEP for w in dac_words(DUMP)]
+    assert dac_words(new) == corrected()
     assert (tmp_path / "again_flatness.csv").exists()
     assert (tmp_path / "again_flatness_diff.csv").exists()
     assert not (tmp_path / "again_eerom.bin").exists()
