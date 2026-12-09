@@ -298,7 +298,8 @@ trigger window is derived, what was verified on the scope) and
     `uv run hp_8560e measure-flatness cal_backups/8560E_SN<serial>_<yyyymmdd> --siggen rssmb100a --sensor rf_sensors/sensors/<file>.toml --splitter 0`
   - `reduce-flatness READINGS DUMP PREFIX --sensor FILE` computes the
     table, image and diff again from saved readings and a dump, without
-    the analyzer
+    the analyzer; the readings carry the analyzer's serial number, and a
+    dump holding another is refused
 
 ### Network analyzer
 
