@@ -15,7 +15,6 @@ from ee_instruments.hp_8560e import (
     ATTENUATION_DB,
     CALIBRATION_QUERIES,
     CARD_TIMEOUT_S,
-    CONFIGURATION_MEMORY,
     DETECTOR,
     DIAGNOSTIC_QUERIES,
     HP8560E,
@@ -41,6 +40,7 @@ from ee_instruments.hp_8560e import (
     read_function,
     read_functions,
 )
+from ee_instruments.hp_8560e_flatness import CONFIGURATION_MEMORY
 from ee_instruments.scpi import MS_PER_S, InstrumentError, ScpiError
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
