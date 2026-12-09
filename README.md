@@ -62,6 +62,8 @@ to check is in `docs/testing/<module>.md`.
 - **dmm** -- `Dmm`, the base of the SCPI multimeters
 - **function_generator** -- `FunctionGenerator`, the interface of the function
   generators
+- **generators** -- the bench's signal generators by name (`hp8663a`,
+  `rssmb100a`), as `--siggen` takes them
 - **hpgl** -- draws an instrument's HP-GL plot as SVG
 - **hp_33120a** -- HP 33120A function / arbitrary waveform generator, by SCPI
 - **hp_34401a** -- HP 34401A and Keysight 34461A multimeters, by SCPI

@@ -22,7 +22,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
-from ee_instruments import hp_436a, hp_8662a, rs_smb100a
+from ee_instruments import hp_436a
+from ee_instruments.generators import GENERATORS, HP_8663A, generator
 from ee_instruments.rf_sensor import (
     RF_SENSORS,
     CalPoint,
@@ -37,10 +38,6 @@ from ee_instruments.rf_sensor import (
 from ee_instruments.scpi import resource_manager
 from ee_instruments.signal_generator import SignalGenerator
 
-# --siggen names, as the run files name them.
-HP_8663A = "hp8663a"
-RS_SMB100A = "rssmb100a"
-SIGGENS = (HP_8663A, RS_SMB100A)
 # The power meter, as a run's settings name it.
 METER = "hp436a"
 # The columns of a run's CSV.
@@ -161,14 +158,6 @@ def _run_record(
     return record
 
 
-def _open_siggen(name: str) -> SignalGenerator:
-    if name == RS_SMB100A:
-        resource = rs_smb100a.DEFAULT_RESOURCE
-        return rs_smb100a.RhodeSchwarzSMB100A(resource_manager(resource), resource)
-    resource = hp_8662a.DEFAULT_RESOURCE
-    return hp_8662a.HP8663A(resource_manager(resource), resource)
-
-
 def _measure_levels(
     siggen: SignalGenerator,
     pm: hp_436a.HP436A,
@@ -216,7 +205,7 @@ def run(
     notes: str,
     out_dir: Path,
 ) -> int:
-    siggy = _open_siggen(siggy_name)
+    siggy = generator(siggy_name)
     levels_dBm, points = _plan(sensor_info, siggy)
 
     power_meter_resource = hp_436a.DEFAULT_RESOURCE
@@ -265,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="the sensor's file, in rf_sensors/sensors/",
     )
-    p.add_argument("--siggen", choices=SIGGENS, default=HP_8663A)
+    p.add_argument("--siggen", choices=GENERATORS, default=HP_8663A)
     p.add_argument(
         "--notes",
         default="",
