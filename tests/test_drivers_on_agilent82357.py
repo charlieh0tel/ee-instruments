@@ -7,6 +7,7 @@ from collections.abc import Iterator
 
 import pytest
 import pyvisa
+from fake_hp_8560e import Fake8560E
 from fake_scpi import FACTORY_TIMEBASE, FakeResource
 from pyvisa.resources import GPIBInstrument
 from pyvisa_agilent82357.adapter import DEFAULT_ADDRESS, MODEL_B
@@ -21,7 +22,6 @@ from pyvisa_agilent82357.testing import (
     FakeInstrument,
     installed,
 )
-from test_hp_8560e import Fake8560E
 from test_tic import IDN, Counter, like_these_counters
 
 from ee_instruments.hp_436a import HP436A

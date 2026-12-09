@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 import pyvisa
+from fake_hp_8560e import RESOURCE, Fake8560E
 from fake_scpi import FakeManager
-from test_hp_8560e import CHECKED, RESOURCE, Fake8560E
+from test_hp_8560e import CHECKED
 
 from ee_instruments import hp_8560e, phase_noise, phase_noise_file
 from ee_instruments.hp_8560e import HP8560E, TERMINATOR, TRACE_POINTS, own_noise
