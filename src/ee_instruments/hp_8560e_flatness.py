@@ -38,11 +38,11 @@ the nearest point's, which the table records) and adds the splitter's arm
 ratio (`splitter_dB()`: the analyzer's arm less the meter's, in dB, one
 ratio for every frequency or linear between a table's), which gives the
 level at the analyzer's input.  The error is that less the analyzer's
-reading; one beyond `MAX_ERROR_DB` raises, as a cable or a setting gone
-wrong would make it.  The DAC words correct each error less the error at
-300 MHz (entry 13), whose word so stays as it is: the level there is
-the reference level calibration's (RLCAL), adjusted on the 300 MHz
-calibrator.  `flatness_image()` writes the new DAC words into a
+reading.  The DAC words correct each error less the error at 300 MHz
+(entry 13), whose word so stays as it is: the level there is the
+reference level calibration's (RLCAL), adjusted on the 300 MHz
+calibrator.  A relative error beyond `MAX_ERROR_DB` raises, as a cable or
+a setting gone wrong would make it.  `flatness_image()` writes the new DAC words into a
 copy of the image and stores its checksum; `verify()` raises
 `ImageError` unless the checksum recomputes and only the 8560E's entries
 and the checksum differ.
@@ -127,7 +127,8 @@ USED = range(TABLE_ADDRESS, TABLE_ADDRESS + len(FREQUENCIES_HZ) * ENTRY_BYTES)
 CHANGEABLE = (USED, CHECKSUM)
 # What a DAC word can be.
 DAC_RANGE = range(4096)
-# An error larger than this, dB, is taken for a fault of the setup.
+# An error less the error at REFERENCE_HZ larger than this, dB, is taken
+# for a fault of the setup.
 MAX_ERROR_DB = 3.0
 
 # The sweep at each frequency: span, attenuation, resolution bandwidth.
@@ -349,7 +350,8 @@ def reduce(
     error less the error at REFERENCE_HZ.
     Raises ImageError as check_image() or dump_serial() does; ValueError
     for an image of another serial number than the readings', readings not
-    at FREQUENCIES_HZ, in order, or an error beyond MAX_ERROR_DB."""
+    at FREQUENCIES_HZ, in order, or an error less the error at REFERENCE_HZ
+    beyond MAX_ERROR_DB."""
     check_image(image)
     if (dumped := dump_serial(image)) != serial_number:
         raise ValueError(
@@ -366,13 +368,15 @@ def reduce(
         ratio_dB = splitter_dB(splitter, reading.frequency_hz)
         input_dBm = corrected_dBm(reading.meter_dBm, factor.percent) + ratio_dB
         error_dB = input_dBm - reading.analyzer_dBm
-        if abs(error_dB) > MAX_ERROR_DB:
-            raise ValueError(
-                f"{reading.frequency_hz:g} Hz: error {error_dB:+.2f} dB, beyond"
-                f" {MAX_ERROR_DB:g} dB; check the setup"
-            )
         corrected.append((reading, factor, ratio_dB, input_dBm, error_dB))
     reference_dB = corrected[REFERENCE_ENTRY][-1]
+    for reading, *_, error_dB in corrected:
+        if abs(error_dB - reference_dB) > MAX_ERROR_DB:
+            raise ValueError(
+                f"{reading.frequency_hz:g} Hz: error {error_dB:+.2f} dB,"
+                f" {error_dB - reference_dB:+.2f} dB from 300 MHz's, beyond"
+                f" {MAX_ERROR_DB:g} dB; check the setup"
+            )
     slope = rf_gain_slope(image)
     return [
         Point(
