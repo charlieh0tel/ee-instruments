@@ -142,6 +142,13 @@ In `hp/`.
                              211-213, 2000, as reprinted by Advanced
                              Test Equipment Rentals.
                              SHA-256 46988a5a065d2d3ae755562c84e1bb006e18fd279988092468b69573775aa5f0.
+  8753d-data-sheet.pdf       "Network Analyzers 8753D", HP catalog
+                             pages: 8753D specifications, upgrade kits
+                             for the 8753A/B/C/D, 85044A/B
+                             transmission/reflection test sets; as
+                             reprinted by Axitest
+                             (www.axitest.com/wp-content/uploads/2026/11/keysight-8753d-fiche-technique.pdf).
+                             SHA-256 4f6d418b6c0890f5ac244b7b84c57850a7022bfa5312e4bbc35f6ca36aabba12.
   8560E_firmware_971024.bin  The program ROM of an HP 8560E spectrum
                              analyzer, firmware revision 971024 (REV?),
                              addresses 0x000000 to 0x17FFFF as its
