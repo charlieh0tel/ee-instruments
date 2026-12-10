@@ -116,6 +116,23 @@ In `hp/`.
                              component locations and schematics of the
                              analyzer's assemblies.
                              SHA-256 1c5f7bd6d126eba953183b2021aa8651529fdfa8462ac88af7fc6f12695a00a4.
+  08753-90421.pdf            "8753 Performance Upgrade Kit Option 000
+                             User's Guide Supplement", manual part
+                             number 08753-90421, January 1998, scanned,
+                             as keysight.com serves it (asset
+                             9018-40044).
+                             SHA-256 f0326ab4e31c6b75978bef0de4bf7f240e0e6d37593880172b195a1222a5c099.
+  85046-90001.pdf            "85046A/B S-Parameter Test Set Operating
+                             and Service Manual", manual part number
+                             85046-90001, April 1999, scanned, as
+                             keysight.com serves it (asset 9018-40801).
+                             The test set hp_8753a's TESS? reports.
+                             SHA-256 8a2e562b9d491fa39e68e61c41887b649fe7f2c1903fb741455148d3481d4bca.
+  85047-90001.pdf            "85047A S-Parameter Test Set Operating and
+                             Service Manual", manual part number
+                             85047-90001, July 1996, scanned, as
+                             keysight.com serves it (asset 9018-40541).
+                             SHA-256 fd5b6bbe1dd485dfd5cdb5c3d69ab71f4e3f6437de4f9051c6a69d856ddc3789.
   8662a-quick-reference-guide.pdf
                              "HP 8662A Synthesized Signal Generator
                              Quick Reference Guide", scanned.
