@@ -772,11 +772,79 @@ def test_cli_reduce_flatness_opens_nothing(
         )
         == 0
     )
-    new = (tmp_path / f"{NAME}_flatness_eerom.bin").read_bytes()
+    new = (tmp_path / f"{NAME}_flatness_reduced_eerom.bin").read_bytes()
     assert dac_words(new) == corrected()
-    assert (tmp_path / f"{NAME}_flatness_table.csv").exists()
-    assert (tmp_path / f"{NAME}_flatness_diff.csv").exists()
-    assert not (tmp_path / f"{NAME}_flatness_before_eerom.bin").exists()
+    assert (tmp_path / f"{NAME}_flatness_reduced_table.csv").exists()
+    assert (tmp_path / f"{NAME}_flatness_reduced_diff.csv").exists()
+    assert sorted(p.name for p in tmp_path.glob(f"{NAME}*")) == [
+        f"{NAME}_flatness_reduced_diff.csv",
+        f"{NAME}_flatness_reduced_eerom.bin",
+        f"{NAME}_flatness_reduced_table.csv",
+    ]
+
+
+def test_cli_reduce_flatness_is_not_stopped_by_a_measurement_of_the_day(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    flatness_cli(
+        monkeypatch,
+        Swept8560E(),
+        "measure-flatness",
+        "--out-dir",
+        str(tmp_path),
+        "--siggen",
+        "rssmb100a",
+        "--sensor",
+        str(sensor),
+    )
+    measured = {p: p.read_bytes() for p in tmp_path.glob(f"{NAME}*")}
+    assert len(measured) == 5
+    assert (
+        hp_8560e.main(
+            [
+                "reduce-flatness",
+                str(tmp_path / f"{NAME}_flatness_readings.csv"),
+                str(tmp_path / f"{NAME}_flatness_before_eerom.bin"),
+                "--out-dir",
+                str(tmp_path),
+                "--sensor",
+                str(sensor),
+            ]
+        )
+        == 0
+    )
+    # The measurement's files are as they were, and the reduction is the
+    # same.
+    assert all(path.read_bytes() == data for path, data in measured.items())
+    assert (tmp_path / f"{NAME}_flatness_reduced_eerom.bin").read_bytes() == (
+        measured[tmp_path / f"{NAME}_flatness_eerom.bin"]
+    )
+
+
+def test_cli_reduce_flatness_writes_over_nothing(tmp_path: Path) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    (tmp_path / "readings.csv").write_text(
+        readings_csv(readings(), serial_number=SERIAL)
+    )
+    (tmp_path / "dump.bin").write_bytes(DUMP)
+    (tmp_path / f"{NAME}_flatness_reduced_table.csv").write_text("kept")
+    with pytest.raises(FileExistsError, match="_flatness_reduced_table.csv"):
+        hp_8560e.main(
+            [
+                "reduce-flatness",
+                str(tmp_path / "readings.csv"),
+                str(tmp_path / "dump.bin"),
+                "--out-dir",
+                str(tmp_path),
+                "--sensor",
+                str(sensor),
+            ]
+        )
+    assert (tmp_path / f"{NAME}_flatness_reduced_table.csv").read_text() == "kept"
+    assert not (tmp_path / f"{NAME}_flatness_reduced_eerom.bin").exists()
 
 
 def test_cli_reduce_flatness_refuses_a_dump_with_a_bad_checksum(
@@ -802,7 +870,7 @@ def test_cli_reduce_flatness_refuses_a_dump_with_a_bad_checksum(
                 str(sensor),
             ]
         )
-    assert not (tmp_path / f"{NAME}_flatness_eerom.bin").exists()
+    assert not (tmp_path / f"{NAME}_flatness_reduced_eerom.bin").exists()
 
 
 def test_cli_reduce_flatness_refuses_a_dump_of_another_analyzer(

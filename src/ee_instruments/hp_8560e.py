@@ -94,7 +94,10 @@ the analyzer's memory: of the undocumented commands only `ZSETADDR` and
 `SER?` answers, and the memory read must hold the same.
 `reduce-flatness` computes the table, the image and the diff again from
 saved readings and a dump, named by the readings' serial number and
-today's date, and opens no analyzer; it refuses a dump whose serial
+today's date, with `_flatness_reduced` before the kind
+(`_flatness_reduced_table.csv`, `_flatness_reduced_eerom.bin`,
+`_flatness_reduced_diff.csv`) so that a measurement's files of the same
+day do not stop it, and opens no analyzer; it refuses a dump whose serial
 number is not the readings'.
 
 # The mass memory module
@@ -513,15 +516,24 @@ CAL_BACKUPS = Path(__file__).resolve().parents[2] / "cal_backups"
 # serial number and the date, then the kind of file.  "flatness" keeps the
 # names off dump-cal's.
 FLATNESS_PREFIX = "8560E_SN{serial_number}_{day:%Y%m%d}"
-# The kinds: the configuration memory read, the readings, the table, the
-# new image and its diff.
+# The kinds: the configuration memory read and the readings; then the
+# table, the new image and its diff, after MEASURED from measure-flatness
+# and after REDUCED from reduce-flatness, so that the one's files do not
+# stop the other's.
 DUMP_SUFFIX = "_flatness_before_eerom.bin"
 READINGS_SUFFIX = "_flatness_readings.csv"
-TABLE_SUFFIX = "_flatness_table.csv"
-IMAGE_SUFFIX = "_flatness_eerom.bin"
-DIFF_SUFFIX = "_flatness_diff.csv"
+MEASURED = "_flatness"
+REDUCED = "_flatness_reduced"
+TABLE_SUFFIX = "_table.csv"
+IMAGE_SUFFIX = "_eerom.bin"
+DIFF_SUFFIX = "_diff.csv"
 REDUCTION_SUFFIXES = (TABLE_SUFFIX, IMAGE_SUFFIX, DIFF_SUFFIX)
-MEASUREMENT_SUFFIXES = (DUMP_SUFFIX, READINGS_SUFFIX, *REDUCTION_SUFFIXES)
+MEASUREMENT_SUFFIXES = (
+    DUMP_SUFFIX,
+    READINGS_SUFFIX,
+    *(MEASURED + suffix for suffix in REDUCTION_SUFFIXES),
+)
+REDUCED_SUFFIXES = tuple(REDUCED + suffix for suffix in REDUCTION_SUFFIXES)
 # The model whose flatness table hp_8560e_flatness knows, as ID? starts.
 FLATNESS_MODEL = "HP8560E"
 # Undocumented commands: ZSETADDR sets an address, in decimal, and ZRDWR?
@@ -2135,8 +2147,9 @@ def _reduce_flatness(
     serial_number: str,
 ) -> None:
     """Reduce the readings of the analyzer of a serial number against the
-    image; write the table, then the new image and its diff once verified;
-    print each entry and a summary."""
+    image; write the table, then the new image and its diff once verified,
+    each named by `prefix` and its suffix; print each entry and a
+    summary."""
     points = hp_8560e_flatness.reduce(
         readings,
         serial_number=serial_number,
@@ -2224,7 +2237,13 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
         hp_8560e_flatness.readings_csv(readings, serial_number=serial_number),
         encoding="ascii",
     )
-    _reduce_flatness(prefix, readings, image, args, serial_number=serial_number)
+    _reduce_flatness(
+        _output(prefix, MEASURED),
+        readings,
+        image,
+        args,
+        serial_number=serial_number,
+    )
 
 
 def _reduceflatness(args: argparse.Namespace) -> None:
@@ -2239,9 +2258,9 @@ def _reduceflatness(args: argparse.Namespace) -> None:
     except ValueError as error:
         raise ValueError(f"{args.readings}: {error}") from error
     prefix = _flatness_prefix(args.out_dir, serial_number)
-    _check_outputs(prefix, REDUCTION_SUFFIXES)
+    _check_outputs(prefix, REDUCED_SUFFIXES)
     _reduce_flatness(
-        prefix,
+        _output(prefix, REDUCED),
         readings,
         args.dump.read_bytes(),
         args,
@@ -2622,7 +2641,7 @@ def main(argv: list[str] | None = None) -> int:
         default=CAL_BACKUPS,
         metavar="DIR",
         help="where it writes 8560E_SN<serial>_<yyyymmdd> followed by"
-        f" {', '.join(REDUCTION_SUFFIXES)}, the readings' serial number and"
+        f" {', '.join(REDUCED_SUFFIXES)}, the readings' serial number and"
         " today's date, none over a file there (default: cal_backups/)",
     )
     _flatness_arguments(verb)
