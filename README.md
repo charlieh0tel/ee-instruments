@@ -302,7 +302,10 @@ trigger window is derived, what was verified on the scope) and
     `uv run hp_8560e measure-flatness --siggen rssmb100a --sensor rf_sensors/sensors/8482A_SN2652A12432.toml --splitter 0`
   - `reduce-flatness READINGS DUMP --sensor FILE` computes the table,
     image and diff again from saved readings and a dump, without the
-    analyzer, named by the readings' serial number and today's date; the
+    analyzer, named by the readings' serial number and today's date,
+    `_flatness_reduced_table.csv`, `_flatness_reduced_eerom.bin` and
+    `_flatness_reduced_diff.csv`, so a measurement's files of the same
+    day do not stop it; the
     readings carry the analyzer's serial number, and a dump holding
     another is refused
 
