@@ -383,15 +383,42 @@ def test_reduce_refuses_readings_at_other_frequencies() -> None:
         )
 
 
-def test_reduce_refuses_an_error_beyond_the_limit() -> None:
-    with pytest.raises(ValueError, match=r"error \+3\.50 dB, beyond 3 dB"):
+def test_reduce_refuses_a_relative_error_beyond_the_limit() -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"error \+4\.00 dB, \+3\.50 dB from 300 MHz's, beyond 3 dB",
+    ):
         reduce(
-            readings(error_dB=3.5),
+            readings(error_dB=4.0, reference_error_dB=0.5),
             serial_number=SERIAL,
             image=DUMP,
             sensor=FLAT_SENSOR,
             splitter=[(0.0, 0.0)],
         )
+
+
+def test_reduce_takes_a_raw_error_beyond_the_limit_within_it_from_300_mhz() -> None:
+    """4 dB everywhere and 3.5 dB at 300 MHz: 0.5 dB relative, within."""
+    points = reduce(
+        readings(error_dB=4.0, reference_error_dB=3.5),
+        serial_number=SERIAL,
+        image=DUMP,
+        sensor=FLAT_SENSOR,
+        splitter=[(0.0, 0.0)],
+    )
+    assert points[0].error_dB == pytest.approx(4.0)
+    assert points[0].relative_error_dB == pytest.approx(0.5)
+
+
+def test_reduce_takes_a_relative_error_at_the_limit() -> None:
+    points = reduce(
+        readings(error_dB=-2.5, reference_error_dB=0.5),
+        serial_number=SERIAL,
+        image=DUMP,
+        sensor=FLAT_SENSOR,
+        splitter=[(0.0, 0.0)],
+    )
+    assert points[0].relative_error_dB == pytest.approx(-3.0)
 
 
 def test_the_table_s_readings_read_back() -> None:
