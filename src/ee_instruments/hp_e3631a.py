@@ -1,7 +1,7 @@
 """HP/Agilent/Keysight E3631A triple output DC power supply, by SCPI.
 
 Commands are from the user's guide, E3631-90002, chapter 4
-(third_party/keysight/); the ranges are its Table 4-1.
+(third_party/hp/); the ranges are its Table 4-1.
 
 The supply has three outputs: +6 V at 5 A, and +25 V and -25 V at 1 A,
 the two sharing a common.  `set_limits()` checks a voltage and a current

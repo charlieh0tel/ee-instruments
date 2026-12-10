@@ -6,7 +6,7 @@ Measurements Using the HP 8568A Spectrum Analyzer"
 (third_party/hp/5952-9350.pdf), of the direct spectrum chapter of HP's "RF &
 Microwave Phase Noise Measurement Seminar"
 (third_party/hp/phase-noise-measurement-seminar.pdf, pp. 24 to 35) and of the
-85671A Phase Noise Utility (third_party/keysight/85671-90010.pdf).  Prior art
+85671A Phase Noise Utility (third_party/hp/85671-90010.pdf).  Prior art
 on a PC: KE5FX's PN, http://www.ke5fx.com/gpib/pn.htm.
 
 # Method

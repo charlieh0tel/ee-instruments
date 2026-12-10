@@ -1,7 +1,7 @@
 """HP/Agilent 33120A 15 MHz function / arbitrary waveform generator, by SCPI.
 
 Commands are from the user's guide, 33120-90006, chapter 4
-(third_party/keysight/).
+(third_party/hp/).
 
 A `FunctionGenerator`.  `set_waveform()` checks the waveform against the limits
 below, then sends the output termination, the amplitude's unit and one

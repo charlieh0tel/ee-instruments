@@ -19,7 +19,7 @@ the scope running with the mask test on.  On a 4054A over the network
 `*OPC?` then answered.
 
 Commands are from the Keysight InfiniiVision 4000 X-Series Oscilloscopes
-Programmer's Guide (2025), third_party/keysight/.
+Programmer's Guide (2025), third_party/agilent/.
 
 # Testing
 
