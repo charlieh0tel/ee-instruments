@@ -1,7 +1,7 @@
 """HP/Agilent 8560E spectrum analyzer, 30 Hz to 2.9 GHz, by its own commands.
 
 Commands are from the 8560 E-Series and EC-Series user's guide, 08560-90158
-(third_party/keysight/): chapter 5, "Programming", and chapter 7, "Language
+(third_party/hp/): chapter 5, "Programming", and chapter 7, "Language
 Reference".  The analyzer does not speak SCPI.  A command is a mnemonic, a
 value with its unit and a semicolon (`CF 300000000.0HZ;`); a query is the
 mnemonic and `?` (`CF?;`), answered with a number or a keyword.  One command
@@ -103,7 +103,7 @@ number is not the readings'.
 # The mass memory module
 
 An HP 85620A mass memory module on the rear connector adds commands
-(its manual, 85620-90041, third_party/keysight/, chapter 4), among them
+(its manual, 85620-90041, third_party/hp/, chapter 4), among them
 those that store what the user defines in its battery-backed RAM, 128 KiB
 (p. 4-6).  Every method here for the module first sends `MSDEV MEM;`
 (p. 4-127), which selects the module's memory, not its card, and raises
