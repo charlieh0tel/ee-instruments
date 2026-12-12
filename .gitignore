@@ -7,3 +7,4 @@ incoming
 .claude/worktrees/
 tmp/
 site/
+logs/

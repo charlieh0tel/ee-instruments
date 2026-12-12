@@ -1,0 +1,261 @@
+"""tiny_pfa against a fake console replaying the bench unit's replies."""
+
+import csv
+import datetime
+import io
+from pathlib import Path
+
+import pytest
+
+from ee_instruments import tiny_pfa
+from ee_instruments.tiny_pfa import (
+    BadLine,
+    LineClock,
+    Reading,
+    TinyPfa,
+    TinyPfaError,
+    parse_line,
+)
+
+# The bench unit's `log usb` echo and its first 30 lines, as sent.
+LOG_USB = (Path(__file__).parent / "tiny_pfa" / "log_usb.bin").read_bytes()
+
+# The bench unit's replies (v1.2.00-234-g8d2dc65), by command, without echo
+# and prompt.
+REPLIES = {
+    "version": "v1.2.00-234-g8d2dc65",
+    "tau": "usage: tau {time(s)}\r\ncurrent: 0.100",
+    "decimation": "usage: decimation {factor}\r\ncurrent: 2",
+    "sweep": "10000000 10000000 101",
+    "log": "usage: log {phase|unwrapped|frequency|off|usb}\r\ncurrent: unwrapped off",
+    "mode": "usage: mode {normal|bulk|audio|pn}\r\ncurrent: normal",
+    "decimation 10": "",
+    "tau 0.1": "",
+    "sweep 10000000 10000000": "",
+    "log unwrapped": "",
+    "log usb": "",
+    "log off": "",
+    "decimation x": "usage: decimation {factor}\r\ncurrent: 2",
+}
+TAU_S = 0.1
+
+
+class FakePort:
+    """A console: each command written queues its echo, reply and prompt."""
+
+    def __init__(self, replies: dict[str, str], pending: bytes = b"") -> None:
+        self.replies = replies
+        self.buffer = bytearray(pending)
+        self.sent: list[str] = []
+        self.closed = False
+
+    def write(self, data: bytes, /) -> int:
+        text = data.decode().rstrip("\r")
+        self.sent.append(text)
+        reply = self.replies.get(text, f"{text}?")
+        self.buffer += text.encode() + b"\r\n"
+        if reply:
+            self.buffer += reply.encode() + b"\r\n"
+        self.buffer += b"ch> "
+        return len(data)
+
+    def read_until(self, expected: bytes = b"\n", size: int | None = None) -> bytes:
+        end = self.buffer.find(expected)
+        cut = len(self.buffer) if end < 0 else end + len(expected)
+        out = bytes(self.buffer[:cut])
+        del self.buffer[:cut]
+        return out
+
+    def readline(self, size: int = -1, /) -> bytes:
+        return self.read_until(b"\n")
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_parse_line_takes_the_first_line_after_the_prompt() -> None:
+    assert parse_line("ch> 4.609060585498809e-08 ChA") == Reading(
+        "ChA", 4.609060585498809e-08
+    )
+
+
+@pytest.mark.parametrize(
+    "line", ["", "ch> ", "log usb", "4.6e-08", "4.6e-08 chA", "x ChA"]
+)
+def test_parse_line_refuses_what_is_not_a_reading(line: str) -> None:
+    with pytest.raises(BadLine):
+        parse_line(line)
+
+
+def test_command_strips_echo_and_prompt() -> None:
+    assert TinyPfa(FakePort(REPLIES)).version() == "v1.2.00-234-g8d2dc65"
+
+
+def test_command_skips_log_lines_before_the_echo() -> None:
+    port = FakePort(REPLIES, pending=b"4.6e-08 ChA\r\n4.7e-08 ChA\r\n")
+    TinyPfa(port).stop_log()
+    assert port.sent == ["log off"]
+    assert port.buffer == b""
+
+
+def test_an_unknown_command_raises() -> None:
+    with pytest.raises(TinyPfaError, match="refused"):
+        TinyPfa(FakePort(REPLIES)).command("bogus")
+
+
+def test_a_setter_given_a_bad_argument_raises() -> None:
+    with pytest.raises(TinyPfaError, match="refused"):
+        TinyPfa(FakePort(REPLIES)).set("decimation x")
+
+
+def test_settings_reads_each_current_value() -> None:
+    assert TinyPfa(FakePort(REPLIES)).settings() == {
+        "tau": "0.100",
+        "decimation": "2",
+        "sweep": "10000000 10000000 101",
+        "log": "unwrapped off",
+        "mode": "normal",
+    }
+
+
+def test_settings_leaves_out_one_the_firmware_lacks(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    replies = {k: v for k, v in REPLIES.items() if k != "mode"}
+    assert "mode" not in TinyPfa(FakePort(replies)).settings()
+    assert "setting mode not read" in caplog.text
+
+
+def test_configure_sends_every_setting_then_start_log_starts_it() -> None:
+    port = FakePort(REPLIES)
+    pfa = TinyPfa(port)
+    pfa.configure(tau_s=TAU_S, decimation=10, frequency_hz=10e6)
+    pfa.start_log()
+    assert port.sent == [
+        "decimation 10",
+        "tau 0.1",
+        "sweep 10000000 10000000",
+        "log unwrapped",
+        "log usb",
+    ]
+
+
+@pytest.mark.parametrize("command", ["log usb", "log off"])
+def test_a_log_line_before_the_prompt_is_dropped(command: str) -> None:
+    # Seen on the bench unit after both.
+    replies = REPLIES | {command: "5.911893844604492e-08 ChA"}
+    TinyPfa(FakePort(replies)).set(command)
+
+
+def test_start_log_refuses_another_reply() -> None:
+    replies = REPLIES | {"log usb": "usage: log {phase}"}
+    with pytest.raises(TinyPfaError, match="refused"):
+        TinyPfa(FakePort(replies)).start_log()
+
+
+def _clock_results(times: list[float]) -> list[int]:
+    clock = LineClock(TAU_S)
+    return [clock.line(t) for t in times]
+
+
+def test_line_clock_finds_no_gap_on_steady_lines() -> None:
+    assert not any(_clock_results([i * TAU_S for i in range(1000)]))
+
+
+def test_line_clock_finds_no_gap_in_a_late_batch() -> None:
+    # Lines 10-14 held up 0.4 s, then delivered together.
+    times = (
+        [i * TAU_S for i in range(10)] + [1.4] * 5 + [i * TAU_S for i in range(15, 40)]
+    )
+    assert not any(_clock_results(times))
+
+
+def test_line_clock_counts_missing_lines_after_its_hold() -> None:
+    # Lines 10-14 lost.
+    times = [i * TAU_S for i in range(10)] + [i * TAU_S for i in range(15, 60)]
+    results = _clock_results(times)
+    assert sum(results) == 5
+    hold_lines = round(LineClock.HOLD_S / TAU_S)
+    assert results.index(5) == 10 + hold_lines
+
+
+def test_line_clock_counts_the_time_since_the_last_line_on_resume() -> None:
+    clock = LineClock(TAU_S)
+    for i in range(10):
+        clock.line(i * TAU_S)
+    clock.resume()
+    assert clock.line(0.9 + 3.0) == 29
+    assert clock.line(0.9 + 3.1) == 0
+
+
+def _record(
+    port: FakePort, line_times: list[float], *, lines: int
+) -> list[dict[str, str]]:
+    """Record until `lines` rows of readings, line k arriving at
+    line_times[k]."""
+    out = io.StringIO()
+    writer = csv.DictWriter(out, tiny_pfa.COLUMNS)
+    writer.writeheader()
+    ticks = iter([line_times[0], *line_times])
+    utc = datetime.datetime(2026, 12, 12, 22, 0, tzinfo=datetime.UTC)
+    tiny_pfa.record(
+        TinyPfa(port),
+        writer,
+        out,
+        LineClock(TAU_S),
+        now=lambda: next(ticks),
+        utc_now=lambda: utc,
+        max_lines=lines,
+    )
+    return list(csv.DictReader(io.StringIO(out.getvalue())))
+
+
+def test_record_writes_the_capture_with_the_echo_skipped() -> None:
+    # The echo, then 29 readings.
+    rows = _record(
+        FakePort(REPLIES, pending=LOG_USB),
+        [i * TAU_S for i in range(30)],
+        lines=29,
+    )
+    assert len(rows) == 29
+    assert rows[0] == {
+        "utc": "2026-12-12T22:00:00.000000Z",
+        "monotonic_s": "0.100000",
+        "channel": "ChA",
+        "phase_s": "4.609060585498809e-08",
+        "missing": "",
+    }
+
+
+def test_record_skips_a_bad_line_and_writes_a_gap_row(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    sent = [i for i in range(60) if not 20 <= i < 25]
+    lines = [f"{4.6e-8 + i * 1e-12!r} ChA\r\n" for i in sent]
+    lines[5] = "garbage\r\n"
+    rows = _record(
+        FakePort(REPLIES, pending="".join(lines).encode()),
+        [i * TAU_S for i in sent],
+        lines=len(sent) - 1,
+    )
+    # The bad line counts as missing with the five lost.
+    assert [r["missing"] for r in rows if r["missing"]] == ["6"]
+    assert len([r for r in rows if r["channel"]]) == len(sent) - 1
+    assert "not a log line: 'garbage'" in caplog.text
+    assert "gap: 6 lines missing" in caplog.text
+
+
+def test_write_header_records_firmware_and_settings() -> None:
+    out = io.StringIO()
+    tiny_pfa.write_header(
+        out,
+        path="/dev/null",
+        version="v1",
+        info="Board: tinyPFA\nSynthesizer: Si5351? (00 00 00 00)",
+        settings={"tau": "0.100"},
+    )
+    text = out.getvalue()
+    assert "# version: v1\n" in text
+    assert "# info: Synthesizer: Si5351? (00 00 00 00)\n" in text
+    assert "# tau: 0.100\n" in text
+    assert "# sign: not checked" in text
