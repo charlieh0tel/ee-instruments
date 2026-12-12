@@ -199,6 +199,8 @@ firmware, the board numbering and the timeouts.
 - **keysight_mso_grab** -- a screenshot from the scope's web interface,
   to stdout; it takes a hostname, not a VISA resource:
   `uv run keysight_mso_grab [host] > screen.png`
+- **keysight_mso_serial** -- the RX and TX packets in a serial decode the
+  scope's Lister saved as CSV: `uv run keysight_mso_serial scope_0.csv`
 - **canfd_eye_test** -- a CAN FD eye-diagram mask test at any nominal and
   data bit rate (Keysight ships masks for 500k/4-10M only); writes `.msk`
   files, or with `--scope` loads the mask and runs the test
