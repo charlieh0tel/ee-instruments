@@ -1,0 +1,506 @@
+"""tinyPFA phase/frequency analyzer (Erik Kaashoek's firmware on nanoVNA-H4
+hardware), by its USB serial console; command `tiny_pfa`.
+
+The console echoes each command, prints its reply and ends with the prompt
+`ch> `.  A command it does not know is echoed back with `?`; a setter given a
+bad argument prints its usage.  Either raises `TinyPfaError`.  Given no
+argument, `tau`, `decimation`, `log` and `mode` print their usage and a
+`current:` line, and `sweep` prints its start, stop and points.
+
+`log unwrapped` then `log usb` streams one line per tau, the unwrapped phase
+in seconds and a channel tag: `4.609060585498809e-08 ChA`.  The line carries
+no sequence number and no device time, so `LineClock` finds missing lines
+from the host's monotonic clock.  Which input's phase leads, and so the
+sign, is not checked.
+
+A power cycle sets decimation back to 2; `log` sets every setting it depends
+on each time it opens the port.
+"""
+
+import argparse
+import csv
+import datetime
+import logging
+import re
+import sys
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol, TextIO
+
+import serial
+import serial.tools.list_ports
+
+from ee_instruments.units import arguments, si_number
+
+logger = logging.getLogger(__name__)
+
+# The bench's tinyPFA.
+DEFAULT_PORT = "/dev/serial/by-id/usb-nanovna.com_tinyPFA_400-if00"
+# The console's speed; a USB CDC port ignores it.
+BAUD_RATE = 115200
+PROMPT = b"ch> "
+LINE_END = b"\r\n"
+# How long a command's reply may take.
+COMMAND_TIMEOUT_S = 2.0
+# What `log` sets.
+DEFAULT_TAU_S = 0.1
+DEFAULT_DECIMATION = 10
+DEFAULT_FREQUENCY_HZ = 10e6
+# What the device logs: unwrapped phase, in seconds.
+LOG_QUANTITY = "unwrapped"
+# A read with no line for this long is reported on stderr.
+LINE_TIMEOUT_S = 5.0
+# How long to wait before reopening a port that went away.
+REOPEN_DELAY_S = 5.0
+# The settings read back into a log's header, each a command that prints its
+# value when given no argument.
+SETTING_COMMANDS = ("tau", "decimation", "sweep", "log", "mode")
+# A log line: optional prompt (the first line follows `log usb`'s), the
+# phase in seconds, the channel tag.
+LOG_LINE = re.compile(r"^(?:ch> )?([-+0-9.eE]+) (Ch[A-Z])$")
+# A value line in a no-argument reply.
+CURRENT = re.compile(r"^current: (.*)$", re.MULTILINE)
+# The log's columns: host UTC, host monotonic seconds, channel tag, phase in
+# seconds, and on a gap row only, the number of lines missing.
+COLUMNS = ("utc", "monotonic_s", "channel", "phase_s", "missing")
+# A log file's name: its start time in UTC.
+LOG_NAME = "tiny_pfa_{:%Y%m%dT%H%M%SZ}.csv"
+DEFAULT_OUT_DIR = Path("logs")
+# What `analyze` averages each side of a frequency step.
+DEFAULT_STEP_WINDOW_S = 100.0
+
+
+class TinyPfaError(Exception):
+    """The tinyPFA refused a command, or did not answer."""
+
+
+class BadLine(ValueError):
+    """A log line that is not a phase and a channel tag."""
+
+
+class Port(Protocol):
+    """What TinyPfa uses of a serial.Serial."""
+
+    def write(self, data: bytes, /) -> int | None: ...
+
+    def read_until(self, expected: bytes = ..., size: int | None = ...) -> bytes: ...
+
+    def readline(self, size: int = ..., /) -> bytes: ...
+
+    def close(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class Reading:
+    """One log line: the channel tag and the phase, in seconds."""
+
+    channel: str
+    phase_s: float
+
+
+def parse_line(line: str) -> Reading:
+    """A log line, without its line end, as a Reading; BadLine if it is not
+    one."""
+    match = LOG_LINE.match(line)
+    if match is None:
+        raise BadLine(f"not a log line: {line!r}")
+    try:
+        phase_s = float(match.group(1))
+    except ValueError as error:
+        raise BadLine(f"not a log line: {line!r}") from error
+    return Reading(channel=match.group(2), phase_s=phase_s)
+
+
+def current(reply: str) -> str:
+    """The value a no-argument reply's `current:` line gives."""
+    match = CURRENT.search(reply)
+    if match is None:
+        raise TinyPfaError(f"no current value in {reply!r}")
+    return match.group(1)
+
+
+class TinyPfa:
+    """The tinyPFA's console."""
+
+    def __init__(self, port: Port) -> None:
+        self._port = port
+
+    @classmethod
+    def open(cls, path: str) -> "TinyPfa":
+        return cls(serial.Serial(path, BAUD_RATE, timeout=COMMAND_TIMEOUT_S))
+
+    def close(self) -> None:
+        self._port.close()
+
+    def __enter__(self) -> "TinyPfa":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def command(self, text: str) -> str:
+        """Send a command; its reply, without the echo and the prompt.  Log
+        lines, which may come before the echo and before the prompt while the
+        USB log runs, are dropped."""
+        echo = text.encode() + LINE_END
+        self._port.write(text.encode() + b"\r")
+        before = self._port.read_until(echo)
+        if not before.endswith(echo):
+            raise TinyPfaError(f"{text!r}: no echo, got {before!r}")
+        reply = self._port.read_until(PROMPT)
+        if not reply.endswith(PROMPT):
+            raise TinyPfaError(f"{text!r}: no prompt, got {reply!r}")
+        text_reply = reply[: -len(PROMPT)].decode("ascii", "replace")
+        result = "\n".join(
+            line for line in text_reply.splitlines() if not LOG_LINE.match(line)
+        ).rstrip()
+        if result == f"{text}?" or (result.startswith("usage:") and " " in text):
+            raise TinyPfaError(f"{text!r}: refused: {result!r}")
+        return result
+
+    def set(self, text: str) -> None:
+        """Send a setting command, which replies with nothing."""
+        reply = self.command(text)
+        if reply:
+            raise TinyPfaError(f"{text!r}: refused: {reply!r}")
+
+    def version(self) -> str:
+        return self.command("version")
+
+    def info(self) -> str:
+        return self.command("info")
+
+    def settings(self) -> dict[str, str]:
+        """Each of SETTING_COMMANDS's values; one the firmware does not have
+        is left out and reported on stderr."""
+        values = {}
+        for name in SETTING_COMMANDS:
+            try:
+                reply = self.command(name)
+            except TinyPfaError as error:
+                logger.warning("setting %s not read: %s", name, error)
+                continue
+            values[name] = current(reply) if name != "sweep" else reply
+        return values
+
+    def configure(self, *, tau_s: float, decimation: int, frequency_hz: float) -> None:
+        """Set what a log depends on."""
+        hz = round(frequency_hz)
+        self.set(f"decimation {decimation}")
+        self.set(f"tau {tau_s:g}")
+        self.set(f"sweep {hz} {hz}")
+        self.set(f"log {LOG_QUANTITY}")
+
+    def start_log(self) -> None:
+        """Start the USB log; replies to commands are mixed with its lines
+        until stop_log()."""
+        self.set("log usb")
+
+    def stop_log(self) -> None:
+        self.set("log off")
+
+    def lines(self) -> Iterator[str | None]:
+        """The log's lines without line ends; None for a read that timed
+        out."""
+        while True:
+            raw = self._port.readline()
+            if not raw.endswith(b"\n"):
+                if raw:
+                    logger.warning("partial line dropped: %r", raw)
+                yield None
+                continue
+            yield raw.decode("ascii", "replace").rstrip("\r\n")
+
+
+class LineClock:
+    """Finds missing log lines from when lines arrive.
+
+    The device sends a line every tau.  The count of lines received is
+    compared with the time since a baseline: a deficit over GAP_LINES that
+    lasts HOLD_S is a gap of that many lines, and starts a new baseline.  The
+    hold lets the USB link deliver a late batch without a false gap.  An
+    excess over GAP_LINES (the host's and the device's clocks drifting apart,
+    one line a day or so) only starts a new baseline.
+    """
+
+    GAP_LINES = 1.5
+    HOLD_S = 2.0
+
+    def __init__(self, tau_s: float) -> None:
+        self._tau_s = tau_s
+        # The baseline's time, and lines received since.
+        self._start_s: float | None = None
+        self._count = 0
+        # When the deficit went over GAP_LINES, if it is over.
+        self._over_since_s: float | None = None
+        # The last line's time, for resume().
+        self._last_s: float | None = None
+        self._resumed = False
+
+    def resume(self) -> None:
+        """The port was reopened: the next line's gap is the time since the
+        last line."""
+        self._resumed = True
+
+    def line(self, now_s: float) -> int:
+        """A line arrived at now_s; the number of lines missing before it."""
+        if self._resumed and self._last_s is not None:
+            missing = max(round((now_s - self._last_s) / self._tau_s) - 1, 0)
+            self._resumed = False
+            self._rebase(now_s)
+            return missing
+        self._last_s = now_s
+        if self._start_s is None:
+            self._rebase(now_s)
+            return 0
+        self._count += 1
+        deficit = (now_s - self._start_s) / self._tau_s - self._count
+        if deficit < -self.GAP_LINES:
+            logger.warning("%.1f lines more than expected; new baseline", -deficit)
+            self._rebase(now_s)
+            return 0
+        if deficit <= self.GAP_LINES:
+            self._over_since_s = None
+            return 0
+        if self._over_since_s is None:
+            self._over_since_s = now_s
+            return 0
+        if now_s - self._over_since_s < self.HOLD_S:
+            return 0
+        self._rebase(now_s)
+        return round(deficit)
+
+    def _rebase(self, now_s: float) -> None:
+        self._start_s = now_s
+        self._count = 0
+        self._over_since_s = None
+        self._last_s = now_s
+
+
+def _utc(now: datetime.datetime) -> str:
+    return now.isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def usb_serial(path: str) -> str | None:
+    """The USB serial number of the port at path, if it has one."""
+    device = str(Path(path).resolve())
+    for port in serial.tools.list_ports.comports():
+        if port.device == device:
+            serial_number: str | None = port.serial_number
+            return serial_number
+    return None
+
+
+def write_header(
+    out: TextIO, *, path: str, version: str, info: str, settings: dict[str, str]
+) -> None:
+    """The log's `#` comment lines: firmware, info, settings read back."""
+    out.write("# tinyPFA unwrapped phase log\n")
+    out.write(f"# port: {path}\n")
+    out.write(f"# usb serial: {usb_serial(path)}\n")
+    out.write(f"# version: {version}\n")
+    for line in info.splitlines():
+        out.write(f"# info: {line}\n")
+    for name, value in settings.items():
+        out.write(f"# {name}: {value}\n")
+    out.write(
+        "# sign: not checked; which input's phase leads is not known\n"
+        "# missing: lines inferred lost from the host's monotonic clock\n"
+    )
+
+
+def record(
+    pfa: TinyPfa,
+    writer: "csv.DictWriter[str]",
+    out: TextIO,
+    clock: LineClock,
+    *,
+    now: Callable[[], float] = time.monotonic,
+    utc_now: Callable[[], datetime.datetime] = lambda: datetime.datetime.now(
+        datetime.UTC
+    ),
+    max_lines: int | None = None,
+) -> None:
+    """Write pfa's log lines to writer, flushing out after each, until
+    max_lines are written (forever if None).  A line that is not a reading
+    is reported on stderr and skipped; the clock then counts it missing."""
+    written = 0
+    quiet_since_s = now()
+    for line in pfa.lines():
+        now_s = now()
+        if line is None:
+            if now_s - quiet_since_s >= LINE_TIMEOUT_S:
+                logger.warning("no log line for %.0f s", now_s - quiet_since_s)
+                quiet_since_s = now_s
+            continue
+        quiet_since_s = now_s
+        try:
+            reading = parse_line(line)
+        except BadLine as error:
+            logger.warning("%s", error)
+            continue
+        utc = _utc(utc_now())
+        monotonic_s = f"{now_s:.6f}"
+        missing = clock.line(now_s)
+        if missing:
+            logger.warning("gap: %d lines missing before %s", missing, utc)
+            writer.writerow(
+                {"utc": utc, "monotonic_s": monotonic_s, "missing": missing}
+            )
+        writer.writerow(
+            {
+                "utc": utc,
+                "monotonic_s": monotonic_s,
+                "channel": reading.channel,
+                "phase_s": repr(reading.phase_s),
+            }
+        )
+        out.flush()
+        written += 1
+        if max_lines is not None and written >= max_lines:
+            return
+
+
+def _identify(args: argparse.Namespace) -> None:
+    with TinyPfa.open(args.port) as pfa:
+        print(pfa.version())
+        print(pfa.info())
+
+
+def _status(args: argparse.Namespace) -> None:
+    with TinyPfa.open(args.port) as pfa:
+        for name, value in pfa.settings().items():
+            print(f"{name}: {value}")
+
+
+def _open_configured(args: argparse.Namespace, *, start: bool) -> TinyPfa:
+    pfa = TinyPfa.open(args.port)
+    try:
+        pfa.configure(
+            tau_s=args.tau, decimation=args.decimation, frequency_hz=args.frequency
+        )
+        if start:
+            pfa.start_log()
+    except (TinyPfaError, serial.SerialException):
+        pfa.close()
+        raise
+    return pfa
+
+
+def _log(args: argparse.Namespace) -> None:
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    path = args.out_dir / LOG_NAME.format(datetime.datetime.now(datetime.UTC))
+    clock = LineClock(args.tau)
+    with path.open("x", newline="") as out:
+        pfa = _open_configured(args, start=False)
+        write_header(
+            out,
+            path=args.port,
+            version=pfa.version(),
+            info=pfa.info(),
+            settings=pfa.settings(),
+        )
+        writer = csv.DictWriter(out, COLUMNS)
+        writer.writeheader()
+        print(path, file=sys.stderr)
+        try:
+            pfa.start_log()
+            while True:
+                try:
+                    record(pfa, writer, out, clock)
+                except serial.SerialException as error:
+                    logger.warning("port lost: %s; reopening", error)
+                    pfa.close()
+                    clock.resume()
+                    pfa = _reopen(args)
+        except KeyboardInterrupt:
+            logger.info("interrupted")
+        finally:
+            try:
+                pfa.stop_log()
+            except (TinyPfaError, serial.SerialException) as error:
+                logger.error("log not turned off: %s; run log-off", error)
+            pfa.close()
+
+
+def _reopen(args: argparse.Namespace) -> TinyPfa:
+    """Open and configure the port, retrying until it comes back."""
+    while True:
+        time.sleep(REOPEN_DELAY_S)
+        try:
+            return _open_configured(args, start=True)
+        except (TinyPfaError, serial.SerialException) as error:
+            logger.warning("reopen failed: %s", error)
+
+
+def _log_off(args: argparse.Namespace) -> None:
+    with TinyPfa.open(args.port) as pfa:
+        pfa.stop_log()
+
+
+def _analyze(args: argparse.Namespace) -> None:
+    from ee_instruments import tiny_pfa_analysis  # noqa: PLC0415
+
+    tiny_pfa_analysis.analyze(
+        args.log, step_window_s=args.step_window, timezone=args.timezone
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    parser = argparse.ArgumentParser(
+        description="A tinyPFA phase/frequency analyzer, by its USB serial console."
+    )
+    parser.add_argument(
+        "--port", default=DEFAULT_PORT, help=f"serial port (default {DEFAULT_PORT})"
+    )
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print the version and info")
+    verb.set_defaults(act=_identify)
+    verb = verbs.add_parser(
+        "status", help="print tau, decimation, sweep, log and mode as set"
+    )
+    verb.set_defaults(act=_status)
+    verb = verbs.add_parser(
+        "log",
+        help="set tau, decimation and frequency, start the USB log of unwrapped"
+        " phase and write it to a CSV until interrupted; turns the log off at"
+        " the end",
+    )
+    verb.add_argument("--tau", type=si_number, default=DEFAULT_TAU_S, metavar="S")
+    verb.add_argument("--decimation", type=int, default=DEFAULT_DECIMATION)
+    verb.add_argument(
+        "--frequency", type=si_number, default=DEFAULT_FREQUENCY_HZ, metavar="HZ"
+    )
+    verb.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
+    verb.set_defaults(act=_log)
+    verb = verbs.add_parser("log-off", help="stop the USB log")
+    verb.set_defaults(act=_log_off)
+    verb = verbs.add_parser(
+        "analyze",
+        help="plot a log's phase, frequency and ADEV, MDEV and TDEV; write"
+        " the deviations and the steps found as CSV, beside the log",
+    )
+    verb.add_argument("log", type=Path)
+    verb.add_argument(
+        "--step-window",
+        type=si_number,
+        default=DEFAULT_STEP_WINDOW_S,
+        metavar="S",
+        help="averaging time each side of a frequency step"
+        f" (default {DEFAULT_STEP_WINDOW_S:g})",
+    )
+    verb.add_argument(
+        "--timezone",
+        help="an IANA time zone; adds each step's local time",
+    )
+    verb.set_defaults(act=_analyze)
+    args = parser.parse_args(arguments(argv))
+    args.act(args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -102,6 +102,10 @@ to check is in `docs/testing/<module>.md`.
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface of the swept
   analyzers
 - **tic** -- `TimeIntervalCounter`, the base of the time-interval counters
+- **tiny_pfa** -- tinyPFA phase/frequency analyzer, by its USB serial
+  console; command `tiny_pfa`
+- **tiny_pfa_analysis** -- a tinyPFA log's phase, frequency, ADEV, MDEV,
+  TDEV and steps
 - **touchstone** -- writes Touchstone `.s1p` and `.s2p` files
 - **units** -- scale factors between units of time; `si_number`, the
   argparse type of a number with an SI prefix; `arguments`, the command
@@ -182,6 +186,21 @@ firmware, the board numbering and the timeouts.
   `uv run hp_5334 configure time-interval --level-a 1 --level-b 1
   --impedance-a 50 --impedance-b 50`, then
   `uv run hp_5334 read --count 10 --timeout 5`
+
+### Phase analyzer
+
+- **tiny_pfa** -- a tinyPFA (`--port`, by default the bench's
+  `/dev/serial/by-id/` path): `identify`, `status`, `log`, `log-off`,
+  `analyze LOG`.  `log` sets decimation, tau and frequency (by default 10,
+  0.1 s and 10 MHz), logs unwrapped phase over USB and writes it, one row
+  per line with host UTC and monotonic time, to `logs/` (gitignored) until
+  interrupted; then it turns the log off.  A gap row gives the lines missing,
+  found from the host's monotonic clock; a lost port is reopened and set up
+  again.  `analyze` (the `adev` extra: `uv sync --extra adev`) writes, beside
+  the log, plots of phase, frequency, ADEV with MDEV, and TDEV, out to a
+  tenth of the run; the deviations as CSV; and the phase and frequency steps
+  found, with UTC and, given `--timezone`, local time.  Run `log` in tmux:
+  `uv run tiny_pfa log`, then `uv run tiny_pfa analyze logs/FILE.csv`
 
 ### Power supply
 

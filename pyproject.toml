@@ -21,6 +21,8 @@ dependencies = [
     "pyvisa-py>=0.8.1,<0.9",
     # usb488_link imports usb.core, for USBError and USBTimeoutError.
     "pyusb>=1.3.1",
+    # tiny_pfa talks to the tinyPFA's USB serial console.
+    "pyserial>=3.5",
 ]
 
 # Each extra is what one module needs beyond the core drivers.
@@ -29,6 +31,9 @@ dependencies = [
 grab = ["beautifulsoup4", "requests"]
 # rf_sensors/runs/, and phase_noise.plot() (matplotlib alone).
 plot = ["matplotlib", "pandas", "pyarrow"]
+# tiny_pfa analyze: ADEV and MDEV, and its plots.  allantools 2024.6 also
+# installs pytest, numpydoc and Sphinx.
+adev = ["allantools>=2024.6", "matplotlib"]
 
 [project.scripts]
 cal_rf_sensor = "ee_instruments.cal_rf_sensor:main"
@@ -47,6 +52,7 @@ keysight_mso_grab = "ee_instruments.keysight_mso_grab:main"
 keysight_mso_serial = "ee_instruments.keysight_mso_serial:main"
 measure_power = "ee_instruments.measure_power:main"
 tic_setup = "ee_instruments.tic_setup:main"
+tiny_pfa = "ee_instruments.tiny_pfa:main"
 
 [build-system]
 requires = ["uv_build>=0.13.2,<0.14"]
@@ -56,7 +62,7 @@ build-backend = "uv_build"
 # The extras are here so `uv sync` installs every module's dependencies for
 # development and the import tests.
 dev = [
-    "ee-instruments[grab,plot]",
+    "ee-instruments[adev,grab,plot]",
     "mypy>=2.4.1",
     "pdoc>=16.0.0",
     "pre-commit",
