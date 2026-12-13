@@ -15,9 +15,11 @@ on a PC: KE5FX's PN, http://www.ke5fx.com/gpib/pn.htm.
 and dBm.  It finds the carrier near the frequency given with positive-peak
 sweeps over narrowing spans (`SEARCH_SPANS_HZ`), the first at the highest
 reference level, and takes the last one's peak as the carrier's frequency and
-level.  The attenuation is then fixed, the least step that keeps the carrier
-at or below `MAX_MIXER_DBM` at the mixer and no less than
-`MIN_ATTENUATION_DB`.
+level.  The search is at the analyzer's coupled attenuation, then at the
+least step that keeps the carrier at or below `MAX_MIXER_DBM` at the mixer
+and no less than `MIN_ATTENUATION_DB`, whatever attenuation is given.  The
+attenuation is then fixed: the one given, refused if it puts the carrier
+above `MAX_MIXER_DBM` at the mixer, or that least step.
 
 Each decade of offset, from `f` to `10 f`, is one sweep of the upper sideband
 from the carrier + `f` to the carrier + `10 f`, the carrier off the screen:
@@ -863,7 +865,7 @@ def check(
                 center_hz=carrier_hz,
                 span_hz=span_hz,
                 reference_level_dBm=most,
-                attenuation_dB=attenuation_dB,
+                attenuation_dB=None,
             )
         )
     for decade_hz in decades(min_offset_hz=min_offset_hz, max_offset_hz=max_offset_hz):
@@ -904,11 +906,15 @@ def find_carrier(
 ) -> tuple[Carrier, int]:
     """The carrier near a frequency, and the attenuation to measure it
     with: the one given, or `attenuation_for()` its level in the widest
-    span."""
+    span.  The search is at that `attenuation_for()` whatever is given,
+    so a carrier of unknown level never meets less.  Raises ValueError for
+    an attenuation given that puts the carrier above `MAX_MIXER_DBM` at
+    the mixer."""
     carrier = Carrier(
         frequency_hz=near_hz, level_dBm=analyzer.REFERENCE_LEVEL_RANGE_DBM[1]
     )
-    reference_level, fixed = carrier.level_dBm, attenuation_dB
+    reference_level: float = carrier.level_dBm
+    safe: int | None = None
     for span_hz in SEARCH_SPANS_HZ:
         _take(
             analyzer,
@@ -916,15 +922,23 @@ def find_carrier(
                 center_hz=carrier.frequency_hz,
                 span_hz=span_hz,
                 reference_level_dBm=reference_level,
-                attenuation_dB=fixed,
+                attenuation_dB=safe,
             ),
         )
         carrier = _peak(analyzer)
-        if fixed is None:
-            fixed = attenuation_for(carrier.level_dBm, analyzer.ATTENUATIONS_DB)
+        if safe is None:
+            safe = attenuation_for(carrier.level_dBm, analyzer.ATTENUATIONS_DB)
         reference_level = _search_level(carrier)
-    assert fixed is not None
-    return carrier, fixed
+    assert safe is not None
+    if attenuation_dB is None:
+        return carrier, safe
+    if (mixer_dBm := carrier.level_dBm - attenuation_dB) > MAX_MIXER_DBM:
+        raise ValueError(
+            f"attenuation {attenuation_dB} dB puts a carrier of"
+            f" {carrier.level_dBm} dBm at {mixer_dBm:g} dBm at the mixer,"
+            f" above {MAX_MIXER_DBM:g}"
+        )
+    return carrier, attenuation_dB
 
 
 def spurs(
@@ -1219,7 +1233,8 @@ def measure(
 
     Raises ValueError, before anything is sent, for what `check()` refuses,
     and after the carrier is found for a reference level the analyzer has
-    not got or a carrier no attenuation suits; CarrierLostError for a
+    not got, a carrier no attenuation suits or an attenuation given that
+    puts it above `MAX_MIXER_DBM` at the mixer; CarrierLostError for a
     carrier found `CARRIER_LOST_DB` below its first level."""
     check(
         analyzer,

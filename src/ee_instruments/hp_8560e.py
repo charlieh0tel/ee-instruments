@@ -2533,7 +2533,8 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         metavar="DB",
         help="default: the least that keeps the carrier at"
-        f" {phase_noise.MAX_MIXER_DBM:g} dBm or less at the mixer",
+        f" {phase_noise.MAX_MIXER_DBM:g} dBm or less at the mixer; one that"
+        " does not is refused",
     )
     verb.add_argument(
         "--integrate",

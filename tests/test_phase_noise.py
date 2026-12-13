@@ -1427,9 +1427,37 @@ def test_a_strong_carrier_gets_more_attenuation_and_one_given_is_used() -> None:
         carrier_offscreen_dB=0.0,
     )
     assert measured.attenuation_dB == 30
-    assert "AT AUTO;" not in resource.written
-    assert resource.written.count("AT 30DB;") == 6
+    # The search is at the attenuation chosen, the given one from the
+    # first decade.
+    assert resource.written.count("AT AUTO;") == 1
+    assert resource.written.count("AT 10DB;") == 3
+    assert resource.written.count("AT 30DB;") == 2
     assert "RL -10.0DBM;" in resource.written
+
+
+def test_0_db_given_is_used_for_a_carrier_the_mixer_takes() -> None:
+    spectrum, resource = source()
+    measured = phase_noise.measure(
+        spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=1e3, attenuation_dB=0
+    )
+    assert measured.attenuation_dB == 0
+    first = resource.written.index("AT 0DB;")
+    assert "AT AUTO;" in resource.written[:first]
+    assert resource.written[:first].count("AT 10DB;") == 3
+
+
+def test_an_attenuation_given_too_little_for_the_carrier_is_refused() -> None:
+    spectrum, resource = source(FakeSource(level_dBm=-9.0))
+    with pytest.raises(ValueError, match="at -9 dBm at the mixer, above -10"):
+        phase_noise.measure(
+            spectrum,
+            NOISE,
+            carrier_hz=CARRIER_HZ,
+            max_offset_hz=1e3,
+            attenuation_dB=0,
+        )
+    assert "AT 0DB;" not in resource.written
+    assert "FA 300000100.0HZ;" not in resource.written
 
 
 def test_an_analyzer_not_reading_dbm_is_refused() -> None:
