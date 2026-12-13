@@ -52,6 +52,7 @@ keysight_mso_grab = "ee_instruments.keysight_mso_grab:main"
 keysight_mso_serial = "ee_instruments.keysight_mso_serial:main"
 measure_power = "ee_instruments.measure_power:main"
 tic_setup = "ee_instruments.tic_setup:main"
+tiny_gtc = "ee_instruments.tiny_gtc:main"
 tiny_pfa = "ee_instruments.tiny_pfa:main"
 
 [build-system]
