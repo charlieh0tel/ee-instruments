@@ -228,7 +228,7 @@ from ee_instruments import (
     phase_noise_file,
 )
 from ee_instruments.hp_8560e_flatness import CONFIGURATION_MEMORY
-from ee_instruments.hpgl import svg
+from ee_instruments.hpgl import add_grab_arguments, grab
 from ee_instruments.phase_noise import AnalyzerNoise, Filter, Sideband
 from ee_instruments.rf_sensor import HZ_PER_MHZ, load_sensor
 from ee_instruments.scpi import (
@@ -1890,16 +1890,7 @@ def _dumprom(analyzer: HP8560E, args: argparse.Namespace) -> None:
 
 
 def _grab(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    """The raw HP-GL is written first: it is kept even if it cannot be
-    drawn."""
-    hpgl = analyzer.plot()
-    if args.hpgl is not None:
-        args.hpgl.write_text(hpgl, encoding="ascii")
-    picture = svg(hpgl)
-    if args.file is None:
-        sys.stdout.write(picture)
-    else:
-        args.file.write_text(picture, encoding="ascii")
+    grab(analyzer.plot(), file=args.file, raw=args.hpgl)
 
 
 def _catalog(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -2399,8 +2390,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_dumprom)
     verb = verbs.add_parser("grab", help="write the screen, an SVG drawn from HP-GL")
-    verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
-    verb.add_argument("--hpgl", type=Path, metavar="FILE", help="the raw HP-GL too")
+    add_grab_arguments(verb)
     verb.set_defaults(act=_grab)
     verb = verbs.add_parser(
         "catalog",
