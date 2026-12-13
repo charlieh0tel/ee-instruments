@@ -14,8 +14,8 @@ starting `GPIB<board>::`, pyvisa-py's for any other.
 
 Terminations are pyvisa's unless a driver sets its own: `write()` ends a
 message with CR LF, on GPIB with EOI on the line feed, and `read()` reads to
-the end of the message (EOI) and strips blanks; a raw socket gets a line
-feed for both.  `write_bytes()` adds nothing.
+the end of the message (EOI) and strips blanks; a raw socket and a serial
+port (`ASRL...`) get a line feed for both.  `write_bytes()` adds nothing.
 
 On open: a device clear, then any stale output read and dropped, then the
 error queue drained and cleared.  The read of stale output (`flush()`) is for
@@ -112,6 +112,8 @@ NO_ERROR = 0
 # pyvisa's names for the backends, as a ResourceManager takes them:
 # pyvisa-py, and the Agilent 82357 adapters' (the agilent-82357 package).
 PYVISA_PY_BACKEND = "@py"
+# A serial port's resource names start with this: `ASRL/dev/ttyACM0::INSTR`.
+SERIAL_PREFIX = "ASRL"
 # A resource name on a GPIB board: `GPIB0::22::INSTR`, `GPIB::22`.
 _GPIB_RESOURCE = re.compile(r"GPIB\d*::", re.IGNORECASE)
 
@@ -413,8 +415,9 @@ class Connection:
 
     def _open_resource(self) -> Resource:
         kwargs = {}
-        # Raw SCPI needs explicit termination.
-        if self.resource_name.upper().endswith("::SOCKET"):
+        # Raw SCPI, on a socket or a serial port, needs explicit termination.
+        name = self.resource_name.upper()
+        if name.endswith("::SOCKET") or name.startswith(SERIAL_PREFIX):
             kwargs = {"read_termination": "\n", "write_termination": "\n"}
         opened = self.resource_manager.open_resource(self.resource_name, **kwargs)
         if not isinstance(opened, Resource):

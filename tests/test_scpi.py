@@ -232,11 +232,12 @@ def test_open_without_clear() -> None:
     assert resource.written == []
 
 
-def test_a_socket_gets_line_termination() -> None:
+@pytest.mark.parametrize("name", [SOCKET, "ASRL/dev/ttyACM0::INSTR"])
+def test_a_socket_or_a_serial_port_gets_line_termination(name: str) -> None:
     manager = FakeManager(FakeResource())
-    ScpiInstrument(manager, SOCKET).open()
+    ScpiInstrument(manager, name).open()
     assert manager.opened == [
-        (SOCKET, {"read_termination": "\n", "write_termination": "\n"})
+        (name, {"read_termination": "\n", "write_termination": "\n"})
     ]
 
 
