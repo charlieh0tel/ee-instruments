@@ -84,15 +84,6 @@ def test_a_response_calibrations_standard_reads_back() -> None:
     assert SavedCalibration.parse(saved.json()) == saved
 
 
-def test_a_version_1_file_is_read_and_says_no_measurement() -> None:
-    file = json.loads(SAVED.json())
-    file["version"] = 1
-    del file["measurement"], file["standard"]
-    read = SavedCalibration.parse(json.dumps(file))
-    assert read == dataclasses.replace(SAVED, measurement=None)
-    assert read.standard is None
-
-
 def changed(path: tuple[str, ...], value: Any) -> str:
     """SAVED's file with one value changed, or removed if `value` is
     None."""
@@ -112,10 +103,11 @@ def changed(path: tuple[str, ...], value: Any) -> str:
     [
         (("format",), "something else", "not a file of the format"),
         (("format",), None, "not a file of the format"),
-        (("version",), 3, "version 3: not one of 1, 2"),
-        (("version",), True, "version True: not one of 1, 2"),
-        (("measurement",), None, "measurement is missing"),
-        (("measurement",), 21, "measurement is not a string or null"),
+        (("version",), 3, "version 3: not 2"),
+        (("version",), 1, "version 1: not 2"),
+        (("version",), True, "version True: not 2"),
+        (("measurement",), None, "measurement is not a string"),
+        (("measurement",), 21, "measurement is not a string"),
         (("measurement",), "S31", "measurement: 'S31' is not a valid Measurement"),
         (("standard",), None, "standard is missing"),
         (("standard",), 1, "standard is not a string or null"),
