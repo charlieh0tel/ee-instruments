@@ -259,7 +259,7 @@ def test_write_header_records_firmware_and_settings() -> None:
     assert "# version: v1\n" in text
     assert "# info: Synthesizer: Si5351? (00 00 00 00)\n" in text
     assert "# tau: 0.100\n" in text
-    assert "# sign: not checked" in text
+    assert "# sign: rises as input 2 gains time on input 1" in text
 
 
 class LoggingPort(FakePort):

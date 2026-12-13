@@ -10,8 +10,8 @@ argument, `tau`, `decimation`, `log` and `mode` print their usage and a
 `log unwrapped` then `log usb` streams one line per tau, the unwrapped phase
 in seconds and a channel tag: `4.609060585498809e-08 ChA`.  The line carries
 no sequence number and no device time, so `LineClock` finds missing lines
-from the host's monotonic clock.  Which input's phase leads, and so the
-sign, is not checked.
+from the host's monotonic clock.  The phase rises as input 2 gains time on
+input 1 (SIGN; docs/testing/tiny_pfa.md has the evidence).
 
 A power cycle sets decimation back to 2; `log` sets every setting it depends
 on each time it opens the port.
@@ -65,6 +65,8 @@ CURRENT = re.compile(r"^current: (.*)$", re.MULTILINE)
 # The log's columns: host UTC, host monotonic seconds, channel tag, phase in
 # seconds, and on a gap row only, the number of lines missing.
 COLUMNS = ("utc", "monotonic_s", "channel", "phase_s", "missing")
+# Which way the phase goes, as a log's header says.
+SIGN = "rises as input 2 gains time on input 1: input 1's edge time minus input 2's"
 # A log file's name: its start time in UTC.
 LOG_NAME = "tiny_pfa_{:%Y%m%dT%H%M%SZ}.csv"
 DEFAULT_OUT_DIR = Path("logs")
@@ -306,7 +308,7 @@ def write_header(
     for name, value in settings.items():
         out.write(f"# {name}: {value}\n")
     out.write(
-        "# sign: not checked; which input's phase leads is not known\n"
+        f"# sign: {SIGN}\n"
         "# missing: lines inferred lost from the host's monotonic clock\n"
     )
 

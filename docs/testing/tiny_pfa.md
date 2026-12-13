@@ -15,8 +15,15 @@ Signals: 10 MHz from a Z3817A on input 1 and from a 58503A on input 2.
 
 - With the USB log on, one line arrives every tau:
   `4.609060585498809e-08 ChA`: phase in seconds and a channel tag, no
-  sequence number and no device time.  Only `ChA` was seen.  Which input
-  leads is not checked.
+  sequence number and no device time.  Only `ChA` was seen.
+- The phase rises as input 2 gains time on input 1: input 1's edge time
+  minus input 2's.  Evidence: in run tiny_pfa_20261213T013642Z, with the
+  Z3817A on input 1 and the 58503A on input 2, the phase went from
+  61.4 ns at 01:48:00Z to 100.5 ns at 01:58:00Z while the 58503A's own
+  1 PPS TI went from -12 to -54 ns.  That TI is t_internal - t_GPS,
+  positive when the internal 1 PPS is late (smartclock repo,
+  docs/firmware/counter.md, where it is marked inferred), so the 58503A
+  gained about 42 ns, and the phase rose by about the same.
 - A log line can come before the prompt in the reply to `log usb` and to
   `log off`, and the first line after `log usb`'s prompt follows it on the
   same line.
