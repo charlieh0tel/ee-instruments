@@ -24,6 +24,7 @@ LOG_USB = (Path(__file__).parent / "tiny_pfa" / "log_usb.bin").read_bytes()
 # and prompt.
 REPLIES = {
     "version": "v1.2.00-234-g8d2dc65",
+    "info": "Board: tinyPFA on NanoVNA-H4\r\nSynthesizer: Si5351? (00 00 00 00)",
     "tau": "usage: tau {time(s)}\r\ncurrent: 0.100",
     "decimation": "usage: decimation {factor}\r\ncurrent: 2",
     "sweep": "10000000 10000000 101",
@@ -259,3 +260,28 @@ def test_write_header_records_firmware_and_settings() -> None:
     assert "# info: Synthesizer: Si5351? (00 00 00 00)\n" in text
     assert "# tau: 0.100\n" in text
     assert "# sign: not checked" in text
+
+
+class LoggingPort(FakePort):
+    """`log usb` turns the log on: `log` then reports it, and a log line
+    comes before each later reply."""
+
+    def write(self, data: bytes, /) -> int:
+        if self.replies["log"].endswith(" usb"):
+            self.buffer += b"4.6e-08 ChA\r\n"
+        written = super().write(data)
+        if data == b"log usb\r":
+            self.replies["log"] = self.replies["log"].replace(" off", " usb")
+        return written
+
+
+def test_begin_writes_the_header_with_the_log_running() -> None:
+    port = LoggingPort(dict(REPLIES))
+    out = io.StringIO()
+    tiny_pfa.begin(TinyPfa(port), out, path="/dev/null")
+    assert port.sent[0] == "log usb"
+    text = out.getvalue()
+    assert "# log: unwrapped usb\n" in text
+    assert "# version: v1.2.00-234-g8d2dc65\n" in text
+    assert "# info: Synthesizer: Si5351? (00 00 00 00)\n" in text
+    assert "ChA" not in text

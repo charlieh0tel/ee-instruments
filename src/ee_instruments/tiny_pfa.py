@@ -311,6 +311,19 @@ def write_header(
     )
 
 
+def begin(pfa: TinyPfa, out: TextIO, *, path: str) -> None:
+    """Start the USB log, then write the header from what the unit reports
+    with it running."""
+    pfa.start_log()
+    write_header(
+        out,
+        path=path,
+        version=pfa.version(),
+        info=pfa.info(),
+        settings=pfa.settings(),
+    )
+
+
 def record(
     pfa: TinyPfa,
     writer: "csv.DictWriter[str]",
@@ -395,18 +408,11 @@ def _log(args: argparse.Namespace) -> None:
     clock = LineClock(args.tau)
     with path.open("x", newline="") as out:
         pfa = _open_configured(args, start=False)
-        write_header(
-            out,
-            path=args.port,
-            version=pfa.version(),
-            info=pfa.info(),
-            settings=pfa.settings(),
-        )
-        writer = csv.DictWriter(out, COLUMNS)
-        writer.writeheader()
-        print(path, file=sys.stderr)
         try:
-            pfa.start_log()
+            begin(pfa, out, path=args.port)
+            writer = csv.DictWriter(out, COLUMNS)
+            writer.writeheader()
+            print(path, file=sys.stderr)
             while True:
                 try:
                     record(pfa, writer, out, clock)
