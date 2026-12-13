@@ -227,6 +227,7 @@ import pyvisa
 from ee_instruments.calibration_file import SavedCalibration
 from ee_instruments.calibration_kit import Kit, StandardType
 from ee_instruments.calibration_kit import parse as parse_kit
+from ee_instruments.cli import print_errors
 from ee_instruments.hpgl import add_grab_arguments, grab
 from ee_instruments.network_analyzer import (
     REVERSE,
@@ -1451,25 +1452,11 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
     # The active channel as last made here; None when not known.
     _channel: int | None = None
 
-    # open() is this class's own.
-    CLEAR_ON_OPEN = False
-
-    def open(self) -> Self:
-        """Open with a device clear, which empties the analyzer's output
-        (p. 11-9), and read the errors left from before, which a setter
-        would take for its own: they are kept as `errors_at_open`, and
-        each is logged.  Nothing is read to drop stale output: a read
-        with nothing to say queues error 31 on an 8753A and, through a
-        gateway, takes the whole timeout."""
-        super().open()
-        with self._closed_on_failure():
-            self.clear()
-            # Every error read, and so cleared, when the connection opened.
-            self.errors_at_open: list[str] = self.errors()
-            for error in self.errors_at_open:
-                logger.info("%s: cleared queued error %s", self.resource_name, error)
-            self._cleared()
-        return self
+    # The device clear on open empties the analyzer's output (p. 11-9).
+    # Nothing is read to drop stale output: a read with nothing to say
+    # queues error 31 on an 8753A and, through a gateway, takes the whole
+    # timeout.
+    FLUSH_ON_OPEN = False
 
     def _cleared(self) -> None:
         self.write("CLES")
@@ -2460,13 +2447,6 @@ def _identify(vna: HP8753A, args: argparse.Namespace) -> None:
     print(vna.identity())
 
 
-def _errors(vna: HP8753A, args: argparse.Namespace) -> None:
-    """The errors that were queued when the connection opened, which
-    opening read and so cleared, and any queued since."""
-    for error in [*vna.errors_at_open, *vna.errors()]:
-        print(error)
-
-
 def _preset(vna: HP8753A, args: argparse.Namespace) -> None:
     vna.preset()
 
@@ -2905,7 +2885,7 @@ def main(argv: list[str] | None = None) -> int:
         "errors",
         help="print the errors queued when opened and since; reading empties the queue",
     )
-    verb.set_defaults(act=_errors)
+    verb.set_defaults(act=print_errors)
     verb = verbs.add_parser("preset", help="the preset state")
     verb.set_defaults(act=_preset)
     verb = verbs.add_parser("state", help="print the settings read back")

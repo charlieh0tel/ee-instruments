@@ -597,23 +597,29 @@ class MessageInstrument(Connection, ABC):
     """An instrument spoken to in messages, whatever its command language,
     which says how its errors are read and how it is waited for."""
 
-    # Clear the device and drop stale output on open.
+    # Clear the device on open, and read the errors left from before.
     CLEAR_ON_OPEN: ClassVar[bool] = True
+    # Drop stale output then: not for one a read with nothing to say upsets.
+    FLUSH_ON_OPEN: ClassVar[bool] = True
     # What a reported error is raised as.
     ERROR: ClassVar[type[InstrumentError]] = InstrumentError
 
     def open(self) -> Self:
         super().open()
+        # The errors read, and so cleared, when the connection opened,
+        # which a setter would otherwise take for its own.
+        self.errors_at_open: list[str] = []
         if self.CLEAR_ON_OPEN:
             with self._closed_on_failure():
                 self.clear()
-                for stale in self.flush():
-                    logger.warning(
-                        "%s: dropped stale output %r", self.resource_name, stale
-                    )
+                if self.FLUSH_ON_OPEN:
+                    for stale in self.flush():
+                        logger.warning(
+                            "%s: dropped stale output %r", self.resource_name, stale
+                        )
                 # Info, not warning: on GPIB the flush's own read queues a
                 # query error (-420) when there was nothing to read.
-                self.clear_errors()
+                self.errors_at_open = self.clear_errors()
                 self._cleared()
         return self
 
@@ -629,10 +635,12 @@ class MessageInstrument(Connection, ABC):
     def wait(self) -> None:
         """Until the commands sent so far have finished."""
 
-    def clear_errors(self) -> None:
-        """Drain the error queue, logging what it held."""
-        for error in self.errors():
+    def clear_errors(self) -> list[str]:
+        """Drain the error queue, logging and returning what it held."""
+        found = self.errors()
+        for error in found:
             logger.info("%s: cleared queued error %s", self.resource_name, error)
+        return found
 
     def check_errors(
         self, context: str, *, raises: type[InstrumentError] | None = None

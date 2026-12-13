@@ -43,7 +43,7 @@ open, and so every run of the command, thereby aborts the measurement in
 progress, however long its gate, and zeroes a totalize count: a count
 started by one run of the command cannot be read by the next.  Before
 the device clear, `open()` asks for the error (`TE`), if the status byte
-says there is one, and keeps it, described, as `error_at_open`.  `open()`
+says there is one, and keeps it, described, in `errors_at_open`.  `open()`
 does not
 read stale output: the counter measures continuously and sends its next
 measurement whenever it is read.
@@ -101,6 +101,7 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import ClassVar, Self, TypeVar
 
+from ee_instruments.cli import print_errors
 from ee_instruments.scpi import MessageInstrument, resource_manager
 from ee_instruments.tic import (
     FIFTY_OHM,
@@ -561,7 +562,7 @@ class HP5334A(MessageInstrument):
     MATH_RANGE: ClassVar[tuple[float, float]] = (1e-10, 9.999999999e9)
 
     def open(self) -> Self:
-        """Open, read the error the counter is in (`error_at_open`), send a
+        """Open, read the error the counter is in (`errors_at_open`), send a
         device clear, which ends an error state and an answer left unread
         and changes no setting, and drop the error left after it.  The
         device clear aborts the measurement in progress and zeroes a
@@ -571,8 +572,9 @@ class HP5334A(MessageInstrument):
         resource.write_termination = WRITE_TERMINATION
         resource.read_termination = READ_TERMINATION
         # The error or failure the counter was in when opened, described;
-        # None for none, or if TE was not answered with an error number.
-        self.error_at_open: str | None = self._error_before_clear()
+        # none if TE was not answered with an error number.
+        if (error := self._error_before_clear()) is not None:
+            self.errors_at_open = [error]
         self.clear()
         self.clear_errors()
         return self
@@ -853,14 +855,6 @@ def _status(counter: HP5334A, args: argparse.Namespace) -> None:
         print(f"{name}: {value}")
 
 
-def _errors(counter: HP5334A, args: argparse.Namespace) -> None:
-    """The error the counter was in when opened, which opening cleared if
-    a device clear does; one still there after is the same one."""
-    found = [] if counter.error_at_open is None else [counter.error_at_open]
-    for error in dict.fromkeys([*found, *counter.errors()]):
-        print(error)
-
-
 def _initialize(counter: HP5334A, args: argparse.Namespace) -> None:
     counter.initialize()
 
@@ -1019,7 +1013,7 @@ def main(argv: list[str] | None = None) -> int:
         help="print the error the counter was in when opened, if any; opening"
         " clears errors 1.0 to 4.4",
     )
-    verb.set_defaults(act=_errors)
+    verb.set_defaults(act=print_errors)
     verb = verbs.add_parser("initialize", help="the power-on state (IN)")
     verb.set_defaults(act=_initialize)
     _add_configure(verbs)
