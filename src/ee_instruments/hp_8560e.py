@@ -63,7 +63,9 @@ swept with a thirtieth of its first offset, and the specified
 noise sidebands and displayed average noise of the calibration guide,
 08560-90171, chapter 2 (pp. 67 and 74), which depend on the serial number's
 prefix.  The figures are those of an analyzer without Option 103.  With
-`--cross-check` it reads the noise marker in each decade too.  The decades
+`--cross-check` it reads the noise marker in each decade too.  It warns on
+stderr of a run at an attenuation other than 0 dB, which raises the
+analyzer's own noise against the carrier by the attenuation.  The decades
 swept with the digital filters, to 10 kHz of offset, are swept 8 times each
 and the sweeps' mean in power taken: the video bandwidth does not smooth
 their traces enough.  It writes the
@@ -2015,6 +2017,18 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         f"carrier {carrier.frequency_hz:.1f} Hz {carrier.level_dBm} dBm,"
         f" attenuation {measurement.attenuation_dB} dB"
     )
+    if measurement.attenuation_dB != 0:
+        print(
+            f"warning: {measurement.attenuation_dB} dB of attenuation, not 0:"
+            f" the analyzer's own noise is {measurement.attenuation_dB} dB higher"
+            " against the carrier; "
+            + (
+                f"--attenuation 0 puts it at {carrier.level_dBm} dBm at the mixer"
+                if carrier.level_dBm <= phase_noise.MAX_MIXER_DBM
+                else "the carrier is too strong for 0 dB"
+            ),
+            file=sys.stderr,
+        )
     low_dBm, high_dBm = phase_noise.OPTIMUM_CARRIER_DBM
     if not low_dBm <= carrier.level_dBm <= high_dBm:
         print(f"carrier not from {low_dBm:g} to {high_dBm:g} dBm, the optimum")

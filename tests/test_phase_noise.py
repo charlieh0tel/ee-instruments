@@ -2210,9 +2210,11 @@ def test_without_matplotlib_a_plot_names_the_extra(
         phase_noise.check_plot(tmp_path / "plot.png")
 
 
-def cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> FakeSource:
-    """Run the verb against the fake source."""
-    resource = FakeSource()
+def cli(
+    monkeypatch: pytest.MonkeyPatch, *argv: str, resource: FakeSource | None = None
+) -> FakeSource:
+    """Run the verb against the fake source, or the one given."""
+    resource = resource or FakeSource()
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
@@ -2274,6 +2276,52 @@ def test_cli_measures_writes_the_run_and_prints_the_carrier_and_flags(
     assert len(printed) == 2
     assert printed[1].startswith("analyzer-noise: ")
     assert printed[1].endswith(" of 100 points")
+
+
+@pytest.mark.parametrize(
+    ("level_dBm", "attenuation", "warning"),
+    [
+        (
+            -10.0,
+            None,
+            (
+                "warning: 10 dB of attenuation, not 0: the analyzer's own noise is"
+                " 10 dB higher against the carrier; --attenuation 0 puts it at"
+                " -10.0 dBm at the mixer\n"
+            ),
+        ),
+        (
+            5.0,
+            None,
+            (
+                "warning: 20 dB of attenuation, not 0: the analyzer's own noise is"
+                " 20 dB higher against the carrier; the carrier is too strong for"
+                " 0 dB\n"
+            ),
+        ),
+        (-10.0, "0", ""),
+    ],
+)
+def test_cli_warns_of_an_attenuation_not_0_db(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    level_dBm: float,
+    attenuation: str | None,
+    warning: str,
+) -> None:
+    given = () if attenuation is None else ("--attenuation", attenuation)
+    cli(
+        monkeypatch,
+        str(tmp_path / "noise.json"),
+        "--carrier",
+        "300M",
+        "--max-offset",
+        "1k",
+        *given,
+        resource=FakeSource(level_dBm=level_dBm),
+    )
+    assert capsys.readouterr().err == warning
 
 
 def test_cli_writes_no_csv_unless_asked(
