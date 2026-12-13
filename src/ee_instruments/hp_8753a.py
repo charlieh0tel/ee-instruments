@@ -214,8 +214,7 @@ import math
 import re
 import struct
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -246,7 +245,6 @@ from ee_instruments.scpi import (
     FLOAT,
     INT,
     MAX_ERRORS,
-    MS_PER_S,
     NO_ANSWER,
     NO_ERROR,
     Codec,
@@ -1479,26 +1477,11 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
     def write(self, command: str) -> None:
         super().write(command + TERMINATOR)
 
-    @contextmanager
-    def _bounded(self, timeout_s: float) -> Iterator[None]:
-        """The resource's timeout, for what is done within; a
-        TimeoutError raised within is followed by settle(), a device
-        clear, before the timeout is put back."""
-        resource = self._resource()
-        saved, resource.timeout = resource.timeout, timeout_s * MS_PER_S
-        try:
-            yield
-        except TimeoutError:
-            self.settle()
-            raise
-        finally:
-            resource.timeout = saved
-
     def _complete(self, command: str, timeout_s: float) -> None:
         """Send a command that can be waited for (table 11-1) and wait for
         it.  Raises TimeoutError, after a device clear, if it is not done
         within `timeout_s`: the analyzer may then still be at it."""
-        with self._bounded(timeout_s):
+        with self._timeout(timeout_s, settle=True):
             answer = self.query(f"OPC?{TERMINATOR}{command}")
         if numbers(answer) != [COMPLETE]:
             raise ValueError(f"{self.resource_name}: OPC? answered {answer!r}")
@@ -1649,7 +1632,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         several.  Raises TimeoutError, after a device clear, if they stop
         coming; ValueError for more numbers than expected."""
         found: list[float] = []
-        with self._bounded(ARRAY_TIMEOUT_S):
+        with self._timeout(ARRAY_TIMEOUT_S, settle=True):
             self.write(command)
             while len(found) < count:
                 try:
@@ -1672,7 +1655,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         the analyzer sends after the array.  Raises TimeoutError, after a
         device clear, if the bytes stop coming; ValueError, after one, for
         a bad header."""
-        with self._bounded(ARRAY_TIMEOUT_S):
+        with self._timeout(ARRAY_TIMEOUT_S, settle=True):
             self.write(command)
             try:
                 header = self.read_bytes(BLOCK_HEADER.size)
@@ -1812,7 +1795,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         """The display as HP-GL, with or without the softkey labels.
         Raises TimeoutError, after a device clear, if none comes."""
         self.set(PLOT_SOFTKEYS.command(softkeys))
-        with self._bounded(ARRAY_TIMEOUT_S):
+        with self._timeout(ARRAY_TIMEOUT_S, settle=True):
             return self.query(OUTPUT_PLOT)
 
     def check_frequency_list(self, segments: Sequence[ListSegment]) -> None:
@@ -2018,7 +2001,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         sweeping = self.continuous()
         self.set_continuous(False)
         try:
-            with self._bounded(self.TIMEOUT_S):
+            with self._timeout(self.TIMEOUT_S, settle=True):
                 for count, address in enumerate(addresses, start=1):
                     try:
                         data += self._peek(address)[-memory.word_bytes :]
@@ -2346,7 +2329,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         a device clear, which empties the analyzer's input buffer
         (p. 11-9), for an array not taken in that time: no calibration
         has then been made of the arrays."""
-        with self._bounded(ARRAY_TIMEOUT_S):
+        with self._timeout(ARRAY_TIMEOUT_S, settle=True):
             for header, array in zip(messages[::2], messages[1::2], strict=True):
                 try:
                     self.write(header)

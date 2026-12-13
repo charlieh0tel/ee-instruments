@@ -23,7 +23,6 @@ from ee_instruments.scpi import (
     BOOL,
     FLOAT,
     INT,
-    MS_PER_S,
     Codec,
     Parameter,
     ScpiInstrument,
@@ -335,16 +334,9 @@ class Dmm(ScpiInstrument):
         class's TIMEOUT_S); the resource's timeout is then as it was."""
         if timeout_s is not None and not timeout_s > 0:
             raise ValueError(f"Timeout {timeout_s} s not above 0.")
-        resource = self._resource()
-        saved = resource.timeout
-        resource.timeout = (self.TIMEOUT_S if timeout_s is None else timeout_s) * (
-            MS_PER_S
-        )
         try:
-            try:
+            with self._timeout(self.TIMEOUT_S if timeout_s is None else timeout_s):
                 return self.query(query)
-            finally:
-                resource.timeout = saved
         except TimeoutError:
             self.recover()
             raise

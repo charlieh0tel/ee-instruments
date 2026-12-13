@@ -101,7 +101,7 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import ClassVar, Self, TypeVar
 
-from ee_instruments.scpi import MS_PER_S, MessageInstrument, resource_manager
+from ee_instruments.scpi import MessageInstrument, resource_manager
 from ee_instruments.tic import (
     FIFTY_OHM,
     HIGH_IMPEDANCE_OHM,
@@ -749,17 +749,8 @@ class HP5334A(MessageInstrument):
 
     def _read_within(self, timeout_s: float | None) -> str:
         """read(), with the resource's timeout `timeout_s` meanwhile."""
-        resource = self._resource()
-        saved = resource.timeout
-        if timeout_s is not None:
-            resource.timeout = timeout_s * MS_PER_S
-        try:
+        with self._timeout(timeout_s, settle=True):
             return self.read()
-        except TimeoutError:
-            self.settle()
-            raise
-        finally:
-            resource.timeout = saved
 
     def _register(self, register: int) -> int:
         if register not in self.MEMORY_REGISTERS:

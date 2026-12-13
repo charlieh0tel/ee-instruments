@@ -234,7 +234,6 @@ from ee_instruments.rf_sensor import HZ_PER_MHZ, load_sensor
 from ee_instruments.scpi import (
     FLOAT,
     INT,
-    MS_PER_S,
     NO_ANSWER,
     Codec,
     InstrumentError,
@@ -1212,12 +1211,8 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
 
     def _wait_within(self, timeout_s: float) -> None:
         """wait(), with the resource's timeout `timeout_s` meanwhile."""
-        resource = self._resource()
-        saved, resource.timeout = resource.timeout, timeout_s * MS_PER_S
-        try:
+        with self._timeout(timeout_s):
             self.wait()
-        finally:
-            resource.timeout = saved
 
     def find_peak(self) -> MarkerState:
         """As SpectrumAnalyzer's.  With no trace point above the peak
@@ -1261,15 +1256,8 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         dump.  ee_instruments.hpgl draws it.  Raises TimeoutError, after a
         device clear, which presets, if none comes."""
         self.write(PLOT)
-        resource = self._resource()
-        saved, resource.timeout = resource.timeout, PLOT_TIMEOUT_S * MS_PER_S
-        try:
+        with self._timeout(PLOT_TIMEOUT_S, settle=True):
             return self.read()
-        except TimeoutError:
-            self.settle()
-            raise
-        finally:
-            resource.timeout = saved
 
     def read_memory(self, addresses: range) -> bytes:
         """The bytes at `addresses`, which must be within one of
@@ -1316,10 +1304,8 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         preset: the read that timed out is aborted, where the resource
         can, and a serial poll takes the gateway's refusal of the next
         operation."""
-        resource = self._resource()
-        saved, resource.timeout = resource.timeout, DRAIN_TIMEOUT_S * MS_PER_S
         answers = []
-        try:
+        with self._timeout(DRAIN_TIMEOUT_S):
             for _ in range(MAX_DRAINED):
                 try:
                     answers.append(self.read())
@@ -1331,8 +1317,6 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
                     self.resource_name,
                     MAX_DRAINED,
                 )
-        finally:
-            resource.timeout = saved
         self._abort()
         # Through an E5810A the operation after a read that timed out is
         # refused.  A serial poll sends the analyzer's parser nothing, so
@@ -1494,19 +1478,15 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         TimeoutError, after a device clear, which presets and empties the
         input buffer, if it is not done in that time; `what` names the
         command there."""
-        resource = self._resource()
-        saved, resource.timeout = resource.timeout, timeout_s * MS_PER_S
         try:
-            with self._answered():
-                self.write(command)
-            self.wait()
+            with self._timeout(timeout_s, settle=True):
+                with self._answered():
+                    self.write(command)
+                self.wait()
         except TimeoutError as error:
-            self.settle()
             raise TimeoutError(
                 f"{self.resource_name}: {what} not done in {timeout_s:g} s"
             ) from error
-        finally:
-            resource.timeout = saved
 
     def _define(self, function: Function) -> None:
         """Send a function's definition and wait for it, DEFINE_TIMEOUT_S
