@@ -197,8 +197,8 @@ firmware, the board numbering and the timeouts.
 
 ### Phase analyzer
 
-- **tiny_pfa** -- a tinyPFA (`--port`, by default the bench's
-  `/dev/serial/by-id/` path): `identify`, `status`, `log`, `log-off`,
+- **tiny_pfa** -- a tinyPFA (`--port`, by default `/dev/tty_tinypfa`, a
+  udev rule's symlink): `identify`, `status`, `log`, `log-off`,
   `analyze LOG`.  `log` sets decimation, tau and frequency (by default 10,
   0.1 s and 10 MHz), logs unwrapped phase over USB and writes it, one row
   per line with host UTC and monotonic time, to `logs/` (gitignored) until
