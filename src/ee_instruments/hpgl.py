@@ -12,6 +12,10 @@ parameters: BL and WD with their text, SM with its character, and a
 device control instruction (ESC . and a character, with parameters as far
 as a colon if it has any).  A number has no exponent, as in HP-GL.
 
+`add_grab_arguments()` and `grab()` are an instrument's `grab` verb: the
+plot as SVG to a file or standard output, and the HP-GL as read too if
+asked.
+
 Not from an instrument's manual, so to check against a real plot: the
 plotter's default P1 and P2 and character size (an HP 7475A's, A-size
 paper),
@@ -20,9 +24,12 @@ typeface, which is the viewer's monospace font fitted to each label's
 length, not a plotter's stroked characters.
 """
 
+import argparse
 import logging
 import math
+import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Final
 
 logger = logging.getLogger(__name__)
@@ -476,3 +483,24 @@ def svg(hpgl: str) -> str:
         "</svg>",
     ]
     return "\n".join(lines) + "\n"
+
+
+def add_grab_arguments(verb: argparse.ArgumentParser) -> None:
+    """A `grab` verb's arguments: `file` and `hpgl`, for `grab()`."""
+    verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
+    verb.add_argument("--hpgl", type=Path, metavar="FILE", help="the plot as read")
+
+
+def grab(hpgl: str, *, file: Path | None, raw: Path | None) -> None:
+    """Write `hpgl` as read to `raw`, if given, then its picture to `file`,
+    or standard output.  Raises SystemExit for a plot `svg()` refuses."""
+    if raw is not None:
+        raw.write_text(hpgl, encoding="ascii")
+    try:
+        picture = svg(hpgl)
+    except ValueError as error:
+        raise SystemExit(f"grab: the plot cannot be drawn ({error})") from error
+    if file is None:
+        sys.stdout.write(picture)
+    else:
+        file.write_text(picture, encoding="ascii")

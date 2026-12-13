@@ -1,9 +1,10 @@
 import logging
 import re
+from pathlib import Path
 
 import pytest
 
-from ee_instruments.hpgl import DEFAULT_P1, DEFAULT_P2, svg
+from ee_instruments.hpgl import DEFAULT_P1, DEFAULT_P2, grab, svg
 
 # A frame, a dashed trace in pen 2 and a label, as a plot might be.
 PLOT = (
@@ -208,3 +209,23 @@ def test_an_instruction_not_taken_is_skipped_whatever_its_parameters(
 def test_what_is_not_a_plot_raises(hpgl: str, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         svg(hpgl)
+
+
+def test_grab_writes_the_picture_and_the_plot_as_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plot = "IN;SP1;PU0,0;PD100,100;"
+    picture, raw = tmp_path / "p.svg", tmp_path / "p.hpgl"
+    grab(plot, file=picture, raw=raw)
+    assert picture.read_text(encoding="ascii") == svg(plot)
+    assert raw.read_text(encoding="ascii") == plot
+    grab(plot, file=None, raw=None)
+    assert capsys.readouterr().out == svg(plot)
+
+
+def test_grab_refuses_a_plot_it_cannot_draw(tmp_path: Path) -> None:
+    picture, raw = tmp_path / "p.svg", tmp_path / "p.hpgl"
+    with pytest.raises(SystemExit, match="cannot be drawn .the plot draws nothing.$"):
+        grab("IN;SP1;PU;", file=picture, raw=raw)
+    assert raw.read_text(encoding="ascii") == "IN;SP1;PU;"
+    assert not picture.exists()
