@@ -1246,11 +1246,6 @@ SAVES = {
 CALIBRATION_NOT_GUIDED = CalibrationType.RESPONSE_ISOLATION
 # Those that take an 85046A/B S-parameter test set (table 5-1, p. 5-23).
 NEED_TEST_SET = frozenset({CalibrationType.S22_ONE_PORT, CalibrationType.FULL_TWO_PORT})
-# Those of the measurement selected when they are made, which has to be
-# selected before they are begun; the others select their own (p. 5-9).
-OF_ONE_MEASUREMENT = frozenset(
-    {CalibrationType.RESPONSE, CalibrationType.RESPONSE_ISOLATION}
-)
 # Those of both reflection and transmission, made in three parts.
 TWO_PORT_CALIBRATIONS = frozenset(
     {CalibrationType.FULL_TWO_PORT, CalibrationType.ONE_PATH_TWO_PORT}
@@ -2369,7 +2364,6 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         saved: SavedCalibration,
         *,
         timeout_s: float,
-        measurement: Measurement | None = None,
     ) -> None:
         """Give the active channel a calibration read earlier (appendix B,
         INPUCALC): its stimulus set, its measurement selected, its type
@@ -2379,14 +2373,12 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         ASCII; FORM2 or FORM3 blocks, a fifth of the bytes, sent as the
         learn string is, are not tried.
 
-        `measurement` is what the calibration was made on, for a file
-        that does not say, as one of version 1 does not.  A response or
-        response and isolation calibration is of the measurement selected
-        when it is begun (p. 5-9), so it is not restored without one.
+        A response or response and isolation calibration is of the
+        measurement selected when it is begun (p. 5-9), so the file's
+        measurement is selected first.
 
         Raises ValueError, before anything is sent, for a type that is not
-        a CalibrationType, a response calibration with no measurement, a
-        measurement given that is not the file's, a number of arrays that
+        a CalibrationType, a number of arrays that
         is not the type's, a
         stimulus the analyzer does not take, arrays not of its number of
         points, or a number not finite; RuntimeError for a type that takes
@@ -2400,18 +2392,6 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                 f"calibration type {saved.type!r}: not one of"
                 f" {', '.join(CalibrationType)}"
             ) from error
-        if None not in (measurement, saved.measurement) and (
-            measurement is not saved.measurement
-        ):
-            raise ValueError(
-                f"measurement {measurement}: the calibration is of {saved.measurement}"
-            )
-        selected = saved.measurement or measurement
-        if selected is None and calibration in OF_ONE_MEASUREMENT:
-            raise ValueError(
-                f"a {calibration} calibration is of one measurement, which the"
-                " file does not say: give the measurement it was made on"
-            )
         if len(saved.arrays) != COEFFICIENT_ARRAYS[calibration]:
             raise ValueError(
                 f"{len(saved.arrays)} arrays: a {calibration} calibration has"
@@ -2434,8 +2414,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             )
         self.set_stimulus(stimulus)
         self.expect(POINT_COUNT, state.points)
-        if selected is not None:
-            self.set_measurement(selected)
+        self.set_measurement(saved.measurement)
         self.write(ASCII_FORMAT)
         self.write(CALIBRATIONS[calibration])
         self._send_arrays(messages)
@@ -2919,17 +2898,7 @@ def _cal_save(vna: HP8753A, args: argparse.Namespace) -> None:
 
 def _cal_restore(vna: HP8753A, args: argparse.Namespace) -> None:
     saved = SavedCalibration.parse(args.file.read_text(encoding="ascii"))
-    if (
-        None is saved.measurement is args.measurement
-        and saved.type in OF_ONE_MEASUREMENT
-    ):
-        raise SystemExit(
-            f"cal-restore: {args.file} does not say what its {saved.type}"
-            " calibration was made on, as a file written before the"
-            " measurement was saved does not, and such a calibration"
-            " corrects that measurement only: give --measurement WHAT"
-        )
-    vna.restore_calibration(saved, timeout_s=args.timeout, measurement=args.measurement)
+    vna.restore_calibration(saved, timeout_s=args.timeout)
     print(f"{saved.type} calibration of {saved.when.isoformat()} restored,")
     print(f"correction on, kit then {saved.kit}; now {vna.stimulus()}")
 
@@ -3274,13 +3243,6 @@ def main(argv: list[str] | None = None) -> int:
         default=SWEEP_TIMEOUT_S,
         metavar="S",
         help="the longest to wait for the sweep after it (default %(default)s)",
-    )
-    verb.add_argument(
-        "--measurement",
-        type=Measurement,
-        choices=list(Measurement),
-        help="what the calibration was made on, for a file that does not"
-        " say: a response calibration is not restored without it",
     )
     verb.set_defaults(act=_cal_restore)
     args = parser.parse_args(arguments(argv))

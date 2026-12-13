@@ -4,16 +4,15 @@ what they were made with.
 The file is JSON, an object of:
 
     format      FORMAT, which says what the file is
-    version     VERSION; a version 1 file, which has no measurement and
-                no standard, is read too
+    version     VERSION
     identity    the analyzer's answer to its identity query
     date        when it was read, ISO 8601
     type        the calibration's type, as the analyzer's driver names it
     kit         the calibration kit selected when it was read, as the
                 driver names it, or null
-    measurement what was measured when it was read, a Measurement, or
-                null: a response calibration is of one measurement, and
-                corrects no other
+    measurement what was measured when it was read, a Measurement: a
+                response calibration is of one measurement, and corrects no
+                other
     standard    what a response calibration measured, as the driver names
                 it, or null: no analyzer is asked, so whoever saves the
                 file says
@@ -34,11 +33,8 @@ from typing import Any, Self
 from ee_instruments.network_analyzer import Measurement, StimulusState, Sweep
 
 FORMAT = "ee-instruments network analyzer calibration"
-# The version written.
+# The version written and read.
 VERSION = 2
-# The version without `measurement` and `standard`.
-VERSION_WITHOUT_MEASUREMENT = 1
-VERSIONS = (VERSION_WITHOUT_MEASUREMENT, VERSION)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -53,8 +49,8 @@ class SavedCalibration:
     stimulus: StimulusState
     # The error coefficient arrays in the analyzer's order, a value a point.
     arrays: tuple[tuple[complex, ...], ...]
-    # What was measured when it was read; None if the file does not say.
-    measurement: Measurement | None = None
+    # What was measured when it was read.
+    measurement: Measurement
     # What a response calibration measured, as the driver names it.
     standard: str | None = None
 
@@ -84,7 +80,7 @@ class SavedCalibration:
     @classmethod
     def parse(cls, text: str) -> Self:
         """A file's text as a calibration.  Raises ValueError for text
-        that is not JSON, not this format or a version of it, a field missing or
+        that is not JSON, not this format or not its version, a field missing or
         of the wrong type, a number not finite, or arrays not numbered
         from 01 without a gap."""
         try:
@@ -94,22 +90,17 @@ class SavedCalibration:
         if not isinstance(file, dict) or file.get("format") != FORMAT:
             raise ValueError(f"not a file of the format {FORMAT!r}")
         version = file.get("version")
-        if isinstance(version, bool) or version not in VERSIONS:
-            raise ValueError(
-                f"version {version!r}: not one of {', '.join(map(str, VERSIONS))}"
-            )
+        if isinstance(version, bool) or version != VERSION:
+            raise ValueError(f"version {version!r}: not {VERSION}")
         kit = _optional_string(file, "kit")
-        measurement, standard = None, None
-        if version != VERSION_WITHOUT_MEASUREMENT:
-            for key in ("measurement", "standard"):
-                if key not in file:
-                    raise ValueError(f"{key} is missing")
-            standard = _optional_string(file, "standard")
-            name = _optional_string(file, "measurement")
-            try:
-                measurement = None if name is None else Measurement(name)
-            except ValueError as error:
-                raise ValueError(f"measurement: {error}") from error
+        if "standard" not in file:
+            raise ValueError("standard is missing")
+        standard = _optional_string(file, "standard")
+        name = _string(file, "measurement")
+        try:
+            measurement = Measurement(name)
+        except ValueError as error:
+            raise ValueError(f"measurement: {error}") from error
         try:
             when = datetime.fromisoformat(_string(file, "date"))
         except ValueError as error:
