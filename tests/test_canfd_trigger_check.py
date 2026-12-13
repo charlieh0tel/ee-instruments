@@ -5,7 +5,6 @@ fake scope."""
 import argparse
 import contextlib
 import os
-import pickle
 import signal
 from collections import deque
 from collections.abc import Callable, Iterator
@@ -486,14 +485,6 @@ def test_a_capture_is_saved_without_pickling_and_read_back(tmp_path: Path) -> No
     assert read_tags.tolist() == [0.0, 1.5e-3]
 
 
-def test_an_older_capture_with_pickled_metadata_is_read(tmp_path: Path) -> None:
-    path = tmp_path / "old.npz"
-    t, segs, tags = glitch_capture()
-    older = META | {"sp": np.float64(75.0)}
-    np.savez_compressed(path, t=t, segs=segs, tags=tags, meta=np.array(older))
-    assert _load_capture(path)[3] == META
-
-
 class Hostile:
     """What a capture from elsewhere could have pickled as its metadata."""
 
@@ -501,13 +492,13 @@ class Hostile:
         return os.getenv, ("HOME",)
 
 
-def test_pickled_metadata_naming_anything_else_is_refused(tmp_path: Path) -> None:
-    path = tmp_path / "hostile.npz"
+def test_pickled_metadata_is_refused_unread(tmp_path: Path) -> None:
+    path = tmp_path / "pickled.npz"
     t, segs, tags = glitch_capture()
     meta = np.empty((), dtype=object)
     meta[()] = Hostile()
     np.savez_compressed(path, t=t, segs=segs, tags=tags, meta=meta)
-    with pytest.raises(pickle.UnpicklingError, match="metadata names os.getenv"):
+    with pytest.raises(ValueError, match="metadata is not JSON text"):
         _load_capture(path)
 
 
