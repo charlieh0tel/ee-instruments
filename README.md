@@ -42,8 +42,8 @@ uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml
 
 As a library: `from ee_instruments.keysight_mso import KeysightMSO`.  The
 package is typed (`py.typed`) and checked with `mypy --strict`.  Extras
-beyond the core drivers: `grab` (keysight_mso_grab), `plot`
-(rf_sensors/runs/, and `phase_noise.plot()`).
+beyond the core drivers: `plot` (rf_sensors/runs/, and
+`phase_noise.plot()`), `adev` (`tiny_pfa analyze`).
 
 ## Instruments
 
@@ -223,9 +223,6 @@ firmware, the board numbering and the timeouts.
 - **keysight_mso** -- the scope: `identify`, `errors`, `grab [FILE]` (a
   screenshot, PNG), `save FILE` (every setting) and `restore FILE`:
   `uv run keysight_mso save setup.bin`
-- **keysight_mso_grab** -- a screenshot from the scope's web interface,
-  to stdout; it takes a hostname, not a VISA resource:
-  `uv run keysight_mso_grab [host] > screen.png`
 - **keysight_mso_serial** -- the RX and TX packets in a serial decode the
   scope's Lister saved as CSV: `uv run keysight_mso_serial scope_0.csv`
 - **canfd_eye_test** -- a CAN FD eye-diagram mask test at any nominal and
