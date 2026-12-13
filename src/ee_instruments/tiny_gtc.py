@@ -39,7 +39,6 @@ from ee_instruments.scpi import (
     FLOAT,
     INFINITY,
     INT,
-    MS_PER_S,
     Parameter,
     ScpiInstrument,
     keyword,
@@ -307,13 +306,8 @@ class TinyGtc(ScpiInstrument):
         _check_counter(c)
         gate_s = self.get(_gate(c))
         count = self.get(_sample_count(c))
-        resource = self._resource()
-        saved = resource.timeout
-        resource.timeout = (gate_s * count + READ_MARGIN_S) * MS_PER_S
-        try:
+        with self._timeout(gate_s * count + READ_MARGIN_S):
             answer = self.query(f"read{c}?")
-        finally:
-            resource.timeout = saved
         return [reading(float(value)) for value in answer.split(",")]
 
     def set_lock(self, lock: Lock) -> None:

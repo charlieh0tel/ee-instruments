@@ -435,6 +435,26 @@ class Connection:
             raise RuntimeError(f"{self.resource_name}: not open")
         return self.inst
 
+    @contextmanager
+    def _timeout(
+        self, timeout_s: float | None, *, settle: bool = False
+    ) -> Iterator[None]:
+        """The resource's timeout `timeout_s` (None: as it is) for what is
+        done within, then as it was.  With `settle`, a TimeoutError raised
+        within is followed by settle() before the timeout is put back."""
+        resource = self._resource()
+        saved = resource.timeout
+        if timeout_s is not None:
+            resource.timeout = timeout_s * MS_PER_S
+        try:
+            yield
+        except TimeoutError:
+            if settle:
+                self.settle()
+            raise
+        finally:
+            resource.timeout = saved
+
     def write(self, command: str) -> None:
         self._resource().write(command)
 
@@ -556,11 +576,9 @@ class Connection:
         last read times out, so then settle().  Raises EndlessOutput, with
         no settle(), after MAX_STALE messages or FLUSH_LIMIT_S: not for an
         instrument that answers every read."""
-        resource = self._resource()
-        saved, resource.timeout = resource.timeout, FLUSH_TIMEOUT_S * MS_PER_S
         stale: list[str] = []
         deadline = time.monotonic() + FLUSH_LIMIT_S
-        try:
+        with self._timeout(FLUSH_TIMEOUT_S):
             while True:
                 if len(stale) >= MAX_STALE or time.monotonic() >= deadline:
                     raise EndlessOutput(
@@ -571,8 +589,6 @@ class Connection:
                     stale.append(self.read())
                 except TimeoutError:
                     break
-        finally:
-            resource.timeout = saved
         self.settle()
         return stale
 

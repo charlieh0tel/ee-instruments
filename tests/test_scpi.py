@@ -41,6 +41,26 @@ def opened(resource: FakeResource, name: str = RESOURCE) -> ScpiInstrument:
     return ScpiInstrument(FakeManager(resource), name).open()
 
 
+@pytest.mark.parametrize("settle", [False, True])
+def test_a_timeout_is_set_within_and_put_back_after(settle: bool) -> None:
+    resource = FakeResource()
+    instrument = opened(resource)
+    before, clears = resource.timeout, resource.clears
+    with instrument._timeout(2.5, settle=settle):
+        assert resource.timeout == 2500
+    assert resource.timeout == before
+    with instrument._timeout(None, settle=settle):
+        assert resource.timeout == before
+    with pytest.raises(TimeoutError), instrument._timeout(2.5, settle=settle):
+        raise TimeoutError
+    assert resource.timeout == before
+    assert resource.clears == clears + settle
+    with pytest.raises(ValueError), instrument._timeout(2.5, settle=settle):
+        raise ValueError
+    assert resource.timeout == before
+    assert resource.clears == clears + settle
+
+
 def test_open_clears_flushes_and_clears_errors(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
