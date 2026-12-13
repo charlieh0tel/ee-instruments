@@ -102,6 +102,8 @@ to check is in `docs/testing/<module>.md`.
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface of the swept
   analyzers
 - **tic** -- `TimeIntervalCounter`, the base of the time-interval counters
+- **tiny_gtc** -- tinyGTC counter, by SCPI on its command port; command
+  `tiny_gtc`
 - **tiny_pfa** -- tinyPFA phase/frequency analyzer, by its USB serial
   console; command `tiny_pfa`
 - **tiny_pfa_analysis** -- a tinyPFA log's phase, frequency, ADEV, MDEV,
@@ -186,6 +188,12 @@ firmware, the board numbering and the timeouts.
   `uv run hp_5334 configure time-interval --level-a 1 --level-b 1
   --impedance-a 50 --impedance-b 50`, then
   `uv run hp_5334 read --count 10 --timeout 5`
+- **tiny_gtc** -- a tinyGTC in SCPI SERIAL mode (`--counter RESOURCE`, by
+  default `ASRL/dev/tty_tinygtc::INSTR`): `identify`, `status`, `errors`,
+  `read`.  `read` restarts a counter (`--channel 1|2`, input A or B) and
+  prints its next `--count` readings, `none` for no reading; `--function`,
+  `--frequency` and `--gate` configure it first:
+  `uv run tiny_gtc read --function freq --frequency 10M --gate 1 --count 10`
 
 ### Phase analyzer
 
