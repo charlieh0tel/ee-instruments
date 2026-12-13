@@ -45,7 +45,14 @@
 - Be Pythonic; prefer the stdlib to a hand-rolled helper.
 - ASCII only in code, docs and output.  Ask before using Unicode.
 - Prefer consistency above most other concerns.
-- Narrowest visibility; no magic constants; DRY.
+- Narrowest visibility; no magic constants.
+- DRY: before writing a helper, CLI verb, constant or test fake, grep
+  the tree for one that already does it.  When a second module needs
+  what one has, move it to a shared module first, as its own refactor
+  commit, then use it from both.  Two copies of the same logic are a
+  bug, even when they agree today.
+- When one copy of duplicated code changes, change or merge the
+  others in the same PR.
 - Always comment data structures; comment unintuitive code only, never
   the trivial or obvious.
 - Don't abbreviate by dropping letters from the middle of a word.
