@@ -36,8 +36,8 @@ from ee_instruments.units import arguments, si_number
 
 logger = logging.getLogger(__name__)
 
-# The bench's tinyPFA.
-DEFAULT_PORT = "/dev/serial/by-id/usb-nanovna.com_tinyPFA_400-if00"
+# The bench's tinyPFA, by the udev rule's symlink.
+DEFAULT_PORT = "/dev/tty_tinypfa"
 # The console's speed; a USB CDC port ignores it.
 BAUD_RATE = 115200
 PROMPT = b"ch> "
