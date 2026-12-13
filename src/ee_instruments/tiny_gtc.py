@@ -34,6 +34,7 @@ import sys
 from dataclasses import dataclass
 from enum import StrEnum
 
+from ee_instruments.cli import print_errors
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -347,11 +348,6 @@ def _status(gtc: TinyGtc, args: argparse.Namespace) -> None:
     print(f"outlier filter: {gtc.outlier_filter()}")
 
 
-def _errors(gtc: TinyGtc, args: argparse.Namespace) -> None:
-    for error in gtc.errors():
-        print(error)
-
-
 def _read(gtc: TinyGtc, args: argparse.Namespace) -> None:
     if args.function is not None:
         gtc.configure(
@@ -383,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_status)
     verb = verbs.add_parser("errors", help="print and clear the error queue")
-    verb.set_defaults(act=_errors)
+    verb.set_defaults(act=print_errors)
     verb = verbs.add_parser(
         "read",
         help="restart a counter and print its next readings, one a line;"

@@ -43,6 +43,7 @@ import numpy.typing as npt
 import pyvisa
 from pyvisa.resources import MessageBasedResource
 
+from ee_instruments.cli import print_errors
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -1575,11 +1576,6 @@ def _identify(scope: KeysightMSO, args: argparse.Namespace) -> None:
     print(scope.identity())
 
 
-def _errors(scope: KeysightMSO, args: argparse.Namespace) -> None:
-    for error in scope.errors():
-        print(error)
-
-
 def _grab(scope: KeysightMSO, args: argparse.Namespace) -> None:
     png = scope.get_png()
     if args.file is None:
@@ -1610,7 +1606,7 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser("identify", help="print the scope's *IDN? answer")
     verb.set_defaults(act=_identify)
     verb = verbs.add_parser("errors", help="print and empty the error queue")
-    verb.set_defaults(act=_errors)
+    verb.set_defaults(act=print_errors)
     verb = verbs.add_parser("grab", help="write a screenshot, a PNG")
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.set_defaults(act=_grab)

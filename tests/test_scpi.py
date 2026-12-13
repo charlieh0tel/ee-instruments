@@ -1,3 +1,4 @@
+import argparse
 import logging
 import math
 import time
@@ -10,6 +11,7 @@ import pyvisa
 from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
 from pyvisa.constants import StatusCode
 
+from ee_instruments.cli import print_errors
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -59,6 +61,49 @@ def test_a_timeout_is_set_within_and_put_back_after(settle: bool) -> None:
         raise ValueError
     assert resource.timeout == before
     assert resource.clears == clears + settle
+
+
+def test_open_keeps_the_errors_it_cleared() -> None:
+    resource = FakeResource()
+    resource.errors.append(UNDEFINED_HEADER)
+    assert opened(resource).errors_at_open == [UNDEFINED_HEADER]
+    assert opened(FakeResource()).errors_at_open == []
+
+
+class Unflushed(ScpiInstrument):
+    FLUSH_ON_OPEN = False
+
+
+class Uncleared(ScpiInstrument):
+    CLEAR_ON_OPEN = False
+
+
+def test_open_without_a_flush_or_a_clear() -> None:
+    resource = FakeResource()
+    resource.errors.append(UNDEFINED_HEADER)
+    instrument = Unflushed(FakeManager(resource), RESOURCE).open()
+    # A flush's last read would time out and be followed by a second.
+    assert resource.clears == 1
+    assert instrument.errors_at_open == [UNDEFINED_HEADER]
+    resource = FakeResource()
+    resource.errors.append(UNDEFINED_HEADER)
+    uncleared = Uncleared(FakeManager(resource), RESOURCE).open()
+    assert (resource.clears, resource.written) == (0, [])
+    assert uncleared.errors_at_open == []
+
+
+def test_the_errors_verb_prints_those_at_open_then_since_each_once(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resource = FakeResource()
+    resource.errors.append(UNDEFINED_HEADER)
+    instrument = opened(resource)
+    resource.errors += [UNDEFINED_HEADER, '-222,"Data out of range"']
+    print_errors(instrument, argparse.Namespace())
+    assert capsys.readouterr().out.splitlines() == [
+        UNDEFINED_HEADER,
+        '-222,"Data out of range"',
+    ]
 
 
 def test_open_clears_flushes_and_clears_errors(

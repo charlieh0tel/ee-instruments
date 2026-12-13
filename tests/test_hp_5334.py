@@ -937,8 +937,8 @@ def test_open_keeps_the_error_the_counter_was_in() -> None:
     resource = Fake5334()
     resource.error = "1.0"
     universal = HP5334A(FakeManager(resource), RESOURCE).open()
-    assert universal.error_at_open == "1.0 parameter disallowed in present mode"
-    assert counter()[0].error_at_open is None
+    assert universal.errors_at_open == ["1.0 parameter disallowed in present mode"]
+    assert counter()[0].errors_at_open == []
 
 
 def test_open_takes_an_answer_left_unread_for_no_error(
@@ -950,7 +950,7 @@ def test_open_takes_an_answer_left_unread_for_no_error(
     resource.error = "4.0"
     with caplog.at_level(logging.WARNING):
         universal = HP5334A(FakeManager(resource), RESOURCE).open()
-    assert universal.error_at_open is None
+    assert universal.errors_at_open == []
     assert "not an error number: 'HP 5334A'" in caplog.text
     assert resource.clears == 1
     assert not resource.output

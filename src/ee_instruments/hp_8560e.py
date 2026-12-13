@@ -227,6 +227,7 @@ from ee_instruments import (
     phase_noise,
     phase_noise_file,
 )
+from ee_instruments.cli import print_errors
 from ee_instruments.hp_8560e_flatness import CONFIGURATION_MEMORY
 from ee_instruments.hpgl import add_grab_arguments, grab
 from ee_instruments.phase_noise import AnalyzerNoise, Filter, Sideband
@@ -1061,11 +1062,11 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         except BaseException:
             self.close()
             raise
-        # Every error code listed when the connection opened, and the
-        # hardware ones among them.
-        self.errors_at_open: list[int] = self.error_codes()
+        codes = self.error_codes()
+        self.errors_at_open = [_described(code) for code in codes]
+        # The hardware errors listed when the connection opened.
         self._baseline: frozenset[int] = frozenset()
-        for code in self.errors_at_open:
+        for code in codes:
             if code in PROGRAMMING_ERRORS:
                 logger.info("%s: cleared queued error %d", self.resource_name, code)
             else:
@@ -1738,14 +1739,6 @@ def _identify(analyzer: HP8560E, args: argparse.Namespace) -> None:
     print(f"firmware {analyzer.firmware_revision()}")
 
 
-def _errors(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    """Every error code listed when the connection opened, which opening
-    read and so cleared, and any listed since: the hardware's and the
-    programming ones."""
-    for code in dict.fromkeys([*analyzer.errors_at_open, *analyzer.error_codes()]):
-        print(code)
-
-
 def _drain(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """The answers left waiting from before, which opening read."""
     for answer in analyzer.drained:
@@ -2299,7 +2292,7 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser(
         "errors", help="print the error codes listed, which reading clears"
     )
-    verb.set_defaults(act=_errors)
+    verb.set_defaults(act=print_errors)
     verb = verbs.add_parser(
         "drain",
         help="print the answers left unread from before, which opening reads"

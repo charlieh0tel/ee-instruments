@@ -654,7 +654,10 @@ def test_cli_errors_prints_the_errors_left_from_before(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
     assert hp_8560e.main(["errors"]) == 0
-    assert capsys.readouterr().out.splitlines() == ["718", "112"]
+    assert capsys.readouterr().out.splitlines() == [
+        "718 (a hardware or user error)",
+        "112",
+    ]
 
 
 def test_cli_identify(
