@@ -6,6 +6,8 @@
     labjack_t7 ... configure-ain CHANNEL [--range V] [--resolution N]
                    [--negative N] [--settling US]
     labjack_t7 ... read-ain CHANNEL...
+    labjack_t7 ... calibration
+    labjack_t7 ... dump-calibration FILE
 
 Sources: https://support.labjack.com/docs/14-3-0-analog-inputs-t7-t-series-datasheet
 (ranges, differential pairs, AIN14 the temperature sensor and AIN15
@@ -28,6 +30,21 @@ read from the host must be the one given.  There is no default.
 `configure-ain` writes the negative channel, range, resolution index and
 settling of a channel; an option left out writes the device's default.
 
+`calibration` prints the device's calibration constants, and
+`dump-calibration` writes their 164 bytes to a file
+(memory_dump.dump()).  Source:
+https://support.labjack.com/docs/20-0-1-t7-calibration-constants-t-series-datasheet
+(the block at flash 0x3C4000, 41 floats: high speed AIN x1 to x1000 then
+high resolution AIN x1 to x1000, each PSlope, NSlope, Center, Offset;
+DAC0 and DAC1, each Slope, Offset; Temp_Slope, Temp_Offset, ISource_10u,
+ISource_200u, I_Bias) and
+https://support.labjack.com/docs/20-0-internal-flash-t-series-datasheet
+(a read sets `INTERNAL_FLASH_READ_POINTER`, then reads an even number of
+registers, no more than about 25, from `INTERNAL_FLASH_READ`).  A raw
+reading below Center is (Center - raw) * NSlope volts, else
+(raw - Center) * PSlope.  Writing the pointer is the only write; flash is
+never written.
+
 # Testing
 
 .. include:: ../../docs/testing/labjack_t7.md
@@ -37,13 +54,15 @@ settling of a channel; an option left out writes the device's default.
 import argparse
 import contextlib
 import enum
+import struct
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from pathlib import Path
 from types import TracebackType
 from typing import Protocol, Self
 
-from ee_instruments import cli, units
+from ee_instruments import cli, memory_dump, units
 from ee_instruments.labjack_t7_modbus import ModbusBackend, discover
 from ee_instruments.labjack_t7_registers import (
     DataType,
@@ -62,6 +81,11 @@ class Backend(Protocol):
     def read(self, registers: Sequence[Register]) -> list[float]: ...
 
     def write(self, writes: Sequence[tuple[Register, float]]) -> None: ...
+
+    def read_buffer(self, buffer: Register, size: int) -> bytes:
+        """`size` bytes, an even number, from a buffer register, each word
+        of which reads the buffer's next."""
+        ...
 
     def close(self) -> None: ...
 
@@ -88,6 +112,21 @@ SLOWEST_AIN_S = HIGHEST_RESOLUTION_SAMPLE_S + SETTLING_LIMITS_US[1] / units.US_P
 # What a request may take beyond its reading, s.
 REQUEST_MARGIN_S = 1.0
 TIMEOUT_S = REQUEST_MARGIN_S + SLOWEST_AIN_S
+# Internal flash: its pointer and buffer, and the size of the values it
+# holds, bytes.
+FLASH_READ_POINTER = register("INTERNAL_FLASH_READ_POINTER")
+FLASH_READ = register("INTERNAL_FLASH_READ")
+FLASH_VALUE_BYTES = 4
+# The most bytes read at a time: 26 registers.
+FLASH_CHUNK_BYTES = 52
+# The calibration constants' flash address and size, bytes, and their
+# format: 41 big-endian floats.
+CALIBRATION_ADDRESS = 0x3C4000
+CALIBRATION = struct.Struct(">41f")
+# The ADCs (high speed, high resolution) and DACs the block has constants
+# for.
+ADCS = 2
+DACS = 2
 # The registers identify() reads.
 IDENTITY_REGISTERS = tuple(
     register(name)
@@ -144,6 +183,110 @@ class Identity:
             f" {formatted(DataType.FLOAT32, self.firmware)}, hardware"
             f" {formatted(DataType.FLOAT32, self.hardware)}"
         )
+
+
+@dataclass(frozen=True)
+class AinCalibration:
+    """An input range's constants: volts per count above and below
+    Center, the count at 0 V, and the volts at count 0."""
+
+    p_slope: float
+    n_slope: float
+    center: float
+    offset: float
+
+    def volts(self, raw: float) -> float:
+        """A raw reading in volts."""
+        if raw < self.center:
+            return (self.center - raw) * self.n_slope
+        return (raw - self.center) * self.p_slope
+
+
+@dataclass(frozen=True)
+class DacCalibration:
+    """A DAC's constants: counts per volt and the count at 0 V."""
+
+    slope: float
+    offset: float
+
+
+@dataclass(frozen=True)
+class Calibration:
+    """The calibration constants: by AinRange, in its order, the high
+    speed ADC's and the high resolution ADC's; DAC0's and DAC1's; and the
+    temperature sensor's, the current sources' and the input bias
+    current."""
+
+    high_speed: tuple[AinCalibration, ...]
+    high_resolution: tuple[AinCalibration, ...]
+    dac: tuple[DacCalibration, ...]
+    temp_slope: float
+    temp_offset: float
+    isource_10u: float
+    isource_200u: float
+    i_bias: float
+
+    @classmethod
+    def from_bytes(cls, data: bytes) -> Self:
+        """The constants from the block's bytes.  Raises ValueError for
+        another size."""
+        if len(data) != CALIBRATION.size:
+            raise ValueError(f"{len(data)} bytes, not {CALIBRATION.size}")
+        values = iter(CALIBRATION.unpack(data))
+
+        def taken(count: int) -> list[float]:
+            return [next(values) for _ in range(count)]
+
+        ain_floats, dac_floats = (
+            len(fields(AinCalibration)),
+            len(fields(DacCalibration)),
+        )
+        high_speed, high_resolution = (
+            tuple(AinCalibration(*taken(ain_floats)) for _ in AinRange)
+            for _ in range(ADCS)
+        )
+        dac = tuple(DacCalibration(*taken(dac_floats)) for _ in range(DACS))
+        temp_slope, temp_offset, isource_10u, isource_200u, i_bias = values
+        return cls(
+            high_speed,
+            high_resolution,
+            dac,
+            temp_slope,
+            temp_offset,
+            isource_10u,
+            isource_200u,
+            i_bias,
+        )
+
+    def lines(self) -> list[str]:
+        """The constants as printed, a line each set."""
+
+        def shown(value: float) -> str:
+            return formatted(DataType.FLOAT32, value)
+
+        printed = []
+        for adc, sets in (
+            ("high speed", self.high_speed),
+            ("high resolution", self.high_resolution),
+        ):
+            for span, each in zip(AinRange, sets, strict=True):
+                printed.append(
+                    f"{adc} +-{shown(span.value)} V: PSlope {shown(each.p_slope)}"
+                    f" NSlope {shown(each.n_slope)} Center {shown(each.center)}"
+                    f" Offset {shown(each.offset)}"
+                )
+        for number, dac in enumerate(self.dac):
+            printed.append(
+                f"DAC{number}: Slope {shown(dac.slope)} Offset {shown(dac.offset)}"
+            )
+        printed += [
+            f"Temp_Slope {shown(self.temp_slope)}",
+            f"Temp_Offset {shown(self.temp_offset)}",
+            f"ISource_10u {shown(self.isource_10u)}",
+            f"ISource_200u {shown(self.isource_200u)}",
+            f"I_Bias {shown(self.i_bias)}",
+        ]
+        return printed
 
 
 class WrongDevice(InstrumentError):
@@ -239,6 +382,29 @@ class LabJackT7:
         (volts,) = self.backend.read([member("AIN#", channel)])
         return volts
 
+    def read_flash(self, *, address: int, size: int) -> bytes:
+        """`size` bytes of internal flash from `address`, both whole
+        values, FLASH_CHUNK_BYTES a read; each read sets the pointer
+        first."""
+        if address % FLASH_VALUE_BYTES or size % FLASH_VALUE_BYTES:
+            raise ValueError(
+                f"flash {address:#x}, {size} bytes: not whole"
+                f" {FLASH_VALUE_BYTES}-byte values"
+            )
+        data = b""
+        for at in range(address, address + size, FLASH_CHUNK_BYTES):
+            self.backend.write([(FLASH_READ_POINTER, at)])
+            data += self.backend.read_buffer(
+                FLASH_READ, min(FLASH_CHUNK_BYTES, address + size - at)
+            )
+        return data
+
+    def calibration(self) -> Calibration:
+        """The calibration constants."""
+        return Calibration.from_bytes(
+            self.read_flash(address=CALIBRATION_ADDRESS, size=CALIBRATION.size)
+        )
+
 
 def connect(
     *, host: str | None, serial: int | None, timeout_s: float = TIMEOUT_S
@@ -294,6 +460,22 @@ def _configure_ain(device: LabJackT7, args: argparse.Namespace) -> None:
 def _read_ain(device: LabJackT7, args: argparse.Namespace) -> None:
     for channel in args.channels:
         print(f"AIN{channel} {formatted(DataType.FLOAT32, device.read_ain(channel))}")
+
+
+def _calibration(device: LabJackT7, args: argparse.Namespace) -> None:
+    print("\n".join(device.calibration().lines()))
+
+
+def _dump_calibration(device: LabJackT7, args: argparse.Namespace) -> None:
+    memory_dump.dump(
+        args.file,
+        lambda span: device.read_flash(
+            address=CALIBRATION_ADDRESS + span.start, size=len(span)
+        ),
+        name="calibration",
+        units=CALIBRATION.size,
+        chunk=FLASH_CHUNK_BYTES,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -359,6 +541,13 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser("read-ain", help="channels' readings, V")
     verb.add_argument("channels", nargs="+", type=int, metavar="CHANNEL")
     verb.set_defaults(act=_read_ain)
+    verb = verbs.add_parser("calibration", help="the calibration constants")
+    verb.set_defaults(act=_calibration)
+    verb = verbs.add_parser(
+        "dump-calibration", help="the calibration constants' bytes to a new file"
+    )
+    verb.add_argument("file", type=Path, metavar="FILE")
+    verb.set_defaults(act=_dump_calibration)
     args = parser.parse_args(argv)
     if args.host is None and args.serial is None:
         parser.error("give --host, --serial or both")

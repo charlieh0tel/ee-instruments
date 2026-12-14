@@ -12,7 +12,7 @@ import struct
 import threading
 from typing import Self
 
-from fake_modbus import HEADER, LOOPBACK, POLL_S, FakeModbusServer
+from fake_modbus import HEADER, LOOPBACK, POLL_S, READ, FakeModbusServer
 
 SERIAL = 470035215
 # Addresses.
@@ -28,6 +28,10 @@ HARDWARE_VERSION = 60002
 FIRMWARE_VERSION = 60004
 HARDWARE_INSTALLED = 60010
 SERIAL_NUMBER = 60028
+INTERNAL_FLASH_READ_POINTER = 61810
+INTERNAL_FLASH_READ = 61812
+# What erased flash reads.
+ERASED = 0xFF
 # What a T7-Pro's HARDWARE_INSTALLED holds: the high-resolution ADC, WiFi,
 # the RTC and the SD card.
 PRO_INSTALLED = 0xF
@@ -52,6 +56,8 @@ class FakeT7(FakeModbusServer):
         super().__init__()
         self.error_code = 0
         self.serial = serial
+        # Internal flash, by byte address; the rest is erased.
+        self.flash: dict[int, int] = {}
         for address, words in (
             (PRODUCT_ID, float_words(7.0)),
             (HARDWARE_VERSION, float_words(1.35)),
@@ -65,6 +71,19 @@ class FakeT7(FakeModbusServer):
     def set_words(self, address: int, words: tuple[int, ...]) -> None:
         for n, word in enumerate(words):
             self.words[address + n] = word
+
+    def reply(self, request: bytes) -> bytes:
+        """A read of INTERNAL_FLASH_READ reads flash from the pointer,
+        which it leaves where it was."""
+        function, address, count = struct.unpack_from(">BHH", request, HEADER.size)
+        if function == READ and address == INTERNAL_FLASH_READ:
+            high, low = (
+                self.words.get(INTERNAL_FLASH_READ_POINTER + n, 0) for n in (0, 1)
+            )
+            pointer = high << 16 | low
+            data = bytes(self.flash.get(pointer + n, ERASED) for n in range(2 * count))
+            self.set_words(address, struct.unpack(f">{count}H", data))
+        return super().reply(request)
 
     def excepted(self, address: int, code: int) -> None:
         self.words[LAST_ERR_DETAIL] = self.error_code
