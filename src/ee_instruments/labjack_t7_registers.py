@@ -19,8 +19,11 @@ from dataclasses import dataclass
 
 from ee_instruments.scpi import InstrumentError
 
-# The bytes in a register.
+# The bytes in a register, the bits in a byte, and the bits a hex digit
+# shows.
 WORD_BYTES = 2
+BITS_PER_BYTE = 8
+BITS_PER_HEX_DIGIT = 4
 # A family's last register number.
 FAMILY_LAST = 254
 # What stands for the number in a family's name.
@@ -135,10 +138,13 @@ def decode(type_: DataType, words: tuple[int, ...]) -> float:
 
 def formatted(type_: DataType, value: float) -> str:
     """`value` as printed: a float to 7 significant digits, what a FLOAT32
-    holds, and an integer whole."""
-    if type_ is DataType.FLOAT32 and not math.isnan(value):
-        return f"{value:.7g}"
-    return str(value)
+    holds; an integer whole, then in hex as its register holds it, padded
+    to the register's width (`1122867 (0x00112233)`, `-2 (0xfffffffe)`)."""
+    if type_ is DataType.FLOAT32:
+        return str(value) if math.isnan(value) else f"{value:.7g}"
+    bits = type_.words * WORD_BYTES * BITS_PER_BYTE
+    held = int(value) & ((1 << bits) - 1)
+    return f"{int(value)} (0x{held:0{bits // BITS_PER_HEX_DIGIT}x})"
 
 
 # The device's error codes that the driver may meet, and their names.

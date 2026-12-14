@@ -224,7 +224,9 @@ firmware, the board numbering and the timeouts.
 
 - **labjack_t7** -- a LabJack T7 or T7-Pro by Modbus TCP, by `--host HOST`,
   `--serial N` (found by UDP broadcast) or both (the serial number
-  checked); there is no default.  `identify`, `read-register NAME...`,
+  checked); there is no default.  `identify`, `read-register NAME...` (an
+  integer in decimal and in hex padded to its register's width,
+  `1122867 (0x00112233)`),
   `write-register NAME VALUE` (a register the table has as writable),
   `configure-ain CHANNEL` (`--range`, `--resolution`, `--negative`,
   `--settling`; one left out is not written) and
