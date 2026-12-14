@@ -256,7 +256,7 @@ from ee_instruments.scpi import (
     SettingsMismatch,
 )
 from ee_instruments.touchstone import check_frequencies, ports_of, touchstone
-from ee_instruments.units import SI_EPILOG, arguments, si_number
+from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
 # The address it ships with (p. 11-8).
 FACTORY_ADDRESS = 16
@@ -711,11 +711,9 @@ def _check_learn_string(block: bytes) -> None:
     """Raises ValueError for what is not a learn string as OUTPLEAS sends
     it, header and all: as _block_payload() does, and for no bytes after
     the header or more than MAX_LEARN_BYTES."""
-    size = len(_block_payload(block))
-    if not 0 < size <= MAX_LEARN_BYTES:
-        raise ValueError(
-            f"learn string of {size} bytes: not from 1 to {MAX_LEARN_BYTES}"
-        )
+    check_range(
+        "learn string", len(_block_payload(block)), (1, MAX_LEARN_BYTES), unit="bytes"
+    )
 
 
 # Memory read by address.  PEEL sets an address, in decimal, which the
@@ -1191,10 +1189,7 @@ def kit_commands(kit: Kit) -> list[str]:
             ]
         for field, (parameter, least, most) in OFFSETS.items():
             value = getattr(standard, field)
-            if not least <= value <= most:
-                raise ValueError(
-                    f"standard {number}: {field} {value} not from {least} to {most}"
-                )
+            check_range(f"standard {number}: {field}", value, (least, most))
             sent.append(parameter.command(value))
         if standard.type is StandardType.LOAD:
             sent.append(FIXED_LOAD)
@@ -1787,10 +1782,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
     def check_frequency_list(self, segments: Sequence[ListSegment]) -> None:
         """Raises ValueError for a frequency list outside the analyzer's
         limits (p. 3-10)."""
-        if not 1 <= len(segments) <= MAX_LIST_SEGMENTS:
-            raise ValueError(
-                f"{len(segments)} segments: not from 1 to {MAX_LIST_SEGMENTS}"
-            )
+        check_range("segments", len(segments), (1, MAX_LIST_SEGMENTS))
         low, high = self.FREQUENCY_RANGE_HZ
         for segment in segments:
             if not low <= segment.start_hz <= segment.stop_hz <= high:
@@ -1835,9 +1827,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
     ) -> None:
         """Raises ValueError for what a sweep at one frequency has outside
         appendix A's ranges."""
-        low, high = self.FREQUENCY_RANGE_HZ
-        if not low <= cw_hz <= high:
-            raise ValueError(f"CW frequency {cw_hz} Hz not from {low} to {high}")
+        check_range("CW frequency", cw_hz, self.FREQUENCY_RANGE_HZ, unit="Hz")
         self.check_source(
             powers_dbm=powers_dbm,
             points=points,

@@ -24,6 +24,7 @@ from typing import ClassVar
 
 from ee_instruments.scpi import Connection, ResourceOpener
 from ee_instruments.signal_generator import SignalGenerator
+from ee_instruments.units import check_range
 
 # The bench's generator, an 8662A or an 8663A, behind its gateway.
 DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,25::INSTR"
@@ -129,9 +130,7 @@ class HP8663A(HP8662A):
         Written from the manual (08663-90069, "Modulation, Internal FM" and
         "Modulation, External FM"); not yet tried on an instrument.
         """
-        low, high = self.INTERNAL_FM_RATE_RANGE_HZ
-        if not low <= rate_hz <= high:
-            raise ValueError(f"FM rate {rate_hz} Hz out of range.")
+        check_range("FM rate", rate_hz, self.INTERNAL_FM_RATE_RANGE_HZ, unit="Hz")
         # An entry error latches until both the status message and the status
         # byte have been read, so clear any left from before.
         self.status()

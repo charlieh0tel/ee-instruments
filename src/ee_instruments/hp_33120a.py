@@ -78,6 +78,7 @@ from ee_instruments.scpi import (
     ScpiInstrument,
     keyword,
 )
+from ee_instruments.units import check_range
 
 # The address a generator ships at (user's guide 33120-90006), behind the
 # bench's gateway.
@@ -207,12 +208,9 @@ def arbitrary_message(points: Sequence[float]) -> bytes:
     to volatile memory: DAC codes, two bytes a point, in a definite-length
     block.  Raises ValueError for too few or too many points and for a
     point beyond a peak."""
-    least, most = ARBITRARY_POINTS
-    if not least <= len(points) <= most:
-        raise ValueError(f"{len(points)} points: not from {least} to {most}")
+    check_range("points", len(points), ARBITRARY_POINTS)
     for index, point in enumerate(points):
-        if not -1.0 <= point <= 1.0:
-            raise ValueError(f"point {index} is {point}: not from -1 to +1")
+        check_range(f"point {index}", point, (-1.0, 1.0))
     data = struct.pack(f">{len(points)}h", *(round(p * DAC_PEAK) for p in points))
     size = str(len(data))
     header = f"DATA:DAC {VOLATILE}, #{len(size)}{size}"
@@ -250,12 +248,12 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
         super().check_waveform(waveform)
         if waveform.duty_cycle_pct is not None and waveform.frequency_hz is not None:
             fast = waveform.frequency_hz > FAST_HZ
-            least, most = FAST_DUTY_CYCLE_PCT if fast else DUTY_CYCLE_PCT
-            if not least <= waveform.duty_cycle_pct <= most:
-                raise ValueError(
-                    f"duty cycle {waveform.duty_cycle_pct}% not from {least} to"
-                    f" {most} at {waveform.frequency_hz} Hz"
-                )
+            check_range(
+                f"at {waveform.frequency_hz} Hz, duty cycle",
+                waveform.duty_cycle_pct,
+                FAST_DUTY_CYCLE_PCT if fast else DUTY_CYCLE_PCT,
+                unit="%",
+            )
         if (
             waveform.amplitude is not None
             and waveform.unit is Unit.VPP

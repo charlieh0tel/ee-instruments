@@ -45,7 +45,7 @@ from ee_instruments.scpi import (
     Parameter,
     ScpiInstrument,
 )
-from ee_instruments.units import SI_EPILOG, arguments, si_number
+from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
 # The address a supply ships at (user's guide, "Power-on checkout"), behind
 # the bench's gateway.
@@ -101,9 +101,7 @@ TRACKING = Parameter(header="OUTP:TRAC", codec=BOOL)
 def _check(
     name: str, value: float, limits: tuple[float, float], output: Output
 ) -> None:
-    least, most = limits
-    if not least <= value <= most:
-        raise ValueError(f"{output}: {name} {value} not from {least} to {most}")
+    check_range(f"{output}: {name}", value, limits)
 
 
 def apply_command(output: Output, limits: Limits) -> str:

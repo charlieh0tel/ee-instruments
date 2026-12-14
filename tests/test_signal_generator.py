@@ -160,9 +160,9 @@ def test_out_of_range_is_refused_before_sending(
     hp: FakeHp, cls: type[HP8662A], hz: float, dBm: float
 ) -> None:
     with opened(cls, hp) as siggen:
-        with pytest.raises(ValueError, match="Frequency"):
+        with pytest.raises(ValueError, match="frequency .* Hz not from"):
             siggen.set_frequency(hz)
-        with pytest.raises(ValueError, match="Power"):
+        with pytest.raises(ValueError, match="power .* dBm not from"):
             siggen.set_power(dBm)
         assert hp.codes == []
 

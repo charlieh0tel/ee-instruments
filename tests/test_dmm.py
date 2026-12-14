@@ -238,9 +238,9 @@ def test_trigger_state_reads_short_forms_and_scientific_counts() -> None:
 @pytest.mark.parametrize(
     "settings, match",
     [
-        ({"count": 0}, "Trigger count"),
-        ({"samples": 0}, "Sample count"),
-        ({"delay_s": -1.0}, "Trigger delay"),
+        ({"count": 0}, "trigger count 0 not from 1 to"),
+        ({"samples": 0}, "sample count 0 not from 1 to"),
+        ({"delay_s": -1.0}, "trigger delay -1.0 s not from 0 to"),
     ],
 )
 def test_a_trigger_setting_out_of_range_raises_before_sending(
@@ -471,12 +471,12 @@ def test_keithley_2015_an_acquisition_that_queues_an_error_raises() -> None:
 @pytest.mark.parametrize(
     ("settings", "match"),
     [
-        ({"fundamental": 19.0}, "Fundamental"),
-        ({"fundamental": 1e6}, "Fundamental"),
-        ({"low_cutoff_hz": 10.0}, "Low cutoff"),
-        ({"high_cutoff_hz": 50001.0}, "High cutoff"),
-        ({"highest_harmonic": 1}, "Highest harmonic"),
-        ({"highest_harmonic": 65}, "Highest harmonic"),
+        ({"fundamental": 19.0}, "fundamental 19.0 not from"),
+        ({"fundamental": 1e6}, "fundamental 1000000.0 not from"),
+        ({"low_cutoff_hz": 10.0}, "low cutoff"),
+        ({"high_cutoff_hz": 50001.0}, "high cutoff"),
+        ({"highest_harmonic": 1}, "highest harmonic"),
+        ({"highest_harmonic": 65}, "highest harmonic"),
     ],
 )
 def test_keithley_2015_refuses_distortion_settings_outside_its_limits(
@@ -585,7 +585,7 @@ def test_keithley_2015_takes_integration_times_within_its_limits(nplc: float) ->
     [
         (Function.DC_VOLTS, {"nplc": 0.005}, "NPLC"),
         (Function.DC_VOLTS, {"nplc": 20.0}, "NPLC"),
-        (Function.FREQUENCY, {"aperture_s": 2.0}, "Aperture"),
+        (Function.FREQUENCY, {"aperture_s": 2.0}, "aperture"),
     ],
 )
 def test_keithley_2015_refuses_a_setting_outside_its_limits(

@@ -8,6 +8,8 @@ ranges as class data, checked here before anything is sent.
 from abc import ABC, abstractmethod
 from typing import ClassVar, Self
 
+from ee_instruments.units import check_range
+
 
 class SignalGenerator(ABC):
     """A CW source: frequency, power and output on or off."""
@@ -52,14 +54,10 @@ class SignalGenerator(ABC):
 
     def set_frequency(self, frequency_hz: float) -> None:
         """Raises ValueError outside the model's range."""
-        low, high = self.FREQUENCY_RANGE_HZ
-        if not low <= frequency_hz <= high:
-            raise ValueError(f"Frequency {frequency_hz} Hz out of range.")
+        check_range("frequency", frequency_hz, self.FREQUENCY_RANGE_HZ, unit="Hz")
         self._set_frequency(frequency_hz)
 
     def set_power(self, power_dBm: float) -> None:
         """Raises ValueError outside the model's range."""
-        low, high = self.POWER_RANGE_DBM
-        if not low <= power_dBm <= high:
-            raise ValueError(f"Power {power_dBm} dBm out of range.")
+        check_range("power", power_dBm, self.POWER_RANGE_DBM, unit="dBm")
         self._set_power(power_dBm)

@@ -29,6 +29,7 @@ from ee_instruments.scpi import (
     keyword,
     same_keyword,
 )
+from ee_instruments.units import check_range
 
 logger = logging.getLogger(__name__)
 
@@ -250,15 +251,11 @@ class Dmm(ScpiInstrument):
         """`count` triggers from `source`, each taking `samples` readings, each
         after the delay (None for the meter's automatic one).  Raises
         ValueError outside the model's limits."""
-        for name, value, most in (
-            ("Trigger count", count, self.MAX_TRIGGER_COUNT),
-            ("Sample count", samples, self.MAX_SAMPLE_COUNT),
-        ):
-            if not 1 <= value <= most:
-                raise ValueError(f"{name} {value} not from 1 to {most}.")
-        if delay_s is not None and not 0 <= delay_s <= self.MAX_TRIGGER_DELAY_S:
-            raise ValueError(
-                f"Trigger delay {delay_s} s not from 0 to {self.MAX_TRIGGER_DELAY_S}."
+        check_range("trigger count", count, (1, self.MAX_TRIGGER_COUNT))
+        check_range("sample count", samples, (1, self.MAX_SAMPLE_COUNT))
+        if delay_s is not None:
+            check_range(
+                "trigger delay", delay_s, (0, self.MAX_TRIGGER_DELAY_S), unit="s"
             )
         commands = [
             TRIGGER_SOURCE.command(source),

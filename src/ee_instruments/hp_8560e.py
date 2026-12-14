@@ -252,7 +252,13 @@ from ee_instruments.spectrum_analyzer import (
     SweepState,
     Trace,
 )
-from ee_instruments.units import HZ_PER_MHZ, SI_EPILOG, arguments, si_number
+from ee_instruments.units import (
+    HZ_PER_MHZ,
+    SI_EPILOG,
+    arguments,
+    check_range,
+    si_number,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1228,9 +1234,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         )
 
     def _check_marker(self, frequency_hz: float) -> None:
-        low, high = self.FREQUENCY_RANGE_HZ
-        if not low <= frequency_hz <= high:
-            raise ValueError(f"marker at {frequency_hz} Hz not within {low} to {high}")
+        check_range("marker", frequency_hz, self.FREQUENCY_RANGE_HZ, unit="Hz")
 
     def read_marker(self, *, frequency_hz: float) -> MarkerState:
         """As SpectrumAnalyzer's (`MKN`, p. 523).  Raises ValueError,

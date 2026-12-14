@@ -19,6 +19,7 @@ from enum import StrEnum
 from typing import ClassVar, Self
 
 from ee_instruments.touchstone import TWO_PORT_ORDER
+from ee_instruments.units import check_range
 
 
 class Measurement(StrEnum):
@@ -237,20 +238,15 @@ class NetworkAnalyzer(ABC):
         time."""
         if points not in self.POINTS:
             raise ValueError(f"{points} points: not one of {sorted(self.POINTS)}")
-        least, most = self.POWER_RANGE_DBM
         for power_dbm in powers_dbm:
-            if not least <= power_dbm <= most:
-                raise ValueError(f"power {power_dbm} dBm not from {least} to {most}")
+            check_range("power", power_dbm, self.POWER_RANGE_DBM, unit="dBm")
         if if_bandwidth_hz not in self.IF_BANDWIDTHS_HZ:
             raise ValueError(
                 f"IF bandwidth {if_bandwidth_hz} Hz: not one of"
                 f" {sorted(self.IF_BANDWIDTHS_HZ)}"
             )
-        shortest, longest = self.SWEEP_TIME_RANGE_S
-        if sweep_time_s is not None and not shortest <= sweep_time_s <= longest:
-            raise ValueError(
-                f"sweep time {sweep_time_s} s not from {shortest} to {longest}"
-            )
+        if sweep_time_s is not None:
+            check_range("sweep time", sweep_time_s, self.SWEEP_TIME_RANGE_S, unit="s")
 
     def check_stimulus(self, stimulus: Stimulus) -> None:
         """Raises ValueError for a stimulus outside the model's limits."""
@@ -277,9 +273,8 @@ class NetworkAnalyzer(ABC):
         """Sweep-to-sweep averaging on or off; None leaves the factor as it
         is.  Raises ValueError for a factor outside the model's limits,
         before anything is sent."""
-        least, most = self.AVERAGING_FACTOR_RANGE
-        if factor is not None and not least <= factor <= most:
-            raise ValueError(f"averaging factor {factor} not from {least} to {most}")
+        if factor is not None:
+            check_range("averaging factor", factor, self.AVERAGING_FACTOR_RANGE)
         self._set_averaging(on=on, factor=factor)
 
     def take_sweep(self, *, timeout_s: float, count: int = 1) -> None:

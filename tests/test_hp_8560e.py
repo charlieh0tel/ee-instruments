@@ -439,7 +439,7 @@ def test_a_marker_outside_the_analyzers_frequencies_raises_before_sending(
     spectrum, resource = analyzer()
     sent = len(resource.written)
     for read in (spectrum.read_marker, spectrum.read_noise_marker):
-        with pytest.raises(ValueError, match="not within"):
+        with pytest.raises(ValueError, match="marker .* Hz not from 0.0 to"):
             read(frequency_hz=frequency_hz)
     assert len(resource.written) == sent
 

@@ -10,6 +10,7 @@ from ee_instruments.units import (
     SI_EXPONENTS,
     SINumberError,
     arguments,
+    check_range,
     si_number,
 )
 
@@ -174,3 +175,20 @@ def test_argparse_takes_a_negative_number_after_an_option(number: str) -> None:
     parser.add_argument("--log", action="store_true")
     argv = ["--log", "--start", number]
     assert parser.parse_args(arguments(argv)).start == si_number(number)
+
+
+@pytest.mark.parametrize("value", [1.0, 1.5, 2.0])
+def test_check_range_takes_the_ends(value: float) -> None:
+    check_range("x", value, (1.0, 2.0))
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "message"),
+    [
+        (0.5, "", "^x 0.5 not from 1.0 to 2.0$"),
+        (2.5, "Hz", "^x 2.5 Hz not from 1.0 to 2.0$"),
+    ],
+)
+def test_check_range_refuses_beyond_them(value: float, unit: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        check_range("x", value, (1.0, 2.0), unit=unit)
