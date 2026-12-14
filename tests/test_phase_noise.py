@@ -454,6 +454,9 @@ def test_the_displayed_noise_is_read_as_the_measurement_reads() -> None:
     assert NOISE.broadband_dBc_Hz(
         tuned_hz=5e6, carrier_dBm=0.0, attenuation_dB=10
     ) == pytest.approx(-140.0 + 10 + 2.2675, abs=1e-4)
+    assert NOISE.displayed_dBm_Hz(5e6) == pytest.approx(-140.0 + 2.2675, abs=1e-4)
+    with pytest.raises(ValueError, match="no displayed noise for -1.0 Hz"):
+        NOISE.displayed_dBm_Hz(-1.0)
 
 
 def test_the_displayed_noise_at_an_offset_is_where_the_analyzer_is_tuned() -> None:
