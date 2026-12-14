@@ -34,11 +34,11 @@ finite.  What values and which base kits an analyzer takes is its
 driver's to check.
 """
 
-import math
 import tomllib
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+
+from ee_instruments import json_fields
 
 
 class StandardType(StrEnum):
@@ -95,27 +95,11 @@ class Kit:
     standards: dict[int, Standard]
 
 
-def _number(table: dict[str, Any], key: str, where: str) -> float:
-    value = table.get(key)
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(f"{where}: {key} is not a number: {value!r}")
-    if not math.isfinite(value):
-        raise ValueError(f"{where}: {key} is not finite: {value!r}")
-    return float(value)
-
-
-def _string(table: dict[str, Any], key: str, where: str) -> str:
-    value = table.get(key)
-    if not isinstance(value, str):
-        raise ValueError(f"{where}: {key} is not a string: {value!r}")
-    return value
-
-
 def _standard(number: str, table: object) -> Standard:
     where = f"standard {number}"
     if not isinstance(table, dict):
         raise ValueError(f"{where}: not a table")
-    name = _string(table, TYPE_KEY, where)
+    name = json_fields.string(table, TYPE_KEY, where)
     try:
         kind = StandardType(name)
     except ValueError as error:
@@ -129,13 +113,17 @@ def _standard(number: str, table: object) -> Standard:
         raise ValueError(f"{where}: a {kind} has no {', '.join(unknown)}")
     capacitance = None
     if kind is StandardType.OPEN:
-        c0, c1, c2, c3 = (_number(table, key, where) for key in CAPACITANCE_KEYS)
+        c0, c1, c2, c3 = (
+            json_fields.number(table, key, where) for key in CAPACITANCE_KEYS
+        )
         capacitance = (c0, c1, c2, c3)
     standard = Standard(
         type=kind,
         capacitance=capacitance,
-        label=_string(table, LABEL_KEY, where) if LABEL_KEY in table else None,
-        **{key: _number(table, key, where) for key in OFFSET_KEYS},
+        label=json_fields.string(table, LABEL_KEY, where)
+        if LABEL_KEY in table
+        else None,
+        **{key: json_fields.number(table, key, where) for key in OFFSET_KEYS},
     )
     if standard.min_frequency_hz > standard.max_frequency_hz:
         raise ValueError(f"{where}: min_frequency_hz above max_frequency_hz")
@@ -160,8 +148,8 @@ def parse(text: str) -> Kit:
         if not (number.isascii() and number.isdecimal() and int(number) > 0):
             raise ValueError(f"standard {number}: not a positive integer")
     return Kit(
-        label=_string(table, LABEL_KEY, "kit"),
-        base=_string(table, BASE_KEY, "kit"),
+        label=json_fields.string(table, LABEL_KEY, "kit"),
+        base=json_fields.string(table, BASE_KEY, "kit"),
         standards={
             int(number): _standard(number, standard)
             for number, standard in standards.items()

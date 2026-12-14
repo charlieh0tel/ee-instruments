@@ -1,0 +1,109 @@
+"""Tests for json_fields, the checks of values read from a file."""
+
+import json
+import math
+from typing import Any
+
+import pytest
+
+from ee_instruments import json_fields
+
+FORMAT = "ee-instruments test"
+
+
+def test_a_document_of_the_format_and_version_is_its_object() -> None:
+    text = json.dumps({"format": FORMAT, "version": 2, "x": 1})
+    assert json_fields.document(text, format=FORMAT, version=2)["x"] == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("{", "^not JSON"),
+        ("[]", "^not a file of the format"),
+        (json.dumps({"format": "other", "version": 2}), "^not a file of the format"),
+        (json.dumps({"format": FORMAT, "version": 1}), "^version 1: not 2$"),
+        (json.dumps({"format": FORMAT, "version": True}), "^version True: not 2$"),
+    ],
+)
+def test_a_document_not_of_the_format_or_version_raises(
+    text: str, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        json_fields.document(text, format=FORMAT, version=2)
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ([], "^x is not an object"),
+        ({"a": 1}, "^x lacks b$"),
+        ({"a": 1, "b": 2, "c": 3}, "^x has 'c', not of the form$"),
+    ],
+)
+def test_a_table_not_of_exactly_its_keys_raises(value: object, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        json_fields.table(value, "x", ("a", "b"))
+
+
+def test_a_table_without_keys_is_any_object() -> None:
+    assert json_fields.table({"c": 3}, "x") == {"c": 3}
+
+
+def test_rows_are_a_list() -> None:
+    with pytest.raises(ValueError, match="^x is not a list"):
+        json_fields.rows({}, "x")
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (True, "is not a number"),
+        ("1", "is not a number"),
+        (None, "is not a number"),
+        (math.nan, "is not finite"),
+        (math.inf, "is not finite"),
+    ],
+)
+def test_finite_refuses_what_is_not_a_finite_number(
+    value: object, message: str
+) -> None:
+    with pytest.raises(ValueError, match=f"^x {message}"):
+        json_fields.finite(value, "x")
+
+
+def test_finite_takes_an_integer_as_a_float() -> None:
+    assert json_fields.finite(3, "x") == 3.0
+
+
+TABLE: dict[str, Any] = {"n": 1.5, "w": 2, "s": "a", "z": None, "b": True}
+
+
+@pytest.mark.parametrize(
+    ("check", "key", "message"),
+    [
+        (json_fields.number, "s", "^t: s is not a number"),
+        (json_fields.whole, "n", "^t: n is not a whole number"),
+        (json_fields.whole, "b", "^t: b is not a whole number"),
+        (json_fields.string, "w", "^t: w is not a string"),
+        (json_fields.string, "missing", "^t: missing is not a string"),
+        (json_fields.optional_string, "w", "^t: w is not a string or null"),
+    ],
+)
+def test_a_keyed_check_names_where_and_key(check: Any, key: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        check(TABLE, key, "t")
+
+
+def test_a_keyed_check_without_where_names_the_key_alone() -> None:
+    with pytest.raises(ValueError, match="^s is not a number"):
+        json_fields.number(TABLE, "s")
+
+
+def test_keyed_checks_return_the_value() -> None:
+    assert (
+        json_fields.number(TABLE, "n"),
+        json_fields.whole(TABLE, "w"),
+        json_fields.string(TABLE, "s"),
+        json_fields.optional_string(TABLE, "z"),
+    ) == (1.5, 2, "a", None)

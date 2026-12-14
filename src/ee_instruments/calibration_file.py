@@ -25,11 +25,11 @@ What each array is depends on the type, and is the analyzer's to say.
 """
 
 import json
-import math
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import Any, Self
+from typing import Self
 
+from ee_instruments import json_fields
 from ee_instruments.network_analyzer import Measurement, StimulusState, Sweep
 
 FORMAT = "ee-instruments network analyzer calibration"
@@ -83,32 +83,24 @@ class SavedCalibration:
         that is not JSON, not this format or not its version, a field missing or
         of the wrong type, a number not finite, or arrays not numbered
         from 01 without a gap."""
-        try:
-            file = json.loads(text)
-        except json.JSONDecodeError as error:
-            raise ValueError(f"not JSON: {error}") from error
-        if not isinstance(file, dict) or file.get("format") != FORMAT:
-            raise ValueError(f"not a file of the format {FORMAT!r}")
-        version = file.get("version")
-        if isinstance(version, bool) or version != VERSION:
-            raise ValueError(f"version {version!r}: not {VERSION}")
-        kit = _optional_string(file, "kit")
+        file = json_fields.document(text, format=FORMAT, version=VERSION)
+        kit = json_fields.optional_string(file, "kit")
         if "standard" not in file:
             raise ValueError("standard is missing")
-        standard = _optional_string(file, "standard")
-        name = _string(file, "measurement")
+        standard = json_fields.optional_string(file, "standard")
+        name = json_fields.string(file, "measurement")
         try:
             measurement = Measurement(name)
         except ValueError as error:
             raise ValueError(f"measurement: {error}") from error
         try:
-            when = datetime.fromisoformat(_string(file, "date"))
+            when = datetime.fromisoformat(json_fields.string(file, "date"))
         except ValueError as error:
             raise ValueError(f"date: {error}") from error
         return cls(
-            identity=_string(file, "identity"),
+            identity=json_fields.string(file, "identity"),
             when=when,
-            type=_string(file, "type"),
+            type=json_fields.string(file, "type"),
             kit=kit,
             stimulus=_stimulus(file.get("stimulus")),
             arrays=_arrays(file.get("arrays")),
@@ -117,64 +109,42 @@ class SavedCalibration:
         )
 
 
-def _string(table: dict[str, Any], key: str) -> str:
-    value = table.get(key)
-    if not isinstance(value, str):
-        raise ValueError(f"{key} is not a string: {value!r}")
-    return value
-
-
-def _optional_string(table: dict[str, Any], key: str) -> str | None:
-    value = table.get(key)
-    if value is not None and not isinstance(value, str):
-        raise ValueError(f"{key} is not a string or null: {value!r}")
-    return value
-
-
-def _number(value: object, where: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(f"{where} is not a number: {value!r}")
-    if not math.isfinite(value):
-        raise ValueError(f"{where} is not finite: {value!r}")
-    return float(value)
-
-
-def _stimulus(table: object) -> StimulusState:
-    if not isinstance(table, dict):
-        raise ValueError("stimulus is not an object")
+def _stimulus(value: object) -> StimulusState:
+    table = json_fields.table(value, "stimulus")
+    name = json_fields.string(table, "sweep", "stimulus")
     try:
-        sweep = Sweep(_string(table, "sweep"))
+        sweep = Sweep(name)
     except ValueError as error:
         raise ValueError(f"stimulus: {error}") from error
-    points = table.get("points")
-    if isinstance(points, bool) or not isinstance(points, int):
-        raise ValueError(f"stimulus: points is not an integer: {points!r}")
+    points = json_fields.whole(table, "points", "stimulus")
     return StimulusState(
         sweep=sweep,
         points=points,
         **{
-            key: _number(table.get(key), f"stimulus: {key}")
+            key: json_fields.number(table, key, "stimulus")
             for key in ("start", "stop", "power_dbm", "if_bandwidth_hz", "sweep_time_s")
         },
     )
 
 
-def _arrays(table: object) -> tuple[tuple[complex, ...], ...]:
-    if not isinstance(table, dict):
-        raise ValueError("arrays is not an object")
+def _arrays(value: object) -> tuple[tuple[complex, ...], ...]:
+    table = json_fields.table(value, "arrays")
     names = [f"{number:02d}" for number in range(1, len(table) + 1)]
     if sorted(table) != names:
         raise ValueError(f"arrays {sorted(table)}: not {names}")
     arrays = []
     for name in names:
-        pairs = table[name]
-        if not isinstance(pairs, list):
-            raise ValueError(f"array {name} is not a list")
+        pairs = json_fields.rows(table[name], f"array {name}")
         values = []
         for index, pair in enumerate(pairs):
             where = f"array {name}, point {index}"
             if not isinstance(pair, list) or len(pair) != 2:
                 raise ValueError(f"{where} is not a pair: {pair!r}")
-            values.append(complex(_number(pair[0], where), _number(pair[1], where)))
+            values.append(
+                complex(
+                    json_fields.finite(pair[0], where),
+                    json_fields.finite(pair[1], where),
+                )
+            )
         arrays.append(tuple(values))
     return tuple(arrays)

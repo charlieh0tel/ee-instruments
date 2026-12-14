@@ -331,7 +331,7 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
         (changed(lambda f: f.update(version=True)), "version True: not 1"),
         (changed(lambda f: f.pop("version")), "version None: not 1"),
         (changed(lambda f: f.pop("label")), "the file lacks label"),
-        (changed(lambda f: f.update(label=3)), "the file label is not a string"),
+        (changed(lambda f: f.update(label=3)), "^label is not a string"),
         (changed(lambda f: f.update(label="")), "a label is not empty or blank"),
         (changed(lambda f: f.update(label="a\nb")), "a label has no '\\\\n'"),
         (changed(lambda f: f.pop("points")), "the file lacks points"),
@@ -343,7 +343,7 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
         (changed(lambda f: f["analyzer"].pop("firmware")), "analyzer lacks firmware"),
         (
             changed(lambda f: f["analyzer"].update(serial_number=3517)),
-            "analyzer serial_number is not a string",
+            "analyzer: serial_number is not a string",
         ),
         (
             changed(lambda f: f["analyzer"].update(resource="TCPIP::x::INSTR")),
@@ -351,34 +351,34 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
         ),
         (
             changed(lambda f: f["settings"].update(points_per_decade=20.5)),
-            "settings points_per_decade is not a whole number",
+            "settings: points_per_decade is not a whole number",
         ),
         (
             changed(lambda f: f["settings"].update(attenuation_dB="auto")),
-            "settings attenuation_dB is not a whole number",
+            "settings: attenuation_dB is not a whole number",
         ),
         (
             changed(lambda f: f["settings"].update(cross_check=1)),
-            "settings cross_check is not true or false",
+            "settings: cross_check is not true or false",
         ),
         (
             changed(lambda f: f["settings"].update(carrier_hz="300M")),
-            "settings carrier_hz is not a number",
+            "settings: carrier_hz is not a number",
         ),
         (
             changed(lambda f: f["carrier"].update(level_dBm=None)),
-            "carrier level_dBm is not a number",
+            "carrier: level_dBm is not a number",
         ),
         (changed(lambda f: f["carrier"].pop("frequency_hz")), "carrier lacks"),
         (
             changed(lambda f: f.update(attenuation_dB=True)),
-            "the file attenuation_dB is not a whole number",
+            "^attenuation_dB is not a whole number",
         ),
         (changed(lambda f: f.update(points={})), "points is not a list"),
         (changed(lambda f: f["decades"][0].pop("traces")), "decade 1 lacks traces"),
         (
             changed(lambda f: f["decades"][1].update(traces={})),
-            "decade 2 traces is not a list",
+            "decade 2: traces is not a list",
         ),
         (
             changed(lambda f: f["decades"][1]["traces"][0].pop("unit")),
@@ -386,11 +386,11 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
         ),
         (
             changed(lambda f: f["decades"][1]["traces"][0].update(unit="dBx")),
-            "decade 2 trace 1 unit: 'dBx' is not a valid AmplitudeUnit",
+            "decade 2 trace 1: unit: 'dBx' is not a valid AmplitudeUnit",
         ),
         (
             changed(lambda f: f["decades"][1]["traces"][0].update(amplitudes="-120")),
-            "decade 2 trace 1 amplitudes is not a list",
+            "decade 2 trace 1: amplitudes is not a list",
         ),
         (
             changed(
@@ -398,7 +398,7 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
                     2, None
                 )
             ),
-            "decade 1 trace 2 amplitude 3 is not a number",
+            "decade 1 trace 2: amplitude 3 is not a number",
         ),
         (
             changed(lambda f: f["decades"][0]["traces"][0].update(points=601)),
@@ -412,7 +412,7 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
         ),
         (
             changed(lambda f: f["spurs"][0].update(level_dBc="-60 dBc")),
-            "spur 1 level_dBc is not a number",
+            "spur 1: level_dBc is not a number",
         ),
         (
             changed(lambda f: f["spurs"][0].update(noise_dBc_Hz=-90.0)),
@@ -433,19 +433,19 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
         ),
         (
             changed(lambda f: f["points"][4].update(trace_points=73.0)),
-            "point 5 trace_points is not a whole number",
+            "point 5: trace_points is not a whole number",
         ),
         (
             changed(lambda f: f["points"][1].update(flags=["spur", "wobbly"])),
-            "point 2 flags: 'wobbly' is not a valid Flag",
+            "point 2: flags: 'wobbly' is not a valid Flag",
         ),
         (
             changed(lambda f: f["points"][1].update(flags="spur")),
-            "point 2 flags is not a list",
+            "point 2: flags is not a list",
         ),
         (
             changed(lambda f: f["decades"][1]["carrier"].update(level_dBm="low")),
-            "decade 2 carrier level_dBm is not a number",
+            "decade 2 carrier: level_dBm is not a number",
         ),
         (
             changed(lambda f: f["decades"][0].pop("sweep_time_s")),
@@ -457,13 +457,13 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
         ),
         (
             changed(lambda f: f["cross_checks"][0].update(marker_dBc_Hz=[])),
-            "cross-check 1 marker_dBc_Hz is not a number",
+            "cross-check 1: marker_dBc_Hz is not a number",
         ),
         (changed(lambda f: f.update(integrals=[])), "integrals is not an object"),
         (changed(lambda f: f["integrals"].pop("spurs")), "integrals lacks spurs"),
         (
             changed(lambda f: f["integrals"].update(spurs=1.5)),
-            "integrals spurs is not a whole number",
+            "integrals: spurs is not a whole number",
         ),
         (
             changed(lambda f: f["integrals"].pop("time_jitter_without_spurs_s")),
@@ -473,7 +473,7 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
             changed(
                 lambda f: f["integrals"].update(phase_jitter_without_spurs_rad="x")
             ),
-            "integrals phase_jitter_without_spurs_rad is not a number",
+            "integrals: phase_jitter_without_spurs_rad is not a number",
         ),
         (
             changed(lambda f: f["integrals"].pop("time_jitter_s")),
@@ -481,7 +481,7 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
         ),
         (
             changed(lambda f: f["integrals"].update(time_jitter_s="360 fs")),
-            "integrals time_jitter_s is not a number",
+            "integrals: time_jitter_s is not a number",
         ),
     ],
 )
@@ -493,7 +493,7 @@ def test_a_file_not_of_the_form_is_refused(text: str, why: str) -> None:
 @pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity"])
 def test_a_number_that_is_not_finite_is_refused(number: str) -> None:
     text = phase_noise_file.as_json(run()).replace("-98.21", number, 1)
-    with pytest.raises(ValueError, match="cross-check 1 noise_dBc_Hz is not finite"):
+    with pytest.raises(ValueError, match="cross-check 1: noise_dBc_Hz is not finite"):
         phase_noise_file.parse(text)
 
 
@@ -567,5 +567,5 @@ def test_a_point_without_a_noise_value_is_null_and_reads_back() -> None:
     with pytest.raises(ValueError, match="point 3 lacks noise_dBc_Hz"):
         phase_noise_file.parse(json.dumps(file))
     file["points"][2]["noise_dBc_Hz"] = "none"
-    with pytest.raises(ValueError, match="point 3 noise_dBc_Hz is not a number"):
+    with pytest.raises(ValueError, match="point 3: noise_dBc_Hz is not a number"):
         phase_noise_file.parse(json.dumps(file))

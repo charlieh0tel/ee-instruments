@@ -60,10 +60,10 @@ escapes, and read back as they were.
 
 import functools
 import json
-import math
 from datetime import datetime
 from typing import Any
 
+from ee_instruments import json_fields
 from ee_instruments.phase_noise import (
     Carrier,
     CrossCheck,
@@ -211,69 +211,26 @@ def as_json(run: Run) -> str:
     return "\n".join(["{", *lines, "}"]) + "\n"
 
 
-def _table(value: object, where: str, keys: tuple[str, ...]) -> dict[str, Any]:
-    """An object of exactly `keys`."""
-    if not isinstance(value, dict):
-        raise ValueError(f"{where} is not an object: {value!r}")
-    if missing := [key for key in keys if key not in value]:
-        raise ValueError(f"{where} lacks {', '.join(missing)}")
-    if unknown := [key for key in value if key not in keys]:
-        raise ValueError(
-            f"{where} has {', '.join(map(repr, unknown))}, not of the form"
-        )
-    return value
-
-
-def _rows(value: object, where: str) -> list[Any]:
-    if not isinstance(value, list):
-        raise ValueError(f"{where} is not a list: {value!r}")
-    return value
-
-
-def _string(table: dict[str, Any], key: str, where: str) -> str:
-    value = table[key]
-    if not isinstance(value, str):
-        raise ValueError(f"{where} {key} is not a string: {value!r}")
-    return value
-
-
-def _finite(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(f"{what} is not a number: {value!r}")
-    if not math.isfinite(value):
-        raise ValueError(f"{what} is not finite: {value!r}")
-    return float(value)
-
-
-def _number(table: dict[str, Any], key: str, where: str) -> float:
-    return _finite(table[key], f"{where} {key}")
-
-
-def _whole(table: dict[str, Any], key: str, where: str) -> int:
-    value = table[key]
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"{where} {key} is not a whole number: {value!r}")
-    return value
-
-
 def _parse_flags(table: dict[str, Any], where: str) -> frozenset[Flag]:
     try:
-        return frozenset(Flag(name) for name in _rows(table["flags"], f"{where} flags"))
+        return frozenset(
+            Flag(name) for name in json_fields.rows(table["flags"], f"{where}: flags")
+        )
     except ValueError as error:
-        raise ValueError(f"{where} flags: {error}") from error
+        raise ValueError(f"{where}: flags: {error}") from error
 
 
 def _parse_carrier(value: object, where: str) -> Carrier:
-    table = _table(value, where, ("frequency_hz", "level_dBm"))
+    table = json_fields.table(value, where, ("frequency_hz", "level_dBm"))
     return Carrier(
-        frequency_hz=_number(table, "frequency_hz", where),
-        level_dBm=_number(table, "level_dBm", where),
+        frequency_hz=json_fields.number(table, "frequency_hz", where),
+        level_dBm=json_fields.number(table, "level_dBm", where),
     )
 
 
 def _parse_settings(value: object) -> Settings:
     where = "settings"
-    table = _table(
+    table = json_fields.table(
         value,
         where,
         (
@@ -287,34 +244,36 @@ def _parse_settings(value: object) -> Settings:
         ),
     )
     if not isinstance(table["cross_check"], bool):
-        raise ValueError(f"{where} cross_check is not true or false")
+        raise ValueError(f"{where}: cross_check is not true or false")
     return Settings(
-        carrier_hz=_number(table, "carrier_hz", where),
-        min_offset_hz=_number(table, "min_offset_hz", where),
-        max_offset_hz=_number(table, "max_offset_hz", where),
-        points_per_decade=_whole(table, "points_per_decade", where),
-        carrier_offscreen_dB=_number(table, "carrier_offscreen_dB", where),
+        carrier_hz=json_fields.number(table, "carrier_hz", where),
+        min_offset_hz=json_fields.number(table, "min_offset_hz", where),
+        max_offset_hz=json_fields.number(table, "max_offset_hz", where),
+        points_per_decade=json_fields.whole(table, "points_per_decade", where),
+        carrier_offscreen_dB=json_fields.number(table, "carrier_offscreen_dB", where),
         attenuation_dB=(
             None
             if table["attenuation_dB"] is None
-            else _whole(table, "attenuation_dB", where)
+            else json_fields.whole(table, "attenuation_dB", where)
         ),
         cross_check=table["cross_check"],
     )
 
 
 def _parse_trace(value: object, where: str) -> Trace:
-    table = _table(value, where, ("start_hz", "stop_hz", "unit", "amplitudes"))
+    table = json_fields.table(
+        value, where, ("start_hz", "stop_hz", "unit", "amplitudes")
+    )
     try:
-        unit = AmplitudeUnit(_string(table, "unit", where))
+        unit = AmplitudeUnit(json_fields.string(table, "unit", where))
     except ValueError as error:
-        raise ValueError(f"{where} unit: {error}") from error
-    amplitudes = _rows(table["amplitudes"], f"{where} amplitudes")
+        raise ValueError(f"{where}: unit: {error}") from error
+    amplitudes = json_fields.rows(table["amplitudes"], f"{where}: amplitudes")
     return Trace(
-        start_hz=_number(table, "start_hz", where),
-        stop_hz=_number(table, "stop_hz", where),
+        start_hz=json_fields.number(table, "start_hz", where),
+        stop_hz=json_fields.number(table, "stop_hz", where),
         amplitudes=tuple(
-            _finite(amplitude, f"{where} amplitude {at}")
+            json_fields.finite(amplitude, f"{where}: amplitude {at}")
             for at, amplitude in enumerate(amplitudes, start=1)
         ),
         unit=unit,
@@ -322,7 +281,7 @@ def _parse_trace(value: object, where: str) -> Trace:
 
 
 def _parse_decade(value: object, where: str) -> Decade:
-    table = _table(
+    table = json_fields.table(
         value,
         where,
         (
@@ -337,22 +296,26 @@ def _parse_decade(value: object, where: str) -> Decade:
         ),
     )
     return Decade(
-        offset_hz=_number(table, "offset_hz", where),
+        offset_hz=json_fields.number(table, "offset_hz", where),
         carrier=_parse_carrier(table["carrier"], f"{where} carrier"),
-        resolution_bandwidth_hz=_number(table, "resolution_bandwidth_hz", where),
-        video_bandwidth_hz=_number(table, "video_bandwidth_hz", where),
-        reference_level_dBm=_number(table, "reference_level_dBm", where),
-        sweep_time_s=_number(table, "sweep_time_s", where),
+        resolution_bandwidth_hz=json_fields.number(
+            table, "resolution_bandwidth_hz", where
+        ),
+        video_bandwidth_hz=json_fields.number(table, "video_bandwidth_hz", where),
+        reference_level_dBm=json_fields.number(table, "reference_level_dBm", where),
+        sweep_time_s=json_fields.number(table, "sweep_time_s", where),
         flags=_parse_flags(table, where),
         traces=tuple(
             _parse_trace(row, f"{where} trace {at}")
-            for at, row in enumerate(_rows(table["traces"], f"{where} traces"), 1)
+            for at, row in enumerate(
+                json_fields.rows(table["traces"], f"{where}: traces"), 1
+            )
         ),
     )
 
 
 def _parse_point(value: object, where: str) -> Point:
-    table = _table(
+    table = json_fields.table(
         value,
         where,
         (
@@ -365,30 +328,36 @@ def _parse_point(value: object, where: str) -> Point:
         ),
     )
     return Point(
-        offset_hz=_number(table, "offset_hz", where),
+        offset_hz=json_fields.number(table, "offset_hz", where),
         noise_dBc_Hz=(
             None
             if table["noise_dBc_Hz"] is None
-            else _number(table, "noise_dBc_Hz", where)
+            else json_fields.number(table, "noise_dBc_Hz", where)
         ),
-        resolution_bandwidth_hz=_number(table, "resolution_bandwidth_hz", where),
-        trace_points=_whole(table, "trace_points", where),
-        analyzer_dBc_Hz=_number(table, "analyzer_dBc_Hz", where),
+        resolution_bandwidth_hz=json_fields.number(
+            table, "resolution_bandwidth_hz", where
+        ),
+        trace_points=json_fields.whole(table, "trace_points", where),
+        analyzer_dBc_Hz=json_fields.number(table, "analyzer_dBc_Hz", where),
         flags=_parse_flags(table, where),
     )
 
 
 def _parse_spur(value: object, where: str) -> Spur:
-    table = _table(value, where, ("offset_hz", "level_dBc", "resolution_bandwidth_hz"))
+    table = json_fields.table(
+        value, where, ("offset_hz", "level_dBc", "resolution_bandwidth_hz")
+    )
     return Spur(
-        offset_hz=_number(table, "offset_hz", where),
-        level_dBc=_number(table, "level_dBc", where),
-        resolution_bandwidth_hz=_number(table, "resolution_bandwidth_hz", where),
+        offset_hz=json_fields.number(table, "offset_hz", where),
+        level_dBc=json_fields.number(table, "level_dBc", where),
+        resolution_bandwidth_hz=json_fields.number(
+            table, "resolution_bandwidth_hz", where
+        ),
     )
 
 
 def _parse_cross_check(value: object, where: str) -> CrossCheck:
-    table = _table(
+    table = json_fields.table(
         value,
         where,
         (
@@ -399,12 +368,14 @@ def _parse_cross_check(value: object, where: str) -> CrossCheck:
             "difference_dB",
         ),
     )
-    _number(table, "difference_dB", where)
+    json_fields.number(table, "difference_dB", where)
     return CrossCheck(
-        offset_hz=_number(table, "offset_hz", where),
-        resolution_bandwidth_hz=_number(table, "resolution_bandwidth_hz", where),
-        noise_dBc_Hz=_number(table, "noise_dBc_Hz", where),
-        marker_dBc_Hz=_number(table, "marker_dBc_Hz", where),
+        offset_hz=json_fields.number(table, "offset_hz", where),
+        resolution_bandwidth_hz=json_fields.number(
+            table, "resolution_bandwidth_hz", where
+        ),
+        noise_dBc_Hz=json_fields.number(table, "noise_dBc_Hz", where),
+        marker_dBc_Hz=json_fields.number(table, "marker_dBc_Hz", where),
     )
 
 
@@ -412,7 +383,7 @@ def _parse_integrals(value: object) -> Integrals | None:
     if value is None:
         return None
     where = "integrals"
-    table = _table(
+    table = json_fields.table(
         value,
         where,
         (
@@ -429,22 +400,22 @@ def _parse_integrals(value: object) -> Integrals | None:
             "residual_fm_without_spurs_hz",
         ),
     )
-    _number(table, "time_jitter_s", where)
-    _number(table, "time_jitter_without_spurs_s", where)
+    json_fields.number(table, "time_jitter_s", where)
+    json_fields.number(table, "time_jitter_without_spurs_s", where)
     return Integrals(
-        low_hz=_number(table, "low_hz", where),
-        high_hz=_number(table, "high_hz", where),
-        noise_to_carrier_dB=_number(table, "noise_to_carrier_dB", where),
-        phase_jitter_rad=_number(table, "phase_jitter_rad", where),
-        residual_fm_hz=_number(table, "residual_fm_hz", where),
-        spurs=_whole(table, "spurs", where),
-        noise_to_carrier_without_spurs_dB=_number(
+        low_hz=json_fields.number(table, "low_hz", where),
+        high_hz=json_fields.number(table, "high_hz", where),
+        noise_to_carrier_dB=json_fields.number(table, "noise_to_carrier_dB", where),
+        phase_jitter_rad=json_fields.number(table, "phase_jitter_rad", where),
+        residual_fm_hz=json_fields.number(table, "residual_fm_hz", where),
+        spurs=json_fields.whole(table, "spurs", where),
+        noise_to_carrier_without_spurs_dB=json_fields.number(
             table, "noise_to_carrier_without_spurs_dB", where
         ),
-        phase_jitter_without_spurs_rad=_number(
+        phase_jitter_without_spurs_rad=json_fields.number(
             table, "phase_jitter_without_spurs_rad", where
         ),
-        residual_fm_without_spurs_hz=_number(
+        residual_fm_without_spurs_hz=json_fields.number(
             table, "residual_fm_without_spurs_hz", where
         ),
     )
@@ -455,19 +426,9 @@ def parse(text: str) -> Run:
     JSON, not this format or not a version of it, a key missing or not
     of the form, a value of the wrong type, a number not finite, a flag
     that is none or a label that is not a line of text."""
-    try:
-        file = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise ValueError(f"not JSON: {error}") from error
-    if not isinstance(file, dict) or file.get("format") != FORMAT:
-        raise ValueError(f"not a file of the format {FORMAT!r}")
-    version = file.get("version")
-    if isinstance(version, bool) or version != VERSION:
-        raise ValueError(f"version {version!r}: not {VERSION}")
-    where = "the file"
-    file = _table(
-        file,
-        where,
+    file = json_fields.table(
+        json_fields.document(text, format=FORMAT, version=VERSION),
+        "the file",
         (
             "label",
             "format",
@@ -485,40 +446,46 @@ def parse(text: str) -> Run:
         ),
     )
     try:
-        when = datetime.fromisoformat(_string(file, "date", where))
+        when = datetime.fromisoformat(json_fields.string(file, "date"))
     except ValueError as error:
         raise ValueError(f"date: {error}") from error
     label = None
     if file["label"] is not None:
-        label = _string(file, "label", where)
-    analyzer = _table(
+        label = json_fields.string(file, "label")
+    analyzer = json_fields.table(
         file["analyzer"], "analyzer", ("identity", "serial_number", "firmware")
     )
     measurement = PhaseNoise(
         carrier=_parse_carrier(file["carrier"], "carrier"),
-        attenuation_dB=_whole(file, "attenuation_dB", where),
+        attenuation_dB=json_fields.whole(file, "attenuation_dB"),
         points=tuple(
             _parse_point(row, f"point {at}")
-            for at, row in enumerate(_rows(file["points"], "points"), start=1)
+            for at, row in enumerate(
+                json_fields.rows(file["points"], "points"), start=1
+            )
         ),
         cross_checks=tuple(
             _parse_cross_check(row, f"cross-check {at}")
-            for at, row in enumerate(_rows(file["cross_checks"], "cross_checks"), 1)
+            for at, row in enumerate(
+                json_fields.rows(file["cross_checks"], "cross_checks"), 1
+            )
         ),
         decades=tuple(
             _parse_decade(row, f"decade {at}")
-            for at, row in enumerate(_rows(file["decades"], "decades"), start=1)
+            for at, row in enumerate(
+                json_fields.rows(file["decades"], "decades"), start=1
+            )
         ),
         spurs=tuple(
             _parse_spur(row, f"spur {at}")
-            for at, row in enumerate(_rows(file["spurs"], "spurs"), start=1)
+            for at, row in enumerate(json_fields.rows(file["spurs"], "spurs"), start=1)
         ),
     )
     return Run(
         when=when,
-        identity=_string(analyzer, "identity", "analyzer"),
-        serial_number=_string(analyzer, "serial_number", "analyzer"),
-        firmware=_string(analyzer, "firmware", "analyzer"),
+        identity=json_fields.string(analyzer, "identity", "analyzer"),
+        serial_number=json_fields.string(analyzer, "serial_number", "analyzer"),
+        firmware=json_fields.string(analyzer, "firmware", "analyzer"),
         settings=_parse_settings(file["settings"]),
         measurement=measurement,
         integrals=_parse_integrals(file["integrals"]),

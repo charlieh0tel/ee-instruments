@@ -83,6 +83,8 @@ to check is in `docs/testing/<module>.md`.
   command `hp_8753a`
 - **hp_e3631a** -- HP E3631A triple output power supply, by SCPI; command
   `hp_e3631a`
+- **json_fields** -- checks of the values read from a JSON or TOML file,
+  and a JSON file's format and version
 - **keithley_2015** -- Keithley 2015 THD multimeter, by SCPI
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter,
   by SCPI

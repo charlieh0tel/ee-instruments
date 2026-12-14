@@ -1,0 +1,90 @@
+"""Checks of the values in a JSON (or TOML) file, as it is read: each
+returns the value as its type or raises ValueError naming it.
+
+A keyed check names the value `where: key`, or `key` when `where` is
+empty; the others take its name whole, as `what`.
+"""
+
+import json
+import math
+from typing import Any
+
+
+def document(text: str, *, format: str, version: int) -> dict[str, Any]:
+    """A JSON file's object, with its `format` and `version` checked.
+    Raises ValueError for text that is not JSON, not an object of that
+    format, or another version."""
+    try:
+        file = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"not JSON: {error}") from error
+    if not isinstance(file, dict) or file.get("format") != format:
+        raise ValueError(f"not a file of the format {format!r}")
+    found = file.get("version")
+    if isinstance(found, bool) or found != version:
+        raise ValueError(f"version {found!r}: not {version}")
+    return file
+
+
+def table(
+    value: object, what: str, keys: tuple[str, ...] | None = None
+) -> dict[str, Any]:
+    """An object; of exactly `keys`, if given."""
+    if not isinstance(value, dict):
+        raise ValueError(f"{what} is not an object: {value!r}")
+    if keys is None:
+        return value
+    if missing := [key for key in keys if key not in value]:
+        raise ValueError(f"{what} lacks {', '.join(missing)}")
+    if unknown := [key for key in value if key not in keys]:
+        raise ValueError(f"{what} has {', '.join(map(repr, unknown))}, not of the form")
+    return value
+
+
+def rows(value: object, what: str) -> list[Any]:
+    """A list."""
+    if not isinstance(value, list):
+        raise ValueError(f"{what} is not a list: {value!r}")
+    return value
+
+
+def finite(value: object, what: str) -> float:
+    """A finite number, not a boolean."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{what} is not a number: {value!r}")
+    if not math.isfinite(value):
+        raise ValueError(f"{what} is not finite: {value!r}")
+    return float(value)
+
+
+def _name(where: str, key: str) -> str:
+    return f"{where}: {key}" if where else key
+
+
+def number(table: dict[str, Any], key: str, where: str = "") -> float:
+    """`table[key]`, a finite number; missing is not one."""
+    return finite(table.get(key), _name(where, key))
+
+
+def whole(table: dict[str, Any], key: str, where: str = "") -> int:
+    """`table[key]`, an integer, not a boolean."""
+    value = table.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{_name(where, key)} is not a whole number: {value!r}")
+    return value
+
+
+def string(table: dict[str, Any], key: str, where: str = "") -> str:
+    """`table[key]`, a string."""
+    value = table.get(key)
+    if not isinstance(value, str):
+        raise ValueError(f"{_name(where, key)} is not a string: {value!r}")
+    return value
+
+
+def optional_string(table: dict[str, Any], key: str, where: str = "") -> str | None:
+    """`table[key]`, a string or null (or missing)."""
+    value = table.get(key)
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{_name(where, key)} is not a string or null: {value!r}")
+    return value
