@@ -199,7 +199,7 @@ they include the analyzer's own noise.
 `plot()` draws a `Run`, or several over one another, as a PNG or an SVG,
 with the analyzer's own noise as two lines: its specified noise sidebands
 over the offsets they are specified at, and its specified displayed noise
-against the carrier at the run's attenuation.  It
+where each offset is tuned against the carrier at the run's attenuation.  It
 needs matplotlib, which is in the `plot` extra (`uv sync --extra plot`);
 `require_matplotlib()` says whether it is there.
 """
@@ -520,15 +520,15 @@ class AnalyzerNoise:
         return None
 
     def broadband_dBc_Hz(
-        self, *, carrier_hz: float, carrier_dBm: float, attenuation_dB: float
+        self, *, tuned_hz: float, carrier_dBm: float, attenuation_dB: float
     ) -> float:
-        """The displayed average noise as this measurement would read it,
-        against the carrier."""
+        """The displayed average noise with the analyzer tuned to a
+        frequency, as this measurement would read it, against the carrier."""
         for least_hz, displayed in self.displayed_noise_dBm:
-            if carrier_hz >= least_hz:
+            if tuned_hz >= least_hz:
                 correction = self.correction_dB(self.displayed_noise_bandwidth_hz)
                 return displayed + attenuation_dB - carrier_dBm + correction
-        raise ValueError(f"no displayed noise for {carrier_hz} Hz")
+        raise ValueError(f"no displayed noise for {tuned_hz} Hz")
 
     def own_dBc_Hz(
         self,
@@ -539,9 +539,10 @@ class AnalyzerNoise:
         attenuation_dB: float,
     ) -> float:
         """The analyzer's own noise at an offset: the greater of its
-        specified sideband, where there is one, and its displayed noise."""
+        specified sideband, where there is one, and its displayed noise
+        where it is tuned, the upper sideband."""
         broadband = self.broadband_dBc_Hz(
-            carrier_hz=carrier_hz,
+            tuned_hz=carrier_hz + offset_hz,
             carrier_dBm=carrier_dBm,
             attenuation_dB=attenuation_dB,
         )
@@ -1593,13 +1594,13 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
     flagged point marked.  The analyzer's own noise, `noise`, is two gray
     lines, as the first run has them: its specified noise sidebands,
     dashed, over the offsets they are specified at, and its specified
-    displayed noise against the carrier at the run's attenuation, dotted,
-    across the plot.  The legend is under the plot, clear of it.  One run alone has
-    its label, carrier, analyzer and date in the title and its integrated range
-    shaded, with the integrals; several are told apart in the legend, by
-    label, or without one carrier, and date, each with the integrals it
-    has on a line below, and the offsets any is integrated over are
-    shaded.  Raises as `check_plot()`
+    displayed noise where each offset is tuned, against the carrier at the
+    run's attenuation, dotted, across the plot.  The legend is under the
+    plot, clear of it.  One run alone has its label, carrier, analyzer and
+    date in the title and its integrated range shaded, with the integrals;
+    several are told apart in the legend, by label, or without one carrier,
+    and date, each with the integrals it has on a line below, and the
+    offsets any is integrated over are shaded.  Raises as `check_plot()`
     does, and ValueError for no run or a run without points."""
     check_plot(path)
     if not runs or not all(
@@ -1683,13 +1684,30 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
         zorder=PLOT_ANALYZER_ORDER,
         label=f"the analyzer's specified noise sidebands{whose}",
     )
+    drawn = [point for run in runs for point in run.measurement.points]
+    low_hz = 10.0 ** math.floor(math.log10(min(p.offset_hz for p in drawn)))
+    high_hz = 10.0 ** math.ceil(math.log10(max(p.offset_hz for p in drawn)))
+    # The plot's ends and each offset where the displayed noise steps.
+    steps_hz = sorted(
+        {low_hz, high_hz}
+        | {
+            least_hz - carrier.frequency_hz
+            for least_hz, _ in noise.displayed_noise_dBm
+            if low_hz < least_hz - carrier.frequency_hz < high_hz
+        }
+    )
     attenuation_dB = first.measurement.attenuation_dB
-    axes.axhline(
-        noise.broadband_dBc_Hz(
-            carrier_hz=carrier.frequency_hz,
-            carrier_dBm=carrier.level_dBm,
-            attenuation_dB=attenuation_dB,
-        ),
+    axes.plot(
+        steps_hz,
+        [
+            noise.broadband_dBc_Hz(
+                tuned_hz=carrier.frequency_hz + offset_hz,
+                carrier_dBm=carrier.level_dBm,
+                attenuation_dB=attenuation_dB,
+            )
+            for offset_hz in steps_hz
+        ],
+        drawstyle="steps-post",
         color=PLOT_ANALYZER_COLOR,
         linestyle=":",
         linewidth=PLOT_ANALYZER_WIDTH,
@@ -1727,7 +1745,6 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
             verticalalignment="bottom",
             bbox={"facecolor": "white", "edgecolor": "0.5"},
         )
-    drawn = [point for run in runs for point in run.measurement.points]
     ranges = [run.integrals for run in runs if run.integrals is not None]
     if ranges and not alone:
         axes.axvspan(
@@ -1743,10 +1760,7 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
         math.ceil(max(levels) / PLOT_STEP_DB) * PLOT_STEP_DB,
     )
     axes.set_xscale("log")
-    axes.set_xlim(
-        10.0 ** math.floor(math.log10(min(p.offset_hz for p in drawn))),
-        10.0 ** math.ceil(math.log10(max(p.offset_hz for p in drawn))),
-    )
+    axes.set_xlim(low_hz, high_hz)
     axes.grid(visible=True, which="major", color="0.6")
     axes.grid(visible=True, which="minor", color="0.85")
     axes.set_xlabel("Offset from carrier (Hz)")
