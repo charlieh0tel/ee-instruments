@@ -293,7 +293,8 @@ trigger window is derived, what was verified on the scope) and
   - `dump-rom FILE` writes the firmware; it takes hours, and resumes a
     file already there
   - Each dump prints its progress to stderr, then the file's size and
-    SHA-256; `dump-cal` writes the file only once the read is done
+    SHA-256; `dump-cal` refuses a file already there and writes the file
+    only once the read is done
   - With an HP 85620A mass memory module fitted: `catalog` prints what
     its memory stores (functions, variables, traces, limit lines), each
     with its bytes, and the bytes free, or with `--card` what its memory
@@ -382,13 +383,17 @@ trigger window is derived, what was verified on the scope) and
   - `cal TYPE` makes a calibration, asking for each standard in turn.
     Set the stimulus and select the kit first: a calibration holds only
     at the stimulus it was made at
-  - `cal-save FILE` and `cal-restore FILE` keep a calibration as JSON
+  - `cal-save FILE` and `cal-restore FILE` keep a calibration as JSON;
+    `cal-save`, `dump-state`, `dump-eeprom` and `dump-ram` refuse a file
+    already there
 
 ### RF power sensors
 
 - **cal_rf_sensor** -- calibrates a sensor on the 436A against a
   generator, and writes the readings (CSV) and the run's settings (TOML)
-  to `rf_sensors/runs/`.  Set CAL ADJ first, as the sensor's label says.
+  to `rf_sensors/runs/`, named by the sensor, generator and day; it
+  refuses to run if either file is there.  Set CAL ADJ first, as the
+  sensor's label says.
   Not run since the 436A and 8662A drivers moved to pyvisa:
   `uv run cal_rf_sensor --sensor rf_sensors/sensors/<file>.toml`
 - **measure_power** -- measures a signal with the 436A and a sensor,

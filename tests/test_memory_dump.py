@@ -35,9 +35,8 @@ def test_a_dump_is_read_a_chunk_at_a_time_and_reported(
     ]
 
 
-def test_a_dump_that_fails_leaves_the_file_as_it_was(tmp_path: Path) -> None:
+def test_a_dump_that_fails_writes_nothing(tmp_path: Path) -> None:
     file = tmp_path / "m.bin"
-    file.write_bytes(b"backup")
 
     def failing(units: range) -> bytes:
         if units.start:
@@ -46,6 +45,20 @@ def test_a_dump_that_fails_leaves_the_file_as_it_was(tmp_path: Path) -> None:
 
     with pytest.raises(TimeoutError):
         memory_dump.dump(file, failing, name="RAM", units=5, chunk=2, unit_bytes=2)
+    assert not file.exists()
+
+
+def test_a_file_there_is_not_written_over_and_nothing_is_read(
+    tmp_path: Path,
+) -> None:
+    file = tmp_path / "m.bin"
+    file.write_bytes(b"backup")
+
+    def unread(units: range) -> bytes:
+        raise AssertionError(units)
+
+    with pytest.raises(FileExistsError, match="not written over"):
+        memory_dump.dump(file, unread, name="RAM", units=5, chunk=2, unit_bytes=2)
     assert file.read_bytes() == b"backup"
 
 

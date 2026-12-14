@@ -480,10 +480,12 @@ def _save_capture(
     meta: dict[str, Any],
 ) -> None:
     """Write a capture: its times, volts per segment and time tags as
-    arrays, its metadata as JSON text."""
-    np.savez_compressed(
-        path, t=t, segs=segs, tags=tags, meta=np.array(json.dumps(meta))
-    )
+    arrays, its metadata as JSON text.  Raises FileExistsError for a file
+    there already."""
+    with open(path, "xb") as file:
+        np.savez_compressed(
+            file, t=t, segs=segs, tags=tags, meta=np.array(json.dumps(meta))
+        )
 
 
 def _load_capture(

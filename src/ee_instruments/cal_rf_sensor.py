@@ -209,14 +209,15 @@ def run(
     notes: str,
     out_dir: Path,
 ) -> int:
+    yyyymmdd = datetime.datetime.now().astimezone().strftime("%Y%m%d")
+    stem = f"sensor_{sensor_info.model}_SN{sensor_info.serial}_{siggy_name}_{yyyymmdd}"
+    # Not with_suffix(): a dot in the stem would be taken for one.
+    toml_path, csv_path = (out_dir / f"{stem}{suffix}" for suffix in (".toml", ".csv"))
+    if there := [str(path) for path in (toml_path, csv_path) if path.exists()]:
+        raise FileExistsError(f"not written over: {', '.join(there)}")
     siggy = generator(siggy_name)
     levels_dBm, points = _plan(sensor_info, siggy)
-
     power_meter_resource = hp_436a.DEFAULT_RESOURCE
-    yyyymmdd = datetime.datetime.now().astimezone().strftime("%Y%m%d")
-    output = out_dir / (
-        f"sensor_{sensor_info.model}_SN{sensor_info.serial}_{siggy_name}_{yyyymmdd}"
-    )
 
     with siggy as siggen:
         siggen.reset()
@@ -232,8 +233,9 @@ def run(
                 record = _run_record(
                     sensor_info, sensor_name, siggy_name, reference_dBm, notes
                 )
-                output.with_suffix(".toml").write_text(toml_text(record))
-                with output.with_suffix(".csv").open("w", newline="") as file:
+                with toml_path.open("x") as file:
+                    file.write(toml_text(record))
+                with csv_path.open("x", newline="") as file:
                     try:
                         _measure_levels(
                             siggen, pm, levels_dBm, points, _row_writer(file)
