@@ -10,11 +10,10 @@ import json
 import sys
 
 from ee_instruments.keysight_mso import KeysightMSO
-from ee_instruments.scpi import resource_manager
 
 
 def main(argv: list[str]) -> int:
-    with KeysightMSO(resource_manager(argv[1]), argv[1]) as scope:
+    with KeysightMSO.at(argv[1]) as scope:
         idn = scope.identity()
         mask_on = scope.mask_test_on()
     make, model, serial, firmware = (idn.split(",") + [""] * 4)[:4]

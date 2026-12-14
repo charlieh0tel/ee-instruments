@@ -17,7 +17,6 @@ from ee_instruments.hp_5334 import (
     Inputs,
     Setup,
 )
-from ee_instruments.scpi import resource_manager
 
 LEVEL_V = 1.0
 IMPEDANCE_OHM = 50.0
@@ -33,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     model = argv[2] if len(argv) >= 3 else HP5334A.MODEL
     channel = Channel(level_v=LEVEL_V, impedance_ohm=IMPEDANCE_OHM)
 
-    with MODELS[model](resource_manager(resource_name), resource_name) as counter:
+    with MODELS[model].at(resource_name) as counter:
         print(counter.identity())
         print(counter.status())
         counter.configure(

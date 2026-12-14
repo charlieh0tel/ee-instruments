@@ -23,6 +23,10 @@ class FakeMeter:
         # The range and mode set, in order.
         self.calls: list[HP436A.Range | HP436A.Mode] = []
 
+    @classmethod
+    def at(cls, resource_name: str) -> Self:
+        return cls(object(), resource_name)
+
     def __enter__(self) -> Self:
         return self
 

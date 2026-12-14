@@ -102,7 +102,7 @@ from enum import Enum, StrEnum
 from typing import ClassVar, Self, TypeVar
 
 from ee_instruments.cli import print_errors
-from ee_instruments.scpi import MessageInstrument, resource_manager
+from ee_instruments.scpi import MessageInstrument
 from ee_instruments.tic import (
     FIFTY_OHM,
     HIGH_IMPEDANCE_OHM,
@@ -1044,7 +1044,7 @@ def main(argv: list[str] | None = None) -> int:
         verb.add_argument("register", type=int)
         verb.set_defaults(act=act)
     args = parser.parse_args(arguments(argv))
-    with MODELS[args.model](resource_manager(args.counter), args.counter) as counter:
+    with MODELS[args.model].at(args.counter) as counter:
         args.act(counter, args)
     return 0
 

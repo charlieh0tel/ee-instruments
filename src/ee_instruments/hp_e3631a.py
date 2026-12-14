@@ -43,7 +43,6 @@ from ee_instruments.scpi import (
     FLOAT,
     Parameter,
     ScpiInstrument,
-    resource_manager,
 )
 from ee_instruments.units import SI_EPILOG, arguments, si_number
 
@@ -260,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("state", choices=sorted(ON_OFF))
     verb.set_defaults(act=_track)
     args = parser.parse_args(arguments(argv))
-    with HPE3631A(resource_manager(args.supply), args.supply) as supply:
+    with HPE3631A.at(args.supply) as supply:
         args.act(supply, args)
     return 0
 

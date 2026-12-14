@@ -8,7 +8,6 @@ uv run python bench/hp_8560e.py [RESOURCE]
 import sys
 
 from ee_instruments.hp_8560e import DEFAULT_RESOURCE, HP8560E
-from ee_instruments.scpi import resource_manager
 from ee_instruments.spectrum_analyzer import CenterSpan, Detector, Sweep
 
 CENTER_HZ = 300e6
@@ -21,7 +20,7 @@ def main(argv: list[str] | None = None) -> int:
         argv = sys.argv
     resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
 
-    with HP8560E(resource_manager(resource_name), resource_name) as analyzer:
+    with HP8560E.at(resource_name) as analyzer:
         print(analyzer.identity())
         print(f"serial number: {analyzer.serial_number()}")
         print(f"firmware: {analyzer.firmware_revision()}")
