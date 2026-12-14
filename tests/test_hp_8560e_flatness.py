@@ -575,8 +575,20 @@ def test_measure_sweeps_each_frequency_and_reads_the_meter(
     resource = Swept8560E()
     analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
     generator = Generator()
+    # What the analyzer was sent when the output turned on.
+    sent_by_output_on: list[list[str]] = []
+    set_output = generator.set_output
+
+    def output(on: bool) -> None:
+        if on:
+            sent_by_output_on.append(list(resource.written))
+        set_output(on)
+
+    monkeypatch.setattr(generator, "set_output", output)
     reported: list[Reading] = []
     measured = measure(analyzer, generator, Meter(), report=reported.append)
+    (sent,) = sent_by_output_on
+    assert "AT 10DB;" in sent[sent.index("IP;") :]
     assert measured == reported
     assert [r.frequency_hz for r in measured] == list(FREQUENCIES_HZ)
     assert measured[0] == Reading(

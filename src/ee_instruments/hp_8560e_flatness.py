@@ -494,7 +494,8 @@ def measure(
     report: Callable[[Reading], None] | None = None,
 ) -> list[Reading]:
     """Preset the analyzer and the generator (output off, no modulation),
-    zero the meter, then read the meter and the analyzer at each of
+    zero the meter, set the first sweep, ATTENUATION_DB included, before
+    the output is on, then read the meter and the analyzer at each of
     FREQUENCIES_HZ; `report` takes each reading as it is made.  The
     generator's output is off after.  Raises ValueError, before anything is
     sent, for what `check()` refuses, and for a peak above the reference
@@ -512,6 +513,12 @@ def measure(
     try:
         generator.set_power(power_dBm)
         generator.set_frequency(FREQUENCIES_HZ[0])
+        # The attenuation set before the output is on.
+        analyzer.set_sweep(
+            sweep(
+                frequency_hz=FREQUENCIES_HZ[0], reference_level_dBm=reference_level_dBm
+            )
+        )
         generator.set_output(True)
         for frequency_hz in FREQUENCIES_HZ:
             generator.set_frequency(frequency_hz)
