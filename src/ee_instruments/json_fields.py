@@ -52,9 +52,13 @@ def finite(value: object, what: str) -> float:
     """A finite number, not a boolean."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"{what} is not a number: {value!r}")
-    if not math.isfinite(value):
+    try:
+        number = float(value)
+    except OverflowError as error:
+        raise ValueError(f"{what} is not finite: {value!r}") from error
+    if not math.isfinite(number):
         raise ValueError(f"{what} is not finite: {value!r}")
-    return float(value)
+    return number
 
 
 def _name(where: str, key: str) -> str:

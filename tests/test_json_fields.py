@@ -63,6 +63,7 @@ def test_rows_are_a_list() -> None:
         (None, "is not a number"),
         (math.nan, "is not finite"),
         (math.inf, "is not finite"),
+        (10**400, "is not finite"),
     ],
 )
 def test_finite_refuses_what_is_not_a_finite_number(
