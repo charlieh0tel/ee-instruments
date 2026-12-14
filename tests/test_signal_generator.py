@@ -16,6 +16,8 @@ from ee_instruments.rs_smb100a import FmSource, FmState, RhodeSchwarzSMB100A
 from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::gateway::gpib0,25::INSTR"
+# What an 8662A or 8663A is sent on opening: the output turned off.
+OPENING = ["AO\n"]
 
 
 class FakeHp(FakeResource):
@@ -36,6 +38,12 @@ class FakeHp(FakeResource):
     def codes(self) -> list[str]:
         """Each message written, decoded."""
         return [message.decode("ascii") for message in self.written_raw]
+
+    @property
+    def sent(self) -> list[str]:
+        """codes after the output was turned off on opening."""
+        assert self.codes[: len(OPENING)] == OPENING
+        return self.codes[len(OPENING) :]
 
     def write_raw(self, message: bytes) -> int:
         if message == b"MS\n":
@@ -68,15 +76,36 @@ def opened(cls: type[HP8662A], resource: FakeHp) -> HP8662A:
     return cls(FakeManager(resource), RESOURCE)
 
 
-def test_hp_8662a_opens_silently_and_closes_to_local(hp: FakeHp) -> None:
+def test_hp_8662a_opens_with_the_output_off_and_closes_to_local(hp: FakeHp) -> None:
     with opened(HP8662A, hp) as siggen:
-        assert hp.events == [] and hp.codes == [] and hp.written == []
+        assert hp.events == [] and hp.codes == OPENING
         assert hp.timeout == HP8662A.TIMEOUT_S * 1000
         siggen.reset()
         assert hp.events == ["clear"]
         siggen.system_preset()
-    assert hp.codes == ["SP00\n", "AO\n"]
+    assert hp.sent == ["SP00\n", "AO\n"]
     assert hp.events == ["clear", "local", "close"]
+
+
+def test_hp_8662a_turns_the_output_off_on_each_open(hp: FakeHp) -> None:
+    siggen = opened(HP8662A, hp).open()
+    siggen.set_power(-22.0)
+    siggen.set_output(True)
+    siggen.close()
+    # Turned on again from the front panel, say: the level is not sent
+    # into it.
+    siggen.open()
+    siggen.set_power(-30.0)
+    assert hp.sent == ["AP-22.0DM\n", "AP-22.0DM\n", "AO\n"]
+
+
+def test_hp_8662a_will_not_turn_on_without_a_level(hp: FakeHp) -> None:
+    with (
+        opened(HP8662A, hp) as siggen,
+        pytest.raises(ValueError, match="no level set"),
+    ):
+        siggen.set_output(True)
+    assert hp.sent == []
 
 
 def test_hp_8662a_close_closes_when_local_fails(hp: FakeHp) -> None:
@@ -105,7 +134,7 @@ def test_hp_8662a_sends_program_codes(hp: FakeHp) -> None:
         siggen.set_output(True)
         siggen.set_output(False)
         siggen.set_output(True)
-    written = hp.codes
+    written = hp.sent
     assert written[0] == "FR150000000.0HZ\n"
     # The first AP does not take, so it is sent twice; AO turns RF off.
     assert written[1:] == ["AP-22.0DM\n", "AP-22.0DM\n", "AO\n", "AP-22.0DM\n"]
@@ -116,18 +145,18 @@ def test_hp_8662a_a_level_set_while_the_output_is_on_is_sent_at_once(
 ) -> None:
     with opened(HP8662A, hp) as siggen:
         siggen.set_power(-22.0)
-        assert hp.codes == []
+        assert hp.sent == []
         siggen.set_output(True)
         siggen.set_power(-30.0)
-        assert hp.codes[-1] == "AP-30.0DM\n"
-        sent = len(hp.codes)
+        assert hp.sent[-1] == "AP-30.0DM\n"
+        sent = len(hp.sent)
         # Off, or preset: kept until the output turns on again.
         siggen.set_output(False)
         siggen.set_power(-40.0)
         siggen.set_output(True)
         siggen.system_preset()
         siggen.set_power(-50.0)
-        assert hp.codes[sent:] == ["AO\n", "AP-40.0DM\n", "SP00\n", "AO\n"]
+        assert hp.sent[sent:] == ["AO\n", "AP-40.0DM\n", "SP00\n", "AO\n"]
 
 
 @pytest.mark.parametrize(
@@ -164,7 +193,7 @@ def test_out_of_range_is_refused_before_sending(
             siggen.set_frequency(hz)
         with pytest.raises(ValueError, match="power .* dBm not from"):
             siggen.set_power(dBm)
-        assert hp.codes == []
+        assert hp.sent == []
 
 
 def smb(
@@ -233,7 +262,7 @@ def test_hp_8662a_fm_from_its_internal_source(
 ) -> None:
     with opened(HP8662A, hp) as siggen:
         siggen.set_fm(rate_hz=rate_hz, deviation_hz=5e3)
-        assert hp.codes == [f"FM5KZ{source}\n"]
+        assert hp.sent == [f"FM5KZ{source}\n"]
 
 
 @pytest.mark.parametrize(
@@ -245,21 +274,21 @@ def test_fm_rate_the_source_cannot_make_is_refused_before_sending(
     with opened(cls, hp) as siggen:
         with pytest.raises(ValueError, match="FM rate"):
             siggen.set_fm(rate_hz=rate_hz, deviation_hz=5e3)
-        assert hp.codes == []
+        assert hp.sent == []
 
 
 def test_hp_8663a_status_is_the_ms_message(hp: FakeHp) -> None:
     hp.message = "13,000,0"
     siggen = HP8663A(FakeManager(hp), RESOURCE).open()
     assert siggen.status() == "13,000,0"
-    assert hp.codes == ["MS\n"]
+    assert hp.sent == ["MS\n"]
 
 
 def test_hp_8663a_fm_clears_a_latched_error_sets_and_checks(hp: FakeHp) -> None:
     hp.status_byte = HP8663A.STB_ENTRY_ERROR
     siggen = HP8663A(FakeManager(hp), RESOURCE).open()
     siggen.set_fm(rate_hz=1e3, deviation_hz=5e3)
-    assert hp.codes == ["MS\n", "FM5KZMF1000HZ\n", "MS\n"]
+    assert hp.sent == ["MS\n", "FM5KZMF1000HZ\n", "MS\n"]
     assert hp.events == ["poll", "poll"]
     assert not hp.output
 
@@ -283,6 +312,7 @@ def test_hp_8662a_through_vxi11_is_one_link_written_and_sent_to_local() -> None:
     manager.close()
     assert gateway.procedures() == [
         CREATE_LINK,
+        DEVICE_WRITE,
         DEVICE_CLEAR,
         DEVICE_WRITE,
         DEVICE_LOCAL,
