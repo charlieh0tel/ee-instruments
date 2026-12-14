@@ -92,6 +92,9 @@ to check is in `docs/testing/<module>.md`.
   SCPI; command `keysight_mso`
 - **memory_dump** -- an instrument's memory dumped to a file a chunk at a
   time, for the dump verbs
+- **modbus_tcp** -- a synchronous Modbus TCP client: functions 3 (read
+  holding registers, split over requests) and 16 (write multiple
+  registers)
 - **network_analyzer** -- `NetworkAnalyzer`, the interface of the vector
   network analyzers
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
