@@ -14,6 +14,8 @@ import csv
 import sys
 from collections.abc import Iterable, Iterator, Mapping
 
+from ee_instruments import cli
+
 # The Lister's column names.
 _TIME = "Time"
 _RX = "Rx"
@@ -55,4 +57,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))

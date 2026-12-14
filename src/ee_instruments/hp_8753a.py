@@ -223,7 +223,7 @@ from typing import Self
 
 import pyvisa
 
-from ee_instruments import memory_dump
+from ee_instruments import cli, memory_dump
 from ee_instruments.calibration_file import SavedCalibration
 from ee_instruments.calibration_kit import Kit, StandardType
 from ee_instruments.calibration_kit import parse as parse_kit
@@ -3194,4 +3194,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))

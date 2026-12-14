@@ -32,6 +32,7 @@ from typing import Protocol, TextIO
 import serial
 import serial.tools.list_ports
 
+from ee_instruments import cli
 from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 logger = logging.getLogger(__name__)
@@ -512,4 +513,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))

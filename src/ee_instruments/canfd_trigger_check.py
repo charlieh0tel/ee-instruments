@@ -43,6 +43,7 @@ from typing import Any
 
 import numpy as np
 
+from ee_instruments import cli
 from ee_instruments.canfd import (
     GLITCH_LEVEL,
     IMPEDANCES,
@@ -982,4 +983,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))

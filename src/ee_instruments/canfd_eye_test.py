@@ -54,6 +54,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TypedDict
 
+from ee_instruments import cli
 from ee_instruments.canfd import (
     GLITCH_LEVEL,
     IMPEDANCES,
@@ -550,4 +551,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))

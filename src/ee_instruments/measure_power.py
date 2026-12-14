@@ -16,7 +16,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from ee_instruments import hp_436a
+from ee_instruments import cli, hp_436a
 from ee_instruments.check_sensors import SUSPECT, load_checks
 from ee_instruments.cli import add_resource_argument
 from ee_instruments.hp_436a import (
@@ -115,4 +115,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))

@@ -101,6 +101,7 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import ClassVar, Self, TypeVar
 
+from ee_instruments import cli
 from ee_instruments.cli import add_resource_argument, print_errors, print_identity
 from ee_instruments.scpi import MessageInstrument
 from ee_instruments.tic import (
@@ -1041,4 +1042,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))

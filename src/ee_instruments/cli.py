@@ -1,9 +1,34 @@
-"""What the instruments' command lines share."""
+"""What the instruments' command lines share.
+
+`run()` is every command's entry point: a failure of the command's input,
+the instrument, the connection or a file (`REPORTED`) is printed as one
+line, `COMMAND: message`, and the command exits 1; Ctrl-C exits 130.  Any
+other exception is a fault of the program and keeps its traceback, as
+every exception does with `TRACEBACK_VARIABLE` set in the environment.
+"""
 
 import argparse
+import importlib
+import os
+import sys
+from collections.abc import Callable
+from pathlib import Path
 from typing import Protocol
 
+import pyvisa
+
 from ee_instruments.scpi import MessageInstrument
+
+# The failures reported in a line; the domain's own errors derive from
+# these (InstrumentError and TimeoutError among them).
+REPORTED = (ValueError, OSError, RuntimeError, pyvisa.errors.Error)
+# Within REPORTED, but a fault of the program.
+UNREPORTED = (NotImplementedError, RecursionError)
+# Set (to anything), a reported failure keeps its traceback.
+TRACEBACK_VARIABLE = "EE_INSTRUMENTS_TRACEBACK"
+# Exit statuses: a reported failure, and Ctrl-C (128 + SIGINT).
+FAILED = 1
+INTERRUPTED = 130
 
 
 class Identified(Protocol):
@@ -34,3 +59,33 @@ def print_errors(instrument: MessageInstrument, args: argparse.Namespace) -> Non
     opened, then those queued since, each once."""
     for error in dict.fromkeys([*instrument.errors_at_open, *instrument.errors()]):
         print(error)
+
+
+def _describe(error: BaseException) -> str:
+    """The error's message, or its type's name if it has none, and its
+    cause's, if that says something more."""
+    text = str(error) or type(error).__name__
+    cause = error.__cause__
+    if cause is not None and (more := str(cause) or type(cause).__name__) != text:
+        text += f": {more}"
+    return text
+
+
+def run(main: Callable[[], int] | None = None) -> int:
+    """Run a command's `main`, by default that of the module the command is
+    named for, under the error policy above; its exit status."""
+    command = Path(sys.argv[0]).stem
+    if main is None:
+        main = importlib.import_module(f"ee_instruments.{command}").main
+    try:
+        return main()
+    except KeyboardInterrupt:
+        if os.environ.get(TRACEBACK_VARIABLE):
+            raise
+        print(f"{command}: interrupted", file=sys.stderr)
+        return INTERRUPTED
+    except REPORTED as error:
+        if isinstance(error, UNREPORTED) or os.environ.get(TRACEBACK_VARIABLE):
+            raise
+        print(f"{command}: {_describe(error)}", file=sys.stderr)
+        return FAILED

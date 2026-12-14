@@ -140,6 +140,11 @@ verbs and options, and its docstring, in the
 rest.  A command takes its instrument as a VISA resource and has the
 bench's as its default.
 
+A command that fails for its input, the instrument, the connection or a
+file prints one line, `COMMAND: message`, and exits 1; Ctrl-C exits 130.
+`EE_INSTRUMENTS_TRACEBACK=1` keeps the traceback.  Any other exception is
+a bug, and prints its traceback.
+
 A number of hertz, seconds, volts, amperes or ohms may end in an SI
 prefix, one of `G M k m u n p`: `--center 300M`, `--impedance 50,1M`,
 `--span 10n`.  Case matters (`1m` is 0.001) and no unit follows it.  A
