@@ -52,7 +52,7 @@ import sys
 from collections.abc import Callable, Collection, Iterable, Sequence
 from typing import Any, TypedDict
 
-from ee_instruments.canfd_eye_test import parse_rate
+from ee_instruments.canfd import POLARITIES, dominant_sign, parse_rate
 from ee_instruments.keysight_mso import KeysightMSO
 from ee_instruments.units import (
     PS_PER_NS,
@@ -303,8 +303,8 @@ def main() -> int:
     )
     ap.add_argument(
         "--polarity",
-        choices=["L-H", "H-L"],
-        default="L-H",
+        choices=POLARITIES,
+        default=POLARITIES[0],
         help="L-H = dominant -2 V, H-L = dominant +2 V (default L-H)",
     )
     ap.add_argument(
@@ -476,7 +476,7 @@ def main() -> int:
         )
 
     if args.scope:
-        sign = 1 if args.polarity == "H-L" else -1
+        sign = dominant_sign(args.polarity)
         if sign < 0:
             values = [-v for v in values]
         low, high = sorted((0.0, sign * full_v))

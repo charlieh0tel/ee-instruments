@@ -17,6 +17,7 @@ from fake_scope import FakeScope
 from fake_scpi import FakeBlocks, FakeManager, FakeResource, like_a_scope
 
 from ee_instruments import canfd_trigger_check
+from ee_instruments.canfd import interrupt_flag
 from ee_instruments.canfd_trigger_check import (
     Header,
     Pulse,
@@ -27,7 +28,6 @@ from ee_instruments.canfd_trigger_check import (
     _classify_glitch,
     _decode_header,
     _dominant_levels,
-    _interrupt_flag,
     _load_capture,
     _save_capture,
     _setup_capture,
@@ -371,7 +371,7 @@ def test_capture_interrupted_ends_the_acquisition(
         """Ctrl-C comes once the scope is armed."""
         yield lambda: ":SING" in resource.written
 
-    monkeypatch.setattr(canfd_trigger_check, "_interrupt_flag", interrupted)
+    monkeypatch.setattr(canfd_trigger_check, "interrupt_flag", interrupted)
     with pytest.raises(KeyboardInterrupt):
         _capture(scope, args, -1, _trigger_setup(args, -1, WINDOW))
     assert ":SING" in resource.written
@@ -410,7 +410,7 @@ def test_capture_sends_nothing_after_an_unanswered_query(
 
 
 def test_interrupt_flag_takes_ctrl_c_without_raising() -> None:
-    with _interrupt_flag() as interrupted:
+    with interrupt_flag() as interrupted:
         assert not interrupted()
         signal.raise_signal(signal.SIGINT)
         assert interrupted()

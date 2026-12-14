@@ -47,22 +47,31 @@ Examples:
 """
 
 import argparse
-import csv
 import math
 import re
-import signal
 import sys
-import time
-from collections.abc import Callable, Iterable, Sequence
-from datetime import datetime
+from collections.abc import Sequence
 from pathlib import Path
-from types import FrameType
-from typing import TypedDict, TypeVar
+from typing import TypedDict
 
-from ee_instruments.keysight_mso import Input, KeysightMSO
+from ee_instruments.canfd import (
+    GLITCH_LEVEL,
+    IMPEDANCES,
+    POLARITIES,
+    Window,
+    add_input_arguments,
+    brs_window,
+    dominant_sign,
+    parse_rate,
+    parse_window,
+    poll,
+    rate_label,
+    run_stem,
+    save_run,
+)
+from ee_instruments.keysight_mso import KeysightMSO
 from ee_instruments.units import NS_PER_S, SI_EPILOG, US_PER_S, arguments, si_number
 
-GLITCH_LEVEL = 0.7  # default glitch trigger level magnitude, V (Keysight's)
 NUM_BITS = 10  # sequencer tests the first 10 data-phase bits
 # Longest run of equal bits the stuff rule allows.
 MAX_RUN_BITS = 5
@@ -73,13 +82,6 @@ MAX_CRC_TAIL_BITS = 2
 # Two pulse widths this close are the same, s: a pulse on the window's edge
 # is in it.
 WIDTH_TOLERANCE_S = 1e-12
-# --impedance choices -> the scope's inputs, DC coupled.
-IMPEDANCES = {"50": Input.DC_FIFTY, "1M": Input.DC_ONE_MEG}
-
-# (shortest, longest) recessive BRS pulse the glitch trigger accepts, s.
-Window = tuple[float, float]
-# A row poll() collects, whatever sample() returns.
-Row = TypeVar("Row")
 
 
 class PolaritySetup(TypedDict):
@@ -89,8 +91,6 @@ class PolaritySetup(TypedDict):
     y2: str
     offset: str
     glitch_pol: str
-    # Sign of the glitch trigger level.
-    glitch_sign: int
 
 
 # Polarity-dependent setup values, copied from Keysight's files.
@@ -101,7 +101,6 @@ POLARITY: dict[str, PolaritySetup] = {
         "y2": "-5.0E-01",
         "offset": "-1.6E-0",
         "glitch_pol": "POSitive",
-        "glitch_sign": -1,
     },
     # dominant-bit high: + lead on CAN_H
     "H-L": {
@@ -109,39 +108,8 @@ POLARITY: dict[str, PolaritySetup] = {
         "y2": "9.0E-01",
         "offset": "600E-03",
         "glitch_pol": "NEGative",
-        "glitch_sign": 1,
     },
 }
-
-# An unsigned decimal number, as one group: '5', '2.5', '5.', '.5'.
-NUMBER = r"([0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
-
-
-def parse_rate(text: str) -> int:
-    """'500k', '1M', '2.5M', '2000000' -> bits/s."""
-    m = re.fullmatch(rf"\s*{NUMBER}\s*([kKmM]?)(?:bps)?\s*", text)
-    if not m:
-        raise argparse.ArgumentTypeError(f"bad bit rate: {text!r}")
-    mult = {"": 1, "k": 1e3, "m": 1e6}[m.group(2).lower()]
-    return round(float(m.group(1)) * mult)
-
-
-def parse_window(text: str) -> Window:
-    """'820-900' (ns) -> (820e-9, 900e-9) seconds."""
-    m = re.fullmatch(rf"\s*{NUMBER}\s*-\s*{NUMBER}\s*(?:ns)?\s*", text)
-    if not m:
-        raise argparse.ArgumentTypeError(f"bad window, want LO-HI in ns: {text!r}")
-    lo, hi = float(m.group(1)) / NS_PER_S, float(m.group(2)) / NS_PER_S
-    if not 0 < lo < hi:
-        raise argparse.ArgumentTypeError(f"need 0 < LO < HI: {text!r}")
-    return lo, hi
-
-
-def rate_label(bps: float) -> str:
-    """2000000 -> '2M', 500000 -> '500k', 2500000 -> '2.5M'."""
-    if bps >= 1_000_000:
-        return f"{bps / 1e6:g}M"
-    return f"{bps / 1e3:g}k"
 
 
 def _region_lines(pair: int) -> list[str]:
@@ -183,14 +151,6 @@ def us(seconds: float) -> str:
     s = f"{seconds * US_PER_S:.4f}".rstrip("0")
     whole, frac = s.split(".")
     return f"{whole}.{frac.ljust(2, '0')}E-06"
-
-
-def brs_window(
-    nominal: float, data: float, sp_min: float, sp_max: float, dsp: float
-) -> Window:
-    """(shortest, longest) recessive BRS pulse, in seconds."""
-    tail = (1 - dsp) / data
-    return sp_min / nominal + tail, sp_max / nominal + tail
 
 
 def _crc_delimiter(nominal: float, data: float, sp: float, dsp: float) -> float:
@@ -293,7 +253,7 @@ def _build_mask(
         f":TRIGger:GLITch:RANGe {us(brs_max)},{us(brs_min)}",
         ":TRIGger:GLITch:SOURce CHAN%d",
         f":TRIGger:GLITch:POLarity {p['glitch_pol']}",
-        f":TRIGger:GLITch:LEVel {p['glitch_sign'] * level:g},CHAN%d",
+        f":TRIGger:GLITch:LEVel {dominant_sign(polarity) * level:g},CHAN%d",
         ":TRIGger:NREJect ON",
         ":DISP:INT:WAV 75",
         ":ACQ:MODE RTIM",
@@ -354,66 +314,6 @@ def verify(directory: str) -> int:
         failed += not ok
         print(f"{'OK  ' if ok else 'DIFF'}  {f.name}")
     return 1 if failed else 0
-
-
-def poll(
-    seconds: float, interval: float, sample: Callable[[float], tuple[Row, str]]
-) -> list[Row]:
-    """Call sample(wall_s) -> (csv_row, status_line) every interval for seconds
-    (math.inf: until Ctrl-C), showing the line; returns the rows."""
-    stop = False
-
-    def on_sigint(signum: int, frame: FrameType | None) -> None:
-        nonlocal stop
-        stop = True
-
-    tty = sys.stdout.isatty()
-    rows: list[Row] = []
-    previous = signal.signal(signal.SIGINT, on_sigint)
-    try:
-        start = time.monotonic()
-        while not stop:
-            remaining = seconds - (time.monotonic() - start)
-            if remaining <= 0:
-                break
-            time.sleep(min(interval, remaining))
-            row, line = sample(time.monotonic() - start)
-            rows.append(row)
-            print("\r" + line if tty else line, end="" if tty else "\n", flush=True)
-    finally:
-        signal.signal(signal.SIGINT, previous)
-    if tty:
-        print()
-    return rows
-
-
-def run_stem(outdir: Path, base: str) -> Path:
-    """`outdir/<base>-YYMMDD-HHMMSS`. Not checked for existence (that would
-    race); save_run() creates files exclusively instead."""
-    return outdir / f"{base}-{datetime.now().astimezone():%y%m%d-%H%M%S}"
-
-
-def save_run(
-    stem: Path,
-    header: Sequence[str],
-    rows: Iterable[Sequence[object]],
-    screenshot: Callable[[], bytes],
-) -> None:
-    """Create `<stem>.csv`, then `<stem>.png` from screenshot(), failing rather
-    than overwriting an existing file: the rows are saved before the scope
-    is asked for its screen, which it may not answer. Not with_suffix():
-    rate labels like 2.5Mbps contain dots."""
-    csv_path = stem.parent / f"{stem.name}.csv"
-    with open(csv_path, "x", newline="") as f:
-        out = csv.writer(f)
-        out.writerow(header)
-        out.writerows(rows)
-    print(csv_path)
-    png_path = stem.parent / f"{stem.name}.png"
-    png = screenshot()
-    with open(png_path, "xb") as f:
-        f.write(png)
-    print(png_path)
 
 
 def collect(scope: KeysightMSO, seconds: float, stem: Path, interval: float) -> None:
@@ -496,7 +396,7 @@ def main() -> int:
     )
     ap.add_argument(
         "--polarity",
-        choices=["L-H", "H-L", "both"],
+        choices=[*POLARITIES, "both"],
         help="L-H = dominant low, H-L = dominant high (default: L-H with "
         "--scope, else both)",
     )
@@ -540,24 +440,7 @@ def main() -> int:
         metavar="RESOURCE",
         help="also load the mask onto a scope (VISA resource)",
     )
-    ap.add_argument(
-        "--channel", type=int, default=1, help="scope input with the probe (default 1)"
-    )
-    ap.add_argument(
-        "--impedance",
-        choices=IMPEDANCES,
-        default="50",
-        help="scope input impedance: 50 for the differential probe, 1M for the "
-        "wavegen self-test (default 50)",
-    )
-    ap.add_argument(
-        "--probe",
-        type=float,
-        default=10.0,
-        metavar="RATIO",
-        help="probe attenuation, N for N:1, for a probe the scope doesn't "
-        "identify (default 10); 1 for the wavegen self-test",
-    )
+    add_input_arguments(ap)
     ap.add_argument(
         "--no-reset",
         dest="reset",
@@ -634,12 +517,10 @@ def main() -> int:
         ap.error("--start needs --scope")
     if args.probe <= 0:
         ap.error("--probe must be positive")
-    if not 1 <= args.channel <= 4:
-        ap.error("--channel must be 1-4")
 
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
-    pols = ["L-H", "H-L"] if args.polarity == "both" else [args.polarity]
+    pols = list(POLARITIES) if args.polarity == "both" else [args.polarity]
     for pol in pols:
         name, text = _build_mask(
             args.nominal, args.data, pol, sp_min, sp_max, dsp, window, args.level
