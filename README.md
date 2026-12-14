@@ -90,6 +90,10 @@ to check is in `docs/testing/<module>.md`.
   by SCPI
 - **keysight_mso** -- Keysight InfiniiVision 4000 X-Series oscilloscope, by
   SCPI; command `keysight_mso`
+- **labjack_t7** -- LabJack T7 and T7-Pro data acquisition device, by its
+  registers through a `Backend`; command `labjack_t7`
+- **labjack_t7_modbus** -- the T7 by Modbus TCP (`ModbusBackend`), and
+  discovery by serial number with a UDP broadcast
 - **labjack_t7_registers** -- the LabJack T7's Modbus registers the driver
   uses, by name (families such as `AIN#_RANGE` included), their codec and
   the device's error codes
@@ -144,7 +148,7 @@ Each command is a module with a `main`.  `uv run COMMAND --help` lists its
 verbs and options, and its docstring, in the
 [documentation](https://charlieh0tel.github.io/ee-instruments/), says the
 rest.  A command takes its instrument as a VISA resource and has the
-bench's as its default.
+bench's as its default, except e5810a and labjack_t7, which take a host.
 
 A command that fails for its input, the instrument, the connection or a
 file prints one line, `COMMAND: message`, and exits 1; Ctrl-C exits 130.
@@ -215,6 +219,18 @@ firmware, the board numbering and the timeouts.
   prints its next `--count` readings, `none` for no reading; `--function`,
   `--frequency` and `--gate` configure it first:
   `uv run tiny_gtc read --function freq --frequency 10M --gate 1 --count 10`
+
+### Data acquisition
+
+- **labjack_t7** -- a LabJack T7 or T7-Pro by Modbus TCP, by `--host HOST`,
+  `--serial N` (found by UDP broadcast) or both (the serial number
+  checked); there is no default.  `identify`, `read-register NAME...`,
+  `write-register NAME VALUE` (a register the table has as writable),
+  `configure-ain CHANNEL` (`--range`, `--resolution`, `--negative`,
+  `--settling`; one left out writes the device's default) and
+  `read-ain CHANNEL...`, volts as the device calibrates them:
+  `uv run labjack_t7 --serial 470035215 configure-ain 0 --resolution 12`,
+  then `uv run labjack_t7 --serial 470035215 read-ain 0`
 
 ### Phase analyzer
 
