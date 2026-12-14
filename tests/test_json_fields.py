@@ -108,3 +108,9 @@ def test_keyed_checks_return_the_value() -> None:
         json_fields.string(TABLE, "s"),
         json_fields.optional_string(TABLE, "z"),
     ) == (1.5, 2, "a", None)
+
+
+def test_dumps_refuses_a_number_that_is_not_finite() -> None:
+    assert json_fields.dumps({"a": 1.5}) == '{"a": 1.5}'
+    with pytest.raises(ValueError, match="not JSON compliant"):
+        json_fields.dumps([math.inf])
