@@ -1,0 +1,50 @@
+# labjack_t7
+
+Tried on a T7-Pro (serial 470035215, firmware 1.0299, hardware 1.35) on
+the LAN by Ethernet, by Modbus TCP, not streaming, with nothing on the
+inputs.
+
+## Works
+
+- Every address in labjack_t7_registers' table, read from the device:
+  `TEST` 0x00112233, `PRODUCT_ID` 7, `HARDWARE_VERSION` 1.35,
+  `FIRMWARE_VERSION` 1.0299, `HARDWARE_INSTALLED` 0xF, `SERIAL_NUMBER`
+  470035215, `LAST_ERR_DETAIL` 0, `INTERNAL_FLASH_READ_POINTER` 0, and
+  for AIN0, 1, 14 and 15 `AIN#`, `AIN#_RANGE` 10, `AIN#_NEGATIVE_CH` 199,
+  `AIN#_RESOLUTION_INDEX` 0 and `AIN#_SETTLING_US` 0.
+- Discovery: a Modbus read of `SERIAL_NUMBER` sent as UDP to
+  255.255.255.255:52362 was answered from the device's address, port
+  52362, with the same transaction ID.
+- `connect()` by host, by serial number, and by both; a wrong serial
+  number with the host is refused.
+- `configure_ain()` and `read_ain()` on AIN0 and AIN15: range 1 V,
+  resolution index 12 and settling 50000 us; AIN0 differential with AIN1;
+  each channel then set back to its defaults.
+- The CLI's `identify`, `read-register`, `write-register` (AIN registers),
+  `configure-ain` and `read-ain`.
+
+## Worth knowing
+
+- A read of AIN15 (ground, +-10 V) took 4.3 ms at resolution index 0,
+  1.5 ms at 8, 4.2 ms at 9, 159 ms at 12, and 209 ms at 12 with 50000 us
+  settling, each with the request.
+- A read of 126 registers is answered; 127 is refused with exception 3,
+  `LAST_ERR_DETAIL` 2313 (MODBUS_INVALID_NUM_REGISTERS), so modbus_tcp
+  keeps to the specification's 125.  A one-register read of a 32-bit
+  register (4990) is refused the same way.
+- `LAST_ERR_DETAIL` holds its code after it is read.
+- An `AIN#_RANGE` between ranges is not refused: 5 became 10 and 0.5
+  became 1, with `LAST_ERR_DETAIL` unchanged.
+- `AIN#_RESOLUTION_INDEX` 13 is not refused, and reads back 13; the driver
+  refuses it.
+- `AIN1_NEGATIVE_CH` 2 is refused, error 2373
+  (AIN_NEGATIVE_CHANNEL_INVALID); `AIN0_SETTLING_US` 60000 is refused,
+  error 2371 (AIN_SETTLING_INVALID).
+
+## Not tried
+
+- A T7 without the Pro's high-resolution ADC.
+- WiFi and USB.
+- Several T7s answering discovery, and a network that drops the
+  broadcast.
+- An input with a known voltage on it.
