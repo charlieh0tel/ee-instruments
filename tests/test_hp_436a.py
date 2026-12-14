@@ -15,9 +15,17 @@ from fake_vxi11 import (
 from ee_instruments.hp_436a import (
     HP436A,
     BadMessage,
+    CalFactor,
     InvalidReading,
+    Mode,
+    ModeOutput,
     NoReading,
+    Range,
+    RangeOutput,
+    Rate,
     Reading,
+    Status,
+    parse_message,
 )
 
 RESOURCE = "TCPIP::gateway::gpib0,13::INSTR"
@@ -91,10 +99,10 @@ def test_close_before_open_does_nothing() -> None:
 def test_each_setting_is_one_byte_with_no_terminator() -> None:
     meter = Meter()
     with HP436A(FakeManager(meter), RESOURCE) as pm:
-        pm.set_range(pm.Range.Auto)
-        pm.set_mode(pm.Mode.dBm)
-        pm.set_cal_factor(pm.CalFactor.Disable)
-        pm.set_rate(pm.Rate.Hold)
+        pm.set_range(Range.AUTO)
+        pm.set_mode(Mode.DBM)
+        pm.set_cal_factor(CalFactor.DISABLED)
+        pm.set_rate(Rate.HOLD)
     assert meter.written_raw == [b"9", b"D", b"+", b"H"]
 
 
@@ -105,9 +113,9 @@ def test_reading_is_fourteen_bytes_parsed() -> None:
         assert reading.value == pytest.approx(-12.34)
         assert reading == Reading(
             value=reading.value,
-            status=pm.StatusOutput.MeasurementValid,
-            range=pm.RangeOutput.Range3,
-            mode=pm.ModeOutput.dBm,
+            status=Status.VALID,
+            range=RangeOutput.RANGE_3,
+            mode=ModeOutput.DBM,
             mantissa=-1234.0,
             exponent=-2.0,
         )
@@ -138,7 +146,7 @@ def test_a_message_that_does_not_parse_raises_with_its_bytes(message: bytes) -> 
 
 def test_a_message_of_another_length_is_not_one() -> None:
     with pytest.raises(BadMessage):
-        HP436A.ParseMessage(VALID_WATT[:-1])
+        parse_message(VALID_WATT[:-1])
 
 
 def test_no_output_message_is_no_reading_not_a_timeout() -> None:
@@ -161,13 +169,13 @@ def test_settled_reading_is_the_second_within_one_count(sleeps: list[float]) -> 
 @pytest.mark.parametrize(
     ("message", "status"),
     [
-        (UNDER_RANGE_DBM, HP436A.StatusOutput.UnderRangeOndB),
-        (OVER_RANGE_DBM, HP436A.StatusOutput.OverRange),
-        (ZEROING, HP436A.StatusOutput.AutoZeroNormalOtherRanges),
+        (UNDER_RANGE_DBM, Status.DB_UNDER_RANGE),
+        (OVER_RANGE_DBM, Status.OVER_RANGE),
+        (ZEROING, Status.ZEROING_OTHER_RANGES),
     ],
 )
 def test_a_reading_that_is_not_valid_raises_with_its_status(
-    message: bytes, status: HP436A.StatusOutput
+    message: bytes, status: Status
 ) -> None:
     meter = Meter(message)
     with HP436A(FakeManager(meter), RESOURCE) as pm:
@@ -180,10 +188,10 @@ def test_a_reading_that_is_not_valid_raises_with_its_status(
 def test_a_reading_in_another_mode_than_asked_raises() -> None:
     meter = Meter(VALID_WATT, VALID_WATT)
     with HP436A(FakeManager(meter), RESOURCE) as pm:
-        assert pm.reading(mode=pm.ModeOutput.Watt).value == pytest.approx(1e-6)
-        with pytest.raises(InvalidReading, match="dBm asked") as raised:
-            pm.reading(mode=pm.ModeOutput.dBm)
-        assert raised.value.mode is pm.ModeOutput.Watt
+        assert pm.reading(mode=ModeOutput.WATT).value == pytest.approx(1e-6)
+        with pytest.raises(InvalidReading, match="DBM asked") as raised:
+            pm.reading(mode=ModeOutput.DBM)
+        assert raised.value.mode is ModeOutput.WATT
 
 
 @pytest.mark.parametrize("message", [UNDER_RANGE_DBM, OVER_RANGE_DBM, VALID_WATT])
@@ -222,7 +230,7 @@ def test_a_reading_that_never_settles_times_out(
     # The time at each call; the last repeats.
     clock = [0.0, 0.0, 200.0]
     monkeypatch.setattr(
-        time, "time", lambda: clock.pop(0) if len(clock) > 1 else clock[0]
+        time, "monotonic", lambda: clock.pop(0) if len(clock) > 1 else clock[0]
     )
     meter = Meter(b"PKD-1230E-02\r\n", VALID_RANGE_3_DBM)
     with HP436A(FakeManager(meter), RESOURCE) as pm, pytest.raises(TimeoutError):
@@ -253,7 +261,7 @@ def test_through_vxi11_it_is_one_link_cleared_written_and_sent_to_local() -> Non
         FakeGateway() as gateway,
         HP436A(manager, gateway.resource_name("gpib0,13")) as pm,
     ):
-        pm.set_mode(pm.Mode.dBm)
+        pm.set_mode(Mode.DBM)
     manager.close()
     assert gateway.procedures() == [
         CREATE_LINK,
