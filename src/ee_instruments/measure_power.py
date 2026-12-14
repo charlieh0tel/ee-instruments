@@ -19,6 +19,11 @@ from pathlib import Path
 from ee_instruments import hp_436a
 from ee_instruments.check_sensors import SUSPECT, load_checks
 from ee_instruments.cli import add_resource_argument
+from ee_instruments.hp_436a import (
+    CalFactor,
+    Mode,
+    Range,
+)
 from ee_instruments.rf_sensor import (
     CalPoint,
     corrected_dBm,
@@ -85,9 +90,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"warning: {problem}", file=sys.stderr)
 
     with hp_436a.HP436A.at(args.meter) as pm:
-        pm.set_range(pm.Range.Auto)
-        pm.set_mode(pm.Mode.dBm)
-        pm.set_cal_factor(pm.CalFactor.Disable)
+        pm.set_range(Range.AUTO)
+        pm.set_mode(Mode.DBM)
+        pm.set_cal_factor(CalFactor.DISABLED)
         if args.zero:
             input("RF off; press Enter to zero.")
             pm.zero_meter()

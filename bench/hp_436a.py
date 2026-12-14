@@ -5,7 +5,12 @@ uv run python bench/hp_436a.py [RESOURCE]
 
 import sys
 
-from ee_instruments.hp_436a import DEFAULT_RESOURCE, HP436A
+from ee_instruments.hp_436a import (
+    DEFAULT_RESOURCE,
+    HP436A,
+    Mode,
+    Range,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -17,8 +22,8 @@ def main(argv: list[str] | None = None) -> int:
         input("turn off power and hit return -> ")
         pm.zero_meter()
         input("turn on power and hit return -> ")
-        pm.set_range(pm.Range.Auto)
-        pm.set_mode(pm.Mode.dBm)
+        pm.set_range(Range.AUTO)
+        pm.set_mode(Mode.DBM)
         for _ in range(10):
             dBm = pm.read_with_settling_dBm()
             print(dBm)

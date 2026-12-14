@@ -5,7 +5,13 @@ import pytest
 import pyvisa
 
 from ee_instruments import hp_436a, measure_power
-from ee_instruments.hp_436a import HP436A
+from ee_instruments.hp_436a import (
+    CalFactor,
+    Mode,
+    ModeOutput,
+    Range,
+    Status,
+)
 
 SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
 
@@ -13,15 +19,12 @@ SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
 class FakeMeter:
     """An HP436A that reads `readings` in turn."""
 
-    Range = HP436A.Range
-    Mode = HP436A.Mode
-    CalFactor = HP436A.CalFactor
     # Each a reading in dBm, or the error reading it raises.
     readings: list[float | Exception] = []
 
     def __init__(self, resource_manager: object, resource_name: str) -> None:
         # The range and mode set, in order.
-        self.calls: list[HP436A.Range | HP436A.Mode] = []
+        self.calls: list[Range | Mode] = []
 
     @classmethod
     def at(cls, resource_name: str) -> Self:
@@ -33,14 +36,14 @@ class FakeMeter:
     def __exit__(self, *args: object) -> None:
         pass
 
-    def set_range(self, range_: HP436A.Range) -> None:
+    def set_range(self, range_: Range) -> None:
         self.calls.append(range_)
 
-    def set_mode(self, mode: HP436A.Mode) -> None:
+    def set_mode(self, mode: Mode) -> None:
         self.calls.append(mode)
 
-    def set_cal_factor(self, cal_factor: HP436A.CalFactor) -> None:
-        assert cal_factor == HP436A.CalFactor.Disable
+    def set_cal_factor(self, cal_factor: CalFactor) -> None:
+        assert cal_factor == CalFactor.DISABLED
 
     def zero_meter(self) -> None:
         pass
@@ -132,12 +135,10 @@ def test_a_suspect_cf_is_warned_about(
 def test_a_reading_that_is_not_valid_is_reported_and_fails(
     meter: type[FakeMeter], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    under = hp_436a.InvalidReading(
-        "meter", HP436A.StatusOutput.UnderRangeOndB, HP436A.ModeOutput.dBm, None
-    )
+    under = hp_436a.InvalidReading("meter", Status.DB_UNDER_RANGE, ModeOutput.DBM, None)
     meter.readings = [-10.0, under]
     assert measure("8482A_SN2652A12432", 1000, "--readings", "2") == 1
     captured = capsys.readouterr()
     assert captured.out.count("1000 MHz:") == 1
     assert "not a valid measurement" in captured.err
-    assert "UnderRangeOndB" in captured.err
+    assert "DB_UNDER_RANGE" in captured.err

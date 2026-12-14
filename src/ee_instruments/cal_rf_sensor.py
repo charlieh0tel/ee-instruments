@@ -24,6 +24,11 @@ from typing import TextIO
 
 from ee_instruments import hp_436a
 from ee_instruments.generators import GENERATORS, HP_8663A, generator
+from ee_instruments.hp_436a import (
+    CalFactor,
+    Mode,
+    Range,
+)
 from ee_instruments.rf_sensor import (
     RF_SENSORS,
     CalPoint,
@@ -220,9 +225,9 @@ def run(
 
         try:
             with hp_436a.HP436A.at(power_meter_resource) as pm:
-                pm.set_range(pm.Range.Auto)
-                pm.set_mode(pm.Mode.dBm)
-                pm.set_cal_factor(pm.CalFactor.Disable)
+                pm.set_range(Range.AUTO)
+                pm.set_mode(Mode.DBM)
+                pm.set_cal_factor(CalFactor.DISABLED)
                 reference_dBm = _read_reference(pm, sensor_info)
                 record = _run_record(
                     sensor_info, sensor_name, siggy_name, reference_dBm, notes

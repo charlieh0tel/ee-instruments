@@ -18,7 +18,16 @@ from ee_instruments.cal_rf_sensor import (
     _row_writer,
     _run_record,
 )
-from ee_instruments.hp_436a import HP436A, InvalidReading, NoReading
+from ee_instruments.hp_436a import (
+    HP436A,
+    CalFactor,
+    InvalidReading,
+    Mode,
+    ModeOutput,
+    NoReading,
+    Range,
+    Status,
+)
 from ee_instruments.rf_sensor import CalPoint, SensorInfo, load_sensor, toml_text
 from ee_instruments.signal_generator import SignalGenerator
 
@@ -96,11 +105,11 @@ def test_a_point_is_its_settled_reading(capsys: pytest.CaptureFixture[str]) -> N
         (
             InvalidReading(
                 "meter",
-                HP436A.StatusOutput.UnderRangeOndB,
-                HP436A.ModeOutput.dBm,
-                HP436A.ModeOutput.dBm,
+                Status.DB_UNDER_RANGE,
+                ModeOutput.DBM,
+                ModeOutput.DBM,
             ),
-            "UnderRangeOndB",
+            "DB_UNDER_RANGE",
         ),
     ],
 )
@@ -153,9 +162,6 @@ class RunMeter:
     """An HP436A whose settled readings are `outcomes` in turn: dBm, or
     the error reading it raises."""
 
-    Range = HP436A.Range
-    Mode = HP436A.Mode
-    CalFactor = HP436A.CalFactor
     outcomes: list[float | Exception] = []
     zeros = 0
 
@@ -172,13 +178,13 @@ class RunMeter:
     def __exit__(self, *args: object) -> None:
         pass
 
-    def set_range(self, range_: HP436A.Range) -> None:
+    def set_range(self, range_: Range) -> None:
         pass
 
-    def set_mode(self, mode: HP436A.Mode) -> None:
+    def set_mode(self, mode: Mode) -> None:
         pass
 
-    def set_cal_factor(self, cal_factor: HP436A.CalFactor) -> None:
+    def set_cal_factor(self, cal_factor: CalFactor) -> None:
         pass
 
     def zero_meter(self) -> None:
