@@ -279,7 +279,9 @@ trigger window is derived, what was verified on the scope) and
 - **hp_8560e** -- the HP 8560E.  Opening it sends no device clear, so the
   front panel's setup stays.
   - `identify`, `errors`, `drain`, `preset`, `state`
-  - `sweep` sets a sweep, takes it and prints its peak; `peak`;
+  - `sweep` sets a sweep, takes it and prints its peak; an
+    `--attenuation` below 10 dB is refused if the whole band, swept
+    first, has anything above -10 dBm at the mixer through it; `peak`;
     `marker HZ [--noise]` prints the trace, or the noise in 1 Hz, at a
     frequency; `trace [FILE]` writes the trace as CSV
   - `grab [FILE]` writes the screen as SVG, drawn from the HP-GL the

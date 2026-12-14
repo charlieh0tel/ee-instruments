@@ -1775,7 +1775,15 @@ def _frequency(args: argparse.Namespace) -> CenterSpan | StartStop:
 
 
 def _sweep(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    """Set a sweep, take it, and print its peak."""
+    """Set a sweep, take it, and print its peak.  An attenuation below
+    phase_noise.MIN_ATTENUATION_DB is refused, before it is set, if
+    anything in the band would be above the mixer's limit through it
+    (phase_noise.check_band())."""
+    if (
+        args.attenuation is not None
+        and args.attenuation < phase_noise.MIN_ATTENUATION_DB
+    ):
+        phase_noise.check_band(analyzer, args.attenuation)
     analyzer.set_sweep(
         Sweep(
             frequency=_frequency(args),
