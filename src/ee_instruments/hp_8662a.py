@@ -7,8 +7,10 @@ A `Connection`: there is no error report to read and nothing to wait for.
 Program codes are sent as bytes, each message ended by a line feed and
 nothing more.  The level's code (AP) also turns the output on, so
 `set_power()` keeps the level for `set_output(True)` while the output is off
-and sends it at once while it is on.  Opening sends nothing; `reset()` is a
-device clear; closing returns the generator to its front panel (`local()`).
+and sends it at once while it is on.  The output's state cannot be read, so
+opening turns it off (AO); `set_output(True)` before a level is set raises
+`ValueError`.  `reset()` is a device clear; closing returns the generator to
+its front panel (`local()`).
 
 The level limits are the data sheet's (8662A +13 to -139.9 dBm, 8663A +16 to
 -129.9 dBm).
@@ -20,7 +22,7 @@ The level limits are the data sheet's (8662A +13 to -139.9 dBm, 8663A +16 to
 """
 
 import time
-from typing import ClassVar
+from typing import ClassVar, Self
 
 from ee_instruments.scpi import Connection, ResourceOpener
 from ee_instruments.signal_generator import SignalGenerator
@@ -48,6 +50,12 @@ class HP8662A(Connection, SignalGenerator):
         # AP was sent since the last AO: the output is on.
         self._on = False
 
+    def open(self) -> Self:
+        super().open()
+        with self._closed_on_failure():
+            self.set_output(False)
+        return self
+
     def close(self) -> None:
         try:
             if self.inst:
@@ -72,7 +80,8 @@ class HP8662A(Connection, SignalGenerator):
     def set_output(self, on: bool) -> None:
         """On sends the level (AP), which turns the output on; off is AO."""
         if on:
-            assert self._power_dBm is not None
+            if self._power_dBm is None:
+                raise ValueError(f"{self.resource_name}: no level set to turn on at")
             ap = f"AP{self._power_dBm:.1f}DM\n"
             self._write_string(ap)
             if self._first_ap_quirk:
