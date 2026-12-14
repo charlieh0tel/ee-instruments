@@ -1,5 +1,8 @@
 """Tests for labjack_t7 and labjack_t7_modbus, against a fake T7."""
 
+import errno
+import ipaddress
+import socket
 import struct
 from collections.abc import Iterator
 from pathlib import Path
@@ -31,12 +34,24 @@ from ee_instruments.labjack_t7 import (
     connect,
     main,
 )
-from ee_instruments.labjack_t7_modbus import ModbusBackend, discover, discovered_serial
+from ee_instruments.labjack_t7_modbus import (
+    IFF_BROADCAST,
+    IFF_LOOPBACK,
+    IFF_UP,
+    SIOCGIFBRDADDR,
+    SIOCGIFFLAGS,
+    ModbusBackend,
+    broadcast_addresses,
+    discover,
+    discovered_serial,
+)
 from ee_instruments.labjack_t7_registers import DeviceError
 
 # AIN_RANGE_INVALID, and a short wait for discovery, s.
 AIN_RANGE_INVALID = 2370
 DISCOVERY_WAIT_S = 0.3
+# An address no datagram can be sent to.
+UNSENDABLE = "0.0.0.256"
 
 
 @pytest.fixture
@@ -215,14 +230,90 @@ def test_discovery_finds_the_serial_and_drops_what_is_not_an_answer(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with FakeDiscovery(junk=1) as responder:
-        assert discover(SERIAL, address=(LOOPBACK, responder.port)) == LOOPBACK
+        assert discover(SERIAL, addresses=[LOOPBACK], port=responder.port) == LOOPBACK
     assert responder.requests == [bytes.fromhex("4c4a 0000 0006 01 03 ea7c 0002")]
     assert "dropped a datagram" in caplog.text
 
 
 def test_discovery_times_out_without_the_serial() -> None:
     with FakeDiscovery(serial=1) as responder, pytest.raises(TimeoutError):
-        discover(SERIAL, address=(LOOPBACK, responder.port), timeout_s=DISCOVERY_WAIT_S)
+        discover(
+            SERIAL,
+            addresses=[LOOPBACK],
+            port=responder.port,
+            timeout_s=DISCOVERY_WAIT_S,
+        )
+
+
+def test_discovery_goes_on_past_an_address_it_cannot_send_to(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with FakeDiscovery() as responder:
+        found = discover(SERIAL, addresses=[UNSENDABLE, LOOPBACK], port=responder.port)
+    assert found == LOOPBACK
+    assert len(responder.requests) == 1
+    assert f"{UNSENDABLE}: discovery not sent" in caplog.text
+
+
+def test_discovery_that_reaches_no_network_raises_os_error() -> None:
+    with pytest.raises(OSError, match="reached no network"):
+        discover(SERIAL, addresses=[UNSENDABLE])
+    with pytest.raises(OSError, match="sent to none"):
+        discover(SERIAL, addresses=[])
+
+
+# Interfaces as the kernel lists them, each with its flags and its
+# broadcast address, None for no IPv4 address.
+INTERFACES = {
+    "lo": (IFF_UP | IFF_LOOPBACK, None),
+    "enp114s0": (IFF_UP | IFF_BROADCAST, "10.0.255.255"),
+    "docker0": (IFF_UP | IFF_BROADCAST, "172.17.255.255"),
+    "tailscale0": (IFF_UP, None),
+    "eth1": (IFF_BROADCAST, "192.168.1.255"),
+    "wlan0": (IFF_UP | IFF_BROADCAST, None),
+    "veth0": (IFF_UP | IFF_BROADCAST, "10.0.255.255"),
+}
+
+
+def interface_request(probe: object, request: int, name: str) -> bytes:
+    """What the ioctls fill in for INTERFACES."""
+    flags, broadcast = INTERFACES[name]
+    if request == SIOCGIFFLAGS:
+        return name.encode().ljust(16, b"\0") + struct.pack("=h", flags).ljust(
+            24, b"\0"
+        )
+    assert request == SIOCGIFBRDADDR
+    if broadcast is None:
+        raise OSError(errno.EADDRNOTAVAIL, "Cannot assign requested address")
+    address = struct.pack("=hH", socket.AF_INET, 0) + socket.inet_aton(broadcast)
+    return name.encode().ljust(16, b"\0") + address.ljust(24, b"\0")
+
+
+def test_broadcast_addresses_skip_loopback_down_and_no_broadcast(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        socket, "if_nameindex", lambda: list(enumerate(INTERFACES, start=1))
+    )
+    monkeypatch.setattr(labjack_t7_modbus, "_interface_request", interface_request)
+    assert broadcast_addresses() == ["10.0.255.255", "172.17.255.255"]
+
+
+def test_an_interface_whose_flags_are_not_read_is_skipped_and_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def gone(probe: object, request: int, name: str) -> bytes:
+        raise OSError(errno.ENODEV, "No such device")
+
+    monkeypatch.setattr(socket, "if_nameindex", lambda: [(1, "eth9")])
+    monkeypatch.setattr(labjack_t7_modbus, "_interface_request", gone)
+    assert broadcast_addresses() == []
+    assert "eth9: flags not read" in caplog.text
+
+
+def test_this_hosts_broadcast_addresses_are_ipv4_and_not_loopback() -> None:
+    for address in broadcast_addresses():
+        assert not ipaddress.IPv4Address(address).is_loopback
 
 
 @pytest.mark.parametrize(

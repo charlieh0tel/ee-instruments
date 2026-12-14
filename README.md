@@ -93,7 +93,8 @@ to check is in `docs/testing/<module>.md`.
 - **labjack_t7** -- LabJack T7 and T7-Pro data acquisition device, by its
   registers through a `Backend`; command `labjack_t7`
 - **labjack_t7_modbus** -- the T7 by Modbus TCP (`ModbusBackend`), and
-  discovery by serial number with a UDP broadcast
+  discovery by serial number with a UDP broadcast on each IPv4
+  interface's broadcast address (Linux)
 - **labjack_t7_registers** -- the LabJack T7's Modbus registers the driver
   uses, by name (families such as `AIN#_RANGE` included), their codec and
   the device's error codes

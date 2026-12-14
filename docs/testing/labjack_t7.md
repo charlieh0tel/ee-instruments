@@ -15,6 +15,10 @@ inputs.
 - Discovery: a Modbus read of `SERIAL_NUMBER` sent as UDP to
   255.255.255.255:52362 was answered from the device's address, port
   52362, with the same transaction ID.
+- `broadcast_addresses()` on a host with lo, an Ethernet interface
+  (10.0.0.0/16), docker0 (172.17.0.0/16) and tailscale0 (a /32, no
+  broadcast flag): 10.0.255.255 and 172.17.255.255.  Discovery sent to
+  those found the T7 at 10.0.1.8.
 - `connect()` by host, by serial number, and by both; a wrong serial
   number with the host is refused.
 - `configure_ain()` and `read_ain()` on AIN0 and AIN15: range 1 V,
