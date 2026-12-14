@@ -61,6 +61,9 @@ endpoint empty, clearing the halt of both endpoints,
 `INITIATE_ABORT_BULK_OUT` and a port reset did not recover it.  So this
 module can send three requests (Request) and no other, and
 `scpi.Connection.clear()` logs that a USB resource has no device clear.
+pyvisa-py itself sends `INITIATE_ABORT_BULK_IN` and
+`CHECK_ABORT_BULK_IN_STATUS` on every read that fails, a timeout included
+(pyvisa_py/protocols/usbtmc.py, `USBTMC.read`).
 
 # Testing
 
