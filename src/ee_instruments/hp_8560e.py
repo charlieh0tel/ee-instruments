@@ -237,7 +237,6 @@ from ee_instruments.rf_sensor import load_sensor
 from ee_instruments.scpi import (
     FLOAT,
     INT,
-    NO_ANSWER,
     Codec,
     InstrumentError,
     MessageInstrument,
@@ -1092,10 +1091,6 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         try:
             answer = self.identity()
         except TimeoutError:
-            return False
-        except pyvisa.errors.VisaIOError as error:
-            if error.error_code not in NO_ANSWER:
-                raise
             return False
         if MODEL_NUMBER.match(answer) is not None:
             return True

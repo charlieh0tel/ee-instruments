@@ -246,7 +246,6 @@ from ee_instruments.scpi import (
     FLOAT,
     INT,
     MAX_ERRORS,
-    NO_ANSWER,
     NO_ERROR,
     Codec,
     E,
@@ -2310,9 +2309,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
                 try:
                     self.write(header)
                     self.write(array)
-                except pyvisa.errors.VisaIOError as error:
-                    if error.error_code not in NO_ANSWER:
-                        raise
+                except TimeoutError as error:
                     raise TimeoutError(
                         f"{self.resource_name}: {header}: array not taken in"
                         f" {ARRAY_TIMEOUT_S} s; calibration not restored"

@@ -33,7 +33,8 @@ driver binds to it; pyvisa-py detaches it.
 - `readings()` with no signal failed with pyvisa-py's `ValueError`
   (`[Errno 110] Operation timed out`), not `TimeoutError`, so it did not
   drop the late answer.  That answer, `9.91e37`, came ahead of the next
-  query's, in the same transfer.
+  query's, in the same transfer.  scpi now takes that `ValueError` for a
+  timeout; not tried on the unit since.
 - USBTMC `INITIATE_CLEAR`, `CHECK_CLEAR_STATUS` and clearing the bulk-OUT
   halt, sent by hand: each answered success, idle or with a reading
   pending, and the unit went on answering.  With a reading pending it did
