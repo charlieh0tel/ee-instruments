@@ -1441,6 +1441,19 @@ def test_a_strong_carrier_gets_more_attenuation_and_one_given_is_used() -> None:
     assert "RL -10.0DBM;" in resource.written
 
 
+def test_a_carrier_found_stronger_in_a_narrower_span_gets_more_attenuation() -> None:
+    resource = FakeSource()
+    resource.levels = [-1.0, 3.0]
+    spectrum, resource = source(resource)
+    measured = phase_noise.measure(
+        spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=1e3
+    )
+    assert measured.attenuation_dB == 20
+    # The second search sweep at 10 dB, for -1 dBm; the third at 20, for +3.
+    searched = [m for m in resource.written if m.startswith("AT ")][:4]
+    assert searched == ["AT AUTO;", "AT 10DB;", "AT 20DB;", "AT 20DB;"]
+
+
 def test_0_db_given_is_used_for_a_carrier_the_mixer_takes() -> None:
     spectrum, resource = source()
     measured = phase_noise.measure(

@@ -16,10 +16,11 @@ and dBm.  It finds the carrier near the frequency given with positive-peak
 sweeps over narrowing spans (`SEARCH_SPANS_HZ`), the first at the highest
 reference level, and takes the last one's peak as the carrier's frequency and
 level.  The search is at the analyzer's coupled attenuation, then at the
-least step that keeps the carrier at or below `MAX_MIXER_DBM` at the mixer
-and no less than `MIN_ATTENUATION_DB`, whatever attenuation is given.  The
-attenuation is then fixed: the one given, refused if it puts the carrier
-above `MAX_MIXER_DBM` at the mixer, or that least step.  One given below
+least step that keeps the strongest peak found so far at or below
+`MAX_MIXER_DBM` at the mixer and no less than `MIN_ATTENUATION_DB`, whatever
+attenuation is given.  The attenuation is then fixed: the one given, refused
+if it puts the carrier above `MAX_MIXER_DBM` at the mixer, or that least
+step.  One given below
 `MIN_ATTENUATION_DB` is refused too if anything in the analyzer's band,
 swept whole at `MIN_ATTENUATION_DB` with the positive peak detector, would
 be above `MAX_MIXER_DBM` at the mixer: all the input reaches the mixer,
@@ -946,10 +947,10 @@ def find_carrier(
     analyzer: SpectrumAnalyzer, *, near_hz: float, attenuation_dB: int | None
 ) -> tuple[Carrier, int]:
     """The carrier near a frequency, and the attenuation to measure it
-    with: the one given, or `attenuation_for()` its level in the widest
-    span.  The search is at that `attenuation_for()` whatever is given,
-    so a carrier of unknown level never meets less.  Raises ValueError for
-    an attenuation given that puts the carrier, or below
+    with: the one given, or the most `attenuation_for()` any search
+    sweep's peak.  Each sweep after the first is at the most so far
+    whatever is given, so a carrier of unknown level never meets less.
+    Raises ValueError for an attenuation given that puts the carrier, or below
     `MIN_ATTENUATION_DB` anything in the band (`_check_band()`), above
     `MAX_MIXER_DBM` at the mixer."""
     carrier = Carrier(
@@ -968,8 +969,8 @@ def find_carrier(
             ),
         )
         carrier = _peak(analyzer)
-        if safe is None:
-            safe = attenuation_for(carrier.level_dBm, analyzer.ATTENUATIONS_DB)
+        needed = attenuation_for(carrier.level_dBm, analyzer.ATTENUATIONS_DB)
+        safe = needed if safe is None else max(safe, needed)
         reference_level = _search_level(carrier)
     assert safe is not None
     if attenuation_dB is None:
