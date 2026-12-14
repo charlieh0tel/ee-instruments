@@ -300,7 +300,8 @@ trigger window is derived, what was verified on the scope) and
     card holds (the card stays selected); `load-dlp PATH...` defines
     functions (downloadable programs) in it, each from a file `NAME.dlp`
     holding the function's text, or from a directory of them, and stops
-    at the first one the analyzer refuses:
+    at the first one the analyzer refuses; it sends none if one holds
+    `ZRDWR` with a value, `ZET`, `ZENTID` or `ZENTSER`:
     `uv run hp_8560e load-dlp third_party/hp/Phase_Noise_and_Spur_Measurement_Utilities_Firmware_EPROM_A/dlp/`
     (the functions of HP's 85671A and 85672A utilities)
   - `dispose NAME` deletes one thing the module stores and
