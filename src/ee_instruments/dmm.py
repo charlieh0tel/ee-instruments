@@ -346,6 +346,5 @@ class Dmm(ScpiInstrument):
         measurement (settle(), a device clear), drop any late answer, and
         read the errors the timeout left."""
         self.settle()
-        for stale in self.flush():
-            logger.warning("%s: dropped late reply %r", self.resource_name, stale)
+        self.flush()
         self.clear_errors()

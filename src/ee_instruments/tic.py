@@ -497,8 +497,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
     def recover(self) -> None:
         """After a query timed out: abort, and drop any late reply."""
         self.settle()
-        for stale in self.flush():
-            logger.warning("%s: dropped late reply %r", self.resource_name, stale)
+        self.flush()
         self.stop()
         # A timed-out query leaves an error (e.g. -410 query interrupted).
         self.clear_errors()

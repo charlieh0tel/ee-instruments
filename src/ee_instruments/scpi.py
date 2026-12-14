@@ -579,8 +579,8 @@ class Connection:
             self.clear()
 
     def flush(self) -> list[str]:
-        """Read and return output nobody asked for, until none comes; the
-        last read times out, so then settle().  Raises EndlessOutput, with
+        """Read, log and return output nobody asked for, until none comes;
+        the last read times out, so then settle().  Raises EndlessOutput, with
         no settle(), after MAX_STALE messages or FLUSH_LIMIT_S: not for an
         instrument that answers every read."""
         stale: list[str] = []
@@ -596,6 +596,9 @@ class Connection:
                     stale.append(self.read())
                 except TimeoutError:
                     break
+                logger.warning(
+                    "%s: dropped stale output %r", self.resource_name, stale[-1]
+                )
         self.settle()
         return stale
 
@@ -620,10 +623,7 @@ class MessageInstrument(Connection, ABC):
             with self._closed_on_failure():
                 self.clear()
                 if self.FLUSH_ON_OPEN:
-                    for stale in self.flush():
-                        logger.warning(
-                            "%s: dropped stale output %r", self.resource_name, stale
-                        )
+                    self.flush()
                 # Info, not warning: on GPIB the flush's own read queues a
                 # query error (-420) when there was nothing to read.
                 self.errors_at_open = self.clear_errors()
