@@ -7,20 +7,22 @@ from fake_scope import FakeScope
 from fake_scpi import FakeManager
 
 from ee_instruments import canfd_eye_test
-from ee_instruments.canfd_eye_test import (
+from ee_instruments.canfd import (
     Window,
-    _build_mask,
-    _crc_delimiter,
-    _region_lines,
-    _tokens,
-    _window_conflict,
     brs_window,
     parse_rate,
     parse_window,
     poll,
     rate_label,
-    same,
     save_run,
+)
+from ee_instruments.canfd_eye_test import (
+    _build_mask,
+    _crc_delimiter,
+    _region_lines,
+    _tokens,
+    _window_conflict,
+    same,
     upload,
     us,
     verify,

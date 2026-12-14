@@ -35,20 +35,23 @@ import csv
 import io
 import json
 import math
-import signal
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from types import FrameType
 from typing import Any
 
 import numpy as np
 
-from ee_instruments.canfd_eye_test import (
+from ee_instruments.canfd import (
+    GLITCH_LEVEL,
     IMPEDANCES,
+    POLARITIES,
     Window,
+    add_input_arguments,
     brs_window,
+    dominant_sign,
+    interrupt_flag,
     parse_rate,
     parse_window,
 )
@@ -64,8 +67,6 @@ from ee_instruments.keysight_mso import (
 )
 from ee_instruments.units import NS_PER_S, SI_EPILOG, US_PER_S, arguments, si_number
 
-THRESHOLD = 0.7  # differential volts, as the glitch trigger and decoder use
-# (default; --level changes it, and a capture's meta records the one used)
 HYSTERESIS = 0.05  # volts each side of the threshold, for pulses()
 # suggest: highest trigger level as a fraction of the weakest dominant level,
 # and the levels --auto tries, lowest first. On the wavegen, 68 % (1.4 V on
@@ -206,24 +207,6 @@ def _setup_capture(
     scope.check_probe(args.channel, before=probe)
 
 
-@contextlib.contextmanager
-def _interrupt_flag() -> Iterator[Callable[[], bool]]:
-    """Within, Ctrl-C sets a flag, which the function yielded answers,
-    instead of raising KeyboardInterrupt: raised inside a query, that would
-    leave the answer unread, to be taken for the next query's."""
-    interrupted = False
-
-    def on_sigint(signum: int, frame: FrameType | None) -> None:
-        nonlocal interrupted
-        interrupted = True
-
-    previous = signal.signal(signal.SIGINT, on_sigint)
-    try:
-        yield lambda: interrupted
-    finally:
-        signal.signal(signal.SIGINT, previous)
-
-
 def acquire(
     scope: KeysightMSO,
     nseg: int,
@@ -287,7 +270,7 @@ def pulses(
     t: FloatArray,
     v: FloatArray,
     sign: int,
-    threshold: float = THRESHOLD,
+    threshold: float = GLITCH_LEVEL,
     hysteresis: float = HYSTERESIS,
 ) -> list[Pulse]:
     """[(level, start, end)] at the threshold (differential volts, magnitude;
@@ -831,7 +814,7 @@ def _capture(
     a query unanswered, and nothing more is sent to it.
     """
     answering = True
-    with _interrupt_flag() as interrupted:
+    with interrupt_flag() as interrupted:
         try:
             _setup_capture(scope, args, sign, trigger)
             n = acquire(
@@ -856,7 +839,7 @@ def _capture(
 
 
 def segments(args: argparse.Namespace) -> int:
-    sign = -1 if args.polarity == "L-H" else 1
+    sign = dominant_sign(args.polarity)
     window = args.window or brs_window(
         args.nominal,
         args.data,
@@ -933,15 +916,13 @@ def main() -> int:
     sg.add_argument(
         "--level",
         type=si_number,
-        default=THRESHOLD,
+        default=GLITCH_LEVEL,
         metavar="V",
         help="trigger/decode level magnitude, V; sign follows --polarity "
-        f"(default {THRESHOLD:g})",
+        f"(default {GLITCH_LEVEL:g})",
     )
-    sg.add_argument("--polarity", choices=["L-H", "H-L"], default="L-H")
-    sg.add_argument("--channel", type=int, default=1)
-    sg.add_argument("--impedance", choices=list(IMPEDANCES), default="50")
-    sg.add_argument("--probe", type=float, default=10.0)
+    sg.add_argument("--polarity", choices=POLARITIES, default=POLARITIES[0])
+    add_input_arguments(sg)
     sg.add_argument(
         "--no-reset",
         dest="reset",

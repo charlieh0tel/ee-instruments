@@ -242,6 +242,9 @@ firmware, the board numbering and the timeouts.
   bit (`segments`, `analyze`, `suggest`).  `segments` does a Default
   Setup first unless given `--no-reset`, which the waveform generator's
   frame needs
+- **canfd** -- what the CAN FD tools share: bit rates and labels, the
+  BRS trigger window, polarity, the `--channel`/`--impedance`/`--probe`
+  options, Ctrl-C between queries, a timed run's polling and files
 - **canfd_monitor** -- counts CAN FD frames, error frames, spec errors
   and bus utilization with the scope's decoder, until Ctrl-C or for
   `--seconds`, then saves the totals and a screenshot

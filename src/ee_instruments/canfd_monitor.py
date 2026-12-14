@@ -27,8 +27,12 @@ import math
 import sys
 from pathlib import Path
 
-from ee_instruments.canfd_eye_test import (
+from ee_instruments.canfd import (
+    GLITCH_LEVEL,
     IMPEDANCES,
+    POLARITIES,
+    add_input_arguments,
+    dominant_sign,
     parse_rate,
     poll,
     rate_label,
@@ -68,35 +72,18 @@ def main() -> int:
     )
     ap.add_argument(
         "--polarity",
-        choices=["L-H", "H-L"],
-        default="L-H",
+        choices=POLARITIES,
+        default=POLARITIES[0],
         help="L-H = dominant low (+ lead on CAN_L), H-L = dominant high (default L-H)",
     )
     ap.add_argument(
         "--level",
         type=si_number,
-        help="decode threshold, V (default 0.7 or -0.7: between the receiver "
-        "thresholds)",
+        help=f"decode threshold, V (default {GLITCH_LEVEL:g} or {-GLITCH_LEVEL:g}:"
+        " between the receiver thresholds)",
     )
     ap.add_argument("--scope", metavar="RESOURCE", required=True, help="VISA resource")
-    ap.add_argument(
-        "--channel", type=int, default=1, help="scope input with the probe (default 1)"
-    )
-    ap.add_argument(
-        "--impedance",
-        choices=IMPEDANCES,
-        default="50",
-        help="scope input impedance: 50 for the differential probe, 1M for the "
-        "wavegen self-test (default 50)",
-    )
-    ap.add_argument(
-        "--probe",
-        type=float,
-        default=10.0,
-        metavar="RATIO",
-        help="probe attenuation, N for N:1, for a probe the scope doesn't "
-        "identify (default 10); 1 for the wavegen self-test",
-    )
+    add_input_arguments(ap)
     ap.add_argument(
         "--trigger",
         type=CanTrigger,
@@ -123,14 +110,12 @@ def main() -> int:
         ap.error("sample points must be between 0 and 100 %")
     if args.probe <= 0:
         ap.error("--probe must be positive")
-    if not 1 <= args.channel <= 4:
-        ap.error("--channel must be 1-4")
     if args.seconds <= 0 or args.interval <= 0:
         ap.error("--seconds and --interval must be positive")
     level = args.level
     if level is None:
-        level = 0.7 if args.polarity == "H-L" else -0.7
-    if (level > 0) != (args.polarity == "H-L"):
+        level = dominant_sign(args.polarity) * GLITCH_LEVEL
+    if (level > 0) != (dominant_sign(args.polarity) > 0):
         ap.error("--level sign must match --polarity (H-L positive, L-H negative)")
 
     try:
