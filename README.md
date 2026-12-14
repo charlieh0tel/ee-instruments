@@ -227,7 +227,7 @@ firmware, the board numbering and the timeouts.
   checked); there is no default.  `identify`, `read-register NAME...`,
   `write-register NAME VALUE` (a register the table has as writable),
   `configure-ain CHANNEL` (`--range`, `--resolution`, `--negative`,
-  `--settling`; one left out writes the device's default) and
+  `--settling`; one left out is not written) and
   `read-ain CHANNEL...`, volts as the device calibrates them;
   `calibration` prints the calibration constants from internal flash and
   `dump-calibration FILE` writes their 164 bytes to a new file:

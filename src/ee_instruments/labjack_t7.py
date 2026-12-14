@@ -28,7 +28,8 @@ read from the host must be the one given.  There is no default.
 
 `read-ain` prints the volts the device converts with its own calibration.
 `configure-ain` writes the negative channel, range, resolution index and
-settling of a channel; an option left out writes the device's default.
+settling of a channel that its options give; one left out is not
+written, and with none nothing is.
 
 `calibration` prints the device's calibration constants, and
 `dump-calibration` writes their 164 bytes to a file
@@ -151,16 +152,17 @@ class AinRange(enum.Enum):
 
 @dataclass(frozen=True, kw_only=True)
 class AinConfig:
-    """A channel's settings; the defaults are the device's."""
+    """Settings of a channel; one left None is not written."""
 
     channel: int
-    range: AinRange = AinRange.V10
-    resolution_index: int = 0
+    range: AinRange | None = None
+    # 0 is the device's default index.
+    resolution_index: int | None = None
     # SINGLE_ENDED, or the channel after an even `channel` below
     # DIFFERENTIAL_LIMIT.
-    negative_channel: int = SINGLE_ENDED
+    negative_channel: int | None = None
     # 0 is automatic.
-    settling_us: float = 0.0
+    settling_us: float | None = None
 
 
 @dataclass(frozen=True)
@@ -345,12 +347,14 @@ class LabJackT7:
         self.backend.write([(target, value)])
 
     def configure_ain(self, config: AinConfig) -> None:
-        """Writes a channel's negative channel, range, resolution index and
-        settling.  Raises ValueError, before anything is written, for a
-        setting the device would refuse."""
+        """Writes the settings of a channel that `config` gives, in the
+        order negative channel, range, resolution index, settling; with
+        none given, nothing.  Raises ValueError, before anything is
+        written, for a setting the device would refuse."""
         channel = config.channel
+        member("AIN#", channel)
         negative = config.negative_channel
-        if negative != SINGLE_ENDED and not (
+        if negative not in (None, SINGLE_ENDED) and not (
             channel < DIFFERENTIAL_LIMIT
             and channel % 2 == 0
             and negative == channel + 1
@@ -360,22 +364,27 @@ class LabJackT7:
                 " (single-ended), or for an even channel from 0 to"
                 f" {DIFFERENTIAL_LIMIT - 1}, the next one"
             )
-        units.check_range(
-            "resolution index", config.resolution_index, RESOLUTION_INDEXES
-        )
-        if config.resolution_index >= PRO_RESOLUTION_INDEX and not self.identify().pro:
-            raise ValueError(
-                f"resolution index {config.resolution_index}: a T7-Pro's only"
+        index = config.resolution_index
+        if index is not None:
+            units.check_range("resolution index", index, RESOLUTION_INDEXES)
+            if index >= PRO_RESOLUTION_INDEX and not self.identify().pro:
+                raise ValueError(f"resolution index {index}: a T7-Pro's only")
+        if config.settling_us is not None:
+            units.check_range(
+                "settling", config.settling_us, SETTLING_LIMITS_US, unit="us"
             )
-        units.check_range("settling", config.settling_us, SETTLING_LIMITS_US, unit="us")
-        self.backend.write(
-            [
-                (member("AIN#_NEGATIVE_CH", channel), negative),
-                (member("AIN#_RANGE", channel), config.range.value),
-                (member("AIN#_RESOLUTION_INDEX", channel), config.resolution_index),
-                (member("AIN#_SETTLING_US", channel), config.settling_us),
-            ]
-        )
+        writes = [
+            (member(family, channel), value)
+            for family, value in (
+                ("AIN#_NEGATIVE_CH", negative),
+                ("AIN#_RANGE", None if config.range is None else config.range.value),
+                ("AIN#_RESOLUTION_INDEX", index),
+                ("AIN#_SETTLING_US", config.settling_us),
+            )
+            if value is not None
+        ]
+        if writes:
+            self.backend.write(writes)
 
     def read_ain(self, channel: int) -> float:
         """Channel `channel`'s reading, V, as the device calibrates it."""
@@ -449,7 +458,7 @@ def _configure_ain(device: LabJackT7, args: argparse.Namespace) -> None:
     device.configure_ain(
         AinConfig(
             channel=args.channel,
-            range=AinRange(args.range),
+            range=None if args.range is None else AinRange(args.range),
             resolution_index=args.resolution,
             negative_channel=args.negative,
             settling_us=args.settling,
@@ -504,38 +513,35 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_write_register)
     verb = verbs.add_parser(
         "configure-ain",
-        help="a channel's settings; one left out is the device's default",
+        help="a channel's settings; one left out is not written",
     )
     verb.add_argument("channel", type=int, metavar="CHANNEL")
     verb.add_argument(
         "--range",
         type=float,
         choices=[each.value for each in AinRange],
-        default=AinRange.V10.value,
         metavar="V",
-        help="+-V: 10, 1, 0.1 or 0.01 (default 10)",
+        help="+-V: 10, 1, 0.1 or 0.01",
     )
     verb.add_argument(
         "--resolution",
         type=int,
-        default=0,
         metavar="N",
-        help="resolution index, 0 (the default index) to 12; 9 and up a T7-Pro's",
+        help="resolution index, 0 (the device's default index) to 12; 9 and up"
+        " a T7-Pro's",
     )
     verb.add_argument(
         "--negative",
         type=int,
-        default=SINGLE_ENDED,
         metavar="N",
-        help=f"negative channel: {SINGLE_ENDED}, single-ended (the default), or"
+        help=f"negative channel: {SINGLE_ENDED}, single-ended, or"
         " CHANNEL + 1 for an even CHANNEL below 13",
     )
     verb.add_argument(
         "--settling",
         type=float,
-        default=0.0,
         metavar="US",
-        help="settling, us, 0 (automatic, the default) to 50000",
+        help="settling, us, 0 (automatic) to 50000",
     )
     verb.set_defaults(act=_configure_ain)
     verb = verbs.add_parser("read-ain", help="channels' readings, V")
