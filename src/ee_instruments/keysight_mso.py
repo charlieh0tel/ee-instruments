@@ -30,6 +30,7 @@ Programmer's Guide (2025), third_party/agilent/.
 import argparse
 import logging
 import math
+import re
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -73,6 +74,8 @@ OPEN_RETRY_S = 2
 CHANNELS = range(1, 5)
 # The digital pods' numbers: D0-D7 and D8-D15.
 PODS = (1, 2)
+# A mask file's test-sequence line, e.g. ":MTES:TSEQ:CAN:FD 2000000".
+SEQUENCE_LINE = re.compile(r"^:MTES:TSEQ\S*\s.*\n?", re.MULTILINE)
 # Between status polls while waiting for an acquisition.
 POLL_S = 0.25
 # After :STOP, before the status is polled: the scope has then begun to work
@@ -1247,12 +1250,15 @@ class KeysightMSO(ScpiInstrument):
         """Load .msk file contents over SCPI, as recalling it from USB would.
 
         Front-panel recall substitutes the source channel for %d in the setup
-        section; over SCPI that is ours to do. Waits with *OPC?, though the
-        setup section may turn the mask test on and run. Raises on any
-        queued error.
+        section; over SCPI that is ours to do.  A test-sequence line
+        (SEQUENCE_LINE) is left out: sent inside the mask it wedged the scope
+        until a power cycle; `start_canfd_eye()` sends it on its own. Waits
+        with *OPC?, though the setup section may turn the mask test on and
+        run. Raises on any queued error.
         """
         _check_channel(channel)
-        body = mask_text.replace("\r\n", "\n").replace("%d", str(channel))
+        body = SEQUENCE_LINE.sub("", mask_text.replace("\r\n", "\n"))
+        body = body.replace("%d", str(channel))
         self.clear_errors()
         self.message_based().write_binary_values(
             ":MTESt:DATA ", body.encode("ascii"), "B"

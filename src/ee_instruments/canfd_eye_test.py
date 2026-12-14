@@ -32,9 +32,8 @@ MSO-X 4054A accepts other sequencer rates (2M ok; nonsense values get -222).
 
 --scope also loads the mask onto a scope over VISA: mask test off (exiting any
 running eye test), Default Setup (`*RST`; --no-reset to skip), every channel
-but --channel off, then the mask. The TSEQ line is held back and sent on its
-own, only with --start: sent inside the mask upload it wedged the scope until a
-power cycle.
+but --channel off, then the mask, which `load_mask()` sends without its TSEQ
+line; that is sent on its own, only with --start.
 
 Examples:
   canfd_eye_test.py 1M 2M
@@ -357,8 +356,6 @@ def upload(
     interval: float,
 ) -> None:
     """Load the mask on the scope; start the eye test only if asked."""
-    tseq = re.compile(r"^:MTES:TSEQ\S*\s.*\n?", re.MULTILINE)
-    body = tseq.sub("", text.replace("\r\n", "\n"))
     with KeysightMSO.at(resource) as scope:
         probe = scope.prepare_channel(
             channel,
@@ -366,7 +363,7 @@ def upload(
             input=IMPEDANCES[impedance],
             attenuation=attenuation,
         )
-        scope.load_mask(body, channel=channel)
+        scope.load_mask(text, channel=channel)
         print(f"loaded mask on {resource} CHAN{channel}")
         print("probe {}, {:g}:1, {}".format(*probe))
         scope.check_probe(channel, before=probe)

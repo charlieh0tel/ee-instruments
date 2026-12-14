@@ -1486,6 +1486,23 @@ def test_cli_saves_and_restores_a_setup(
     assert resource.written[-2:] == ["*OPC?", "SYST:ERR?"]
 
 
+def test_load_mask_leaves_the_sequence_line_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope, resource = opened()
+    blocks = FakeSetups()
+    monkeypatch.setattr(scope, "message_based", lambda: blocks)
+    scope.load_mask(
+        "setup\r\n:CHAN%d:DISP ON\r\n:MTES:TSEQ:CAN:FD 2000000\r\n:RUN\r\n",
+        channel=3,
+    )
+    ((message, block),) = blocks.written
+    assert message == ":MTESt:DATA "
+    # Sent inside the mask, the line wedged the scope.
+    assert block == b"setup\n:CHAN3:DISP ON\n:RUN\n"
+    assert not any("TSEQ" in command for command in resource.written)
+
+
 def test_load_setup_raises_on_a_queued_error(monkeypatch: pytest.MonkeyPatch) -> None:
     scope, resource = opened()
     resource.answers[":MTESt:ENABle?"] = "0"
