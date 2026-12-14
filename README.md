@@ -90,6 +90,9 @@ to check is in `docs/testing/<module>.md`.
   by SCPI
 - **keysight_mso** -- Keysight InfiniiVision 4000 X-Series oscilloscope, by
   SCPI; command `keysight_mso`
+- **labjack_t7_registers** -- the LabJack T7's Modbus registers the driver
+  uses, by name (families such as `AIN#_RANGE` included), their codec and
+  the device's error codes
 - **memory_dump** -- an instrument's memory dumped to a file a chunk at a
   time, for the dump verbs
 - **modbus_tcp** -- a synchronous Modbus TCP client: functions 3 (read
