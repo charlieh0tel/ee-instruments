@@ -1487,6 +1487,39 @@ def test_0_db_is_refused_for_a_strong_signal_anywhere_in_the_band() -> None:
     )
 
 
+def sweep_verb(
+    monkeypatch: pytest.MonkeyPatch, resource: FakeSource, attenuation: str
+) -> None:
+    """hp_8560e's sweep verb about the carrier at an attenuation."""
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    hp_8560e.main(
+        ["sweep", "--center", "300M", "--span", "1M", "--attenuation", attenuation]
+    )
+
+
+def test_the_sweep_verb_below_10_db_checks_the_band_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = FakeSource()
+    sweep_verb(monkeypatch, resource, "0")
+    assert resource.written.index("FA 0.0HZ;") < resource.written.index("AT 0DB;")
+    resource = FakeSource()
+    sweep_verb(monkeypatch, resource, "10")
+    assert "FA 0.0HZ;" not in resource.written
+
+
+def test_the_sweep_verb_refuses_0_db_for_a_strong_signal_in_the_band(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = FakeSource()
+    resource.band[300] = -9.5
+    with pytest.raises(ValueError, match="at -9.5 dBm at the mixer"):
+        sweep_verb(monkeypatch, resource, "0")
+    assert "AT 0DB;" not in resource.written
+
+
 def test_the_band_is_not_swept_for_10_db_or_more() -> None:
     spectrum, resource = source()
     phase_noise.measure(
