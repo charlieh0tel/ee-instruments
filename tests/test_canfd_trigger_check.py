@@ -485,6 +485,14 @@ def test_a_capture_is_saved_without_pickling_and_read_back(tmp_path: Path) -> No
     assert read_tags.tolist() == [0.0, 1.5e-3]
 
 
+def test_a_capture_is_not_written_over(tmp_path: Path) -> None:
+    path = tmp_path / "trig.npz"
+    path.write_bytes(b"before")
+    with pytest.raises(FileExistsError):
+        _save_capture(path, *glitch_capture(), META)
+    assert path.read_bytes() == b"before"
+
+
 class Hostile:
     """What a capture from elsewhere could have pickled as its metadata."""
 

@@ -2643,7 +2643,8 @@ def _recall_register(vna: HP8753A, args: argparse.Namespace) -> None:
 
 def _dump_state(vna: HP8753A, args: argparse.Namespace) -> None:
     block = vna.learn_string()
-    args.file.write_bytes(block)
+    with args.file.open("xb") as file:
+        file.write(block)
     print(f"learn string of {len(block)} bytes written to {args.file}")
 
 
@@ -2830,7 +2831,8 @@ def _cal_save(vna: HP8753A, args: argparse.Namespace) -> None:
         saved = vna.read_calibration(when=datetime.now(UTC), standard=args.standard)
     except NotRestorable as error:
         raise SystemExit(f"cal-save: {error}; nothing written") from error
-    args.file.write_text(saved.json(), encoding="ascii")
+    with args.file.open("x", encoding="ascii") as file:
+        file.write(saved.json())
     print(
         f"{saved.type} calibration of {saved.measurement},"
         f" {saved.stimulus.points} points, {len(saved.arrays)} arrays,"

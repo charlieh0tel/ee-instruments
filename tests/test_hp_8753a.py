@@ -3102,14 +3102,13 @@ def test_cli_dump_holds_the_sweep_and_leaves_it_as_found_though_the_read_fails(
     assert all("PEEL" not in message for message in resource.written[:held])
 
 
-def test_cli_dump_eeprom_replaces_the_file_and_prints_its_hash_and_serial(
+def test_cli_dump_eeprom_writes_the_file_and_prints_its_hash_and_serial(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     image = eeprom_image()
     file = tmp_path / "eeprom.bin"
-    file.write_bytes(b"what was there before")
     resource = cli(
         monkeypatch, "dump-eeprom", str(file), resource=holding(EEPROM, image)
     )

@@ -1,5 +1,6 @@
 import csv
 import dataclasses
+import datetime
 import time
 import tomllib
 from pathlib import Path
@@ -282,3 +283,27 @@ def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
         ("-20.0", "1000000000.0"),
     ]
     assert generator.calls[-2:] == [("output", False), ("close",)]
+
+
+@pytest.mark.parametrize("suffix", [".toml", ".csv"])
+def test_a_run_of_the_same_day_is_not_written_over_and_nothing_is_opened(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, suffix: str
+) -> None:
+    def generator(name: str) -> None:
+        raise AssertionError("the generator was opened")
+
+    class Day(datetime.datetime):
+        @classmethod
+        def now(cls, tz: datetime.tzinfo | None = None) -> Self:
+            return cls(2026, 12, 14, 23, 59, 59, tzinfo=datetime.UTC)
+
+    monkeypatch.setattr(cal_rf_sensor, "generator", generator)
+    monkeypatch.setattr(datetime, "datetime", Day)
+    sensor = a_sensor()
+    there = (
+        tmp_path / f"sensor_{sensor.model}_SN{sensor.serial}_hp8663a_20261214{suffix}"
+    )
+    there.write_text("before")
+    with pytest.raises(FileExistsError, match="not written over"):
+        cal_rf_sensor.run(sensor, "8482A_SN1", "hp8663a", "direct", tmp_path)
+    assert there.read_text() == "before"

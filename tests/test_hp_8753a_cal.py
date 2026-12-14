@@ -1120,6 +1120,16 @@ def test_cli_cal_save_refuses_a_calibration_cal_restore_could_not_restore(
     assert not file.exists()
 
 
+def test_cli_cal_save_does_not_write_over_a_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "cal.json"
+    file.write_text("before")
+    with pytest.raises(FileExistsError):
+        cli(monkeypatch, "cal-save", str(file), resource=holding())
+    assert file.read_text() == "before"
+
+
 def test_cli_cal_save_notes_a_response_standard(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
