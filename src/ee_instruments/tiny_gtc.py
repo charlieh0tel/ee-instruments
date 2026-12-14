@@ -302,12 +302,20 @@ class TinyGtc(ScpiInstrument):
         )
 
     def readings(self, c: int) -> list[float | None]:
-        """Restart counter c and return its next sample-count readings."""
+        """Restart counter c and return its next sample-count readings.
+        Raises TimeoutError if they do not come in time, after dropping
+        what the counter sends until it is quiet: a serial port has no
+        device clear, and a late answer would be taken by the next
+        query."""
         _check_counter(c)
         gate_s = self.get(_gate(c))
         count = self.get(_sample_count(c))
-        with self._timeout(gate_s * count + READ_MARGIN_S):
-            answer = self.query(f"read{c}?")
+        try:
+            with self._timeout(gate_s * count + READ_MARGIN_S):
+                answer = self.query(f"read{c}?")
+        except TimeoutError:
+            self.flush()
+            raise
         return [reading(float(value)) for value in answer.split(",")]
 
     def set_lock(self, lock: Lock) -> None:

@@ -1,6 +1,7 @@
 """tiny_gtc against a fake answering as the bench unit did."""
 
 import pytest
+import pyvisa
 from fake_scpi import FakeManager, FakeResource
 
 from ee_instruments import tiny_gtc
@@ -140,6 +141,29 @@ def test_readings_wait_for_every_gate_then_restore_the_timeout() -> None:
     counter.readings(1)
     assert timeouts[-1] == (10 * 5 + tiny_gtc.READ_MARGIN_S) * MS_PER_S
     assert resource.timeout == saved
+
+
+def test_readings_not_in_time_drop_the_late_answer() -> None:
+    counter, resource = gtc()
+    resource.silent.add("read1?")
+    read = resource.read
+
+    def late() -> str:
+        # The answer comes just after the read times out.
+        try:
+            return read()
+        except pyvisa.errors.VisaIOError:
+            if "read1?" in resource.silent:
+                resource.silent.discard("read1?")
+                resource.output.append("1.0e7")
+            raise
+
+    resource.read = late  # type: ignore[method-assign]
+    with pytest.raises(TimeoutError):
+        counter.readings(1)
+    assert not resource.output
+    resource.answers["read1?"] = "2.0e7"
+    assert counter.readings(1) == [2e7]
 
 
 @pytest.mark.parametrize("lock", [Lock.EXTERNAL_GPS, Lock.SWITCHING])
