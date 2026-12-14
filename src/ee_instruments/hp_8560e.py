@@ -79,6 +79,11 @@ over another, and opens no analyzer; its `--label`, given once for each
 run, names them anew, and its `--integrate` integrates each between two
 offsets.
 
+`measure-danl` is `danl.measure()`: the displayed average noise, the input
+terminated, by the noise marker at each frequency of a grid, less the
+attenuation, printed beside `own_noise()`'s and written as a JSON file
+(`danl_file`), never over a file there.
+
 `measure-flatness` reads the configuration memory, as `dump-cal` does, and
 writes it, then measures the flatness (`hp_8560e_flatness.measure()`): a
 generator of `generators` (`--siggen`) into a power splitter, one arm to a
@@ -214,7 +219,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Self, TypeVar
 
@@ -222,6 +227,8 @@ import pyvisa
 
 from ee_instruments import (
     cli,
+    danl,
+    danl_file,
     generators,
     hp_436a,
     hp_8560e_flatness,
@@ -2106,6 +2113,53 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
     phase_noise.plot(runs, picture, noise=own_noise(runs[0].serial_number))
 
 
+def _checkdanl(args: argparse.Namespace) -> None:
+    """Refuse, before the analyzer is opened, a file there already and a
+    grid that is none; without --stop, stop at the highest frequency."""
+    if args.file.exists():
+        raise FileExistsError(f"{args.file}: there already, not written over")
+    if args.stop is None:
+        args.stop = danl.highest_hz(HP8560E, resolution_bandwidth_hz=args.rbw)
+    danl.grid(
+        start_hz=args.start, stop_hz=args.stop, points_per_decade=args.points_per_decade
+    )
+
+
+def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """Measure the displayed noise, print each point beside the
+    specification's as it is read, and write the measurement as JSON."""
+    serial_number = analyzer.serial_number()
+    identity, firmware = analyzer.identity(), analyzer.firmware_revision()
+    # To the second, as the file has it.
+    when = datetime.now(UTC).replace(microsecond=0)
+    settings = danl.Settings(
+        start_hz=args.start,
+        stop_hz=args.stop,
+        points_per_decade=args.points_per_decade,
+        resolution_bandwidth_hz=args.rbw,
+        reference_level_dBm=args.reference_level,
+        attenuation_dB=args.attenuation,
+    )
+    specified = own_noise(serial_number)
+    points = []
+    for point in danl.measure(analyzer, specified, settings):
+        print(
+            f"{point.frequency_hz:.1f} Hz {point.noise_dBm_Hz:.2f} dBm/Hz,"
+            f" specified {specified.displayed_dBm_Hz(point.frequency_hz):.2f}"
+        )
+        points.append(point)
+    measured = danl.Danl(
+        when=when,
+        identity=identity,
+        serial_number=serial_number,
+        firmware=firmware,
+        settings=settings,
+        points=tuple(points),
+    )
+    with args.file.open("x", encoding="ascii") as file:
+        file.write(danl_file.as_json(measured))
+
+
 def _today() -> date:
     """The local date, which names the flatness verbs' files."""
     return datetime.now().astimezone().date()
@@ -2585,6 +2639,60 @@ def main(argv: list[str] | None = None) -> int:
         " draw them",
     )
     verb.set_defaults(offline=_plotphasenoise)
+    verb = verbs.add_parser(
+        "measure-danl",
+        help="preset, measure the displayed average noise level, the input"
+        " terminated, by the noise marker at each frequency of a grid, print"
+        " it beside the specification's and write it as JSON",
+    )
+    verb.add_argument("file", type=Path, help="the measurement, JSON; not written over")
+    verb.add_argument(
+        "--start",
+        type=si_number,
+        default=danl.DEFAULT_START_HZ,
+        metavar="HZ",
+        help="default %(default)g",
+    )
+    verb.add_argument(
+        "--stop",
+        type=si_number,
+        metavar="HZ",
+        help="default: the highest a sweep about it fits within, 2.9 GHz less"
+        " half the span",
+    )
+    verb.add_argument(
+        "--points-per-decade",
+        type=int,
+        default=danl.DEFAULT_POINTS_PER_DECADE,
+        metavar="N",
+        help="default %(default)s",
+    )
+    verb.add_argument(
+        "--rbw",
+        type=si_number,
+        default=danl.DEFAULT_RESOLUTION_BANDWIDTH_HZ,
+        metavar="HZ",
+        help="the span is"
+        f" {danl.SPAN_PER_RESOLUTION_BANDWIDTH:g} times it (default %(default)g)",
+    )
+    verb.add_argument(
+        "--reference-level",
+        type=float,
+        default=danl.DEFAULT_REFERENCE_LEVEL_DBM,
+        metavar="DBM",
+        help="default %(default)g",
+    )
+    verb.add_argument(
+        "--attenuation",
+        type=int,
+        default=danl.DEFAULT_ATTENUATION_DB,
+        metavar="DB",
+        help="the reading less it is saved (default %(default)s, the"
+        f" specification's); below {phase_noise.MIN_ATTENUATION_DB} dB it is"
+        " refused if anything in the band would be above"
+        f" {phase_noise.MAX_MIXER_DBM:g} dBm at the mixer",
+    )
+    verb.set_defaults(act=_measuredanl, check=_checkdanl)
     verb = verbs.add_parser(
         "measure-flatness",
         help="read the configuration memory, measure the flatness against a power"
