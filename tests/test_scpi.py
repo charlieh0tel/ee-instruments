@@ -13,7 +13,12 @@ import pyvisa
 from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
 from pyvisa.constants import StatusCode
 
-from ee_instruments.cli import add_resource_argument, print_errors, print_identity
+from ee_instruments.cli import (
+    add_host_argument,
+    add_resource_argument,
+    print_errors,
+    print_identity,
+)
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -77,6 +82,25 @@ def test_the_resource_option_names_its_default(
     assert (
         f"--meter RESOURCE the 436A's VISA resource (default {RESOURCE})" in help_text
     )
+
+
+def test_the_host_option_names_its_default_if_it_has_one(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    parser = argparse.ArgumentParser()
+    add_host_argument(parser, default="gateway", whose="the gateway")
+    assert parser.parse_args([]).host == "gateway"
+    assert parser.parse_args(["--host", "10.0.0.1"]).host == "10.0.0.1"
+    parser.print_help()
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "--host HOST the gateway's host (default gateway)" in help_text
+    parser = argparse.ArgumentParser()
+    add_host_argument(parser)
+    assert parser.parse_args([]).host is None
+    parser.print_help()
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "--host HOST host" in help_text
+    assert "default" not in help_text
 
 
 def test_the_identify_verb_prints_the_identity(

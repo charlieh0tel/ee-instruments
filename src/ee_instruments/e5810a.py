@@ -337,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An Agilent E5810A LAN/GPIB gateway, by its web pages."
     )
-    parser.add_argument("--host", default=DEFAULT_HOST, help=f"default {DEFAULT_HOST}")
+    cli.add_host_argument(parser, default=DEFAULT_HOST, whose="the gateway")
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser(
         "status", help="firmware revision, timeouts, GPIB address and clients"

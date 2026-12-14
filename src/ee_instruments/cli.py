@@ -49,6 +49,18 @@ def add_resource_argument(
     )
 
 
+def add_host_argument(
+    parser: argparse.ArgumentParser, *, default: str | None = None, whose: str = ""
+) -> None:
+    """`--host`, the host name or address of a networked instrument, `whose`
+    if given; without a default, None when left out."""
+    owner = f"{whose}'s " if whose else ""
+    shown = f" (default {default})" if default is not None else ""
+    parser.add_argument(
+        "--host", metavar="HOST", default=default, help=f"{owner}host{shown}"
+    )
+
+
 def print_identity(instrument: Identified, args: argparse.Namespace) -> None:
     """The identify verb: the instrument's identity."""
     print(instrument.identity())

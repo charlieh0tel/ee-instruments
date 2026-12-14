@@ -59,9 +59,9 @@ to check is in `docs/testing/<module>.md`.
 - **calibration_file** -- a network analyzer's saved calibration, as a JSON
   file
 - **calibration_kit** -- a calibration kit definition, read from a TOML file
-- **cli** -- what the command lines share: the `--RESOURCE` option, the
-  `identify` verb, and the `errors` verb, which prints the errors opening
-  cleared, then those since
+- **cli** -- what the command lines share: the `--RESOURCE` and `--host`
+  options, the `identify` verb, and the `errors` verb, which prints the
+  errors opening cleared, then those since
 - **dmm** -- `Dmm`, the base of the SCPI multimeters
 - **function_generator** -- `FunctionGenerator`, the interface of the function
   generators
