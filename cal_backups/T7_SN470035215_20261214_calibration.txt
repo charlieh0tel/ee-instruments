@@ -1,0 +1,31 @@
+LabJack T7-Pro calibration constants backup
+
+Instrument:   LabJack T7-Pro, serial 470035215 (SERIAL_NUMBER), firmware
+              1.0299 (FIRMWARE_VERSION), hardware 1.35 (HARDWARE_VERSION)
+Interface:    Ethernet, 10.0.1.8, Modbus TCP port 502
+Read:         2026-12-14, internal flash 0x3C4000 to 0x3C40A3, by
+              `labjack_t7 --host 10.0.1.8 --serial 470035215 dump-calibration`:
+              INTERNAL_FLASH_READ_POINTER set to each 52-byte chunk's address,
+              then 26 registers (4 for the last) read from INTERNAL_FLASH_READ.
+              Read twice; the two reads are identical.
+File:         T7_SN470035215_20261214_calibration.bin, the 164 bytes in address
+              order: 41 big-endian floats
+sha256:       17dd07606f677ffa8102dbf6104baeedfb43e4b4c21567195325c337a8310033
+
+Contents, decoded by `labjack_t7 calibration` (labjack_t7.Calibration):
+
+    high speed +-10 V: PSlope 0.0003161327 NSlope -0.0003160849 Center 33523.62 Offset -10.59631
+    high speed +-1 V: PSlope 3.160535e-05 NSlope -3.160169e-05 Center 33522.85 Offset -1.059379
+    high speed +-0.1 V: PSlope 3.160317e-06 NSlope -3.159837e-06 Center 33517.36 Offset -0.1059094
+    high speed +-0.01 V: PSlope 3.162801e-07 NSlope -3.15751e-07 Center 33453.76 Offset -0.01056306
+    high resolution +-10 V: PSlope 0.000316127 NSlope -0.00031607 Center 33524.31 Offset -10.59603
+    high resolution +-1 V: PSlope 3.160508e-05 NSlope -3.160024e-05 Center 33523.57 Offset -1.059353
+    high resolution +-0.1 V: PSlope 3.160284e-06 NSlope -3.159641e-06 Center 33518.67 Offset -0.105907
+    high resolution +-0.01 V: PSlope 3.161749e-07 NSlope -3.157679e-07 Center 33456.18 Offset -0.01056439
+    DAC0: Slope 13108.25 Offset 16.13344
+    DAC1: Slope 13093.85 Offset -72.63091
+    Temp_Slope -92.6
+    Temp_Offset 467.6
+    ISource_10u 1.002724e-05
+    ISource_200u 0.0001984011
+    I_Bias 3.752452e-08
