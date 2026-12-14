@@ -519,6 +519,11 @@ class AnalyzerNoise:
                 return at(low) + along * (at(high) - at(low))
         return None
 
+    def bottom_dBm(self, reference_level_dBm: float) -> float:
+        """The top of the display's bottom division, below which a reading
+        is less accurate (the 85671A guide, p. 2-9)."""
+        return reference_level_dBm - self.display_range_dB + self.division_dB
+
     def displayed_dBm_Hz(self, tuned_hz: float) -> float:
         """The displayed average noise with the analyzer tuned to a
         frequency and no attenuation, as this measurement would read it: in
@@ -1123,7 +1128,7 @@ def reduce(
         bandwidth_hz=bandwidth_hz,
         noise=noise,
     )
-    bottom = reference_level_dBm - noise.display_range_dB + noise.division_dB
+    bottom = noise.bottom_dBm(reference_level_dBm)
     # Bin -> its trace points' indexes.
     bins: dict[int, list[int]] = {}
     offsets = [frequency - carrier.frequency_hz for frequency in trace.frequencies_hz]
