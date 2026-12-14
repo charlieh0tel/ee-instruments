@@ -3,11 +3,18 @@ returns the value as its type or raises ValueError naming it.
 
 A keyed check names the value `where: key`, or `key` when `where` is
 empty; the others take its name whole, as `what`.
+
+`dumps()` writes a value as such a file has it.
 """
 
+import functools
 import json
 import math
 from typing import Any
+
+# JSON text of a value; a number that is not finite is refused, as JSON has
+# none.
+dumps = functools.partial(json.dumps, allow_nan=False)
 
 
 def document(text: str, *, format: str, version: int) -> dict[str, Any]:

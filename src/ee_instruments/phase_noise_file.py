@@ -58,8 +58,6 @@ The file is ASCII: a label's other characters are written as JSON's
 escapes, and read back as they were.
 """
 
-import functools
-import json
 from datetime import datetime
 from typing import Any
 
@@ -79,9 +77,6 @@ from ee_instruments.phase_noise import (
 from ee_instruments.spectrum_analyzer import AmplitudeUnit, Trace
 
 FORMAT = "ee-instruments phase noise"
-# JSON text of a value; a number that is not finite is refused, as JSON has
-# none.
-_dumps = functools.partial(json.dumps, allow_nan=False)
 # The format's version.
 VERSION = 1
 
@@ -192,11 +187,16 @@ def as_json(run: Run) -> str:
         "carrier": _carrier(measurement.carrier),
         "attenuation_dB": measurement.attenuation_dB,
     }
-    lines = [f" {_dumps(key)}: {_dumps(value)}," for key, value in header.items()]
+    lines = [
+        f" {json_fields.dumps(key)}: {json_fields.dumps(value)},"
+        for key, value in header.items()
+    ]
     swept = []
     for decade, sweeps in zip(decades, traces, strict=True):
-        listed = ",\n".join(f"   {_dumps(trace)}" for trace in sweeps)
-        swept.append(f'  {_dumps(decade)[:-1]}, "traces": [\n{listed}\n  ]}}')
+        listed = ",\n".join(f"   {json_fields.dumps(trace)}" for trace in sweeps)
+        swept.append(
+            f'  {json_fields.dumps(decade)[:-1]}, "traces": [\n{listed}\n  ]}}'
+        )
     lines.append(
         ' "decades": [\n' + ",\n".join(swept) + "\n ]," if swept else ' "decades": [],'
     )
@@ -205,9 +205,11 @@ def as_json(run: Run) -> str:
         ("spurs", spurs),
         ("cross_checks", cross_checks),
     ):
-        listed = ",\n".join(f"  {_dumps(row)}" for row in rows)
-        lines.append(f" {_dumps(key)}: [\n{listed}\n ]," if rows else f' "{key}": [],')
-    lines.append(f' "integrals": {_dumps(integrals)}')
+        listed = ",\n".join(f"  {json_fields.dumps(row)}" for row in rows)
+        lines.append(
+            f" {json_fields.dumps(key)}: [\n{listed}\n ]," if rows else f' "{key}": [],'
+        )
+    lines.append(f' "integrals": {json_fields.dumps(integrals)}')
     return "\n".join(["{", *lines, "}"]) + "\n"
 
 
