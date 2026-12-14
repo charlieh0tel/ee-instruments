@@ -130,14 +130,16 @@ def test_a_query_not_answered_is_the_driver_s_timeout_and_settle_recovers(
     assert usb.adapter.unread == 0
 
 
-def test_a_write_nobody_takes_is_pyvisa_s_timeout(
+def test_a_write_nobody_takes_is_a_timeout(
     usb: FakeBus, rm: pyvisa.ResourceManager
 ) -> None:
     usb.instruments[ADDRESS] = on_gpib(FakeResource())
     with Connection(rm, "GPIB0::5::INSTR") as connection:
-        with pytest.raises(pyvisa.errors.VisaIOError) as raised:
+        with pytest.raises(TimeoutError) as raised:
             connection.write("*RST")
-        assert raised.value.error_code == pyvisa.constants.StatusCode.error_timeout
+        cause = raised.value.__cause__
+        assert isinstance(cause, pyvisa.errors.VisaIOError)
+        assert cause.error_code == pyvisa.constants.StatusCode.error_timeout
     assert usb.adapter.unread == 0
 
 

@@ -1,10 +1,12 @@
 import argparse
+import errno
 import logging
 import math
+import os
 import time
 from collections.abc import Callable
 from enum import StrEnum
-from typing import Any, Self
+from typing import Any, NoReturn, Self
 
 import pytest
 import pyvisa
@@ -347,6 +349,51 @@ def test_no_answer_is_a_timeout(status: StatusCode) -> None:
     instrument = opened(FakeResource(timeout_status=status))
     instrument.write("READ")
     with pytest.raises(TimeoutError):
+        instrument.read()
+
+
+class UsbFailing(FakeResource):
+    """A resource whose every transfer fails as pyvisa-py's USB backend
+    fails one: a ValueError raised while handling the USB error, here an
+    OSError with this errno."""
+
+    def __init__(self, error_number: int) -> None:
+        super().__init__()
+        self.error_number = error_number
+
+    def _fail(self) -> NoReturn:
+        try:
+            raise OSError(self.error_number, os.strerror(self.error_number))
+        except OSError as error:
+            raise ValueError(str(error))  # noqa: B904
+
+    def write(self, message: str) -> int:
+        self._fail()
+
+    def write_raw(self, message: bytes) -> int:
+        self._fail()
+
+    def read(self) -> str:
+        self._fail()
+
+
+def test_a_usb_timeout_is_a_timeout() -> None:
+    instrument = opened(FakeResource())
+    instrument.inst = UsbFailing(errno.ETIMEDOUT)
+    with pytest.raises(TimeoutError):
+        instrument.write("READ")
+    with pytest.raises(TimeoutError):
+        instrument.write_bytes(b"READ\n")
+    with pytest.raises(TimeoutError):
+        instrument.read()
+
+
+def test_another_usb_error_is_raised_as_it_is() -> None:
+    instrument = opened(FakeResource())
+    instrument.inst = UsbFailing(errno.EPIPE)
+    with pytest.raises(ValueError, match="Broken pipe"):
+        instrument.write("READ")
+    with pytest.raises(ValueError, match="Broken pipe"):
         instrument.read()
 
 

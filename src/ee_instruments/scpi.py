@@ -25,9 +25,12 @@ an instrument that speaks only when asked: it gives up, raising
 flush.  A 53132A behind an E5810A has handed an old
 reading to the first query, and later queries then failed with I/O errors.
 
-A query that gets no answer in time raises `TimeoutError`, whatever the
-transport: through a GPIB gateway a timeout comes back as an I/O error.
-So every I/O error of a read is taken for a timeout.  pyvisa-py's VXI-11
+A write the instrument does not take, or a query it does not answer, in
+time raises `TimeoutError`, whatever the transport: through a GPIB gateway
+a timeout comes back as an I/O error, and pyvisa-py's USB backend raises a
+ValueError raised while handling the transfer's ETIMEDOUT (pyvisa_py/
+protocols/usbtmc.py, `USBRaw.write`), for a read too, which writes its
+request first.  So every I/O error is taken for a timeout.  pyvisa-py's VXI-11
 read answers an I/O error for any error of the server's but its timeout
 (pyvisa_py/tcpip.py, `TCPIPInstrVxi11.read`): a device locked by another
 link, a link the gateway no longer has after it restarted, an aborted
@@ -60,6 +63,7 @@ local for a VXI-11 resource, no go to local and no serial poll for a USB
 one.
 """
 
+import errno
 import importlib
 import logging
 import math
@@ -464,20 +468,30 @@ class Connection:
             resource.timeout = saved
 
     def write(self, command: str) -> None:
-        self._resource().write(command)
+        with self._answered():
+            self._resource().write(command)
 
     def write_bytes(self, message: bytes) -> None:
         """A message of exactly these bytes: nothing is encoded and no
         termination is added."""
-        self._resource().write_raw(message)
+        with self._answered():
+            self._resource().write_raw(message)
 
     @contextmanager
     def _answered(self) -> Iterator[None]:
-        """A read within that gets no answer raises TimeoutError."""
+        """I/O within that the instrument does not take or answer in time
+        raises TimeoutError: a VISA error in NO_ANSWER, or pyvisa-py's USB
+        timeout, a ValueError raised while handling the USB transfer's
+        ETIMEDOUT."""
         try:
             yield
         except pyvisa.errors.VisaIOError as error:
             if error.error_code in NO_ANSWER:
+                raise TimeoutError(self.resource_name) from error
+            raise
+        except ValueError as error:
+            context = error.__context__
+            if isinstance(context, OSError) and context.errno == errno.ETIMEDOUT:
                 raise TimeoutError(self.resource_name) from error
             raise
 
