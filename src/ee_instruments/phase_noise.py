@@ -896,7 +896,8 @@ def check(
         )
 
 
-def _take(analyzer: SpectrumAnalyzer, sweep: Sweep) -> None:
+def take(analyzer: SpectrumAnalyzer, sweep: Sweep) -> None:
+    """Set a sweep and take it."""
     analyzer.set_sweep(sweep)
     analyzer.take_sweep()
 
@@ -931,7 +932,7 @@ def band_sweep(analyzer: SpectrumAnalyzer) -> Sweep:
 def check_band(analyzer: SpectrumAnalyzer, attenuation_dB: int) -> None:
     """Raises ValueError if anything in `band_sweep()` would be above
     `MAX_MIXER_DBM` at the mixer through `attenuation_dB`."""
-    _take(analyzer, band_sweep(analyzer))
+    take(analyzer, band_sweep(analyzer))
     trace = analyzer.trace()
     if trace.unit is not AmplitudeUnit.DBM:
         raise ValueError(f"the analyzer reads in {trace.unit}, not dBm")
@@ -960,7 +961,7 @@ def find_carrier(
     reference_level: float = carrier.level_dBm
     safe: int | None = None
     for span_hz in SEARCH_SPANS_HZ:
-        _take(
+        take(
             analyzer,
             search_sweep(
                 center_hz=carrier.frequency_hz,
@@ -1299,7 +1300,7 @@ def measure(
     carrier, points, checks, swept = first, [], [], []
     signals: list[Spur] = []
     for decade_hz in decades(min_offset_hz=min_offset_hz, max_offset_hz=max_offset_hz):
-        _take(
+        take(
             analyzer,
             search_sweep(
                 center_hz=carrier.frequency_hz,
@@ -1329,7 +1330,7 @@ def measure(
             reference_level_dBm=reference_level,
             attenuation_dB=fixed,
         )
-        _take(analyzer, sweep)
+        take(analyzer, sweep)
         assert sweep.video_bandwidth_hz is not None
         sweep_time_s = analyzer.sweep().sweep_time_s
         traces = [analyzer.trace()]
