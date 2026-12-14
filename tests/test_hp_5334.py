@@ -34,8 +34,9 @@ from ee_instruments.hp_5334 import (
     input_commands,
     parse_levels,
 )
-from ee_instruments.scpi import MS_PER_S, InstrumentError
+from ee_instruments.scpi import InstrumentError
 from ee_instruments.tic import Attenuation, Coupling, Slope
+from ee_instruments.units import MS_PER_S
 
 RESOURCE = "TCPIP::gateway::gpib0,3::INSTR"
 # What a setter sends after its codes: nothing, the error being looked for

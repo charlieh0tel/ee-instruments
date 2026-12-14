@@ -78,6 +78,8 @@ import pyvisa
 from pyvisa.constants import RENLineOperation, StatusCode
 from pyvisa.resources import GPIBInstrument
 
+from ee_instruments.units import MS_PER_S
+
 logger = logging.getLogger(__name__)
 
 # pyvisa's name for the agilent-82357 package's backend, a literal so that
@@ -90,7 +92,6 @@ AGILENT_82357_BACKEND = "@agilent82357"
 VXI11_LINK = "ee_instruments.vxi11_link"
 USB488_LINK = "ee_instruments.usb488_link"
 
-MS_PER_S = 1000
 # SCPI's INFinity; its not-a-number is 9.91e37.  A query answers one of
 # them, or more, for a value there is not: no measurement, an open load.
 INFINITY = 9.9e37

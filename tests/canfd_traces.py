@@ -5,8 +5,8 @@ import numpy as np
 import numpy.typing as npt
 
 from ee_instruments.canfd_frame_gen import _durations_ps, _frame_bits
+from ee_instruments.units import PS_PER_S
 
-PS_PER_S = 1e12
 # Idle before the start of frame and after the end of frame, nominal bits.
 IDLE_BITS = 13
 DOMINANT_V = 2.0

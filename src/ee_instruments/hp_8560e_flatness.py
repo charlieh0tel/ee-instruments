@@ -69,7 +69,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from ee_instruments.rf_sensor import HZ_PER_MHZ, SensorInfo, corrected_dBm
+from ee_instruments.rf_sensor import SensorInfo, corrected_dBm
 from ee_instruments.signal_generator import SignalGenerator
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
@@ -78,6 +78,7 @@ from ee_instruments.spectrum_analyzer import (
     SpectrumAnalyzer,
     Sweep,
 )
+from ee_instruments.units import HZ_PER_MHZ
 
 logger = logging.getLogger(__name__)
 

@@ -41,7 +41,7 @@ from ee_instruments.hp_8560e import (
     read_functions,
 )
 from ee_instruments.hp_8560e_flatness import CONFIGURATION_MEMORY
-from ee_instruments.scpi import MS_PER_S, InstrumentError, ScpiError
+from ee_instruments.scpi import InstrumentError, ScpiError
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
     CenterSpan,
@@ -51,6 +51,7 @@ from ee_instruments.spectrum_analyzer import (
     Sweep,
     SweepState,
 )
+from ee_instruments.units import MS_PER_S
 
 # What set() sends after its commands.
 CHECKED = ["DONE?;", "ERR?;"]

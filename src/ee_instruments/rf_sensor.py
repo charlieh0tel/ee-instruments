@@ -13,6 +13,8 @@ import tomllib
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from ee_instruments.units import HZ_PER_MHZ
+
 # Sensor and generator files, and the calibration runs.
 RF_SENSORS = Path(__file__).resolve().parents[2] / "rf_sensors"
 PERCENT = 100.0
@@ -23,7 +25,6 @@ REFERENCE_TOLERANCE_DB = 0.05
 # An 11708A's attenuation is 30 +/- 0.05 dB at 50 MHz, whichever sensor it
 # came with (8480 Series Operating and Service Manual, table 1-2).
 PAD_TOLERANCE_DB = 0.05
-HZ_PER_MHZ = 1e6
 # How sure a factory value is: legible on the label; partly legible
 # (cf_legible holds the digits read); or estimated.
 CONFIDENCES = ("read", "partial", "inferred")

@@ -1,4 +1,4 @@
-"""Scale factors between units of time, and `si_number`, the argparse
+"""Scale factors between units, and `si_number`, the argparse
 type of the commands' numbers in base units: a number that may end in an
 SI prefix, as `1M` or `10n`.
 
@@ -24,8 +24,14 @@ import re
 import sys
 from collections.abc import Sequence
 
+MS_PER_S = 1000
 US_PER_S = 1e6
 NS_PER_S = 1e9
+PS_PER_S = 1e12
+PS_PER_NS = 1e3
+PS_PER_US = 1e6
+S_PER_DAY = 86400.0
+HZ_PER_MHZ = 1e6
 
 # An SI prefix as it is typed after a number, and its power of ten.  ASCII
 # only: `u` is micro.

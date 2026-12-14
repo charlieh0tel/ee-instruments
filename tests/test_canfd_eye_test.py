@@ -27,8 +27,8 @@ from ee_instruments.canfd_eye_test import (
 )
 from ee_instruments.canfd_frame_gen import _durations_ps, _frame_bits
 from ee_instruments.keysight_mso import KeysightMSO
+from ee_instruments.units import PS_PER_S
 
-PS_PER_S = 1e12
 # Random frames tried against a window.
 FRAMES = 400
 

@@ -231,7 +231,7 @@ from ee_instruments.cli import add_resource_argument, print_errors
 from ee_instruments.hp_8560e_flatness import CONFIGURATION_MEMORY
 from ee_instruments.hpgl import add_grab_arguments, grab
 from ee_instruments.phase_noise import AnalyzerNoise, Filter, Sideband
-from ee_instruments.rf_sensor import HZ_PER_MHZ, load_sensor
+from ee_instruments.rf_sensor import load_sensor
 from ee_instruments.scpi import (
     FLOAT,
     INT,
@@ -252,7 +252,7 @@ from ee_instruments.spectrum_analyzer import (
     SweepState,
     Trace,
 )
-from ee_instruments.units import SI_EPILOG, arguments, si_number
+from ee_instruments.units import HZ_PER_MHZ, SI_EPILOG, arguments, si_number
 
 logger = logging.getLogger(__name__)
 

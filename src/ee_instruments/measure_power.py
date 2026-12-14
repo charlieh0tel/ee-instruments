@@ -20,11 +20,11 @@ from ee_instruments import hp_436a
 from ee_instruments.check_sensors import SUSPECT, load_checks
 from ee_instruments.cli import add_resource_argument
 from ee_instruments.rf_sensor import (
-    HZ_PER_MHZ,
     CalPoint,
     corrected_dBm,
     load_sensor,
 )
+from ee_instruments.units import HZ_PER_MHZ
 
 # A point's confidence and verdict, when they are not worth a note.
 NOT_NOTED = {"read", "trusted"}

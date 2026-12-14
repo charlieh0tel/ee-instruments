@@ -5,7 +5,7 @@ import pyvisa
 from fake_scpi import FakeManager, FakeResource
 
 from ee_instruments import tiny_gtc
-from ee_instruments.scpi import MS_PER_S, ScpiError
+from ee_instruments.scpi import ScpiError
 from ee_instruments.tiny_gtc import (
     Function,
     Input,
@@ -16,6 +16,7 @@ from ee_instruments.tiny_gtc import (
     Source,
     TinyGtc,
 )
+from ee_instruments.units import MS_PER_S
 
 RESOURCE = "ASRL/dev/tty_tinygtc::INSTR"
 IDN = "Zeenko,tinyGTC,V1.1/V1.0-425-ge8f46,07D49415"

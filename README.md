@@ -113,9 +113,10 @@ to check is in `docs/testing/<module>.md`.
 - **tiny_pfa_analysis** -- a tinyPFA log's phase, frequency, ADEV, MDEV,
   TDEV and steps
 - **touchstone** -- writes Touchstone `.s1p` and `.s2p` files
-- **units** -- scale factors between units of time; `si_number`, the
-  argparse type of a number with an SI prefix; `arguments`, the command
-  line with a negative number joined to its option
+- **units** -- scale factors between units (`MS_PER_S`, `HZ_PER_MHZ`,
+  ...), the only home of each; `si_number`, the argparse type of a number
+  with an SI prefix; `arguments`, the command line with a negative number
+  joined to its option
 
 [bench/](bench/) has a script for most instruments that exercises it on
 the bench (`uv run python bench/hp_436a.py [RESOURCE]`); the drivers' tests
