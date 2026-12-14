@@ -38,7 +38,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ee_instruments.rf_sensor import (
-    HZ_PER_MHZ,
     RF_SENSORS,
     SensorInfo,
     corrected_dBm,
@@ -46,6 +45,7 @@ from ee_instruments.rf_sensor import (
     toml_text,
     toml_value,
 )
+from ee_instruments.units import HZ_PER_MHZ
 
 # At least this many sensors, the checked one included, on one generator at
 # one frequency, for a consensus.

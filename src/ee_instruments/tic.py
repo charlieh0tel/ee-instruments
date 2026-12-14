@@ -31,13 +31,13 @@ from ee_instruments.scpi import (
     FLOAT,
     INFINITY,
     INT,
-    MS_PER_S,
     Codec,
     Parameter,
     ScpiError,
     ScpiInstrument,
     keyword,
 )
+from ee_instruments.units import MS_PER_S
 
 logger = logging.getLogger(__name__)
 

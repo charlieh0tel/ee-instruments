@@ -54,7 +54,14 @@ from typing import Any, TypedDict
 
 from ee_instruments.canfd_eye_test import parse_rate
 from ee_instruments.keysight_mso import KeysightMSO
-from ee_instruments.units import SI_EPILOG, arguments, si_number
+from ee_instruments.units import (
+    PS_PER_NS,
+    PS_PER_S,
+    PS_PER_US,
+    SI_EPILOG,
+    arguments,
+    si_number,
+)
 
 CRC17_POLY = 0x1685B  # x^17+x^16+x^14+x^13+x^11+x^6+x^4+x^3+x+1, x^17 implicit
 GRAY = [0b000, 0b001, 0b011, 0b010, 0b110, 0b111, 0b101, 0b100]
@@ -151,11 +158,11 @@ def _durations_ps(
     nominal: float, data: float, sp: float, dsp: float, brs_ns: float | None = None
 ) -> dict[str, int]:
     """Bit durations per timing tag, in integer picoseconds."""
-    t_n, t_d = 1e12 / nominal, 1e12 / data
+    t_n, t_d = PS_PER_S / nominal, PS_PER_S / data
     dur = {
         "n": t_n,
         "d": t_d,
-        "brs": sp * t_n + (1 - dsp) * t_d if brs_ns is None else brs_ns * 1e3,
+        "brs": sp * t_n + (1 - dsp) * t_d if brs_ns is None else brs_ns * PS_PER_NS,
         "crcdel": dsp * t_d + (1 - sp) * t_n,
     }
     out = {k: round(v) for k, v in dur.items()}
@@ -213,7 +220,7 @@ def _sample_period(frames: Sequence[Frame], dip_at: Sequence[float]) -> int:
         msg = f"needs {total // period} points, more than {MAX_POINTS}"
         if len(frames) > 1:
             msg = (
-                f"{len(frames)} frames don't fit: at {period / 1e3:g} ns, the "
+                f"{len(frames)} frames don't fit: at {period / PS_PER_NS:g} ns, the "
                 "common grid of their bit times, edges and dips, they need "
                 f"{total // period} points, more than {MAX_POINTS}; use shorter "
                 "payloads, fewer senders, or bit times and edges on a coarser grid"
@@ -430,8 +437,8 @@ def main() -> int:
                     "fb": fb,
                     "tags": tags,
                     "dur": dur,
-                    "edge_ps": round(s["edge"] * 1e3),
-                    "rise_ps": round(s["rise"] * 1e3),
+                    "edge_ps": round(s["edge"] * PS_PER_NS),
+                    "rise_ps": round(s["rise"] * PS_PER_NS),
                     "dominant_v": s["dominant"],
                 }
             )
@@ -444,9 +451,9 @@ def main() -> int:
         print("".join(str(b) for b in fb))
         print("".join(t[0] for t in tags))
         print(
-            f"{len(fb)} bits, BRS {dur['brs'] / 1e3:g} ns, "
-            f"CRC delimiter {dur['crcdel'] / 1e3:g} ns, "
-            f"{len(values)} points at {period / 1e3:g} ns"
+            f"{len(fb)} bits, BRS {dur['brs'] / PS_PER_NS:g} ns, "
+            f"CRC delimiter {dur['crcdel'] / PS_PER_NS:g} ns, "
+            f"{len(values)} points at {period / PS_PER_NS:g} ns"
         )
     else:
         for i, f in enumerate(frames, 1):
@@ -456,15 +463,16 @@ def main() -> int:
         for i, f in enumerate(frames, 1):
             print(
                 f"sender {i}: ID 0x{f['id']:03X}, {len(f['fb'])} bits, "
-                f"BRS {f['dur']['brs'] / 1e3:g} ns, "
-                f"CRC delimiter {f['dur']['crcdel'] / 1e3:g} ns, "
+                f"BRS {f['dur']['brs'] / PS_PER_NS:g} ns, "
+                f"CRC delimiter {f['dur']['crcdel'] / PS_PER_NS:g} ns, "
                 f"dominant {f['dominant_v']:g} V, "
-                f"edge {f['edge_ps'] / 1e3:g} ns, rise {f['rise_ps'] / 1e3:g} ns"
+                f"edge {f['edge_ps'] / PS_PER_NS:g} ns,"
+                f" rise {f['rise_ps'] / PS_PER_NS:g} ns"
             )
         print(
-            f"{len(values)} points at {period / 1e3:g} ns, "
-            f"{len(values) * period / 1e6:g} us, "
-            f"{1e12 / (len(values) * period):.2f} Hz, full scale {full_v:g} V"
+            f"{len(values)} points at {period / PS_PER_NS:g} ns, "
+            f"{len(values) * period / PS_PER_US:g} us, "
+            f"{PS_PER_S / (len(values) * period):.2f} Hz, full scale {full_v:g} V"
         )
 
     if args.scope:
@@ -472,7 +480,7 @@ def main() -> int:
         if sign < 0:
             values = [-v for v in values]
         low, high = sorted((0.0, sign * full_v))
-        frequency = 1e12 / (len(values) * period)
+        frequency = PS_PER_S / (len(values) * period)
         with KeysightMSO.at(args.scope) as scope:
             scope.wgen_arb(values, frequency=frequency, low=low, high=high)
         print(f"playing on {args.scope} at {frequency:.2f} Hz")

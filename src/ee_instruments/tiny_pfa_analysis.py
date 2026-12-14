@@ -27,6 +27,8 @@ from pathlib import Path
 import allantools
 import matplotlib
 
+from ee_instruments.units import NS_PER_S, PS_PER_S, S_PER_DAY
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
@@ -42,9 +44,6 @@ STEP_SIGMAS = 6.0
 MAD_TO_SIGMA = 1.4826
 # The deviations go out to the run's length over this.
 RUN_FRACTION = 10
-NS_PER_S = 1e9
-PS_PER_S = 1e12
-S_PER_DAY = 86400.0
 # The header line that gives tau.
 TAU_KEY = "tau"
 # The reference palette's first two categorical hues.
