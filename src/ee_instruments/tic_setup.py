@@ -48,7 +48,7 @@ from typing import TypeVar
 from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keysight_53230a import Keysight53230A
 from ee_instruments.keysight_mso import Edge, KeysightMSO
-from ee_instruments.scpi import InstrumentError, on_off, resource_manager
+from ee_instruments.scpi import InstrumentError, on_off
 from ee_instruments.tic import (
     CHANNELS,
     IMPEDANCES_OHM,
@@ -320,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
     selected = CHANNELS if args.channel is None else (args.channel,)
     levels = args.levels
     if levels is None:
-        with KeysightMSO(resource_manager(args.scope), args.scope) as scope:
+        with KeysightMSO.at(args.scope) as scope:
             edges = {c: scope.edge(args.scope_channels[c]) for c in selected}
         print("\n".join(report(edges, args.scope_channels, args.fraction)))
         levels = {c: e.level(args.fraction) for c, e in edges.items()}
@@ -334,9 +334,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
     try:
-        with COUNTERS[args.model](
-            resource_manager(args.counter), args.counter
-        ) as counter:
+        with COUNTERS[args.model].at(args.counter) as counter:
             _set_up(counter, args, levels)
     except (InstrumentError, TimeoutError) as error:
         logger.error("%s", error)

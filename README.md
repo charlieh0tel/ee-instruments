@@ -96,7 +96,8 @@ to check is in `docs/testing/<module>.md`.
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators
 - **scpi** -- `Connection`, `MessageInstrument` and `ScpiInstrument`, the
-  bases of every driver; `resource_manager()`
+  bases of every driver; `Connection.at(RESOURCE)`, a driver at a resource
+  name, with the manager `resource_manager()` gives
 - **vxi11_link** -- what pyvisa-py's VXI-11 session leaves out: go to local
   and the abort channel
 - **usb488_link** -- what pyvisa-py's USB instrument leaves out: go to local

@@ -8,7 +8,6 @@ import sys
 import time
 
 from ee_instruments.keysight_mso import DEFAULT_RESOURCE, KeysightMSO, Measurement
-from ee_instruments.scpi import resource_manager
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -16,7 +15,7 @@ def main(argv: list[str] | None = None) -> int:
         argv = sys.argv
     resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
 
-    with KeysightMSO(resource_manager(resource_name), resource_name) as scope:
+    with KeysightMSO.at(resource_name) as scope:
         print("stopping")
         scope.stop()
         print("single")

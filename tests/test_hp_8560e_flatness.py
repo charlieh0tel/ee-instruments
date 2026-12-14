@@ -526,6 +526,10 @@ class Meter:
     def __init__(self, *args: object) -> None:
         pass
 
+    @classmethod
+    def at(cls, resource_name: str) -> Self:
+        return cls(object(), resource_name)
+
     def __enter__(self) -> Self:
         return self
 

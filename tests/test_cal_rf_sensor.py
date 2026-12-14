@@ -162,6 +162,10 @@ class RunMeter:
     def __init__(self, resource_manager: object, resource_name: str) -> None:
         pass
 
+    @classmethod
+    def at(cls, resource_name: str) -> Self:
+        return cls(object(), resource_name)
+
     def __enter__(self) -> Self:
         return self
 

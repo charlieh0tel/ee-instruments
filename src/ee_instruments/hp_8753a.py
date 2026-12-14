@@ -254,7 +254,6 @@ from ee_instruments.scpi import (
     MessageInstrument,
     Parameter,
     SettingsMismatch,
-    resource_manager,
 )
 from ee_instruments.touchstone import check_frequencies, ports_of, touchstone
 from ee_instruments.units import SI_EPILOG, arguments, si_number
@@ -3211,7 +3210,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(arguments(argv))
     if (prepare := getattr(args, "prepare", None)) is not None:
         prepare(parser, args)
-    with HP8753A(resource_manager(args.analyzer), args.analyzer) as vna:
+    with HP8753A.at(args.analyzer) as vna:
         args.act(vna, args)
     return 0
 

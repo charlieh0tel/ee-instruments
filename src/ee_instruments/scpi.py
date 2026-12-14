@@ -10,7 +10,8 @@ behind a LAN gateway is `TCPIP::<gateway>::gpib0,<address>::INSTR`; one on
 an Agilent 82357 adapter is `GPIB0::<address>::INSTR`, of
 `pyvisa.ResourceManager("@agilent82357")` (the agilent-82357 package).
 `resource_manager()` gives the manager for a name: that one for a name
-starting `GPIB<board>::`, pyvisa-py's for any other.
+starting `GPIB<board>::`, pyvisa-py's for any other.  `Connection.at()`
+is a driver at a name, with that manager.
 
 Terminations are pyvisa's unless a driver sets its own: `write()` ends a
 message with CR LF, on GPIB with EOI on the line feed, and `read()` reads to
@@ -382,6 +383,12 @@ class Connection:
         self.inst: Resource | None = None
         # What aborts the resource's pending operation; None if nothing can.
         self._aborter: Abortable | None = None
+
+    @classmethod
+    def at(cls, resource_name: str) -> Self:
+        """The instrument at a resource name, with the manager
+        `resource_manager()` gives for it; not opened."""
+        return cls(resource_manager(resource_name), resource_name)
 
     def __enter__(self) -> Self:
         # For what a subclass's open() does after this class's.

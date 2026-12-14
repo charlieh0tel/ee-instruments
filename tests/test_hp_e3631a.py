@@ -1,4 +1,5 @@
 import pytest
+import pyvisa
 from fake_scpi import FakeManager, FakeResource
 
 from ee_instruments import hp_e3631a
@@ -160,7 +161,7 @@ def run(monkeypatch: pytest.MonkeyPatch, *argv: str) -> tuple[FakeResource, list
         )
     resource.answers.update({"OUTP?": "1", "OUTP:TRAC?": "0"})
     monkeypatch.setattr(
-        hp_e3631a, "resource_manager", lambda name: FakeManager(resource)
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
     assert hp_e3631a.main(list(argv)) == 0
     assert resource.closed

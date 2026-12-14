@@ -672,6 +672,14 @@ def managers(monkeypatch: pytest.MonkeyPatch) -> Managers:
     return made
 
 
+def test_at_gives_a_driver_with_the_names_manager(managers: Managers) -> None:
+    instrument = ScpiInstrument.at("GPIB0::22::INSTR")
+    assert isinstance(instrument, ScpiInstrument)
+    assert instrument.resource_name == "GPIB0::22::INSTR"
+    assert instrument.resource_manager is managers.made["@agilent82357"]
+    assert instrument.inst is None
+
+
 @pytest.mark.parametrize(
     "name",
     [

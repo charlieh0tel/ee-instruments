@@ -35,7 +35,6 @@ from ee_instruments.rf_sensor import (
     reference_warning,
     toml_text,
 )
-from ee_instruments.scpi import resource_manager
 from ee_instruments.signal_generator import SignalGenerator
 
 # The power meter, as a run's settings name it.
@@ -220,9 +219,7 @@ def run(
         siggen.set_output(False)
 
         try:
-            with hp_436a.HP436A(
-                resource_manager(power_meter_resource), power_meter_resource
-            ) as pm:
+            with hp_436a.HP436A.at(power_meter_resource) as pm:
                 pm.set_range(pm.Range.Auto)
                 pm.set_mode(pm.Mode.dBm)
                 pm.set_cal_factor(pm.CalFactor.Disable)

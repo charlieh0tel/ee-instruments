@@ -240,7 +240,6 @@ from ee_instruments.scpi import (
     InstrumentError,
     MessageInstrument,
     Parameter,
-    resource_manager,
 )
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
@@ -2201,7 +2200,7 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
         )
     with (
         args.generator as generator,
-        hp_436a.HP436A(resource_manager(args.meter), args.meter) as meter,
+        hp_436a.HP436A.at(args.meter) as meter,
     ):
         readings = hp_8560e_flatness.measure(
             analyzer,
@@ -2634,7 +2633,7 @@ def main(argv: list[str] | None = None) -> int:
     check: Callable[[argparse.Namespace], None] | None = vars(args).get("check")
     if check is not None:
         check(args)
-    with HP8560E(resource_manager(args.analyzer), args.analyzer) as analyzer:
+    with HP8560E.at(args.analyzer) as analyzer:
         args.act(analyzer, args)
     return 0
 

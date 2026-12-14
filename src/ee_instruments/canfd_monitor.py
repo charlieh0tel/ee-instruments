@@ -36,7 +36,6 @@ from ee_instruments.canfd_eye_test import (
     save_run,
 )
 from ee_instruments.keysight_mso import CanFdBus, CanTrigger, KeysightMSO
-from ee_instruments.scpi import resource_manager
 from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 # The faults --trigger takes, as a 4054A (fw 07.60) accepts them.
@@ -150,7 +149,7 @@ def main() -> int:
     outdir.mkdir(parents=True, exist_ok=True)
     stem = run_stem(outdir, f"CAN-FD({args.polarity}) {rates} monitor")
 
-    with KeysightMSO(resource_manager(args.scope), args.scope) as scope:
+    with KeysightMSO.at(args.scope) as scope:
         probe = scope.prepare_channel(
             args.channel,
             reset=args.reset,

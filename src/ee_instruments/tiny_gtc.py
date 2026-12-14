@@ -43,7 +43,6 @@ from ee_instruments.scpi import (
     Parameter,
     ScpiInstrument,
     keyword,
-    resource_manager,
 )
 from ee_instruments.units import arguments, si_number
 
@@ -408,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_read)
     args = parser.parse_args(arguments(argv))
     resource = args.counter
-    with TinyGtc(resource_manager(resource), resource) as gtc:
+    with TinyGtc.at(resource) as gtc:
         args.act(gtc, args)
     return 0
 

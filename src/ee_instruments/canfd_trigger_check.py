@@ -62,7 +62,6 @@ from ee_instruments.keysight_mso import (
     Preamble,
     Timebase,
 )
-from ee_instruments.scpi import resource_manager
 from ee_instruments.units import NS_PER_S, SI_EPILOG, US_PER_S, arguments, si_number
 
 THRESHOLD = 0.7  # differential volts, as the glitch trigger and decoder use
@@ -872,7 +871,7 @@ def segments(args: argparse.Namespace) -> int:
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
-    with KeysightMSO(resource_manager(args.scope), args.scope) as scope:
+    with KeysightMSO.at(args.scope) as scope:
         if scope.mask_test_on():
             print(
                 "mask test is on: turn it off on the front panel "

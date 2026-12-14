@@ -60,7 +60,6 @@ from types import FrameType
 from typing import TypedDict, TypeVar
 
 from ee_instruments.keysight_mso import Input, KeysightMSO
-from ee_instruments.scpi import resource_manager
 from ee_instruments.units import NS_PER_S, SI_EPILOG, US_PER_S, arguments, si_number
 
 GLITCH_LEVEL = 0.7  # default glitch trigger level magnitude, V (Keysight's)
@@ -459,7 +458,7 @@ def upload(
     """Load the mask on the scope; start the eye test only if asked."""
     tseq = re.compile(r"^:MTES:TSEQ\S*\s.*\n?", re.MULTILINE)
     body = tseq.sub("", text.replace("\r\n", "\n"))
-    with KeysightMSO(resource_manager(resource), resource) as scope:
+    with KeysightMSO.at(resource) as scope:
         probe = scope.prepare_channel(
             channel,
             reset=reset,
