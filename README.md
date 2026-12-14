@@ -62,6 +62,10 @@ to check is in `docs/testing/<module>.md`.
 - **cli** -- what the command lines share: the `--RESOURCE` and `--host`
   options, the `identify` verb, and the `errors` verb, which prints the
   errors opening cleared, then those since
+- **danl** -- a `SpectrumAnalyzer`'s displayed average noise level, its
+  input terminated, by its noise marker on a grid of frequencies
+- **danl_file** -- a displayed average noise level measurement as a JSON
+  file
 - **dmm** -- `Dmm`, the base of the SCPI multimeters
 - **function_generator** -- `FunctionGenerator`, the interface of the function
   generators
@@ -362,6 +366,18 @@ trigger window is derived, what was verified on the scope) and
     `--label TEXT` for each run names it anew, and `--integrate LOW_HZ
     HIGH_HZ` integrates each between two offsets:
     `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`
+  - `measure-danl FILE`, the input terminated, presets and reads the
+    noise marker, in 1 Hz, at each frequency of a grid (`--start HZ`,
+    100 kHz; `--stop HZ`, the top of the band; `--points-per-decade N`,
+    10), each in a sweep 100 resolution bandwidths wide about it with
+    the sample detector (`--rbw HZ`, 1 kHz; `--reference-level DBM`,
+    -60); it prints each, less the attenuation (`--attenuation DB`, 0),
+    beside the specified displayed noise, and writes them as JSON
+    (`danl_file`), not over a file there.  A reading in the display's
+    bottom division is refused, clipped.  Below 10 dB of attenuation
+    the band is swept first, and refused if anything in it would be
+    above -10 dBm at the mixer:
+    `uv run hp_8560e measure-danl danl.json`
   - `measure-flatness --siggen NAME --sensor FILE` reads the
     configuration memory, measures the flatness at the 8560E's 88
     frequencies (2 MHz to 2.89 GHz) against a 436A through a power
