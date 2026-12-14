@@ -38,6 +38,7 @@ import sys
 from dataclasses import dataclass
 from enum import StrEnum
 
+from ee_instruments.cli import add_resource_argument
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -219,12 +220,7 @@ def main(argv: list[str] | None = None) -> int:
         " it changes no output and no limit.",
         epilog=SI_EPILOG,
     )
-    parser.add_argument(
-        "--supply",
-        metavar="RESOURCE",
-        default=DEFAULT_RESOURCE,
-        help=f"VISA resource (default {DEFAULT_RESOURCE})",
-    )
+    add_resource_argument(parser, "--supply", default=DEFAULT_RESOURCE)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser(
         "status",

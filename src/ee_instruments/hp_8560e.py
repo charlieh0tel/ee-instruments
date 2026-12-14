@@ -227,7 +227,7 @@ from ee_instruments import (
     phase_noise,
     phase_noise_file,
 )
-from ee_instruments.cli import print_errors
+from ee_instruments.cli import add_resource_argument, print_errors
 from ee_instruments.hp_8560e_flatness import CONFIGURATION_MEMORY
 from ee_instruments.hpgl import add_grab_arguments, grab
 from ee_instruments.phase_noise import AnalyzerNoise, Filter, Sideband
@@ -2279,12 +2279,7 @@ def main(argv: list[str] | None = None) -> int:
         " sends no device clear, so the front panel's setup stays.",
         epilog=SI_EPILOG,
     )
-    parser.add_argument(
-        "--analyzer",
-        metavar="RESOURCE",
-        default=DEFAULT_RESOURCE,
-        help=f"VISA resource (default {DEFAULT_RESOURCE})",
-    )
+    add_resource_argument(parser, "--analyzer", default=DEFAULT_RESOURCE)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the model, serial and firmware")
     verb.set_defaults(act=_identify)
@@ -2581,11 +2576,8 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument(
         "--siggen", choices=generators.GENERATORS, required=True, help="the source"
     )
-    verb.add_argument(
-        "--meter",
-        metavar="RESOURCE",
-        default=hp_436a.DEFAULT_RESOURCE,
-        help=f"the 436A's VISA resource (default {hp_436a.DEFAULT_RESOURCE})",
+    add_resource_argument(
+        verb, "--meter", default=hp_436a.DEFAULT_RESOURCE, whose="the 436A"
     )
     verb.add_argument(
         "--power",

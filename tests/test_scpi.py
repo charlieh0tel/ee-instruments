@@ -11,7 +11,7 @@ import pyvisa
 from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
 from pyvisa.constants import StatusCode
 
-from ee_instruments.cli import print_errors
+from ee_instruments.cli import add_resource_argument, print_errors, print_identity
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -61,6 +61,28 @@ def test_a_timeout_is_set_within_and_put_back_after(settle: bool) -> None:
         raise ValueError
     assert resource.timeout == before
     assert resource.clears == clears + settle
+
+
+def test_the_resource_option_names_its_default(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    parser = argparse.ArgumentParser()
+    add_resource_argument(parser, "--meter", default=RESOURCE, whose="the 436A")
+    assert parser.parse_args([]).meter == RESOURCE
+    assert parser.parse_args(["--meter", SOCKET]).meter == SOCKET
+    parser.print_help()
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert (
+        f"--meter RESOURCE the 436A's VISA resource (default {RESOURCE})" in help_text
+    )
+
+
+def test_the_identify_verb_prints_the_identity(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resource = FakeResource()
+    print_identity(opened(resource), argparse.Namespace())
+    assert capsys.readouterr().out == resource.idn + "\n"
 
 
 def test_open_keeps_the_errors_it_cleared() -> None:
