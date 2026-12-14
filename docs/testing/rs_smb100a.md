@@ -25,7 +25,9 @@ The same on each:
 - The first level below -120 dBm after one at or above it queues -221,
   "Settings conflict;Level Underrange", and is taken all the same.  The
   lowest level is -145 dBm.
-- Over USB there is no device clear.
+- Over USB there is no device clear.  A read that times out has
+  pyvisa-py send `INITIATE_ABORT_BULK_IN` (`usb488_link`); the timed-out
+  read above had it sent, and the generator went on answering.
 
 ## Not tried
 
