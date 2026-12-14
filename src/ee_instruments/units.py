@@ -33,6 +33,18 @@ PS_PER_US = 1e6
 S_PER_DAY = 86400.0
 HZ_PER_MHZ = 1e6
 
+
+def check_range(
+    what: str, value: float, limits: tuple[float, float], *, unit: str = ""
+) -> None:
+    """Raises ValueError for a value outside `limits`, ends included:
+    `what value unit not from least to most`."""
+    least, most = limits
+    if not least <= value <= most:
+        shown = f"{value} {unit}" if unit else f"{value}"
+        raise ValueError(f"{what} {shown} not from {least} to {most}")
+
+
 # An SI prefix as it is typed after a number, and its power of ten.  ASCII
 # only: `u` is micro.
 SI_EXPONENTS = {"G": 9, "M": 6, "k": 3, "m": -3, "u": -6, "n": -9, "p": -12}

@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Self
 
+from ee_instruments.units import check_range
+
 
 class Detector(StrEnum):
     """What a trace point shows of the signal during its part of the sweep."""
@@ -231,12 +233,12 @@ class SpectrumAnalyzer(ABC):
             raise ValueError(
                 f"span {frequency.span_hz} Hz below {self.MIN_SPAN_HZ}, and not 0"
             )
-        least, most = self.REFERENCE_LEVEL_RANGE_DBM
-        if not least <= sweep.reference_level_dBm <= most:
-            raise ValueError(
-                f"reference level {sweep.reference_level_dBm} dBm not from"
-                f" {least} to {most}"
-            )
+        check_range(
+            "reference level",
+            sweep.reference_level_dBm,
+            self.REFERENCE_LEVEL_RANGE_DBM,
+            unit="dBm",
+        )
         for name, value, allowed in (
             ("attenuation", sweep.attenuation_dB, self.ATTENUATIONS_DB),
             (
@@ -249,16 +251,14 @@ class SpectrumAnalyzer(ABC):
             if value is not None and value not in allowed:
                 raise ValueError(f"{name} {value}: not one of {allowed}")
         if sweep.sweep_time_s is not None:
-            shortest, longest = (
+            check_range(
+                "sweep time",
+                sweep.sweep_time_s,
                 self.ZERO_SPAN_SWEEP_TIME_RANGE_S
                 if zero_span
-                else self.SWEEP_TIME_RANGE_S
+                else self.SWEEP_TIME_RANGE_S,
+                unit="s",
             )
-            if not shortest <= sweep.sweep_time_s <= longest:
-                raise ValueError(
-                    f"sweep time {sweep.sweep_time_s} s not from {shortest} to"
-                    f" {longest}"
-                )
 
     def set_sweep(self, sweep: Sweep) -> None:
         """Raises ValueError outside the model's limits, before anything is

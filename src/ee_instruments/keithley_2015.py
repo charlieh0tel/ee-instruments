@@ -20,6 +20,7 @@ from typing import ClassVar
 
 from ee_instruments.dmm import Dmm, Function, Terminals, TriggerSource
 from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, keyword, same_boolean
+from ee_instruments.units import check_range
 
 # The bench's meter, behind its gateway.
 DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,22::INSTR"
@@ -106,12 +107,12 @@ class Keithley2015(Dmm):
     ) -> list[str]:
         """As Dmm's; raises ValueError for an integration time or aperture
         outside its limits."""
-        for name, value, (least, most) in (
+        for name, value, limits in (
             ("NPLC", nplc, self.NPLC_LIMITS),
-            ("Aperture", aperture_s, self.APERTURE_LIMITS_S),
+            ("aperture", aperture_s, self.APERTURE_LIMITS_S),
         ):
-            if value is not None and not least <= value <= most:
-                raise ValueError(f"{name} {value} not from {least} to {most}.")
+            if value is not None:
+                check_range(name, value, limits)
         return super().function_commands(
             function, range_=range_, nplc=nplc, aperture_s=aperture_s
         )
@@ -164,18 +165,18 @@ class Keithley2015(Dmm):
         percent: it is in dB only."""
         if kind is Distortion.SINAD and unit is not DistortionUnit.DB:
             raise ValueError(f"{kind} is in {DistortionUnit.DB} only.")
-        for name, value, (least, most) in (
+        for name, value, limits in (
             (
-                "Fundamental",
+                "fundamental",
                 None if isinstance(fundamental, Fundamental) else fundamental,
                 FUNDAMENTAL_LIMITS_HZ,
             ),
-            ("Low cutoff", low_cutoff_hz, CUTOFF_LIMITS_HZ),
-            ("High cutoff", high_cutoff_hz, CUTOFF_LIMITS_HZ),
-            ("Highest harmonic", highest_harmonic, HARMONIC_LIMITS),
+            ("low cutoff", low_cutoff_hz, CUTOFF_LIMITS_HZ),
+            ("high cutoff", high_cutoff_hz, CUTOFF_LIMITS_HZ),
+            ("highest harmonic", highest_harmonic, HARMONIC_LIMITS),
         ):
-            if value is not None and not least <= value <= most:
-                raise ValueError(f"{name} {value} not from {least} to {most}.")
+            if value is not None:
+                check_range(name, value, limits)
         commands = [
             ":SENS:FUNC 'DISTortion'",
             DISTORTION_TYPE.command(kind),

@@ -1562,8 +1562,8 @@ def test_a_step_that_does_not_fit_raises(step_hz: float, match: str) -> None:
 @pytest.mark.parametrize(
     ("segments", "match"),
     [
-        ([], "0 segments"),
-        ([ListSegment.cw(1e6)] * 31, "31 segments"),
+        ([], "segments 0 not from 1 to 30"),
+        ([ListSegment.cw(1e6)] * 31, "segments 31 not from 1 to 30"),
         ([ListSegment.cw(299e3)], "not within"),
         ([ListSegment(start_hz=1e6, stop_hz=3.1e9, points=2)], "not within"),
         ([ListSegment(start_hz=1e6, stop_hz=2e6, points=1633)], "1633 points"),
@@ -1988,8 +1988,8 @@ NOT_LEARNED = [
     (b"#B" + learned()[2:], "no b'#A'"),
     (learned()[:-1], "block of 5 bytes, not the 6"),
     (learned() + b"\n", "block of 7 bytes, not the 6"),
-    (learned(0), "learn string of 0 bytes"),
-    (learned(MAX_LEARN_BYTES + 1), "learn string of 3001 bytes: not from 1 to 3000"),
+    (learned(0), "learn string 0 bytes not from 1 to 3000"),
+    (learned(MAX_LEARN_BYTES + 1), "learn string 3001 bytes not from 1 to 3000"),
 ]
 
 
@@ -2034,8 +2034,8 @@ def test_a_learn_string_that_stops_coming_times_out_and_settles(
     ("block", "match"),
     [
         (b"1234", "OUTPLEAS: block header b'1234'"),
-        (learned(MAX_LEARN_BYTES + 1), "OUTPLEAS: learn string of 3001 bytes"),
-        (learned(0), "OUTPLEAS: learn string of 0 bytes"),
+        (learned(MAX_LEARN_BYTES + 1), "OUTPLEAS: learn string 3001 bytes"),
+        (learned(0), "OUTPLEAS: learn string 0 bytes"),
     ],
 )
 def test_a_learn_string_read_that_is_not_one_raises_and_is_cleared(

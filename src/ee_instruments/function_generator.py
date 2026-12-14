@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Self
 
+from ee_instruments.units import check_range
+
 
 class Function(StrEnum):
     """An output function, as SCPI names it."""
@@ -142,21 +144,18 @@ class FunctionGenerator(ABC):
         if function not in APERIODIC and function not in self.MAX_FREQUENCY_HZ:
             raise ValueError(f"{function}: not a function of this model")
         if waveform.frequency_hz is not None:
-            low, high = self.MIN_FREQUENCY_HZ, self.MAX_FREQUENCY_HZ[function]
-            if not low <= waveform.frequency_hz <= high:
-                raise ValueError(
-                    f"{function}: frequency {waveform.frequency_hz} Hz not from"
-                    f" {low} to {high}"
-                )
+            check_range(
+                f"{function}: frequency",
+                waveform.frequency_hz,
+                (self.MIN_FREQUENCY_HZ, self.MAX_FREQUENCY_HZ[function]),
+                unit="Hz",
+            )
         least, most = (v * waveform.load.factor for v in self.AMPLITUDE_RANGE_VPP)
         if waveform.amplitude is None:
             if abs(waveform.offset_v) > most / 2:
                 raise ValueError(f"level {waveform.offset_v} V beyond {most / 2} V")
         elif waveform.unit is Unit.VPP:
-            if not least <= waveform.amplitude <= most:
-                raise ValueError(
-                    f"amplitude {waveform.amplitude} Vpp not from {least} to {most}"
-                )
+            check_range("amplitude", waveform.amplitude, (least, most), unit="Vpp")
             if abs(waveform.offset_v) + waveform.amplitude / 2 > most / 2:
                 raise ValueError(
                     f"offset {waveform.offset_v} V with {waveform.amplitude} Vpp"
