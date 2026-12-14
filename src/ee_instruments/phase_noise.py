@@ -927,7 +927,7 @@ def band_sweep(analyzer: SpectrumAnalyzer) -> Sweep:
     )
 
 
-def _check_band(analyzer: SpectrumAnalyzer, attenuation_dB: int) -> None:
+def check_band(analyzer: SpectrumAnalyzer, attenuation_dB: int) -> None:
     """Raises ValueError if anything in `band_sweep()` would be above
     `MAX_MIXER_DBM` at the mixer through `attenuation_dB`."""
     _take(analyzer, band_sweep(analyzer))
@@ -951,7 +951,7 @@ def find_carrier(
     sweep's peak.  Each sweep after the first is at the most so far
     whatever is given, so a carrier of unknown level never meets less.
     Raises ValueError for an attenuation given that puts the carrier, or below
-    `MIN_ATTENUATION_DB` anything in the band (`_check_band()`), above
+    `MIN_ATTENUATION_DB` anything in the band (`check_band()`), above
     `MAX_MIXER_DBM` at the mixer."""
     carrier = Carrier(
         frequency_hz=near_hz, level_dBm=analyzer.REFERENCE_LEVEL_RANGE_DBM[1]
@@ -982,7 +982,7 @@ def find_carrier(
             f" above {MAX_MIXER_DBM:g}"
         )
     if attenuation_dB < MIN_ATTENUATION_DB:
-        _check_band(analyzer, attenuation_dB)
+        check_band(analyzer, attenuation_dB)
     return carrier, attenuation_dB
 
 
