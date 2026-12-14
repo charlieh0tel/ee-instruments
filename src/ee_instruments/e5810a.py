@@ -40,6 +40,8 @@ import urllib.request
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
+from ee_instruments import cli
+
 DEFAULT_HOST = "e5810a"
 STATUS_PAGE = "/html/statuspage.html"
 CONFIG_PAGE = "/html/get_lan_config.html"
@@ -370,4 +372,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))

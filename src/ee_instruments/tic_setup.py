@@ -45,6 +45,7 @@ import sys
 from collections.abc import Callable
 from typing import TypeVar
 
+from ee_instruments import cli
 from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keysight_53230a import Keysight53230A
 from ee_instruments.keysight_mso import Edge, KeysightMSO
@@ -343,4 +344,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))

@@ -37,6 +37,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from ee_instruments import cli
 from ee_instruments.rf_sensor import (
     RF_SENSORS,
     SensorInfo,
@@ -268,4 +269,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))

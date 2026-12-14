@@ -22,7 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
-from ee_instruments import hp_436a
+from ee_instruments import cli, hp_436a
 from ee_instruments.generators import GENERATORS, HP_8663A, generator
 from ee_instruments.hp_436a import (
     CalFactor,
@@ -278,4 +278,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))

@@ -38,6 +38,7 @@ import sys
 from dataclasses import dataclass
 from enum import StrEnum
 
+from ee_instruments import cli
 from ee_instruments.cli import add_resource_argument
 from ee_instruments.scpi import (
     BOOL,
@@ -259,4 +260,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))

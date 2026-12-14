@@ -221,6 +221,7 @@ from typing import Self, TypeVar
 import pyvisa
 
 from ee_instruments import (
+    cli,
     generators,
     hp_436a,
     hp_8560e_flatness,
@@ -2646,4 +2647,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli.run(main))
