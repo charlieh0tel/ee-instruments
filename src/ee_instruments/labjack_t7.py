@@ -26,7 +26,10 @@ A device is addressed by host, by serial number, or both.  By serial
 number alone it is found by a UDP broadcast; given both, the serial number
 read from the host must be the one given.  There is no default.
 
-`read-ain` prints the volts the device converts with its own calibration.
+`read-register` prints an integer register in decimal and in hex, padded
+to the register's width, `1122867 (0x00112233)`; a float to its
+precision.  `read-ain` prints the volts the device converts with its own
+calibration.
 `configure-ain` writes the negative channel, range, resolution index and
 settling of a channel that its options give; one left out is not
 written, and with none nothing is.

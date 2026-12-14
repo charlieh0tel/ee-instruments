@@ -119,7 +119,23 @@ def test_decode_refuses_the_wrong_number_of_words() -> None:
 
 def test_a_float32_prints_to_its_precision() -> None:
     assert formatted(DataType.FLOAT32, 1.0298999547958374) == "1.0299"
-    assert formatted(DataType.UINT32, 470035215) == "470035215"
+
+
+@pytest.mark.parametrize(
+    ("type_", "value", "printed"),
+    [
+        (DataType.UINT16, 199, "199 (0x00c7)"),
+        (DataType.UINT16, 0xFFFF, "65535 (0xffff)"),
+        (DataType.UINT32, 0x00112233, "1122867 (0x00112233)"),
+        (DataType.UINT32, 0, "0 (0x00000000)"),
+        (DataType.INT32, -2, "-2 (0xfffffffe)"),
+        (DataType.INT32, 5, "5 (0x00000005)"),
+    ],
+)
+def test_an_integer_prints_whole_and_in_hex_to_its_registers_width(
+    type_: DataType, value: int, printed: str
+) -> None:
+    assert formatted(type_, value) == printed
 
 
 def test_a_device_error_names_its_code() -> None:

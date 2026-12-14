@@ -256,7 +256,7 @@ def test_the_commands_verbs(
     assert main(["--host", "t7", "read-ain", "1"]) == 0
     assert capsys.readouterr().out == (
         "LabJack T7-Pro, serial 470035215, firmware 1.0299, hardware 1.35\n"
-        "TEST 1122867\nFIRMWARE_VERSION 1.0299\nAIN1 -0.5\n"
+        "TEST 1122867 (0x00112233)\nFIRMWARE_VERSION 1.0299\nAIN1 -0.5\n"
     )
     assert main(["--host", "t7", "write-register", "AIN0_NEGATIVE_CH", "0xc7"]) == 0
     assert main(["--host", "t7", "configure-ain", "4", "--range", "0.1"]) == 0
