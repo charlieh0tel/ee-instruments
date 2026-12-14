@@ -20,6 +20,10 @@ inputs.
 - `configure_ain()` and `read_ain()` on AIN0 and AIN15: range 1 V,
   resolution index 12 and settling 50000 us; AIN0 differential with AIN1;
   each channel then set back to its defaults.
+- `calibration()` and `dump-calibration`: the 164 bytes at flash
+  0x3C4000, read 26 registers at a time after setting the pointer, are
+  big-endian floats; every slope, center and offset is near its nominal
+  value, and each NSlope is negative.
 - The CLI's `identify`, `read-register`, `write-register` (AIN registers),
   `configure-ain` and `read-ain`.
 
@@ -33,6 +37,11 @@ inputs.
   keeps to the specification's 125.  A one-register read of a 32-bit
   register (4990) is refused the same way.
 - `LAST_ERR_DETAIL` holds its code after it is read.
+- Reading `INTERNAL_FLASH_READ` leaves `INTERNAL_FLASH_READ_POINTER`
+  where it was: two reads of 2 registers gave the same words.
+- Reads of 28 and 32 registers from `INTERNAL_FLASH_READ` were answered;
+  the driver keeps to 26, the datasheet's "about 25" rounded to an even
+  number.
 - An `AIN#_RANGE` between ranges is not refused: 5 became 10 and 0.5
   became 1, with `LAST_ERR_DETAIL` unchanged.
 - `AIN#_RESOLUTION_INDEX` 13 is not refused, and reads back 13; the driver

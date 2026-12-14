@@ -228,7 +228,9 @@ firmware, the board numbering and the timeouts.
   `write-register NAME VALUE` (a register the table has as writable),
   `configure-ain CHANNEL` (`--range`, `--resolution`, `--negative`,
   `--settling`; one left out writes the device's default) and
-  `read-ain CHANNEL...`, volts as the device calibrates them:
+  `read-ain CHANNEL...`, volts as the device calibrates them;
+  `calibration` prints the calibration constants from internal flash and
+  `dump-calibration FILE` writes their 164 bytes to a new file:
   `uv run labjack_t7 --serial 470035215 configure-ain 0 --resolution 12`,
   then `uv run labjack_t7 --serial 470035215 read-ain 0`
 

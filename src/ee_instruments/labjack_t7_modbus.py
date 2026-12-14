@@ -13,11 +13,13 @@ datagram that is not an answer to it is logged and dropped.
 
 import logging
 import socket
+import struct
 import time
 from collections.abc import Sequence
 
 from ee_instruments import modbus_tcp
 from ee_instruments.labjack_t7_registers import (
+    WORD_BYTES,
     DeviceError,
     Register,
     decode,
@@ -57,14 +59,18 @@ class ModbusBackend:
         self._client.close()
 
     def read(self, registers: Sequence[Register]) -> list[float]:
-        values = []
-        for each in registers:
-            try:
-                words = self._client.read(each.address, each.words)
-            except modbus_tcp.ModbusError as error:
-                raise self._device_error(each, error) from None
-            values.append(decode(each.type, words))
-        return values
+        return [decode(each.type, self._words(each, each.words)) for each in registers]
+
+    def read_buffer(self, buffer: Register, size: int) -> bytes:
+        words = self._words(buffer, size // WORD_BYTES)
+        return struct.pack(f">{len(words)}H", *words)
+
+    def _words(self, each: Register, count: int) -> tuple[int, ...]:
+        """`count` words read from `each`'s address on, in one request."""
+        try:
+            return self._client.read(each.address, count)
+        except modbus_tcp.ModbusError as error:
+            raise self._device_error(each, error) from None
 
     def write(self, writes: Sequence[tuple[Register, float]]) -> None:
         for each, value in writes:

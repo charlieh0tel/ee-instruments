@@ -2,6 +2,7 @@
 
 import struct
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fake_labjack_t7 import (
@@ -10,6 +11,8 @@ from fake_labjack_t7 import (
     AIN_RANGE,
     AIN_RESOLUTION_INDEX,
     AIN_SETTLING_US,
+    INTERNAL_FLASH_READ,
+    INTERNAL_FLASH_READ_POINTER,
     SERIAL,
     FakeDiscovery,
     FakeT7,
@@ -19,8 +22,10 @@ from fake_modbus import LOOPBACK
 
 from ee_instruments import labjack_t7, labjack_t7_modbus
 from ee_instruments.labjack_t7 import (
+    AinCalibration,
     AinConfig,
     AinRange,
+    Calibration,
     LabJackT7,
     WrongDevice,
     connect,
@@ -269,3 +274,104 @@ def test_the_command_finds_a_t7_by_serial(
 
 def test_the_discovery_port_is_labjacks() -> None:
     assert labjack_t7_modbus.DISCOVERY_PORT == 52362
+
+
+# The calibration block read from a T7-Pro, serial 470035215.
+CALIBRATION_HEX = (
+    "39a5be9db9a5b8334702f3a0c1298a7e38048ffcb8048c0f4702f2dabf8799ba"
+    "365415d4b6540d944702ed5dbdd8e70534a9cd35b4a9847d4702adc2bc2d10ad"
+    "39a5bdd9b9a5b6314702f44fc129895438048fb3b8048a804702f392bf8798e0"
+    "36541546b6540a394702eeacbdd8e5c134a9bec1b4a986d04702b02ebc2d1641"
+    "464cd1024181114b464c976bc2914306c2b9333343e9cccd37283aa8395009e3"
+    "33212aa5"
+)
+CALIBRATION_ADDRESS = 0x3C4000
+
+
+@pytest.fixture
+def calibrated(fake: FakeT7) -> FakeT7:
+    data = bytes.fromhex(CALIBRATION_HEX)
+    fake.flash.update({CALIBRATION_ADDRESS + n: byte for n, byte in enumerate(data)})
+    return fake
+
+
+def test_the_calibration_is_read_in_chunks_each_after_setting_the_pointer(
+    calibrated: FakeT7, t7: LabJackT7
+) -> None:
+    calibration = t7.calibration()
+    pointers = [
+        CALIBRATION_ADDRESS + at for at in range(0, 164, labjack_t7.FLASH_CHUNK_BYTES)
+    ]
+    assert calibrated.writes == [
+        (INTERNAL_FLASH_READ_POINTER, (pointer >> 16, pointer & 0xFFFF))
+        for pointer in pointers
+    ]
+    assert [
+        struct.unpack_from(">BHH", request, 7)
+        for request in calibrated.requests
+        if struct.unpack_from(">B", request, 7)[0] == 3
+    ] == [(3, INTERNAL_FLASH_READ, 26)] * 3 + [(3, INTERNAL_FLASH_READ, 4)]
+    ten_volts = calibration.high_speed[0]
+    assert ten_volts.center == 33523.625
+    assert calibration.high_resolution[3].center == pytest.approx(33456.18)
+    assert calibration.dac[1].offset == pytest.approx(-72.63091)
+    assert calibration.i_bias == pytest.approx(3.752452e-08)
+
+
+def test_a_raw_reading_converts_by_the_slope_on_its_side_of_center() -> None:
+    ain = AinCalibration(p_slope=2.0, n_slope=-3.0, center=100.0, offset=-300.0)
+    assert ain.volts(100) == 0
+    assert ain.volts(110) == 20
+    assert ain.volts(90) == -30
+    assert ain.volts(0) == ain.offset
+
+
+def test_the_calibration_prints_a_line_a_set(calibrated: FakeT7, t7: LabJackT7) -> None:
+    lines = t7.calibration().lines()
+    assert lines[0] == (
+        "high speed +-10 V: PSlope 0.0003161327 NSlope -0.0003160849"
+        " Center 33523.62 Offset -10.59631"
+    )
+    assert lines[7].startswith("high resolution +-0.01 V: ")
+    assert lines[8:] == [
+        "DAC0: Slope 13108.25 Offset 16.13344",
+        "DAC1: Slope 13093.85 Offset -72.63091",
+        "Temp_Slope -92.6",
+        "Temp_Offset 467.6",
+        "ISource_10u 1.002724e-05",
+        "ISource_200u 0.0001984011",
+        "I_Bias 3.752452e-08",
+    ]
+
+
+def test_a_calibration_block_of_another_size_is_refused() -> None:
+    with pytest.raises(ValueError, match="163 bytes"):
+        Calibration.from_bytes(bytes(163))
+
+
+def test_flash_is_read_in_whole_values_only(t7: LabJackT7) -> None:
+    with pytest.raises(ValueError, match="whole"):
+        t7.read_flash(address=CALIBRATION_ADDRESS + 2, size=4)
+    with pytest.raises(ValueError, match="whole"):
+        t7.read_flash(address=CALIBRATION_ADDRESS, size=6)
+
+
+def test_dump_calibration_writes_the_block_to_a_new_file(
+    calibrated: FakeT7,
+    on_fake: FakeT7,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    file = tmp_path / "calibration.bin"
+    assert main(["--host", "t7", "dump-calibration", str(file)]) == 0
+    assert file.read_bytes() == bytes.fromhex(CALIBRATION_HEX)
+    assert "calibration of 164 bytes" in capsys.readouterr().out
+    with pytest.raises(FileExistsError):
+        main(["--host", "t7", "dump-calibration", str(file)])
+
+
+def test_the_calibration_verb(
+    calibrated: FakeT7, on_fake: FakeT7, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--host", "t7", "calibration"]) == 0
+    assert capsys.readouterr().out.startswith("high speed +-10 V: PSlope")
