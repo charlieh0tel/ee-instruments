@@ -448,11 +448,22 @@ def test_the_displayed_noise_is_read_as_the_measurement_reads() -> None:
     # -145 dBm in 1 Hz, 10 dB of attenuation, a carrier of -10 dBm, and the
     # correction of a 1 Hz bandwidth: 2.5 dB less 0.23.
     broadband = NOISE.broadband_dBc_Hz(
-        carrier_hz=300e6, carrier_dBm=-10.0, attenuation_dB=10
+        tuned_hz=300e6, carrier_dBm=-10.0, attenuation_dB=10
     )
     assert broadband == pytest.approx(-145.0 + 10 + 10 + 2.2675, abs=1e-4)
     assert NOISE.broadband_dBc_Hz(
-        carrier_hz=5e6, carrier_dBm=0.0, attenuation_dB=10
+        tuned_hz=5e6, carrier_dBm=0.0, attenuation_dB=10
+    ) == pytest.approx(-140.0 + 10 + 2.2675, abs=1e-4)
+
+
+def test_the_displayed_noise_at_an_offset_is_where_the_analyzer_is_tuned() -> None:
+    """A 6 MHz carrier's offset of 5 MHz is read at 11 MHz, in the step
+    from 10 MHz, not in the carrier's."""
+    assert NOISE.own_dBc_Hz(
+        5e6, carrier_hz=6e6, carrier_dBm=0.0, attenuation_dB=10
+    ) == pytest.approx(-145.0 + 10 + 2.2675, abs=1e-4)
+    assert NOISE.own_dBc_Hz(
+        3e6, carrier_hz=6e6, carrier_dBm=0.0, attenuation_dB=10
     ) == pytest.approx(-140.0 + 10 + 2.2675, abs=1e-4)
 
 
@@ -2090,13 +2101,32 @@ def test_a_plot_has_the_analyzers_sidebands_where_specified_and_its_noise(
     assert "the analyzer's specified noise sidebands" in said
     assert "the analyzer's specified displayed noise, at 20 dB of attenuation" in said
     text = (tmp_path / "plot.svg").read_text(encoding="utf-8")
-    # A dashed line of the five offsets specified, and a dotted one of two
-    # ends: each line's points are an "M" and its "L"s.
+    # A dashed line of the five offsets specified, and a dotted one of one
+    # level: each line's points are an "M" and its "L"s.
     dashed = re.findall(r'<path d="([^"]*)"[^>]*stroke-dasharray: 4\.44', text)
-    dotted = re.findall(r'<path d="([^"]*)"[^>]*stroke-dasharray: 1\.2', text)
     # (The legend has a short piece of each too.)
     assert max(path.count("L") for path in dashed) == 4
-    assert max(path.count("L") for path in dotted) <= 2
+    assert dotted_levels(text) == 1
+
+
+def dotted_levels(svg: str) -> int:
+    """How many levels the plot's dotted line, the displayed noise, has:
+    the first dotted path, before the legend's piece of it."""
+    path = re.findall(r'<path d="([^"]*)"[^>]*stroke-dasharray: 1\.2', svg)[0]
+    return len({vertex.split()[-1] for vertex in path.splitlines() if vertex.strip()})
+
+
+def test_a_plots_displayed_noise_steps_where_the_analyzer_is_tuned_across_one(
+    tmp_path: Path,
+) -> None:
+    """A 6 MHz carrier, offsets to 8 MHz: the displayed noise steps down
+    6 dB at the offset of 4 MHz, tuned to 10 MHz."""
+    carrier = Carrier(frequency_hz=6e6, level_dBm=-10.0)
+    points = tuple(point(offset, -130.0) for offset in (1e3, 1e6, 8e6))
+    measured = PhaseNoise(carrier=carrier, attenuation_dB=10, points=points)
+    phase_noise.plot([saved(measurement=measured)], tmp_path / "plot.svg", noise=NOISE)
+    text = (tmp_path / "plot.svg").read_text(encoding="utf-8")
+    assert dotted_levels(text) == 2
 
 
 def test_each_flag_has_a_mark_of_its_own_shape_and_size() -> None:
