@@ -45,7 +45,9 @@
 - Be Pythonic; prefer the stdlib to a hand-rolled helper.
 - ASCII only in code, docs and output.  Ask before using Unicode.
 - Prefer consistency above most other concerns.
-- Narrowest visibility; no magic constants.
+- Narrowest visibility; no magic constants.  Module constants (limits,
+  command codes, suffixes) are the exception: public, so tests and
+  callers can name them.
 - DRY: before writing a helper, CLI verb, constant or test fake, grep
   the tree for one that already does it.  When a second module needs
   what one has, move it to a shared module first, as its own refactor
