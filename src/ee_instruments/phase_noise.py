@@ -19,7 +19,15 @@ level.  The search is at the analyzer's coupled attenuation, then at the
 least step that keeps the carrier at or below `MAX_MIXER_DBM` at the mixer
 and no less than `MIN_ATTENUATION_DB`, whatever attenuation is given.  The
 attenuation is then fixed: the one given, refused if it puts the carrier
-above `MAX_MIXER_DBM` at the mixer, or that least step.
+above `MAX_MIXER_DBM` at the mixer, or that least step.  One given below
+`MIN_ATTENUATION_DB` is refused too if anything in the analyzer's band,
+swept whole at `MIN_ATTENUATION_DB` with the positive peak detector, would
+be above `MAX_MIXER_DBM` at the mixer: all the input reaches the mixer,
+wherever the analyzer is tuned.  The first LO's feedthrough at 0 Hz reads
+as a signal there; on the bench's 8560E, input terminated, it is -22.7 dBm
+(docs/testing/hp_8560e.md), so 0 dB is refused for it only below a limit
+of -22.7 dBm at the mixer, and the limit is -10.  Pulses shorter than a
+sweep point's dwell and DC at the input are not seen.
 
 Each decade of offset, from `f` to `10 f`, is one sweep of the upper sideband
 from the carrier + `f` to the carrier + `10 f`, the carrier off the screen:
@@ -859,6 +867,8 @@ def check(
         raise ValueError(f"carrier {carrier_offscreen_dB} dB off screen is negative")
     least, most = analyzer.REFERENCE_LEVEL_RANGE_DBM
     fixed = min(analyzer.ATTENUATIONS_DB) if attenuation_dB is None else attenuation_dB
+    if fixed < MIN_ATTENUATION_DB:
+        analyzer.check_sweep(band_sweep(analyzer))
     for span_hz in SEARCH_SPANS_HZ:
         analyzer.check_sweep(
             search_sweep(
@@ -901,6 +911,37 @@ def _search_level(carrier: Carrier) -> float:
     return round(carrier.level_dBm + SEARCH_HEADROOM_DB, REFERENCE_LEVEL_DECIMALS)
 
 
+def band_sweep(analyzer: SpectrumAnalyzer) -> Sweep:
+    """The analyzer's whole band, peak detected, at `MIN_ATTENUATION_DB`,
+    the top of the display at the input level that puts `MAX_MIXER_DBM` at
+    the mixer there: the highest the bench's 8560E takes at 10 dB (asked
+    for 10 dB more, it set this).  A signal through 0 dB at the limit
+    reads `MIN_ATTENUATION_DB` below the top."""
+    low, high = analyzer.FREQUENCY_RANGE_HZ
+    return Sweep(
+        frequency=StartStop(start_hz=low, stop_hz=high),
+        reference_level_dBm=MAX_MIXER_DBM + MIN_ATTENUATION_DB,
+        detector=Detector.POSITIVE_PEAK,
+        attenuation_dB=MIN_ATTENUATION_DB,
+    )
+
+
+def _check_band(analyzer: SpectrumAnalyzer, attenuation_dB: int) -> None:
+    """Raises ValueError if anything in `band_sweep()` would be above
+    `MAX_MIXER_DBM` at the mixer through `attenuation_dB`."""
+    _take(analyzer, band_sweep(analyzer))
+    trace = analyzer.trace()
+    if trace.unit is not AmplitudeUnit.DBM:
+        raise ValueError(f"the analyzer reads in {trace.unit}, not dBm")
+    level, at_hz = max(zip(trace.amplitudes, trace.frequencies_hz, strict=True))
+    if (mixer_dBm := level - attenuation_dB) > MAX_MIXER_DBM:
+        raise ValueError(
+            f"attenuation {attenuation_dB} dB puts a signal of {level} dBm at"
+            f" {at_hz:.0f} Hz at {mixer_dBm:g} dBm at the mixer, above"
+            f" {MAX_MIXER_DBM:g}"
+        )
+
+
 def find_carrier(
     analyzer: SpectrumAnalyzer, *, near_hz: float, attenuation_dB: int | None
 ) -> tuple[Carrier, int]:
@@ -908,8 +949,9 @@ def find_carrier(
     with: the one given, or `attenuation_for()` its level in the widest
     span.  The search is at that `attenuation_for()` whatever is given,
     so a carrier of unknown level never meets less.  Raises ValueError for
-    an attenuation given that puts the carrier above `MAX_MIXER_DBM` at
-    the mixer."""
+    an attenuation given that puts the carrier, or below
+    `MIN_ATTENUATION_DB` anything in the band (`_check_band()`), above
+    `MAX_MIXER_DBM` at the mixer."""
     carrier = Carrier(
         frequency_hz=near_hz, level_dBm=analyzer.REFERENCE_LEVEL_RANGE_DBM[1]
     )
@@ -938,6 +980,8 @@ def find_carrier(
             f" {carrier.level_dBm} dBm at {mixer_dBm:g} dBm at the mixer,"
             f" above {MAX_MIXER_DBM:g}"
         )
+    if attenuation_dB < MIN_ATTENUATION_DB:
+        _check_band(analyzer, attenuation_dB)
     return carrier, attenuation_dB
 
 
