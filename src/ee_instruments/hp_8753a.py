@@ -208,7 +208,6 @@ As a command, `hp_8753a VERB`: see `main()`.
 """
 
 import argparse
-import hashlib
 import logging
 import math
 import re
@@ -224,6 +223,7 @@ from typing import Self
 
 import pyvisa
 
+from ee_instruments import memory_dump
 from ee_instruments.calibration_file import SavedCalibration
 from ee_instruments.calibration_kit import Kit, StandardType
 from ee_instruments.calibration_kit import parse as parse_kit
@@ -2657,19 +2657,16 @@ def _restore_state(vna: HP8753A, args: argparse.Namespace) -> None:
 
 
 def _dump_memory(vna: HP8753A, file: Path, memory: Memory) -> bytes:
-    """Write a memory to a file, replacing it, and print the file's size
-    and SHA-256; returns what was written.  How far the read is goes to
-    standard error."""
-    total = len(memory.addresses)
-    data = bytearray()
-    for start in range(0, total, DUMP_CHUNK_WORDS):
-        stop = min(start + DUMP_CHUNK_WORDS, total)
-        data += vna.read_memory(memory, words=range(start, stop))
-        print(f"{memory.name}: {stop} of {total} words", file=sys.stderr)
-    file.write_bytes(data)
-    print(f"{memory.name} of {len(data)} bytes written to {file}")
-    print(f"SHA-256 {hashlib.sha256(data).hexdigest()}")
-    return bytes(data)
+    """Write a memory to a file, replacing it (memory_dump.dump())."""
+    return memory_dump.dump(
+        file,
+        lambda words: vna.read_memory(memory, words=words),
+        name=memory.name,
+        units=len(memory.addresses),
+        chunk=DUMP_CHUNK_WORDS,
+        unit="word",
+        unit_bytes=memory.word_bytes,
+    )
 
 
 def _dump_ram(vna: HP8753A, args: argparse.Namespace) -> None:
