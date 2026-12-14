@@ -3,10 +3,11 @@ import dataclasses
 import time
 import tomllib
 from pathlib import Path
-from typing import Self
+from typing import ClassVar, Self
 
 import pytest
 import pyvisa
+from fake_hp_436a import FakeMeter
 
 from ee_instruments import cal_rf_sensor, hp_436a
 from ee_instruments.cal_rf_sensor import (
@@ -20,12 +21,10 @@ from ee_instruments.cal_rf_sensor import (
 )
 from ee_instruments.hp_436a import (
     HP436A,
-    CalFactor,
+    Code,
     InvalidReading,
-    Mode,
     ModeOutput,
     NoReading,
-    Range,
     Status,
 )
 from ee_instruments.rf_sensor import CalPoint, SensorInfo, load_sensor, toml_text
@@ -158,43 +157,9 @@ class Generator(SignalGenerator):
         self.calls.append(("power", power_dBm))
 
 
-class RunMeter:
-    """An HP436A whose settled readings are `outcomes` in turn: dBm, or
-    the error reading it raises."""
-
-    outcomes: list[float | Exception] = []
-    zeros = 0
-
-    def __init__(self, resource_manager: object, resource_name: str) -> None:
-        pass
-
-    @classmethod
-    def at(cls, resource_name: str) -> Self:
-        return cls(object(), resource_name)
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        pass
-
-    def set_range(self, range_: Range) -> None:
-        pass
-
-    def set_mode(self, mode: Mode) -> None:
-        pass
-
-    def set_cal_factor(self, cal_factor: CalFactor) -> None:
-        pass
-
-    def zero_meter(self) -> None:
-        type(self).zeros += 1
-
-    def read_with_settling_dBm(self) -> float:
-        outcome = self.outcomes.pop(0)
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
+class RunMeter(FakeMeter):
+    readings: ClassVar[list[float | Exception]] = []
+    settings: ClassVar[list[Code]] = []
 
 
 def a_sensor(**changes: object) -> SensorInfo:
@@ -267,7 +232,7 @@ def test_each_level_is_zeroed_with_the_output_off_then_read_at_each_point(
 ) -> None:
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
     generator, sensor = Generator(), a_sensor()
-    RunMeter.outcomes = [-20.0, -20.2, 0.0, TimeoutError()]
+    RunMeter.readings = [-20.0, -20.2, 0.0, TimeoutError()]
     rows: list[dict[str, float]] = []
     meter: HP436A = RunMeter(None, "")  # type: ignore[assignment]
     _measure_levels(generator, meter, sensor.levels_dBm, sensor.cal_points, rows.append)
@@ -302,7 +267,7 @@ def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
     monkeypatch.setattr(cal_rf_sensor, "generator", lambda name: generator)
     monkeypatch.setattr(hp_436a, "HP436A", RunMeter)
     # POWER REF, two points, then the meter stops answering.
-    RunMeter.outcomes = [0.01, -20.0, -20.2, NoReading("meter")]
+    RunMeter.readings = [0.01, -20.0, -20.2, NoReading("meter")]
     with pytest.raises(NoReading):
         cal_rf_sensor.run(a_sensor(), "8482A_SN1", "hp8663a", "direct", tmp_path)
     (record_path,) = tmp_path.glob("*.toml")

@@ -7,6 +7,7 @@ from typing import Self
 
 import pytest
 import pyvisa
+from fake_hp_436a import FakeMeter
 from fake_hp_8560e import RESOURCE, Fake8560E
 from fake_scpi import FakeManager
 
@@ -517,27 +518,8 @@ class Generator(SignalGenerator):
         self.calls.append(("power", power_dBm))
 
 
-class Meter:
-    """An HP436A that reads LEVEL_DBM; it is also its own resource
-    manager's opener."""
-
-    zeros = 0
-
-    def __init__(self, *args: object) -> None:
-        pass
-
-    @classmethod
-    def at(cls, resource_name: str) -> Self:
-        return cls(object(), resource_name)
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        pass
-
-    def zero_meter(self) -> None:
-        Meter.zeros += 1
+class Meter(FakeMeter):
+    """An HP436A that reads LEVEL_DBM."""
 
     def read_with_settling_dBm(self) -> float:
         return LEVEL_DBM

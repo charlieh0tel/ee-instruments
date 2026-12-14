@@ -1,12 +1,14 @@
 from pathlib import Path
-from typing import Self
+from typing import ClassVar
 
 import pytest
 import pyvisa
+from fake_hp_436a import FakeMeter
 
 from ee_instruments import hp_436a, measure_power
 from ee_instruments.hp_436a import (
     CalFactor,
+    Code,
     Mode,
     ModeOutput,
     Range,
@@ -16,50 +18,15 @@ from ee_instruments.hp_436a import (
 SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
 
 
-class FakeMeter:
-    """An HP436A that reads `readings` in turn."""
-
-    # Each a reading in dBm, or the error reading it raises.
-    readings: list[float | Exception] = []
-
-    def __init__(self, resource_manager: object, resource_name: str) -> None:
-        # The range and mode set, in order.
-        self.calls: list[Range | Mode] = []
-
-    @classmethod
-    def at(cls, resource_name: str) -> Self:
-        return cls(object(), resource_name)
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        pass
-
-    def set_range(self, range_: Range) -> None:
-        self.calls.append(range_)
-
-    def set_mode(self, mode: Mode) -> None:
-        self.calls.append(mode)
-
-    def set_cal_factor(self, cal_factor: CalFactor) -> None:
-        assert cal_factor == CalFactor.DISABLED
-
-    def zero_meter(self) -> None:
-        pass
-
-    def read_with_settling_dBm(self) -> float:
-        reading = self.readings.pop(0)
-        if isinstance(reading, Exception):
-            raise reading
-        return reading
-
-
 @pytest.fixture
 def meter(monkeypatch: pytest.MonkeyPatch) -> type[FakeMeter]:
-    monkeypatch.setattr(hp_436a, "HP436A", FakeMeter)
+    class Meter(FakeMeter):
+        readings: ClassVar[list[float | Exception]] = []
+        settings: ClassVar[list[Code]] = []
+
+    monkeypatch.setattr(hp_436a, "HP436A", Meter)
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: object())
-    return FakeMeter
+    return Meter
 
 
 def measure(sensor: str, mhz: float, *more: str) -> int:
@@ -77,6 +44,7 @@ def test_a_reading_is_corrected_by_the_interpolated_cf(
     out = capsys.readouterr().out
     assert "CF 96.55% from 1000 MHz 97.1% and 2000 MHz 96%" in out
     assert "1500 MHz: -9.85 dBm (read -10.00)" in out
+    assert meter.settings == [Range.AUTO, Mode.DBM, CalFactor.DISABLED]
 
 
 def test_a_cf_not_fully_legible_is_warned_about(
