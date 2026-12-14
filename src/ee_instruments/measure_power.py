@@ -18,6 +18,7 @@ from pathlib import Path
 
 from ee_instruments import hp_436a
 from ee_instruments.check_sensors import SUSPECT, load_checks
+from ee_instruments.cli import add_resource_argument
 from ee_instruments.rf_sensor import (
     HZ_PER_MHZ,
     CalPoint,
@@ -53,12 +54,7 @@ def main(argv: list[str] | None = None) -> int:
         help="the sensor's file, in rf_sensors/sensors/",
     )
     p.add_argument("--mhz", type=float, required=True, help="the signal's frequency")
-    p.add_argument(
-        "--meter",
-        metavar="RESOURCE",
-        default=hp_436a.DEFAULT_RESOURCE,
-        help=f"VISA resource (default {hp_436a.DEFAULT_RESOURCE})",
-    )
+    add_resource_argument(p, "--meter", default=hp_436a.DEFAULT_RESOURCE)
     p.add_argument("--readings", type=int, default=1)
     p.add_argument("--zero", action="store_true", help="zero first, with the RF off")
     p.add_argument(

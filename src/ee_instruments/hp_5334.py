@@ -101,7 +101,7 @@ from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import ClassVar, Self, TypeVar
 
-from ee_instruments.cli import print_errors
+from ee_instruments.cli import add_resource_argument, print_errors, print_identity
 from ee_instruments.scpi import MessageInstrument
 from ee_instruments.tic import (
     FIFTY_OHM,
@@ -846,10 +846,6 @@ ATTENUATION_CHOICES = {str(int(member)): member for member in Attenuation}
 OTHER_INPUT = frozenset({Function.FREQUENCY_C, Function.VOLTAGE})
 
 
-def _identify(counter: HP5334A, args: argparse.Namespace) -> None:
-    print(counter.identity())
-
-
 def _status(counter: HP5334A, args: argparse.Namespace) -> None:
     for name, value in dataclasses.asdict(counter.status()).items():
         print(f"{name}: {value}")
@@ -996,16 +992,11 @@ def main(argv: list[str] | None = None) -> int:
         " the measurement in progress and zeroes a totalize count.",
         epilog=SI_EPILOG,
     )
-    parser.add_argument(
-        "--counter",
-        metavar="RESOURCE",
-        default=DEFAULT_RESOURCE,
-        help=f"VISA resource (default {DEFAULT_RESOURCE})",
-    )
+    add_resource_argument(parser, "--counter", default=DEFAULT_RESOURCE)
     parser.add_argument("--model", choices=sorted(MODELS), default=HP5334A.MODEL)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print what ID answers")
-    verb.set_defaults(act=_identify)
+    verb.set_defaults(act=print_identity)
     verb = verbs.add_parser("status", help="print the status byte's bits")
     verb.set_defaults(act=_status)
     verb = verbs.add_parser(

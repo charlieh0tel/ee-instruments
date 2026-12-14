@@ -34,7 +34,7 @@ import sys
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ee_instruments.cli import print_errors
+from ee_instruments.cli import add_resource_argument, print_errors, print_identity
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -44,7 +44,7 @@ from ee_instruments.scpi import (
     ScpiInstrument,
     keyword,
 )
-from ee_instruments.units import arguments, si_number
+from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 # The bench's tinyGTC: its command port, by the udev rule's symlink.
 DEFAULT_RESOURCE = "ASRL/dev/tty_tinygtc::INSTR"
@@ -331,10 +331,6 @@ class TinyGtc(ScpiInstrument):
         return self.get(OUTLIER_FILTER)
 
 
-def _identify(gtc: TinyGtc, args: argparse.Namespace) -> None:
-    print(gtc.identity())
-
-
 def _status(gtc: TinyGtc, args: argparse.Namespace) -> None:
     for c in COUNTERS:
         state = gtc.counter_state(c)
@@ -362,17 +358,13 @@ def _read(gtc: TinyGtc, args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="A tinyGTC counter, by SCPI on its command port in SCPI"
-        " SERIAL mode."
+        " SERIAL mode.",
+        epilog=SI_EPILOG,
     )
-    parser.add_argument(
-        "--counter",
-        metavar="RESOURCE",
-        default=DEFAULT_RESOURCE,
-        help=f"VISA resource (default {DEFAULT_RESOURCE})",
-    )
+    add_resource_argument(parser, "--counter", default=DEFAULT_RESOURCE)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print *IDN?")
-    verb.set_defaults(act=_identify)
+    verb.set_defaults(act=print_identity)
     verb = verbs.add_parser(
         "status", help="print each counter's settings, the lock and the filter"
     )

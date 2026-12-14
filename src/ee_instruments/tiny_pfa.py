@@ -32,7 +32,7 @@ from typing import Protocol, TextIO
 import serial
 import serial.tools.list_ports
 
-from ee_instruments.units import arguments, si_number
+from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 logger = logging.getLogger(__name__)
 
@@ -459,7 +459,8 @@ def _analyze(args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     parser = argparse.ArgumentParser(
-        description="A tinyPFA phase/frequency analyzer, by its USB serial console."
+        description="A tinyPFA phase/frequency analyzer, by its USB serial console.",
+        epilog=SI_EPILOG,
     )
     parser.add_argument(
         "--port", default=DEFAULT_PORT, help=f"serial port (default {DEFAULT_PORT})"

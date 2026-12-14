@@ -227,7 +227,7 @@ import pyvisa
 from ee_instruments.calibration_file import SavedCalibration
 from ee_instruments.calibration_kit import Kit, StandardType
 from ee_instruments.calibration_kit import parse as parse_kit
-from ee_instruments.cli import print_errors
+from ee_instruments.cli import add_resource_argument, print_errors, print_identity
 from ee_instruments.hpgl import add_grab_arguments, grab
 from ee_instruments.network_analyzer import (
     REVERSE,
@@ -2442,10 +2442,6 @@ def comments(
     ]
 
 
-def _identify(vna: HP8753A, args: argparse.Namespace) -> None:
-    print(vna.identity())
-
-
 def _preset(vna: HP8753A, args: argparse.Namespace) -> None:
     vna.preset()
 
@@ -2871,15 +2867,10 @@ def main(argv: list[str] | None = None) -> int:
         " of the active channel.",
         epilog=SI_EPILOG,
     )
-    parser.add_argument(
-        "--analyzer",
-        metavar="RESOURCE",
-        default=DEFAULT_RESOURCE,
-        help=f"VISA resource (default {DEFAULT_RESOURCE})",
-    )
+    add_resource_argument(parser, "--analyzer", default=DEFAULT_RESOURCE)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the analyzer's IDN? answer")
-    verb.set_defaults(act=_identify)
+    verb.set_defaults(act=print_identity)
     verb = verbs.add_parser(
         "errors",
         help="print the errors queued when opened and since; reading empties the queue",

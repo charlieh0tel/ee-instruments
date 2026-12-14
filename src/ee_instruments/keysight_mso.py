@@ -43,7 +43,7 @@ import numpy.typing as npt
 import pyvisa
 from pyvisa.resources import MessageBasedResource
 
-from ee_instruments.cli import print_errors
+from ee_instruments.cli import add_resource_argument, print_errors, print_identity
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -1571,10 +1571,6 @@ class KeysightMSO(ScpiInstrument):
         return edge
 
 
-def _identify(scope: KeysightMSO, args: argparse.Namespace) -> None:
-    print(scope.identity())
-
-
 def _grab(scope: KeysightMSO, args: argparse.Namespace) -> None:
     png = scope.get_png()
     if args.file is None:
@@ -1595,15 +1591,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="A Keysight InfiniiVision 4000 X-Series oscilloscope, by SCPI."
     )
-    parser.add_argument(
-        "--scope",
-        metavar="RESOURCE",
-        default=DEFAULT_RESOURCE,
-        help=f"VISA resource (default {DEFAULT_RESOURCE})",
-    )
+    add_resource_argument(parser, "--scope", default=DEFAULT_RESOURCE)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the scope's *IDN? answer")
-    verb.set_defaults(act=_identify)
+    verb.set_defaults(act=print_identity)
     verb = verbs.add_parser("errors", help="print and empty the error queue")
     verb.set_defaults(act=print_errors)
     verb = verbs.add_parser("grab", help="write a screenshot, a PNG")
