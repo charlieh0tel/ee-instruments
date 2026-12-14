@@ -400,7 +400,7 @@ def test_a_reading_that_does_not_come_times_out_and_its_late_answer_is_dropped(
     with pytest.raises(TimeoutError, match=query.replace("?", "[?]")):
         read(dmm, timeout_s=30.0)
     assert resource.clears > clears
-    assert "dropped late reply '+9.9E+00'" in caplog.text
+    assert "dropped stale output '+9.9E+00'" in caplog.text
     assert resource.timeout == Dmm.TIMEOUT_S * 1000
     # The next query gets its own answer, and no error is left for a set().
     assert dmm.trigger_state().count == 1
