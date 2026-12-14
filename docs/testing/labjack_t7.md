@@ -20,6 +20,9 @@ inputs.
 - `configure_ain()` and `read_ain()` on AIN0 and AIN15: range 1 V,
   resolution index 12 and settling 50000 us; AIN0 differential with AIN1;
   each channel then set back to its defaults.
+- `configure-ain` with one option: AIN0 `--settling 500`, then
+  `--range 1`, then no option, left range 1 V and settling 500 us, the
+  others unchanged.
 - `calibration()` and `dump-calibration`: the 164 bytes at flash
   0x3C4000, read 26 registers at a time after setting the pointer, are
   big-endian floats; every slope, center and offset is near its nominal

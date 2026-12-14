@@ -129,14 +129,26 @@ def test_configure_ain_writes_each_setting_once_and_reads_nothing_back(
     assert len(fake.requests) == reads + len(fake.writes)
 
 
-def test_configure_ain_defaults_are_the_devices(fake: FakeT7, t7: LabJackT7) -> None:
-    t7.configure_ain(AinConfig(channel=13))
+def test_configure_ain_writes_only_the_settings_given(
+    fake: FakeT7, t7: LabJackT7
+) -> None:
+    t7.configure_ain(AinConfig(channel=13, range=AinRange.V1))
+    t7.configure_ain(AinConfig(channel=13, settling_us=0))
+    t7.configure_ain(AinConfig(channel=13, negative_channel=199, resolution_index=0))
     assert fake.writes == [
-        (AIN_NEGATIVE_CH + 13, (199,)),
-        (AIN_RANGE + 26, float_words(10)),
-        (AIN_RESOLUTION_INDEX + 13, (0,)),
+        (AIN_RANGE + 26, float_words(1)),
         (AIN_SETTLING_US + 26, float_words(0)),
+        (AIN_NEGATIVE_CH + 13, (199,)),
+        (AIN_RESOLUTION_INDEX + 13, (0,)),
     ]
+
+
+def test_configure_ain_with_nothing_given_writes_nothing(
+    fake: FakeT7, t7: LabJackT7
+) -> None:
+    t7.configure_ain(AinConfig(channel=13))
+    assert fake.writes == []
+    assert fake.requests == []
 
 
 @pytest.mark.parametrize(
@@ -248,12 +260,10 @@ def test_the_commands_verbs(
     )
     assert main(["--host", "t7", "write-register", "AIN0_NEGATIVE_CH", "0xc7"]) == 0
     assert main(["--host", "t7", "configure-ain", "4", "--range", "0.1"]) == 0
+    assert main(["--host", "t7", "configure-ain", "4"]) == 0
     assert on_fake.writes == [
         (AIN_NEGATIVE_CH, (199,)),
-        (AIN_NEGATIVE_CH + 4, (199,)),
         (AIN_RANGE + 8, float_words(0.1)),
-        (AIN_RESOLUTION_INDEX + 4, (0,)),
-        (AIN_SETTLING_US + 8, float_words(0)),
     ]
 
 
