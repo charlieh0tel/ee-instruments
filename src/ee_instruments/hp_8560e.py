@@ -224,6 +224,7 @@ from ee_instruments import (
     generators,
     hp_436a,
     hp_8560e_flatness,
+    memory_dump,
     phase_noise,
     phase_noise_file,
 )
@@ -513,8 +514,8 @@ PROGRAM_ROM = range(0x180000)
 # The memory read_memory() reads: elsewhere are device registers, where a
 # read may do something.
 READABLE_MEMORY = (PROGRAM_ROM, CONFIGURATION_MEMORY)
-# Bytes dump-rom reads and writes at a time, so that a dump cut short
-# resumes near where it stopped.
+# Bytes dump-cal and dump-rom read at a time; dump-rom writes each, so that
+# a dump cut short resumes near where it stopped.
 ROM_CHUNK = 4096
 # Where measure-flatness and reduce-flatness write unless told: the
 # repository's cal_backups/.
@@ -1845,24 +1846,32 @@ def _restorestate(analyzer: HP8560E, args: argparse.Namespace) -> None:
     print("set; store RLCAL at the front panel: CAL, REF LVL ADJ, STORE REF LVL")
 
 
+def _dump(
+    analyzer: HP8560E, file: Path, memory: range, name: str, *, resume: bool
+) -> None:
+    """`memory` into `file` (memory_dump.dump())."""
+    memory_dump.dump(
+        file,
+        lambda offsets: analyzer.read_memory(memory[offsets.start : offsets.stop]),
+        name=name,
+        units=len(memory),
+        chunk=ROM_CHUNK,
+        resume=resume,
+    )
+
+
 def _dumpcal(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """The configuration memory, which holds the calibration constants."""
-    args.file.write_bytes(analyzer.read_memory(CONFIGURATION_MEMORY))
+    _dump(
+        analyzer, args.file, CONFIGURATION_MEMORY, "configuration memory", resume=False
+    )
 
 
 def _dumprom(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """The program ROM, appended to the file a chunk at a time: a file
     already there is taken for the start of the dump, and the rest is
     read."""
-    done = args.file.stat().st_size if args.file.exists() else 0
-    if done > len(PROGRAM_ROM):
-        raise ValueError(f"{args.file} is longer than the ROM")
-    with args.file.open("ab") as file:
-        for start in range(PROGRAM_ROM.start + done, PROGRAM_ROM.stop, ROM_CHUNK):
-            stop = min(start + ROM_CHUNK, PROGRAM_ROM.stop)
-            file.write(analyzer.read_memory(range(start, stop)))
-            file.flush()
-            print(f"{stop:#08x} of {PROGRAM_ROM.stop:#08x}", file=sys.stderr)
+    _dump(analyzer, args.file, PROGRAM_ROM, "program ROM", resume=True)
 
 
 def _grab(analyzer: HP8560E, args: argparse.Namespace) -> None:

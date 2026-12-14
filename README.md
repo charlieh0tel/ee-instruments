@@ -90,6 +90,8 @@ to check is in `docs/testing/<module>.md`.
   by SCPI
 - **keysight_mso** -- Keysight InfiniiVision 4000 X-Series oscilloscope, by
   SCPI; command `keysight_mso`
+- **memory_dump** -- an instrument's memory dumped to a file a chunk at a
+  time, for the dump verbs
 - **network_analyzer** -- `NetworkAnalyzer`, the interface of the vector
   network analyzers
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
@@ -285,6 +287,8 @@ trigger window is derived, what was verified on the scope) and
     `uv run hp_8560e dump-cal cal_backups/8560E_SN<serial>_<yyyymmdd>_eerom.bin`
   - `dump-rom FILE` writes the firmware; it takes hours, and resumes a
     file already there
+  - Each dump prints its progress to stderr, then the file's size and
+    SHA-256; `dump-cal` writes the file only once the read is done
   - With an HP 85620A mass memory module fitted: `catalog` prints what
     its memory stores (functions, variables, traces, limit lines), each
     with its bytes, and the bytes free, or with `--card` what its memory
