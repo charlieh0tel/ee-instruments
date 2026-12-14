@@ -732,6 +732,10 @@ TEXT_CHARACTERS = frozenset(map(chr, range(0x20, 0x7F))) | {"\r", "\n"}
 # What a statement must not start with: the module's firmware is reported
 # to run past a table for it.
 UNSAFE_START = ")"
+# Undocumented commands that change calibration memory, or the serial
+# number or ID, and that a function must not hold anywhere, in a string
+# too: ZRDWR with a value, ZET, ZENTID and ZENTSER.  ZRDWR? reads.
+UNSAFE_COMMAND = re.compile(r"\b(?:ZRDWR(?!\s*\?)|ZET|ZENTID|ZENTSER)\b", re.IGNORECASE)
 # What can separate statements (p. 4-17), and so come before one.
 STATEMENT_SEPARATORS = " ,\r\n"
 # A function's name (p. 4-20).
@@ -869,9 +873,9 @@ def _delimiter(function: Function) -> str:
 def check_function(function: Function) -> None:
     """Raises ValueError for a function that is not sent: a name that is
     none (p. 4-20), an empty text, a character outside TEXT_CHARACTERS, a
-    text that cannot be delimited, or a statement that starts with
-    UNSAFE_START.  A statement is taken to start after each terminator,
-    one in a string too."""
+    text that cannot be delimited, a statement that starts with
+    UNSAFE_START, or an UNSAFE_COMMAND anywhere.  A statement is taken to
+    start after each terminator, one in a string too."""
     name, text = function.name, function.text
     if FUNCTION_NAME.fullmatch(name) is None:
         raise ValueError(
@@ -882,6 +886,11 @@ def check_function(function: Function) -> None:
     if strange := sorted(set(text) - TEXT_CHARACTERS):
         raise ValueError(f"{name}: its text has {strange!r}, not sent")
     _delimiter(function)
+    if (unsafe := UNSAFE_COMMAND.search(text)) is not None:
+        raise ValueError(
+            f"{name}: its text has {unsafe.group()}, which changes the"
+            " analyzer's memory, not sent"
+        )
     for number, statement in enumerate(text.split(TERMINATOR), start=1):
         if statement.lstrip(STATEMENT_SEPARATORS).startswith(UNSAFE_START):
             raise ValueError(

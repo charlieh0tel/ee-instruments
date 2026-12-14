@@ -1766,6 +1766,11 @@ def test_a_text_is_delimited_by_what_it_has_not_got(text: str, delimiter: str) -
         ("A", "IP;\r\n )TS;", "statement 2 starts with"),
         ("A", "IP;,)", "statement 2 starts with"),
         ("A", "TEXT %a;)%;", "statement 2 starts with"),
+        ("A", "ZSETADDR 0;ZRDWR 0;", "ZRDWR, which changes"),
+        ("A", "IF A,GT,B THEN zrdwr 1;ENDIF;", "zrdwr, which changes"),
+        ("A", "IP;ZET;", "ZET, which changes"),
+        ("A", "ZENTID 8560E;", "ZENTID, which changes"),
+        ("A", "TEXT %ZENTSER 1%;", "ZENTSER, which changes"),
     ],
 )
 def test_a_function_that_is_not_sent_is_refused(
@@ -1784,6 +1789,11 @@ def test_a_function_that_is_not_sent_is_refused(
 
 @pytest.mark.parametrize("text", ["IP;(A);", "TEXT %a)%;", "IF A,GT,(B) THEN;", ";"])
 def test_a_parenthesis_that_starts_no_statement_is_sent(text: str) -> None:
+    check_function(Function(name="A", text=text))
+
+
+@pytest.mark.parametrize("text", ["ZSETADDR 0;ZRDWR?;", "ZRDWR ?;", "ZETA;", "XZET;"])
+def test_a_memory_read_or_a_longer_name_is_sent(text: str) -> None:
     check_function(Function(name="A", text=text))
 
 
