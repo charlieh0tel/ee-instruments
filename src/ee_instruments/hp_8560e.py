@@ -2505,7 +2505,9 @@ def main(argv: list[str] | None = None) -> int:
         metavar="DB",
         help="default: the least that keeps the carrier at"
         f" {phase_noise.MAX_MIXER_DBM:g} dBm or less at the mixer; one that"
-        " does not is refused",
+        " does not is refused, and below"
+        f" {phase_noise.MIN_ATTENUATION_DB} dB one that puts anything in the"
+        " band above that",
     )
     verb.add_argument(
         "--integrate",

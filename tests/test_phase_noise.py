@@ -195,6 +195,9 @@ class FakeSource(Fake8560E):
         self.chance: random.Random | None = None
         # How many sweeps of the decade set have been taken.
         self.swept = 0
+        # What a peak-detected sweep from 0 Hz reads, dBm: the LO's
+        # feedthrough as the bench's 8560E reads it at 10 dB, then noise.
+        self.band = [-22.7] + [-90.0] * (TRACE_POINTS - 1)
         self.answers.update({"AUNITS?": "DBM", "ST?": "1", "SER?": SERIAL})
         self.answers["REV?"] = "971024"
 
@@ -231,6 +234,9 @@ class FakeSource(Fake8560E):
                 self.carriers.pop(0)
             if len(self.levels) > 1:
                 self.levels.pop(0)
+        # Only the band sweep starts at 0 Hz.
+        if command == "TS" and float(self.answers["FA?"]) == 0.0:
+            self.answers["TRA?"] = ",".join(f"{p:.2f}" for p in self.band)
         if command == "TS" and self.answers.get("DET?") == "SMP":
             self.answers["ST?"] = self.sweep_times[0]
             if len(self.sweep_times) > 1:
@@ -1443,7 +1449,37 @@ def test_0_db_given_is_used_for_a_carrier_the_mixer_takes() -> None:
     assert measured.attenuation_dB == 0
     first = resource.written.index("AT 0DB;")
     assert "AT AUTO;" in resource.written[:first]
-    assert resource.written[:first].count("AT 10DB;") == 3
+    # Three search sweeps, then the band's.
+    assert resource.written[:first].count("AT 10DB;") == 4
+    assert "FA 0.0HZ;" in resource.written[:first]
+
+
+def test_0_db_is_refused_for_a_strong_signal_anywhere_in_the_band() -> None:
+    resource = FakeSource()
+    resource.band[300] = -9.5
+    spectrum, resource = source(resource)
+    with pytest.raises(ValueError, match="-9.5 dBm at 1450000000 Hz at -9.5 dBm"):
+        phase_noise.measure(
+            spectrum,
+            NOISE,
+            carrier_hz=CARRIER_HZ,
+            max_offset_hz=1e3,
+            attenuation_dB=0,
+        )
+    assert "AT 0DB;" not in resource.written
+    # The band was swept whole, peak detected, at 10 dB.
+    band = resource.written.index("FA 0.0HZ;")
+    assert {"FB 2900000000.0HZ;", "DET POS;", "AT 10DB;"} <= set(
+        resource.written[band:]
+    )
+
+
+def test_the_band_is_not_swept_for_10_db_or_more() -> None:
+    spectrum, resource = source()
+    phase_noise.measure(
+        spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=1e3, attenuation_dB=10
+    )
+    assert "FA 0.0HZ;" not in resource.written
 
 
 def test_an_attenuation_given_too_little_for_the_carrier_is_refused() -> None:
