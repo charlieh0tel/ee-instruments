@@ -519,16 +519,22 @@ class AnalyzerNoise:
                 return at(low) + along * (at(high) - at(low))
         return None
 
+    def displayed_dBm_Hz(self, tuned_hz: float) -> float:
+        """The displayed average noise with the analyzer tuned to a
+        frequency and no attenuation, as this measurement would read it: in
+        dBm in 1 Hz, corrected as a reading is."""
+        for least_hz, displayed in self.displayed_noise_dBm:
+            if tuned_hz >= least_hz:
+                correction = self.correction_dB(self.displayed_noise_bandwidth_hz)
+                return displayed + correction
+        raise ValueError(f"no displayed noise for {tuned_hz} Hz")
+
     def broadband_dBc_Hz(
         self, *, tuned_hz: float, carrier_dBm: float, attenuation_dB: float
     ) -> float:
         """The displayed average noise with the analyzer tuned to a
         frequency, as this measurement would read it, against the carrier."""
-        for least_hz, displayed in self.displayed_noise_dBm:
-            if tuned_hz >= least_hz:
-                correction = self.correction_dB(self.displayed_noise_bandwidth_hz)
-                return displayed + attenuation_dB - carrier_dBm + correction
-        raise ValueError(f"no displayed noise for {tuned_hz} Hz")
+        return self.displayed_dBm_Hz(tuned_hz) + attenuation_dB - carrier_dBm
 
     def own_dBc_Hz(
         self,
