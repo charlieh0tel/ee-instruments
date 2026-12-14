@@ -21,3 +21,21 @@ and nothing on the inputs.
 - `calibrate ?` does not print help: it answered `shift=52 (110 of 110)`.
 - With no antenna the lock state is `UNL`.
 - The SD card had no TDC correction table (`tdc_self.tdc`, `tdc_corr.tdc`).
+
+## SCPI ONLY (USBTMC)
+
+Tried once, through pyvisa-py 0.8.1 at
+`USB0::1155::22337::07D49415::0::INSTR` (0483:5741).  The kernel's usbtmc
+driver binds to it; pyvisa-py detaches it.
+
+- `*IDN?`, `SYST:ERR?` and `counter_state()` work.
+- pyvisa-py sends no device clear on USB: open() logs that.
+- `readings()` with no signal failed with pyvisa-py's `ValueError`
+  (`[Errno 110] Operation timed out`), not `TimeoutError`, so it did not
+  drop the late answer.  That answer, `9.91e37`, came ahead of the next
+  query's, in the same transfer.
+- USBTMC `INITIATE_CLEAR`, `CHECK_CLEAR_STATUS` and clearing the bulk-OUT
+  halt, sent by hand: each answered success, idle or with a reading
+  pending, and the unit went on answering.  With a reading pending it did
+  not end it: queries failed until the reading was done, about 25 s after
+  it was asked for, and then its `9.91e37` came first.
