@@ -474,6 +474,18 @@ trigger window is derived, what was verified on the scope) and
     the band is swept first, and refused if anything in it would be
     above -10 dBm at the mixer:
     `uv run hp_8560e measure-danl noise_floors/8560E_SN<serial>_<yyyymmdd>_danl.json`
+  - `plot-danl FILE PICTURE` draws a `measure-danl` file as a .png or
+    .svg (the `plot` extra), written over a file there but not over
+    `FILE`; the analyzer is not opened.  On the left, the noise against
+    frequency, a line for each resolution bandwidth, at one reference
+    level (`--reference-level DBM`, the lowest measured), with the
+    specified displayed noise of the analyzer's serial number; on the
+    right, the noise against the reference level (the level at the mixer
+    if the file's attenuation is not 0), the mean in dB over frequency.
+    A reading clipped or of a residual line is a bound and drawn hollow,
+    and so is a mean with any such reading in it, an upper bound of the
+    mean:
+    `uv run hp_8560e plot-danl noise_floors/8560E_SN3517A01898_20261214_danl.json danl.png`
   - `measure-flatness --siggen NAME --sensor FILE` reads the
     configuration memory, measures the flatness at the 8560E's 88
     frequencies (2 MHz to 2.89 GHz) against a 436A through a power

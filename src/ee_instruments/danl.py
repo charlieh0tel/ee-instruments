@@ -90,6 +90,19 @@ not.  Below the first point, above the last, or through a bandwidth not
 measured, the specified holds.  `covers()` says whether a range of tuned
 frequencies, through a bandwidth and at a reference level at the mixer,
 is all within the measured.
+
+# Plot
+
+`plot()` draws a measurement as `phase_noise.plot()` draws a run, needing
+the same extra.  On the left, the noise against the tuned frequency, a
+line for each resolution bandwidth, at one reference level, with the
+specified displayed noise.  On the right, the noise against the
+reference level, or the level at the mixer with attenuation, the mean in
+dB over the frequencies for each bandwidth.  A reading clipped or of a
+residual line is a bound, the noise at or below it, and drawn hollow.
+So is a mean of readings any of which is a bound: each reading is at or
+above its noise, so the mean is at or above theirs, the bound
+conservative as the lookup's is.
 """
 
 import dataclasses
@@ -100,6 +113,7 @@ import operator
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from ee_instruments import phase_noise
 from ee_instruments.phase_noise import AnalyzerNoise, MeasuredDisplayedNoise
@@ -147,6 +161,15 @@ HARMONIC_CLEARANCE_SPANS = 3.0
 # read again, in its sweep's span: the marker averages the trace points
 # within about 0.03 of it, so the line is clear of them.
 RESIDUAL_RETRY_SPANS = 0.25
+# A plot's size in inches, two panels side by side.
+PLOT_SIZE_IN = (13.0, 5.5)
+# How far apart the plot's right panel draws the bandwidths' marks at one
+# level, dB, so that they do not hide one another.
+PLOT_DODGE_DB = 0.6
+# A mark's size on the plot, points.
+PLOT_MARK_SIZE = 6.0
+# What separates the model from the options in an analyzer's identity.
+IDENTITY_SEPARATOR = ","
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -581,3 +604,136 @@ def _read_at(
         bounded=noise.clipped(averaged, reference_level_dBm),
         residual=not lines.isdisjoint(indexes),
     )
+
+
+def _bandwidth_text(bandwidth_hz: float) -> str:
+    """A resolution bandwidth as the plot's legend names it."""
+    return f"{phase_noise.si_text(bandwidth_hz, 'Hz')} RBW"
+
+
+def plot(
+    measured: Danl,
+    path: Path,
+    *,
+    noise: AnalyzerNoise,
+    reference_level_dBm: float | None = None,
+) -> None:
+    """Draw a measurement as a .png or .svg, the left panel at a reference
+    level measured, the lowest unless given, with `noise`'s specified
+    displayed noise.  Raises as `phase_noise.check_plot()` does, and
+    ValueError for a reference level not measured."""
+    phase_noise.check_plot(path)
+    settings = measured.settings
+    levels = settings.reference_levels_dBm
+    level_dBm = levels[0] if reference_level_dBm is None else reference_level_dBm
+    if level_dBm not in levels:
+        measured_text = ", ".join(f"{level:g}" for level in levels)
+        raise ValueError(
+            f"reference level {level_dBm:g} dBm not measured: {measured_text}"
+        )
+    from matplotlib.figure import Figure  # noqa: PLC0415
+
+    figure = Figure(figsize=PLOT_SIZE_IN, layout="constrained")
+    left, right = figure.subplots(1, 2)
+    frequencies = [point.frequency_hz for point in measured.points]
+    at_level = levels.index(level_dBm)
+    attenuated = settings.attenuation_dB != 0
+    along = mixer_levels_dBm(measured) if attenuated else levels
+    bandwidths = settings.resolution_bandwidths_hz
+    for at, bandwidth_hz in enumerate(bandwidths):
+        color = f"C{at % phase_noise.PLOT_COLORS}"
+        label = _bandwidth_text(bandwidth_hz)
+        # Each point's readings through the bandwidth, and whether each is
+        # a bound, by reference level.
+        rows = [point.noise_dBm_Hz[at] for point in measured.points]
+        bounds = [
+            [a or b for a, b in zip(bounded, residual, strict=True)]
+            for bounded, residual in zip(
+                (point.bounded[at] for point in measured.points),
+                (point.residual[at] for point in measured.points),
+                strict=True,
+            )
+        ]
+        left.plot(
+            frequencies,
+            [row[at_level] for row in rows],
+            color=color,
+            label=label,
+        )
+        means = [
+            sum(row[level] for row in rows) / len(rows) for level in range(len(levels))
+        ]
+        dodged = [
+            level + (at - (len(bandwidths) - 1) / 2) * PLOT_DODGE_DB for level in along
+        ]
+        right.plot(dodged, means, color=color, label=label)
+        for axes, xs, ys, bound in (
+            (
+                left,
+                frequencies,
+                [row[at_level] for row in rows],
+                [bound[at_level] for bound in bounds],
+            ),
+            (
+                right,
+                dodged,
+                means,
+                [any(bound[level] for bound in bounds) for level in range(len(levels))],
+            ),
+        ):
+            for hollow in (False, True):
+                marked = [
+                    (x, y) for x, y, b in zip(xs, ys, bound, strict=True) if b is hollow
+                ]
+                if marked:
+                    axes.plot(
+                        *zip(*marked, strict=True),
+                        linestyle="none",
+                        marker="o",
+                        markersize=PLOT_MARK_SIZE,
+                        color=color,
+                        markerfacecolor="none" if hollow else color,
+                    )
+    specified = dataclasses.replace(noise, measured=None)
+    steps_hz = sorted(
+        {frequencies[0], frequencies[-1]}
+        | {
+            from_hz
+            for from_hz, _ in specified.displayed_noise_dBm
+            if frequencies[0] < from_hz < frequencies[-1]
+        }
+    )
+    left.plot(
+        steps_hz,
+        [specified.displayed_dBm_Hz(step_hz) for step_hz in steps_hz],
+        drawstyle="steps-post",
+        color=phase_noise.PLOT_ANALYZER_COLOR,
+        linestyle=":",
+        linewidth=phase_noise.PLOT_ANALYZER_WIDTH,
+        label="specified",
+    )
+    level_name = "Mixer level" if attenuated else "Reference level"
+    left.set_xscale("log")
+    left.set_xlabel("Frequency (Hz)")
+    left.set_ylabel("Displayed noise (dBm/Hz)")
+    left.set_title(
+        f"By frequency, at a reference level of {level_dBm:g} dBm,"
+        f" {settings.attenuation_dB} dB of attenuation",
+        fontsize="medium",
+    )
+    right.set_xlabel(f"{level_name} (dBm)")
+    right.set_ylabel("Displayed noise, mean over frequency (dBm/Hz)")
+    right.set_title(
+        f"By {level_name.lower()}; hollow: a bound, clipped or of a residual line",
+        fontsize="medium",
+    )
+    for axes in (left, right):
+        axes.grid(visible=True, which="major", color="0.6")
+        axes.grid(visible=True, which="minor", color="0.85")
+        axes.legend(fontsize="small", loc="upper left")
+    model = measured.identity.split(IDENTITY_SEPARATOR)[0]
+    figure.suptitle(
+        f"Displayed average noise; {model}, serial number {measured.serial_number};"
+        f" {measured.when.isoformat(sep=' ', timespec='seconds')}"
+    )
+    phase_noise.save_plot(figure, path)
