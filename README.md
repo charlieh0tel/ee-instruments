@@ -442,10 +442,10 @@ trigger window is derived, what was verified on the scope) and
   - `measure-danl FILE`, the input terminated, presets and reads the
     noise marker, in 1 Hz, at each frequency of a grid (`--start HZ`,
     100 kHz or a span of the widest bandwidth; `--stop HZ`, the top of
-    the band less half that span; `--points-per-decade N`, 10), each
-    moved off the 10 MHz reference's harmonics, where the analyzer shows
-    residual lines of its own, by 3 spans of the widest bandwidth or 5 MHz
-    if less, through each resolution bandwidth (`--rbws HZ,...`, those
+    the band less half that span; `--points-per-decade N`, 3, about 35
+    to 40 minutes), each moved off the 10 MHz reference's harmonics,
+    where the analyzer shows residual lines of its own, by 3 spans of the
+    widest bandwidth or 5 MHz if less, through each resolution bandwidth (`--rbws HZ,...`, those
     `measure-phase-noise` sweeps its decades with: 10, 100, 300, 3k and
     30k) and at each reference level (`--reference-levels DBM,...`,
     -60,-50,-40,-30,-20,-10), each in a sweep 100 resolution bandwidths
