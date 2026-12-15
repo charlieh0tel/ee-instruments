@@ -202,7 +202,8 @@ they include the analyzer's own noise.
 `plot()` draws a `Run`, or several over one another, as a PNG or an SVG,
 with the analyzer's own noise as two lines: its specified noise sidebands
 over the offsets they are specified at, and its displayed noise where each
-offset is tuned against the carrier at the run's attenuation: specified, or
+offset is tuned against the carrier as found before each decade, at the
+run's attenuation: specified, or
 as the `AnalyzerNoise` given has it measured, which the legend names by the
 run's `measured_noise`.  It
 needs matplotlib, which is in the `plot` extra (`uv sync --extra plot`);
@@ -1935,9 +1936,10 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
     joins show and broken where a point has no noise value, and each
     flagged point marked.  The analyzer's own noise, `noise`, is two gray
     lines, as the first run has them: its specified noise sidebands,
-    dashed, over the offsets they are specified at, and its specified
-    displayed noise where each offset is tuned, against the carrier at the
-    run's attenuation, dotted, across the plot.  The legend is under the
+    dashed, over the offsets they are specified at, and its displayed
+    noise where each offset is tuned, against the carrier as found before
+    the offset's decade, through its bandwidth, at its reference level and
+    at the run's attenuation, dotted, across the plot.  The legend is under the
     plot, clear of it.  One run alone has its label, carrier, analyzer and
     date in the title and its integrated range shaded, with the integrals;
     several are told apart in the legend, by label, or without one carrier,
@@ -2031,14 +2033,21 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
     high_hz = 10.0 ** math.ceil(math.log10(max(p.offset_hz for p in drawn)))
     # The plot's ends and each offset where the displayed noise steps:
     # where the specified does, where each frequency measured starts and
-    # just after the last, and where each decade, of its own bandwidth and
-    # reference level, starts.
+    # just after the last, against each decade's carrier, and where each
+    # decade, of its own carrier, bandwidth and reference level, starts.
     tuned_hz = [least_hz for least_hz, _ in noise.displayed_noise_dBm]
     if noise.measured is not None:
         measured_hz = noise.measured.frequencies_hz
         tuned_hz += [*measured_hz, math.nextafter(measured_hz[-1], math.inf)]
+    carriers_hz = {carrier.frequency_hz} | {
+        decade.carrier.frequency_hz for decade in first.measurement.decades
+    }
     starts_hz = [
-        *(frequency_hz - carrier.frequency_hz for frequency_hz in tuned_hz),
+        *(
+            frequency_hz - carrier_hz
+            for frequency_hz in tuned_hz
+            for carrier_hz in carriers_hz
+        ),
         *(decade.offset_hz for decade in first.measurement.decades),
     ]
     steps_hz = sorted(
@@ -2049,8 +2058,8 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
         steps_hz,
         [
             noise.broadband_dBc_Hz(
-                tuned_hz=carrier.frequency_hz + offset_hz,
-                carrier_dBm=carrier.level_dBm,
+                tuned_hz=against.frequency_hz + offset_hz,
+                carrier_dBm=against.level_dBm,
                 attenuation_dB=attenuation_dB,
                 resolution_bandwidth_hz=(
                     None if decade is None else decade.resolution_bandwidth_hz
@@ -2061,6 +2070,7 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
             )
             for offset_hz in steps_hz
             for decade in [decade_of(first.measurement, offset_hz)]
+            for against in [carrier if decade is None else decade.carrier]
         ],
         drawstyle="steps-post",
         color=PLOT_ANALYZER_COLOR,

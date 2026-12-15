@@ -10,7 +10,9 @@ import xml.etree.ElementTree
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
+import matplotlib.axes
 import pytest
 import pyvisa
 from fake_hp_8560e import RESOURCE, Fake8560E
@@ -1959,6 +1961,46 @@ def test_reflag_changes_the_analyzer_noise_and_its_flags_and_nothing_else() -> N
         Flag.ANALYZER_NOISE in a.flags and Flag.ANALYZER_NOISE not in b.flags
         for b, a in changed
     )
+
+
+def test_the_plots_displayed_noise_is_against_each_decades_carrier(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The carrier 3 dB down and 1 kHz up before the last decade: the
+    dotted line there is 3 dB up, as its points' flags are."""
+    run = flagged_run(NOISE, 15)
+    *before, last = run.measurement.decades
+    moved = Carrier(frequency_hz=CARRIER_HZ + 1e3, level_dBm=-13.0)
+    run = dataclasses.replace(
+        run,
+        measurement=dataclasses.replace(
+            run.measurement,
+            decades=(*before, dataclasses.replace(last, carrier=moved)),
+        ),
+    )
+    lines: list[tuple[list[float], list[float]]] = []
+    drawn = matplotlib.axes.Axes.plot
+
+    def plot(self: matplotlib.axes.Axes, *args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("linestyle") == ":":
+            lines.append((list(args[0]), list(args[1])))
+        return drawn(self, *args, **kwargs)
+
+    monkeypatch.setattr(matplotlib.axes.Axes, "plot", plot)
+    phase_noise.plot([run], tmp_path / "plot.svg", noise=NOISE)
+    [(offsets, levels)] = lines
+    for offset_hz, level in zip(offsets, levels, strict=True):
+        decade = phase_noise.decade_of(run.measurement, offset_hz)
+        assert decade is not None
+        against = decade.carrier
+        assert level == pytest.approx(
+            NOISE.broadband_dBc_Hz(
+                tuned_hz=against.frequency_hz + offset_hz,
+                carrier_dBm=against.level_dBm,
+                attenuation_dB=run.measurement.attenuation_dB,
+            )
+        )
+    assert any(o >= last.offset_hz for o in offsets[:-1])
 
 
 def test_reflag_refuses_a_run_without_decades() -> None:
