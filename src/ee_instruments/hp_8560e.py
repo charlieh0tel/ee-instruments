@@ -235,7 +235,6 @@ from collections.abc import (
     Iterable,
     Iterator,
     Mapping,
-    Sequence,
 )
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -2067,26 +2066,27 @@ def _analyzer_noise(
 
 
 def _warn_uncovered(
-    measured: danl.Danl | None, decades: Sequence[phase_noise.Decade]
+    measured: danl.Danl | None, measurement: phase_noise.PhaseNoise
 ) -> None:
     """Warn on stderr of each decade tuned, through a resolution bandwidth
-    or at a reference level, outside a DANL file's, where the specified
-    displayed noise is taken."""
+    or at a reference level at the mixer, outside a DANL file's, where the
+    specified displayed noise is taken."""
     if measured is None:
         return
     first, last = measured.points[0], measured.points[-1]
-    highest = measured.settings.reference_levels_dBm[-1]
-    for decade in decades:
+    highest = danl.mixer_levels_dBm(measured)[-1]
+    for decade in measurement.decades:
         low_hz = decade.carrier.frequency_hz + decade.offset_hz
         high_hz = low_hz + decade.offset_hz * (phase_noise.DECADE - 1)
         level = decade.reference_level_dBm
+        mixer = phase_noise.mixer_level_dBm(level, measurement.attenuation_dB)
         bandwidth_hz = decade.resolution_bandwidth_hz
         if not danl.covers(
             measured,
             low_hz=low_hz,
             high_hz=high_hz,
             resolution_bandwidth_hz=bandwidth_hz,
-            reference_level_dBm=level,
+            mixer_level_dBm=mixer,
         ):
             bandwidths = ",".join(
                 f"{measured_hz:g}"
@@ -2095,10 +2095,11 @@ def _warn_uncovered(
             print(
                 f"warning: the decade from {decade.offset_hz:g} Hz, tuned to"
                 f" {low_hz:.1f} to {high_hz:.1f} Hz through {bandwidth_hz:g} Hz"
-                f" at a reference level of {level:g} dBm, is not all within the"
-                f" displayed noise measured from {first.frequency_hz:g} to"
-                f" {last.frequency_hz:g} Hz through {bandwidths} Hz at up to"
-                f" {highest:g} dBm: the specified is taken outside it",
+                f" at a reference level of {level:g} dBm, {mixer:g} dBm at the"
+                f" mixer, is not all within the displayed noise measured from"
+                f" {first.frequency_hz:g} to {last.frequency_hz:g} Hz through"
+                f" {bandwidths} Hz at up to {highest:g} dBm at the mixer: the"
+                " specified is taken outside it",
                 file=sys.stderr,
             )
 
@@ -2141,7 +2142,7 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     )
     if measured_noise is not None:
         print(f"the analyzer's displayed noise: {_noise_text(measured_noise)}")
-        _warn_uncovered(args.measured, measurement.decades)
+        _warn_uncovered(args.measured, measurement)
     if measurement.attenuation_dB != 0:
         print(
             f"warning: {measurement.attenuation_dB} dB of attenuation, not 0:"
@@ -2242,7 +2243,7 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             run = dataclasses.replace(
                 phase_noise.reduce_run(run, noise), measured_noise=measured_noise
             )
-        _warn_uncovered(measured, run.measurement.decades)
+        _warn_uncovered(measured, run.measurement)
         if label is not None:
             run = dataclasses.replace(run, label=label)
         if args.integrate is not None:

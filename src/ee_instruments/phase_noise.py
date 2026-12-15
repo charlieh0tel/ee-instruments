@@ -447,21 +447,28 @@ class Filter:
         return -DB_PER_LOG10 * self.poles * math.log10(1.0 + pole * squared)
 
 
+def mixer_level_dBm(reference_level_dBm: float, attenuation_dB: float) -> float:
+    """A reference level at the mixer: less the attenuation."""
+    return reference_level_dBm - attenuation_dB
+
+
 @dataclass(frozen=True, kw_only=True)
 class MeasuredDisplayedNoise:
     """An analyzer's displayed noise as measured, its input terminated, on a
     grid of tuned frequencies, of resolution bandwidths and of reference
     levels (`danl`): dBm in 1 Hz with no attenuation, corrected as a reading
-    is."""
+    is.  The reference level sets the IF gain against the signal at the
+    mixer, so a level of the grid is the reference level less the
+    attenuation it was measured with: the reference level at the mixer."""
 
     # By rising frequency, Hz.
     frequencies_hz: tuple[float, ...]
     # By rising bandwidth, Hz.
     resolution_bandwidths_hz: tuple[float, ...]
-    # By rising level, dBm.
-    reference_levels_dBm: tuple[float, ...]
+    # By rising level, dBm: each reference level less the attenuation.
+    mixer_levels_dBm: tuple[float, ...]
     # At each frequency, in their order, through each bandwidth, in theirs,
-    # the noise at each reference level, in theirs.
+    # the noise at each level, in theirs.
     noise_dBm_Hz: tuple[tuple[tuple[float, ...], ...], ...]
 
     def dBm_Hz(
@@ -469,14 +476,14 @@ class MeasuredDisplayedNoise:
         tuned_hz: float,
         *,
         resolution_bandwidth_hz: float,
-        reference_level_dBm: float,
+        mixer_level_dBm: float,
     ) -> float | None:
         """The noise at a tuned frequency, through a resolution bandwidth and
-        at a reference level: that of the nearest frequency at or below it,
-        of the bandwidth, and of the least reference level at or above it,
-        which reads the higher noise.  None for a frequency below the first
-        or above the last, a bandwidth not measured, or a reference level
-        above the highest."""
+        at a reference level at the mixer: that of the nearest frequency at
+        or below it, of the bandwidth, and of the least level at or above
+        it, which reads the higher noise.  None for a frequency below the
+        first or above the last, a bandwidth not measured, or a level above
+        the highest."""
         frequencies = self.frequencies_hz
         if not frequencies[0] <= tuned_hz <= frequencies[-1]:
             return None
@@ -486,8 +493,8 @@ class MeasuredDisplayedNoise:
         column = next(
             (
                 at
-                for at, level in enumerate(self.reference_levels_dBm)
-                if level >= reference_level_dBm
+                for at, level in enumerate(self.mixer_levels_dBm)
+                if level >= mixer_level_dBm
             ),
             None,
         )
@@ -598,22 +605,23 @@ class AnalyzerNoise:
         tuned_hz: float,
         *,
         resolution_bandwidth_hz: float | None = None,
-        reference_level_dBm: float | None = None,
+        mixer_level_dBm: float | None = None,
     ) -> float:
         """The displayed average noise with the analyzer tuned to a
         frequency and no attenuation, as this measurement would read it: in
         dBm in 1 Hz, corrected as a reading is.  Measured, where `measured`
-        has it through the bandwidth and at the reference level given;
-        otherwise specified."""
+        has it through the bandwidth and at the reference level at the mixer
+        given, the reference level less the attenuation; otherwise
+        specified."""
         if (
             self.measured is not None
             and resolution_bandwidth_hz is not None
-            and reference_level_dBm is not None
+            and mixer_level_dBm is not None
         ):
             found = self.measured.dBm_Hz(
                 tuned_hz,
                 resolution_bandwidth_hz=resolution_bandwidth_hz,
-                reference_level_dBm=reference_level_dBm,
+                mixer_level_dBm=mixer_level_dBm,
             )
             if found is not None:
                 return found
@@ -638,7 +646,11 @@ class AnalyzerNoise:
         displayed = self.displayed_dBm_Hz(
             tuned_hz,
             resolution_bandwidth_hz=resolution_bandwidth_hz,
-            reference_level_dBm=reference_level_dBm,
+            mixer_level_dBm=(
+                None
+                if reference_level_dBm is None
+                else mixer_level_dBm(reference_level_dBm, attenuation_dB)
+            ),
         )
         return displayed + attenuation_dB - carrier_dBm
 
