@@ -13,6 +13,7 @@ from ee_instruments.phase_noise import (
     CrossCheck,
     Decade,
     Flag,
+    MeasuredNoise,
     PhaseNoise,
     Point,
     Run,
@@ -159,6 +160,9 @@ def run(
                 cross_check=False,
             ),
             measurement=PhaseNoise(carrier=CARRIER, attenuation_dB=70, points=()),
+            measured_noise=MeasuredNoise(
+                file="danl.json", when=datetime(2026, 12, 14, 20, 0, 0, tzinfo=UTC)
+            ),
         ),
     ],
 )
@@ -177,6 +181,7 @@ def test_the_file_is_json_of_the_documented_keys_with_their_units() -> None:
         "format",
         "version",
         "label",
+        "measured_noise",
         "date",
         "analyzer",
         "settings",
@@ -188,6 +193,7 @@ def test_the_file_is_json_of_the_documented_keys_with_their_units() -> None:
         "cross_checks",
         "integrals",
     ]
+    assert file["measured_noise"] is None
     assert file["spurs"] == [
         {"offset_hz": 316.2, "level_dBc": -60.3, "resolution_bandwidth_hz": 10.0},
         {
@@ -482,6 +488,17 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
         (
             changed(lambda f: f["integrals"].update(time_jitter_s="360 fs")),
             "integrals: time_jitter_s is not a number",
+        ),
+        (changed(lambda f: f.pop("measured_noise")), "the file lacks measured_noise"),
+        (
+            changed(lambda f: f.update(measured_noise={"file": "danl.json"})),
+            "measured_noise lacks date",
+        ),
+        (
+            changed(
+                lambda f: f.update(measured_noise={"file": "d.json", "date": "now"})
+            ),
+            "measured_noise: date: ",
         ),
     ],
 )

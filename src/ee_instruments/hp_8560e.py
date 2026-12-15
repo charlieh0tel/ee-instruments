@@ -90,7 +90,10 @@ each resolution bandwidth (unless told, `danl.decade_bandwidths_hz()`) and
 at each reference level, less the attenuation, printed beside
 `own_noise()`'s and written as a JSON file (`danl_file`), never over a
 file there.  The analyzer is preset after, also after a failure or Ctrl-C
-(`_preset_after()`), not to be left at 0 dB.
+(`_preset_after()`), not to be left at 0 dB.  `measure-phase-noise` and
+`plot-phase-noise` take such a file (`--danl`), of the same serial number,
+for the analyzer's displayed noise (`danl.analyzer_noise()`), and a run's
+file says which it was of (`phase_noise.Run.measured_noise`).
 
 `measure-flatness` reads the configuration memory, as `dump-cal` does, and
 writes it, then measures the flatness (`hp_8560e_flatness.measure()`): a
@@ -226,7 +229,14 @@ import logging
 import re
 import sys
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -248,7 +258,7 @@ from ee_instruments import (
 from ee_instruments.cli import add_resource_argument, print_errors
 from ee_instruments.hp_8560e_flatness import CONFIGURATION_MEMORY
 from ee_instruments.hpgl import add_grab_arguments, grab
-from ee_instruments.phase_noise import AnalyzerNoise, Filter, Sideband
+from ee_instruments.phase_noise import AnalyzerNoise, Filter, MeasuredNoise, Sideband
 from ee_instruments.rf_sensor import load_sensor
 from ee_instruments.scpi import (
     FLOAT,
@@ -2027,14 +2037,80 @@ def _checkphasenoise(args: argparse.Namespace) -> None:
             phase_noise.check_plot(args.plot)
         except ImportError as error:
             sys.exit(str(error))
+    args.measured = None if args.danl is None else _read_danl(args.danl)
+
+
+def _read_danl(file: Path) -> danl.Danl:
+    try:
+        return danl_file.parse(file.read_text(encoding="ascii"))
+    except ValueError as error:
+        raise ValueError(f"{file}: {error}") from error
+
+
+def _analyzer_noise(
+    serial_number: str, file: Path | None, measured: danl.Danl | None
+) -> tuple[AnalyzerNoise, MeasuredNoise | None]:
+    """`own_noise()` of a serial number, and with a DANL file its displayed
+    noise as measured, and what says so.  Raises ValueError for a file of
+    another serial number."""
+    specified = own_noise(serial_number)
+    if file is None or measured is None:
+        return specified, None
+    if measured.serial_number != serial_number:
+        raise ValueError(
+            f"{file}: of serial number {measured.serial_number}, not {serial_number}"
+        )
+    return (
+        danl.analyzer_noise(specified, measured),
+        MeasuredNoise(file=file.name, when=measured.when),
+    )
+
+
+def _warn_uncovered(
+    measured: danl.Danl | None, decades: Sequence[phase_noise.Decade]
+) -> None:
+    """Warn on stderr of each decade tuned, through a resolution bandwidth
+    or at a reference level, outside a DANL file's, where the specified
+    displayed noise is taken."""
+    if measured is None:
+        return
+    first, last = measured.points[0], measured.points[-1]
+    highest = measured.settings.reference_levels_dBm[-1]
+    for decade in decades:
+        low_hz = decade.carrier.frequency_hz + decade.offset_hz
+        high_hz = low_hz + decade.offset_hz * (phase_noise.DECADE - 1)
+        level = decade.reference_level_dBm
+        bandwidth_hz = decade.resolution_bandwidth_hz
+        if not danl.covers(
+            measured,
+            low_hz=low_hz,
+            high_hz=high_hz,
+            resolution_bandwidth_hz=bandwidth_hz,
+            reference_level_dBm=level,
+        ):
+            bandwidths = ",".join(
+                f"{measured_hz:g}"
+                for measured_hz in measured.settings.resolution_bandwidths_hz
+            )
+            print(
+                f"warning: the decade from {decade.offset_hz:g} Hz, tuned to"
+                f" {low_hz:.1f} to {high_hz:.1f} Hz through {bandwidth_hz:g} Hz"
+                f" at a reference level of {level:g} dBm, is not all within the"
+                f" displayed noise measured from {first.frequency_hz:g} to"
+                f" {last.frequency_hz:g} Hz through {bandwidths} Hz at up to"
+                f" {highest:g} dBm: the specified is taken outside it",
+                file=sys.stderr,
+            )
 
 
 def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """Measure; print the carrier, how many points carry each flag, each
     spur, the cross-checks and the integrals asked for; write the run as JSON, and
-    the CSV and the plot asked for."""
+    the CSV and the plot asked for.  With --danl, the analyzer's displayed
+    noise is the file's, refused unless of this analyzer."""
     _check_model(analyzer, "the band checked below 10 dB and the noise")
     serial_number = analyzer.serial_number()
+    noise, measured_noise = _analyzer_noise(serial_number, args.danl, args.measured)
     settings = phase_noise.Settings(
         carrier_hz=args.carrier,
         min_offset_hz=args.min_offset,
@@ -2049,7 +2125,7 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     when = datetime.now().astimezone().replace(microsecond=0)
     measurement = phase_noise.measure(
         analyzer,
-        own_noise(serial_number),
+        noise,
         carrier_hz=settings.carrier_hz,
         min_offset_hz=settings.min_offset_hz,
         max_offset_hz=settings.max_offset_hz,
@@ -2063,6 +2139,9 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         f"carrier {carrier.frequency_hz:.1f} Hz {carrier.level_dBm} dBm,"
         f" attenuation {measurement.attenuation_dB} dB"
     )
+    if measured_noise is not None:
+        print(f"the analyzer's displayed noise: {_noise_text(measured_noise)}")
+        _warn_uncovered(args.measured, measurement.decades)
     if measurement.attenuation_dB != 0:
         print(
             f"warning: {measurement.attenuation_dB} dB of attenuation, not 0:"
@@ -2112,18 +2191,28 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         measurement=measurement,
         integrals=integrated,
         label=args.label,
+        measured_noise=measured_noise,
     )
     args.file.write_text(phase_noise_file.as_json(run), encoding="ascii")
     if args.csv is not None:
         args.csv.write_text(phase_noise.as_csv(measurement), encoding="ascii")
     if args.plot is not None:
-        phase_noise.plot([run], args.plot, noise=own_noise(serial_number))
+        phase_noise.plot([run], args.plot, noise=noise)
+
+
+def _noise_text(measured_noise: MeasuredNoise | None) -> str:
+    """Which displayed noise the analyzer's own noise is of."""
+    return "specified" if measured_noise is None else f"measured, {measured_noise}"
 
 
 def _plotphasenoise(args: argparse.Namespace) -> None:
     """Draw saved runs, each with the label given for it and integrated
     between the offsets given, which prints its integrals; no analyzer is
-    opened."""
+    opened.  The analyzer's displayed noise is the --danl file's, refused
+    unless of each run's analyzer, or else the specified; a run whose file
+    has the other is reduced again with it (`phase_noise.reduce_run()`),
+    which stderr says."""
+    measured = None if args.danl is None else _read_danl(args.danl)
     *files, picture = args.files
     if not files:
         raise ValueError("give a run's file, or several, then the plot's")
@@ -2142,6 +2231,18 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             run = phase_noise_file.parse(file.read_text(encoding="ascii"))
         except ValueError as error:
             raise ValueError(f"{file}: {error}") from error
+        noise, measured_noise = _analyzer_noise(run.serial_number, args.danl, measured)
+        if run.measured_noise != measured_noise:
+            print(
+                f"{file}: reduced again with the displayed noise"
+                f" {_noise_text(measured_noise)}, in place of"
+                f" {_noise_text(run.measured_noise)}",
+                file=sys.stderr,
+            )
+            run = dataclasses.replace(
+                phase_noise.reduce_run(run, noise), measured_noise=measured_noise
+            )
+        _warn_uncovered(measured, run.measurement.decades)
         if label is not None:
             run = dataclasses.replace(run, label=label)
         if args.integrate is not None:
@@ -2160,7 +2261,8 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             print(f"{file}: {text}")
             run = dataclasses.replace(run, integrals=integrated)
         runs.append(run)
-    phase_noise.plot(runs, picture, noise=own_noise(runs[0].serial_number))
+    noise, _ = _analyzer_noise(runs[0].serial_number, args.danl, measured)
+    phase_noise.plot(runs, picture, noise=noise)
 
 
 def _levels(text: str) -> tuple[float, ...]:
@@ -2445,6 +2547,17 @@ def _flatness_arguments(verb: argparse.ArgumentParser) -> None:
     )
 
 
+def _danl_argument(verb: argparse.ArgumentParser) -> None:
+    verb.add_argument(
+        "--danl",
+        type=Path,
+        metavar="FILE",
+        help="the analyzer's displayed noise as measure-danl measured it, of"
+        " the same serial number, in place of the specified, which is taken"
+        " outside its frequencies, bandwidths and reference levels",
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 8560E spectrum analyzer, by HP-IB.  Opening it"
@@ -2701,6 +2814,7 @@ def main(argv: list[str] | None = None) -> int:
         metavar="FILE",
         help="draw the result too, a .png or .svg (needs the plot extra)",
     )
+    _danl_argument(verb)
     verb.set_defaults(act=_measurephasenoise, check=_checkphasenoise)
     verb = verbs.add_parser(
         "plot-phase-noise",
@@ -2730,6 +2844,7 @@ def main(argv: list[str] | None = None) -> int:
         " has: print the noise/carrier ratio, jitter and residual FM, and"
         " draw them",
     )
+    _danl_argument(verb)
     verb.set_defaults(offline=_plotphasenoise)
     verb = verbs.add_parser(
         "measure-danl",

@@ -90,7 +90,8 @@ result as a gap.
 Each point of the result carries what makes it doubtful:
 
 - `Flag.ANALYZER_NOISE`: within `ANALYZER_MARGIN_DB` of the analyzer's own
-  specified noise.  A reading 10 dB above the analyzer's noise is under
+  noise, as specified or with its displayed noise measured (`danl`;
+  `Run.measured_noise` says which).  A reading 10 dB above the analyzer's noise is under
   0.5 dB high (AN 270-2, p. 3); one nearer is mostly the analyzer.
 - `Flag.SPUR`: some of the bin's trace points are a discrete signal's
   (`find_spurs()`, after the peak criterion of AN 270-2, p. 3).  The bin's
@@ -198,12 +199,15 @@ they include the analyzer's own noise.
 
 `plot()` draws a `Run`, or several over one another, as a PNG or an SVG,
 with the analyzer's own noise as two lines: its specified noise sidebands
-over the offsets they are specified at, and its specified displayed noise
-where each offset is tuned against the carrier at the run's attenuation.  It
+over the offsets they are specified at, and its displayed noise where each
+offset is tuned against the carrier at the run's attenuation: specified, or
+as the `AnalyzerNoise` given has it measured, which the legend names by the
+run's `measured_noise`.  It
 needs matplotlib, which is in the `plot` extra (`uv sync --extra plot`);
 `require_matplotlib()` says whether it is there.
 """
 
+import bisect
 import dataclasses
 import math
 import statistics
@@ -444,6 +448,68 @@ class Filter:
 
 
 @dataclass(frozen=True, kw_only=True)
+class MeasuredDisplayedNoise:
+    """An analyzer's displayed noise as measured, its input terminated, on a
+    grid of tuned frequencies, of resolution bandwidths and of reference
+    levels (`danl`): dBm in 1 Hz with no attenuation, corrected as a reading
+    is."""
+
+    # By rising frequency, Hz.
+    frequencies_hz: tuple[float, ...]
+    # By rising bandwidth, Hz.
+    resolution_bandwidths_hz: tuple[float, ...]
+    # By rising level, dBm.
+    reference_levels_dBm: tuple[float, ...]
+    # At each frequency, in their order, through each bandwidth, in theirs,
+    # the noise at each reference level, in theirs.
+    noise_dBm_Hz: tuple[tuple[tuple[float, ...], ...], ...]
+
+    def dBm_Hz(
+        self,
+        tuned_hz: float,
+        *,
+        resolution_bandwidth_hz: float,
+        reference_level_dBm: float,
+    ) -> float | None:
+        """The noise at a tuned frequency, through a resolution bandwidth and
+        at a reference level: that of the nearest frequency at or below it,
+        of the bandwidth, and of the least reference level at or above it,
+        which reads the higher noise.  None for a frequency below the first
+        or above the last, a bandwidth not measured, or a reference level
+        above the highest."""
+        frequencies = self.frequencies_hz
+        if not frequencies[0] <= tuned_hz <= frequencies[-1]:
+            return None
+        through = self.bandwidth_at(resolution_bandwidth_hz)
+        if through is None:
+            return None
+        column = next(
+            (
+                at
+                for at, level in enumerate(self.reference_levels_dBm)
+                if level >= reference_level_dBm
+            ),
+            None,
+        )
+        if column is None:
+            return None
+        row = bisect.bisect_right(frequencies, tuned_hz) - 1
+        return self.noise_dBm_Hz[row][through][column]
+
+    def bandwidth_at(self, resolution_bandwidth_hz: float) -> int | None:
+        """Where a resolution bandwidth is among those measured; None if it
+        is not."""
+        return next(
+            (
+                at
+                for at, measured_hz in enumerate(self.resolution_bandwidths_hz)
+                if math.isclose(measured_hz, resolution_bandwidth_hz)
+            ),
+            None,
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
 class AnalyzerNoise:
     """What a model of analyzer does to noise, and its own noise."""
 
@@ -459,7 +525,7 @@ class AnalyzerNoise:
     sideband_reference_hz: float
     # The displayed average noise with no attenuation, in the resolution
     # bandwidth below, as (least tuned frequency in Hz, dBm), the highest
-    # frequency first.
+    # frequency first: as specified.
     displayed_noise_dBm: tuple[tuple[float, float], ...]
     displayed_noise_bandwidth_hz: float
     # The log display from the reference level down, and its bottom
@@ -469,6 +535,9 @@ class AnalyzerNoise:
     # How many trace points the noise marker averages, the marker's own
     # among them.
     noise_marker_points: int
+    # The displayed noise as measured, in place of the specified where it
+    # was measured (`danl.analyzer_noise()`); None for the specified only.
+    measured: MeasuredDisplayedNoise | None = None
 
     def noise_bandwidth_hz(self, resolution_bandwidth_hz: float) -> float:
         """The noise bandwidth of a resolution bandwidth."""
@@ -524,10 +593,30 @@ class AnalyzerNoise:
         is less accurate (the 85671A guide, p. 2-9)."""
         return reference_level_dBm - self.display_range_dB + self.division_dB
 
-    def displayed_dBm_Hz(self, tuned_hz: float) -> float:
+    def displayed_dBm_Hz(
+        self,
+        tuned_hz: float,
+        *,
+        resolution_bandwidth_hz: float | None = None,
+        reference_level_dBm: float | None = None,
+    ) -> float:
         """The displayed average noise with the analyzer tuned to a
         frequency and no attenuation, as this measurement would read it: in
-        dBm in 1 Hz, corrected as a reading is."""
+        dBm in 1 Hz, corrected as a reading is.  Measured, where `measured`
+        has it through the bandwidth and at the reference level given;
+        otherwise specified."""
+        if (
+            self.measured is not None
+            and resolution_bandwidth_hz is not None
+            and reference_level_dBm is not None
+        ):
+            found = self.measured.dBm_Hz(
+                tuned_hz,
+                resolution_bandwidth_hz=resolution_bandwidth_hz,
+                reference_level_dBm=reference_level_dBm,
+            )
+            if found is not None:
+                return found
         for least_hz, displayed in self.displayed_noise_dBm:
             if tuned_hz >= least_hz:
                 correction = self.correction_dB(self.displayed_noise_bandwidth_hz)
@@ -535,11 +624,23 @@ class AnalyzerNoise:
         raise ValueError(f"no displayed noise for {tuned_hz} Hz")
 
     def broadband_dBc_Hz(
-        self, *, tuned_hz: float, carrier_dBm: float, attenuation_dB: float
+        self,
+        *,
+        tuned_hz: float,
+        carrier_dBm: float,
+        attenuation_dB: float,
+        resolution_bandwidth_hz: float | None = None,
+        reference_level_dBm: float | None = None,
     ) -> float:
         """The displayed average noise with the analyzer tuned to a
-        frequency, as this measurement would read it, against the carrier."""
-        return self.displayed_dBm_Hz(tuned_hz) + attenuation_dB - carrier_dBm
+        frequency, through a resolution bandwidth and at a reference level,
+        as this measurement would read it, against the carrier."""
+        displayed = self.displayed_dBm_Hz(
+            tuned_hz,
+            resolution_bandwidth_hz=resolution_bandwidth_hz,
+            reference_level_dBm=reference_level_dBm,
+        )
+        return displayed + attenuation_dB - carrier_dBm
 
     def own_dBc_Hz(
         self,
@@ -548,14 +649,19 @@ class AnalyzerNoise:
         carrier_hz: float,
         carrier_dBm: float,
         attenuation_dB: float,
+        resolution_bandwidth_hz: float | None = None,
+        reference_level_dBm: float | None = None,
     ) -> float:
         """The analyzer's own noise at an offset: the greater of its
         specified sideband, where there is one, and its displayed noise
-        where it is tuned, the upper sideband."""
+        where it is tuned, the upper sideband, through the bandwidth and at
+        the reference level."""
         broadband = self.broadband_dBc_Hz(
             tuned_hz=carrier_hz + offset_hz,
             carrier_dBm=carrier_dBm,
             attenuation_dB=attenuation_dB,
+            resolution_bandwidth_hz=resolution_bandwidth_hz,
+            reference_level_dBm=reference_level_dBm,
         )
         sideband = self.sideband_dBc_Hz(offset_hz, carrier_hz)
         return broadband if sideband is None else max(sideband, broadband)
@@ -748,6 +854,19 @@ class Settings:
 
 
 @dataclass(frozen=True, kw_only=True)
+class MeasuredNoise:
+    """A measurement of the analyzer's displayed noise, as `danl` makes and
+    `danl_file` saves one, that a run's analyzer noise is of."""
+
+    # The file's name, without its directory, and when it was measured.
+    file: str
+    when: datetime
+
+    def __str__(self) -> str:
+        return f"{self.file}, {self.when.isoformat(sep=' ', timespec='seconds')}"
+
+
+@dataclass(frozen=True, kw_only=True)
 class Run:
     """A measurement with what made it: what `phase_noise_file` saves."""
 
@@ -764,6 +883,9 @@ class Run:
     # What was measured, in the user's words, if given: `check_label()`
     # says what it may be.
     label: str | None = None
+    # The measured displayed noise the analyzer's own noise is of, where
+    # it was measured; None for the specified only.
+    measured_noise: MeasuredNoise | None = None
 
     def __post_init__(self) -> None:
         if self.label is not None:
@@ -1166,6 +1288,8 @@ def reduce(
             carrier_hz=carrier.frequency_hz,
             carrier_dBm=carrier.level_dBm,
             attenuation_dB=attenuation_dB,
+            resolution_bandwidth_hz=bandwidth_hz,
+            reference_level_dBm=reference_level_dBm,
         )
         found = set(flags)
         if len(averaged) < len(members):
@@ -1410,6 +1534,16 @@ def measure(
         decades=tuple(swept),
         spurs=merge_spurs(signals),
     )
+
+
+def decade_of(measurement: PhaseNoise, offset_hz: float) -> Decade | None:
+    """The decade an offset is in: the last from at or below it, or the
+    first; None without decades."""
+    decades = measurement.decades
+    if not decades:
+        return None
+    within = [decade for decade in decades if decade.offset_hz <= offset_hz]
+    return (within or decades[:1])[-1]
 
 
 def _power_law_integral(
@@ -1719,14 +1853,20 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
     drawn = [point for run in runs for point in run.measurement.points]
     low_hz = 10.0 ** math.floor(math.log10(min(p.offset_hz for p in drawn)))
     high_hz = 10.0 ** math.ceil(math.log10(max(p.offset_hz for p in drawn)))
-    # The plot's ends and each offset where the displayed noise steps.
+    # The plot's ends and each offset where the displayed noise steps:
+    # where the specified does, where each frequency measured starts and
+    # just after the last, and where each decade, of its own bandwidth and
+    # reference level, starts.
+    tuned_hz = [least_hz for least_hz, _ in noise.displayed_noise_dBm]
+    if noise.measured is not None:
+        measured_hz = noise.measured.frequencies_hz
+        tuned_hz += [*measured_hz, math.nextafter(measured_hz[-1], math.inf)]
+    starts_hz = [
+        *(frequency_hz - carrier.frequency_hz for frequency_hz in tuned_hz),
+        *(decade.offset_hz for decade in first.measurement.decades),
+    ]
     steps_hz = sorted(
-        {low_hz, high_hz}
-        | {
-            least_hz - carrier.frequency_hz
-            for least_hz, _ in noise.displayed_noise_dBm
-            if low_hz < least_hz - carrier.frequency_hz < high_hz
-        }
+        {low_hz, high_hz} | {at_hz for at_hz in starts_hz if low_hz < at_hz < high_hz}
     )
     attenuation_dB = first.measurement.attenuation_dB
     axes.plot(
@@ -1736,8 +1876,15 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
                 tuned_hz=carrier.frequency_hz + offset_hz,
                 carrier_dBm=carrier.level_dBm,
                 attenuation_dB=attenuation_dB,
+                resolution_bandwidth_hz=(
+                    None if decade is None else decade.resolution_bandwidth_hz
+                ),
+                reference_level_dBm=(
+                    None if decade is None else decade.reference_level_dBm
+                ),
             )
             for offset_hz in steps_hz
+            for decade in [decade_of(first.measurement, offset_hz)]
         ],
         drawstyle="steps-post",
         color=PLOT_ANALYZER_COLOR,
@@ -1745,9 +1892,14 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
         linewidth=PLOT_ANALYZER_WIDTH,
         zorder=PLOT_ANALYZER_ORDER,
         label=(
-            "the analyzer's specified displayed noise, at"
-            f" {attenuation_dB} dB of attenuation{whose}"
-        ),
+            "the analyzer's specified displayed noise"
+            if first.measured_noise is None
+            else (
+                "the analyzer's displayed noise measured"
+                f" ({_plain(str(first.measured_noise))}), specified outside it"
+            )
+        )
+        + f", at {attenuation_dB} dB of attenuation{whose}",
     )
     if alone and integrated is not None:
         axes.axvspan(integrated.low_hz, integrated.high_hz, color="C0", alpha=0.1)

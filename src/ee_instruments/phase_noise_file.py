@@ -6,6 +6,9 @@ The file is JSON, an object of:
     format        FORMAT, which says what the file is
     version       VERSION
     label         what was measured, a line of the user's text, or null
+    measured_noise  null if the analyzer's own noise is the specified; else
+                  the measured displayed noise it is of: file (the DANL
+                  file's name), date (when that was measured, ISO 8601)
     date          when it was measured, ISO 8601, to the second
     analyzer      identity (the model and options as the analyzer names
                   them), serial_number, firmware
@@ -67,6 +70,7 @@ from ee_instruments.phase_noise import (
     Decade,
     Flag,
     Integrals,
+    MeasuredNoise,
     PhaseNoise,
     Point,
     Run,
@@ -168,6 +172,11 @@ def as_json(run: Run) -> str:
         "format": FORMAT,
         "version": VERSION,
         "label": run.label,
+        "measured_noise": run.measured_noise
+        and {
+            "file": run.measured_noise.file,
+            "date": run.measured_noise.when.isoformat(timespec="seconds"),
+        },
         "date": run.when.isoformat(timespec="seconds"),
         "analyzer": {
             "identity": run.identity,
@@ -380,6 +389,17 @@ def _parse_cross_check(value: object, where: str) -> CrossCheck:
     )
 
 
+def _parse_measured_noise(value: object) -> MeasuredNoise | None:
+    if value is None:
+        return None
+    where = "measured_noise"
+    table = json_fields.table(value, where, ("file", "date"))
+    return MeasuredNoise(
+        file=json_fields.string(table, "file", where),
+        when=json_fields.timestamp(table, "date", where),
+    )
+
+
 def _parse_integrals(value: object) -> Integrals | None:
     if value is None:
         return None
@@ -432,6 +452,7 @@ def parse(text: str) -> Run:
         "the file",
         (
             "label",
+            "measured_noise",
             "format",
             "version",
             "date",
@@ -488,4 +509,5 @@ def parse(text: str) -> Run:
         measurement=measurement,
         integrals=_parse_integrals(file["integrals"]),
         label=label,
+        measured_noise=_parse_measured_noise(file["measured_noise"]),
     )
