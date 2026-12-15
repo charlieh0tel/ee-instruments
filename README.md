@@ -367,11 +367,13 @@ trigger window is derived, what was verified on the scope) and
     `--danl FILE`, a `measure-danl` file of the same analyzer, puts its
     displayed noise in place of the specified for the analyzer-noise flag
     and the plot: for each decade, through its own resolution bandwidth
-    and by the reference level less the attenuation (at the mixer), the
-    least of the file's (each reference level less its attenuation) at or
-    above the decade's, each point's from its frequency up to the next's;
-    the specified outside the frequencies, through a bandwidth not
-    measured or above the levels (each such decade warned of on stderr);
+    and by the reference level less the attenuation (at the mixer), along
+    the line between the file's levels (each reference level less its
+    attenuation) either side of the decade's, the lowest's below them;
+    between two frequencies the greater of the two; the specified outside
+    the frequencies or through a bandwidth not measured, and above the
+    levels the greater of it and the highest's (each such decade warned
+    of on stderr);
     where the analyzer's noise is of a bound in the file, a point is
     flagged `analyzer-bound` too (in the file, the CSV and the plot),
     flagged `analyzer-noise` against the bound; the run's file names it

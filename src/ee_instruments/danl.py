@@ -56,19 +56,20 @@ noise of an `AnalyzerNoise`, for `phase_noise`
 measured through its own resolution bandwidth: the noise in 1 Hz depends
 on it, by up to 9 dB on the bench's 8560E (docs/testing/hp_8560e.md).  At
 a decade's reference level less its attenuation, the level at the mixer,
-it takes the least measured at or above it, each less the measurement's
-attenuation (`mixer_levels_dBm()`), which reads the higher noise.  In
-frequency each point's level holds from its frequency up to the next
-point's, as the specification's steps hold.  Steps, not a line between
-points in the log of the frequency: they are the form the specification's
-figures already have, a band switch is a step a line would spread over a
-grid's interval, and where the noise falls as the frequency rises, toward
-0 Hz, the point below reads the higher, so a point of `phase_noise` is
-flagged rather than not.  Below the first point, above the last, through
-a bandwidth not measured, or above the highest reference level, the
-specified holds.  `covers()` says whether a range of tuned frequencies,
-through a bandwidth and at a reference level at the mixer, is all within
-the measured.
+it takes the noise along the line between the two levels measured either
+side, each less the measurement's attenuation (`mixer_levels_dBm()`), a
+bound if either is; below the lowest, the lowest's, which reads the
+higher noise; above the highest, the greater of the highest's and the
+specified.  Between two frequencies measured it takes the greater of the
+two, which holds from the one up to the next, as the specification's
+steps hold.  Steps, not a line between points in the log of the
+frequency: they are the form the specification's figures already have,
+and a band switch is a step a line would spread over a grid's interval;
+the greater, so that a point of `phase_noise` is flagged rather than
+not.  Below the first point, above the last, or through a bandwidth not
+measured, the specified holds.  `covers()` says whether a range of tuned
+frequencies, through a bandwidth and at a reference level at the mixer,
+is all within the measured.
 """
 
 import dataclasses

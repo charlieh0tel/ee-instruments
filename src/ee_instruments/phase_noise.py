@@ -497,32 +497,47 @@ class MeasuredDisplayedNoise:
         mixer_level_dBm: float,
     ) -> tuple[float, bool] | None:
         """The noise at a tuned frequency, through a resolution bandwidth and
-        at a reference level at the mixer, and whether it is a bound: that of
-        the nearest frequency at or below it, of the bandwidth, and of the
-        least level at or above it, which reads the higher noise.  None for a
-        frequency below the first or above the last, a bandwidth not
-        measured, or a level above the highest."""
+        at a reference level at the mixer, and whether it is a bound.
+        Between two frequencies measured, the greater of the two; at a level
+        between two measured, along the line between them, a bound if either
+        is; below the lowest, the lowest's; above the highest, the
+        highest's, which is less than the noise there and so no bound.  None
+        for a frequency below the first or above the last, or a bandwidth not
+        measured."""
         frequencies = self.frequencies_hz
         if not frequencies[0] <= tuned_hz <= frequencies[-1]:
             return None
         through = self.bandwidth_at(resolution_bandwidth_hz)
         if through is None:
             return None
-        column = next(
-            (
-                at
-                for at, level in enumerate(self.mixer_levels_dBm)
-                if level >= mixer_level_dBm
-            ),
-            None,
+        below = bisect.bisect_right(frequencies, tuned_hz) - 1
+        found = [
+            self._at_level(row, through, mixer_level_dBm)
+            for row in range(below, min(below + 2, len(frequencies)))
+        ]
+        highest = max(level for level, _ in found)
+        return highest, any(bounded for level, bounded in found if level == highest)
+
+    def _at_level(
+        self, row: int, through: int, mixer_level_dBm: float
+    ) -> tuple[float, bool]:
+        """A frequency's noise through a bandwidth at a level at the mixer,
+        and whether it is a bound, as `dBm_Hz()` takes it."""
+        levels = self.mixer_levels_dBm
+        noise = self.noise_dBm_Hz[row][through]
+        bounded = self.bounded[row][through]
+        if mixer_level_dBm <= levels[0]:
+            return noise[0], bounded[0]
+        if mixer_level_dBm > levels[-1]:
+            return noise[-1], False
+        above = bisect.bisect_left(levels, mixer_level_dBm)
+        if levels[above] == mixer_level_dBm:
+            return noise[above], bounded[above]
+        fraction = (mixer_level_dBm - levels[above - 1]) / (
+            levels[above] - levels[above - 1]
         )
-        if column is None:
-            return None
-        row = bisect.bisect_right(frequencies, tuned_hz) - 1
-        return (
-            self.noise_dBm_Hz[row][through][column],
-            self.bounded[row][through][column],
-        )
+        level = noise[above - 1] + fraction * (noise[above] - noise[above - 1])
+        return level, bounded[above - 1] or bounded[above]
 
     def bandwidth_at(self, resolution_bandwidth_hz: float) -> int | None:
         """Where a resolution bandwidth is among those measured; None if it
@@ -647,23 +662,32 @@ class AnalyzerNoise:
         """`displayed_dBm_Hz()`, and whether it is a bound, the noise at or
         below it.  Measured, where `measured` has it through the bandwidth
         and at the reference level at the mixer given, the reference level
-        less the attenuation; otherwise specified, no bound."""
+        less the attenuation (`MeasuredDisplayedNoise.dBm_Hz()`); above its
+        highest level, the greater of the highest's and the specified;
+        otherwise specified, no bound."""
+        specified = self._specified_dBm_Hz(tuned_hz)
         if (
-            self.measured is not None
-            and resolution_bandwidth_hz is not None
-            and mixer_level_dBm is not None
+            self.measured is None
+            or resolution_bandwidth_hz is None
+            or mixer_level_dBm is None
         ):
-            found = self.measured.dBm_Hz(
-                tuned_hz,
-                resolution_bandwidth_hz=resolution_bandwidth_hz,
-                mixer_level_dBm=mixer_level_dBm,
-            )
-            if found is not None:
-                return found
+            return specified, False
+        found = self.measured.dBm_Hz(
+            tuned_hz,
+            resolution_bandwidth_hz=resolution_bandwidth_hz,
+            mixer_level_dBm=mixer_level_dBm,
+        )
+        if found is None:
+            return specified, False
+        if mixer_level_dBm > self.measured.mixer_levels_dBm[-1]:
+            return max(found[0], specified), False
+        return found
+
+    def _specified_dBm_Hz(self, tuned_hz: float) -> float:
         for least_hz, displayed in self.displayed_noise_dBm:
             if tuned_hz >= least_hz:
                 correction = self.correction_dB(self.displayed_noise_bandwidth_hz)
-                return displayed + correction, False
+                return displayed + correction
         raise ValueError(f"no displayed noise for {tuned_hz} Hz")
 
     def broadband_dBc_Hz(

@@ -2099,7 +2099,8 @@ def _warn_uncovered(
                 f" mixer, is not all within the displayed noise measured from"
                 f" {first.frequency_hz:g} to {last.frequency_hz:g} Hz through"
                 f" {bandwidths} Hz at up to {highest:g} dBm at the mixer: the"
-                " specified is taken outside it",
+                " specified is taken outside it, and above its levels the"
+                " greater of the specified and its highest's",
                 file=sys.stderr,
             )
 
