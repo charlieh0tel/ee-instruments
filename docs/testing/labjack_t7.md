@@ -112,3 +112,4 @@ Internal clock, AIN0 (open) and AIN15 (ground), by `start_stream()`.
 - An input with a known voltage on it.
 - A stream on an external clock on CIO3 (STREAM_CLOCK_SOURCE 2): it needs
   wiring; only the fake has run it.
+- `aligned()` over several devices' streams: there is one T7.

@@ -82,6 +82,9 @@ numbers are offset from the others' (source:
 https://support.labjack.com/docs/3-2-2-special-stream-modes-t-series-datasheet).
 Until the clock starts, `read()` waits without limit.
 
+`aligned()` joins several devices' streams by scan number: a scan whose
+number one stream skipped is dropped from the others.
+
 # Testing
 
 .. include:: ../../docs/testing/labjack_t7.md
@@ -95,7 +98,8 @@ import logging
 import math
 import struct
 import sys
-from collections.abc import Sequence
+from collections import deque
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
 from types import TracebackType
@@ -115,6 +119,7 @@ from ee_instruments.labjack_t7_stream import (
     MAX_SAMPLES_PER_PACKET,
     Packet,
     ScanDecoder,
+    SkippedScans,
 )
 from ee_instruments.scpi import InstrumentError
 
@@ -552,6 +557,56 @@ class Stream:
                 self.device.stop_stream()
             finally:
                 self.device.backend.stop_stream()
+
+
+class ScanSource(Protocol):
+    """What aligned() reads: a Stream, or anything that reads scans as
+    one does."""
+
+    def read(self) -> list[Scan]: ...
+
+
+@dataclass(frozen=True)
+class AlignedScan:
+    """A scan number every stream had, and each stream's volts for it, in
+    the order of the streams."""
+
+    number: int
+    volts: tuple[tuple[float, ...], ...]
+
+
+def aligned(streams: Sequence[ScanSource]) -> Iterator[AlignedScan]:
+    """The scans of several streams joined by scan number, until one of
+    them ends.  A scan number that is not in every stream, skipped by one,
+    is dropped from the others and logged; SkippedScans is logged and
+    read past.  Anything else a stream raises is raised."""
+    pending: list[deque[Scan]] = [deque() for _ in streams]
+    while True:
+        for at, (stream, scans) in enumerate(zip(streams, pending, strict=True)):
+            while not scans:
+                try:
+                    read = stream.read()
+                except SkippedScans as skipped:
+                    logger.warning("stream %d: %s", at, skipped)
+                    continue
+                if not read:
+                    return
+                scans.extend(read)
+        number = max(scans[0].number for scans in pending)
+        for at, scans in enumerate(pending):
+            dropped = 0
+            while scans and scans[0].number < number:
+                scans.popleft()
+                dropped += 1
+            if dropped:
+                logger.warning(
+                    "stream %d: %d scans before scan %d dropped, not in every stream",
+                    at,
+                    dropped,
+                    number,
+                )
+        if all(scans for scans in pending):
+            yield AlignedScan(number, tuple(scans.popleft().volts for scans in pending))
 
 
 class WrongDevice(InstrumentError):

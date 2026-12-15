@@ -28,11 +28,13 @@ from ee_instruments.labjack_t7 import (
     AinCalibration,
     AinConfig,
     AinRange,
+    AlignedScan,
     Calibration,
     LabJackT7,
     Scan,
     StreamConfig,
     WrongDevice,
+    aligned,
     connect,
     main,
     scan_rate_limit_hz,
@@ -43,6 +45,7 @@ from ee_instruments.labjack_t7_stream import (
     AUTO_RECOVERY_END,
     SEPARATOR,
     Packet,
+    ScanOverlap,
     SkippedScans,
 )
 
@@ -642,3 +645,51 @@ def test_an_external_clocks_packets_are_waited_for_without_limit(
     with t7.start_stream(StreamConfig(channels=(0,), scan_rate_hz=1000)) as stream:
         stream.read()
     assert timeouts == [None, pytest.approx(1.1)]
+
+
+class Scripted:
+    """A scan source that reads, in turn, the scans with these numbers or
+    raises these errors, then none."""
+
+    def __init__(self, reads: list[list[int] | Exception], *, volts: float) -> None:
+        self.reads = reads
+        self.volts = volts
+
+    def read(self) -> list[Scan]:
+        if not self.reads:
+            return []
+        next_read = self.reads.pop(0)
+        if isinstance(next_read, Exception):
+            raise next_read
+        return [Scan(number, (self.volts,)) for number in next_read]
+
+
+def test_aligned_joins_streams_by_scan_number() -> None:
+    first = Scripted([[0, 1], [2]], volts=1.0)
+    second = Scripted([[0], [1, 2, 3]], volts=2.0)
+    assert list(aligned([first, second])) == [
+        AlignedScan(number, ((1.0,), (2.0,))) for number in (0, 1, 2)
+    ]
+
+
+def test_aligned_drops_scans_another_stream_skipped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    first = Scripted([[0, 1], SkippedScans(3, 5), [5, 6]], volts=1.0)
+    second = Scripted([[0, 1, 2, 3, 4, 5, 6]], volts=2.0)
+    assert [scan.number for scan in aligned([first, second])] == [0, 1, 5, 6]
+    assert "stream 0: stream: 3 scans skipped; the next is scan 5" in caplog.text
+    assert "stream 1: 3 scans before scan 5 dropped" in caplog.text
+
+
+def test_aligned_raises_what_is_not_skipped_scans() -> None:
+    first = Scripted([[0], ScanOverlap("overlap")], volts=1.0)
+    second = Scripted([[0, 1]], volts=2.0)
+    joined = aligned([first, second])
+    assert next(joined).number == 0
+    with pytest.raises(ScanOverlap):
+        next(joined)
+
+
+def test_aligned_ends_when_a_stream_ends() -> None:
+    assert list(aligned([Scripted([], volts=1.0), Scripted([[0]], volts=2.0)])) == []
