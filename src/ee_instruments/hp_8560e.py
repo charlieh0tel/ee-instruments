@@ -2415,12 +2415,15 @@ def _measurefloor(analyzer: HP8560E, args: argparse.Namespace) -> None:
     _check_serial(args.run, run.serial_number, serial_number)
     identity, firmware = analyzer.identity(), analyzer.firmware_revision()
     when = _now().astimezone(UTC)
-    readings = {point.offset_hz: point.noise_dBc_Hz for point in run.measurement.points}
+    readings = {
+        (point.offset_hz, point.resolution_bandwidth_hz): point.noise_dBc_Hz
+        for point in run.measurement.points
+    }
     print("offset: floor, the run's reading, dBc/Hz")
     points = []
     with _preset_after(analyzer):
         for point in noise_floor.measure(analyzer, own_noise(serial_number), run):
-            reading = readings.get(point.offset_hz)
+            reading = readings.get((point.offset_hz, point.resolution_bandwidth_hz))
             text = "none" if reading is None else f"{reading:.2f}"
             mark = BOUND_MARK if point.bounded else ""
             print(f"{point.offset_hz:.1f} Hz: {mark}{point.floor_dBc_Hz:.2f}, {text}")
