@@ -17,8 +17,8 @@ The file is JSON, an object of:
     decades       each decade of offsets, by rising offset: offset_hz (its
                   first), carrier (as found just before it),
                   resolution_bandwidth_hz, video_bandwidth_hz,
-                  reference_level_dBm, sweep_time_s (as the analyzer had
-                  it), flags (the decade's), traces (each sweep's as the
+                  reference_level_dBm, sweep_time_s (each as the analyzer
+                  had it), flags (the decade's), traces (each sweep's as the
                   analyzer gave it, a line each: start_hz, stop_hz, unit,
                   amplitudes, evenly spaced from the one frequency to the
                   other)

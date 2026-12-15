@@ -1080,6 +1080,26 @@ def test_a_signal_read_in_two_decades_is_one_spur_the_higher_reading() -> None:
     assert phase_noise.merge_spurs([]) == ()
 
 
+def test_a_decade_has_the_settings_the_analyzer_had() -> None:
+    """Not what was asked, should the analyzer lower or round one."""
+
+    class Rounding(FakeSource):
+        def _write(self, message: str) -> None:
+            super()._write(message)
+            if message.startswith("RL "):
+                self.answers["RL?"] = str(float(self.answers["RL?"]) - 0.05)
+
+    spectrum, resource = source(Rounding())
+    measured = phase_noise.measure(
+        spectrum, NOISE, carrier_hz=CARRIER_HZ, max_offset_hz=10e3
+    )
+    asked = round(-10.0 - phase_noise.CARRIER_OFFSCREEN_DB, 1)
+    assert [d.reference_level_dBm for d in measured.decades] == pytest.approx(
+        [asked - 0.05] * 2
+    )
+    assert [d.video_bandwidth_hz for d in measured.decades] == [1.0, 10.0]
+
+
 def test_measure_gives_each_tones_offset_and_level() -> None:
     def floor(offset_hz: float) -> float:
         return max(vco(offset_hz) - 40.0, -135.0)
