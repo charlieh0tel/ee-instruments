@@ -409,8 +409,10 @@ trigger window is derived, what was verified on the scope) and
     points as the run's were, prints the floor at each beside the run's
     reading, and writes it as JSON (`noise_floor_file`) naming the run
     and its date, not over a file there.  A run of another analyzer is
-    refused, and so is a floor in the display's bottom division, clipped,
-    which ends the run.  Below 10 dB of attenuation the band is swept
+    refused.  A floor in the display's bottom division, clipped, is kept
+    as a bound, the floor at or below it: printed after `<=`, `bounded` in
+    the file, and with `--floor` a point flagged against it is flagged
+    `analyzer-bound` too.  Below 10 dB of attenuation the band is swept
     first, as for `measure-danl`:
     `uv run hp_8560e measure-floor vco.json vco_floor.json`
   - `measure-danl FILE`, the input terminated, presets and reads the
