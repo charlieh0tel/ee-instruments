@@ -221,6 +221,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
@@ -232,6 +233,9 @@ from ee_instruments.spectrum_analyzer import (
     Sweep,
     Trace,
 )
+
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
 
 # The least offset measured: its decade's resolution bandwidth is 10 Hz at
 # the most.
@@ -2068,7 +2072,6 @@ def plot(
         for run in runs
     ):
         raise ValueError("a plot needs a run, and points in each")
-    from matplotlib import rc_context  # noqa: PLC0415
     from matplotlib.figure import Figure  # noqa: PLC0415
 
     alone = len(runs) == 1
@@ -2309,6 +2312,13 @@ def plot(
     figure.legend(
         loc="outside lower center", fontsize="small", ncols=PLOT_LEGEND_COLUMNS
     )
-    # ASCII only: a hyphen for a minus sign.
+    save_plot(figure, path)
+
+
+def save_plot(figure: "Figure", path: Path) -> None:
+    """Write a figure as a plot, of the kind its file's suffix names, at
+    `PLOT_DPI`: ASCII only, a hyphen for a minus sign."""
+    from matplotlib import rc_context  # noqa: PLC0415
+
     with rc_context({"axes.unicode_minus": False}):
         figure.savefig(path, dpi=PLOT_DPI)
