@@ -311,7 +311,7 @@ TRACE_POINTS = 601
 AUTO = "AUTO"
 # Before a printed level that is a bound, the noise at or below it.
 BOUND_MARK = "<="
-# A setting's value.
+# A setting's value, or what a file is read as.
 V = TypeVar("V")
 
 
@@ -2057,14 +2057,20 @@ def _checkphasenoise(args: argparse.Namespace) -> None:
     args.measured = None if args.danl is None else _read_danl(args.danl)
 
 
-def _read_danl(file: Path) -> tuple[danl.Danl, MeasuredNoise]:
-    """A DANL file, and what says which it is."""
+def _read(file: Path, parse: Callable[[str], V]) -> tuple[V, str]:
+    """A file's text, ASCII, as `parse` reads it, its refusal named with
+    the file, and the SHA-256 of its bytes, in hex: which file it is,
+    edited or not."""
     data = file.read_bytes()
     try:
-        measured = danl_file.parse(data.decode("ascii"))
+        return parse(data.decode("ascii")), hashlib.sha256(data).hexdigest()
     except (UnicodeDecodeError, ValueError) as error:
         raise ValueError(f"{file}: {error}") from error
-    sha256 = hashlib.sha256(data).hexdigest()
+
+
+def _read_danl(file: Path) -> tuple[danl.Danl, MeasuredNoise]:
+    """A DANL file, and what says which it is."""
+    measured, sha256 = _read(file, danl_file.parse)
     return measured, MeasuredNoise(file=file.name, when=measured.when, sha256=sha256)
 
 
@@ -2266,10 +2272,7 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
         phase_noise.check_label(label)
     runs = []
     for file, label in zip(files, labels, strict=True):
-        try:
-            run = phase_noise_file.parse(file.read_text(encoding="ascii"))
-        except ValueError as error:
-            raise ValueError(f"{file}: {error}") from error
+        run, _ = _read(file, phase_noise_file.parse)
         noise, measured_noise = _analyzer_noise(run.serial_number, measured, run.when)
         if run.measured_noise != measured_noise:
             print(
