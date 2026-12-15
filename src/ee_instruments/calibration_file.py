@@ -93,10 +93,7 @@ class SavedCalibration:
             measurement = Measurement(name)
         except ValueError as error:
             raise ValueError(f"measurement: {error}") from error
-        try:
-            when = datetime.fromisoformat(json_fields.string(file, "date"))
-        except ValueError as error:
-            raise ValueError(f"date: {error}") from error
+        when = json_fields.timestamp(file, "date")
         return cls(
             identity=json_fields.string(file, "identity"),
             when=when,

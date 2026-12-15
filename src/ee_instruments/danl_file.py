@@ -26,7 +26,6 @@ many, a value of another type, a number not finite, or what `danl.Danl`
 refuses.
 """
 
-from datetime import datetime
 from typing import Any
 
 from ee_instruments import json_fields
@@ -134,10 +133,7 @@ def parse(text: str) -> Danl:
     file = json_fields.table(
         json_fields.document(text, format=FORMAT, version=VERSION), "the file", KEYS
     )
-    try:
-        when = datetime.fromisoformat(json_fields.string(file, "date"))
-    except ValueError as error:
-        raise ValueError(f"date: {error}") from error
+    when = json_fields.timestamp(file, "date")
     analyzer = json_fields.table(file["analyzer"], "analyzer", ANALYZER_KEYS)
     return Danl(
         when=when,

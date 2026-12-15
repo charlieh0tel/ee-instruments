@@ -114,3 +114,24 @@ def test_dumps_refuses_a_number_that_is_not_finite() -> None:
     assert json_fields.dumps({"a": 1.5}) == '{"a": 1.5}'
     with pytest.raises(ValueError, match="not JSON compliant"):
         json_fields.dumps([math.inf])
+
+
+def test_a_timestamp_has_its_offset_from_utc() -> None:
+    when = json_fields.timestamp({"date": "2026-12-14T20:00:00+01:00"}, "date")
+    assert when.utcoffset() is not None
+    assert when.isoformat() == "2026-12-14T20:00:00+01:00"
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("2026-12-14T20:00:00", r"^run: date: 2026-12-14T20:00:00 has no offset"),
+        ("noon", r"^run: date: Invalid isoformat"),
+        (5, r"^run: date is not a string"),
+    ],
+)
+def test_a_timestamp_without_an_offset_or_not_one_is_refused(
+    value: object, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        json_fields.timestamp({"date": value}, "date", "run")
