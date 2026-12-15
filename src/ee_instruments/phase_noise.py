@@ -1017,9 +1017,9 @@ class PlottedFloor:
 
     # What it is, for the legend: its file and when it was measured.
     source: str
-    # By the run's points' offsets, Hz: the floor, dBc/Hz, and whether it
-    # is a bound, the floor at or below it.
-    levels: Mapping[float, tuple[float, bool]]
+    # By the run's points' offsets and resolution bandwidths, Hz: the
+    # floor, dBc/Hz, and whether it is a bound, the floor at or below it.
+    levels: Mapping[tuple[float, float], tuple[float, bool]]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2185,8 +2185,11 @@ def plot(
             zorder=PLOT_ANALYZER_ORDER,
         )
     else:
-        offsets_hz = sorted(point.offset_hz for point in first.measurement.points)
-        floor_at = [floor.levels.get(at_hz) for at_hz in offsets_hz]
+        offsets_hz = [point.offset_hz for point in first.measurement.points]
+        floor_at = [
+            floor.levels.get((point.offset_hz, point.resolution_bandwidth_hz))
+            for point in first.measurement.points
+        ]
         axes.plot(
             offsets_hz,
             [

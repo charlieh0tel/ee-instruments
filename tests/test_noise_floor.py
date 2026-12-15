@@ -5,8 +5,9 @@ trace a flat floor against the same carrier."""
 
 import dataclasses
 import json
+import math
 import statistics
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ import pytest
 import pyvisa
 from fake_scpi import FakeManager
 from test_danl import preset_last
-from test_phase_noise import NOISE, SERIAL, FakeSource, source
+from test_phase_noise import NOISE, SERIAL, FakeSource, flagged_run, source
 from test_phase_noise import cli as phase_noise_cli
 
 from ee_instruments import (
@@ -325,8 +326,18 @@ FLOOR = Floor(
     run_file="run.json",
     run_when=WHEN - timedelta(hours=1),
     points=(
-        Point(offset_hz=1000.0, floor_dBc_Hz=-120.5, bounded=False),
-        Point(offset_hz=1122.0, floor_dBc_Hz=-1.0 / 3, bounded=True),
+        Point(
+            offset_hz=1000.0,
+            resolution_bandwidth_hz=100.0,
+            floor_dBc_Hz=-120.5,
+            bounded=False,
+        ),
+        Point(
+            offset_hz=1122.0,
+            resolution_bandwidth_hz=100.0,
+            floor_dBc_Hz=-1.0 / 3,
+            bounded=True,
+        ),
     ),
 )
 
@@ -383,6 +394,14 @@ def test_a_file_not_of_the_form_is_refused(text: str, message: str) -> None:
         noise_floor_file.parse(text)
 
 
+def test_a_floor_with_two_points_of_one_offset_and_bandwidth_is_refused() -> None:
+    first = FLOOR.points[0]
+    with pytest.raises(ValueError, match="two points of one offset and bandwidth"):
+        dataclasses.replace(FLOOR, points=(first, first))
+    other = dataclasses.replace(first, resolution_bandwidth_hz=300.0)
+    assert dataclasses.replace(FLOOR, points=(first, other)).points == (first, other)
+
+
 def test_a_floor_is_stale_more_than_its_max_age_from_its_run() -> None:
     at_most = dataclasses.replace(FLOOR, when=FLOOR.run_when + phase_noise.MAX_AGE)
     assert not at_most.stale()
@@ -393,14 +412,24 @@ def test_a_floor_is_stale_more_than_its_max_age_from_its_run() -> None:
 
 
 def floor_of(
-    run: Run, offsets_hz: list[float], level_dBc_Hz: float, *, bounded: bool = False
+    run: Run,
+    points: Sequence[phase_noise.Point],
+    level_dBc_Hz: float,
+    *,
+    bounded: bool = False,
 ) -> Floor:
+    """A floor of a run at the points given, flat."""
     return dataclasses.replace(
         FLOOR,
         run_when=run.when,
         points=tuple(
-            Point(offset_hz=offset, floor_dBc_Hz=level_dBc_Hz, bounded=bounded)
-            for offset in offsets_hz
+            Point(
+                offset_hz=point.offset_hz,
+                resolution_bandwidth_hz=point.resolution_bandwidth_hz,
+                floor_dBc_Hz=level_dBc_Hz,
+                bounded=bounded,
+            )
+            for point in points
         ),
     )
 
@@ -411,7 +440,7 @@ def test_flag_changes_only_the_analyzer_noise_and_its_flag(run_path: Path) -> No
     # A floor at every point but the last, 10 dB below the first reading.
     level = points[0].noise_dBc_Hz
     assert level is not None
-    floor = floor_of(run, [p.offset_hz for p in points[:-1]], level - 10.0)
+    floor = floor_of(run, points[:-1], level - 10.0)
     flagged, uncovered = noise_floor.flag(run, floor, NOISE)
     assert uncovered == [points[-1].offset_hz]
     after = flagged.measurement.points
@@ -444,20 +473,59 @@ def test_a_bound_of_the_floor_marks_the_points_it_is_the_analyzers_noise_at(
     flagged against it and marked a bound; one of -300, below them, only
     where there is no sideband."""
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
-    offsets = [p.offset_hz for p in run.measurement.points]
-    high = floor_of(run, offsets, -60.0, bounded=True)
+    every = run.measurement.points
+    high = floor_of(run, every, -60.0, bounded=True)
     flagged, _ = noise_floor.flag(run, high, NOISE)
     bound = {Flag.ANALYZER_NOISE, Flag.ANALYZER_BOUND}
     assert all(bound <= p.flags for p in flagged.measurement.points)
-    low = floor_of(run, offsets, -300.0, bounded=True)
+    low = floor_of(run, every, -300.0, bounded=True)
     flagged, _ = noise_floor.flag(run, low, NOISE)
     carrier_hz = run.measurement.decades[0].carrier.frequency_hz
     for point in flagged.measurement.points:
         sideband = NOISE.sideband_dBc_Hz(point.offset_hz, carrier_hz)
         assert (Flag.ANALYZER_BOUND in point.flags) is (sideband is None)
     # Not a bound: not marked.
-    flagged, _ = noise_floor.flag(run, floor_of(run, offsets, -60.0), NOISE)
+    flagged, _ = noise_floor.flag(run, floor_of(run, every, -60.0), NOISE)
     assert not any(Flag.ANALYZER_BOUND in p.flags for p in flagged.measurement.points)
+
+
+def test_flag_takes_a_points_floor_by_its_offset_and_bandwidth() -> None:
+    """A grid dense enough that a decade's last point is at the next's
+    first offset: each of the two is flagged against its own floor."""
+    run = flagged_run(NOISE, 2000)
+    points = run.measurement.points
+    shared = [
+        (before, point)
+        for before, point in zip(points, points[1:], strict=False)
+        if before.offset_hz == point.offset_hz
+    ]
+    assert shared
+
+    def level(point: phase_noise.Point) -> float:
+        return -100.0 + 10.0 * math.log10(point.resolution_bandwidth_hz)
+
+    floor = dataclasses.replace(
+        FLOOR,
+        run_when=run.when,
+        points=tuple(
+            Point(
+                offset_hz=point.offset_hz,
+                resolution_bandwidth_hz=point.resolution_bandwidth_hz,
+                floor_dBc_Hz=level(point),
+                bounded=False,
+            )
+            for point in points
+        ),
+    )
+    flagged, uncovered = noise_floor.flag(run, floor, NOISE)
+    assert not uncovered
+    for before, point in shared:
+        assert before.resolution_bandwidth_hz != point.resolution_bandwidth_hz
+    for point, after in zip(points, flagged.measurement.points, strict=True):
+        decade = phase_noise.decade_of_point(run.measurement, point)
+        sideband = NOISE.sideband_dBc_Hz(point.offset_hz, decade.carrier.frequency_hz)
+        own, _ = phase_noise.own_noise(sideband, level(point), bounded=False)
+        assert after.analyzer_dBc_Hz == pytest.approx(own)
 
 
 def plot_floor(
@@ -489,7 +557,7 @@ def test_plot_flags_a_run_against_its_floor_and_warns_of_points_without(
 ) -> None:
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     points = run.measurement.points
-    floor = floor_of(run, [p.offset_hz for p in points[1:]], -60.0)
+    floor = floor_of(run, points[1:], -60.0)
     floor_path = write_floor(tmp_path / "floor.json", floor)
     capsys.readouterr()
     (drawn,) = plot_floor(monkeypatch, run_path, "--floor", str(floor_path))
@@ -522,7 +590,7 @@ def test_plot_warns_of_a_stale_floor_and_uses_it(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
-    floor = floor_of(run, [p.offset_hz for p in run.measurement.points], -60.0)
+    floor = floor_of(run, run.measurement.points, -60.0)
     stale = dataclasses.replace(floor, when=run.when + timedelta(days=31))
     floor_path = write_floor(tmp_path / "floor.json", stale)
     capsys.readouterr()
@@ -554,7 +622,7 @@ def test_plot_refuses_a_floor_of_another_analyzer_or_run(
 ) -> None:
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     floor = dataclasses.replace(
-        floor_of(run, [run.measurement.points[0].offset_hz], -60.0), **change
+        floor_of(run, run.measurement.points[:1], -60.0), **change
     )
     floor_path = write_floor(tmp_path / "floor.json", floor)
     with pytest.raises(ValueError, match=message):
@@ -583,7 +651,7 @@ def test_the_plots_analyzer_line_is_the_floor_and_marks_its_bounds(
     noise there."""
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     points = run.measurement.points
-    floor = floor_of(run, [p.offset_hz for p in points[1:]], -60.0, bounded=True)
+    floor = floor_of(run, points[1:], -60.0, bounded=True)
     floor_path = write_floor(tmp_path / "floor.json", floor)
     picture = tmp_path / "plot.svg"
     argv = ["plot-phase-noise", str(run_path), str(picture), "--floor"]
@@ -597,11 +665,11 @@ def test_the_plots_analyzer_line_is_the_floor_and_marks_its_bounds(
     assert "the analyzer's floor a bound, at or below it: clipped" in text
     assert "the analyzer's specified displayed noise, at" not in text
     plotted = floor.plotted("floor.json")
-    assert plotted.levels == {p.offset_hz: (-60.0, True) for p in points[1:]}
+    assert plotted.levels == {
+        (p.offset_hz, p.resolution_bandwidth_hz): (-60.0, True) for p in points[1:]
+    }
     # Without bounds, no mark of them.
-    unbounded = write_floor(
-        tmp_path / "plain.json", floor_of(run, [p.offset_hz for p in points], -60.0)
-    )
+    unbounded = write_floor(tmp_path / "plain.json", floor_of(run, points, -60.0))
     again = tmp_path / "again.svg"
     argv = ["plot-phase-noise", str(run_path), str(again), "--floor"]
     assert hp_8560e.main([*argv, str(unbounded)]) == 0

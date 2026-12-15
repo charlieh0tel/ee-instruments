@@ -58,8 +58,10 @@ from ee_instruments.spectrum_analyzer import (
 class Point:
     """The floor at a point of the run."""
 
-    # The run's point's.
+    # The run's point's, which together say which it is: a point at the end
+    # of a decade has the offset of the next decade's first.
     offset_hz: float
+    resolution_bandwidth_hz: float
     # The floor's sweeps' mean in dB over the point's trace points,
     # corrected to 1 Hz, against the carrier the decade was against.
     floor_dBc_Hz: float
@@ -71,8 +73,8 @@ class Point:
 @dataclass(frozen=True, kw_only=True)
 class Floor:
     """A measurement with what made it: what `noise_floor_file` saves.
-    Raises ValueError for no points, points not by rising offset, or a
-    floor that is not finite."""
+    Raises ValueError for no points, points not by rising offset, two of
+    one offset and bandwidth, or a floor that is not finite."""
 
     when: datetime
     # The analyzer's model and options as it names them, its serial number
@@ -84,7 +86,8 @@ class Floor:
     # measured.
     run_file: str
     run_when: datetime
-    # By rising offset.
+    # By rising offset; a point at the end of a decade is before the next
+    # decade's first, of its offset.
     points: tuple[Point, ...]
 
     def __post_init__(self) -> None:
@@ -94,11 +97,20 @@ class Floor:
             if not math.isfinite(point.floor_dBc_Hz):
                 raise ValueError(f"the floor at {point.offset_hz} Hz is not finite")
         for before, point in zip(self.points, self.points[1:], strict=False):
-            if not before.offset_hz < point.offset_hz:
+            if not before.offset_hz <= point.offset_hz:
                 raise ValueError(
                     f"a point at {point.offset_hz} Hz after {before.offset_hz} Hz:"
                     " not by rising offset"
                 )
+        if len(self.levels()) != len(self.points):
+            raise ValueError("two points of one offset and bandwidth")
+
+    def levels(self) -> dict[tuple[float, float], Point]:
+        """Each point, by its offset and resolution bandwidth."""
+        return {
+            (point.offset_hz, point.resolution_bandwidth_hz): point
+            for point in self.points
+        }
 
     def of(self, run: Run, run_file: str) -> bool:
         """Whether this is of a run, read from a file of the name given."""
@@ -114,8 +126,8 @@ class Floor:
         return phase_noise.PlottedFloor(
             source=f"{file}, {self.when.isoformat(sep=' ')}",
             levels={
-                point.offset_hz: (point.floor_dBc_Hz, point.bounded)
-                for point in self.points
+                at: (point.floor_dBc_Hz, point.bounded)
+                for at, point in self.levels().items()
             },
         )
 
@@ -195,6 +207,7 @@ def reduce(
         points.append(
             Point(
                 offset_hz=found.offset_hz,
+                resolution_bandwidth_hz=bandwidth_hz,
                 floor_dBc_Hz=statistics.fmean(samples) + correction,
                 bounded=min(samples) <= bottom,
             )
@@ -236,11 +249,11 @@ def flag(run: Run, floor: Floor, noise: AnalyzerNoise) -> tuple[Run, list[float]
     """A run with its analyzer noise of the floor where the floor has the
     point, and the offsets of the points it has not.  Only each point's
     analyzer noise, `Flag.ANALYZER_NOISE` and `Flag.ANALYZER_BOUND` change."""
-    floors = {point.offset_hz: point for point in floor.points}
+    floors = floor.levels()
     measurement = run.measurement
     points, uncovered = [], []
     for point in measurement.points:
-        floor_point = floors.get(point.offset_hz)
+        floor_point = floors.get((point.offset_hz, point.resolution_bandwidth_hz))
         if floor_point is None or not measurement.decades:
             uncovered.append(point.offset_hz)
             points.append(point)

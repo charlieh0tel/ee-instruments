@@ -10,8 +10,9 @@ The file is JSON, an object of:
                 them), serial_number, firmware
     run         the run it is of: file (its file's name), date (when it
                 was measured, as its file has it)
-    points      by rising offset, a point a line: offset_hz (the run's
-                point's), floor_dBc_Hz (against the carrier the run's
+    points      by rising offset, a point a line: offset_hz and
+                resolution_bandwidth_hz (the run's point's, which together
+                say which it is), floor_dBc_Hz (against the carrier the run's
                 decade was against, in 1 Hz), bounded (whether it is a
                 bound, the floor at or below it: clipped in the display's
                 bottom division)
@@ -32,7 +33,7 @@ VERSION = 1
 KEYS = ("format", "version", "date", "analyzer", "run", "points")
 ANALYZER_KEYS = ("identity", "serial_number", "firmware")
 RUN_KEYS = ("file", "date")
-POINT_KEYS = ("offset_hz", "floor_dBc_Hz", "bounded")
+POINT_KEYS = ("offset_hz", "resolution_bandwidth_hz", "floor_dBc_Hz", "bounded")
 
 
 def as_json(floor: Floor) -> str:
@@ -60,6 +61,7 @@ def as_json(floor: Floor) -> str:
         + json_fields.dumps(
             {
                 "offset_hz": point.offset_hz,
+                "resolution_bandwidth_hz": point.resolution_bandwidth_hz,
                 "floor_dBc_Hz": point.floor_dBc_Hz,
                 "bounded": point.bounded,
             }
@@ -73,6 +75,9 @@ def _parse_point(value: object, where: str) -> Point:
     table = json_fields.table(value, where, POINT_KEYS)
     return Point(
         offset_hz=json_fields.number(table, "offset_hz", where),
+        resolution_bandwidth_hz=json_fields.number(
+            table, "resolution_bandwidth_hz", where
+        ),
         floor_dBc_Hz=json_fields.number(table, "floor_dBc_Hz", where),
         bounded=json_fields.truth(table.get("bounded"), f"{where}: bounded"),
     )
