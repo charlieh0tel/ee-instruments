@@ -119,7 +119,10 @@ SPAN_PER_RESOLUTION_BANDWIDTH = 100.0
 # feedthrough is.  For wider ones it is a span of the widest
 # (`least_start_hz()`).
 DEFAULT_START_HZ = 100e3
-DEFAULT_POINTS_PER_DECADE = 10
+# The grid's density, unless told: on the bench's 8560E a survey of the
+# default bandwidths and reference levels takes about 10 minutes at one
+# point a decade.
+DEFAULT_POINTS_PER_DECADE = 3
 # The reference levels, unless told, dBm: about those a run of `phase_noise`
 # is at, a carrier's level less `phase_noise.CARRIER_OFFSCREEN_DB` (-30 dBm
 # for a carrier of -10 dBm), and below.  At -60 dBm, 0 dB and 1 kHz, the
