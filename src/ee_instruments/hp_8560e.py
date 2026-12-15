@@ -226,6 +226,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+import os
 import re
 import sys
 from collections import Counter
@@ -2017,10 +2018,26 @@ def _setclock(analyzer: HP8560E, args: argparse.Namespace) -> None:
     analyzer.set_clock(when=args.when or datetime.now().astimezone())
 
 
+def _check_apart(outputs: Iterable[Path | None], inputs: Iterable[Path | None]) -> None:
+    """Raises ValueError for an output that is an input, or another output:
+    the same path, or, where both are there, the same file (a link to it,
+    hard or symbolic), which writing it would destroy."""
+    seen = [path for path in inputs if path is not None]
+    for output in filter(None, outputs):
+        for other in seen:
+            if output.resolve() == other.resolve() or (
+                output.exists() and other.exists() and os.path.samefile(output, other)
+            ):
+                raise ValueError(f"{output}: the same file as {other}, not written")
+        seen.append(output)
+
+
 def _checkphasenoise(args: argparse.Namespace) -> None:
     """Refuse, before the analyzer is opened, offsets and integration
-    limits that are none and a plot that could not be written; without
-    matplotlib that ends the command with its message."""
+    limits that are none, an output that is the DANL file or another
+    output, and a plot that could not be written; without matplotlib that
+    ends the command with its message."""
+    _check_apart([args.file, args.csv, args.plot], [args.danl])
     phase_noise.decades(min_offset_hz=args.min_offset, max_offset_hz=args.max_offset)
     if args.label is not None:
         phase_noise.check_label(args.label)
@@ -2214,10 +2231,11 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
     unless of each run's analyzer, or else the specified; a run whose file
     has the other is reduced again with it (`phase_noise.reduce_run()`),
     which stderr says."""
-    measured = None if args.danl is None else _read_danl(args.danl)
     *files, picture = args.files
     if not files:
         raise ValueError("give a run's file, or several, then the plot's")
+    _check_apart([picture], [*files, args.danl])
+    measured = None if args.danl is None else _read_danl(args.danl)
     try:
         phase_noise.check_plot(picture)
     except ImportError as error:
