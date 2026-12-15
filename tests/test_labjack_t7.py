@@ -38,6 +38,7 @@ from ee_instruments.labjack_t7 import (
     aligned,
     connect,
     main,
+    sample_offsets_us,
     scan_rate_limit_hz,
 )
 from ee_instruments.labjack_t7_modbus import ModbusBackend, discover, discovered_serial
@@ -608,6 +609,47 @@ def test_scan_rate_limits_follow_table_a_1_7(
         scan_rate_limit_hz(channels=channels, resolution_index=index, range=span)
         == limit
     )
+
+
+@pytest.mark.parametrize(
+    ("ranges", "index", "rate", "delay"),
+    [
+        ((AinRange.V10, AinRange.V10), 0, 1000, 15),
+        ((AinRange.V10, AinRange.V10), 1, 30001, 8),
+        ((AinRange.V10, AinRange.V10), 1, 30000, 15),
+        ((AinRange.V10, AinRange.V1, AinRange.V0_1), 1, 100, 1040),
+        ((AinRange.V1, AinRange.V10, AinRange.V1), 8, 100, 3415),
+        ((AinRange.V0_1,) * 4, 2, 10, 2105),
+        ((AinRange.V10,), 5, 10, 170),
+    ],
+)
+def test_sample_offsets_step_by_the_highest_gains_delay(
+    ranges: tuple[AinRange, ...], index: int, rate: float, delay: float
+) -> None:
+    assert sample_offsets_us(
+        ranges=ranges, resolution_index=index, scan_rate_hz=rate
+    ) == tuple(at * delay for at in range(len(ranges)))
+
+
+@pytest.mark.parametrize(("span", "index"), [(AinRange.V0_1, 3), (AinRange.V0_01, 1)])
+def test_sample_offsets_refuse_what_the_table_does_not_hold(
+    span: AinRange, index: int
+) -> None:
+    with pytest.raises(ValueError, match="no interchannel delay"):
+        sample_offsets_us(
+            ranges=(AinRange.V10, span), resolution_index=index, scan_rate_hz=1
+        )
+
+
+def test_a_streams_sample_offsets_are_its_ranges(
+    calibrated: FakeT7, t7: LabJackT7
+) -> None:
+    calibrated.set_words(AIN_RANGE + 2, float_words(0.1))
+    with t7.start_stream(StreamConfig(channels=(0, 1, 2), scan_rate_hz=100)) as stream:
+        assert stream.sample_offsets_us() == (0, 1040, 2080)
+    config = StreamConfig(channels=(0,), scan_rate_hz=100, settling_us=5)
+    with t7.start_stream(config) as stream, pytest.raises(ValueError, match="5"):
+        stream.sample_offsets_us()
 
 
 def test_a_packet_holds_a_tenth_of_a_second_unless_told() -> None:
