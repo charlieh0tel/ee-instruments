@@ -2171,6 +2171,8 @@ def plot(
             f" ({_plain(str(first.measured_noise))}), specified outside it"
         )
     )
+    # The floor's line, dBc/Hz, which the plot's limits take in.
+    floor_line: list[float] = []
     if floor is None:
         axes.plot(
             steps_hz,
@@ -2191,12 +2193,13 @@ def plot(
             floor.levels.get((point.offset_hz, point.resolution_bandwidth_hz))
             for point in first.measurement.points
         ]
+        floor_line = [
+            displayed(at_hz) if at is None else at[0]
+            for at_hz, at in zip(offsets_hz, floor_at, strict=True)
+        ]
         axes.plot(
             offsets_hz,
-            [
-                displayed(at_hz) if at is None else at[0]
-                for at_hz, at in zip(offsets_hz, floor_at, strict=True)
-            ],
+            floor_line,
             label=(
                 f"the analyzer's floor measured ({_plain(floor.source)}); where it"
                 f" has no point, its {displayed_text},"
@@ -2258,7 +2261,7 @@ def plot(
             color="0.5",
             alpha=0.1,
         )
-    levels = [p.analyzer_dBc_Hz for p in drawn]
+    levels = [p.analyzer_dBc_Hz for p in drawn] + floor_line
     levels += [p.noise_dBc_Hz for p in drawn if p.noise_dBc_Hz is not None]
     axes.set_ylim(
         math.floor(min(levels) / PLOT_STEP_DB) * PLOT_STEP_DB,
