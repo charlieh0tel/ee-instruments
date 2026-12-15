@@ -226,6 +226,31 @@ def test_where_a_reading_is_on_the_display_is_it_less_the_corrections() -> None:
         assert point.noise_dBm_Hz == pytest.approx((-150.0 + correction,))
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["measure-danl", "danl.json"],
+        ["measure-phase-noise", "run.json", "--carrier", "300M"],
+        ["sweep", "--center", "300M", "--span", "1M", "--attenuation", "0"],
+    ],
+)
+def test_another_model_is_refused_before_the_band_is_checked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: list[str]
+) -> None:
+    """An 8563E's band is wider than the 8560E's the check sweeps."""
+    monkeypatch.chdir(tmp_path)
+    resource = terminated()
+    resource.idn = "HP8563E,002"
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match="of the HP8560E only, not HP8563E"):
+        hp_8560e.main(argv)
+    assert "IP;" not in resource.written
+    assert not any(command.startswith("FA ") for command in resource.written)
+    assert not list(tmp_path.iterdir())
+
+
 def test_a_file_there_is_not_written_over_and_nothing_is_sent(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

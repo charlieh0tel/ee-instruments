@@ -40,7 +40,10 @@ that does not help.  Tried with one `ZRDWR?` answer left waiting: the
 next open read it and the `ID?` answer after it, about 10 s through the
 gateway, and the open after that was in step.
 
-The limits are the 8560E's.  The other models of the family (8561E to 8565E,
+The limits are the 8560E's, and `measure-phase-noise`, `measure-danl` and
+`sweep` below 10 dB of attenuation take only an 8560E (`MODEL`): the band
+checked below 10 dB is its band, and the noise figures are its.  The
+other models of the family (8561E to 8565E,
 and the EC series) take the same commands over other frequency ranges, and
 the 8564E and 8565E have 60 dB of attenuation.  Option 103 has no resolution
 bandwidth below 10 Hz.  An 8560E whose serial number prefix is below 3424A
@@ -554,8 +557,10 @@ MEASUREMENT_SUFFIXES = (
     *(MEASURED + suffix for suffix in REDUCTION_SUFFIXES),
 )
 REDUCED_SUFFIXES = tuple(REDUCED + suffix for suffix in REDUCTION_SUFFIXES)
-# The model whose flatness table hp_8560e_flatness knows, as ID? starts.
-FLATNESS_MODEL = "HP8560E"
+# The model, as ID? starts, whose limits HP8560E has, whose flatness table
+# hp_8560e_flatness knows and whose noise `own_noise()` gives: the band the
+# check below 10 dB sweeps is its band (`phase_noise.band_sweep()`).
+MODEL = "HP8560E"
 # Undocumented commands: ZSETADDR sets an address, in decimal, and ZRDWR?
 # answers the byte there, in decimal, and advances the address (EEVblog,
 # "HP856xE hackers' corner"; tried on this 8560E).  ZRDWR with a value
@@ -1813,6 +1818,7 @@ def _sweep(analyzer: HP8560E, args: argparse.Namespace) -> None:
         args.attenuation is not None
         and args.attenuation < phase_noise.MIN_ATTENUATION_DB
     ):
+        _check_model(analyzer, "the band checked below 10 dB")
         phase_noise.check_band(analyzer, args.attenuation)
     analyzer.set_sweep(
         Sweep(
@@ -2007,6 +2013,7 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """Measure; print the carrier, how many points carry each flag, each
     spur, the cross-checks and the integrals asked for; write the run as JSON, and
     the CSV and the plot asked for."""
+    _check_model(analyzer, "the band checked below 10 dB and the noise")
     serial_number = analyzer.serial_number()
     settings = phase_noise.Settings(
         carrier_hz=args.carrier,
@@ -2156,6 +2163,7 @@ def _checkdanl(args: argparse.Namespace) -> None:
 def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """Measure the displayed noise, print each point beside the
     specification's as it is read, and write the measurement as JSON."""
+    _check_model(analyzer, "the band checked below 10 dB and the noise")
     serial_number = analyzer.serial_number()
     identity, firmware = analyzer.identity(), analyzer.firmware_revision()
     # To the second, as the file has it.
@@ -2287,14 +2295,18 @@ def _print_reading(reading: hp_8560e_flatness.Reading) -> None:
     )
 
 
+def _check_model(analyzer: HP8560E, what: str) -> None:
+    """Raises ValueError for a model other than `MODEL`, whose figures
+    `what` is of."""
+    model = analyzer.identity().split(SEPARATOR)[0]
+    if model != MODEL:
+        raise ValueError(f"{what} of the {MODEL} only, not {model}")
+
+
 def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """Read the configuration memory and write it; measure, writing the
     readings; then reduce them.  Nothing is written to the analyzer."""
-    model = analyzer.identity().split(SEPARATOR)[0]
-    if model != FLATNESS_MODEL:
-        raise ValueError(
-            f"the flatness table of the {FLATNESS_MODEL} only, not {model}"
-        )
+    _check_model(analyzer, "the flatness table")
     hp_8560e_flatness.check(
         analyzer,
         args.generator,
