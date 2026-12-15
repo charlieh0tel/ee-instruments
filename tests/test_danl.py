@@ -269,6 +269,72 @@ def test_a_trace_point_at_the_reference_level_by_the_marker_is_refused() -> None
         at_1_mhz(resource)
 
 
+class Failing(Terminated):
+    """The fake, raising `error` when sent `at` the `nth` time, 1 the
+    first."""
+
+    def __init__(self, at: str, nth: int, error: BaseException) -> None:
+        super().__init__()
+        self.at, self.nth, self.error = at, nth, error
+
+    def _write(self, message: str) -> None:
+        if message == self.at:
+            self.nth -= 1
+            if not self.nth:
+                raise self.error
+        super()._write(message)
+
+
+def test_the_analyzer_is_preset_after_measuring(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = terminated()
+    verb(monkeypatch, resource, tmp_path / "danl.json")
+    assert preset_last(resource)
+
+
+def preset_last(resource: Terminated) -> bool:
+    """Whether the fake was preset at the start and after its last setting."""
+    written = resource.written
+    last = len(written) - written[::-1].index("IP;") - 1
+    settings = [w for w in written[last + 1 :] if not w.endswith("?;")]
+    return written.count("IP;") == 2 and not settings
+
+
+@pytest.mark.parametrize(
+    "error", [ValueError("by the marker"), KeyboardInterrupt(), TimeoutError("gone")]
+)
+def test_the_analyzer_is_preset_after_a_failure_and_nothing_is_written(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, error: BaseException
+) -> None:
+    """Failed or interrupted at the second reading, at 0 dB."""
+    resource = Failing("MKNOISE ON;", 2, error)
+    file = tmp_path / "danl.json"
+    with pytest.raises(type(error)):
+        verb(monkeypatch, resource, file)
+    assert preset_last(resource)
+    assert not file.exists()
+
+
+def test_a_preset_that_fails_after_a_failure_does_not_hide_it(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resource = Failing("MKNOISE ON;", 2, ValueError("by the marker"))
+    fail_preset = resource._write
+
+    def write(message: str) -> None:
+        if message == "IP;" and resource.written.count("IP;") == 1:
+            raise TimeoutError("no answer")
+        fail_preset(message)
+
+    monkeypatch.setattr(resource, "_write", write)
+    with pytest.raises(ValueError, match="by the marker"):
+        verb(monkeypatch, resource, tmp_path / "danl.json")
+    assert "preset after the failure failed too: no answer" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "argv",
     [

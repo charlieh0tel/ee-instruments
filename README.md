@@ -385,7 +385,9 @@ trigger window is derived, what was verified on the scope) and
     there.  A reading with a trace point it averages in the display's
     bottom division, clipped, is kept as a bound, the noise at or below
     it: printed after `<=`, and `bounded` in the file; one with a trace
-    point at the reference level is refused.  Below 10 dB of attenuation
+    point at the reference level is refused.  It presets the analyzer
+    again after, also after a failure or Ctrl-C.  Below 10 dB of
+    attenuation
     the band is swept first, and refused if anything in it would be
     above -10 dBm at the mixer:
     `uv run hp_8560e measure-danl danl.json`
