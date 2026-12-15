@@ -98,9 +98,9 @@ file says which it was of (`phase_noise.Run.measured_noise`).
 `measure-floor` is `noise_floor.measure()`: a run's sweeps taken again,
 the input terminated, the floor at each of the run's points printed beside
 its reading and written as a JSON file (`noise_floor_file`) naming the
-run, never over a file there; the analyzer is preset after, as for
-`measure-danl`.  `plot-phase-noise --floor` flags that run's points
-against it (`noise_floor.flag()`).
+run and its file's SHA-256, never over a file there; the analyzer is
+preset after, as for `measure-danl`.  `plot-phase-noise --floor` flags
+that run's points against it (`noise_floor.flag()`).
 
 `measure-flatness` reads the configuration memory, as `dump-cal` does, and
 writes it, then measures the flatness (`hp_8560e_flatness.measure()`): a
@@ -2271,11 +2271,12 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
     opened.  The analyzer's displayed noise is the --danl file's, refused
     unless of each run's analyzer, or else the specified; a run whose file
     has the other is flagged again with it (`phase_noise.reflag()`), which
-    stderr says.  A --floor file, refused unless of one of the runs and its
-    analyzer, flags that run's points against its floor in place of the
-    displayed noise (`noise_floor.flag()`); stderr says so, and of a floor
-    measured more than `phase_noise.MAX_AGE` from its run or without each
-    of its points."""
+    stderr says.  A --floor file, refused unless of one of the runs, by
+    the SHA-256 of its file, and its analyzer, flags that run's points
+    against its floor in place of the displayed noise (`noise_floor.flag()`);
+    stderr says so, and of a floor measured more than `phase_noise.MAX_AGE`
+    from its run or without each of its points.  Two floors of a run are
+    refused."""
     *files, picture = args.files
     if not files:
         raise ValueError("give a run's file, or several, then the plot's")
@@ -2294,8 +2295,10 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
     runs: list[phase_noise.Run] = []
     # The first run's floor, which the plot draws.
     plotted = None
+    # The floors of a run plotted.
+    used: set[Path] = set()
     for file, label in zip(files, labels, strict=True):
-        run, _ = _read(file, phase_noise_file.parse)
+        run, sha256 = _read(file, phase_noise_file.parse)
         noise, measured_noise = _analyzer_noise(run.serial_number, measured, run.when)
         if run.measured_noise != measured_noise:
             print(
@@ -2310,14 +2313,16 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
                 raise ValueError(f"{file}: {error}") from error
             run = dataclasses.replace(run, measured_noise=measured_noise)
         _warn_uncovered(None if measured is None else measured[0], run.measurement)
-        for path, floor in floors.items():
-            if (floor.run_file, floor.run_when) == (file.name, run.when):
-                _check_serial(path, floor.serial_number, run.serial_number)
-                run = _floored(run, path, floor, noise, measured_noise)
-                if not runs:
-                    plotted = floor.plotted(path.name)
-                del floors[path]
-                break
+        found = [path for path, floor in floors.items() if floor.run_sha256 == sha256]
+        if len(found) > 1:
+            raise ValueError(f"{found[1]}: of the run {file}, as {found[0]} is")
+        for path in found:
+            floor = floors[path]
+            _check_serial(path, floor.serial_number, run.serial_number)
+            run = _floored(run, path, floor, noise, measured_noise)
+            if not runs:
+                plotted = floor.plotted(path.name)
+            used.add(path)
         if label is not None:
             run = dataclasses.replace(run, label=label)
         if args.integrate is not None:
@@ -2336,8 +2341,9 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             print(f"{file}: {text}")
             run = dataclasses.replace(run, integrals=integrated)
         runs.append(run)
-    if floors:
-        path, floor = next(iter(floors.items()))
+    for path, floor in floors.items():
+        if path in used:
+            continue
         raise ValueError(
             f"{path}: of the run {floor.run_file}, {floor.run_when.isoformat()},"
             " not one of those plotted"
@@ -2402,7 +2408,7 @@ def _checkfloor(args: argparse.Namespace) -> None:
     run's file not of the form."""
     if args.out.exists():
         raise FileExistsError(f"{args.out}: there already, not written over")
-    args.measured_run, _ = _read(args.run, phase_noise_file.parse)
+    args.measured_run, args.run_sha256 = _read(args.run, phase_noise_file.parse)
 
 
 def _measurefloor(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -2435,6 +2441,7 @@ def _measurefloor(analyzer: HP8560E, args: argparse.Namespace) -> None:
         firmware=firmware,
         run_file=args.run.name,
         run_when=run.when,
+        run_sha256=args.run_sha256,
         points=tuple(points),
     )
     text = noise_floor_file.as_json(floor)

@@ -394,8 +394,9 @@ trigger window is derived, what was verified on the scope) and
     edited) has its analyzer noise and the flags it
     puts on its points worked out again with this one, and nothing else,
     which stderr says (refused for a run without its decades);
-    `--floor FILE`, a `measure-floor` file of one of the runs, once
-    for each, flags that run's points against its floor in place of the
+    `--floor FILE`, a `measure-floor` file of one of the runs (by the
+    SHA-256 of the run's file, so not of the same file edited), at most
+    one a run, flags that run's points against its floor in place of the
     displayed noise, the readings unchanged; a floor of another analyzer
     or of no run plotted is refused, one measured more than 30 days from
     its run is warned of on stderr and used, and at a point it has not the
@@ -410,8 +411,8 @@ trigger window is derived, what was verified on the scope) and
     resolution and video bandwidths, reference level, detector, sweep
     time, attenuation, number of sweeps), reduces them over the run's
     points as the run's were, prints the floor at each beside the run's
-    reading, and writes it as JSON (`noise_floor_file`) naming the run
-    and its date, not over a file there.  A run of another analyzer, or
+    reading, and writes it as JSON (`noise_floor_file`) naming the run,
+    its date and its file's SHA-256, not over a file there.  A run of another analyzer, or
     an analyzer other than an 8560E, is refused.  It presets the analyzer
     again after, also after a failure or Ctrl-C.  A floor with a trace
     point it averages in the display's bottom division, clipped, is kept

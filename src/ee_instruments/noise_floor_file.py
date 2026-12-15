@@ -9,7 +9,8 @@ The file is JSON, an object of:
     analyzer    identity (the model and options as the analyzer names
                 them), serial_number, firmware
     run         the run it is of: file (its file's name), date (when it
-                was measured, as its file has it)
+                was measured, as its file has it), sha256 (of the file's
+                bytes, in hex, which says which run it is)
     points      by rising offset, a point a line: offset_hz and
                 resolution_bandwidth_hz (the run's point's, which together
                 say which it is), floor_dBc_Hz (against the carrier the run's
@@ -32,7 +33,7 @@ VERSION = 1
 # The keys of the file, of its analyzer, of its run and of a point.
 KEYS = ("format", "version", "date", "analyzer", "run", "points")
 ANALYZER_KEYS = ("identity", "serial_number", "firmware")
-RUN_KEYS = ("file", "date")
+RUN_KEYS = ("file", "date", "sha256")
 POINT_KEYS = ("offset_hz", "resolution_bandwidth_hz", "floor_dBc_Hz", "bounded")
 
 
@@ -50,6 +51,7 @@ def as_json(floor: Floor) -> str:
         "run": {
             "file": floor.run_file,
             "date": floor.run_when.isoformat(timespec="seconds"),
+            "sha256": floor.run_sha256,
         },
     }
     lines = [
@@ -100,6 +102,7 @@ def parse(text: str) -> Floor:
         firmware=json_fields.string(analyzer, "firmware", "analyzer"),
         run_file=json_fields.string(run, "file", "run"),
         run_when=json_fields.timestamp(run, "date", "run"),
+        run_sha256=json_fields.string(run, "sha256", "run"),
         points=tuple(
             _parse_point(row, f"point {at}")
             for at, row in enumerate(json_fields.rows(file["points"], "points"), 1)
