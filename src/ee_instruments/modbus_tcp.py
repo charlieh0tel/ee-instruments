@@ -205,15 +205,12 @@ class Client:
         self._socket.settimeout(self.timeout_s)
         self._socket.sendall(frame(self._transaction, self.unit, pdu))
         while True:
-            try:
-                header = self._received(MBAP.size, deadline, begun=False)
-                length = MBAP.unpack(header)[2]
-                body = self._received(length - UNIT_ID_BYTES, deadline, begun=True)
-                transaction, reply = unframe(header + body)
-            except ProtocolError:
-                # What follows cannot be found in the stream.
-                self.close()
-                raise
+            transaction, reply = receive_frame(
+                self._socket,
+                deadline=deadline,
+                timeout_s=self.timeout_s,
+                name=self.host,
+            )
             if transaction == self._transaction:
                 return reply
             logger.warning(
@@ -223,30 +220,61 @@ class Client:
                 self._transaction,
             )
 
-    def _received(self, count: int, deadline: float, *, begun: bool) -> bytes:
-        """`count` bytes by `deadline`.  A timeout within a frame, `begun`
-        or part read, closes the connection: the rest of that frame would
-        be taken for the start of the next."""
-        data = b""
-        while len(data) < count:
-            remaining = deadline - time.monotonic()
-            try:
-                if remaining <= 0:
-                    raise TimeoutError
-                self._socket.settimeout(remaining)
-                chunk = self._socket.recv(count - len(data))
-            except TimeoutError:
-                if begun or data:
-                    self.close()
-                    raise TimeoutError(
-                        f"{self.host}: no whole reply in {self.timeout_s} s;"
-                        " connection closed"
-                    ) from None
+
+def receive_frame(
+    connection: socket.socket, *, deadline: float, timeout_s: float, name: str
+) -> tuple[int, bytes]:
+    """The transaction ID and PDU of the next frame from `connection`, by
+    `deadline` (`timeout_s` after the start, for the message), `name` the
+    peer's.  A frame cut short by the deadline, a closed connection or a
+    frame that is not Modbus closes the connection: the rest would be taken
+    for the start of the next."""
+    try:
+        header = _received(
+            connection, MBAP.size, deadline, timeout_s=timeout_s, name=name, begun=False
+        )
+        length = MBAP.unpack(header)[2]
+        body = _received(
+            connection,
+            length - UNIT_ID_BYTES,
+            deadline,
+            timeout_s=timeout_s,
+            name=name,
+            begun=True,
+        )
+        return unframe(header + body)
+    except ProtocolError:
+        connection.close()
+        raise
+
+
+def _received(
+    connection: socket.socket,
+    count: int,
+    deadline: float,
+    *,
+    timeout_s: float,
+    name: str,
+    begun: bool,
+) -> bytes:
+    """`count` bytes by `deadline`; `begun`, the frame's start was read."""
+    data = b""
+    while len(data) < count:
+        remaining = deadline - time.monotonic()
+        try:
+            if remaining <= 0:
+                raise TimeoutError
+            connection.settimeout(remaining)
+            chunk = connection.recv(count - len(data))
+        except TimeoutError:
+            if begun or data:
+                connection.close()
                 raise TimeoutError(
-                    f"{self.host}: no reply in {self.timeout_s} s"
+                    f"{name}: no whole reply in {timeout_s} s; connection closed"
                 ) from None
-            if not chunk:
-                self.close()
-                raise ConnectionError(f"{self.host}: the server closed the connection")
-            data += chunk
-        return data
+            raise TimeoutError(f"{name}: no reply in {timeout_s} s") from None
+        if not chunk:
+            connection.close()
+            raise ConnectionError(f"{name}: the server closed the connection")
+        data += chunk
+    return data
