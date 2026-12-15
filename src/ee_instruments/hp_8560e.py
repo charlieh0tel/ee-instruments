@@ -98,8 +98,9 @@ file says which it was of (`phase_noise.Run.measured_noise`).
 `measure-floor` is `noise_floor.measure()`: a run's sweeps taken again,
 the input terminated, the floor at each of the run's points printed beside
 its reading and written as a JSON file (`noise_floor_file`) naming the
-run, never over a file there.  `plot-phase-noise --floor` flags that run's
-points against it (`noise_floor.flag()`).
+run, never over a file there; the analyzer is preset after, as for
+`measure-danl`.  `plot-phase-noise --floor` flags that run's points
+against it (`noise_floor.flag()`).
 
 `measure-flatness` reads the configuration memory, as `dump-cal` does, and
 writes it, then measures the flatness (`hp_8560e_flatness.measure()`): a
@@ -2409,6 +2410,7 @@ def _measurefloor(analyzer: HP8560E, args: argparse.Namespace) -> None:
     each point beside the run's reading as it is read, and write the
     measurement as JSON."""
     run = args.measured_run
+    _check_model(analyzer, "the band checked below 10 dB and the noise")
     serial_number = analyzer.serial_number()
     _check_serial(args.run, run.serial_number, serial_number)
     identity, firmware = analyzer.identity(), analyzer.firmware_revision()
@@ -2416,12 +2418,13 @@ def _measurefloor(analyzer: HP8560E, args: argparse.Namespace) -> None:
     readings = {point.offset_hz: point.noise_dBc_Hz for point in run.measurement.points}
     print("offset: floor, the run's reading, dBc/Hz")
     points = []
-    for point in noise_floor.measure(analyzer, own_noise(serial_number), run):
-        reading = readings.get(point.offset_hz)
-        text = "none" if reading is None else f"{reading:.2f}"
-        mark = BOUND_MARK if point.bounded else ""
-        print(f"{point.offset_hz:.1f} Hz: {mark}{point.floor_dBc_Hz:.2f}, {text}")
-        points.append(point)
+    with _preset_after(analyzer):
+        for point in noise_floor.measure(analyzer, own_noise(serial_number), run):
+            reading = readings.get(point.offset_hz)
+            text = "none" if reading is None else f"{reading:.2f}"
+            mark = BOUND_MARK if point.bounded else ""
+            print(f"{point.offset_hz:.1f} Hz: {mark}{point.floor_dBc_Hz:.2f}, {text}")
+            points.append(point)
     floor = noise_floor.Floor(
         when=when,
         identity=identity,
@@ -2431,8 +2434,9 @@ def _measurefloor(analyzer: HP8560E, args: argparse.Namespace) -> None:
         run_when=run.when,
         points=tuple(points),
     )
+    text = noise_floor_file.as_json(floor)
     with args.out.open("x", encoding="ascii") as file:
-        file.write(noise_floor_file.as_json(floor))
+        file.write(text)
 
 
 def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
