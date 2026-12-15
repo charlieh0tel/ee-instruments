@@ -15,8 +15,8 @@ The file is JSON, an object of:
                 resolution_bandwidth_hz (the run's point's, which together
                 say which it is), floor_dBc_Hz (against the carrier the run's
                 decade was against, in 1 Hz), bounded (whether it is a
-                bound, the floor at or below it: clipped in the display's
-                bottom division)
+                bound, the floor at or below it: a trace point it
+                averages pinned at the display's bottom edge, clipped)
 
 `as_json()` writes a `noise_floor.Floor` and `parse()` reads one back, the
 same.  It refuses a file that is not of this form: a key missing or one

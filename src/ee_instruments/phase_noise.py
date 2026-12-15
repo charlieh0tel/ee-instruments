@@ -216,7 +216,7 @@ import math
 import re
 import statistics
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -594,6 +594,8 @@ class AnalyzerNoise:
     # division, dB.
     display_range_dB: float
     division_dB: float
+    # The step between the levels a trace point can have, dB.
+    trace_step_dB: float
     # How many trace points the noise marker averages, the marker's own
     # among them.
     noise_marker_points: int
@@ -654,6 +656,15 @@ class AnalyzerNoise:
         """The top of the display's bottom division, below which a reading
         is less accurate (the 85671A guide, p. 2-9)."""
         return reference_level_dBm - self.display_range_dB + self.division_dB
+
+    def clipped(self, amplitudes: Iterable[float], reference_level_dBm: float) -> bool:
+        """Whether a trace point is pinned at the display's bottom edge, the
+        reference level less `display_range_dB`, or below it, within half a
+        `trace_step_dB`: a level below the screen, which the analyzer holds
+        there.  One in the bottom division above the edge is noise read,
+        which dips well below its mean."""
+        edge = reference_level_dBm - self.display_range_dB + self.trace_step_dB / 2
+        return any(amplitude <= edge for amplitude in amplitudes)
 
     def displayed_dBm_Hz(
         self,
