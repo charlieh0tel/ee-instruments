@@ -325,12 +325,12 @@ def test_the_analyzer_is_preset_after_measuring(
 ) -> None:
     resource = terminated()
     verb(monkeypatch, resource, tmp_path / "danl.json")
-    assert preset_last(resource)
+    assert preset_last(resource.written)
 
 
-def preset_last(resource: Terminated) -> bool:
-    """Whether the fake was preset at the start and after its last setting."""
-    written = resource.written
+def preset_last(written: list[str]) -> bool:
+    """Whether a fake sent these was preset at the start and after its last
+    setting."""
     last = len(written) - written[::-1].index("IP;") - 1
     settings = [w for w in written[last + 1 :] if not w.endswith("?;")]
     return written.count("IP;") == 2 and not settings
@@ -347,7 +347,7 @@ def test_the_analyzer_is_preset_after_a_failure_and_nothing_is_written(
     file = tmp_path / "danl.json"
     with pytest.raises(type(error)):
         verb(monkeypatch, resource, file)
-    assert preset_last(resource)
+    assert preset_last(resource.written)
     assert not file.exists()
 
 

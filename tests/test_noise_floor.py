@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 import pyvisa
 from fake_scpi import FakeManager
+from test_danl import preset_last
 from test_phase_noise import NOISE, SERIAL, FakeSource, source
 from test_phase_noise import cli as phase_noise_cli
 
@@ -146,6 +147,45 @@ def test_measure_floor_refuses_another_analyzers_run(
         measure_floor(monkeypatch, run_path, out, resource)
     assert not out.exists()
     assert "IP;" not in resource.written
+
+
+def test_measure_floor_refuses_another_model_before_anything_is_set(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_path: Path
+) -> None:
+    resource = floor_source()
+    resource.idn = "HP8563E,002"
+    out = tmp_path / "floor.json"
+    with pytest.raises(ValueError, match="of the HP8560E only, not HP8563E"):
+        measure_floor(monkeypatch, run_path, out, resource)
+    assert "IP;" not in resource.written
+    assert not out.exists()
+
+
+def test_measure_floor_presets_the_analyzer_after(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_path: Path
+) -> None:
+    resource = measure_floor(monkeypatch, run_path, tmp_path / "floor.json")
+    assert preset_last(resource.written)
+
+
+@pytest.mark.parametrize("error", [ValueError("in the trace"), KeyboardInterrupt()])
+def test_measure_floor_presets_the_analyzer_after_a_failure_and_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    run_path: Path,
+    error: BaseException,
+) -> None:
+    def fail(*args: object, **kwargs: object) -> list[Point]:
+        raise error
+
+    monkeypatch.setattr(noise_floor, "reduce", fail)
+    resource = floor_source()
+    out = tmp_path / "floor.json"
+    with pytest.raises(type(error)):
+        measure_floor(monkeypatch, run_path, out, resource)
+    assert "TS;" in resource.written
+    assert preset_last(resource.written)
+    assert not out.exists()
 
 
 def test_measure_floor_refuses_a_file_there_or_a_bad_run_before_opening(
