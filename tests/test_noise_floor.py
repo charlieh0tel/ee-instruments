@@ -48,9 +48,9 @@ def floor_source(level_dBc_Hz: float = FLOOR_DBC_HZ) -> FakeSource:
     return FakeSource(model=lambda offset_hz: level_dBc_Hz)
 
 
-def phase_noise_run(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
+def phase_noise_run(monkeypatch: pytest.MonkeyPatch, path: Path, *options: str) -> None:
     """A run of the fake's carrier, 1 kHz to 100 kHz of offset, into
-    `path`."""
+    `path`, with the options given."""
     phase_noise_cli(
         monkeypatch,
         str(path),
@@ -60,6 +60,7 @@ def phase_noise_run(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
         "1k",
         "--max-offset",
         "100k",
+        *options,
     )
 
 
@@ -191,6 +192,32 @@ def test_measure_floor_presets_the_analyzer_after_a_failure_and_writes_nothing(
     assert "TS;" in resource.written
     assert preset_last(resource.written)
     assert not out.exists()
+
+
+@pytest.mark.parametrize("strong", [False, True])
+def test_measure_floor_of_a_run_below_10_db_checks_the_band_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, strong: bool
+) -> None:
+    """At 0 dB, the band is swept at 10 dB after the preset and before 0 dB
+    is set; a signal above the limit in it ends the measurement there."""
+    run_path = tmp_path / "run.json"
+    phase_noise_run(monkeypatch, run_path, "--attenuation", "0")
+    resource = floor_source()
+    if strong:
+        resource.band[300] = -9.5
+    out = tmp_path / "floor.json"
+    if strong:
+        with pytest.raises(ValueError, match="-9.5 dBm at 1450000000 Hz"):
+            measure_floor(monkeypatch, run_path, out, resource)
+        assert "AT 0DB;" not in resource.written
+        assert not out.exists()
+    else:
+        measure_floor(monkeypatch, run_path, out, resource)
+        written = resource.written
+        assert (
+            written.index("IP;") < written.index("FA 0.0HZ;") < written.index("AT 0DB;")
+        )
+    assert preset_last(resource.written)
 
 
 def test_measure_floor_refuses_a_file_there_or_a_bad_run_before_opening(
