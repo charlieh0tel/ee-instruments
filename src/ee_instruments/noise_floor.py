@@ -14,10 +14,10 @@ dB, corrected to 1 Hz as `phase_noise.reduce()` corrects the run's, against
 the carrier the decade was against: so a point's floor and its reading are
 alike in every way but the carrier.
 
-A floor in the display's bottom division, at or below
-`AnalyzerNoise.bottom_dBm()`, is clipped, as `danl` takes a reading there:
-noise there reads high.  It is kept as a bound, the bottom division's top
-corrected as the floor is, the floor at or below it (`Point.bounded`).  An
+A floor with a trace point it averages in the display's bottom
+division, at or below `AnalyzerNoise.bottom_dBm()`, is clipped, as `danl`
+takes a reading there: noise there reads high.  It is kept as a bound, the
+floor at or below it (`Point.bounded`).  An
 attenuation below `phase_noise.MIN_ATTENUATION_DB` is refused if
 anything in the analyzer's band would be above `phase_noise.MAX_MIXER_DBM`
 at the mixer through it (`phase_noise.check_band()`).
@@ -63,8 +63,8 @@ class Point:
     # The floor's sweeps' mean in dB over the point's trace points,
     # corrected to 1 Hz, against the carrier the decade was against.
     floor_dBc_Hz: float
-    # Whether it is a bound, the floor at or below it: the mean was in the
-    # display's bottom division, clipped, and is that division's top.
+    # Whether it is a bound, the floor at or below it: a trace point it
+    # averages was in the display's bottom division, clipped.
     bounded: bool
 
 
@@ -160,8 +160,8 @@ def reduce(
 ) -> list[Point]:
     """The floor at each point of a decade of the run, of the floor's
     sweeps' traces.  Raises ValueError for a trace not in dBm or not of the
-    run's span and number of points.  A floor in the display's bottom
-    division is a bound."""
+    run's span and number of points.  A floor with a trace point it
+    averages in the display's bottom division is a bound."""
     run_trace = decade.trace
     for trace in floor:
         if trace.unit is not AmplitudeUnit.DBM:
@@ -187,17 +187,16 @@ def reduce(
         noise=noise,
         points_per_decade=points_per_decade,
     ):
-        shown = statistics.fmean(
+        samples = [
             trace.amplitudes[at]
             for trace in floor
             for at in found.averaged or found.members
-        )
-        bounded = shown <= bottom
+        ]
         points.append(
             Point(
                 offset_hz=found.offset_hz,
-                floor_dBc_Hz=(bottom if bounded else shown) + correction,
-                bounded=bounded,
+                floor_dBc_Hz=statistics.fmean(samples) + correction,
+                bounded=min(samples) <= bottom,
             )
         )
     return points

@@ -5,6 +5,7 @@ trace a flat floor against the same carrier."""
 
 import dataclasses
 import json
+import statistics
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -26,7 +27,7 @@ from ee_instruments import (
 )
 from ee_instruments.hp_8560e import Setting
 from ee_instruments.noise_floor import Floor, Point
-from ee_instruments.phase_noise import Flag, Run
+from ee_instruments.phase_noise import Decade, Flag, Run
 
 # The fake's floor, dBc/Hz against its carrier of -10 dBm: on the display
 # through every decade's bandwidth, from 1 kHz to 100 kHz.
@@ -210,25 +211,87 @@ def test_a_clipped_floor_is_kept_as_a_bound(
     run_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The first decade's floor is in the bottom division: a bound, -120
-    dBm corrected as the floor is.  The second's is not."""
+    """The first decade's floor is in the bottom division: a bound, the
+    reading itself.  The second's is not."""
     out = tmp_path / "floor.json"
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     capsys.readouterr()
     measure_floor(monkeypatch, run_path, out, floor_source(CLIPPED_DBC_HZ))
     floor = noise_floor_file.parse(out.read_text(encoding="ascii"))
     first, second = run.measurement.decades
-    bound = -120.0 + NOISE.correction_dB(first.resolution_bandwidth_hz) + 10.0
     assert first.reference_level_dBm == -30.0
     for point in floor.points:
-        if point.offset_hz < second.offset_hz:
-            assert point.bounded
-            assert point.floor_dBc_Hz == pytest.approx(bound)
-        else:
-            assert not point.bounded
-            assert point.floor_dBc_Hz == pytest.approx(CLIPPED_DBC_HZ, abs=0.01)
+        assert point.bounded is (point.offset_hz < second.offset_hz)
+        assert point.floor_dBc_Hz == pytest.approx(CLIPPED_DBC_HZ, abs=0.01)
     first_point = floor.points[0]
-    assert f"{first_point.offset_hz:.1f} Hz: <={bound:.2f}," in capsys.readouterr().out
+    assert (
+        f"{first_point.offset_hz:.1f} Hz: <={CLIPPED_DBC_HZ:.2f},"
+        in capsys.readouterr().out
+    )
+
+
+def first_bin(decade: Decade, *, points_per_decade: int) -> phase_noise.Bin:
+    return phase_noise.bins(
+        decade.trace,
+        carrier=decade.carrier,
+        decade_hz=decade.offset_hz,
+        bandwidth_hz=decade.resolution_bandwidth_hz,
+        noise=NOISE,
+        points_per_decade=points_per_decade,
+    )[0]
+
+
+def test_a_floor_with_one_trace_point_in_the_bottom_division_is_a_bound(
+    run_path: Path,
+) -> None:
+    """Its mean above the bottom division, one of its trace points in it:
+    a bound, the mean itself."""
+    run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
+    decade = run.measurement.decades[0]
+    per_decade = run.settings.points_per_decade
+    found = first_bin(decade, points_per_decade=per_decade)
+    bottom = NOISE.bottom_dBm(decade.reference_level_dBm)
+    amplitudes = [bottom + 5.0] * len(decade.trace.amplitudes)
+    amplitudes[found.averaged[0]] = bottom - 1.0
+    for dipped, bounded in (
+        (amplitudes, True),
+        ([bottom + 5.0] * len(amplitudes), False),
+    ):
+        trace = dataclasses.replace(decade.trace, amplitudes=tuple(dipped))
+        first, *_ = noise_floor.reduce(
+            decade, [trace], noise=NOISE, points_per_decade=per_decade
+        )
+        assert first.bounded is bounded
+        mean = statistics.fmean(dipped[at] for at in found.averaged)
+        correction = NOISE.correction_dB(decade.resolution_bandwidth_hz)
+        assert first.floor_dBc_Hz == pytest.approx(
+            mean + correction - decade.carrier.level_dBm
+        )
+
+
+def test_a_bin_that_is_all_the_runs_spurs_takes_its_floor_over_all_of_them(
+    monkeypatch: pytest.MonkeyPatch, run_path: Path
+) -> None:
+    run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
+    decade = run.measurement.decades[0]
+    every = set(range(len(decade.trace.amplitudes)))
+    monkeypatch.setattr(phase_noise, "spur_points", lambda *args, **kwargs: every)
+    per_decade = run.settings.points_per_decade
+    found = first_bin(decade, points_per_decade=per_decade)
+    assert not found.averaged
+    level = -100.0
+    trace = dataclasses.replace(
+        decade.trace,
+        amplitudes=tuple(level + at % 2 for at in range(len(every))),
+    )
+    first, *_ = noise_floor.reduce(
+        decade, [trace], noise=NOISE, points_per_decade=per_decade
+    )
+    mean = statistics.fmean(trace.amplitudes[at] for at in found.members)
+    correction = NOISE.correction_dB(decade.resolution_bandwidth_hz)
+    assert first.floor_dBc_Hz == pytest.approx(
+        mean + correction - decade.carrier.level_dBm
+    )
 
 
 def test_a_floor_not_of_the_runs_span_and_points_is_refused(run_path: Path) -> None:
