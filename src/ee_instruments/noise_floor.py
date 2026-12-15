@@ -38,6 +38,7 @@ run's analyzer noise stays as it was reduced with.
 
 import dataclasses
 import math
+import re
 import statistics
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -74,7 +75,8 @@ class Point:
 class Floor:
     """A measurement with what made it: what `noise_floor_file` saves.
     Raises ValueError for no points, points not by rising offset, two of
-    one offset and bandwidth, or a floor that is not finite."""
+    one offset and bandwidth, a floor that is not finite, or a SHA-256 not
+    of the form."""
 
     when: datetime
     # The analyzer's model and options as it names them, its serial number
@@ -82,15 +84,19 @@ class Floor:
     identity: str
     serial_number: str
     firmware: str
-    # The run's file's name, without its directory, and when the run was
-    # measured.
+    # The run's file's name, without its directory, when the run was
+    # measured, and the SHA-256 of the file's bytes, in hex, which says
+    # which run it is.
     run_file: str
     run_when: datetime
+    run_sha256: str
     # By rising offset; a point at the end of a decade is before the next
     # decade's first, of its offset.
     points: tuple[Point, ...]
 
     def __post_init__(self) -> None:
+        if not re.fullmatch(phase_noise.SHA256_PATTERN, self.run_sha256):
+            raise ValueError(f"{self.run_sha256!r} is not a SHA-256 in hex")
         if not self.points:
             raise ValueError("a floor has a point")
         for point in self.points:
@@ -111,14 +117,6 @@ class Floor:
             (point.offset_hz, point.resolution_bandwidth_hz): point
             for point in self.points
         }
-
-    def of(self, run: Run, run_file: str) -> bool:
-        """Whether this is of a run, read from a file of the name given."""
-        return (
-            self.serial_number == run.serial_number
-            and self.run_file == run_file
-            and self.run_when == run.when
-        )
 
     def plotted(self, file: str) -> phase_noise.PlottedFloor:
         """This, read from a file of the name given, as

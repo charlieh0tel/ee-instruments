@@ -4,6 +4,7 @@ carrier at its input (`vco()`), then its sweeps taken again with the fake's
 trace a flat floor against the same carrier."""
 
 import dataclasses
+import hashlib
 import json
 import math
 import statistics
@@ -99,6 +100,7 @@ def test_measure_floor_sweeps_the_run_again_and_writes_a_floor_per_point(
         "971024",
     )
     assert (floor.run_file, floor.run_when) == ("run.json", run.when)
+    assert floor.run_sha256 == hashlib.sha256(run_path.read_bytes()).hexdigest()
     assert floor.when.tzinfo is not None
     assert floor.when.microsecond == 0
     # A floor at each of the run's points, the fake's.
@@ -325,6 +327,7 @@ FLOOR = Floor(
     firmware="971024",
     run_file="run.json",
     run_when=WHEN - timedelta(hours=1),
+    run_sha256="0123456789abcdef" * 4,
     points=(
         Point(
             offset_hz=1000.0,
@@ -346,7 +349,11 @@ def test_the_file_reads_back_the_same() -> None:
     text = noise_floor_file.as_json(FLOOR)
     assert noise_floor_file.parse(text) == FLOOR
     file = json.loads(text)
-    assert file["run"] == {"file": "run.json", "date": "2026-12-14T19:00:00+00:00"}
+    assert file["run"] == {
+        "file": "run.json",
+        "date": "2026-12-14T19:00:00+00:00",
+        "sha256": FLOOR.run_sha256,
+    }
     assert file["format"] == noise_floor_file.FORMAT
     # A line a key but the points, a line a point, and the braces and
     # brackets.
@@ -372,6 +379,10 @@ def edited(change: Callable[[dict[str, Any]], object]) -> str:
         (
             edited(lambda f: f["run"].update(date="2026-12-14T20:00:00")),
             "^run: date: 2026-12-14T20:00:00 has no offset from UTC",
+        ),
+        (
+            edited(lambda f: f["run"].update(sha256="0123")),
+            "'0123' is not a SHA-256 in hex",
         ),
         (edited(lambda f: f.update(points=[])), "a floor has a point"),
         (
@@ -412,16 +423,18 @@ def test_a_floor_is_stale_more_than_its_max_age_from_its_run() -> None:
 
 
 def floor_of(
-    run: Run,
+    run_path: Path,
     points: Sequence[phase_noise.Point],
     level_dBc_Hz: float,
     *,
     bounded: bool = False,
 ) -> Floor:
-    """A floor of a run at the points given, flat."""
+    """A floor of the run in a file at the points given, flat."""
+    data = run_path.read_bytes()
     return dataclasses.replace(
         FLOOR,
-        run_when=run.when,
+        run_when=phase_noise_file.parse(data.decode("ascii")).when,
+        run_sha256=hashlib.sha256(data).hexdigest(),
         points=tuple(
             Point(
                 offset_hz=point.offset_hz,
@@ -440,7 +453,7 @@ def test_flag_changes_only_the_analyzer_noise_and_its_flag(run_path: Path) -> No
     # A floor at every point but the last, 10 dB below the first reading.
     level = points[0].noise_dBc_Hz
     assert level is not None
-    floor = floor_of(run, points[:-1], level - 10.0)
+    floor = floor_of(run_path, points[:-1], level - 10.0)
     flagged, uncovered = noise_floor.flag(run, floor, NOISE)
     assert uncovered == [points[-1].offset_hz]
     after = flagged.measurement.points
@@ -474,18 +487,18 @@ def test_a_bound_of_the_floor_marks_the_points_it_is_the_analyzers_noise_at(
     where there is no sideband."""
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     every = run.measurement.points
-    high = floor_of(run, every, -60.0, bounded=True)
+    high = floor_of(run_path, every, -60.0, bounded=True)
     flagged, _ = noise_floor.flag(run, high, NOISE)
     bound = {Flag.ANALYZER_NOISE, Flag.ANALYZER_BOUND}
     assert all(bound <= p.flags for p in flagged.measurement.points)
-    low = floor_of(run, every, -300.0, bounded=True)
+    low = floor_of(run_path, every, -300.0, bounded=True)
     flagged, _ = noise_floor.flag(run, low, NOISE)
     carrier_hz = run.measurement.decades[0].carrier.frequency_hz
     for point in flagged.measurement.points:
         sideband = NOISE.sideband_dBc_Hz(point.offset_hz, carrier_hz)
         assert (Flag.ANALYZER_BOUND in point.flags) is (sideband is None)
     # Not a bound: not marked.
-    flagged, _ = noise_floor.flag(run, floor_of(run, every, -60.0), NOISE)
+    flagged, _ = noise_floor.flag(run, floor_of(run_path, every, -60.0), NOISE)
     assert not any(Flag.ANALYZER_BOUND in p.flags for p in flagged.measurement.points)
 
 
@@ -529,18 +542,17 @@ def test_flag_takes_a_points_floor_by_its_offset_and_bandwidth() -> None:
 
 
 def plot_floor(
-    monkeypatch: pytest.MonkeyPatch, run_path: Path, *options: str
+    monkeypatch: pytest.MonkeyPatch, run_path: Path, *options: str, times: int = 1
 ) -> list[Run]:
-    """plot-phase-noise of a run with the options given, the runs it would
-    draw."""
+    """plot-phase-noise of a run, `times` over, with the options given, the
+    runs it would draw."""
     drawn: list[Run] = []
     monkeypatch.setattr(
         phase_noise, "plot", lambda runs, path, *, noise, floor: drawn.extend(runs)
     )
     picture = run_path.with_suffix(".svg")
-    assert (
-        hp_8560e.main(["plot-phase-noise", str(run_path), str(picture), *options]) == 0
-    )
+    runs = [str(run_path)] * times
+    assert hp_8560e.main(["plot-phase-noise", *runs, str(picture), *options]) == 0
     return drawn
 
 
@@ -557,7 +569,7 @@ def test_plot_flags_a_run_against_its_floor_and_warns_of_points_without(
 ) -> None:
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     points = run.measurement.points
-    floor = floor_of(run, points[1:], -60.0)
+    floor = floor_of(run_path, points[1:], -60.0)
     floor_path = write_floor(tmp_path / "floor.json", floor)
     capsys.readouterr()
     (drawn,) = plot_floor(monkeypatch, run_path, "--floor", str(floor_path))
@@ -590,7 +602,7 @@ def test_plot_warns_of_a_stale_floor_and_uses_it(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
-    floor = floor_of(run, run.measurement.points, -60.0)
+    floor = floor_of(run_path, run.measurement.points, -60.0)
     stale = dataclasses.replace(floor, when=run.when + timedelta(days=31))
     floor_path = write_floor(tmp_path / "floor.json", stale)
     capsys.readouterr()
@@ -606,10 +618,9 @@ def test_plot_warns_of_a_stale_floor_and_uses_it(
     ("change", "message"),
     [
         ({"serial_number": OTHER_SERIAL}, f"of serial number 3632A00001, not {SERIAL}"),
-        ({"run_file": "other.json"}, "of the run other.json, .*not one of those"),
         (
-            {"run_when": datetime(2026, 1, 1, tzinfo=UTC)},
-            "of the run run.json, 2026-01-01T00:00:00\\+00:00, not one of those",
+            {"run_sha256": "0" * 64},
+            "of the run run.json, .*, not one of those plotted",
         ),
     ],
 )
@@ -622,11 +633,55 @@ def test_plot_refuses_a_floor_of_another_analyzer_or_run(
 ) -> None:
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     floor = dataclasses.replace(
-        floor_of(run, run.measurement.points[:1], -60.0), **change
+        floor_of(run_path, run.measurement.points[:1], -60.0), **change
     )
     floor_path = write_floor(tmp_path / "floor.json", floor)
     with pytest.raises(ValueError, match=message):
         plot_floor(monkeypatch, run_path, "--floor", str(floor_path))
+
+
+def test_plot_refuses_a_floor_of_the_run_before_its_file_was_edited(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_path: Path
+) -> None:
+    """Its file of the same name and date, its bytes another run's."""
+    floor = floor_of(
+        run_path,
+        phase_noise_file.parse(run_path.read_text(encoding="ascii")).measurement.points,
+        -60.0,
+    )
+    floor_path = write_floor(tmp_path / "floor.json", floor)
+    run_path.write_text(run_path.read_text(encoding="ascii") + "\n", encoding="ascii")
+    with pytest.raises(ValueError, match="not one of those plotted"):
+        plot_floor(monkeypatch, run_path, "--floor", str(floor_path))
+
+
+def test_plot_refuses_two_floors_of_a_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_path: Path
+) -> None:
+    points = phase_noise_file.parse(
+        run_path.read_text(encoding="ascii")
+    ).measurement.points
+    first = write_floor(tmp_path / "first.json", floor_of(run_path, points, -60.0))
+    second = write_floor(tmp_path / "second.json", floor_of(run_path, points, -70.0))
+    with pytest.raises(
+        ValueError, match=r"second\.json: of the run .*run\.json, as .*first\.json is"
+    ):
+        plot_floor(monkeypatch, run_path, "--floor", str(first), "--floor", str(second))
+
+
+def test_a_run_plotted_twice_is_flagged_against_its_floor_each_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_path: Path
+) -> None:
+    points = phase_noise_file.parse(
+        run_path.read_text(encoding="ascii")
+    ).measurement.points
+    floor_path = write_floor(tmp_path / "floor.json", floor_of(run_path, points, -60.0))
+    drawn = plot_floor(monkeypatch, run_path, "--floor", str(floor_path), times=2)
+    assert len(drawn) == 2
+    for run in drawn:
+        assert all(
+            p.analyzer_dBc_Hz == pytest.approx(-60.0) for p in run.measurement.points
+        )
 
 
 def test_measured_floor_flags_the_plot_end_to_end(
@@ -651,7 +706,7 @@ def test_the_plots_analyzer_line_is_the_floor_and_marks_its_bounds(
     noise there."""
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     points = run.measurement.points
-    floor = floor_of(run, points[1:], -60.0, bounded=True)
+    floor = floor_of(run_path, points[1:], -60.0, bounded=True)
     floor_path = write_floor(tmp_path / "floor.json", floor)
     picture = tmp_path / "plot.svg"
     argv = ["plot-phase-noise", str(run_path), str(picture), "--floor"]
@@ -669,7 +724,7 @@ def test_the_plots_analyzer_line_is_the_floor_and_marks_its_bounds(
         (p.offset_hz, p.resolution_bandwidth_hz): (-60.0, True) for p in points[1:]
     }
     # Without bounds, no mark of them.
-    unbounded = write_floor(tmp_path / "plain.json", floor_of(run, points, -60.0))
+    unbounded = write_floor(tmp_path / "plain.json", floor_of(run_path, points, -60.0))
     again = tmp_path / "again.svg"
     argv = ["plot-phase-noise", str(run_path), str(again), "--floor"]
     assert hp_8560e.main([*argv, str(unbounded)]) == 0
