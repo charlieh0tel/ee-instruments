@@ -602,7 +602,7 @@ def measured_at(
     )
 
 
-def test_the_measured_noise_holds_from_each_point_and_the_specified_outside() -> None:
+def test_the_measured_noise_is_the_greater_of_the_points_either_side() -> None:
     measured = measured_at(
         (290e6, -160.0), (300e6, -158.0), (310e6, -157.0), bandwidths=(1e3,)
     )
@@ -613,10 +613,12 @@ def test_the_measured_noise_holds_from_each_point_and_the_specified_outside() ->
             tuned_hz, resolution_bandwidth_hz=bandwidth_hz, mixer_level_dBm=-60.0
         )
 
-    # Each point's from its frequency up to the next's.
-    assert at(290e6) == pytest.approx(-160.0)
-    assert at(299.9e6) == pytest.approx(-160.0)
-    assert at(305e6) == pytest.approx(-158.0)
+    # From each point's frequency up to the next's, the greater of the two;
+    # at the last, its own.
+    assert at(290e6) == pytest.approx(-158.0)
+    assert at(299.9e6) == pytest.approx(-158.0)
+    assert at(300e6) == pytest.approx(-157.0)
+    assert at(305e6) == pytest.approx(-157.0)
     assert at(310e6) == pytest.approx(-157.0)
     # The specified below the first and above the last: -145 dBm and 2.27 dB.
     for outside_hz in (289.9e6, 310.1e6, 2e9):
@@ -624,36 +626,51 @@ def test_the_measured_noise_holds_from_each_point_and_the_specified_outside() ->
     assert at(5e6) == NOISE.displayed_dBm_Hz(5e6)
     # Through a bandwidth not measured, or without a bandwidth and a
     # reference level, the specified.
-    assert at(300e6, 1e3) == pytest.approx(-158.0)
-    assert at(300e6, 10e3) == NOISE.displayed_dBm_Hz(300e6)
+    assert at(295e6, 1e3) == pytest.approx(-158.0)
+    assert at(295e6, 10e3) == NOISE.displayed_dBm_Hz(295e6)
     assert noise.displayed_dBm_Hz(300e6) == NOISE.displayed_dBm_Hz(300e6)
     # Its other figures are the specified ones.
     assert dataclasses.replace(noise, measured=None) == NOISE
 
 
-def test_the_measured_noise_is_of_the_least_reference_level_at_or_above() -> None:
+@pytest.mark.parametrize(
+    ("noise_dBm_Hz", "bounded", "expected"),
+    # At -70, -60, -50, -40 and -39.9 dBm at the mixer, measured at -60 and
+    # -40: the lowest's below it, along the line between the two, and above
+    # the highest the greater of its and the specified, -137.73 at 1 MHz,
+    # no bound.
+    [
+        ((-150.0, -148.0), (False, False), (-150.0, -150.0, -149.0, -148.0, -137.73)),
+        ((-150.0, -130.0), (False, False), (-150.0, -150.0, -140.0, -130.0, -130.0)),
+        ((-150.0, -130.0), (True, False), (-150.0, -150.0, -140.0, -130.0, -130.0)),
+    ],
+)
+def test_the_measured_noise_is_along_the_line_between_levels(
+    noise_dBm_Hz: tuple[float, float],
+    bounded: tuple[bool, bool],
+    expected: tuple[float, ...],
+) -> None:
     measured = dataclasses.replace(
         MEASURED,
         points=(
-            Point(
-                frequency_hz=1e6,
-                noise_dBm_Hz=((-150.0, -148.0),),
-                bounded=((False, False),),
-            ),
+            Point(frequency_hz=1e6, noise_dBm_Hz=(noise_dBm_Hz,), bounded=(bounded,)),
         ),
     )
     noise = danl.analyzer_noise(NOISE, measured)
-
-    def at(level: float) -> float:
-        return noise.displayed_dBm_Hz(
-            1e6, resolution_bandwidth_hz=1e3, mixer_level_dBm=level
-        )
-
-    for level, expected in ((-70.0, -150.0), (-60.0, -150.0), (-50.0, -148.0)):
-        assert at(level) == expected
-    assert at(-40.0) == -148.0
-    # Above the highest, the specified.
-    assert at(-39.9) == NOISE.displayed_dBm_Hz(1e6)
+    levels = (-70.0, -60.0, -50.0, -40.0, -39.9)
+    found = [
+        noise.displayed(1e6, resolution_bandwidth_hz=1e3, mixer_level_dBm=level)
+        for level in levels
+    ]
+    assert [level for level, _ in found] == pytest.approx(expected, abs=1e-2)
+    # A bound where one of the levels it is of is.
+    assert [b for _, b in found] == [
+        bounded[0],
+        bounded[0],
+        any(bounded),
+        bounded[1],
+        False,
+    ]
 
 
 def test_the_measured_noise_is_of_the_decades_own_bandwidth() -> None:
@@ -688,11 +705,12 @@ def test_the_measured_noise_is_of_the_decades_own_bandwidth() -> None:
     # -30 dBm through 10 dB is at -40 dBm at the mixer, the -40 row.
     [
         (0, -30.0, 10, -148.0),
-        (0, -30.0, 0, -146.0),
+        # -30 at the mixer, between the -40 and -20 rows.
+        (0, -30.0, 0, -147.0),
         (0, -50.0, 20, -150.0),
         # Surveyed through 10 dB, its rows are at -70, -50 and -30 at the
-        # mixer: -40 takes the -30 row, its -20 dBm reference level.
-        (10, -30.0, 10, -146.0),
+        # mixer: -40 is between the -50 and -30 rows.
+        (10, -30.0, 10, -147.0),
     ],
 )
 def test_the_measured_noise_is_looked_up_by_the_level_at_the_mixer(
@@ -922,7 +940,8 @@ def test_tuned_outside_the_measured_noise_is_warned_of(
         " Hz through 3000 Hz at a reference level of -30 dBm, -40 dBm at the"
         " mixer, is not all within the displayed noise measured from 2.9e+08 to"
         " 3.005e+08 Hz through 10,100,300,3000,30000 Hz at up to -20 dBm at the"
-        " mixer: the specified is taken outside it\n"
+        " mixer: the specified is taken outside it, and above its levels the"
+        " greater of the specified and its highest's\n"
     ) in capsys.readouterr().err
     points = phase_noise_file.parse(run_path.read_text(encoding="ascii")).measurement
     specified = {
