@@ -161,7 +161,9 @@ def run(
             ),
             measurement=PhaseNoise(carrier=CARRIER, attenuation_dB=70, points=()),
             measured_noise=MeasuredNoise(
-                file="danl.json", when=datetime(2026, 12, 14, 20, 0, 0, tzinfo=UTC)
+                file="danl.json",
+                when=datetime(2026, 12, 14, 20, 0, 0, tzinfo=UTC),
+                sha256="0123456789abcdef" * 4,
             ),
         ),
     ],
@@ -496,9 +498,23 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
         ),
         (
             changed(
-                lambda f: f.update(measured_noise={"file": "d.json", "date": "now"})
+                lambda f: f.update(
+                    measured_noise={"file": "d.json", "date": "now", "sha256": "0" * 64}
+                )
             ),
             "measured_noise: date: ",
+        ),
+        (
+            changed(
+                lambda f: f.update(
+                    measured_noise={
+                        "file": "d.json",
+                        "date": "2026-12-14T20:00:00+00:00",
+                        "sha256": "G" * 64,
+                    }
+                )
+            ),
+            "measured_noise: sha256: 'G+' is not a SHA-256 in hex",
         ),
     ],
 )

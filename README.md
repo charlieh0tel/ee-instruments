@@ -379,14 +379,15 @@ trigger window is derived, what was verified on the scope) and
     where the analyzer's noise is of a bound in the file, a point is
     flagged `analyzer-bound` too (in the file, the CSV and the plot),
     flagged `analyzer-noise` against the bound; the run's file names it
-    (`measured_noise`):
+    (`measured_noise`: its name, date and SHA-256):
     `uv run hp_8560e measure-phase-noise vco.json --carrier 300M --label "VCO board 3" --plot vco.png`
   - `plot-phase-noise FILE... PLOT` draws runs saved by
     `measure-phase-noise`, one over another, without the analyzer;
     `--label TEXT` for each run names it anew, and `--integrate LOW_HZ
     HIGH_HZ` integrates each between two offsets; `--danl FILE`, as
     above, and a run whose file has another displayed noise (or, without
-    `--danl`, a measured one) has its analyzer noise and the flags it
+    `--danl`, a measured one; by its SHA-256, so also the same file
+    edited) has its analyzer noise and the flags it
     puts on its points worked out again with this one, and nothing else,
     which stderr says (refused for a run without its decades); a plot that is one of the files it reads is refused:
     `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`

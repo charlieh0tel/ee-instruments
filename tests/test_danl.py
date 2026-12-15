@@ -4,6 +4,7 @@ and for the measured noise in place of the specified, in phase_noise and
 hp_8560e's phase noise verbs (--danl)."""
 
 import dataclasses
+import hashlib
 import json
 import math
 from datetime import UTC, datetime
@@ -56,6 +57,16 @@ MEASURED = Danl(
         ),
     ),
 )
+
+
+# What the verbs take for now: an hour after MEASURED was measured.
+NOW = datetime(2026, 12, 14, 21, 0, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The verbs' clock at NOW, not the computer's."""
+    monkeypatch.setattr(hp_8560e, "_now", lambda: NOW)
 
 
 def danl_model(frequency_hz: float) -> float:
@@ -890,7 +901,11 @@ def test_measure_phase_noise_takes_the_measured_noise_and_says_so(
     before = phase_noise_file.parse(plain.read_text(encoding="ascii"))
     after = phase_noise_file.parse(with_danl.read_text(encoding="ascii"))
     assert before.measured_noise is None
-    assert after.measured_noise == MeasuredNoise(file="danl.json", when=MEASURED.when)
+    assert after.measured_noise == MeasuredNoise(
+        file="danl.json",
+        when=MEASURED.when,
+        sha256=hashlib.sha256(danl_path.read_bytes()).hexdigest(),
+    )
     # -170 dBm/Hz is 27.27 dB below the specified, -145 dBm and 2.27 dB.
     assert [p.analyzer_dBc_Hz for p in after.measurement.points] == [
         pytest.approx(p.analyzer_dBc_Hz - 27.2675, abs=1e-3)
@@ -1110,3 +1125,30 @@ def test_a_plot_that_is_one_of_its_inputs_is_refused(
     with pytest.raises(ValueError, match="the same file as"):
         hp_8560e.main(plot)
     assert run_path.read_text(encoding="ascii") == kept
+
+
+def test_a_danl_file_edited_since_the_run_flags_it_again(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The same name and date, another noise: the plot does not take the
+    saved flags for its."""
+    danl_path = write_danl(
+        tmp_path / "danl.json", measured_at((290e6, -170.0), (320e6, -170.0))
+    )
+    run_path = tmp_path / "run.json"
+    phase_noise_verb(monkeypatch, run_path, "--danl", str(danl_path))
+    picture = tmp_path / "plot.svg"
+    plot = ["plot-phase-noise", str(run_path), str(picture), "--danl", str(danl_path)]
+    capsys.readouterr()
+    assert hp_8560e.main(plot) == 0
+    assert "flagged again" not in capsys.readouterr().err
+    write_danl(danl_path, measured_at((290e6, -100.0), (320e6, -100.0)))
+    assert hp_8560e.main(plot) == 0
+    assert f"{run_path}: flagged again" in capsys.readouterr().err
+
+
+def test_a_run_file_with_a_sha256_not_of_hex_is_refused() -> None:
+    with pytest.raises(ValueError, match="is not a SHA-256 in hex"):
+        MeasuredNoise(file="danl.json", when=MEASURED.when, sha256="0" * 63)
