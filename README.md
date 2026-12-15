@@ -367,11 +367,12 @@ trigger window is derived, what was verified on the scope) and
     `--danl FILE`, a `measure-danl` file of the same analyzer, puts its
     displayed noise in place of the specified for the analyzer-noise flag
     and the plot: for each decade, through its own resolution bandwidth
-    and at the least reference level measured at or above the decade's,
-    each point's from its frequency up to the next's; the specified
-    outside the frequencies, through a bandwidth not measured or above
-    the reference levels (each such decade warned of on stderr); the
-    run's file names it
+    and by the reference level less the attenuation (at the mixer), the
+    least of the file's (each reference level less its attenuation) at or
+    above the decade's, each point's from its frequency up to the next's;
+    the specified outside the frequencies, through a bandwidth not
+    measured or above the levels (each such decade warned of on stderr);
+    the run's file names it
     (`measured_noise`):
     `uv run hp_8560e measure-phase-noise vco.json --carrier 300M --label "VCO board 3" --plot vco.png`
   - `plot-phase-noise FILE... PLOT` draws runs saved by

@@ -608,7 +608,7 @@ def test_the_measured_noise_holds_from_each_point_and_the_specified_outside() ->
 
     def at(tuned_hz: float, bandwidth_hz: float = 1e3) -> float:
         return noise.displayed_dBm_Hz(
-            tuned_hz, resolution_bandwidth_hz=bandwidth_hz, reference_level_dBm=-60.0
+            tuned_hz, resolution_bandwidth_hz=bandwidth_hz, mixer_level_dBm=-60.0
         )
 
     # Each point's from its frequency up to the next's.
@@ -644,7 +644,7 @@ def test_the_measured_noise_is_of_the_least_reference_level_at_or_above() -> Non
 
     def at(level: float) -> float:
         return noise.displayed_dBm_Hz(
-            1e6, resolution_bandwidth_hz=1e3, reference_level_dBm=level
+            1e6, resolution_bandwidth_hz=1e3, mixer_level_dBm=level
         )
 
     for level, expected in ((-70.0, -150.0), (-60.0, -150.0), (-50.0, -148.0)):
@@ -670,14 +670,54 @@ def test_the_measured_noise_is_of_the_decades_own_bandwidth() -> None:
     for bandwidth_hz, expected in ((10.0, -142.0), (1e3, -148.0)):
         assert (
             noise.displayed_dBm_Hz(
-                1e6, resolution_bandwidth_hz=bandwidth_hz, reference_level_dBm=-60.0
+                1e6, resolution_bandwidth_hz=bandwidth_hz, mixer_level_dBm=-60.0
             )
             == expected
         )
     for unmeasured_hz in (100.0, 300.0, 30e3):
         assert noise.displayed_dBm_Hz(
-            1e6, resolution_bandwidth_hz=unmeasured_hz, reference_level_dBm=-60.0
+            1e6, resolution_bandwidth_hz=unmeasured_hz, mixer_level_dBm=-60.0
         ) == NOISE.displayed_dBm_Hz(1e6)
+
+
+@pytest.mark.parametrize(
+    ("survey_dB", "reference_level_dBm", "attenuation_dB", "expected"),
+    # A survey at 0 dB has its rows at its reference levels: a decade at
+    # -30 dBm through 10 dB is at -40 dBm at the mixer, the -40 row.
+    [
+        (0, -30.0, 10, -148.0),
+        (0, -30.0, 0, -146.0),
+        (0, -50.0, 20, -150.0),
+        # Surveyed through 10 dB, its rows are at -70, -50 and -30 at the
+        # mixer: -40 takes the -30 row, its -20 dBm reference level.
+        (10, -30.0, 10, -146.0),
+    ],
+)
+def test_the_measured_noise_is_looked_up_by_the_level_at_the_mixer(
+    survey_dB: int, reference_level_dBm: float, attenuation_dB: int, expected: float
+) -> None:
+    measured = dataclasses.replace(
+        MEASURED,
+        settings=dataclasses.replace(
+            SETTINGS, reference_levels_dBm=LEVELS, attenuation_dB=survey_dB
+        ),
+        points=(
+            Point(
+                frequency_hz=1e6,
+                noise_dBm_Hz=((-150.0, -148.0, -146.0),),
+                bounded=((False,) * 3,),
+            ),
+        ),
+    )
+    noise = danl.analyzer_noise(NOISE, measured)
+    broadband = noise.broadband_dBc_Hz(
+        tuned_hz=1e6,
+        carrier_dBm=-10.0,
+        attenuation_dB=attenuation_dB,
+        resolution_bandwidth_hz=1e3,
+        reference_level_dBm=reference_level_dBm,
+    )
+    assert broadband == pytest.approx(expected + attenuation_dB + 10.0)
 
 
 def test_the_measured_noise_steps_where_the_specified_does_below_and_above() -> None:
@@ -688,7 +728,7 @@ def test_the_measured_noise_steps_where_the_specified_does_below_and_above() -> 
 
     def at(tuned_hz: float) -> float:
         return noise.displayed_dBm_Hz(
-            tuned_hz, resolution_bandwidth_hz=1e3, reference_level_dBm=-60.0
+            tuned_hz, resolution_bandwidth_hz=1e3, mixer_level_dBm=-60.0
         )
 
     for outside_hz in (9e6, 20e6, 500e3):
@@ -707,7 +747,7 @@ def test_covers_is_from_the_first_point_to_the_last_to_the_highest_level() -> No
             low_hz=low_hz,
             high_hz=high_hz,
             resolution_bandwidth_hz=bandwidth_hz,
-            reference_level_dBm=level,
+            mixer_level_dBm=level,
         )
 
     assert covers(1e6, 10e6, -20)
@@ -740,12 +780,13 @@ def test_the_measured_noise_is_what_a_reading_is_flagged_against(
         assert [p.analyzer_dBc_Hz for p in points] == [
             pytest.approx(measured_dBm_Hz + 10 + 10)
         ] * len(points)
-    # At a reference level above it, the specified: flagged.
+    # At a reference level less the attenuation above it, the specified:
+    # flagged.
     above = reduced(
         decade_trace(100e3, lambda offset: -115.0),
         100e3,
         noise=noise,
-        reference_level_dBm=-10.0,
+        reference_level_dBm=0.0,
     )
     assert all(Flag.ANALYZER_NOISE in p.flags for p in above)
 
@@ -839,10 +880,10 @@ def test_tuned_outside_the_measured_noise_is_warned_of(
     phase_noise_verb(monkeypatch, run_path, "--danl", str(danl_path))
     assert (
         "warning: the decade from 100000 Hz, tuned to 300100000.0 to 301000000.0"
-        " Hz through 3000 Hz at a reference level of -30 dBm, is not all within"
-        " the displayed noise measured from 2.9e+08 to 3.005e+08 Hz through"
-        " 10,100,300,3000,30000 Hz at up to -20 dBm: the specified is taken"
-        " outside it\n"
+        " Hz through 3000 Hz at a reference level of -30 dBm, -40 dBm at the"
+        " mixer, is not all within the displayed noise measured from 2.9e+08 to"
+        " 3.005e+08 Hz through 10,100,300,3000,30000 Hz at up to -20 dBm at the"
+        " mixer: the specified is taken outside it\n"
     ) in capsys.readouterr().err
     points = phase_noise_file.parse(run_path.read_text(encoding="ascii")).measurement
     specified = {
@@ -875,7 +916,7 @@ def test_a_bandwidth_not_measured_is_warned_of_and_specified(
     phase_noise_verb(monkeypatch, run_path, "--danl", str(danl_path))
     err = capsys.readouterr().err
     assert "through 3000 Hz at a reference level" in err
-    assert "through 1000 Hz at up to -20 dBm: the specified" in err
+    assert "through 1000 Hz at up to -20 dBm at the mixer: the specified" in err
     before = phase_noise_file.parse(plain.read_text(encoding="ascii"))
     after = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     assert [p.analyzer_dBc_Hz for p in after.measurement.points] == [
@@ -889,12 +930,12 @@ def test_a_reference_level_above_the_measured_is_warned_of_and_specified(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Measured to -40 dBm: the run at -30 takes the specified."""
-    measured = measured_at((290e6, -170.0), (320e6, -170.0), levels=(-60.0, -40.0))
+    measured = measured_at((290e6, -170.0), (320e6, -170.0), levels=(-60.0, -50.0))
     danl_path = write_danl(tmp_path / "danl.json", measured)
     plain, run_path = tmp_path / "plain.json", tmp_path / "run.json"
     phase_noise_verb(monkeypatch, plain)
     phase_noise_verb(monkeypatch, run_path, "--danl", str(danl_path))
-    assert "at up to -40 dBm: the specified" in capsys.readouterr().err
+    assert "at up to -50 dBm at the mixer: the specified" in capsys.readouterr().err
     before = phase_noise_file.parse(plain.read_text(encoding="ascii"))
     after = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     assert [p.analyzer_dBc_Hz for p in after.measurement.points] == [

@@ -25,7 +25,9 @@ on the display and how much of it is the IF's own: the bench's 8560E read
 1.2 dB more at -40 dBm than at -60, and 2.5 dB more at -30
 (docs/testing/hp_8560e.md).  So each frequency is measured at every
 reference level of the grid, and `phase_noise` takes, for a decade, the
-least of them at or above the decade's.  A reading of which any trace
+least of them at or above the decade's, each less the attenuation it was
+taken with: the IF gain is against the signal at the mixer.  A reading of
+which any trace
 point the marker averages (`phase_noise.marker_points()`, of the sweep's
 trace, read after the marker) is in the display's bottom division, at or
 below `AnalyzerNoise.bottom_dBm()`, as `phase_noise.reduce()` flags
@@ -53,8 +55,9 @@ noise of an `AnalyzerNoise`, for `phase_noise`
 (`phase_noise.MeasuredDisplayedNoise`).  A decade takes the noise
 measured through its own resolution bandwidth: the noise in 1 Hz depends
 on it, by up to 9 dB on the bench's 8560E (docs/testing/hp_8560e.md).  At
-a decade's reference level it takes the least measured at or above it,
-which reads the higher noise.  In
+a decade's reference level less its attenuation, the level at the mixer,
+it takes the least measured at or above it, each less the measurement's
+attenuation (`mixer_levels_dBm()`), which reads the higher noise.  In
 frequency each point's level holds from its frequency up to the next
 point's, as the specification's steps hold.  Steps, not a line between
 points in the log of the frequency: they are the form the specification's
@@ -64,8 +67,8 @@ grid's interval, and where the noise falls as the frequency rises, toward
 flagged rather than not.  Below the first point, above the last, through
 a bandwidth not measured, or above the highest reference level, the
 specified holds.  `covers()` says whether a range of tuned frequencies,
-through a bandwidth and at a reference level, is all within the
-measured.
+through a bandwidth and at a reference level at the mixer, is all within
+the measured.
 """
 
 import dataclasses
@@ -286,9 +289,19 @@ def analyzer_noise(noise: AnalyzerNoise, measured: Danl) -> AnalyzerNoise:
         measured=MeasuredDisplayedNoise(
             frequencies_hz=tuple(point.frequency_hz for point in measured.points),
             resolution_bandwidths_hz=measured.settings.resolution_bandwidths_hz,
-            reference_levels_dBm=measured.settings.reference_levels_dBm,
+            mixer_levels_dBm=mixer_levels_dBm(measured),
             noise_dBm_Hz=tuple(point.noise_dBm_Hz for point in measured.points),
         ),
+    )
+
+
+def mixer_levels_dBm(measured: Danl) -> tuple[float, ...]:
+    """The reference levels measured at, less the attenuation: at the
+    mixer."""
+    settings = measured.settings
+    return tuple(
+        phase_noise.mixer_level_dBm(level, settings.attenuation_dB)
+        for level in settings.reference_levels_dBm
     )
 
 
@@ -298,12 +311,12 @@ def covers(
     low_hz: float,
     high_hz: float,
     resolution_bandwidth_hz: float,
-    reference_level_dBm: float,
+    mixer_level_dBm: float,
 ) -> bool:
     """Whether the frequencies from `low_hz` to `high_hz`, through a
-    resolution bandwidth and at a reference level, are all within the
-    measured: from its first point to its last, through a bandwidth
-    measured, and at or below its highest reference level."""
+    resolution bandwidth and at a reference level at the mixer, are all
+    within the measured: from its first point to its last, through a
+    bandwidth measured, and at or below its highest level at the mixer."""
     points = measured.points
     return (
         any(
@@ -312,7 +325,7 @@ def covers(
         )
         and points[0].frequency_hz <= low_hz
         and high_hz <= points[-1].frequency_hz
-        and reference_level_dBm <= measured.settings.reference_levels_dBm[-1]
+        and mixer_level_dBm <= mixer_levels_dBm(measured)[-1]
     )
 
 
