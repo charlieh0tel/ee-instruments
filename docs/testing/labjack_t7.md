@@ -100,6 +100,10 @@ Internal clock, AIN0 (open) and AIN15 (ground), by `start_stream()`.
 - AIN0 at +-0.1 V reads back from AIN0_RANGE as 0.1000000015, its
   FLOAT32; the range is matched at that precision.  A 100 scans/s
   stream of it read 0.1012 V, the open input at the range's top.
+- `stream 0 15 --rate 1000 --scans 5`: the header, then scans 0 to 4.
+  `stream 0 --rate 100` sent SIGINT after 2 s: 80 scans, exit 130,
+  STREAM_ENABLE 0 after.  The run before it, killed without SIGINT,
+  left a stream running, which this one logged and stopped.
 - STREAM_SCANRATE_HZ_ACTUAL (4494) is an illegal address on firmware
   1.0299.
 
