@@ -63,6 +63,21 @@ REGISTERS = {
     register.name: register
     for register in (
         Register("AIN#", 0, DataType.FLOAT32, False),
+        Register("STREAM_SCANRATE_HZ", 4002, DataType.FLOAT32, True),
+        Register("STREAM_NUM_ADDRESSES", 4004, DataType.UINT32, True),
+        Register("STREAM_SAMPLES_PER_PACKET", 4006, DataType.UINT32, True),
+        Register("STREAM_SETTLING_US", 4008, DataType.FLOAT32, True),
+        Register("STREAM_RESOLUTION_INDEX", 4010, DataType.UINT32, True),
+        Register("STREAM_BUFFER_SIZE_BYTES", 4012, DataType.UINT32, True),
+        Register("STREAM_CLOCK_SOURCE", 4014, DataType.UINT32, True),
+        Register("STREAM_AUTO_TARGET", 4016, DataType.UINT32, True),
+        # Not in LabJack's register list; the low-level stream page has it.
+        Register("STREAM_DATATYPE", 4018, DataType.UINT32, True),
+        Register("STREAM_NUM_SCANS", 4020, DataType.UINT32, True),
+        Register("STREAM_EXTERNAL_CLOCK_DIVISOR", 4022, DataType.UINT32, True),
+        Register("STREAM_AUTORECOVER_DISABLE", 4028, DataType.UINT32, True),
+        Register("STREAM_SCANLIST_ADDRESS#", 4100, DataType.UINT32, True),
+        Register("STREAM_ENABLE", 4990, DataType.UINT32, True),
         Register("AIN#_RANGE", 40000, DataType.FLOAT32, True),
         Register("AIN#_NEGATIVE_CH", 41000, DataType.UINT16, True),
         Register("AIN#_RESOLUTION_INDEX", 41500, DataType.UINT16, True),
@@ -167,6 +182,19 @@ ERROR_NAMES = {
     2375: "AIN_RESOLUTION_INVALID",
     2377: "AIN_CHN_DISABLED",
     2605: "STREAM_IS_ACTIVE",
+    2606: "STREAM_CONFIG_INVALID",
+    2607: "STREAM_CHN_LIST_INVALID",
+    2608: "STREAM_SCAN_RATE_INVALID",
+    2618: "STREAM_SAMPLES_PER_PKT_INVALID",
+    2620: "STREAM_NOT_RUNNING",
+    2621: "STREAM_SETTLING_INVALID",
+    2625: "STREAM_CHN_CAN_NOT_BE_STREAMED",
+    2940: "STREAM_AUTO_RECOVER_ACTIVE",
+    2941: "STREAM_AUTO_RECOVER_END",
+    2942: "STREAM_SCAN_OVERLAP",
+    2943: "STREAM_AUTO_RECOVER_END_OVERFLOW",
+    2944: "STREAM_BURST_COMPLETE",
+    2945: "STREAM_BUFFER_FULL",
 }
 
 

@@ -95,9 +95,11 @@ to check is in `docs/testing/<module>.md`.
 - **keysight_mso** -- Keysight InfiniiVision 4000 X-Series oscilloscope, by
   SCPI; command `keysight_mso`
 - **labjack_t7** -- LabJack T7 and T7-Pro data acquisition device, by its
-  registers through a `Backend`; command `labjack_t7`
+  registers through a `Backend`, and its stream on the internal clock, in
+  numbered scans of volts; command `labjack_t7`
 - **labjack_t7_modbus** -- the T7 by Modbus TCP (`ModbusBackend`), and
-  discovery by serial number with a UDP broadcast
+  discovery by serial number with a UDP broadcast; the stream's packets
+  from TCP port 702
 - **labjack_t7_stream** -- the T7's stream packets, and the scans in them
   numbered, with skipped scans, overlaps, overflows and lost packets
   raised
@@ -242,7 +244,8 @@ firmware, the board numbering and the timeouts.
   `--settling`; one left out is not written) and
   `read-ain CHANNEL...`, volts as the device calibrates them;
   `calibration` prints the calibration constants from internal flash and
-  `dump-calibration FILE` writes their 164 bytes to a new file:
+  `dump-calibration FILE` writes their 164 bytes to a new file;
+  `stream-stop` stops a stream left running:
   `uv run labjack_t7 --serial 470035215 configure-ain 0 --resolution 12`,
   then `uv run labjack_t7 --serial 470035215 read-ain 0`
 

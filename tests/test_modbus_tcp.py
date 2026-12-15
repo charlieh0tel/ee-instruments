@@ -154,3 +154,10 @@ def test_a_read_count_outside_the_limits_is_refused() -> None:
     for count in (0, modbus_tcp.MAX_READ_REGISTERS + 1):
         with pytest.raises(ValueError):
             modbus_tcp.read_request(0, count)
+
+
+def test_unframe_takes_another_protocol_id_when_told() -> None:
+    data = bytes.fromhex("0000 0001 0003 00 4c10")
+    assert modbus_tcp.unframe(data, protocol_id=1) == (0, bytes.fromhex("4c10"))
+    with pytest.raises(modbus_tcp.ProtocolError, match="protocol 1, not 0"):
+        modbus_tcp.unframe(data)

@@ -5,8 +5,10 @@ Source: https://support.labjack.com/docs/3-2-4-low-level-stream-t-series-datashe
 (the packet, the status codes, the separator scan), and what a T7-Pro
 sent (docs/testing/labjack_t7.md).
 
-A packet is a Modbus TCP frame of function 76, sent unasked to port 702:
-after the MBAP header, the function, 16, a reserved byte, the backlog,
+A packet is a Modbus TCP frame of function 76, sent unasked to port 702,
+with protocol ID 1 and unit ID 0 in its MBAP header (as a T7-Pro sent
+them; the datasheet gives the unit ID as 1 and no protocol ID); after the
+header, the function, 16, a reserved byte, the backlog,
 the status, additional status information, then big-endian 16-bit
 samples, at most `MAX_SAMPLES_PER_PACKET`.  The samples run on from
 packet to packet, a scan of one per channel; a scan may span two packets.
@@ -46,6 +48,8 @@ from ee_instruments.scpi import InstrumentError
 logger = logging.getLogger(__name__)
 
 STREAM_PORT = 702
+# The MBAP protocol ID a stream packet carries: 1, not Modbus's 0.
+PROTOCOL_ID = 1
 FUNCTION = 76
 # The byte after the function, always this.
 FUNCTION_DATA = 16

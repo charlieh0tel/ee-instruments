@@ -8,6 +8,7 @@
     labjack_t7 ... read-ain CHANNEL...
     labjack_t7 ... calibration
     labjack_t7 ... dump-calibration FILE
+    labjack_t7 ... stream-stop
 
 Sources: https://support.labjack.com/docs/14-3-0-analog-inputs-t7-t-series-datasheet
 (ranges, differential pairs, AIN14 the temperature sensor and AIN15
@@ -49,6 +50,29 @@ reading below Center is (Center - raw) * NSlope volts, else
 (raw - Center) * PSlope.  Writing the pointer is the only write; flash is
 never written.
 
+`start_stream()` streams the channels of a `StreamConfig` on the internal
+clock, and returns a `Stream`, whose `read()` gives `Scan`s, numbered from
+0, in volts from the high speed ADC's calibration for each channel's
+range (labjack_t7_stream has the packets).  Sources:
+https://support.labjack.com/docs/3-2-4-low-level-stream-t-series-datasheet
+(STREAM_DATATYPE 0, STREAM_ENABLE written last),
+https://support.labjack.com/docs/3-2-stream-mode-t-series-datasheet
+(resolution index 0 to 8, 0 being 1; the high resolution ADC does not
+stream) and `STREAM_SCAN_RATE_LIMITS_HZ`'s.  It:
+
+- stops a stream left running, and logs it;
+- reads each channel's range (AIN#_RANGE), and the calibration;
+- refuses a scan rate above Table A.1.7's for the scan list's highest
+  gain, its resolution index and its number of channels;
+- writes the stream's settings, data to Ethernet (STREAM_AUTO_TARGET 1)
+  and auto-recovery on, with the data connection on port 702 open, and
+  STREAM_ENABLE last.
+
+A stream stalled until the device's buffer fills goes on in auto-recovery:
+`read()` raises `SkippedScans` where scans were lost, with their count,
+and the scans after are numbered past them, so a caller that catches it
+reads on in step.  `stream-stop` stops a stream left running.
+
 # Testing
 
 .. include:: ../../docs/testing/labjack_t7.md
@@ -58,6 +82,8 @@ never written.
 import argparse
 import contextlib
 import enum
+import logging
+import math
 import struct
 import sys
 from collections.abc import Sequence
@@ -70,10 +96,16 @@ from ee_instruments import cli, memory_dump, units
 from ee_instruments.labjack_t7_modbus import ModbusBackend, discover
 from ee_instruments.labjack_t7_registers import (
     DataType,
+    DeviceError,
     Register,
     formatted,
     member,
     register,
+)
+from ee_instruments.labjack_t7_stream import (
+    MAX_SAMPLES_PER_PACKET,
+    Packet,
+    ScanDecoder,
 )
 from ee_instruments.scpi import InstrumentError
 
@@ -91,8 +123,23 @@ class Backend(Protocol):
         of which reads the buffer's next."""
         ...
 
+    def start_stream(self, writes: Sequence[tuple[Register, float]]) -> None:
+        """Opens the stream's data connection, then makes `writes`, the
+        last of which starts the stream."""
+        ...
+
+    def read_packet(self, *, timeout_s: float) -> Packet:
+        """The stream's next packet."""
+        ...
+
+    def stop_stream(self) -> None:
+        """Closes the stream's data connection, if open."""
+        ...
+
     def close(self) -> None: ...
 
+
+logger = logging.getLogger(__name__)
 
 # PRODUCT_ID of a T7.
 T7_PRODUCT_ID = 7
@@ -131,6 +178,68 @@ CALIBRATION = struct.Struct(">41f")
 # for.
 ADCS = 2
 DACS = 2
+# How near a FLOAT32 holds a value, relatively.
+FLOAT32_RELATIVE_PRECISION = 1e-7
+# Stream registers.
+STREAM_ENABLE = register("STREAM_ENABLE")
+STREAM_SCANLIST = "STREAM_SCANLIST_ADDRESS#"
+# STREAM_AUTO_TARGET for Ethernet, STREAM_CLOCK_SOURCE for the internal
+# clock, STREAM_DATATYPE as the low-level stream page has it, and
+# STREAM_NUM_SCANS for a stream that runs until stopped.
+ETHERNET_TARGET = 1
+INTERNAL_CLOCK = 0
+STREAM_DATATYPE = 0
+CONTINUOUS = 0
+# The most channels a scan list holds, the stream's resolution indexes, the
+# one index 0 stands for, and STREAM_SETTLING_US's limits, us.
+MAX_SCAN_LIST = 128
+STREAM_RESOLUTION_INDEXES = (0, 8)
+DEFAULT_STREAM_RESOLUTION_INDEX = 1
+STREAM_SETTLING_LIMITS_US = (0.0, 4400.0)
+# How often packets come unless told, s, by the samples each holds.
+PACKET_PERIOD_S = 0.1
+# The device error a stop of a stream not running gets.
+STREAM_NOT_RUNNING = 2620
+# Table A.1.7, T7 Stream: the most scans a second, by resolution index
+# (0 is 1) and range, for 1, 2, 4 and 8 channels in the scan list; None
+# is not supported.  A scan list of other sizes takes the next column up;
+# above 8 channels, the 8-channel column's sample rate is shared.
+# https://support.labjack.com/docs/a-1-1-stream-data-rates-t-series-datasheet
+STREAM_RATE_CHANNELS = (1, 2, 4, 8)
+STREAM_SCAN_RATE_LIMITS_HZ: dict[tuple[int, float], tuple[float | None, ...]] = {
+    (1, 10.0): (100e3, 50e3, 25e3, 12.5e3),
+    (1, 1.0): (100e3, 4.1e3, 1.4e3, 585),
+    (1, 0.1): (100e3, 850, 315, 120),
+    (1, 0.01): (100e3, None, None, None),
+    (2, 10.0): (48e3, 19.8e3, 9.0e3, 4.0e3),
+    (2, 1.0): (48e3, 3.6e3, 1.3e3, 550),
+    (2, 0.1): (48e3, 400, None, None),
+    (2, 0.01): (48e3, None, None, None),
+    (3, 10.0): (22e3, 9.9e3, 4.5e3, 2.4e3),
+    (3, 1.0): (22e3, 1.4e3, 500, 225),
+    (3, 0.1): (22e3, None, None, None),
+    (3, 0.01): (22e3, None, None, None),
+    (4, 10.0): (11e3, 4.9e3, 2.2e3, 1.3e3),
+    (4, 1.0): (11e3, 1.3e3, 45, None),
+    (4, 0.1): (11e3, None, None, None),
+    (4, 0.01): (11e3, None, None, None),
+    (5, 10.0): (5500, 2.2e3, 990, 630),
+    (5, 1.0): (5500, 630, 23, None),
+    (5, 0.1): (5500, None, None, None),
+    (5, 0.01): (5500, None, None, None),
+    (6, 10.0): (2500, 1.3e3, 630, 315),
+    (6, 1.0): (2500, 320, None, None),
+    (6, 0.1): (2500, None, None, None),
+    (6, 0.01): (2500, None, None, None),
+    (7, 10.0): (1200, 650, 315, None),
+    (7, 1.0): (1200, 220, None, None),
+    (7, 0.1): (1200, None, None, None),
+    (7, 0.01): (1200, None, None, None),
+    (8, 10.0): (600, 315, None, None),
+    (8, 1.0): (600, 200, None, None),
+    (8, 0.1): (600, None, None, None),
+    (8, 0.01): (600, None, None, None),
+}
 # The registers identify() reads.
 IDENTITY_REGISTERS = tuple(
     register(name)
@@ -146,6 +255,15 @@ IDENTITY_REGISTERS = tuple(
 
 class AinRange(enum.Enum):
     """An input's range, +-volts; the value is AIN#_RANGE's."""
+
+    @classmethod
+    def read(cls, value: float, *, channel: int) -> "AinRange":
+        """The range AIN#_RANGE `value`, a FLOAT32's nearest to it, reads
+        as.  Raises ValueError for another value."""
+        for each in cls:
+            if math.isclose(each.value, value, rel_tol=FLOAT32_RELATIVE_PRECISION):
+                return each
+        raise ValueError(f"AIN{channel}_RANGE {value}: not a range")
 
     V10 = 10.0
     V1 = 1.0
@@ -294,6 +412,124 @@ class Calibration:
         return printed
 
 
+@dataclass(frozen=True, kw_only=True)
+class StreamConfig:
+    """A stream's settings: its channels, in scan order, each with the
+    range, negative channel and settling configure_ain() gave it; its
+    scans a second; its resolution index (0 is the default, 1); its
+    settling after the first channel, us (0 is automatic); and the samples
+    in a packet (None: a packet each PACKET_PERIOD_S)."""
+
+    channels: tuple[int, ...]
+    scan_rate_hz: float
+    resolution_index: int = 0
+    settling_us: float = 0.0
+    samples_per_packet: int | None = None
+
+    @property
+    def packet_samples(self) -> int:
+        """The samples in a packet."""
+        if self.samples_per_packet is not None:
+            return self.samples_per_packet
+        wanted = round(self.scan_rate_hz * len(self.channels) * PACKET_PERIOD_S)
+        return max(1, min(MAX_SAMPLES_PER_PACKET, wanted))
+
+
+def scan_rate_limit_hz(
+    *, channels: int, resolution_index: int, range: AinRange
+) -> float:
+    """Table A.1.7's most scans a second for a scan list of `channels`
+    channels whose highest gain is `range`'s.  Raises ValueError for one
+    the table has as not supported."""
+    index = resolution_index or DEFAULT_STREAM_RESOLUTION_INDEX
+    row = STREAM_SCAN_RATE_LIMITS_HZ[(index, range.value)]
+    column = next(
+        (at for at, most in enumerate(STREAM_RATE_CHANNELS) if channels <= most),
+        len(STREAM_RATE_CHANNELS) - 1,
+    )
+    limit = row[column]
+    if limit is None:
+        raise ValueError(
+            f"{channels} channels at +-{formatted(DataType.FLOAT32, range.value)} V,"
+            f" resolution index {index}: not supported in stream"
+        )
+    return limit * min(1.0, STREAM_RATE_CHANNELS[-1] / channels)
+
+
+@dataclass(frozen=True)
+class Scan:
+    """A scan's number, from 0 at the stream's start, and its volts, one
+    per channel in scan order."""
+
+    number: int
+    volts: tuple[float, ...]
+
+
+class Stream:
+    """A stream started by LabJackT7.start_stream().  Use as a context
+    manager, which stops it."""
+
+    def __init__(
+        self,
+        device: "LabJackT7",
+        config: StreamConfig,
+        calibrations: tuple[AinCalibration, ...],
+    ) -> None:
+        self.device = device
+        self.config = config
+        # The calibration each channel's samples convert by, in scan
+        # order.
+        self.calibrations = calibrations
+        self._decoder = ScanDecoder(len(config.channels))
+        self._timeout_s = REQUEST_MARGIN_S + config.packet_samples / (
+            config.scan_rate_hz * len(config.channels)
+        )
+        self.running = True
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.stop()
+
+    def read(self) -> list[Scan]:
+        """The next scans, at least one, or none once the stream has ended.
+        Raises what labjack_t7_stream raises, in its place: after
+        SkippedScans, read on."""
+        while True:
+            scans = self._decoder.take()
+            if scans or self._decoder.done:
+                return [
+                    Scan(
+                        scan.number,
+                        tuple(
+                            calibration.volts(raw)
+                            for calibration, raw in zip(
+                                self.calibrations, scan.samples, strict=True
+                            )
+                        ),
+                    )
+                    for scan in scans
+                ]
+            self._decoder.feed(
+                self.device.backend.read_packet(timeout_s=self._timeout_s)
+            )
+
+    def stop(self) -> None:
+        """Stops the stream, once."""
+        if self.running:
+            self.running = False
+            try:
+                self.device.stop_stream()
+            finally:
+                self.device.backend.stop_stream()
+
+
 class WrongDevice(InstrumentError):
     """The device at a host has another serial number than the one
     given."""
@@ -417,6 +653,87 @@ class LabJackT7:
             self.read_flash(address=CALIBRATION_ADDRESS, size=CALIBRATION.size)
         )
 
+    def stop_stream(self) -> bool:
+        """Stops the stream; False if none was running."""
+        try:
+            self.backend.write([(STREAM_ENABLE, 0)])
+        except DeviceError as error:
+            if error.code != STREAM_NOT_RUNNING:
+                raise
+            return False
+        return True
+
+    def start_stream(self, config: StreamConfig) -> Stream:
+        """Starts the stream `config` gives, on the internal clock.  Raises
+        ValueError, before the stream is set up, for settings the device
+        would refuse or Table A.1.7 does not allow."""
+        channels = config.channels
+        units.check_range(
+            "scan list", len(channels), (1, MAX_SCAN_LIST), unit="channels"
+        )
+        for channel in channels:
+            member("AIN#", channel)
+        units.check_range(
+            "stream resolution index",
+            config.resolution_index,
+            STREAM_RESOLUTION_INDEXES,
+        )
+        units.check_range(
+            "stream settling", config.settling_us, STREAM_SETTLING_LIMITS_US, unit="us"
+        )
+        units.check_range(
+            "samples per packet", config.packet_samples, (1, MAX_SAMPLES_PER_PACKET)
+        )
+        if not config.scan_rate_hz > 0:
+            raise ValueError(f"scan rate {config.scan_rate_hz} Hz: not above 0")
+        (running,) = self.backend.read([STREAM_ENABLE])
+        if running:
+            logger.warning("stream: one was running; stopped")
+            self.stop_stream()
+        ranges = []
+        for channel, value in zip(
+            channels,
+            self.backend.read([member("AIN#_RANGE", channel) for channel in channels]),
+            strict=True,
+        ):
+            ranges.append(AinRange.read(value, channel=channel))
+        highest_gain = min(ranges, key=lambda each: each.value)
+        limit = scan_rate_limit_hz(
+            channels=len(channels),
+            resolution_index=config.resolution_index,
+            range=highest_gain,
+        )
+        if config.scan_rate_hz > limit:
+            raise ValueError(
+                f"scan rate {config.scan_rate_hz} Hz: above {limit} Hz, Table"
+                f" A.1.7's for {len(channels)} channels at"
+                f" +-{formatted(DataType.FLOAT32, highest_gain.value)} V"
+            )
+        calibration = self.calibration()
+        by_range = dict(zip(AinRange, calibration.high_speed, strict=True))
+        writes: list[tuple[Register, float]] = [
+            (register("STREAM_SCANRATE_HZ"), config.scan_rate_hz),
+            (register("STREAM_NUM_ADDRESSES"), len(channels)),
+            (register("STREAM_SAMPLES_PER_PACKET"), config.packet_samples),
+            (register("STREAM_SETTLING_US"), config.settling_us),
+            (register("STREAM_RESOLUTION_INDEX"), config.resolution_index),
+            (register("STREAM_CLOCK_SOURCE"), INTERNAL_CLOCK),
+            (register("STREAM_AUTO_TARGET"), ETHERNET_TARGET),
+            (register("STREAM_DATATYPE"), STREAM_DATATYPE),
+            (register("STREAM_NUM_SCANS"), CONTINUOUS),
+            (register("STREAM_AUTORECOVER_DISABLE"), 0),
+            *(
+                (member(STREAM_SCANLIST, at), member("AIN#", channel).address)
+                for at, channel in enumerate(channels)
+            ),
+            (STREAM_ENABLE, 1),
+        ]
+        with contextlib.ExitStack() as closing:
+            closing.callback(self.backend.stop_stream)
+            self.backend.start_stream(writes)
+            closing.pop_all()
+        return Stream(self, config, tuple(by_range[each] for each in ranges))
+
 
 def connect(
     *, host: str | None, serial: int | None, timeout_s: float = TIMEOUT_S
@@ -490,6 +807,10 @@ def _dump_calibration(device: LabJackT7, args: argparse.Namespace) -> None:
     )
 
 
+def _stream_stop(device: LabJackT7, args: argparse.Namespace) -> None:
+    print("stopped" if device.stop_stream() else "no stream was running")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="A LabJack T7 or T7-Pro, by Modbus TCP."
@@ -557,6 +878,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("file", type=Path, metavar="FILE")
     verb.set_defaults(act=_dump_calibration)
+    verb = verbs.add_parser("stream-stop", help="stop a stream left running")
+    verb.set_defaults(act=_stream_stop)
     args = parser.parse_args(argv)
     if args.host is None and args.serial is None:
         parser.error("give --host, --serial or both")
