@@ -5,6 +5,7 @@
     labjack_t7 ... write-register NAME VALUE
     labjack_t7 ... configure-ain CHANNEL [--range V] [--resolution N]
                    [--negative N] [--settling US]
+    labjack_t7 ... write-dac DAC VOLTS
     labjack_t7 ... read-ain CHANNEL...
     labjack_t7 ... calibration
     labjack_t7 ... dump-calibration FILE
@@ -37,6 +38,14 @@ calibration.
 `configure-ain` writes the negative channel, range, resolution index and
 settling of a channel that its options give; one left out is not
 written, and with none nothing is.
+
+`write-dac` sets DAC0 or DAC1, 0 to 5 V, by `DAC#` in volts: "Each DAC
+will set its output voltage according to the provided value", nominally
+0 to 5 V, and a write to DAC1 stops the 10 Hz square wave it gives from
+the factory (https://support.labjack.com/docs/15-0-dac-t-series-datasheet).
+The DAC Slope and Offset in the calibration are not applied by the
+driver.  A DAC may be set while a stream runs: command-response works
+then, analog inputs aside.
 
 `calibration` prints the device's calibration constants, and
 `dump-calibration` writes their 164 bytes to a file
@@ -211,6 +220,8 @@ CALIBRATION = struct.Struct(">41f")
 # for.
 ADCS = 2
 DACS = 2
+# The volts a DAC is set to: its nominal span.
+DAC_VOLTS_LIMITS = (0.0, 5.0)
 # How near a FLOAT32 holds a value, relatively.
 FLOAT32_RELATIVE_PRECISION = 1e-7
 # Stream registers.
@@ -806,6 +817,14 @@ class LabJackT7:
         if writes:
             self.backend.write(writes)
 
+    def write_dac(self, *, dac: int, volts: float) -> None:
+        """Sets DAC `dac` to `volts`, which the device converts by its
+        own calibration.  Raises ValueError, before anything is written,
+        for a DAC other than 0 or 1 or volts outside DAC_VOLTS_LIMITS."""
+        units.check_range("DAC", dac, (0, DACS - 1))
+        units.check_range("DAC volts", volts, DAC_VOLTS_LIMITS, unit="V")
+        self.backend.write([(member("DAC#", dac), volts)])
+
     def read_ain(self, channel: int) -> float:
         """Channel `channel`'s reading, V, as the device calibrates it."""
         (volts,) = self.backend.read([member("AIN#", channel)])
@@ -988,6 +1007,10 @@ def _configure_ain(device: LabJackT7, args: argparse.Namespace) -> None:
     )
 
 
+def _write_dac(device: LabJackT7, args: argparse.Namespace) -> None:
+    device.write_dac(dac=args.dac, volts=args.volts)
+
+
 def _read_ain(device: LabJackT7, args: argparse.Namespace) -> None:
     for channel in args.channels:
         print(f"AIN{channel} {formatted(DataType.FLOAT32, device.read_ain(channel))}")
@@ -1133,6 +1156,10 @@ def main(argv: list[str] | None = None) -> int:
         help="settling, us, 0 (automatic) to 50000",
     )
     verb.set_defaults(act=_configure_ain)
+    verb = verbs.add_parser("write-dac", help="set DAC0 or DAC1, V")
+    verb.add_argument("dac", type=int, metavar="DAC", help="0 or 1")
+    verb.add_argument("volts", type=float, metavar="VOLTS", help="0 to 5")
+    verb.set_defaults(act=_write_dac)
     verb = verbs.add_parser("read-ain", help="channels' readings, V")
     verb.add_argument("channels", nargs="+", type=int, metavar="CHANNEL")
     verb.set_defaults(act=_read_ain)

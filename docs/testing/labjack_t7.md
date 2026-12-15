@@ -11,7 +11,8 @@ inputs.
   `FIRMWARE_VERSION` 1.0299, `HARDWARE_INSTALLED` 0xF, `SERIAL_NUMBER`
   470035215, `LAST_ERR_DETAIL` 0, `INTERNAL_FLASH_READ_POINTER` 0, and
   for AIN0, 1, 14 and 15 `AIN#`, `AIN#_RANGE` 10, `AIN#_NEGATIVE_CH` 199,
-  `AIN#_RESOLUTION_INDEX` 0 and `AIN#_SETTLING_US` 0.
+  `AIN#_RESOLUTION_INDEX` 0 and `AIN#_SETTLING_US` 0; `DAC0` -1.0e-05 and
+  `DAC1` 0.0055, read only.
 - Discovery: a Modbus read of `SERIAL_NUMBER` sent as UDP to
   255.255.255.255:52362 was answered from the device's address, port
   52362, with the same transaction ID.
@@ -223,3 +224,5 @@ Not tried on the device; sources as given.
 - A stream on an external clock on CIO3 (STREAM_CLOCK_SOURCE 2): it needs
   wiring; only the fake has run it.
 - `aligned()` over several devices' streams: there is one T7.
+- `write_dac()` and `write-dac`, alone or during a stream: only the fake
+  has run them; what DAC0 and DAC1 are wired to is not known.

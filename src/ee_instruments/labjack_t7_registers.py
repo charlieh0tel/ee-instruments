@@ -63,6 +63,7 @@ REGISTERS = {
     register.name: register
     for register in (
         Register("AIN#", 0, DataType.FLOAT32, False),
+        Register("DAC#", 1000, DataType.FLOAT32, True),
         Register("STREAM_SCANRATE_HZ", 4002, DataType.FLOAT32, True),
         Register("STREAM_NUM_ADDRESSES", 4004, DataType.UINT32, True),
         Register("STREAM_SAMPLES_PER_PACKET", 4006, DataType.UINT32, True),

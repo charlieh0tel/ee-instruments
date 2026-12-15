@@ -217,6 +217,44 @@ def test_read_ain_reads_the_channels_volts(fake: FakeT7, t7: LabJackT7) -> None:
     assert struct.unpack_from(">BHH", fake.requests[-1], 7) == (3, AIN0 + 6, 2)
 
 
+# DAC0's address; DAC1's is 2 more.
+DAC0 = 1000
+
+
+@pytest.mark.parametrize(("dac", "volts"), [(0, 0.0), (1, 5.0), (0, 2.5)])
+def test_write_dac_writes_volts(
+    fake: FakeT7, t7: LabJackT7, dac: int, volts: float
+) -> None:
+    t7.write_dac(dac=dac, volts=volts)
+    assert fake.writes == [(DAC0 + 2 * dac, float_words(volts))]
+
+
+@pytest.mark.parametrize(
+    ("dac", "volts", "message"),
+    [(2, 1.0, "DAC 2"), (-1, 1.0, "DAC -1"), (0, 5.01, "5.01"), (1, -0.1, "-0.1")],
+)
+def test_write_dac_refuses_what_is_out_of_range(
+    fake: FakeT7, t7: LabJackT7, dac: int, volts: float, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        t7.write_dac(dac=dac, volts=volts)
+    assert fake.writes == []
+
+
+def test_a_dac_is_set_while_a_stream_runs(calibrated: FakeT7, t7: LabJackT7) -> None:
+    calibrated.stream_packets = [stream_packet(0, [1]), stream_packet(1, [2])]
+    with t7.start_stream(StreamConfig(channels=(0,), scan_rate_hz=10)) as stream:
+        assert [scan.number for scan in stream.read()] == [0]
+        t7.write_dac(dac=1, volts=1.5)
+        assert [scan.number for scan in stream.read()] == [1]
+    assert (DAC0 + 2, float_words(1.5)) in calibrated.writes
+
+
+def test_write_dac_verb(on_fake: FakeT7) -> None:
+    assert main(["--host", "t7", "write-dac", "1", "3.3"]) == 0
+    assert on_fake.writes == [(DAC0 + 2, float_words(3.3))]
+
+
 def test_the_timeout_covers_the_slowest_reading() -> None:
     assert labjack_t7.TIMEOUT_S > labjack_t7.HIGHEST_RESOLUTION_SAMPLE_S + 0.05
 
