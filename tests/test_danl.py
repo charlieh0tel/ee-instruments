@@ -198,45 +198,75 @@ def test_a_reading_in_the_bottom_division_is_kept_as_a_bound(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """At -10 dBm, the highest at 0 dB: -145 dBm/Hz in 1 kHz is -117 dBm
-    on the display, whose bottom division is from -100.  The
-    reading is the division's top with the marker's corrections, -90 dBm
-    less 28.02 dB, the noise at or below it; the run goes on."""
+    """At -10 dBm, the highest at 0 dB: -150 dBm/Hz in 1 kHz is -122 dBm
+    on the display, whose bottom division is from -100.  The bound is the
+    reading itself, the noise at or below it; the run goes on."""
     file = tmp_path / "danl.json"
     resource = terminated()
     verb(monkeypatch, resource, file, "--reference-levels", "-60,-10")
     measured = danl_file.parse(file.read_text(encoding="ascii"))
-    bound = -100.0 + NOISE.correction_dB(1e3)
     for point in measured.points:
         assert point.bounded == ((False, True),)
         assert point.noise_dBm_Hz[0] == pytest.approx(
-            (risen(point.frequency_hz, -60.0), bound)
+            (risen(point.frequency_hz, -60.0), risen(point.frequency_hz, -10.0))
         )
     out = capsys.readouterr().out
+    bound = risen(1e6, -10.0)
     assert f"1000000.0 Hz, 1000 Hz RBW: -150.00 <={bound:.2f}," in out
     assert resource.written.count("MKNOISE ON;") == 4
 
 
-def test_where_a_reading_is_on_the_display_is_it_less_the_corrections() -> None:
-    # 2.5 dB less ten times the log of 1.128 times 1 kHz.
-    shown = danl.displayed_dBm(-150.0, noise=NOISE, resolution_bandwidth_hz=1e3)
-    assert shown == pytest.approx(-150.0 - 2.5 + 30.5231, abs=1e-4)
-    # Shown just above the bottom division at -60 dBm, from -150, a reading
-    # is taken; in it, not.
+# One measurement at 1 MHz, through 1 kHz, at -60 dBm.
+ONE = dataclasses.replace(
+    SETTINGS,
+    start_hz=1e6,
+    stop_hz=2e6,
+    points_per_decade=1,
+    reference_levels_dBm=(-60.0,),
+)
+
+
+def at_1_mhz(resource: Terminated) -> Point:
+    """The fake's reading at 1 MHz, through ONE."""
+    analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
+    return next(danl.measure(analyzer, NOISE, ONE))
+
+
+@pytest.mark.parametrize(
+    ("dip_hz", "bounded"),
+    [(None, False), (500.0, True), (2.5e3, True), (3e3, False), (-3e3, False)],
+)
+def test_a_reading_is_a_bound_if_a_trace_point_it_averages_is_in_the_bottom(
+    dip_hz: float | None, bounded: bool
+) -> None:
+    """The trace 0.1 dB above the bottom division at -60 dBm, from -150, but
+    a point dipping into it, `dip_hz` from 1 MHz: the noise marker averages
+    the 33 trace points of 601 about it in a span of 100 kHz, those within
+    about 2.67 kHz.  The reading is kept, as a bound or not."""
+    correction = NOISE.correction_dB(1e3)
+    # A trace point is 100 kHz / 600 apart.
+    step_hz = 100e3 / 600
+
+    def model(frequency_hz: float) -> float:
+        dipped = dip_hz is not None and abs(frequency_hz - 1e6 - dip_hz) < step_hz / 2
+        return (-151.0 if dipped else -149.9) + correction
+
+    resource = terminated()
+    resource.model = model
+    point = at_1_mhz(resource)
+    assert point.bounded == ((bounded,),)
+    assert point.noise_dBm_Hz[0] == pytest.approx((-149.9 + correction,))
+
+
+def test_a_trace_point_at_the_reference_level_by_the_marker_is_refused() -> None:
+    """A signal, not noise: the input is not terminated."""
     correction = NOISE.correction_dB(1e3)
     resource = terminated()
-    resource.model = lambda frequency_hz: -149.9 + correction
-    analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
-    one = dataclasses.replace(
-        SETTINGS, stop_hz=2e6, points_per_decade=1, reference_levels_dBm=(-60.0,)
+    resource.model = lambda frequency_hz: (
+        (-60.0 if frequency_hz == 1e6 + 100e3 / 600 else -150.0) + correction
     )
-    assert all(
-        point.bounded == ((False,),) for point in danl.measure(analyzer, NOISE, one)
-    )
-    resource.model = lambda frequency_hz: -150.1 + correction
-    for point in danl.measure(analyzer, NOISE, one):
-        assert point.bounded == ((True,),)
-        assert point.noise_dBm_Hz[0] == pytest.approx((-150.0 + correction,))
+    with pytest.raises(ValueError, match="at the reference level, -60 dBm, by 1e"):
+        at_1_mhz(resource)
 
 
 @pytest.mark.parametrize(

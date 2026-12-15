@@ -25,15 +25,17 @@ on the display and how much of it is the IF's own: the bench's 8560E read
 1.2 dB more at -40 dBm than at -60, and 2.5 dB more at -30
 (docs/testing/hp_8560e.md).  So each frequency is measured at every
 reference level of the grid, and `phase_noise` takes, for a decade, the
-least of them at or above the decade's.  A reading in the display's
-bottom division, the reading less the analyzer's corrections
-(`displayed_dBm()`) at or below `AnalyzerNoise.bottom_dBm()`, is clipped:
-noise there reads high, and lower than that is not to be read.  It is kept
-as a bound, the bottom division's top with the corrections, the noise at
+least of them at or above the decade's.  A reading of which any trace
+point the marker averages (`phase_noise.marker_points()`, of the sweep's
+trace, read after the marker) is in the display's bottom division, at or
+below `AnalyzerNoise.bottom_dBm()`, as `phase_noise.reduce()` flags
+`Flag.BOTTOM`, is clipped: noise there reads high, and lower than that is
+not to be read.  It is kept as a bound, the reading itself, the noise at
 or below it (`Point.bounded`); against it a reading of `phase_noise` is
 flagged as against a measured noise, which is conservative.  A lower
 reference level or a wider resolution bandwidth brings the noise up the
-display.
+display.  One with a trace point at the reference level is not noise,
+and is refused.
 
 An attenuation below `phase_noise.MIN_ATTENUATION_DB` is refused, as
 `phase_noise.measure()` refuses one, if anything in the analyzer's band
@@ -255,14 +257,6 @@ def decade_bandwidths_hz(
     )
 
 
-def displayed_dBm(
-    noise_dBm_Hz: float, *, noise: AnalyzerNoise, resolution_bandwidth_hz: float
-) -> float:
-    """Where a noise marker's reading, in 1 Hz, is on the log display: the
-    reading less the corrections the analyzer added to it."""
-    return noise_dBm_Hz - noise.correction_dB(resolution_bandwidth_hz)
-
-
 def _frequencies(settings: Settings) -> list[float]:
     return grid(
         start_hz=settings.start_hz,
@@ -299,8 +293,9 @@ def measure(
     ValueError, before anything is sent, for what `check()` refuses; after
     the preset, before the attenuation is set, for one below
     `phase_noise.MIN_ATTENUATION_DB` that `phase_noise.check_band()`
-    refuses.  A reading in the display's bottom division (`displayed_dBm()`),
-    clipped, is a bound."""
+    refuses; while measuring, for a trace point at the reference level by
+    the marker.  A reading with a trace point by it in the display's bottom
+    division, clipped, is a bound."""
     check(analyzer, settings)
     analyzer.preset()
     if settings.attenuation_dB < phase_noise.MIN_ATTENUATION_DB:
@@ -331,9 +326,11 @@ def _read(
     bandwidth_hz: float,
     reference_level_dBm: float,
 ) -> tuple[float, bool]:
-    """The noise marker at a frequency and a reference level, dBm in 1 Hz,
-    and whether it is a bound: for a reading in the display's bottom
-    division, the division's top with the marker's corrections."""
+    """The noise marker at a frequency, through a resolution bandwidth and
+    at a reference level, dBm in 1 Hz, and whether it is a bound: a trace
+    point it averages is in the display's bottom division.  Raises
+    ValueError for one at the reference level, or a reading or a trace not
+    in dBm."""
     phase_noise.take(
         analyzer,
         sweep(
@@ -344,14 +341,14 @@ def _read(
         ),
     )
     marker = analyzer.read_noise_marker(frequency_hz=frequency_hz)
-    if marker.unit is not AmplitudeUnit.DBM:
-        raise ValueError(f"the analyzer reads in {marker.unit}, not dBm")
-    shown = displayed_dBm(
-        marker.amplitude,
-        noise=noise,
-        resolution_bandwidth_hz=bandwidth_hz,
-    )
-    bottom = noise.bottom_dBm(reference_level_dBm)
-    if shown <= bottom:
-        return marker.amplitude + bottom - shown, True
-    return marker.amplitude, False
+    trace = analyzer.trace()
+    for unit in (marker.unit, trace.unit):
+        if unit is not AmplitudeUnit.DBM:
+            raise ValueError(f"the analyzer reads in {unit}, not dBm")
+    _, averaged = phase_noise.marker_points(trace, marker.frequency_hz, noise=noise)
+    if max(averaged) >= reference_level_dBm:
+        raise ValueError(
+            f"a trace point at the reference level, {reference_level_dBm:g} dBm,"
+            f" by {frequency_hz:g} Hz: a signal, not noise; is the input terminated?"
+        )
+    return marker.amplitude, min(averaged) <= noise.bottom_dBm(reference_level_dBm)

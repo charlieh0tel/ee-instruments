@@ -18,8 +18,9 @@ The file is JSON, an object of:
                 marker's reading less the attenuation, dBm in 1 Hz with
                 none, at each of reference_levels_dBm in its order),
                 bounded (lists of the same form, whether each is a bound,
-                the noise at or below it: the reading was clipped in the
-                display's bottom division): a table of frequency by
+                the noise at or below it: a trace point the marker
+                averaged was in the display's bottom division, clipped):
+                a table of frequency by
                 resolution bandwidth by reference level
 
 `as_json()` writes a `danl.Danl` and `parse()` reads one back, the same.
