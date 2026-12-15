@@ -45,8 +45,30 @@ signal at it, not terminated.  A weaker one reads as noise: only the user
 can say the input is terminated.
 
 `danl_file` writes a `Danl` as a JSON file and reads it back.
+
+# The analyzer's own noise
+
+`analyzer_noise()` puts a measurement in place of the specified displayed
+noise of an `AnalyzerNoise`, for `phase_noise`
+(`phase_noise.MeasuredDisplayedNoise`).  A decade takes the noise
+measured through its own resolution bandwidth: the noise in 1 Hz depends
+on it, by up to 9 dB on the bench's 8560E (docs/testing/hp_8560e.md).  At
+a decade's reference level it takes the least measured at or above it,
+which reads the higher noise.  In
+frequency each point's level holds from its frequency up to the next
+point's, as the specification's steps hold.  Steps, not a line between
+points in the log of the frequency: they are the form the specification's
+figures already have, a band switch is a step a line would spread over a
+grid's interval, and where the noise falls as the frequency rises, toward
+0 Hz, the point below reads the higher, so a point of `phase_noise` is
+flagged rather than not.  Below the first point, above the last, through
+a bandwidth not measured, or above the highest reference level, the
+specified holds.  `covers()` says whether a range of tuned frequencies,
+through a bandwidth and at a reference level, is all within the
+measured.
 """
 
+import dataclasses
 import itertools
 import math
 from collections.abc import Iterator, Sequence
@@ -54,7 +76,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from ee_instruments import phase_noise
-from ee_instruments.phase_noise import AnalyzerNoise
+from ee_instruments.phase_noise import AnalyzerNoise, MeasuredDisplayedNoise
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
     CenterSpan,
@@ -254,6 +276,43 @@ def decade_bandwidths_hz(
                 )
             }
         )
+    )
+
+
+def analyzer_noise(noise: AnalyzerNoise, measured: Danl) -> AnalyzerNoise:
+    """`noise` with its displayed noise measured where `measured` has it."""
+    return dataclasses.replace(
+        noise,
+        measured=MeasuredDisplayedNoise(
+            frequencies_hz=tuple(point.frequency_hz for point in measured.points),
+            resolution_bandwidths_hz=measured.settings.resolution_bandwidths_hz,
+            reference_levels_dBm=measured.settings.reference_levels_dBm,
+            noise_dBm_Hz=tuple(point.noise_dBm_Hz for point in measured.points),
+        ),
+    )
+
+
+def covers(
+    measured: Danl,
+    *,
+    low_hz: float,
+    high_hz: float,
+    resolution_bandwidth_hz: float,
+    reference_level_dBm: float,
+) -> bool:
+    """Whether the frequencies from `low_hz` to `high_hz`, through a
+    resolution bandwidth and at a reference level, are all within the
+    measured: from its first point to its last, through a bandwidth
+    measured, and at or below its highest reference level."""
+    points = measured.points
+    return (
+        any(
+            math.isclose(measured_hz, resolution_bandwidth_hz)
+            for measured_hz in measured.settings.resolution_bandwidths_hz
+        )
+        and points[0].frequency_hz <= low_hz
+        and high_hz <= points[-1].frequency_hz
+        and reference_level_dBm <= measured.settings.reference_levels_dBm[-1]
     )
 
 

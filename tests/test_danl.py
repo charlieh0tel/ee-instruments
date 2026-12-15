@@ -1,5 +1,7 @@
 """Tests for danl, danl_file and hp_8560e's measure-danl, against the fake
-8560E with a carrier at its input, its noise marker reading `danl_model()`."""
+8560E with a carrier at its input, its noise marker reading `danl_model()`;
+and for the measured noise in place of the specified, in phase_noise and
+hp_8560e's phase noise verbs (--danl)."""
 
 import dataclasses
 import json
@@ -11,11 +13,20 @@ import pytest
 import pyvisa
 from fake_hp_8560e import RESOURCE
 from fake_scpi import FakeManager
-from test_phase_noise import NOISE, SERIAL, FakeSource
+from test_phase_noise import (
+    BANDWIDTHS_HZ,
+    NOISE,
+    SERIAL,
+    FakeSource,
+    decade_trace,
+    reduced,
+)
+from test_phase_noise import cli as phase_noise_cli
 
-from ee_instruments import danl, danl_file, hp_8560e
+from ee_instruments import danl, danl_file, hp_8560e, phase_noise_file
 from ee_instruments.danl import Danl, Point, Settings
 from ee_instruments.hp_8560e import HP8560E
+from ee_instruments.phase_noise import Flag, MeasuredNoise
 from ee_instruments.spectrum_analyzer import Detector
 
 SETTINGS = Settings(
@@ -555,3 +566,394 @@ def row(frequency_hz: float, *levels: float) -> dict[str, object]:
 def test_a_file_not_of_the_form_is_refused(text: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         danl_file.parse(text)
+
+
+# The reference levels `measured_at()` has, dBm: a run of the fake's, its
+# carrier at -10 dBm, is at -30.
+LEVELS = (-60.0, -40.0, -20.0)
+# The resolution bandwidths `measured_at()` has, Hz: those of the decades.
+BANDWIDTHS = tuple(sorted(BANDWIDTHS_HZ.values()))
+
+
+def measured_at(
+    *points: tuple[float, float],
+    serial_number: str = SERIAL,
+    levels: tuple[float, ...] = LEVELS,
+    bandwidths: tuple[float, ...] = BANDWIDTHS,
+) -> Danl:
+    """MEASURED with these points, each a frequency and dBm/Hz, the same
+    through each of `bandwidths` at each of `levels`."""
+    return dataclasses.replace(
+        MEASURED,
+        serial_number=serial_number,
+        settings=dataclasses.replace(
+            SETTINGS, resolution_bandwidths_hz=bandwidths, reference_levels_dBm=levels
+        ),
+        points=tuple(
+            Point(
+                frequency_hz=f,
+                noise_dBm_Hz=((n,) * len(levels),) * len(bandwidths),
+                bounded=((False,) * len(levels),) * len(bandwidths),
+            )
+            for f, n in points
+        ),
+    )
+
+
+def test_the_measured_noise_holds_from_each_point_and_the_specified_outside() -> None:
+    measured = measured_at(
+        (290e6, -160.0), (300e6, -158.0), (310e6, -157.0), bandwidths=(1e3,)
+    )
+    noise = danl.analyzer_noise(NOISE, measured)
+
+    def at(tuned_hz: float, bandwidth_hz: float = 1e3) -> float:
+        return noise.displayed_dBm_Hz(
+            tuned_hz, resolution_bandwidth_hz=bandwidth_hz, reference_level_dBm=-60.0
+        )
+
+    # Each point's from its frequency up to the next's.
+    assert at(290e6) == pytest.approx(-160.0)
+    assert at(299.9e6) == pytest.approx(-160.0)
+    assert at(305e6) == pytest.approx(-158.0)
+    assert at(310e6) == pytest.approx(-157.0)
+    # The specified below the first and above the last: -145 dBm and 2.27 dB.
+    for outside_hz in (289.9e6, 310.1e6, 2e9):
+        assert at(outside_hz) == pytest.approx(-142.7325, abs=1e-4)
+    assert at(5e6) == NOISE.displayed_dBm_Hz(5e6)
+    # Through a bandwidth not measured, or without a bandwidth and a
+    # reference level, the specified.
+    assert at(300e6, 1e3) == pytest.approx(-158.0)
+    assert at(300e6, 10e3) == NOISE.displayed_dBm_Hz(300e6)
+    assert noise.displayed_dBm_Hz(300e6) == NOISE.displayed_dBm_Hz(300e6)
+    # Its other figures are the specified ones.
+    assert dataclasses.replace(noise, measured=None) == NOISE
+
+
+def test_the_measured_noise_is_of_the_least_reference_level_at_or_above() -> None:
+    measured = dataclasses.replace(
+        MEASURED,
+        points=(
+            Point(
+                frequency_hz=1e6,
+                noise_dBm_Hz=((-150.0, -148.0),),
+                bounded=((False, False),),
+            ),
+        ),
+    )
+    noise = danl.analyzer_noise(NOISE, measured)
+
+    def at(level: float) -> float:
+        return noise.displayed_dBm_Hz(
+            1e6, resolution_bandwidth_hz=1e3, reference_level_dBm=level
+        )
+
+    for level, expected in ((-70.0, -150.0), (-60.0, -150.0), (-50.0, -148.0)):
+        assert at(level) == expected
+    assert at(-40.0) == -148.0
+    # Above the highest, the specified.
+    assert at(-39.9) == NOISE.displayed_dBm_Hz(1e6)
+
+
+def test_the_measured_noise_is_of_the_decades_own_bandwidth() -> None:
+    measured = dataclasses.replace(
+        MEASURED,
+        settings=dataclasses.replace(SETTINGS, resolution_bandwidths_hz=(10.0, 1e3)),
+        points=(
+            Point(
+                frequency_hz=1e6,
+                noise_dBm_Hz=((-142.0, -136.0), (-148.0, -147.0)),
+                bounded=((False, False), (False, False)),
+            ),
+        ),
+    )
+    noise = danl.analyzer_noise(NOISE, measured)
+    for bandwidth_hz, expected in ((10.0, -142.0), (1e3, -148.0)):
+        assert (
+            noise.displayed_dBm_Hz(
+                1e6, resolution_bandwidth_hz=bandwidth_hz, reference_level_dBm=-60.0
+            )
+            == expected
+        )
+    for unmeasured_hz in (100.0, 300.0, 30e3):
+        assert noise.displayed_dBm_Hz(
+            1e6, resolution_bandwidth_hz=unmeasured_hz, reference_level_dBm=-60.0
+        ) == NOISE.displayed_dBm_Hz(1e6)
+
+
+def test_the_measured_noise_steps_where_the_specified_does_below_and_above() -> None:
+    """Points from 5 to 8 MHz: the specified's step at 10 MHz stays, and
+    so does its own below 1 MHz."""
+    measured = measured_at((5e6, -150.0), (8e6, -151.0), bandwidths=(1e3,))
+    noise = danl.analyzer_noise(NOISE, measured)
+
+    def at(tuned_hz: float) -> float:
+        return noise.displayed_dBm_Hz(
+            tuned_hz, resolution_bandwidth_hz=1e3, reference_level_dBm=-60.0
+        )
+
+    for outside_hz in (9e6, 20e6, 500e3):
+        assert at(outside_hz) == NOISE.displayed_dBm_Hz(outside_hz)
+    assert at(6e6) == -150.0
+
+
+def test_covers_is_from_the_first_point_to_the_last_to_the_highest_level() -> None:
+    measured = measured_at((1e6, -150.0), (10e6, -151.0), bandwidths=(10.0, 1e3))
+
+    def covers(
+        low_hz: float, high_hz: float, level: float, bandwidth_hz: float = 1e3
+    ) -> bool:
+        return danl.covers(
+            measured,
+            low_hz=low_hz,
+            high_hz=high_hz,
+            resolution_bandwidth_hz=bandwidth_hz,
+            reference_level_dBm=level,
+        )
+
+    assert covers(1e6, 10e6, -20)
+    assert covers(1e6, 10e6, -90)
+    assert covers(1e6, 10e6, -20, 10.0)
+    assert not covers(0.9e6, 10e6, -60)
+    assert not covers(1e6, 10.1e6, -60)
+    assert not covers(1e6, 10e6, -19.9)
+    assert not covers(1e6, 10e6, -60, 100.0)
+
+
+@pytest.mark.parametrize(
+    ("measured_dBm_Hz", "flagged"),
+    # The source at -115 dBc/Hz of a -10 dBm carrier through 10 dB: the
+    # specified noise, -122.7 dBc/Hz, is within 10 dB of it; measured at
+    # -160 dBm/Hz it is -140, and at -140 it is -120.
+    [(None, True), (-160.0, False), (-140.0, True)],
+)
+def test_the_measured_noise_is_what_a_reading_is_flagged_against(
+    measured_dBm_Hz: float | None, flagged: bool
+) -> None:
+    noise = NOISE
+    if measured_dBm_Hz is not None:
+        measured = measured_at((290e6, measured_dBm_Hz), (320e6, measured_dBm_Hz))
+        noise = danl.analyzer_noise(NOISE, measured)
+    # At a reference level of -20 dBm, the highest measured.
+    points = reduced(decade_trace(100e3, lambda offset: -115.0), 100e3, noise=noise)
+    assert all((Flag.ANALYZER_NOISE in p.flags) is flagged for p in points)
+    if measured_dBm_Hz is not None:
+        assert [p.analyzer_dBc_Hz for p in points] == [
+            pytest.approx(measured_dBm_Hz + 10 + 10)
+        ] * len(points)
+    # At a reference level above it, the specified: flagged.
+    above = reduced(
+        decade_trace(100e3, lambda offset: -115.0),
+        100e3,
+        noise=noise,
+        reference_level_dBm=-10.0,
+    )
+    assert all(Flag.ANALYZER_NOISE in p.flags for p in above)
+
+
+def phase_noise_verb(
+    monkeypatch: pytest.MonkeyPatch, file: Path, *argv: str
+) -> FakeSource:
+    """measure-phase-noise of the fake's carrier at 300 MHz, 100 kHz to
+    1 MHz of offset, into `file`."""
+    return phase_noise_cli(
+        monkeypatch,
+        str(file),
+        "--carrier",
+        "300M",
+        "--min-offset",
+        "100k",
+        "--max-offset",
+        "1M",
+        *argv,
+    )
+
+
+def write_danl(path: Path, measured: Danl) -> Path:
+    path.write_text(danl_file.as_json(measured), encoding="ascii")
+    return path
+
+
+def test_measure_phase_noise_takes_the_measured_noise_and_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    measured = measured_at((290e6, -170.0), (320e6, -170.0))
+    danl_path = write_danl(tmp_path / "danl.json", measured)
+    plain, with_danl = tmp_path / "plain.json", tmp_path / "danl_run.json"
+    phase_noise_verb(monkeypatch, plain)
+    phase_noise_verb(monkeypatch, with_danl, "--danl", str(danl_path))
+    out = capsys.readouterr()
+    assert (
+        "the analyzer's displayed noise: measured, danl.json,"
+        " 2026-12-14 20:00:00+00:00\n" in out.out
+    )
+    assert "warning: the decade" not in out.err
+    before = phase_noise_file.parse(plain.read_text(encoding="ascii"))
+    after = phase_noise_file.parse(with_danl.read_text(encoding="ascii"))
+    assert before.measured_noise is None
+    assert after.measured_noise == MeasuredNoise(file="danl.json", when=MEASURED.when)
+    # -170 dBm/Hz is 27.27 dB below the specified, -145 dBm and 2.27 dB.
+    assert [p.analyzer_dBc_Hz for p in after.measurement.points] == [
+        pytest.approx(p.analyzer_dBc_Hz - 27.2675, abs=1e-3)
+        for p in before.measurement.points
+    ]
+
+
+def test_measure_phase_noise_refuses_another_analyzers_danl(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    other = measured_at((290e6, -150.0), serial_number="3632A00001")
+    danl_path = write_danl(tmp_path / "danl.json", other)
+    with pytest.raises(ValueError, match="of serial number 3632A00001, not 3517A01898"):
+        phase_noise_verb(monkeypatch, tmp_path / "run.json", "--danl", str(danl_path))
+    assert not (tmp_path / "run.json").exists()
+
+
+def test_measure_phase_noise_refuses_a_bad_danl_file_before_opening(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bad = tmp_path / "danl.json"
+    bad.write_text(edited(points=[]), encoding="ascii")
+    resource = FakeSource()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match=r"danl\.json: a DANL has a point"):
+        hp_8560e.main(
+            ["measure-phase-noise", str(tmp_path / "r.json"), "--carrier", "300M"]
+            + ["--danl", str(bad)]
+        )
+    assert not resource.written
+
+
+def test_tuned_outside_the_measured_noise_is_warned_of(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Points to 300.5 MHz: offsets above 500 kHz take the specified."""
+    measured = measured_at((290e6, -170.0), (300.5e6, -170.0))
+    danl_path = write_danl(tmp_path / "danl.json", measured)
+    run_path = tmp_path / "run.json"
+    phase_noise_verb(monkeypatch, run_path, "--danl", str(danl_path))
+    assert (
+        "warning: the decade from 100000 Hz, tuned to 300100000.0 to 301000000.0"
+        " Hz through 3000 Hz at a reference level of -30 dBm, is not all within"
+        " the displayed noise measured from 2.9e+08 to 3.005e+08 Hz through"
+        " 10,100,300,3000,30000 Hz at up to -20 dBm: the specified is taken"
+        " outside it\n"
+    ) in capsys.readouterr().err
+    points = phase_noise_file.parse(run_path.read_text(encoding="ascii")).measurement
+    specified = {
+        offset: NOISE.own_dBc_Hz(
+            offset,
+            carrier_hz=300e6,
+            carrier_dBm=-10.0,
+            attenuation_dB=points.attenuation_dB,
+        )
+        for offset in (p.offset_hz for p in points.points)
+    }
+    for p in points.points:
+        if p.offset_hz > 500e3:
+            assert p.analyzer_dBc_Hz == pytest.approx(specified[p.offset_hz])
+        else:
+            assert p.analyzer_dBc_Hz < specified[p.offset_hz] - 20
+
+
+def test_a_bandwidth_not_measured_is_warned_of_and_specified(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Measured through 1 kHz only: the decades through 3 and 30 kHz take
+    the specified."""
+    measured = measured_at((290e6, -170.0), (320e6, -170.0), bandwidths=(1e3,))
+    danl_path = write_danl(tmp_path / "danl.json", measured)
+    plain, run_path = tmp_path / "plain.json", tmp_path / "run.json"
+    phase_noise_verb(monkeypatch, plain)
+    phase_noise_verb(monkeypatch, run_path, "--danl", str(danl_path))
+    err = capsys.readouterr().err
+    assert "through 3000 Hz at a reference level" in err
+    assert "through 1000 Hz at up to -20 dBm: the specified" in err
+    before = phase_noise_file.parse(plain.read_text(encoding="ascii"))
+    after = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
+    assert [p.analyzer_dBc_Hz for p in after.measurement.points] == [
+        p.analyzer_dBc_Hz for p in before.measurement.points
+    ]
+
+
+def test_a_reference_level_above_the_measured_is_warned_of_and_specified(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Measured to -40 dBm: the run at -30 takes the specified."""
+    measured = measured_at((290e6, -170.0), (320e6, -170.0), levels=(-60.0, -40.0))
+    danl_path = write_danl(tmp_path / "danl.json", measured)
+    plain, run_path = tmp_path / "plain.json", tmp_path / "run.json"
+    phase_noise_verb(monkeypatch, plain)
+    phase_noise_verb(monkeypatch, run_path, "--danl", str(danl_path))
+    assert "at up to -40 dBm: the specified" in capsys.readouterr().err
+    before = phase_noise_file.parse(plain.read_text(encoding="ascii"))
+    after = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
+    assert [p.analyzer_dBc_Hz for p in after.measurement.points] == [
+        p.analyzer_dBc_Hz for p in before.measurement.points
+    ]
+
+
+def test_plot_phase_noise_reduces_a_run_again_with_the_danl_given(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    measured = measured_at((290e6, -170.0), (320e6, -170.0))
+    danl_path = write_danl(tmp_path / "danl.json", measured)
+    run_path = tmp_path / "run.json"
+    phase_noise_verb(monkeypatch, run_path)
+    capsys.readouterr()
+    picture = tmp_path / "plot.svg"
+    plot = ["plot-phase-noise", str(run_path), str(picture)]
+    assert hp_8560e.main([*plot, "--danl", str(danl_path)]) == 0
+    err = capsys.readouterr().err
+    assert (
+        f"{run_path}: reduced again with the displayed noise measured,"
+        " danl.json, 2026-12-14 20:00:00+00:00, in place of specified"
+    ) in err
+    text = picture.read_text(encoding="utf-8")
+    assert (
+        "the analyzer's displayed noise measured (danl.json, 2026-12-14"
+        " 20:00:00+00:00), specified outside it, at 10 dB of attenuation"
+    ) in text
+    # Without --danl, the run as saved: nothing reduced again.
+    assert hp_8560e.main(plot[:2] + [str(tmp_path / "again.svg")]) == 0
+    assert "reduced again" not in capsys.readouterr().err
+    # Another analyzer's is refused.
+    other = write_danl(
+        tmp_path / "other.json",
+        measured_at((290e6, -170.0), serial_number="3632A00001"),
+    )
+    with pytest.raises(ValueError, match="not 3517A01898"):
+        hp_8560e.main([*plot, "--danl", str(other)])
+
+
+def test_plot_phase_noise_without_a_danl_reduces_a_measured_run_with_the_specified(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    danl_path = write_danl(
+        tmp_path / "danl.json", measured_at((290e6, -170.0), (320e6, -170.0))
+    )
+    run_path = tmp_path / "run.json"
+    phase_noise_verb(monkeypatch, run_path, "--danl", str(danl_path))
+    capsys.readouterr()
+    picture = tmp_path / "plot.svg"
+    assert hp_8560e.main(["plot-phase-noise", str(run_path), str(picture)]) == 0
+    assert (
+        "reduced again with the displayed noise specified, in place of measured,"
+        " danl.json"
+    ) in capsys.readouterr().err
+    assert "the analyzer's specified displayed noise, at 10 dB" in picture.read_text(
+        encoding="utf-8"
+    )
