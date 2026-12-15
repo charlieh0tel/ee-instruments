@@ -580,9 +580,11 @@ def measured_at(
     serial_number: str = SERIAL,
     levels: tuple[float, ...] = LEVELS,
     bandwidths: tuple[float, ...] = BANDWIDTHS,
+    bounded: bool = False,
 ) -> Danl:
     """MEASURED with these points, each a frequency and dBm/Hz, the same
-    through each of `bandwidths` at each of `levels`."""
+    through each of `bandwidths` at each of `levels`, each a bound or
+    not."""
     return dataclasses.replace(
         MEASURED,
         serial_number=serial_number,
@@ -593,7 +595,7 @@ def measured_at(
             Point(
                 frequency_hz=f,
                 noise_dBm_Hz=((n,) * len(levels),) * len(bandwidths),
-                bounded=((False,) * len(levels),) * len(bandwidths),
+                bounded=((bounded,) * len(levels),) * len(bandwidths),
             )
             for f, n in points
         ),
@@ -757,6 +759,43 @@ def test_covers_is_from_the_first_point_to_the_last_to_the_highest_level() -> No
     assert not covers(1e6, 10.1e6, -60)
     assert not covers(1e6, 10e6, -19.9)
     assert not covers(1e6, 10e6, -60, 100.0)
+
+
+@pytest.mark.parametrize(
+    ("measured_dBm_Hz", "bounded", "flagged"),
+    # The source at -115 dBc/Hz of a -10 dBm carrier through 10 dB.  A bound
+    # of -140 dBm/Hz is -120 dBc/Hz, within 10 dB: flagged against the bound
+    # and marked a bound.
+    [
+        (-140.0, True, {Flag.ANALYZER_NOISE, Flag.ANALYZER_BOUND}),
+        (-140.0, False, {Flag.ANALYZER_NOISE}),
+    ],
+)
+def test_a_bound_of_the_measured_noise_is_flagged_against_and_marked(
+    measured_dBm_Hz: float, bounded: bool, flagged: set[Flag]
+) -> None:
+    measured = measured_at(
+        (290e6, measured_dBm_Hz), (320e6, measured_dBm_Hz), bounded=bounded
+    )
+    noise = danl.analyzer_noise(NOISE, measured)
+    points = reduced(decade_trace(100e3, lambda offset: -115.0), 100e3, noise=noise)
+    analyzer = {Flag.ANALYZER_NOISE, Flag.ANALYZER_BOUND}
+    assert all(p.flags & analyzer == flagged for p in points)
+
+
+def test_a_bound_below_the_specified_sideband_is_no_bound_of_the_analyzers_noise() -> (
+    None
+):
+    """A bound of -200 dBm/Hz in the decade from 10 kHz, where the specified
+    sideband is: the sideband is the analyzer's noise, and no bound."""
+    measured = measured_at((290e6, -200.0), (320e6, -200.0), bounded=True)
+    noise = danl.analyzer_noise(NOISE, measured)
+    points = reduced(decade_trace(10e3, lambda offset: -115.0), 10e3, noise=noise)
+    assert all(NOISE.sideband_dBc_Hz(p.offset_hz, 300e6) is not None for p in points)
+    assert not any(Flag.ANALYZER_BOUND in p.flags for p in points)
+    # Above the sideband's offsets, the bound is the analyzer's noise.
+    above = reduced(decade_trace(1e6, lambda offset: -115.0), 1e6, noise=noise)
+    assert all(Flag.ANALYZER_BOUND in p.flags for p in above)
 
 
 @pytest.mark.parametrize(

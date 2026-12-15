@@ -372,7 +372,9 @@ trigger window is derived, what was verified on the scope) and
     above the decade's, each point's from its frequency up to the next's;
     the specified outside the frequencies, through a bandwidth not
     measured or above the levels (each such decade warned of on stderr);
-    the run's file names it
+    where the analyzer's noise is of a bound in the file, a point is
+    flagged `analyzer-bound` too (in the file, the CSV and the plot),
+    flagged `analyzer-noise` against the bound; the run's file names it
     (`measured_noise`):
     `uv run hp_8560e measure-phase-noise vco.json --carrier 300M --label "VCO board 3" --plot vco.png`
   - `plot-phase-noise FILE... PLOT` draws runs saved by
