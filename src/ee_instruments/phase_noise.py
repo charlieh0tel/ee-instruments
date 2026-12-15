@@ -218,7 +218,7 @@ import statistics
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 
@@ -283,6 +283,9 @@ CARRIER_MOVEMENT_FRACTION = 0.1
 # How far above the analyzer's own noise a reading is under 0.5 dB high, dB
 # (AN 270-2, p. 3).
 ANALYZER_MARGIN_DB = 10.0
+# How far apart a measurement of the analyzer's own noise and a run it is
+# taken for may be before that is warned of: the analyzer drifts.
+MAX_AGE = timedelta(days=30)
 # A SHA-256 in hex, as `MeasuredNoise` has its file's.
 SHA256_PATTERN = r"[0-9a-f]{64}"
 # A discrete signal stands this far above the median of the trace points
@@ -456,6 +459,12 @@ class Filter:
             return -half_dB * squared
         pole = math.pow(HALF_POWER, 1 / self.poles) - 1.0
         return -DB_PER_LOG10 * self.poles * math.log10(1.0 + pole * squared)
+
+
+def stale(when: datetime, run_when: datetime) -> bool:
+    """Whether a measurement of the analyzer's own noise and a run were
+    measured more than `MAX_AGE` apart."""
+    return abs(when - run_when) > MAX_AGE
 
 
 def own_noise(
@@ -984,6 +993,11 @@ class MeasuredNoise:
     def __post_init__(self) -> None:
         if not re.fullmatch(SHA256_PATTERN, self.sha256):
             raise ValueError(f"{self.sha256!r} is not a SHA-256 in hex")
+
+    def stale(self, run_when: datetime) -> bool:
+        """Whether this and a run were measured more than `MAX_AGE`
+        apart."""
+        return stale(self.when, run_when)
 
     def __str__(self) -> str:
         return f"{self.file}, {self.when.isoformat(sep=' ', timespec='seconds')}"

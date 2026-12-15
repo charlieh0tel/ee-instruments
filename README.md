@@ -379,7 +379,8 @@ trigger window is derived, what was verified on the scope) and
     where the analyzer's noise is of a bound in the file, a point is
     flagged `analyzer-bound` too (in the file, the CSV and the plot),
     flagged `analyzer-noise` against the bound; the run's file names it
-    (`measured_noise`: its name, date and SHA-256):
+    (`measured_noise`: its name, date and SHA-256); one measured more than
+    30 days from the run is warned of on stderr, and used:
     `uv run hp_8560e measure-phase-noise vco.json --carrier 300M --label "VCO board 3" --plot vco.png`
   - `plot-phase-noise FILE... PLOT` draws runs saved by
     `measure-phase-noise`, one over another, without the analyzer;

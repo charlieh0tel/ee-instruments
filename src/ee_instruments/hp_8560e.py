@@ -2071,10 +2071,13 @@ def _read_danl(file: Path) -> tuple[danl.Danl, MeasuredNoise]:
 def _analyzer_noise(
     serial_number: str,
     read: tuple[danl.Danl, MeasuredNoise] | None,
+    run_when: datetime,
 ) -> tuple[AnalyzerNoise, MeasuredNoise | None]:
     """`own_noise()` of a serial number, and with a DANL file, as
     `_read_danl()` read it, its displayed noise as measured, and what says
-    so.  Raises ValueError for a file of another serial number."""
+    so; a file measured more than `phase_noise.MAX_AGE` from the run is
+    warned of on stderr.  Raises ValueError for a file of another serial
+    number."""
     specified = own_noise(serial_number)
     if read is None:
         return specified, None
@@ -2083,6 +2086,13 @@ def _analyzer_noise(
         raise ValueError(
             f"{which.file}: of serial number {measured.serial_number}, not"
             f" {serial_number}"
+        )
+    if which.stale(run_when):
+        print(
+            f"warning: {which.file}: measured {which.when.isoformat(sep=' ')}, more"
+            f" than {phase_noise.MAX_AGE.days} days from the run's"
+            f" {run_when.isoformat(sep=' ')}: used still",
+            file=sys.stderr,
         )
     return danl.analyzer_noise(specified, measured), which
 
@@ -2140,7 +2150,7 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     _check_model(analyzer, "the band checked below 10 dB and the noise")
     serial_number = analyzer.serial_number()
     when = _now()
-    noise, measured_noise = _analyzer_noise(serial_number, args.measured)
+    noise, measured_noise = _analyzer_noise(serial_number, args.measured, when)
     settings = phase_noise.Settings(
         carrier_hz=args.carrier,
         min_offset_hz=args.min_offset,
@@ -2260,7 +2270,7 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             run = phase_noise_file.parse(file.read_text(encoding="ascii"))
         except ValueError as error:
             raise ValueError(f"{file}: {error}") from error
-        noise, measured_noise = _analyzer_noise(run.serial_number, measured)
+        noise, measured_noise = _analyzer_noise(run.serial_number, measured, run.when)
         if run.measured_noise != measured_noise:
             print(
                 f"{file}: flagged again with the displayed noise"
@@ -2292,7 +2302,7 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             print(f"{file}: {text}")
             run = dataclasses.replace(run, integrals=integrated)
         runs.append(run)
-    noise, _ = _analyzer_noise(runs[0].serial_number, measured)
+    noise, _ = _analyzer_noise(runs[0].serial_number, measured, runs[0].when)
     phase_noise.plot(runs, picture, noise=noise)
 
 

@@ -7,7 +7,7 @@ import dataclasses
 import hashlib
 import json
 import math
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -1125,6 +1125,36 @@ def test_a_plot_that_is_one_of_its_inputs_is_refused(
     with pytest.raises(ValueError, match="the same file as"):
         hp_8560e.main(plot)
     assert run_path.read_text(encoding="ascii") == kept
+
+
+@pytest.mark.parametrize(("days", "warned"), [(30, False), (31, True), (-31, True)])
+def test_a_danl_file_far_from_the_run_is_warned_of_and_used(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    days: int,
+    warned: bool,
+) -> None:
+    measured = dataclasses.replace(
+        measured_at((290e6, -170.0), (320e6, -170.0)),
+        when=NOW - timedelta(days=days),
+    )
+    danl_path = write_danl(tmp_path / "danl.json", measured)
+    run_path = tmp_path / "run.json"
+    phase_noise_verb(monkeypatch, run_path, "--danl", str(danl_path))
+    err = capsys.readouterr().err
+    assert ("more than 30 days from the run's" in err) is warned
+    run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
+    assert run.measured_noise is not None
+    # Plotted, against the run's own date.
+    picture = tmp_path / "plot.svg"
+    assert (
+        hp_8560e.main(
+            ["plot-phase-noise", str(run_path), str(picture), "--danl", str(danl_path)]
+        )
+        == 0
+    )
+    assert ("more than 30 days from the run's" in capsys.readouterr().err) is warned
 
 
 def test_a_danl_file_edited_since_the_run_flags_it_again(
