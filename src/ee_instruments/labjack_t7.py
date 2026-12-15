@@ -10,6 +10,7 @@
     labjack_t7 ... dump-calibration FILE
     labjack_t7 ... stream CHANNEL... --rate HZ [--resolution N]
                    [--settling US] [--scans N] [--external-clock DIVISOR]
+                   [--read-timeout S]
     labjack_t7 ... stream-stop
 
 Sources: https://support.labjack.com/docs/14-3-0-analog-inputs-t7-t-series-datasheet
@@ -83,7 +84,9 @@ gated: start every device's stream, then start the clock.  A device whose
 stream starts after the clock does misses its first pulses, and its scan
 numbers are offset from the others' (source:
 https://support.labjack.com/docs/3-2-2-special-stream-modes-t-series-datasheet).
-Until the clock starts, `read()` waits without limit.
+Until the clock starts, `read()` waits without limit, unless the config
+has a read timeout: then no packet within it raises TimeoutError, the
+stream already stopped.
 
 `aligned()` joins several devices' streams by scan number: a scan whose
 number one stream skipped is dropped from the others.
@@ -451,9 +454,11 @@ class StreamConfig:
     a second; its resolution index (0 is the default, 1); its settling
     before each channel after the first, us, one for every channel (0:
     the device's, for the scan list's highest gain); the samples in a
-    packet (None: a packet each PACKET_PERIOD_S); and, for a stream on an
+    packet (None: a packet each PACKET_PERIOD_S); for a stream on an
     external clock on CIO3, the clock's pulses a scan (None: the internal
-    clock).  On an external clock, `scan_rate_hz` is the fastest rate the
+    clock); and the longest read() waits for a packet, s (None: a
+    packet's time plus REQUEST_MARGIN_S on the internal clock, no limit
+    on an external one).  On an external clock, `scan_rate_hz` is the fastest rate the
     clock will give: it is checked against Table A.1.7, it sizes packets
     and it is written to STREAM_SCANRATE_HZ, which LJM's guide says has
     no effect on the hardware then."""
@@ -464,6 +469,7 @@ class StreamConfig:
     settling_us: float = 0.0
     samples_per_packet: int | None = None
     clock_divisor: int | None = None
+    read_timeout_s: float | None = None
 
     @property
     def packet_samples(self) -> int:
@@ -523,14 +529,16 @@ class Stream:
         self.ranges = ranges
         self.calibrations = calibrations
         self._decoder = ScanDecoder(len(config.channels))
-        # An external clock may not have started: its packets are waited
-        # for without limit.
-        self._timeout_s = (
-            None
-            if config.clock_divisor is not None
-            else REQUEST_MARGIN_S
-            + config.packet_samples / (config.scan_rate_hz * len(config.channels))
-        )
+        # An external clock may not have started: unless told, its packets
+        # are waited for without limit.
+        if config.read_timeout_s is not None:
+            self._timeout_s: float | None = config.read_timeout_s
+        elif config.clock_divisor is not None:
+            self._timeout_s = None
+        else:
+            self._timeout_s = REQUEST_MARGIN_S + config.packet_samples / (
+                config.scan_rate_hz * len(config.channels)
+            )
         self.running = True
 
     def __enter__(self) -> Self:
@@ -547,7 +555,8 @@ class Stream:
     def read(self) -> list[Scan]:
         """The next scans, at least one, or none once the stream has ended.
         Raises what labjack_t7_stream raises, in its place: after
-        SkippedScans, read on."""
+        SkippedScans, read on.  Raises TimeoutError, the stream stopped,
+        for no packet in the config's read timeout."""
         while True:
             scans = self._decoder.take()
             if scans or self._decoder.done:
@@ -563,9 +572,12 @@ class Stream:
                     )
                     for scan in scans
                 ]
-            self._decoder.feed(
-                self.device.backend.read_packet(timeout_s=self._timeout_s)
-            )
+            try:
+                packet = self.device.backend.read_packet(timeout_s=self._timeout_s)
+            except TimeoutError:
+                self.stop()
+                raise
+            self._decoder.feed(packet)
 
     def stop(self) -> None:
         """Stops the stream, once."""
@@ -787,6 +799,8 @@ class LabJackT7:
             )
         if not config.scan_rate_hz > 0:
             raise ValueError(f"scan rate {config.scan_rate_hz} Hz: not above 0")
+        if config.read_timeout_s is not None and not config.read_timeout_s > 0:
+            raise ValueError(f"read timeout {config.read_timeout_s} s: not above 0")
         (running,) = self.backend.read([STREAM_ENABLE])
         if running:
             logger.warning("stream: one was running; stopped")
@@ -964,6 +978,7 @@ def _stream(device: LabJackT7, args: argparse.Namespace) -> None:
         resolution_index=args.resolution,
         settling_us=args.settling,
         clock_divisor=args.external_clock,
+        read_timeout_s=args.read_timeout,
     )
     written = 0
     with device.start_stream(config) as stream:
@@ -1092,6 +1107,14 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         metavar="DIVISOR",
         help="scan on the clock on CIO3, a scan every DIVISOR pulses",
+    )
+    verb.add_argument(
+        "--read-timeout",
+        type=float,
+        metavar="S",
+        help="stop with an error after S s without a packet; without it, a"
+        " packet's time plus 1 s on the internal clock, no limit on an"
+        " external one",
     )
     verb.set_defaults(act=_stream)
     verb = verbs.add_parser("stream-stop", help="stop a stream left running")
