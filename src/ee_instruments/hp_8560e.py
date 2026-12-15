@@ -2401,6 +2401,23 @@ def _bandwidths(text: str) -> tuple[float, ...]:
     return tuple(si_number(bandwidth) for bandwidth in text.split(","))
 
 
+def _plotdanl(args: argparse.Namespace) -> None:
+    """Draw a saved measurement, with the specified displayed noise of its
+    analyzer, by its serial number; no analyzer is opened."""
+    _check_apart([args.picture], [args.file])
+    try:
+        phase_noise.check_plot(args.picture)
+    except ImportError as error:
+        sys.exit(str(error))
+    measured, _ = _read_danl(args.file)
+    danl.plot(
+        measured,
+        args.picture,
+        noise=own_noise(measured.serial_number),
+        reference_level_dBm=args.reference_level,
+    )
+
+
 def _checkdanl(args: argparse.Namespace) -> None:
     """Refuse, before the analyzer is opened, a file there already.  The
     grid is checked once the analyzer is open, before anything is set
@@ -3094,6 +3111,21 @@ def main(argv: list[str] | None = None) -> int:
         f" {phase_noise.MAX_MIXER_DBM:g} dBm at the mixer",
     )
     verb.set_defaults(act=_measuredanl, check=_checkdanl)
+    verb = verbs.add_parser(
+        "plot-danl",
+        help="draw a measurement measure-danl saved as a .png or .svg (needs the"
+        " plot extra): the noise by frequency at one reference level, and by"
+        " reference level; the analyzer is not opened",
+    )
+    verb.add_argument("file", type=Path, help="the measurement, JSON")
+    verb.add_argument("picture", type=Path, help="the plot, .png or .svg")
+    verb.add_argument(
+        "--reference-level",
+        type=float,
+        metavar="DBM",
+        help="the one drawn by frequency, of those measured (default: the lowest)",
+    )
+    verb.set_defaults(offline=_plotdanl)
     verb = verbs.add_parser(
         "measure-flatness",
         help="read the configuration memory, measure the flatness against a power"
