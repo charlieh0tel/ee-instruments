@@ -216,7 +216,7 @@ import math
 import re
 import statistics
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -329,6 +329,12 @@ PLOT_STEP_DB = 10.0
 PLOT_ANALYZER_COLOR = "0.4"
 PLOT_ANALYZER_WIDTH = 1.2
 PLOT_ANALYZER_ORDER = 1.5
+# How the legend names the analyzer, and what stands for it after once.
+ANALYZERS = "the analyzer's "
+# How the plot marks a point of the analyzer's floor that is a bound, the
+# floor at or below it: a matplotlib marker pointing down, and its size.
+PLOT_BOUND_MARKER = "1"
+PLOT_BOUND_SIZE = 8.0
 # How many columns the legend under a plot has.
 PLOT_LEGEND_COLUMNS = 2
 # How many colors matplotlib's cycle has, C0 to C9: a run more takes the
@@ -1002,6 +1008,18 @@ class MeasuredNoise:
 
     def __str__(self) -> str:
         return f"{self.file}, {self.when.isoformat(sep=' ', timespec='seconds')}"
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlottedFloor:
+    """The analyzer's floor under a run, measured with its input terminated
+    (`noise_floor`), as `plot()` draws it."""
+
+    # What it is, for the legend: its file and when it was measured.
+    source: str
+    # By the run's points' offsets, Hz: the floor, dBc/Hz, and whether it
+    # is a bound, the floor at or below it.
+    levels: Mapping[float, tuple[float, bool]]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2000,7 +2018,13 @@ def _run_label(run: Run) -> str:
     return entry
 
 
-def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
+def plot(
+    runs: Sequence[Run],
+    path: Path,
+    *,
+    noise: AnalyzerNoise,
+    floor: PlottedFloor | None = None,
+) -> None:
     """Draw runs as a PNG or an SVG, by the file's suffix: each run's
     noise against the log of the offset, a line for each decade so the
     joins show and broken where a point has no noise value, and each
@@ -2009,7 +2033,10 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
     dashed, over the offsets they are specified at, and its displayed
     noise where each offset is tuned, against the carrier as found before
     the offset's decade, through its bandwidth, at its reference level and
-    at the run's attenuation, dotted, across the plot.  The legend is under the
+    at the run's attenuation, dotted, across the plot.  With the first run's
+    `floor`, the dotted line is the floor at each of its points, and the
+    displayed noise at a point it has not; a point where the floor is a
+    bound is marked.  The legend is under the
     plot, clear of it.  One run alone has its label, carrier, analyzer and
     date in the title and its integrated range shaded, with the integrals;
     several are told apart in the legend, by label, or without one carrier,
@@ -2124,39 +2151,73 @@ def plot(runs: Sequence[Run], path: Path, *, noise: AnalyzerNoise) -> None:
         {low_hz, high_hz} | {at_hz for at_hz in starts_hz if low_hz < at_hz < high_hz}
     )
     attenuation_dB = first.measurement.attenuation_dB
-    axes.plot(
-        steps_hz,
-        [
-            noise.broadband_dBc_Hz(
-                tuned_hz=against.frequency_hz + offset_hz,
-                carrier_dBm=against.level_dBm,
-                attenuation_dB=attenuation_dB,
-                resolution_bandwidth_hz=(
-                    None if decade is None else decade.resolution_bandwidth_hz
-                ),
-                reference_level_dBm=(
-                    None if decade is None else decade.reference_level_dBm
-                ),
-            )
-            for offset_hz in steps_hz
-            for decade in [decade_of(first.measurement, offset_hz)]
-            for against in [carrier if decade is None else decade.carrier]
-        ],
-        drawstyle="steps-post",
-        color=PLOT_ANALYZER_COLOR,
-        linestyle=":",
-        linewidth=PLOT_ANALYZER_WIDTH,
-        zorder=PLOT_ANALYZER_ORDER,
-        label=(
-            "the analyzer's specified displayed noise"
-            if first.measured_noise is None
-            else (
-                "the analyzer's displayed noise measured"
-                f" ({_plain(str(first.measured_noise))}), specified outside it"
-            )
+
+    def displayed(offset_hz: float) -> float:
+        decade = decade_of(first.measurement, offset_hz)
+        against = carrier if decade is None else decade.carrier
+        return noise.broadband_dBc_Hz(
+            tuned_hz=against.frequency_hz + offset_hz,
+            carrier_dBm=against.level_dBm,
+            attenuation_dB=attenuation_dB,
+            resolution_bandwidth_hz=(
+                None if decade is None else decade.resolution_bandwidth_hz
+            ),
+            reference_level_dBm=None if decade is None else decade.reference_level_dBm,
         )
-        + f", at {attenuation_dB} dB of attenuation{whose}",
+
+    displayed_text = (
+        "the analyzer's specified displayed noise"
+        if first.measured_noise is None
+        else (
+            "the analyzer's displayed noise measured"
+            f" ({_plain(str(first.measured_noise))}), specified outside it"
+        )
     )
+    if floor is None:
+        axes.plot(
+            steps_hz,
+            [displayed(offset_hz) for offset_hz in steps_hz],
+            drawstyle="steps-post",
+            label=f"{displayed_text}, at {attenuation_dB} dB of attenuation{whose}",
+            color=PLOT_ANALYZER_COLOR,
+            linestyle=":",
+            linewidth=PLOT_ANALYZER_WIDTH,
+            zorder=PLOT_ANALYZER_ORDER,
+        )
+    else:
+        offsets_hz = sorted(point.offset_hz for point in first.measurement.points)
+        floor_at = [floor.levels.get(at_hz) for at_hz in offsets_hz]
+        axes.plot(
+            offsets_hz,
+            [
+                displayed(at_hz) if at is None else at[0]
+                for at_hz, at in zip(offsets_hz, floor_at, strict=True)
+            ],
+            label=(
+                f"the analyzer's floor measured ({_plain(floor.source)}); where it"
+                f" has no point, {displayed_text.replace(ANALYZERS, 'its ', 1)},"
+                f" at {attenuation_dB} dB of attenuation{whose}"
+            ),
+            color=PLOT_ANALYZER_COLOR,
+            linestyle=":",
+            linewidth=PLOT_ANALYZER_WIDTH,
+            zorder=PLOT_ANALYZER_ORDER,
+        )
+        bounds = [
+            (at_hz, at[0])
+            for at_hz, at in zip(offsets_hz, floor_at, strict=True)
+            if at is not None and at[1]
+        ]
+        if bounds:
+            axes.plot(
+                *zip(*bounds, strict=True),
+                linestyle="none",
+                marker=PLOT_BOUND_MARKER,
+                markersize=PLOT_BOUND_SIZE,
+                color=PLOT_ANALYZER_COLOR,
+                zorder=PLOT_ANALYZER_ORDER,
+                label="the analyzer's floor a bound, at or below it: clipped",
+            )
     if alone and integrated is not None:
         axes.axvspan(integrated.low_hz, integrated.high_hz, color="C0", alpha=0.1)
         jitter_s = integrated.time_jitter_s(carrier.frequency_hz)
