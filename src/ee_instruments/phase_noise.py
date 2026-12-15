@@ -1532,13 +1532,23 @@ def marker_points(
     """The trace point nearest a noise marker's frequency, and the trace
     points the marker averages: those about it, as many as there are
     within the trace."""
+    found = marker_indexes(trace, frequency_hz, noise=noise)
+    frequencies = trace.frequencies_hz
+    at = min(found, key=lambda index: abs(frequencies[index] - frequency_hz))
+    return at, tuple(trace.amplitudes[index] for index in found)
+
+
+def marker_indexes(trace: Trace, frequency_hz: float, *, noise: AnalyzerNoise) -> range:
+    """The indexes of the trace points a noise marker at a frequency
+    averages: those about the nearest, as many as there are within the
+    trace."""
     frequencies = trace.frequencies_hz
     at = min(
         range(len(frequencies)),
         key=lambda index: abs(frequencies[index] - frequency_hz),
     )
     side = (noise.noise_marker_points - 1) // 2
-    return at, trace.amplitudes[max(at - side, 0) : at + side + 1]
+    return range(max(at - side, 0), min(at + side + 1, len(frequencies)))
 
 
 def cross_check(

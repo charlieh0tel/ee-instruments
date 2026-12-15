@@ -2504,15 +2504,16 @@ def _printed(
 ) -> Iterator[danl.Point]:
     """Each point, printed as it is read, beside the specification's."""
     for point in points:
-        for bandwidth_hz, row, bounds in zip(
+        for bandwidth_hz, row, bounds, residuals in zip(
             settings.resolution_bandwidths_hz,
             point.noise_dBm_Hz,
             point.bounded,
+            point.residual,
             strict=True,
         ):
             readings = " ".join(
-                f"{BOUND_MARK if bounded else ''}{level:.2f}"
-                for level, bounded in zip(row, bounds, strict=True)
+                f"{BOUND_MARK if bounded or residual else ''}{level:.2f}"
+                for level, bounded, residual in zip(row, bounds, residuals, strict=True)
             )
             print(
                 f"{point.frequency_hz:.1f} Hz, {bandwidth_hz:g} Hz RBW: {readings},"
