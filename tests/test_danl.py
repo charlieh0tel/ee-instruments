@@ -23,7 +23,7 @@ SETTINGS = Settings(
     stop_hz=10e6,
     points_per_decade=1,
     resolution_bandwidth_hz=1e3,
-    reference_level_dBm=-60.0,
+    reference_levels_dBm=(-60.0, -40.0),
     attenuation_dB=0,
 )
 MEASURED = Danl(
@@ -33,8 +33,8 @@ MEASURED = Danl(
     firmware="971024",
     settings=SETTINGS,
     points=(
-        Point(frequency_hz=1e6, noise_dBm_Hz=-149.5),
-        Point(frequency_hz=10e6, noise_dBm_Hz=-153.25),
+        Point(frequency_hz=1e6, noise_dBm_Hz=(-149.5, -148.25)),
+        Point(frequency_hz=10e6, noise_dBm_Hz=(-153.25, -151.0)),
     ),
 )
 
@@ -44,22 +44,47 @@ def danl_model(frequency_hz: float) -> float:
     return -150.0 + frequency_hz / 1e9
 
 
-def terminated() -> FakeSource:
-    """The fake with its noise marker reading `danl_model()` wherever it is
-    tuned."""
-    resource = FakeSource(model=danl_model)
-    resource.found = (0.0, 0.0)
-    return resource
+# What the fake's noise marker reads more for each dB of reference level
+# above -60 dBm.
+RISE_PER_DB = 0.1
+
+
+def risen(frequency_hz: float, reference_level_dBm: float) -> float:
+    """What the fake's noise marker reads at a reference level."""
+    return danl_model(frequency_hz) + RISE_PER_DB * (reference_level_dBm + 60.0)
+
+
+class Terminated(FakeSource):
+    """The fake with its input terminated: its noise marker reads
+    `risen()` wherever it is tuned."""
+
+    def __init__(self) -> None:
+        super().__init__(model=danl_model)
+        self.found = (0.0, 0.0)
+
+    def _write(self, message: str) -> None:
+        super()._write(message)
+        if message == "MKNOISE ON;":
+            level = float(self.answers["RL?"])
+            read = float(self.answers["MKA?"]) + RISE_PER_DB * (level + 60.0)
+            self.answers["MKA?"] = str(read)
+
+
+def terminated() -> Terminated:
+    return Terminated()
 
 
 def verb(
     monkeypatch: pytest.MonkeyPatch, resource: FakeSource, file: Path, *argv: str
 ) -> None:
-    """measure-danl from 1 to 10 MHz, a point a decade, into `file`."""
+    """measure-danl from 1 to 10 MHz, a point a decade, at -60 and -40 dBm
+    unless told, into `file`."""
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
     grid = ["--start", "1M", "--stop", "10M", "--points-per-decade", "1"]
+    if "--reference-levels" not in argv:
+        grid += ["--reference-levels", "-40,-60"]
     assert hp_8560e.main(["measure-danl", str(file), *grid, *argv]) == 0
 
 
@@ -91,7 +116,7 @@ def test_the_highest_frequency_leaves_room_for_half_the_span() -> None:
 
 
 def test_each_sweep_is_about_its_frequency_with_the_sample_detector() -> None:
-    sweep = danl.sweep(5e6, SETTINGS)
+    sweep = danl.sweep(5e6, SETTINGS, reference_level_dBm=-60.0)
     assert (sweep.frequency.start_hz, sweep.frequency.stop_hz) == (4.95e6, 5.05e6)
     assert sweep.detector is Detector.SAMPLE
     assert (sweep.resolution_bandwidth_hz, sweep.video_bandwidth_hz) == (1e3, 100.0)
@@ -110,9 +135,11 @@ def test_below_10_db_the_band_is_checked_before_the_attenuation_is_set(
     assert written.index("IP;") < written.index("FA 0.0HZ;") < written.index("AT 0DB;")
     measured = danl_file.parse(file.read_text(encoding="ascii"))
     assert [p.frequency_hz for p in measured.points] == [1e6, 10e6]
+    # At each reference level, sorted, of each frequency.
     assert [p.noise_dBm_Hz for p in measured.points] == [
-        pytest.approx(danl_model(f)) for f in (1e6, 10e6)
+        pytest.approx((risen(f, -60.0), risen(f, -40.0))) for f in (1e6, 10e6)
     ]
+    assert written.index("RL -60.0DBM;") < written.index("RL -40.0DBM;")
     assert (measured.serial_number, measured.firmware) == (SERIAL, "971024")
     assert measured.identity == "HP8560E,002,H03"
     assert measured.settings == SETTINGS
@@ -121,8 +148,9 @@ def test_below_10_db_the_band_is_checked_before_the_attenuation_is_set(
     # Each point as it is read, beside the specification's: -140 dBm in a
     # 1 Hz bandwidth below 10 MHz, -145 from it, and 2.27 dB.
     out = capsys.readouterr().out
-    assert "1000000.0 Hz -150.00 dBm/Hz, specified -137.73\n" in out
-    assert "10000000.0 Hz -149.99 dBm/Hz, specified -142.73\n" in out
+    assert "dBm/Hz at reference levels -60 -40 dBm\n" in out
+    assert "1000000.0 Hz: -150.00 -148.00, specified -137.73\n" in out
+    assert "10000000.0 Hz: -149.99 -147.99, specified -142.73\n" in out
 
 
 def test_at_10_db_the_band_is_not_checked_and_the_reading_is_normalized(
@@ -137,7 +165,7 @@ def test_at_10_db_the_band_is_not_checked_and_the_reading_is_normalized(
     assert measured.settings.attenuation_dB == 10
     # The reading less the attenuation: the noise with none.
     assert [p.noise_dBm_Hz for p in measured.points] == [
-        pytest.approx(danl_model(f) - 10) for f in (1e6, 10e6)
+        pytest.approx((risen(f, -60.0) - 10, risen(f, -40.0) - 10)) for f in (1e6, 10e6)
     ]
 
 
@@ -156,12 +184,17 @@ def test_a_strong_signal_in_the_band_refuses_0_db_and_writes_nothing(
 def test_a_reading_in_the_bottom_division_is_refused_as_clipped(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """At the preset's 0 dBm, as on the bench: -150 dBm/Hz in 1 kHz is
-    -122 dBm on the display, whose bottom division is from -90."""
+    """At the preset's 0 dBm, as on the bench: -144 dBm/Hz in 1 kHz is
+    -116 dBm on the display, whose bottom division is from -90.  The run
+    stops there."""
     file = tmp_path / "danl.json"
-    with pytest.raises(ValueError, match=r"-122\.0 dBm on the display.*from -90"):
-        verb(monkeypatch, terminated(), file, "--reference-level", "0")
+    resource = terminated()
+    with pytest.raises(
+        ValueError, match=r"of 0 dBm, is -116\.0 dBm on the display.*from -90"
+    ):
+        verb(monkeypatch, resource, file, "--reference-levels", "-60,0")
     assert not file.exists()
+    assert resource.written.count("MKNOISE ON;") == 2
 
 
 def test_where_a_reading_is_on_the_display_is_it_less_the_corrections() -> None:
@@ -174,7 +207,9 @@ def test_where_a_reading_is_on_the_display_is_it_less_the_corrections() -> None:
     resource = terminated()
     resource.model = lambda frequency_hz: -149.9 + correction
     analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
-    one = dataclasses.replace(SETTINGS, stop_hz=2e6, points_per_decade=1)
+    one = dataclasses.replace(
+        SETTINGS, stop_hz=2e6, points_per_decade=1, reference_levels_dBm=(-60.0,)
+    )
     assert len(list(danl.measure(analyzer, NOISE, one))) == 2
     resource.model = lambda frequency_hz: -150.1 + correction
     with pytest.raises(ValueError, match="bottom division"):
@@ -202,7 +237,7 @@ def test_without_a_stop_the_grid_runs_to_the_top_of_the_band(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
     argv = ["measure-danl", str(file), "--start", "1G", "--points-per-decade", "1"]
-    assert hp_8560e.main(argv) == 0
+    assert hp_8560e.main([*argv, "--reference-levels", "-60"]) == 0
     measured = danl_file.parse(file.read_text(encoding="ascii"))
     assert [p.frequency_hz for p in measured.points] == [1e9, 2.9e9 - 50e3]
 
@@ -223,7 +258,8 @@ def test_the_file_reads_back_the_same() -> None:
     assert text.isascii()
     assert danl_file.parse(text) == MEASURED
     # A point a line.
-    assert '  {"frequency_hz": 1000000.0, "noise_dBm_Hz": -149.5},\n' in text
+    assert '  {"frequency_hz": 1000000.0, "noise_dBm_Hz": [-149.5, -148.25]},\n' in text
+    assert json.loads(text)["settings"]["reference_levels_dBm"] == [-60.0, -40.0]
     assert json.loads(text)["date"] == "2026-12-14T20:00:00+00:00"
 
 
@@ -234,6 +270,11 @@ def edited(**changes: object) -> str:
     return json.dumps(file)
 
 
+def row(frequency_hz: float, *levels: float) -> dict[str, object]:
+    """A point of the file: a level for each of -60 and -40 dBm."""
+    return {"frequency_hz": frequency_hz, "noise_dBm_Hz": list(levels or (-150.0,) * 2)}
+
+
 @pytest.mark.parametrize(
     ("text", "message"),
     [
@@ -241,38 +282,43 @@ def edited(**changes: object) -> str:
         (edited(version=2), "version 2: not 1"),
         (edited(extra=1), "has 'extra', not of the form"),
         (
-            edited(points=[{"frequency_hz": 1e6, "noise_dBm_Hz": math.nan}]),
-            "point 1: noise_dBm_Hz is not finite",
+            edited(points=[row(1e6, -150.0, math.nan)]),
+            "point 1: noise_dBm_Hz 2 is not finite",
         ),
         (
-            edited(points=[{"frequency_hz": math.inf, "noise_dBm_Hz": -150.0}]),
-            "point 1: frequency_hz is not finite",
+            edited(points=[{"frequency_hz": 1e6, "noise_dBm_Hz": -150.0}]),
+            "point 1: noise_dBm_Hz is not a list",
         ),
-        (
-            edited(
-                points=[
-                    {"frequency_hz": 2e6, "noise_dBm_Hz": -150.0},
-                    {"frequency_hz": 1e6, "noise_dBm_Hz": -150.0},
-                ]
-            ),
-            "not by rising frequency",
-        ),
-        (
-            edited(
-                points=[
-                    {"frequency_hz": 1e6, "noise_dBm_Hz": -150.0},
-                    {"frequency_hz": 1e6, "noise_dBm_Hz": -151.0},
-                ]
-            ),
-            "not by rising frequency",
-        ),
+        (edited(points=[row(math.inf)]), "point 1: frequency_hz is not finite"),
+        (edited(points=[row(2e6), row(1e6)]), "not by rising frequency"),
+        (edited(points=[row(1e6), row(1e6)]), "not by rising frequency"),
         (edited(points=[]), "a DANL has a point"),
+        (edited(points=[row(0.0)]), "not above 0"),
         (
-            edited(points=[{"frequency_hz": 0.0, "noise_dBm_Hz": -150.0}]),
-            "not above 0",
+            edited(points=[row(1e6, -150.0)]),
+            "1 levels at 1000000.0 Hz, not one for each of 2 reference levels",
         ),
         (edited(date="today"), "date: "),
         (edited(settings={"start_hz": 1e6}), "settings lacks"),
+        (
+            edited(
+                settings={
+                    **json.loads(danl_file.as_json(MEASURED))["settings"],
+                    "reference_levels_dBm": [-40.0, -60.0],
+                }
+            ),
+            "reference level -60.0 dBm after -40.0: not rising",
+        ),
+        (
+            edited(
+                settings={
+                    **json.loads(danl_file.as_json(MEASURED))["settings"],
+                    "reference_levels_dBm": [],
+                },
+                points=[{"frequency_hz": 1e6, "noise_dBm_Hz": []}],
+            ),
+            "a DANL has a reference level",
+        ),
     ],
 )
 def test_a_file_not_of_the_form_is_refused(text: str, message: str) -> None:

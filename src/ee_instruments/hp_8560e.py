@@ -80,9 +80,10 @@ run, names them anew, and its `--integrate` integrates each between two
 offsets.
 
 `measure-danl` is `danl.measure()`: the displayed average noise, the input
-terminated, by the noise marker at each frequency of a grid, less the
-attenuation, printed beside `own_noise()`'s and written as a JSON file
-(`danl_file`), never over a file there.
+terminated, by the noise marker at each frequency of a grid and each
+reference level of another, less the attenuation, printed beside
+`own_noise()`'s and written as a JSON file (`danl_file`), never over a
+file there.
 
 `measure-flatness` reads the configuration memory, as `dump-cal` does, and
 writes it, then measures the flatness (`hp_8560e_flatness.measure()`): a
@@ -2113,6 +2114,11 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
     phase_noise.plot(runs, picture, noise=own_noise(runs[0].serial_number))
 
 
+def _levels(text: str) -> tuple[float, ...]:
+    """Levels separated by commas, as `-60,-50`."""
+    return tuple(float(level) for level in text.split(","))
+
+
 def _checkdanl(args: argparse.Namespace) -> None:
     """Refuse, before the analyzer is opened, a file there already and a
     grid that is none; without --stop, stop at the highest frequency."""
@@ -2137,14 +2143,17 @@ def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
         stop_hz=args.stop,
         points_per_decade=args.points_per_decade,
         resolution_bandwidth_hz=args.rbw,
-        reference_level_dBm=args.reference_level,
+        reference_levels_dBm=tuple(sorted(set(args.reference_levels))),
         attenuation_dB=args.attenuation,
     )
     specified = own_noise(serial_number)
+    levels = " ".join(f"{level:g}" for level in settings.reference_levels_dBm)
+    print(f"dBm/Hz at reference levels {levels} dBm")
     points = []
     for point in danl.measure(analyzer, specified, settings):
+        readings = " ".join(f"{level:.2f}" for level in point.noise_dBm_Hz)
         print(
-            f"{point.frequency_hz:.1f} Hz {point.noise_dBm_Hz:.2f} dBm/Hz,"
+            f"{point.frequency_hz:.1f} Hz: {readings},"
             f" specified {specified.displayed_dBm_Hz(point.frequency_hz):.2f}"
         )
         points.append(point)
@@ -2676,11 +2685,14 @@ def main(argv: list[str] | None = None) -> int:
         f" {danl.SPAN_PER_RESOLUTION_BANDWIDTH:g} times it (default %(default)g)",
     )
     verb.add_argument(
-        "--reference-level",
-        type=float,
-        default=danl.DEFAULT_REFERENCE_LEVEL_DBM,
-        metavar="DBM",
-        help="default %(default)g",
+        "--reference-levels",
+        type=_levels,
+        default=danl.DEFAULT_REFERENCE_LEVELS_DBM,
+        metavar="DBM,...",
+        help="each frequency is measured at each; a reading in the bottom"
+        " division of the display is refused, clipped (default "
+        + ",".join(f"{level:g}" for level in danl.DEFAULT_REFERENCE_LEVELS_DBM)
+        + ")",
     )
     verb.add_argument(
         "--attenuation",
