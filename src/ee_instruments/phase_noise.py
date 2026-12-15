@@ -329,8 +329,6 @@ PLOT_STEP_DB = 10.0
 PLOT_ANALYZER_COLOR = "0.4"
 PLOT_ANALYZER_WIDTH = 1.2
 PLOT_ANALYZER_ORDER = 1.5
-# How the legend names the analyzer, and what stands for it after once.
-ANALYZERS = "the analyzer's "
 # How the plot marks a point of the analyzer's floor that is a bound, the
 # floor at or below it: a matplotlib marker pointing down, and its size.
 PLOT_BOUND_MARKER = "1"
@@ -2166,10 +2164,10 @@ def plot(
         )
 
     displayed_text = (
-        "the analyzer's specified displayed noise"
+        "specified displayed noise"
         if first.measured_noise is None
         else (
-            "the analyzer's displayed noise measured"
+            "displayed noise measured"
             f" ({_plain(str(first.measured_noise))}), specified outside it"
         )
     )
@@ -2178,7 +2176,10 @@ def plot(
             steps_hz,
             [displayed(offset_hz) for offset_hz in steps_hz],
             drawstyle="steps-post",
-            label=f"{displayed_text}, at {attenuation_dB} dB of attenuation{whose}",
+            label=(
+                f"the analyzer's {displayed_text}, at {attenuation_dB} dB of"
+                f" attenuation{whose}"
+            ),
             color=PLOT_ANALYZER_COLOR,
             linestyle=":",
             linewidth=PLOT_ANALYZER_WIDTH,
@@ -2198,7 +2199,7 @@ def plot(
             ],
             label=(
                 f"the analyzer's floor measured ({_plain(floor.source)}); where it"
-                f" has no point, {displayed_text.replace(ANALYZERS, 'its ', 1)},"
+                f" has no point, its {displayed_text},"
                 f" at {attenuation_dB} dB of attenuation{whose}"
             ),
             color=PLOT_ANALYZER_COLOR,
