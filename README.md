@@ -386,8 +386,9 @@ trigger window is derived, what was verified on the scope) and
     `--label TEXT` for each run names it anew, and `--integrate LOW_HZ
     HIGH_HZ` integrates each between two offsets; `--danl FILE`, as
     above, and a run whose file has another displayed noise (or, without
-    `--danl`, a measured one) is reduced again with this one, which stderr
-    says; a plot that is one of the files it reads is refused:
+    `--danl`, a measured one) has its analyzer noise and the flags it
+    puts on its points worked out again with this one, and nothing else,
+    which stderr says (refused for a run without its decades); a plot that is one of the files it reads is refused:
     `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`
   - `measure-danl FILE`, the input terminated, presets and reads the
     noise marker, in 1 Hz, at each frequency of a grid (`--start HZ`,

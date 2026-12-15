@@ -1001,7 +1001,7 @@ def test_a_reference_level_above_the_measured_is_warned_of_and_specified(
     ]
 
 
-def test_plot_phase_noise_reduces_a_run_again_with_the_danl_given(
+def test_plot_phase_noise_flags_a_run_again_with_the_danl_given(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -1016,7 +1016,7 @@ def test_plot_phase_noise_reduces_a_run_again_with_the_danl_given(
     assert hp_8560e.main([*plot, "--danl", str(danl_path)]) == 0
     err = capsys.readouterr().err
     assert (
-        f"{run_path}: reduced again with the displayed noise measured,"
+        f"{run_path}: flagged again with the displayed noise measured,"
         " danl.json, 2026-12-14 20:00:00+00:00, in place of specified"
     ) in err
     text = picture.read_text(encoding="utf-8")
@@ -1024,9 +1024,9 @@ def test_plot_phase_noise_reduces_a_run_again_with_the_danl_given(
         "the analyzer's displayed noise measured (danl.json, 2026-12-14"
         " 20:00:00+00:00), specified outside it, at 10 dB of attenuation"
     ) in text
-    # Without --danl, the run as saved: nothing reduced again.
+    # Without --danl, the run as saved: nothing flagged again.
     assert hp_8560e.main(plot[:2] + [str(tmp_path / "again.svg")]) == 0
-    assert "reduced again" not in capsys.readouterr().err
+    assert "flagged again" not in capsys.readouterr().err
     # Another analyzer's is refused.
     other = write_danl(
         tmp_path / "other.json",
@@ -1036,7 +1036,7 @@ def test_plot_phase_noise_reduces_a_run_again_with_the_danl_given(
         hp_8560e.main([*plot, "--danl", str(other)])
 
 
-def test_plot_phase_noise_without_a_danl_reduces_a_measured_run_with_the_specified(
+def test_plot_phase_noise_without_a_danl_flags_a_measured_run_with_the_specified(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -1050,7 +1050,7 @@ def test_plot_phase_noise_without_a_danl_reduces_a_measured_run_with_the_specifi
     picture = tmp_path / "plot.svg"
     assert hp_8560e.main(["plot-phase-noise", str(run_path), str(picture)]) == 0
     assert (
-        "reduced again with the displayed noise specified, in place of measured,"
+        "flagged again with the displayed noise specified, in place of measured,"
         " danl.json"
     ) in capsys.readouterr().err
     assert "the analyzer's specified displayed noise, at 10 dB" in picture.read_text(

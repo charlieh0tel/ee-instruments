@@ -160,7 +160,9 @@ same with it and without.
 was swept, with its trace as the analyzer gave it (`Decade`), and the
 cross-checks.  `reduce_run()` works a run's points, spurs and integrals out
 again from those traces, so a run's file answers what another criterion
-would have made of it.  A `Run` is that with when it was
+would have made of it; `reflag()` works out again only the analyzer's
+noise at each point and the flags it puts on it, with another
+`AnalyzerNoise`.  A `Run` is that with when it was
 made, the analyzer's identity, the `Settings` asked, the integrals and a
 label, a line of the user's text saying what was measured;
 `phase_noise_file` writes a `Run` as a JSON file and reads it back.
@@ -1402,16 +1404,12 @@ def reduce(
             resolution_bandwidth_hz=bandwidth_hz,
             reference_level_dBm=reference_level_dBm,
         )
-        found = set(flags)
-        if bounded:
-            found.add(Flag.ANALYZER_BOUND)
+        found = set(flags) | _analyzer_flags(level, own, bounded=bounded)
         if len(averaged) < len(members):
             found.add(Flag.SPUR)
         # The carrier through the skirt reads as its level there does.
         skirt = noise.skirt_dB(bandwidth_hz, offsets[members[0]])
         skirt += to_1_hz
-        if level is not None and level - own < ANALYZER_MARGIN_DB:
-            found.add(Flag.ANALYZER_NOISE)
         if level is not None and level - skirt < SKIRT_MARGIN_DB:
             found.add(Flag.CARRIER_SKIRT)
         if max(amplitudes) >= reference_level_dBm:
@@ -1496,6 +1494,71 @@ def _reduce_decade(
         trace, carrier=decade.carrier, bandwidth_hz=decade.resolution_bandwidth_hz
     )
     return points, found
+
+
+def _analyzer_flags(
+    level_dBc_Hz: float | None, own_dBc_Hz: float, *, bounded: bool
+) -> set[Flag]:
+    """What a point's level against the analyzer's own noise puts on it."""
+    found = {Flag.ANALYZER_BOUND} if bounded else set()
+    if level_dBc_Hz is not None and level_dBc_Hz - own_dBc_Hz < ANALYZER_MARGIN_DB:
+        found.add(Flag.ANALYZER_NOISE)
+    return found
+
+
+# The flags `_analyzer_flags()` puts on a point.
+_ANALYZER_FLAGS = frozenset({Flag.ANALYZER_NOISE, Flag.ANALYZER_BOUND})
+
+
+def reflag(run: Run, noise: AnalyzerNoise) -> Run:
+    """A run with each point's analyzer noise and the flags it puts on the
+    point worked out again with `noise`, of the decade the point is of, and
+    nothing else: its levels, spurs and other flags are as saved.  Raises
+    ValueError for a run without decades, whose settings it needs."""
+    measurement = run.measurement
+    if not measurement.decades:
+        raise ValueError(
+            "no decades, whose carrier, bandwidth and reference level its"
+            " analyzer noise is of"
+        )
+    points = []
+    for point in measurement.points:
+        decade = _decade_of_point(measurement, point)
+        own, bounded = noise.own(
+            point.offset_hz,
+            carrier_hz=decade.carrier.frequency_hz,
+            carrier_dBm=decade.carrier.level_dBm,
+            attenuation_dB=measurement.attenuation_dB,
+            resolution_bandwidth_hz=decade.resolution_bandwidth_hz,
+            reference_level_dBm=decade.reference_level_dBm,
+        )
+        flags = point.flags - _ANALYZER_FLAGS
+        flags |= _analyzer_flags(point.noise_dBc_Hz, own, bounded=bounded)
+        points.append(
+            dataclasses.replace(point, analyzer_dBc_Hz=own, flags=frozenset(flags))
+        )
+    return dataclasses.replace(
+        run, measurement=dataclasses.replace(measurement, points=tuple(points))
+    )
+
+
+def _decade_of_point(measurement: PhaseNoise, point: Point) -> Decade:
+    """The decade a point is of: the last from at or below it swept through
+    its bandwidth, which a point at the end a decade shares with the next is
+    of, or else `decade_of()`'s."""
+    found = decade_of(measurement, point.offset_hz)
+    assert found is not None
+    return next(
+        (
+            decade
+            for decade in reversed(measurement.decades)
+            if decade.offset_hz <= point.offset_hz
+            and math.isclose(
+                decade.resolution_bandwidth_hz, point.resolution_bandwidth_hz
+            )
+        ),
+        found,
+    )
 
 
 def reduce_run(run: Run, noise: AnalyzerNoise) -> Run:
