@@ -137,9 +137,10 @@ Rates above the driver's limit were run with its check patched out.
   time between samples in a scan, for the highest gain: at resolution
   index 1, 15 us at +-10 V (8 us above 60k samples/s), 210 us at +-1 V,
   1040 us at +-0.1 V.  The 7-channel runs above give 980 to 1010 us at
-  +-0.1 V.  "Channels in a scan list are input or output as quickly as
-  possible after the start of a scan, in the order of the scan list",
-  one at a time
+  +-0.1 V: `sample_offsets_us()` steps by the table's delay, so it is
+  long by up to 6% (180 us at the seventh channel).  "Channels in a scan
+  list are input or output as quickly as possible after the start of a
+  scan, in the order of the scan list", one at a time
   (https://support.labjack.com/docs/3-2-1-stream-timing-t-series-datasheet).
 - STREAM_EXTERNAL_CLOCK_DIVISOR read 1 on firmware 1.0299 before any
   external-clock stream; ljm_constants gives its default as 0.  The

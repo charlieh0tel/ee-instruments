@@ -88,6 +88,10 @@ Until the clock starts, `read()` waits without limit, unless the config
 has a read timeout: then no packet within it raises TimeoutError, the
 stream already stopped.
 
+`Stream.sample_offsets_us()` gives each channel's offset in the scan by
+Table A.1.8's interchannel delay; measured, the device settles every
+channel for the scan list's highest gain (docs/testing/labjack_t7.md).
+
 `aligned()` joins several devices' streams by scan number: a scan whose
 number one stream skipped is dropped from the others.
 
@@ -274,6 +278,34 @@ STREAM_SCAN_RATE_LIMITS_HZ: dict[tuple[int, float], tuple[float | None, ...]] = 
     (8, 0.1): (600, None, None, None),
     (8, 0.01): (600, None, None, None),
 }
+# Table A.1.8, T7 interchannel delay: the time between samples in a scan,
+# us, by resolution index and range (the scan list's highest gain, whose
+# settling the device gives every channel); None is not supported.  At
+# index 1 and +-10 V it is 15 us up to FAST_SAMPLE_RATE_HZ samples a
+# second, FAST_INTERCHANNEL_DELAY_US above.
+# https://support.labjack.com/docs/a-1-1-stream-data-rates-t-series-datasheet
+INTERCHANNEL_DELAYS_US: dict[tuple[int, float], float | None] = {
+    (1, 10.0): 15,
+    (1, 1.0): 210,
+    (1, 0.1): 1040,
+    (2, 10.0): 25,
+    (2, 1.0): 220,
+    (2, 0.1): 2105,
+    (3, 10.0): 45,
+    (3, 1.0): 545,
+    (4, 10.0): 90,
+    (4, 1.0): 585,
+    (5, 10.0): 170,
+    (5, 1.0): 1200,
+    (6, 10.0): 335,
+    (6, 1.0): 2415,
+    (7, 10.0): 670,
+    (7, 1.0): 2750,
+    (8, 10.0): 1335,
+    (8, 1.0): 3415,
+}
+FAST_SAMPLE_RATE_HZ = 60e3
+FAST_INTERCHANNEL_DELAY_US = 8.0
 # The registers identify() reads.
 IDENTITY_REGISTERS = tuple(
     register(name)
@@ -501,6 +533,31 @@ def scan_rate_limit_hz(
     return limit * min(1.0, STREAM_RATE_CHANNELS[-1] / channels)
 
 
+def sample_offsets_us(
+    *, ranges: Sequence[AinRange], resolution_index: int, scan_rate_hz: float
+) -> tuple[float, ...]:
+    """Each channel's sample's offset from the scan's first, us, by Table
+    A.1.8's interchannel delay for the highest gain of `ranges`, the scan
+    list's in order, with the device's settling (STREAM_SETTLING_US 0).
+    The table's 1040 us at +-0.1 V was 980 to 1010 us on a T7-Pro, so
+    the offsets are good to a few percent; the delay from the clock to
+    the first sample is not documented.  Raises ValueError for a gain
+    and index the table has as not supported."""
+    index = resolution_index or DEFAULT_STREAM_RESOLUTION_INDEX
+    highest = min(ranges, key=lambda each: each.value)
+    delay = INTERCHANNEL_DELAYS_US.get((index, highest.value))
+    if delay is None:
+        raise ValueError(
+            f"+-{formatted(DataType.FLOAT32, highest.value)} V, resolution index"
+            f" {index}: no interchannel delay in stream"
+        )
+    if (index, highest) == (DEFAULT_STREAM_RESOLUTION_INDEX, AinRange.V10) and (
+        scan_rate_hz * len(ranges) > FAST_SAMPLE_RATE_HZ
+    ):
+        delay = FAST_INTERCHANNEL_DELAY_US
+    return tuple(at * delay for at in range(len(ranges)))
+
+
 @dataclass(frozen=True)
 class Scan:
     """A scan's number, from 0 at the stream's start, and its volts, one
@@ -578,6 +635,21 @@ class Stream:
                 self.stop()
                 raise
             self._decoder.feed(packet)
+
+    def sample_offsets_us(self) -> tuple[float, ...]:
+        """Each channel's sample's offset from the scan's first, us, as
+        sample_offsets_us() gives them.  Raises ValueError for a stream
+        with its settling set."""
+        if self.config.settling_us:
+            raise ValueError(
+                f"settling {self.config.settling_us} us: Table A.1.8 is for the"
+                " device's"
+            )
+        return sample_offsets_us(
+            ranges=self.ranges,
+            resolution_index=self.config.resolution_index,
+            scan_rate_hz=self.config.scan_rate_hz,
+        )
 
     def stop(self) -> None:
         """Stops the stream, once."""
