@@ -89,7 +89,8 @@ terminated, by the noise marker at each frequency of a grid, through
 each resolution bandwidth (unless told, `danl.decade_bandwidths_hz()`) and
 at each reference level, less the attenuation, printed beside
 `own_noise()`'s and written as a JSON file (`danl_file`), never over a
-file there.
+file there.  The analyzer is preset after, also after a failure or Ctrl-C
+(`_preset_after()`), not to be left at 0 dB.
 
 `measure-flatness` reads the configuration memory, as `dump-cal` does, and
 writes it, then measures the flatness (`hp_8560e_flatness.measure()`): a
@@ -218,13 +219,14 @@ be seen.  The manual has a preset clear them.
 """
 
 import argparse
+import contextlib
 import dataclasses
 import json
 import logging
 import re
 import sys
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -1790,6 +1792,23 @@ def _drain(analyzer: HP8560E, args: argparse.Namespace) -> None:
         print(answer)
 
 
+@contextlib.contextmanager
+def _preset_after(analyzer: HP8560E) -> Iterator[None]:
+    """Preset the analyzer after the block, whether it ends, fails or is
+    interrupted, so that it is not left as a measurement set it (at 0 dB,
+    the mixer unguarded).  After a block that failed, a preset that fails
+    too is printed to stderr and the block's error raised."""
+    try:
+        yield
+    except BaseException:
+        try:
+            analyzer.preset()
+        except (InstrumentError, pyvisa.errors.Error, OSError) as error:
+            print(f"preset after the failure failed too: {error}", file=sys.stderr)
+        raise
+    analyzer.preset()
+
+
 def _preset(analyzer: HP8560E, args: argparse.Namespace) -> None:
     analyzer.preset()
 
@@ -2190,10 +2209,33 @@ def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
     )
     levels = " ".join(f"{level:g}" for level in settings.reference_levels_dBm)
     print(f"dBm/Hz at reference levels {levels} dBm")
-    points = []
-    for point in danl.measure(analyzer, specified, settings):
+    with _preset_after(analyzer):
+        points = list(
+            _printed(danl.measure(analyzer, specified, settings), settings, specified)
+        )
+    measured = danl.Danl(
+        when=when,
+        identity=identity,
+        serial_number=serial_number,
+        firmware=firmware,
+        settings=settings,
+        points=tuple(points),
+    )
+    text = danl_file.as_json(measured)
+    with args.file.open("x", encoding="ascii") as file:
+        file.write(text)
+
+
+def _printed(
+    points: Iterable[danl.Point], settings: danl.Settings, specified: AnalyzerNoise
+) -> Iterator[danl.Point]:
+    """Each point, printed as it is read, beside the specification's."""
+    for point in points:
         for bandwidth_hz, row, bounds in zip(
-            bandwidths, point.noise_dBm_Hz, point.bounded, strict=True
+            settings.resolution_bandwidths_hz,
+            point.noise_dBm_Hz,
+            point.bounded,
+            strict=True,
         ):
             readings = " ".join(
                 f"{BOUND_MARK if bounded else ''}{level:.2f}"
@@ -2203,17 +2245,7 @@ def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
                 f"{point.frequency_hz:.1f} Hz, {bandwidth_hz:g} Hz RBW: {readings},"
                 f" specified {specified.displayed_dBm_Hz(point.frequency_hz):.2f}"
             )
-        points.append(point)
-    measured = danl.Danl(
-        when=when,
-        identity=identity,
-        serial_number=serial_number,
-        firmware=firmware,
-        settings=settings,
-        points=tuple(points),
-    )
-    with args.file.open("x", encoding="ascii") as file:
-        file.write(danl_file.as_json(measured))
+        yield point
 
 
 def _today() -> date:
