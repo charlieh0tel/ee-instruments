@@ -375,8 +375,9 @@ trigger window is derived, what was verified on the scope) and
     (`--rbw HZ`, 1 kHz); it prints each frequency's readings, less the
     attenuation (`--attenuation DB`, 0), beside the specified displayed
     noise, and writes the table as JSON (`danl_file`), not over a file
-    there.  A reading in the display's bottom division is refused,
-    clipped, and ends the run.  Below 10 dB of attenuation
+    there.  A reading in the display's bottom division, clipped, is
+    kept as a bound, the noise at or below it: printed after `<=`, and
+    `bounded` in the file.  Below 10 dB of attenuation
     the band is swept first, and refused if anything in it would be
     above -10 dBm at the mixer:
     `uv run hp_8560e measure-danl danl.json`

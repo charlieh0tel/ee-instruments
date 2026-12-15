@@ -33,8 +33,8 @@ MEASURED = Danl(
     firmware="971024",
     settings=SETTINGS,
     points=(
-        Point(frequency_hz=1e6, noise_dBm_Hz=(-149.5, -148.25)),
-        Point(frequency_hz=10e6, noise_dBm_Hz=(-153.25, -151.0)),
+        Point(frequency_hz=1e6, noise_dBm_Hz=(-149.5, -148.25), bounded=(False, False)),
+        Point(frequency_hz=10e6, noise_dBm_Hz=(-153.25, -151.0), bounded=(True, False)),
     ),
 )
 
@@ -181,20 +181,27 @@ def test_a_strong_signal_in_the_band_refuses_0_db_and_writes_nothing(
     assert not file.exists()
 
 
-def test_a_reading_in_the_bottom_division_is_refused_as_clipped(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_a_reading_in_the_bottom_division_is_kept_as_a_bound(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """At the preset's 0 dBm, as on the bench: -144 dBm/Hz in 1 kHz is
-    -116 dBm on the display, whose bottom division is from -90.  The run
-    stops there."""
+    -116 dBm on the display, whose bottom division is from -90.  The
+    reading is the division's top with the marker's corrections, -90 dBm
+    less 28.02 dB, the noise at or below it; the run goes on."""
     file = tmp_path / "danl.json"
     resource = terminated()
-    with pytest.raises(
-        ValueError, match=r"of 0 dBm, is -116\.0 dBm on the display.*from -90"
-    ):
-        verb(monkeypatch, resource, file, "--reference-levels", "-60,0")
-    assert not file.exists()
-    assert resource.written.count("MKNOISE ON;") == 2
+    verb(monkeypatch, resource, file, "--reference-levels", "-60,0")
+    measured = danl_file.parse(file.read_text(encoding="ascii"))
+    bound = -90.0 + NOISE.correction_dB(1e3)
+    for point in measured.points:
+        assert point.bounded == (False, True)
+        assert point.noise_dBm_Hz == pytest.approx(
+            (risen(point.frequency_hz, -60.0), bound)
+        )
+    assert f"1000000.0 Hz: -150.00 <={bound:.2f}," in capsys.readouterr().out
+    assert resource.written.count("MKNOISE ON;") == 4
 
 
 def test_where_a_reading_is_on_the_display_is_it_less_the_corrections() -> None:
@@ -210,10 +217,13 @@ def test_where_a_reading_is_on_the_display_is_it_less_the_corrections() -> None:
     one = dataclasses.replace(
         SETTINGS, stop_hz=2e6, points_per_decade=1, reference_levels_dBm=(-60.0,)
     )
-    assert len(list(danl.measure(analyzer, NOISE, one))) == 2
+    assert all(
+        point.bounded == (False,) for point in danl.measure(analyzer, NOISE, one)
+    )
     resource.model = lambda frequency_hz: -150.1 + correction
-    with pytest.raises(ValueError, match="bottom division"):
-        list(danl.measure(analyzer, NOISE, one))
+    for point in danl.measure(analyzer, NOISE, one):
+        assert point.bounded == (True,)
+        assert point.noise_dBm_Hz == pytest.approx((-150.0 + correction,))
 
 
 def test_a_file_there_is_not_written_over_and_nothing_is_sent(
@@ -258,7 +268,10 @@ def test_the_file_reads_back_the_same() -> None:
     assert text.isascii()
     assert danl_file.parse(text) == MEASURED
     # A point a line.
-    assert '  {"frequency_hz": 1000000.0, "noise_dBm_Hz": [-149.5, -148.25]},\n' in text
+    assert (
+        '  {"frequency_hz": 1000000.0, "noise_dBm_Hz": [-149.5, -148.25],'
+        ' "bounded": [false, false]},\n'
+    ) in text
     assert json.loads(text)["settings"]["reference_levels_dBm"] == [-60.0, -40.0]
     assert json.loads(text)["date"] == "2026-12-14T20:00:00+00:00"
 
@@ -272,7 +285,12 @@ def edited(**changes: object) -> str:
 
 def row(frequency_hz: float, *levels: float) -> dict[str, object]:
     """A point of the file: a level for each of -60 and -40 dBm."""
-    return {"frequency_hz": frequency_hz, "noise_dBm_Hz": list(levels or (-150.0,) * 2)}
+    noise = list(levels or (-150.0,) * 2)
+    return {
+        "frequency_hz": frequency_hz,
+        "noise_dBm_Hz": noise,
+        "bounded": [False] * len(noise),
+    }
 
 
 @pytest.mark.parametrize(
@@ -286,8 +304,20 @@ def row(frequency_hz: float, *levels: float) -> dict[str, object]:
             "point 1: noise_dBm_Hz 2 is not finite",
         ),
         (
-            edited(points=[{"frequency_hz": 1e6, "noise_dBm_Hz": -150.0}]),
+            edited(points=[{**row(1e6), "noise_dBm_Hz": -150.0}]),
             "point 1: noise_dBm_Hz is not a list",
+        ),
+        (
+            edited(points=[{**row(1e6), "bounded": False}]),
+            "point 1: bounded is not a list",
+        ),
+        (
+            edited(points=[{**row(1e6), "bounded": [False, 0]}]),
+            "point 1: bounded 2 is not true or false",
+        ),
+        (
+            edited(points=[{**row(1e6), "bounded": [False]}]),
+            "1 bounds' flags at 1000000.0 Hz, not one for each of 2",
         ),
         (edited(points=[row(math.inf)]), "point 1: frequency_hz is not finite"),
         (edited(points=[row(2e6), row(1e6)]), "not by rising frequency"),
@@ -315,7 +345,7 @@ def row(frequency_hz: float, *levels: float) -> dict[str, object]:
                     **json.loads(danl_file.as_json(MEASURED))["settings"],
                     "reference_levels_dBm": [],
                 },
-                points=[{"frequency_hz": 1e6, "noise_dBm_Hz": []}],
+                points=[{"frequency_hz": 1e6, "noise_dBm_Hz": [], "bounded": []}],
             ),
             "a DANL has a reference level",
         ),
