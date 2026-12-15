@@ -5,9 +5,10 @@ a set of resolution bandwidths and at each of a grid of reference levels.
 
 # Method
 
-`measure()` presets the analyzer and, at each frequency of `grid()`,
-each resolution bandwidth and each reference level, the lowest first,
-takes a sweep of
+`measure()` presets the analyzer and, at each frequency of `grid()`
+kept clear of the frequency reference's harmonics
+(`clear_of_harmonics()`), each resolution bandwidth and each reference
+level, the lowest first, takes a sweep of
 `SPAN_PER_RESOLUTION_BANDWIDTH` resolution bandwidths centered on it with
 the sample detector, a video bandwidth a
 `phase_noise.RESOLUTION_PER_VIDEO_BANDWIDTH`th of the resolution
@@ -39,6 +40,16 @@ dips 10 to 20 dB below its mean.  A lower
 reference level or a wider resolution bandwidth brings the noise up the
 display.  One with a trace point at the reference level is not noise,
 and is refused.
+
+With the input terminated the analyzer still shows residual responses,
+discrete lines of its own, on the harmonics of its 10 MHz frequency
+reference: on the bench's 8560E, -120.3 dBm on 300 MHz, through 10 Hz at
+-80 dBm, where the noise is about -140 (docs/testing/hp_8560e.md).  A
+reading on one is of the line, not the noise.  So a frequency of the grid
+within `HARMONIC_CLEARANCE_SPANS` of the widest bandwidth's sweep's span
+of a harmonic, or half the harmonics' spacing if less, is moved that far
+from it, on its own side unless that leaves the grid's range; a
+frequency moved onto another is measured once.
 
 An attenuation below `phase_noise.MIN_ATTENUATION_DB` is refused, as
 `phase_noise.measure()` refuses one, if anything in the analyzer's band
@@ -109,13 +120,22 @@ DEFAULT_REFERENCE_LEVELS_DBM = (-60.0, -50.0, -40.0, -30.0, -20.0, -10.0)
 DEFAULT_ATTENUATION_DB = 0
 # How near, as a fraction, a frequency of the grid is taken for its last.
 GRID_TOLERANCE = 1e-9
+# The analyzer's frequency reference, Hz, whose harmonics carry residual
+# responses: lines the analyzer shows with its input terminated.
+REFERENCE_HZ = 10e6
+# How far a frequency measured is kept from a harmonic of REFERENCE_HZ, in
+# spans of the widest bandwidth's sweep: several, so that the sweep and
+# the line's skirt are apart.  At most half REFERENCE_HZ, which through the
+# widest default bandwidth, a span of 3 MHz, is 1.67 spans.
+HARMONIC_CLEARANCE_SPANS = 3.0
 
 
 @dataclass(frozen=True, kw_only=True)
 class Settings:
     """What a measurement was asked for."""
 
-    # The grid: from start_hz, points_per_decade to a decade, to stop_hz.
+    # The grid: from start_hz, points_per_decade to a decade, to stop_hz,
+    # before it is kept clear of the reference's harmonics.
     start_hz: float
     stop_hz: float
     points_per_decade: int
@@ -227,6 +247,29 @@ def grid(*, start_hz: float, stop_hz: float, points_per_decade: int) -> list[flo
     return frequencies
 
 
+def clear_of_harmonics(
+    frequencies_hz: Sequence[float], *, span_hz: float
+) -> list[float]:
+    """Frequencies, rising, each within the clearance of a harmonic of
+    `REFERENCE_HZ` (`HARMONIC_CLEARANCE_SPANS` of `span_hz`, or half
+    `REFERENCE_HZ` if less) moved that far from it: on its own side, unless
+    that leaves the range of the frequencies given, then on the other.  Two
+    moved onto one are one."""
+    clearance_hz = min(HARMONIC_CLEARANCE_SPANS * span_hz, REFERENCE_HZ / 2)
+    low_hz, high_hz = min(frequencies_hz), max(frequencies_hz)
+    moved = set()
+    for frequency_hz in frequencies_hz:
+        harmonic_hz = round(frequency_hz / REFERENCE_HZ) * REFERENCE_HZ
+        if harmonic_hz > 0 and abs(frequency_hz - harmonic_hz) < clearance_hz:
+            above, below = harmonic_hz + clearance_hz, harmonic_hz - clearance_hz
+            first, other = (
+                (above, below) if frequency_hz >= harmonic_hz else (below, above)
+            )
+            frequency_hz = first if low_hz <= first <= high_hz else other
+        moved.add(frequency_hz)
+    return sorted(moved)
+
+
 def sweep(
     frequency_hz: float,
     settings: Settings,
@@ -334,10 +377,14 @@ def covers(
 
 
 def _frequencies(settings: Settings) -> list[float]:
-    return grid(
-        start_hz=settings.start_hz,
-        stop_hz=settings.stop_hz,
-        points_per_decade=settings.points_per_decade,
+    """The grid's frequencies, clear of the reference's harmonics."""
+    return clear_of_harmonics(
+        grid(
+            start_hz=settings.start_hz,
+            stop_hz=settings.stop_hz,
+            points_per_decade=settings.points_per_decade,
+        ),
+        span_hz=max(settings.resolution_bandwidths_hz) * SPAN_PER_RESOLUTION_BANDWIDTH,
     )
 
 
