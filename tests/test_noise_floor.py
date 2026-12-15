@@ -423,6 +423,11 @@ def test_a_floor_is_stale_more_than_its_max_age_from_its_run() -> None:
     assert before.stale()
 
 
+# How long after its run `floor_of()` has a floor measured: well within
+# `phase_noise.MAX_AGE`.
+FLOOR_AFTER_RUN = timedelta(hours=1)
+
+
 def floor_of(
     run_path: Path,
     points: Sequence[phase_noise.Point],
@@ -430,11 +435,14 @@ def floor_of(
     *,
     bounded: bool = False,
 ) -> Floor:
-    """A floor of the run in a file at the points given, flat."""
+    """A floor of the run in a file at the points given, flat, measured
+    `FLOOR_AFTER_RUN` after it: of any date the run has."""
     data = run_path.read_bytes()
+    run_when = phase_noise_file.parse(data.decode("ascii")).when
     return dataclasses.replace(
         FLOOR,
-        run_when=phase_noise_file.parse(data.decode("ascii")).when,
+        when=run_when + FLOOR_AFTER_RUN,
+        run_when=run_when,
         run_sha256=hashlib.sha256(data).hexdigest(),
         points=tuple(
             Point(
@@ -577,7 +585,7 @@ def test_plot_flags_a_run_against_its_floor_and_warns_of_points_without(
     err = capsys.readouterr().err
     assert (
         f"run.json: the analyzer's noise is the floor {floor_path} measured"
-        " 2026-12-14 20:00:00+00:00\n"
+        f" {floor.when.isoformat(sep=' ')}\n"
     ) in err
     assert (
         f"warning: {floor_path}: no floor at 1 of the run's points, offsets"
@@ -714,7 +722,7 @@ def test_the_plots_analyzer_line_is_the_floor_and_marks_its_bounds(
     assert hp_8560e.main([*argv, str(floor_path)]) == 0
     text = picture.read_text(encoding="utf-8")
     assert (
-        "the analyzer's floor measured (floor.json, 2026-12-14 20:00:00+00:00);"
+        f"the analyzer's floor measured (floor.json, {floor.when.isoformat(sep=' ')});"
         " where it has no point, its specified displayed noise, at 10 dB of"
         " attenuation"
     ) in text
