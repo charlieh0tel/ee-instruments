@@ -120,6 +120,33 @@ def verb(
     assert hp_8560e.main(["measure-danl", str(file), *grid, *argv]) == 0
 
 
+@pytest.mark.parametrize(
+    ("frequencies_hz", "span_hz", "cleared_hz"),
+    [
+        # Through 30 kHz, a span of 3 MHz: half the reference, 5 MHz, the
+        # most there is between its harmonics.
+        (
+            [3e6, 30e6, 300e6, 2898.5e6],
+            3e6,
+            [3e6, 35e6, 305e6, 2895e6],
+        ),
+        # Through 1 kHz, a span of 100 kHz: 300 kHz, on each one's side, but
+        # where that leaves the range.
+        ([1e6, 9.9e6, 10.1e6, 100e6], 100e3, [1e6, 9.7e6, 10.3e6, 99.7e6]),
+        # Clear already, or below the first harmonic.
+        ([4.9e6, 25e6], 3e6, [4.9e6, 25e6]),
+        # Two moved onto one.
+        ([1e6, 12e6, 18e6, 30e6], 3e6, [1e6, 15e6, 25e6]),
+    ],
+)
+def test_the_grid_is_kept_clear_of_the_references_harmonics(
+    frequencies_hz: list[float], span_hz: float, cleared_hz: list[float]
+) -> None:
+    assert danl.clear_of_harmonics(frequencies_hz, span_hz=span_hz) == [
+        pytest.approx(f) for f in cleared_hz
+    ]
+
+
 def test_the_grid_is_evenly_spaced_in_the_log_to_the_stop() -> None:
     assert danl.grid(start_hz=1e6, stop_hz=100e6, points_per_decade=2) == [
         pytest.approx(f) for f in (1e6, 1e6 * 10**0.5, 10e6, 10e6 * 10**0.5, 100e6)
@@ -166,11 +193,13 @@ def test_below_10_db_the_band_is_checked_before_the_attenuation_is_set(
     written = resource.written
     assert written.index("IP;") < written.index("FA 0.0HZ;") < written.index("AT 0DB;")
     measured = danl_file.parse(file.read_text(encoding="ascii"))
-    assert [p.frequency_hz for p in measured.points] == [1e6, 10e6]
+    # 10 MHz, a harmonic of the reference, moved 300 kHz off it, into
+    # the grid's range.
+    assert [p.frequency_hz for p in measured.points] == [1e6, 9.7e6]
     # At each reference level, sorted, of each frequency.
     # Through the one bandwidth.
     assert [p.noise_dBm_Hz[0] for p in measured.points] == [
-        pytest.approx((risen(f, -60.0), risen(f, -40.0))) for f in (1e6, 10e6)
+        pytest.approx((risen(f, -60.0), risen(f, -40.0))) for f in (1e6, 9.7e6)
     ]
     assert all(len(p.noise_dBm_Hz) == 1 for p in measured.points)
     assert written.index("RL -60.0DBM;") < written.index("RL -40.0DBM;")
@@ -184,7 +213,7 @@ def test_below_10_db_the_band_is_checked_before_the_attenuation_is_set(
     out = capsys.readouterr().out
     assert "dBm/Hz at reference levels -60 -40 dBm\n" in out
     assert "1000000.0 Hz, 1000 Hz RBW: -150.00 -148.00, specified -137.73\n" in out
-    assert "10000000.0 Hz, 1000 Hz RBW: -149.99 -147.99, specified -142.73\n" in out
+    assert "9700000.0 Hz, 1000 Hz RBW: -149.99 -147.99, specified -137.73\n" in out
 
 
 def test_at_10_db_the_band_is_not_checked_and_the_reading_is_normalized(
@@ -199,7 +228,8 @@ def test_at_10_db_the_band_is_not_checked_and_the_reading_is_normalized(
     assert measured.settings.attenuation_dB == 10
     # The reading less the attenuation: the noise with none.
     assert [p.noise_dBm_Hz[0] for p in measured.points] == [
-        pytest.approx((risen(f, -60.0) - 10, risen(f, -40.0) - 10)) for f in (1e6, 10e6)
+        pytest.approx((risen(f, -60.0) - 10, risen(f, -40.0) - 10))
+        for f in (1e6, 9.7e6)
     ]
 
 
@@ -434,7 +464,8 @@ def test_without_a_stop_the_grid_runs_to_the_top_of_the_band(
     argv = ["measure-danl", str(file), "--start", "1G", "--points-per-decade", "1"]
     assert hp_8560e.main([*argv, "--reference-levels", "-60", "--rbws", "1k"]) == 0
     measured = danl_file.parse(file.read_text(encoding="ascii"))
-    assert [p.frequency_hz for p in measured.points] == [1e9, 2.9e9 - 50e3]
+    # Each 300 kHz from a harmonic of the reference, within the range.
+    assert [p.frequency_hz for p in measured.points] == [1.0003e9, 2.8997e9]
 
 
 def test_by_default_the_bandwidths_are_the_decades_and_the_grid_fits_the_widest(
