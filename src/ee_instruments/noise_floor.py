@@ -44,7 +44,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from ee_instruments import phase_noise
-from ee_instruments.phase_noise import AnalyzerNoise, Decade, Flag, Run
+from ee_instruments.phase_noise import AnalyzerNoise, Decade, Run
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
     SpectrumAnalyzer,
@@ -241,20 +241,17 @@ def flag(run: Run, floor: Floor, noise: AnalyzerNoise) -> tuple[Run, list[float]
     points, uncovered = [], []
     for point in measurement.points:
         floor_point = floors.get(point.offset_hz)
-        decade = phase_noise.decade_of(measurement, point.offset_hz)
-        if floor_point is None or decade is None:
+        if floor_point is None or not measurement.decades:
             uncovered.append(point.offset_hz)
             points.append(point)
             continue
-        floor_dBc_Hz = floor_point.floor_dBc_Hz
+        decade = phase_noise.decade_of_point(measurement, point)
         sideband = noise.sideband_dBc_Hz(point.offset_hz, decade.carrier.frequency_hz)
-        own = floor_dBc_Hz if sideband is None else max(sideband, floor_dBc_Hz)
-        flags = point.flags - {Flag.ANALYZER_NOISE, Flag.ANALYZER_BOUND}
-        level = point.noise_dBc_Hz
-        if level is not None and level - own < phase_noise.ANALYZER_MARGIN_DB:
-            flags |= {Flag.ANALYZER_NOISE}
-        if floor_point.bounded and (sideband is None or floor_dBc_Hz >= sideband):
-            flags |= {Flag.ANALYZER_BOUND}
+        own, bounded = phase_noise.own_noise(
+            sideband, floor_point.floor_dBc_Hz, bounded=floor_point.bounded
+        )
+        flags = point.flags - phase_noise.ANALYZER_FLAGS
+        flags |= phase_noise.analyzer_flags(point.noise_dBc_Hz, own, bounded=bounded)
         points.append(dataclasses.replace(point, analyzer_dBc_Hz=own, flags=flags))
     flagged = dataclasses.replace(measurement, points=tuple(points))
     return dataclasses.replace(run, measurement=flagged), uncovered
