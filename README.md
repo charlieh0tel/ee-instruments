@@ -250,7 +250,10 @@ firmware, the board numbering and the timeouts.
   `stream CHANNEL... --rate HZ` writes a stream to standard output as CSV,
   scan number and volts per channel, after `#` lines with the settings
   and calibration, and stops it at `--scans N`, Ctrl-C or an error;
-  `stream-stop` stops a stream left running:
+  `stream-stop` stops a stream left running.  A stream settles every
+  channel for its highest gain, and its rate is held to Table A.1.7's
+  for that gain; docs/testing/labjack_t7.md has the timing measured, the
+  external clock's documented behavior and long-stream limits:
   `uv run labjack_t7 --serial 470035215 configure-ain 0 --resolution 12`,
   then `uv run labjack_t7 --serial 470035215 read-ain 0`
 

@@ -62,7 +62,11 @@ itself.
 - The packets' transaction IDs start at 0 and go up by one a packet.
   The unit ID is 0, not the datasheet's 1; labjack_t7_stream does not
   check it.
-- The first sample of every stream, AIN0's, was 65534.
+- The first sample of every stream that began with AIN0, left open, was
+  65534 (10.12 V), and AIN0 then fell over a few scans to about 0.6 V.
+  With AIN15 (ground) first in the scan list, its first sample read
+  0.2 mV, as the rest did.  The 65534 is the open input's, not the
+  stream's; scan 0 is not dropped by the driver.
 - A reader stalled 4 s at 1000 scans/s, with a 2 kB receive buffer:
   20 packets of status 2940, each with 100 samples and a backlog 100
   less than the last (1946 down to 46), so the backlog counted samples,
@@ -107,13 +111,114 @@ Internal clock, AIN0 (open) and AIN15 (ground), by `start_stream()`.
 - STREAM_SCANRATE_HZ_ACTUAL (4494) is an illegal address on firmware
   1.0299.
 
+## Stream settings, by what the device did
+
+The scan list AIN0-1, AIN2-3 (+-1 V), AIN4-5, AIN6-7, AIN8-9 (+-0.1 V),
+AIN10-11 (+-10 V), each differential, and AIN12 single-ended (+-10 V):
+seven channels, set by `configure_ain()` (each its own range and
+negative channel), streamed on the internal clock, resolution index 0.
+Rates above the driver's limit were run with its check patched out.
+
+- The stream settles every channel alike.  With STREAM_SETTLING_US 0
+  (automatic), it read back 9.5 us for lists at +-10 V, 199.5 us with a
+  +-1 V channel and 999.5 us with a +-0.1 V channel, the list's highest
+  gain deciding; a single channel read 9.5 us at any range.  Written
+  500, it read back 499.5.
+- A scan lasts about the settling times the channels after the first:
+  - automatic (999.5 us): 165 scans/s ran, 170 gave status 2942
+    (ScanOverlap) in every packet; a scan of about 6.0 ms, 6 x 1.0 ms;
+  - AIN4 and AIN6 alone: 1000 scans/s ran, 1100 overlapped;
+  - 500 us: 320 scans/s ran, 340 overlapped; about 3.0 ms, 6 x 0.5 ms.
+- The driver's limit for this list is Table A.1.7's at +-0.1 V, 8
+  channels: 120 scans/s at resolution index 0 or 1; at 2 and up, 7
+  channels at +-0.1 V are not supported.  300 scans/s is refused, with
+  any settling.  The table assumes the device's automatic settling.
+- Table A.1.8 (same page as A.1.7) gives the interchannel delay, the
+  time between samples in a scan, for the highest gain: at resolution
+  index 1, 15 us at +-10 V (8 us above 60k samples/s), 210 us at +-1 V,
+  1040 us at +-0.1 V.  The 7-channel runs above give 980 to 1010 us at
+  +-0.1 V.  "Channels in a scan list are input or output as quickly as
+  possible after the start of a scan, in the order of the scan list",
+  one at a time
+  (https://support.labjack.com/docs/3-2-1-stream-timing-t-series-datasheet).
+- STREAM_EXTERNAL_CLOCK_DIVISOR read 1 on firmware 1.0299 before any
+  external-clock stream; ljm_constants gives its default as 0.  The
+  driver writes it whenever the clock is external.
+
+## External clock, from the documentation
+
+Not tried on the device; sources as given.
+
+- CIO3 takes the clock (STREAM_CLOCK_SOURCE 2).  "all devices must have
+  Stream configured and started before enabling the external clock"
+  (https://support.labjack.com/docs/3-2-2-special-stream-modes-t-series-datasheet).
+- The edge that starts a scan, the least pulse width and the fastest
+  clock are not in the datasheet or LJM's guide.  LabJack's forum
+  (https://old3.labjack.com/forums/t7/externally-clocked-stream, not
+  read here: the site did not answer) is reported to say each rising
+  edge starts a scan, there is no falling-edge option, and the first
+  pulse is not seen.  Measure all three.
+- CIO3's input: logic low at most 0.5 V, high at least 2.64 V, typical
+  transitions 2.1 V rising and 0.9 V falling, 6 V the most on CIO; the
+  device is 3.3 V logic and 5 V tolerant
+  (https://support.labjack.com/docs/a-2-digital-i-o-t-series-datasheet).
+  3.3 V logic clears the high level by 0.66 V.
+- STREAM_SCANRATE_HZ "has no effect on hardware" then; LJM wants the
+  fastest rate the clock will give
+  (https://support.labjack.com/docs/estreamstart-ljm-user-s-guide).
+- "Each scan will start on time, or an error will be thrown if it can't
+  for any reason" (https://support.labjack.com/docs/stream-scan-timing):
+  a clock faster than a scan takes gives status 2942 (ScanOverlap), as
+  on the internal clock.  Nothing says skipped scans, overflow or
+  overlap are reported otherwise on an external clock.
+- Command-response works during a stream, except reading analog inputs
+  (https://support.labjack.com/docs/3-2-stream-mode-t-series-datasheet).
+  Scans start from "a top priority hardware interrupt"
+  (https://support.labjack.com/docs/stream-scan-timing); nothing says a
+  register write delays one, and a late scan would be reported as 2942.
+
+## Long streams
+
+- Packet transaction IDs are 16 bits and wrap; the decoder follows the
+  wrap (tests).  At 300 scans/s of 7 channels, 210 samples a packet,
+  they wrap every 1.8 h.
+- Scan numbers are Python integers; they do not overflow.
+- SkippedScans' count is the packet's 16-bit additional field: what the
+  device reports for more than 65535 scans lost in one recovery is not
+  known.
+- Each `start_stream()` reads the ranges and calibration again and
+  stops a stream left running; a stream stopped and started again
+  numbers its scans from 0.
+
 ## Not tried
 
 - A T7 without the Pro's high-resolution ADC.
 - WiFi and USB.
 - Several T7s answering discovery, and a network that drops the
   broadcast.
-- An input with a known voltage on it.
+- An input with a known voltage on it.  To try, with a function
+  generator into one differential pair, AIN4 (+) and AIN5 (-), and the
+  stream clock into CIO3, GND common:
+  1. A sine, 50 mV amplitude (100 mV peak to peak), 10 Hz, on the
+     external clock at 100 scans/s (100 pulses a second into CIO3,
+     3.3 V logic, started after the stream), AIN4-5 at +-0.1 V:
+     `labjack_t7 --host HOST configure-ain 4 --range 0.1 --negative 5`,
+     then
+     `labjack_t7 --host HOST stream 4 --rate 100 --external-clock 1 --scans 1000 > sine.csv`.
+     Pass: 1000 scans, numbered without gaps; drop scan 0; a sine fit
+     gives 50 mV +-0.5 mV amplitude, 10 Hz to the clock's accuracy,
+     offset within +-0.5 mV.  The first clock pulse may give no scan.
+  2. The same on the internal clock: `stream 4 --rate 100 --scans 1000`.
+  3. DC, 50 mV, then 0 V (the pair shorted) at +-0.1 V: mean within
+     +-0.1 mV of the source, a standard deviation under 0.05 mV.
+  4. At +-10 V (`configure-ain 4 --range 10 --negative 5`): DC 5 V,
+     mean within +-5 mV; a sine of 5 V amplitude, fit within +-10 mV.
+  5. Timing within a scan: the same sine, 1 V amplitude at 50 Hz, on
+     AIN0 to AIN12 single-ended, +-10 V, the scan list in that order.
+     Fit each channel's phase; its lag behind the first channel over
+     2 pi 50 Hz is that channel's offset in the scan.  Repeat with one
+     channel at +-0.1 V, which settles every channel about 1 ms.  A scope on SPC shows each sample's start and end
+     (https://support.labjack.com/docs/3-2-1-stream-timing-t-series-datasheet).
 - A stream on an external clock on CIO3 (STREAM_CLOCK_SOURCE 2): it needs
   wiring; only the fake has run it.
 - `aligned()` over several devices' streams: there is one T7.

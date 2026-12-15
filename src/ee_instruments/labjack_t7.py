@@ -62,7 +62,8 @@ https://support.labjack.com/docs/3-2-4-low-level-stream-t-series-datasheet
 (STREAM_DATATYPE 0, STREAM_ENABLE written last),
 https://support.labjack.com/docs/3-2-stream-mode-t-series-datasheet
 (resolution index 0 to 8, 0 being 1; the high resolution ADC does not
-stream) and `STREAM_SCAN_RATE_LIMITS_HZ`'s.  It:
+stream; analog inputs cannot be read by command while a stream runs,
+other registers can) and `STREAM_SCAN_RATE_LIMITS_HZ`'s.  It:
 
 - stops a stream left running, and logs it;
 - reads each channel's range (AIN#_RANGE), and the calibration;
@@ -220,7 +221,8 @@ CLOCK_DIVISOR_LIMITS = (1, 0xFFFFFFFF)
 STREAM_DATATYPE = 0
 CONTINUOUS = 0
 # The most channels a scan list holds, the stream's resolution indexes, the
-# one index 0 stands for, and STREAM_SETTLING_US's limits, us.
+# one index 0 stands for, and STREAM_SETTLING_US's limits, us (LabJack's
+# forum: https://files.labjack.com/utilities/archive/forum_html_backup/forums/t7/streamsettlinginvalid-when-configuring-stream-arm-system.html).
 MAX_SCAN_LIST = 128
 STREAM_RESOLUTION_INDEXES = (0, 8)
 DEFAULT_STREAM_RESOLUTION_INDEX = 1
@@ -444,14 +446,17 @@ class Calibration:
 @dataclass(frozen=True, kw_only=True)
 class StreamConfig:
     """A stream's settings: its channels, in scan order, each with the
-    range, negative channel and settling configure_ain() gave it; its
-    scans a second; its resolution index (0 is the default, 1); its
-    settling after the first channel, us (0 is automatic); the samples in
-    a packet (None: a packet each PACKET_PERIOD_S); and, for a stream on
-    an external clock on CIO3, the clock's pulses a scan (None: the
-    internal clock).  On an external clock, `scan_rate_hz` is the rate
-    the clock is to give, checked against Table A.1.7 and used to size
-    packets; the device does not use it."""
+    range and negative channel configure_ain() gave it (not its
+    resolution index or settling, which the stream's replace); its scans
+    a second; its resolution index (0 is the default, 1); its settling
+    before each channel after the first, us, one for every channel (0:
+    the device's, for the scan list's highest gain); the samples in a
+    packet (None: a packet each PACKET_PERIOD_S); and, for a stream on an
+    external clock on CIO3, the clock's pulses a scan (None: the internal
+    clock).  On an external clock, `scan_rate_hz` is the fastest rate the
+    clock will give: it is checked against Table A.1.7, it sizes packets
+    and it is written to STREAM_SCANRATE_HZ, which LJM's guide says has
+    no effect on the hardware then."""
 
     channels: tuple[int, ...]
     scan_rate_hz: float
