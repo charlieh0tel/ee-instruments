@@ -3095,8 +3095,9 @@ def main(argv: list[str] | None = None) -> int:
         type=_levels,
         default=danl.DEFAULT_REFERENCE_LEVELS_DBM,
         metavar="DBM,...",
-        help="each frequency is measured at each; a reading in the bottom"
-        " division of the display, clipped, is kept as a bound (default "
+        help="each frequency is measured at each; a reading with a trace point"
+        " pinned at the display's bottom edge, clipped, is kept as a bound"
+        " (default "
         + ",".join(f"{level:g}" for level in danl.DEFAULT_REFERENCE_LEVELS_DBM)
         + ")",
     )
