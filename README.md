@@ -311,7 +311,11 @@ trigger window is derived, what was verified on the scope) and
   - `identify`, `errors`, `drain`, `preset`, `state`
   - `sweep` sets a sweep, takes it and prints its peak; an
     `--attenuation` below 10 dB is refused if the whole band, swept
-    first, has anything above -10 dBm at the mixer through it; `peak`;
+    first, has anything above -10 dBm at the mixer through it, and on a
+    model other than the 8560E, whose band that is (as are
+    `measure-phase-noise` and `measure-danl`); a reference level above
+    the attenuation less 10 dB is refused, as the analyzer would lower
+    it; `peak`;
     `marker HZ [--noise]` prints the trace, or the noise in 1 Hz, at a
     frequency; `trace [FILE]` writes the trace as CSV
   - `grab [FILE]` writes the screen as SVG, drawn from the HP-GL the
