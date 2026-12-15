@@ -409,3 +409,28 @@ In `rohde-schwarz/`.
                              as rohde-schwarz.com serves it.  Level error
                              and output VSWR by frequency option.
                              SHA-256 975ac7447ec609c83fc8362465f99a3766def7baffcf03b43b0847cfa3a9cfdf.
+
+LabJack
+-------
+
+In `labjack/`.
+
+  LabJack_T-Series_Datasheet.pdf
+                             "T-Series Datasheet", the datasheet, manual
+                             and user's guide for the T4, T7 and T8,
+                             exported May 14, 2026.  Modbus registers,
+                             stream mode and specifications for
+                             labjack_t7.
+                             SHA-256 7a7d40d3011cdb7298681c4de1ba1e23af6207317944990cf4c0115630da72e7.
+
+Digilent
+--------
+
+In `digilent/`.
+
+  Analog-Discovery-3-Datasheet.pdf
+                             "Analog Discovery 3 Datasheet", revision 1,
+                             May 2025.  The waveform generator and
+                             digital I/O used as a source and scan clock
+                             in labjack_t7's tests.
+                             SHA-256 282abbbbc6d8e3a65ed3371504abc59c828e7dda58f6a9223fb82b0e44407f85.
