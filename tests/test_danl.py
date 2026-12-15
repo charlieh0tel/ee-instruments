@@ -258,6 +258,19 @@ def test_a_reading_is_a_bound_if_a_trace_point_it_averages_is_in_the_bottom(
     assert point.noise_dBm_Hz[0] == pytest.approx((-149.9 + correction,))
 
 
+def test_a_noise_marker_away_from_the_frequency_is_refused() -> None:
+    """More than a trace point, 100 kHz / 600, from it."""
+
+    class Moved(Terminated):
+        def _write(self, message: str) -> None:
+            super()._write(message)
+            if message == "MKNOISE ON;":
+                self.answers["MKF?"] = str(1e6 + 200.0)
+
+    with pytest.raises(ValueError, match="read at 1.0002e"):
+        at_1_mhz(Moved())
+
+
 def test_a_trace_point_at_the_reference_level_by_the_marker_is_refused() -> None:
     """A signal, not noise: the input is not terminated."""
     correction = NOISE.correction_dB(1e3)
