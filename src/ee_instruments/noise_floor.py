@@ -15,9 +15,10 @@ the carrier the decade was against: so a point's floor and its reading are
 alike in every way but the carrier.
 
 A floor in the display's bottom division, at or below
-`AnalyzerNoise.bottom_dBm()`, is refused and ends the measurement, as
-`danl` refuses a reading there: noise clipped at the display's bottom reads
-high.  An attenuation below `phase_noise.MIN_ATTENUATION_DB` is refused if
+`AnalyzerNoise.bottom_dBm()`, is clipped, as `danl` takes a reading there:
+noise there reads high.  It is kept as a bound, the bottom division's top
+corrected as the floor is, the floor at or below it (`Point.bounded`).  An
+attenuation below `phase_noise.MIN_ATTENUATION_DB` is refused if
 anything in the analyzer's band would be above `phase_noise.MAX_MIXER_DBM`
 at the mixer through it (`phase_noise.check_band()`).
 
@@ -28,7 +29,8 @@ noise: at each point the floor covers, the analyzer's own noise is the
 greater of the floor and the specified noise sideband, and the point is
 flagged `phase_noise.Flag.ANALYZER_NOISE` within
 `phase_noise.ANALYZER_MARGIN_DB` of it, as `phase_noise.reduce()` flags
-one.  A reading itself never changes.  Where the floor has no point, the
+one; where that is a bound of the floor, `phase_noise.Flag.ANALYZER_BOUND`
+too.  A reading itself never changes.  Where the floor has no point, the
 run's analyzer noise stays as it was reduced with.
 
 `noise_floor_file` writes a `Floor` as a JSON file and reads it back.
@@ -61,6 +63,9 @@ class Point:
     # The floor's sweeps' mean in dB over the point's trace points,
     # corrected to 1 Hz, against the carrier the decade was against.
     floor_dBc_Hz: float
+    # Whether it is a bound, the floor at or below it: the mean was in the
+    # display's bottom division, clipped, and is that division's top.
+    bounded: bool
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -144,8 +149,8 @@ def reduce(
 ) -> list[Point]:
     """The floor at each point of a decade of the run, of the floor's
     sweeps' traces.  Raises ValueError for a trace not in dBm or not of the
-    run's span and number of points, and for a floor in the display's
-    bottom division."""
+    run's span and number of points.  A floor in the display's bottom
+    division is a bound."""
     run_trace = decade.trace
     for trace in floor:
         if trace.unit is not AmplitudeUnit.DBM:
@@ -176,14 +181,14 @@ def reduce(
             for trace in floor
             for at in found.averaged or found.members
         )
-        if shown <= bottom:
-            raise ValueError(
-                f"the floor at an offset of {found.offset_hz:.1f} Hz is"
-                f" {shown:.1f} dBm on the display, in its bottom division from"
-                f" {bottom:g} at a reference level of"
-                f" {decade.reference_level_dBm:g} dBm: clipped"
+        bounded = shown <= bottom
+        points.append(
+            Point(
+                offset_hz=found.offset_hz,
+                floor_dBc_Hz=(bottom if bounded else shown) + correction,
+                bounded=bounded,
             )
-        points.append(Point(offset_hz=found.offset_hz, floor_dBc_Hz=shown + correction))
+        )
     return points
 
 
@@ -220,23 +225,26 @@ def measure(
 def flag(run: Run, floor: Floor, noise: AnalyzerNoise) -> tuple[Run, list[float]]:
     """A run with its analyzer noise of the floor where the floor has the
     point, and the offsets of the points it has not.  Only each point's
-    analyzer noise and `Flag.ANALYZER_NOISE` change."""
-    floors = {point.offset_hz: point.floor_dBc_Hz for point in floor.points}
+    analyzer noise, `Flag.ANALYZER_NOISE` and `Flag.ANALYZER_BOUND` change."""
+    floors = {point.offset_hz: point for point in floor.points}
     measurement = run.measurement
     points, uncovered = [], []
     for point in measurement.points:
-        floor_dBc_Hz = floors.get(point.offset_hz)
+        floor_point = floors.get(point.offset_hz)
         decade = phase_noise.decade_of(measurement, point.offset_hz)
-        if floor_dBc_Hz is None or decade is None:
+        if floor_point is None or decade is None:
             uncovered.append(point.offset_hz)
             points.append(point)
             continue
+        floor_dBc_Hz = floor_point.floor_dBc_Hz
         sideband = noise.sideband_dBc_Hz(point.offset_hz, decade.carrier.frequency_hz)
         own = floor_dBc_Hz if sideband is None else max(sideband, floor_dBc_Hz)
-        flags = point.flags - {Flag.ANALYZER_NOISE}
+        flags = point.flags - {Flag.ANALYZER_NOISE, Flag.ANALYZER_BOUND}
         level = point.noise_dBc_Hz
         if level is not None and level - own < phase_noise.ANALYZER_MARGIN_DB:
             flags |= {Flag.ANALYZER_NOISE}
+        if floor_point.bounded and (sideband is None or floor_dBc_Hz >= sideband):
+            flags |= {Flag.ANALYZER_BOUND}
         points.append(dataclasses.replace(point, analyzer_dBc_Hz=own, flags=flags))
     flagged = dataclasses.replace(measurement, points=tuple(points))
     return dataclasses.replace(run, measurement=flagged), uncovered

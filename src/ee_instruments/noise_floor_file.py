@@ -12,7 +12,9 @@ The file is JSON, an object of:
                 was measured, as its file has it)
     points      by rising offset, a point a line: offset_hz (the run's
                 point's), floor_dBc_Hz (against the carrier the run's
-                decade was against, in 1 Hz)
+                decade was against, in 1 Hz), bounded (whether it is a
+                bound, the floor at or below it: clipped in the display's
+                bottom division)
 
 `as_json()` writes a `noise_floor.Floor` and `parse()` reads one back, the
 same.  It refuses a file that is not of this form: a key missing or one
@@ -30,7 +32,7 @@ VERSION = 1
 KEYS = ("format", "version", "date", "analyzer", "run", "points")
 ANALYZER_KEYS = ("identity", "serial_number", "firmware")
 RUN_KEYS = ("file", "date")
-POINT_KEYS = ("offset_hz", "floor_dBc_Hz")
+POINT_KEYS = ("offset_hz", "floor_dBc_Hz", "bounded")
 
 
 def as_json(floor: Floor) -> str:
@@ -56,7 +58,11 @@ def as_json(floor: Floor) -> str:
     points = ",\n".join(
         "  "
         + json_fields.dumps(
-            {"offset_hz": point.offset_hz, "floor_dBc_Hz": point.floor_dBc_Hz}
+            {
+                "offset_hz": point.offset_hz,
+                "floor_dBc_Hz": point.floor_dBc_Hz,
+                "bounded": point.bounded,
+            }
         )
         for point in floor.points
     )
@@ -68,6 +74,7 @@ def _parse_point(value: object, where: str) -> Point:
     return Point(
         offset_hz=json_fields.number(table, "offset_hz", where),
         floor_dBc_Hz=json_fields.number(table, "floor_dBc_Hz", where),
+        bounded=json_fields.truth(table.get("bounded"), f"{where}: bounded"),
     )
 
 

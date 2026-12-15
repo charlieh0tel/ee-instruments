@@ -2415,7 +2415,8 @@ def _measurefloor(analyzer: HP8560E, args: argparse.Namespace) -> None:
     for point in noise_floor.measure(analyzer, own_noise(serial_number), run):
         reading = readings.get(point.offset_hz)
         text = "none" if reading is None else f"{reading:.2f}"
-        print(f"{point.offset_hz:.1f} Hz: {point.floor_dBc_Hz:.2f}, {text}")
+        mark = BOUND_MARK if point.bounded else ""
+        print(f"{point.offset_hz:.1f} Hz: {mark}{point.floor_dBc_Hz:.2f}, {text}")
         points.append(point)
     floor = noise_floor.Floor(
         when=when,

@@ -30,8 +30,10 @@ from ee_instruments.phase_noise import Flag, Run
 # The fake's floor, dBc/Hz against its carrier of -10 dBm: on the display
 # through every decade's bandwidth, from 1 kHz to 100 kHz.
 FLOOR_DBC_HZ = -100.0
-# One in the display's bottom division through the first decade's 100 Hz.
-CLIPPED_DBC_HZ = -135.0
+# One in the display's bottom division, from -120 dBm, through the first
+# decade's 100 Hz (-123.5 dBm), and not through the second's 300 Hz
+# (-118.7 dBm).
+CLIPPED_DBC_HZ = -131.5
 OTHER_SERIAL = "3632A00001"
 
 
@@ -162,17 +164,31 @@ def test_measure_floor_refuses_a_file_there_or_a_bad_run_before_opening(
     assert there.read_text(encoding="ascii") == "{}"
 
 
-def test_a_clipped_floor_is_refused_and_ends_the_measurement(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_path: Path
+def test_a_clipped_floor_is_kept_as_a_bound(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    run_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """The first decade's floor is in the bottom division: a bound, -120
+    dBm corrected as the floor is.  The second's is not."""
     out = tmp_path / "floor.json"
-    resource = floor_source(CLIPPED_DBC_HZ)
-    with pytest.raises(ValueError, match=r"in its bottom division from -120.*clipped"):
-        measure_floor(monkeypatch, run_path, out, resource)
-    assert not out.exists()
-    # Refused in the first decade: the second is not swept.
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
-    assert resource.written.count("TS;") == len(run.measurement.decades[0].traces)
+    capsys.readouterr()
+    measure_floor(monkeypatch, run_path, out, floor_source(CLIPPED_DBC_HZ))
+    floor = noise_floor_file.parse(out.read_text(encoding="ascii"))
+    first, second = run.measurement.decades
+    bound = -120.0 + NOISE.correction_dB(first.resolution_bandwidth_hz) + 10.0
+    assert first.reference_level_dBm == -30.0
+    for point in floor.points:
+        if point.offset_hz < second.offset_hz:
+            assert point.bounded
+            assert point.floor_dBc_Hz == pytest.approx(bound)
+        else:
+            assert not point.bounded
+            assert point.floor_dBc_Hz == pytest.approx(CLIPPED_DBC_HZ, abs=0.01)
+    first_point = floor.points[0]
+    assert f"{first_point.offset_hz:.1f} Hz: <={bound:.2f}," in capsys.readouterr().out
 
 
 def test_a_floor_not_of_the_runs_span_and_points_is_refused(run_path: Path) -> None:
@@ -206,8 +222,8 @@ FLOOR = Floor(
     run_file="run.json",
     run_when=WHEN - timedelta(hours=1),
     points=(
-        Point(offset_hz=1000.0, floor_dBc_Hz=-120.5),
-        Point(offset_hz=1122.0, floor_dBc_Hz=-1.0 / 3),
+        Point(offset_hz=1000.0, floor_dBc_Hz=-120.5, bounded=False),
+        Point(offset_hz=1122.0, floor_dBc_Hz=-1.0 / 3, bounded=True),
     ),
 )
 
@@ -249,6 +265,10 @@ def edited(change: Callable[[dict[str, Any]], object]) -> str:
             "a point at 1000.0 Hz after 1122.0 Hz: not by rising offset",
         ),
         (
+            edited(lambda f: f["points"][0].update(bounded=1)),
+            "point 1: bounded is not true or false",
+        ),
+        (
             edited(lambda f: f["points"][0].update(floor_dBc_Hz="low")),
             "point 1: floor_dBc_Hz is not a number",
         ),
@@ -269,12 +289,15 @@ def test_a_floor_is_stale_more_than_its_max_age_from_its_run() -> None:
     assert before.stale()
 
 
-def floor_of(run: Run, offsets_hz: list[float], level_dBc_Hz: float) -> Floor:
+def floor_of(
+    run: Run, offsets_hz: list[float], level_dBc_Hz: float, *, bounded: bool = False
+) -> Floor:
     return dataclasses.replace(
         FLOOR,
         run_when=run.when,
         points=tuple(
-            Point(offset_hz=offset, floor_dBc_Hz=level_dBc_Hz) for offset in offsets_hz
+            Point(offset_hz=offset, floor_dBc_Hz=level_dBc_Hz, bounded=bounded)
+            for offset in offsets_hz
         ),
     )
 
@@ -309,6 +332,29 @@ def test_flag_changes_only_the_analyzer_noise_and_its_flag(run_path: Path) -> No
     assert Flag.ANALYZER_NOISE not in after[0].flags
     assert Flag.ANALYZER_NOISE in after[-2].flags
     assert flagged.measurement.decades == run.measurement.decades
+
+
+def test_a_bound_of_the_floor_marks_the_points_it_is_the_analyzers_noise_at(
+    run_path: Path,
+) -> None:
+    """A bound of -60 dBc/Hz, above every specified sideband: each point is
+    flagged against it and marked a bound; one of -300, below them, only
+    where there is no sideband."""
+    run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
+    offsets = [p.offset_hz for p in run.measurement.points]
+    high = floor_of(run, offsets, -60.0, bounded=True)
+    flagged, _ = noise_floor.flag(run, high, NOISE)
+    bound = {Flag.ANALYZER_NOISE, Flag.ANALYZER_BOUND}
+    assert all(bound <= p.flags for p in flagged.measurement.points)
+    low = floor_of(run, offsets, -300.0, bounded=True)
+    flagged, _ = noise_floor.flag(run, low, NOISE)
+    carrier_hz = run.measurement.decades[0].carrier.frequency_hz
+    for point in flagged.measurement.points:
+        sideband = NOISE.sideband_dBc_Hz(point.offset_hz, carrier_hz)
+        assert (Flag.ANALYZER_BOUND in point.flags) is (sideband is None)
+    # Not a bound: not marked.
+    flagged, _ = noise_floor.flag(run, floor_of(run, offsets, -60.0), NOISE)
+    assert not any(Flag.ANALYZER_BOUND in p.flags for p in flagged.measurement.points)
 
 
 def plot_floor(
