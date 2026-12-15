@@ -27,14 +27,15 @@ on the display and how much of it is the IF's own: the bench's 8560E read
 reference level of the grid, and `phase_noise` takes, for a decade, the
 least of them at or above the decade's, each less the attenuation it was
 taken with: the IF gain is against the signal at the mixer.  A reading of
-which any trace
-point the marker averages (`phase_noise.marker_points()`, of the sweep's
-trace, read after the marker) is in the display's bottom division, at or
-below `AnalyzerNoise.bottom_dBm()`, as `phase_noise.reduce()` flags
-`Flag.BOTTOM`, is clipped: noise there reads high, and lower than that is
-not to be read.  It is kept as a bound, the reading itself, the noise at
-or below it (`Point.bounded`); against it a reading of `phase_noise` is
-flagged as against a measured noise, which is conservative.  A lower
+which any trace point the marker averages (`phase_noise.marker_points()`,
+of the sweep's trace, read after the marker) is pinned at the display's
+bottom edge (`AnalyzerNoise.clipped()`), where the analyzer holds a level
+below the screen, is clipped: it reads high, and lower than that is not
+to be read.  It is kept as a bound, the reading itself, the noise at or
+below it (`Point.bounded`); against it a reading of `phase_noise` is
+flagged as against a measured noise, which is conservative.  A trace
+point in the bottom division above the edge is not: log-detected noise
+dips 10 to 20 dB below its mean.  A lower
 reference level or a wider resolution bandwidth brings the noise up the
 display.  One with a trace point at the reference level is not noise,
 and is refused.
@@ -135,8 +136,9 @@ class Point:
     # none, through each of the settings' resolution bandwidths, in their
     # order, at each of their reference levels, in theirs.
     noise_dBm_Hz: tuple[tuple[float, ...], ...]
-    # For each, whether it is a bound, the noise at or below it: the
-    # reading was in the display's bottom division, clipped.
+    # For each, whether it is a bound, the noise at or below it: a trace
+    # point the reading averages was pinned at the display's bottom edge,
+    # clipped.
     bounded: tuple[tuple[bool, ...], ...]
 
 
@@ -368,8 +370,8 @@ def measure(
     the preset, before the attenuation is set, for one below
     `phase_noise.MIN_ATTENUATION_DB` that `phase_noise.check_band()`
     refuses; while measuring, for a trace point at the reference level by
-    the marker.  A reading with a trace point by it in the display's bottom
-    division, clipped, is a bound."""
+    the marker.  A reading with a trace point by it pinned at the display's
+    bottom edge, clipped, is a bound."""
     check(analyzer, settings)
     analyzer.preset()
     if settings.attenuation_dB < phase_noise.MIN_ATTENUATION_DB:
@@ -402,7 +404,7 @@ def _read(
 ) -> tuple[float, bool]:
     """The noise marker at a frequency, through a resolution bandwidth and
     at a reference level, dBm in 1 Hz, and whether it is a bound: a trace
-    point it averages is in the display's bottom division.  Raises
+    point it averages is pinned at the display's bottom edge.  Raises
     ValueError for one at the reference level, a marker more than a trace
     point from the frequency, or a reading or a trace not in dBm."""
     phase_noise.take(
@@ -431,4 +433,4 @@ def _read(
             f"a trace point at the reference level, {reference_level_dBm:g} dBm,"
             f" by {frequency_hz:g} Hz: a signal, not noise; is the input terminated?"
         )
-    return marker.amplitude, min(averaged) <= noise.bottom_dBm(reference_level_dBm)
+    return marker.amplitude, noise.clipped(averaged, reference_level_dBm)

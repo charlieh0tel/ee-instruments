@@ -28,17 +28,17 @@ from ee_instruments import (
     phase_noise,
     phase_noise_file,
 )
-from ee_instruments.hp_8560e import Setting
+from ee_instruments.hp_8560e import TRACE_STEP_DB, Setting
 from ee_instruments.noise_floor import Floor, Point
 from ee_instruments.phase_noise import Decade, Flag, Run
 
 # The fake's floor, dBc/Hz against its carrier of -10 dBm: on the display
 # through every decade's bandwidth, from 1 kHz to 100 kHz.
 FLOOR_DBC_HZ = -100.0
-# One in the display's bottom division, from -120 dBm, through the first
-# decade's 100 Hz (-123.5 dBm), and not through the second's 300 Hz
-# (-118.7 dBm).
-CLIPPED_DBC_HZ = -131.5
+# One below the display's bottom edge, -130 dBm at -30 dBm, through the
+# first decade's 100 Hz (-132 dBm), held at the edge, and in the bottom
+# division above it through the second's 300 Hz (-127.2 dBm).
+CLIPPED_DBC_HZ = -140.0
 OTHER_SERIAL = "3632A00001"
 
 
@@ -242,8 +242,9 @@ def test_a_clipped_floor_is_kept_as_a_bound(
     run_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The first decade's floor is in the bottom division: a bound, the
-    reading itself.  The second's is not."""
+    """The first decade's floor is below the screen, held at its bottom
+    edge: a bound, the reading itself.  The second's, in the bottom
+    division above the edge, is not."""
     out = tmp_path / "floor.json"
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     capsys.readouterr()
@@ -251,14 +252,16 @@ def test_a_clipped_floor_is_kept_as_a_bound(
     floor = noise_floor_file.parse(out.read_text(encoding="ascii"))
     first, second = run.measurement.decades
     assert first.reference_level_dBm == -30.0
+    edge = -30.0 - hp_8560e.DISPLAY_RANGE_DB
+    held = edge + NOISE.correction_dB(first.resolution_bandwidth_hz) + 10.0
     for point in floor.points:
-        assert point.bounded is (point.offset_hz < second.offset_hz)
-        assert point.floor_dBc_Hz == pytest.approx(CLIPPED_DBC_HZ, abs=0.01)
+        clipped = point.offset_hz < second.offset_hz
+        assert point.bounded is clipped
+        level = held if clipped else CLIPPED_DBC_HZ
+        assert point.floor_dBc_Hz == pytest.approx(level, abs=0.01)
     first_point = floor.points[0]
-    assert (
-        f"{first_point.offset_hz:.1f} Hz: <={CLIPPED_DBC_HZ:.2f},"
-        in capsys.readouterr().out
-    )
+    printed = capsys.readouterr().out
+    assert f"{first_point.offset_hz:.1f} Hz: <={held:.2f}," in printed
 
 
 def first_bin(decade: Decade, *, points_per_decade: int) -> phase_noise.Bin:
@@ -272,27 +275,37 @@ def first_bin(decade: Decade, *, points_per_decade: int) -> phase_noise.Bin:
     )[0]
 
 
-def test_a_floor_with_one_trace_point_in_the_bottom_division_is_a_bound(
-    run_path: Path,
+@pytest.mark.parametrize(
+    ("dip_dB", "bounded"),
+    [
+        # In the bottom division, above its edge: noise read.
+        (1.0, False),
+        # Held at the edge, within half a trace point's step.
+        (TRACE_STEP_DB / 2, True),
+        # A level below the edge, as a sentinel would be.
+        (-900.0, True),
+    ],
+)
+def test_a_floor_with_one_trace_point_pinned_at_the_edge_is_a_bound(
+    run_path: Path, dip_dB: float, bounded: bool
 ) -> None:
-    """Its mean above the bottom division, one of its trace points in it:
-    a bound, the mean itself."""
+    """Its trace in the bottom division, one of its trace points `dip_dB`
+    above the display's bottom edge: a bound, the mean itself, if that one
+    is pinned there."""
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     decade = run.measurement.decades[0]
     per_decade = run.settings.points_per_decade
     found = first_bin(decade, points_per_decade=per_decade)
-    bottom = NOISE.bottom_dBm(decade.reference_level_dBm)
-    amplitudes = [bottom + 5.0] * len(decade.trace.amplitudes)
-    amplitudes[found.averaged[0]] = bottom - 1.0
-    for dipped, bounded in (
-        (amplitudes, True),
-        ([bottom + 5.0] * len(amplitudes), False),
-    ):
+    edge = decade.reference_level_dBm - hp_8560e.DISPLAY_RANGE_DB
+    amplitudes = [edge + 5.0] * len(decade.trace.amplitudes)
+    amplitudes[found.averaged[0]] = edge + dip_dB
+    plain = [edge + 5.0] * len(amplitudes)
+    for dipped, clipped in ((amplitudes, bounded), (plain, False)):
         trace = dataclasses.replace(decade.trace, amplitudes=tuple(dipped))
         first, *_ = noise_floor.reduce(
             decade, [trace], noise=NOISE, points_per_decade=per_decade
         )
-        assert first.bounded is bounded
+        assert first.bounded is clipped
         mean = statistics.fmean(dipped[at] for at in found.averaged)
         correction = NOISE.correction_dB(decade.resolution_bandwidth_hz)
         assert first.floor_dBc_Hz == pytest.approx(

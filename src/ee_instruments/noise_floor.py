@@ -14,10 +14,10 @@ dB, corrected to 1 Hz as `phase_noise.reduce()` corrects the run's, against
 the carrier the decade was against: so a point's floor and its reading are
 alike in every way but the carrier.
 
-A floor with a trace point it averages in the display's bottom
-division, at or below `AnalyzerNoise.bottom_dBm()`, is clipped, as `danl`
-takes a reading there: noise there reads high.  It is kept as a bound, the
-floor at or below it (`Point.bounded`).  An
+A floor with a trace point it averages pinned at the display's bottom
+edge (`AnalyzerNoise.clipped()`) is clipped, as `danl` takes a reading
+there: it reads high.  It is kept as a bound, the floor at or below it
+(`Point.bounded`).  An
 attenuation below `phase_noise.MIN_ATTENUATION_DB` is refused if
 anything in the analyzer's band would be above `phase_noise.MAX_MIXER_DBM`
 at the mixer through it (`phase_noise.check_band()`).
@@ -67,7 +67,7 @@ class Point:
     # corrected to 1 Hz, against the carrier the decade was against.
     floor_dBc_Hz: float
     # Whether it is a bound, the floor at or below it: a trace point it
-    # averages was in the display's bottom division, clipped.
+    # averages was pinned at the display's bottom edge, clipped.
     bounded: bool
 
 
@@ -171,7 +171,7 @@ def reduce(
     """The floor at each point of a decade of the run, of the floor's
     sweeps' traces.  Raises ValueError for a trace not in dBm or not of the
     run's span and number of points.  A floor with a trace point it
-    averages in the display's bottom division is a bound."""
+    averages pinned at the display's bottom edge is a bound."""
     run_trace = decade.trace
     for trace in floor:
         if trace.unit is not AmplitudeUnit.DBM:
@@ -187,7 +187,6 @@ def reduce(
     carrier = decade.carrier
     bandwidth_hz = decade.resolution_bandwidth_hz
     correction = noise.correction_dB(bandwidth_hz) - carrier.level_dBm
-    bottom = noise.bottom_dBm(decade.reference_level_dBm)
     points = []
     for found in phase_noise.bins(
         run_trace,
@@ -207,7 +206,7 @@ def reduce(
                 offset_hz=found.offset_hz,
                 resolution_bandwidth_hz=bandwidth_hz,
                 floor_dBc_Hz=statistics.fmean(samples) + correction,
-                bounded=min(samples) <= bottom,
+                bounded=noise.clipped(samples, decade.reference_level_dBm),
             )
         )
     return points

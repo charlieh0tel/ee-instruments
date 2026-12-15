@@ -179,7 +179,9 @@ class FakeSource(Fake8560E):
     Without `chance` every sweep reads the same, `LOG_LOW_DB` low; with it
     the noise is random, `noise_samples()`.
     The noise marker reads `model` at its frequency, `marker_error_dB`
-    high."""
+    high.  A trace point below the display's bottom edge, the reference
+    level less 100 dB, is held at the edge, as the analyzer holds it, or
+    read as `below_screen_dBm` where that is set."""
 
     def __init__(
         self, model: Callable[[float], float] = vco, level_dBm: float = -10.0
@@ -195,6 +197,8 @@ class FakeSource(Fake8560E):
         # last from then on.
         self.sweep_times = ["1"]
         self.marker_error_dB = 0.0
+        # What a trace point below the screen reads, dBm, if not the edge.
+        self.below_screen_dBm: float | None = None
         # Steady signals beside the carrier: each one's offset, Hz, and
         # level, dBc.
         self.tones: list[tuple[float, float]] = []
@@ -248,7 +252,13 @@ class FakeSource(Fake8560E):
             self.answers["ST?"] = self.sweep_times[0]
             if len(self.sweep_times) > 1:
                 self.sweep_times.pop(0)
-            self.answers["TRA?"] = ",".join(f"{p:.2f}" for p in self._trace())
+            self.answers["TRA?"] = ",".join(f"{p:.2f}" for p in self._screened())
+
+    def _screened(self) -> list[float]:
+        """`_trace()` as the display holds it."""
+        edge = float(self.answers["RL?"]) - hp_8560e.DISPLAY_RANGE_DB
+        below = edge if self.below_screen_dBm is None else self.below_screen_dBm
+        return [below if level < edge else level for level in self._trace()]
 
     def _trace(self) -> list[float]:
         start, stop = float(self.answers["FA?"]), float(self.answers["FB?"])

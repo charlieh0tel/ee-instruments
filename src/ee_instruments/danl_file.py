@@ -19,7 +19,8 @@ The file is JSON, an object of:
                 none, at each of reference_levels_dBm in its order),
                 bounded (lists of the same form, whether each is a bound,
                 the noise at or below it: a trace point the marker
-                averaged was in the display's bottom division, clipped):
+                averaged was pinned at the display's bottom edge,
+                clipped):
                 a table of frequency by
                 resolution bandwidth by reference level
 

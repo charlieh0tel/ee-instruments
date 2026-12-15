@@ -255,26 +255,41 @@ def at_1_mhz(resource: Terminated) -> Point:
 
 
 @pytest.mark.parametrize(
-    ("dip_hz", "bounded"),
-    [(None, False), (500.0, True), (2.5e3, True), (3e3, False), (-3e3, False)],
+    ("dip_hz", "dip_dBm", "below_screen_dBm", "bounded"),
+    [
+        (None, -170.0, None, False),
+        # In the bottom division, above its edge at -160 dBm: noise read.
+        (500.0, -159.8, None, False),
+        # Below the screen: held at the edge, or read as a level below it.
+        (500.0, -170.0, None, True),
+        (500.0, -170.0, -1000.0, True),
+        (2.5e3, -170.0, None, True),
+        (3e3, -170.0, None, False),
+        (-3e3, -170.0, None, False),
+    ],
 )
-def test_a_reading_is_a_bound_if_a_trace_point_it_averages_is_in_the_bottom(
-    dip_hz: float | None, bounded: bool
+def test_a_reading_is_a_bound_if_a_trace_point_it_averages_is_pinned_at_the_edge(
+    dip_hz: float | None,
+    dip_dBm: float,
+    below_screen_dBm: float | None,
+    bounded: bool,
 ) -> None:
-    """The trace 0.1 dB above the bottom division at -60 dBm, from -150, but
-    a point dipping into it, `dip_hz` from 1 MHz: the noise marker averages
-    the 33 trace points of 601 about it in a span of 100 kHz, those within
-    about 2.67 kHz.  The reading is kept, as a bound or not."""
+    """The trace at -149.9 dBm at -60 dBm, in the bottom division, from
+    -150, but a point dipping to `dip_dBm`, `dip_hz` from 1 MHz: the noise
+    marker averages the 33 trace points of 601 about it in a span of 100
+    kHz, those within about 2.67 kHz.  The reading is kept, as a bound or
+    not."""
     correction = NOISE.correction_dB(1e3)
     # A trace point is 100 kHz / 600 apart.
     step_hz = 100e3 / 600
 
     def model(frequency_hz: float) -> float:
         dipped = dip_hz is not None and abs(frequency_hz - 1e6 - dip_hz) < step_hz / 2
-        return (-151.0 if dipped else -149.9) + correction
+        return (dip_dBm if dipped else -149.9) + correction
 
     resource = terminated()
     resource.model = model
+    resource.below_screen_dBm = below_screen_dBm
     point = at_1_mhz(resource)
     assert point.bounded == ((bounded,),)
     assert point.noise_dBm_Hz[0] == pytest.approx((-149.9 + correction,))

@@ -430,11 +430,11 @@ trigger window is derived, what was verified on the scope) and
     time, attenuation, number of sweeps), reduces them over the run's
     points as the run's were, prints the floor at each beside the run's
     reading, and writes it as JSON (`noise_floor_file`) naming the run,
-    its date and its file's SHA-256, not over a file there.  A run of another analyzer, or
-    an analyzer other than an 8560E, is refused.  It presets the analyzer
-    again after, also after a failure or Ctrl-C.  A floor with a trace
-    point it averages in the display's bottom division, clipped, is kept
-    as a bound, the floor at or below it: printed after `<=`, `bounded` in
+    its date and its file's SHA-256, not over a file there.  A run of
+    another analyzer, or an analyzer other than an 8560E, is refused.  It
+    presets the analyzer again after, also after a failure or Ctrl-C.  A
+    floor with a trace point it averages pinned at the display's bottom
+    edge (the reference level less 100 dB), clipped, is kept as a bound, the floor at or below it: printed after `<=`, `bounded` in
     the file, and with `--floor` a point flagged against it is flagged
     `analyzer-bound` too.  Below 10 dB of attenuation the band is swept
     first, as for `measure-danl`:
@@ -451,10 +451,13 @@ trigger window is derived, what was verified on the scope) and
     frequency's readings by bandwidth, less the
     attenuation (`--attenuation DB`, 0), beside the specified displayed
     noise, and writes the table as JSON (`danl_file`), not over a file
-    there.  A reading with a trace point it averages in the display's
-    bottom division, clipped, is kept as a bound, the noise at or below
-    it: printed after `<=`, and `bounded` in the file; one with a trace
-    point at the reference level is refused.  It presets the analyzer
+    there.  A reading with a trace point it averages pinned at the
+    display's bottom edge (the reference level less 100 dB), where the
+    analyzer holds a level below the screen, clipped, is kept as a bound,
+    the noise at or below it: printed after `<=`, and `bounded` in the
+    file.  One in the bottom division above the edge is noise read, not
+    clipped.  A reading with a trace point at the reference level is
+    refused.  It presets the analyzer
     again after, also after a failure or Ctrl-C.  Below 10 dB of
     attenuation
     the band is swept first, and refused if anything in it would be

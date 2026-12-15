@@ -713,6 +713,12 @@ DISPLAYED_NOISE_BANDWIDTH_HZ = 1.0
 # 7-7): ten divisions.
 DIVISION_DB = 10.0
 DISPLAY_RANGE_DB = 100.0
+# A trace is held as integers, 60 to a division from 0 at the bottom
+# graticule line, where a level below the screen is held (user's guide,
+# chapter 5, "Parameter Units versus Measurement Units"): the step between
+# the levels a trace point can have.
+TRACE_STEPS_PER_DIVISION = 60
+TRACE_STEP_DB = DIVISION_DB / TRACE_STEPS_PER_DIVISION
 # A serial number's prefix: the four digits before its letter.
 # The greatest offset measure-phase-noise measures unless told.
 DEFAULT_MAX_OFFSET_HZ = 1e6
@@ -1796,6 +1802,7 @@ def own_noise(serial_number: str) -> AnalyzerNoise:
         displayed_noise_bandwidth_hz=DISPLAYED_NOISE_BANDWIDTH_HZ,
         display_range_dB=DISPLAY_RANGE_DB,
         division_dB=DIVISION_DB,
+        trace_step_dB=TRACE_STEP_DB,
         noise_marker_points=NOISE_MARKER_POINTS,
     )
 
