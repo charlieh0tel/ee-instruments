@@ -95,6 +95,12 @@ file there.  The analyzer is preset after, also after a failure or Ctrl-C
 for the analyzer's displayed noise (`danl.analyzer_noise()`), and a run's
 file says which it was of (`phase_noise.Run.measured_noise`).
 
+`measure-floor` is `noise_floor.measure()`: a run's sweeps taken again,
+the input terminated, the floor at each of the run's points printed beside
+its reading and written as a JSON file (`noise_floor_file`) naming the
+run, never over a file there.  `plot-phase-noise --floor` flags that run's
+points against it (`noise_floor.flag()`).
+
 `measure-flatness` reads the configuration memory, as `dump-cal` does, and
 writes it, then measures the flatness (`hp_8560e_flatness.measure()`): a
 generator of `generators` (`--siggen`) into a power splitter, one arm to a
@@ -253,6 +259,8 @@ from ee_instruments import (
     hp_436a,
     hp_8560e_flatness,
     memory_dump,
+    noise_floor,
+    noise_floor_file,
     phase_noise,
     phase_noise_file,
 )
@@ -2074,6 +2082,13 @@ def _read_danl(file: Path) -> tuple[danl.Danl, MeasuredNoise]:
     return measured, MeasuredNoise(file=file.name, when=measured.when, sha256=sha256)
 
 
+def _check_serial(file: Path, of: str, serial_number: str) -> None:
+    """Raises ValueError for a file of another analyzer than the serial
+    number's."""
+    if of != serial_number:
+        raise ValueError(f"{file}: of serial number {of}, not {serial_number}")
+
+
 def _analyzer_noise(
     serial_number: str,
     read: tuple[danl.Danl, MeasuredNoise] | None,
@@ -2255,12 +2270,17 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
     opened.  The analyzer's displayed noise is the --danl file's, refused
     unless of each run's analyzer, or else the specified; a run whose file
     has the other is flagged again with it (`phase_noise.reflag()`), which
-    stderr says."""
+    stderr says.  A --floor file, refused unless of one of the runs and its
+    analyzer, flags that run's points against its floor in place of the
+    displayed noise (`noise_floor.flag()`); stderr says so, and of a floor
+    measured more than `phase_noise.MAX_AGE` from its run or without each
+    of its points."""
     *files, picture = args.files
     if not files:
         raise ValueError("give a run's file, or several, then the plot's")
-    _check_apart([picture], [*files, args.danl])
+    _check_apart([picture], [*files, args.danl, *(args.floor or ())])
     measured = None if args.danl is None else _read_danl(args.danl)
+    floors = {path: _read(path, noise_floor_file.parse)[0] for path in args.floor or ()}
     try:
         phase_noise.check_plot(picture)
     except ImportError as error:
@@ -2287,6 +2307,12 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
                 raise ValueError(f"{file}: {error}") from error
             run = dataclasses.replace(run, measured_noise=measured_noise)
         _warn_uncovered(None if measured is None else measured[0], run.measurement)
+        for path, floor in floors.items():
+            if (floor.run_file, floor.run_when) == (file.name, run.when):
+                _check_serial(path, floor.serial_number, run.serial_number)
+                run = _floored(run, path, floor, noise, measured_noise)
+                del floors[path]
+                break
         if label is not None:
             run = dataclasses.replace(run, label=label)
         if args.integrate is not None:
@@ -2305,8 +2331,46 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             print(f"{file}: {text}")
             run = dataclasses.replace(run, integrals=integrated)
         runs.append(run)
+    if floors:
+        path, floor = next(iter(floors.items()))
+        raise ValueError(
+            f"{path}: of the run {floor.run_file}, {floor.run_when.isoformat()},"
+            " not one of those plotted"
+        )
     noise, _ = _analyzer_noise(runs[0].serial_number, measured, runs[0].when)
     phase_noise.plot(runs, picture, noise=noise)
+
+
+def _floored(
+    run: phase_noise.Run,
+    path: Path,
+    floor: noise_floor.Floor,
+    noise: AnalyzerNoise,
+    measured_noise: MeasuredNoise | None,
+) -> phase_noise.Run:
+    """A run flagged against a floor of it, which stderr says, with a
+    warning of a stale floor and of the points it has not."""
+    print(
+        f"{floor.run_file}: the analyzer's noise is the floor {path} measured"
+        f" {floor.when.isoformat(sep=' ')}",
+        file=sys.stderr,
+    )
+    if floor.stale():
+        print(
+            f"warning: {path}: measured {floor.when.isoformat(sep=' ')}, more than"
+            f" {phase_noise.MAX_AGE.days} days from its run's"
+            f" {floor.run_when.isoformat(sep=' ')}: used still",
+            file=sys.stderr,
+        )
+    flagged, uncovered = noise_floor.flag(run, floor, noise)
+    if uncovered:
+        print(
+            f"warning: {path}: no floor at {len(uncovered)} of the run's points,"
+            f" offsets {min(uncovered):g} to {max(uncovered):g} Hz: the displayed"
+            f" noise {_noise_text(measured_noise)} is taken there",
+            file=sys.stderr,
+        )
+    return flagged
 
 
 def _levels(text: str) -> tuple[float, ...]:
@@ -2326,6 +2390,44 @@ def _checkdanl(args: argparse.Namespace) -> None:
     noise, by its serial number."""
     if args.file.exists():
         raise FileExistsError(f"{args.file}: there already, not written over")
+
+
+def _checkfloor(args: argparse.Namespace) -> None:
+    """Refuse, before the analyzer is opened, a file there already and a
+    run's file not of the form."""
+    if args.out.exists():
+        raise FileExistsError(f"{args.out}: there already, not written over")
+    args.measured_run, _ = _read(args.run, phase_noise_file.parse)
+
+
+def _measurefloor(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """Measure the floor under a run, refused unless of its analyzer, print
+    each point beside the run's reading as it is read, and write the
+    measurement as JSON."""
+    run = args.measured_run
+    serial_number = analyzer.serial_number()
+    _check_serial(args.run, run.serial_number, serial_number)
+    identity, firmware = analyzer.identity(), analyzer.firmware_revision()
+    when = _now().astimezone(UTC)
+    readings = {point.offset_hz: point.noise_dBc_Hz for point in run.measurement.points}
+    print("offset: floor, the run's reading, dBc/Hz")
+    points = []
+    for point in noise_floor.measure(analyzer, own_noise(serial_number), run):
+        reading = readings.get(point.offset_hz)
+        text = "none" if reading is None else f"{reading:.2f}"
+        print(f"{point.offset_hz:.1f} Hz: {point.floor_dBc_Hz:.2f}, {text}")
+        points.append(point)
+    floor = noise_floor.Floor(
+        when=when,
+        identity=identity,
+        serial_number=serial_number,
+        firmware=firmware,
+        run_file=args.run.name,
+        run_when=run.when,
+        points=tuple(points),
+    )
+    with args.out.open("x", encoding="ascii") as file:
+        file.write(noise_floor_file.as_json(floor))
 
 
 def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -2888,7 +2990,25 @@ def main(argv: list[str] | None = None) -> int:
         " draw them",
     )
     _danl_argument(verb)
+    verb.add_argument(
+        "--floor",
+        type=Path,
+        action="append",
+        metavar="FILE",
+        help="the analyzer's floor under a run as measure-floor measured it,"
+        " what that run's points are flagged against in place of the displayed"
+        " noise; once for each run it is given for",
+    )
     verb.set_defaults(offline=_plotphasenoise)
+    verb = verbs.add_parser(
+        "measure-floor",
+        help="preset, take a run's sweeps again with the input terminated,"
+        " print the floor at each of its points beside its reading and write"
+        " it as JSON",
+    )
+    verb.add_argument("run", type=Path, help="the run's JSON file")
+    verb.add_argument("out", type=Path, help="the floor, JSON; not written over")
+    verb.set_defaults(act=_measurefloor, check=_checkfloor)
     verb = verbs.add_parser(
         "measure-danl",
         help="preset, measure the displayed average noise level, the input"

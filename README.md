@@ -108,6 +108,9 @@ to check is in `docs/testing/<module>.md`.
   registers)
 - **network_analyzer** -- `NetworkAnalyzer`, the interface of the vector
   network analyzers
+- **noise_floor** -- a `SpectrumAnalyzer`'s own noise floor under a phase
+  noise run: its sweeps taken again, the input terminated
+- **noise_floor_file** -- a noise floor measurement as a JSON file
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
   `SpectrumAnalyzer`: HP's direct spectrum method
 - **phase_noise_file** -- a phase noise measurement as a JSON file
@@ -390,8 +393,26 @@ trigger window is derived, what was verified on the scope) and
     `--danl`, a measured one; by its SHA-256, so also the same file
     edited) has its analyzer noise and the flags it
     puts on its points worked out again with this one, and nothing else,
-    which stderr says (refused for a run without its decades); a plot that is one of the files it reads is refused:
+    which stderr says (refused for a run without its decades);
+    `--floor FILE`, a `measure-floor` file of one of the runs, once
+    for each, flags that run's points against its floor in place of the
+    displayed noise, the readings unchanged; a floor of another analyzer
+    or of no run plotted is refused, one measured more than 30 days from
+    its run is warned of on stderr and used, and at a point it has not the
+    displayed noise (`--danl`'s, or the specified) is taken, which stderr
+    says; a plot that is one of the files it reads is refused:
     `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`
+  - `measure-floor RUN OUT`, the input terminated, presets and takes a
+    `measure-phase-noise` run's sweeps again as its file has them (span,
+    resolution and video bandwidths, reference level, detector, sweep
+    time, attenuation, number of sweeps), reduces them over the run's
+    points as the run's were, prints the floor at each beside the run's
+    reading, and writes it as JSON (`noise_floor_file`) naming the run
+    and its date, not over a file there.  A run of another analyzer is
+    refused, and so is a floor in the display's bottom division, clipped,
+    which ends the run.  Below 10 dB of attenuation the band is swept
+    first, as for `measure-danl`:
+    `uv run hp_8560e measure-floor vco.json vco_floor.json`
   - `measure-danl FILE`, the input terminated, presets and reads the
     noise marker, in 1 Hz, at each frequency of a grid (`--start HZ`,
     100 kHz or a span of the widest bandwidth; `--stop HZ`, the top of
