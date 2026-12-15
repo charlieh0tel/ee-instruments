@@ -32,6 +32,7 @@ from ee_instruments.labjack_t7 import (
     Calibration,
     LabJackT7,
     Scan,
+    Stream,
     StreamConfig,
     WrongDevice,
     aligned,
@@ -43,6 +44,7 @@ from ee_instruments.labjack_t7_modbus import ModbusBackend, discover, discovered
 from ee_instruments.labjack_t7_registers import DeviceError
 from ee_instruments.labjack_t7_stream import (
     AUTO_RECOVERY_END,
+    BURST_COMPLETE,
     SEPARATOR,
     Packet,
     ScanOverlap,
@@ -693,3 +695,88 @@ def test_aligned_raises_what_is_not_skipped_scans() -> None:
 
 def test_aligned_ends_when_a_stream_ends() -> None:
     assert list(aligned([Scripted([], volts=1.0), Scripted([[0]], volts=2.0)])) == []
+
+
+# The +-10 V high speed calibration, as a stream's header shows it.
+TEN_VOLT_CALIBRATION = (
+    "PSlope 0.0003161327 NSlope -0.0003160849 Center 33523.62 Offset -10.59631"
+)
+
+
+def test_stream_writes_a_header_and_a_row_a_scan(
+    on_fake: FakeT7, capsys: pytest.CaptureFixture[str]
+) -> None:
+    on_fake.calibrate()
+    samples = [33524, 33523, 33524, 33523]
+    on_fake.stream_packets = [
+        stream_packet(0, samples, status=BURST_COMPLETE, additional=len(samples))
+    ]
+    assert main(["--host", "t7", "stream", "0", "15", "--rate", "1000"]) == 0
+    calibration = Calibration.from_bytes(bytes.fromhex(CALIBRATION_HEX))
+    ten = calibration.high_speed[0]
+    up, down = ten.volts(33524), ten.volts(33523)
+    assert capsys.readouterr().out.splitlines() == [
+        "# device: LabJack T7-Pro, serial 470035215, firmware 1.0299, hardware 1.35",
+        "# scan rate: 1000 Hz",
+        "# clock: internal",
+        "# resolution index: 0",
+        "# settling: 0 us",
+        "# samples per packet: 200",
+        f"# AIN0: +-10 V, high speed calibration {TEN_VOLT_CALIBRATION}",
+        f"# AIN15: +-10 V, high speed calibration {TEN_VOLT_CALIBRATION}",
+        "scan,AIN0,AIN15",
+        f"0,{up!r},{down!r}",
+        f"1,{up!r},{down!r}",
+    ]
+    assert stream_writes(on_fake)[-1] == (STREAM_ENABLE, (0, 0))
+
+
+def test_stream_names_an_external_clock(
+    on_fake: FakeT7, capsys: pytest.CaptureFixture[str]
+) -> None:
+    on_fake.calibrate()
+    on_fake.stream_packets = [stream_packet(0, [1], status=BURST_COMPLETE)]
+    arguments = ["stream", "0", "--rate", "10", "--external-clock", "4"]
+    assert main(["--host", "t7", *arguments]) == 0
+    assert "# clock: external on CIO3, divisor 4" in capsys.readouterr().out
+
+
+def test_stream_stops_after_scans(
+    on_fake: FakeT7, capsys: pytest.CaptureFixture[str]
+) -> None:
+    on_fake.calibrate()
+    on_fake.stream_packets = [stream_packet(0, [1, 2, 3])]
+    assert main(["--host", "t7", "stream", "0", "--rate", "100", "--scans", "2"]) == 0
+    rows = capsys.readouterr().out.splitlines()
+    assert [row.split(",")[0] for row in rows[-2:]] == ["0", "1"]
+    assert stream_writes(on_fake)[-1] == (STREAM_ENABLE, (0, 0))
+
+
+def test_stream_logs_skipped_scans_and_reads_on(
+    on_fake: FakeT7,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    on_fake.calibrate()
+    on_fake.stream_packets = [
+        stream_packet(0, [1, SEPARATOR, 3], status=AUTO_RECOVERY_END, additional=7)
+    ]
+    assert main(["--host", "t7", "stream", "0", "--rate", "100", "--scans", "2"]) == 0
+    rows = capsys.readouterr().out.splitlines()
+    assert [row.split(",")[0] for row in rows[-2:]] == ["0", "8"]
+    assert "7 scans skipped; the next is scan 8" in caplog.text
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, ScanOverlap])
+def test_stream_is_stopped_however_it_ends(
+    on_fake: FakeT7, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]
+) -> None:
+    on_fake.calibrate()
+
+    def interrupted(self: Stream) -> list[Scan]:
+        raise error("stream: overlap")
+
+    monkeypatch.setattr(Stream, "read", interrupted)
+    with pytest.raises(error):
+        main(["--host", "t7", "stream", "0", "--rate", "100"])
+    assert stream_writes(on_fake)[-1] == (STREAM_ENABLE, (0, 0))

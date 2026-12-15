@@ -247,6 +247,9 @@ firmware, the board numbering and the timeouts.
   `read-ain CHANNEL...`, volts as the device calibrates them;
   `calibration` prints the calibration constants from internal flash and
   `dump-calibration FILE` writes their 164 bytes to a new file;
+  `stream CHANNEL... --rate HZ` writes a stream to standard output as CSV,
+  scan number and volts per channel, after `#` lines with the settings
+  and calibration, and stops it at `--scans N`, Ctrl-C or an error;
   `stream-stop` stops a stream left running:
   `uv run labjack_t7 --serial 470035215 configure-ain 0 --resolution 12`,
   then `uv run labjack_t7 --serial 470035215 read-ain 0`

@@ -8,6 +8,8 @@
     labjack_t7 ... read-ain CHANNEL...
     labjack_t7 ... calibration
     labjack_t7 ... dump-calibration FILE
+    labjack_t7 ... stream CHANNEL... --rate HZ [--resolution N]
+                   [--settling US] [--scans N] [--external-clock DIVISOR]
     labjack_t7 ... stream-stop
 
 Sources: https://support.labjack.com/docs/14-3-0-analog-inputs-t7-t-series-datasheet
@@ -85,6 +87,13 @@ Until the clock starts, `read()` waits without limit.
 `aligned()` joins several devices' streams by scan number: a scan whose
 number one stream skipped is dropped from the others.
 
+`stream` writes a stream to standard output as CSV: `#` lines with the
+device, the settings and each channel's range and high speed
+calibration, then a row of column names, then a row a scan, its number
+and each channel's volts.  It stops the stream however it ends: after
+`--scans`, at Ctrl-C, or at an error.  SkippedScans is logged and the
+stream read on, so the scan numbers in the rows jump.
+
 # Testing
 
 .. include:: ../../docs/testing/labjack_t7.md
@@ -93,6 +102,7 @@ number one stream skipped is dropped from the others.
 
 import argparse
 import contextlib
+import csv
 import enum
 import logging
 import math
@@ -497,12 +507,15 @@ class Stream:
         self,
         device: "LabJackT7",
         config: StreamConfig,
+        *,
+        ranges: tuple[AinRange, ...],
         calibrations: tuple[AinCalibration, ...],
     ) -> None:
         self.device = device
         self.config = config
-        # The calibration each channel's samples convert by, in scan
-        # order.
+        # Each channel's range, and the calibration its samples convert
+        # by, in scan order.
+        self.ranges = ranges
         self.calibrations = calibrations
         self._decoder = ScanDecoder(len(config.channels))
         # An external clock may not have started: its packets are waited
@@ -825,7 +838,12 @@ class LabJackT7:
             closing.callback(self.backend.stop_stream)
             self.backend.start_stream(writes)
             closing.pop_all()
-        return Stream(self, config, tuple(by_range[each] for each in ranges))
+        return Stream(
+            self,
+            config,
+            ranges=tuple(ranges),
+            calibrations=tuple(by_range[each] for each in ranges),
+        )
 
 
 def connect(
@@ -900,6 +918,68 @@ def _dump_calibration(device: LabJackT7, args: argparse.Namespace) -> None:
     )
 
 
+def _stream_header(stream: Stream) -> list[str]:
+    """The comment lines a `stream` CSV starts with: the device, the
+    stream's settings and each channel's range and calibration."""
+    config = stream.config
+
+    def shown(value: float) -> str:
+        return formatted(DataType.FLOAT32, value)
+
+    clock = (
+        "internal"
+        if config.clock_divisor is None
+        else f"external on CIO3, divisor {config.clock_divisor}"
+    )
+    lines = [
+        f"device: {stream.device.identity()}",
+        f"scan rate: {shown(config.scan_rate_hz)} Hz",
+        f"clock: {clock}",
+        f"resolution index: {config.resolution_index}",
+        f"settling: {shown(config.settling_us)} us",
+        f"samples per packet: {config.packet_samples}",
+    ]
+    for channel, span, calibration in zip(
+        config.channels, stream.ranges, stream.calibrations, strict=True
+    ):
+        lines.append(
+            f"AIN{channel}: +-{span.value:g} V, high speed calibration"
+            f" PSlope {shown(calibration.p_slope)}"
+            f" NSlope {shown(calibration.n_slope)}"
+            f" Center {shown(calibration.center)}"
+            f" Offset {shown(calibration.offset)}"
+        )
+    return [f"# {line}" for line in lines]
+
+
+def _stream(device: LabJackT7, args: argparse.Namespace) -> None:
+    config = StreamConfig(
+        channels=tuple(args.channels),
+        scan_rate_hz=args.rate,
+        resolution_index=args.resolution,
+        settling_us=args.settling,
+        clock_divisor=args.external_clock,
+    )
+    written = 0
+    with device.start_stream(config) as stream:
+        print("\n".join(_stream_header(stream)))
+        out = csv.writer(sys.stdout, lineterminator="\n")
+        out.writerow(["scan", *(f"AIN{channel}" for channel in config.channels)])
+        while args.scans is None or written < args.scans:
+            try:
+                scans = stream.read()
+            except SkippedScans as skipped:
+                logger.warning("%s", skipped)
+                continue
+            if not scans:
+                break
+            if args.scans is not None:
+                scans = scans[: args.scans - written]
+            out.writerows([scan.number, *scan.volts] for scan in scans)
+            sys.stdout.flush()
+            written += len(scans)
+
+
 def _stream_stop(device: LabJackT7, args: argparse.Namespace) -> None:
     print("stopped" if device.stop_stream() else "no stream was running")
 
@@ -971,6 +1051,44 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("file", type=Path, metavar="FILE")
     verb.set_defaults(act=_dump_calibration)
+    verb = verbs.add_parser(
+        "stream", help="stream channels to standard output as CSV, V"
+    )
+    verb.add_argument("channels", nargs="+", type=int, metavar="CHANNEL")
+    verb.add_argument(
+        "--rate",
+        type=float,
+        required=True,
+        metavar="HZ",
+        help="scans a second; on an external clock, the rate it gives",
+    )
+    verb.add_argument(
+        "--resolution",
+        type=int,
+        default=0,
+        metavar="N",
+        help="stream resolution index, 0 (the default, 1) to 8",
+    )
+    verb.add_argument(
+        "--settling",
+        type=float,
+        default=0.0,
+        metavar="US",
+        help="settling, us, 0 (automatic) to 4400",
+    )
+    verb.add_argument(
+        "--scans",
+        type=int,
+        metavar="N",
+        help="stop after N scans; without it, at Ctrl-C",
+    )
+    verb.add_argument(
+        "--external-clock",
+        type=int,
+        metavar="DIVISOR",
+        help="scan on the clock on CIO3, a scan every DIVISOR pulses",
+    )
+    verb.set_defaults(act=_stream)
     verb = verbs.add_parser("stream-stop", help="stop a stream left running")
     verb.set_defaults(act=_stream_stop)
     args = parser.parse_args(argv)
