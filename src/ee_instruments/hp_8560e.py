@@ -224,6 +224,7 @@ be seen.  The manual has a preset clear them.
 import argparse
 import contextlib
 import dataclasses
+import hashlib
 import json
 import logging
 import os
@@ -2056,30 +2057,34 @@ def _checkphasenoise(args: argparse.Namespace) -> None:
     args.measured = None if args.danl is None else _read_danl(args.danl)
 
 
-def _read_danl(file: Path) -> danl.Danl:
+def _read_danl(file: Path) -> tuple[danl.Danl, MeasuredNoise]:
+    """A DANL file, and what says which it is."""
+    data = file.read_bytes()
     try:
-        return danl_file.parse(file.read_text(encoding="ascii"))
-    except ValueError as error:
+        measured = danl_file.parse(data.decode("ascii"))
+    except (UnicodeDecodeError, ValueError) as error:
         raise ValueError(f"{file}: {error}") from error
+    sha256 = hashlib.sha256(data).hexdigest()
+    return measured, MeasuredNoise(file=file.name, when=measured.when, sha256=sha256)
 
 
 def _analyzer_noise(
-    serial_number: str, file: Path | None, measured: danl.Danl | None
+    serial_number: str,
+    read: tuple[danl.Danl, MeasuredNoise] | None,
 ) -> tuple[AnalyzerNoise, MeasuredNoise | None]:
-    """`own_noise()` of a serial number, and with a DANL file its displayed
-    noise as measured, and what says so.  Raises ValueError for a file of
-    another serial number."""
+    """`own_noise()` of a serial number, and with a DANL file, as
+    `_read_danl()` read it, its displayed noise as measured, and what says
+    so.  Raises ValueError for a file of another serial number."""
     specified = own_noise(serial_number)
-    if file is None or measured is None:
+    if read is None:
         return specified, None
+    measured, which = read
     if measured.serial_number != serial_number:
         raise ValueError(
-            f"{file}: of serial number {measured.serial_number}, not {serial_number}"
+            f"{which.file}: of serial number {measured.serial_number}, not"
+            f" {serial_number}"
         )
-    return (
-        danl.analyzer_noise(specified, measured),
-        MeasuredNoise(file=file.name, when=measured.when),
-    )
+    return danl.analyzer_noise(specified, measured), which
 
 
 def _warn_uncovered(
@@ -2122,6 +2127,11 @@ def _warn_uncovered(
             )
 
 
+def _now() -> datetime:
+    """The time now, in the local zone, to the second, as a file has it."""
+    return datetime.now().astimezone().replace(microsecond=0)
+
+
 def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """Measure; print the carrier, how many points carry each flag, each
     spur, the cross-checks and the integrals asked for; write the run as JSON, and
@@ -2129,7 +2139,8 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     noise is the file's, refused unless of this analyzer."""
     _check_model(analyzer, "the band checked below 10 dB and the noise")
     serial_number = analyzer.serial_number()
-    noise, measured_noise = _analyzer_noise(serial_number, args.danl, args.measured)
+    when = _now()
+    noise, measured_noise = _analyzer_noise(serial_number, args.measured)
     settings = phase_noise.Settings(
         carrier_hz=args.carrier,
         min_offset_hz=args.min_offset,
@@ -2140,8 +2151,6 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         cross_check=args.cross_check,
     )
     identity, firmware = analyzer.identity(), analyzer.firmware_revision()
-    # To the second, as the file has it.
-    when = datetime.now().astimezone().replace(microsecond=0)
     measurement = phase_noise.measure(
         analyzer,
         noise,
@@ -2160,7 +2169,7 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     )
     if measured_noise is not None:
         print(f"the analyzer's displayed noise: {_noise_text(measured_noise)}")
-        _warn_uncovered(args.measured, measurement)
+        _warn_uncovered(args.measured[0], measurement)
     if measurement.attenuation_dB != 0:
         print(
             f"warning: {measurement.attenuation_dB} dB of attenuation, not 0:"
@@ -2251,7 +2260,7 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             run = phase_noise_file.parse(file.read_text(encoding="ascii"))
         except ValueError as error:
             raise ValueError(f"{file}: {error}") from error
-        noise, measured_noise = _analyzer_noise(run.serial_number, args.danl, measured)
+        noise, measured_noise = _analyzer_noise(run.serial_number, measured)
         if run.measured_noise != measured_noise:
             print(
                 f"{file}: flagged again with the displayed noise"
@@ -2264,7 +2273,7 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             except ValueError as error:
                 raise ValueError(f"{file}: {error}") from error
             run = dataclasses.replace(run, measured_noise=measured_noise)
-        _warn_uncovered(measured, run.measurement)
+        _warn_uncovered(None if measured is None else measured[0], run.measurement)
         if label is not None:
             run = dataclasses.replace(run, label=label)
         if args.integrate is not None:
@@ -2283,7 +2292,7 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             print(f"{file}: {text}")
             run = dataclasses.replace(run, integrals=integrated)
         runs.append(run)
-    noise, _ = _analyzer_noise(runs[0].serial_number, args.danl, measured)
+    noise, _ = _analyzer_noise(runs[0].serial_number, measured)
     phase_noise.plot(runs, picture, noise=noise)
 
 
@@ -2312,8 +2321,7 @@ def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
     _check_model(analyzer, "the band checked below 10 dB and the noise")
     serial_number = analyzer.serial_number()
     identity, firmware = analyzer.identity(), analyzer.firmware_revision()
-    # To the second, as the file has it.
-    when = datetime.now(UTC).replace(microsecond=0)
+    when = _now().astimezone(UTC)
     specified = own_noise(serial_number)
     bandwidths = tuple(
         sorted(set(args.rbws or danl.decade_bandwidths_hz(HP8560E, specified)))

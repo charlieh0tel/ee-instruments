@@ -8,7 +8,8 @@ The file is JSON, an object of:
     label         what was measured, a line of the user's text, or null
     measured_noise  null if the analyzer's own noise is the specified; else
                   the measured displayed noise it is of: file (the DANL
-                  file's name), date (when that was measured, ISO 8601)
+                  file's name), date (when that was measured, ISO 8601),
+                  sha256 (of the file's bytes, in hex)
     date          when it was measured, ISO 8601, to the second
     analyzer      identity (the model and options as the analyzer names
                   them), serial_number, firmware
@@ -176,6 +177,7 @@ def as_json(run: Run) -> str:
         and {
             "file": run.measured_noise.file,
             "date": run.measured_noise.when.isoformat(timespec="seconds"),
+            "sha256": run.measured_noise.sha256,
         },
         "date": run.when.isoformat(timespec="seconds"),
         "analyzer": {
@@ -393,11 +395,14 @@ def _parse_measured_noise(value: object) -> MeasuredNoise | None:
     if value is None:
         return None
     where = "measured_noise"
-    table = json_fields.table(value, where, ("file", "date"))
-    return MeasuredNoise(
-        file=json_fields.string(table, "file", where),
-        when=json_fields.timestamp(table, "date", where),
-    )
+    table = json_fields.table(value, where, ("file", "date", "sha256"))
+    file = json_fields.string(table, "file", where)
+    when = json_fields.timestamp(table, "date", where)
+    sha256 = json_fields.string(table, "sha256", where)
+    try:
+        return MeasuredNoise(file=file, when=when, sha256=sha256)
+    except ValueError as error:
+        raise ValueError(f"{where}: sha256: {error}") from error
 
 
 def _parse_integrals(value: object) -> Integrals | None:

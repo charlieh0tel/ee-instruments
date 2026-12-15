@@ -213,6 +213,7 @@ needs matplotlib, which is in the `plot` extra (`uv sync --extra plot`);
 import bisect
 import dataclasses
 import math
+import re
 import statistics
 import unicodedata
 from collections.abc import Sequence
@@ -282,6 +283,8 @@ CARRIER_MOVEMENT_FRACTION = 0.1
 # How far above the analyzer's own noise a reading is under 0.5 dB high, dB
 # (AN 270-2, p. 3).
 ANALYZER_MARGIN_DB = 10.0
+# A SHA-256 in hex, as `MeasuredNoise` has its file's.
+SHA256_PATTERN = r"[0-9a-f]{64}"
 # A discrete signal stands this far above the median of the trace points
 # around it, dB, taken over this many resolution bandwidths to each side.
 SPUR_CRITERION_DB = 10.0
@@ -972,9 +975,15 @@ class MeasuredNoise:
     """A measurement of the analyzer's displayed noise, as `danl` makes and
     `danl_file` saves one, that a run's analyzer noise is of."""
 
-    # The file's name, without its directory, and when it was measured.
+    # The file's name, without its directory, when it was measured, and
+    # the SHA-256 of its bytes, in hex: which file it is, edited or not.
     file: str
     when: datetime
+    sha256: str
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(SHA256_PATTERN, self.sha256):
+            raise ValueError(f"{self.sha256!r} is not a SHA-256 in hex")
 
     def __str__(self) -> str:
         return f"{self.file}, {self.when.isoformat(sep=' ', timespec='seconds')}"
