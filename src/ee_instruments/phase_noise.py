@@ -896,6 +896,7 @@ class Decade:
     resolution_bandwidth_hz: float
     video_bandwidth_hz: float
     reference_level_dBm: float
+    detector: Detector
     sweep_time_s: float
     # What is on each of its points for the decade's sake: the carrier
     # having moved.
@@ -1699,6 +1700,7 @@ def measure(
             resolution_bandwidth_hz=state.resolution_bandwidth_hz,
             video_bandwidth_hz=state.video_bandwidth_hz,
             reference_level_dBm=state.reference_level,
+            detector=state.detector,
             sweep_time_s=state.sweep_time_s,
             flags=frozenset({Flag.CARRIER_MOVED} if moved else ()),
             traces=tuple(traces),

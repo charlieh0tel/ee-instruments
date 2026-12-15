@@ -20,7 +20,7 @@ from ee_instruments.phase_noise import (
     Settings,
     Spur,
 )
-from ee_instruments.spectrum_analyzer import AmplitudeUnit, Trace
+from ee_instruments.spectrum_analyzer import AmplitudeUnit, Detector, Trace
 
 CARRIER = Carrier(frequency_hz=299999998.0, level_dBm=-11.2)
 
@@ -55,6 +55,7 @@ def run(
             resolution_bandwidth_hz=10.0,
             video_bandwidth_hz=1.0,
             reference_level_dBm=-31.2,
+            detector=Detector.SAMPLE,
             sweep_time_s=3.33,
             flags=frozenset(),
             traces=(
@@ -78,6 +79,7 @@ def run(
             resolution_bandwidth_hz=100.0,
             video_bandwidth_hz=10.0,
             reference_level_dBm=-31.2,
+            detector=Detector.SAMPLE,
             sweep_time_s=0.1 + 0.2,
             flags=frozenset({Flag.CARRIER_MOVED}),
             traces=(
@@ -229,6 +231,7 @@ def test_the_file_is_json_of_the_documented_keys_with_their_units() -> None:
         "resolution_bandwidth_hz": 100.0,
         "video_bandwidth_hz": 10.0,
         "reference_level_dBm": -31.2,
+        "detector": "sample",
         "sweep_time_s": 0.1 + 0.2,
         "flags": ["carrier-moved"],
         "traces": [
@@ -458,6 +461,10 @@ def changed(change: Callable[[dict[str, Any]], object]) -> str:
         (
             changed(lambda f: f["decades"][0].pop("sweep_time_s")),
             "decade 1 lacks sweep_time_s",
+        ),
+        (
+            changed(lambda f: f["decades"][1].update(detector="rms")),
+            "decade 2: detector: 'rms' is not a valid Detector",
         ),
         (
             changed(lambda f: f["cross_checks"][1].pop("difference_dB")),
