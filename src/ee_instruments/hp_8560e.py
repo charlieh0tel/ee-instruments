@@ -85,8 +85,9 @@ run, names them anew, and its `--integrate` integrates each between two
 offsets.
 
 `measure-danl` is `danl.measure()`: the displayed average noise, the input
-terminated, by the noise marker at each frequency of a grid and each
-reference level of another, less the attenuation, printed beside
+terminated, by the noise marker at each frequency of a grid, through
+each resolution bandwidth (unless told, `danl.decade_bandwidths_hz()`) and
+at each reference level, less the attenuation, printed beside
 `own_noise()`'s and written as a JSON file (`danl_file`), never over a
 file there.
 
@@ -2148,16 +2149,18 @@ def _levels(text: str) -> tuple[float, ...]:
     return tuple(float(level) for level in text.split(","))
 
 
+def _bandwidths(text: str) -> tuple[float, ...]:
+    """Frequencies separated by commas, as `10,1k`."""
+    return tuple(si_number(bandwidth) for bandwidth in text.split(","))
+
+
 def _checkdanl(args: argparse.Namespace) -> None:
-    """Refuse, before the analyzer is opened, a file there already and a
-    grid that is none; without --stop, stop at the highest frequency."""
+    """Refuse, before the analyzer is opened, a file there already.  The
+    grid is checked once the analyzer is open, before anything is set
+    (`danl.check()`): without --rbws its bandwidths are of the analyzer's
+    noise, by its serial number."""
     if args.file.exists():
         raise FileExistsError(f"{args.file}: there already, not written over")
-    if args.stop is None:
-        args.stop = danl.highest_hz(HP8560E, resolution_bandwidth_hz=args.rbw)
-    danl.grid(
-        start_hz=args.start, stop_hz=args.stop, points_per_decade=args.points_per_decade
-    )
 
 
 def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -2168,27 +2171,38 @@ def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
     identity, firmware = analyzer.identity(), analyzer.firmware_revision()
     # To the second, as the file has it.
     when = datetime.now(UTC).replace(microsecond=0)
+    specified = own_noise(serial_number)
+    bandwidths = tuple(
+        sorted(set(args.rbws or danl.decade_bandwidths_hz(HP8560E, specified)))
+    )
+    widest = bandwidths[-1]
     settings = danl.Settings(
-        start_hz=args.start,
-        stop_hz=args.stop,
+        start_hz=danl.least_start_hz(bandwidths) if args.start is None else args.start,
+        stop_hz=(
+            danl.highest_hz(HP8560E, resolution_bandwidth_hz=widest)
+            if args.stop is None
+            else args.stop
+        ),
         points_per_decade=args.points_per_decade,
-        resolution_bandwidth_hz=args.rbw,
+        resolution_bandwidths_hz=bandwidths,
         reference_levels_dBm=tuple(sorted(set(args.reference_levels))),
         attenuation_dB=args.attenuation,
     )
-    specified = own_noise(serial_number)
     levels = " ".join(f"{level:g}" for level in settings.reference_levels_dBm)
     print(f"dBm/Hz at reference levels {levels} dBm")
     points = []
     for point in danl.measure(analyzer, specified, settings):
-        readings = " ".join(
-            f"{BOUND_MARK if bounded else ''}{level:.2f}"
-            for level, bounded in zip(point.noise_dBm_Hz, point.bounded, strict=True)
-        )
-        print(
-            f"{point.frequency_hz:.1f} Hz: {readings},"
-            f" specified {specified.displayed_dBm_Hz(point.frequency_hz):.2f}"
-        )
+        for bandwidth_hz, row, bounds in zip(
+            bandwidths, point.noise_dBm_Hz, point.bounded, strict=True
+        ):
+            readings = " ".join(
+                f"{BOUND_MARK if bounded else ''}{level:.2f}"
+                for level, bounded in zip(row, bounds, strict=True)
+            )
+            print(
+                f"{point.frequency_hz:.1f} Hz, {bandwidth_hz:g} Hz RBW: {readings},"
+                f" specified {specified.displayed_dBm_Hz(point.frequency_hz):.2f}"
+            )
         points.append(point)
     measured = danl.Danl(
         when=when,
@@ -2688,23 +2702,24 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser(
         "measure-danl",
         help="preset, measure the displayed average noise level, the input"
-        " terminated, by the noise marker at each frequency of a grid, print"
+        " terminated, by the noise marker at each frequency of a grid, through"
+        " each resolution bandwidth and at each reference level, print"
         " it beside the specification's and write it as JSON",
     )
     verb.add_argument("file", type=Path, help="the measurement, JSON; not written over")
     verb.add_argument(
         "--start",
         type=si_number,
-        default=danl.DEFAULT_START_HZ,
         metavar="HZ",
-        help="default %(default)g",
+        help=f"default {danl.DEFAULT_START_HZ:g}, or a span of the widest"
+        " bandwidth if that is more",
     )
     verb.add_argument(
         "--stop",
         type=si_number,
         metavar="HZ",
         help="default: the highest a sweep about it fits within, 2.9 GHz less"
-        " half the span",
+        " half the widest span",
     )
     verb.add_argument(
         "--points-per-decade",
@@ -2714,12 +2729,12 @@ def main(argv: list[str] | None = None) -> int:
         help="default %(default)s",
     )
     verb.add_argument(
-        "--rbw",
-        type=si_number,
-        default=danl.DEFAULT_RESOLUTION_BANDWIDTH_HZ,
-        metavar="HZ",
-        help="the span is"
-        f" {danl.SPAN_PER_RESOLUTION_BANDWIDTH:g} times it (default %(default)g)",
+        "--rbws",
+        type=_bandwidths,
+        metavar="HZ,...",
+        help="each frequency is measured through each, in a span"
+        f" {danl.SPAN_PER_RESOLUTION_BANDWIDTH:g} times it (default: those"
+        " measure-phase-noise sweeps its decades with)",
     )
     verb.add_argument(
         "--reference-levels",
