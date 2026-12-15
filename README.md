@@ -364,6 +364,8 @@ trigger window is derived, what was verified on the scope) and
     `--cross-check` prints the analyzer's own noise marker beside it in each
     decade; `--label TEXT` says what is measured; `--csv FILE` writes the
     points as CSV too; `--plot FILE` (a PNG or an SVG; the `plot` extra);
+    an output that is the `--danl` file or another output (by its path or
+    as a link to it) is refused before the analyzer is opened;
     `--danl FILE`, a `measure-danl` file of the same analyzer, puts its
     displayed noise in place of the specified for the analyzer-noise flag
     and the plot: for each decade, through its own resolution bandwidth
@@ -385,7 +387,7 @@ trigger window is derived, what was verified on the scope) and
     HIGH_HZ` integrates each between two offsets; `--danl FILE`, as
     above, and a run whose file has another displayed noise (or, without
     `--danl`, a measured one) is reduced again with this one, which stderr
-    says:
+    says; a plot that is one of the files it reads is refused:
     `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`
   - `measure-danl FILE`, the input terminated, presets and reads the
     noise marker, in 1 Hz, at each frequency of a grid (`--start HZ`,

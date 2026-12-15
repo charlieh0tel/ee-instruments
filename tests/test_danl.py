@@ -1056,3 +1056,57 @@ def test_plot_phase_noise_without_a_danl_reduces_a_measured_run_with_the_specifi
     assert "the analyzer's specified displayed noise, at 10 dB" in picture.read_text(
         encoding="utf-8"
     )
+
+
+@pytest.mark.parametrize("link", ["same", "symbolic", "hard"])
+@pytest.mark.parametrize("output", ["--csv", "--plot", "file"])
+def test_an_output_that_is_the_danl_file_is_refused_before_the_analyzer_is_opened(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, link: str, output: str
+) -> None:
+    danl_path = write_danl(tmp_path / "danl.svg", measured_at((290e6, -170.0)))
+    kept = danl_path.read_text(encoding="ascii")
+    other = tmp_path / "other.svg"
+    if link == "same":
+        other = tmp_path / "sub" / ".." / "danl.svg"
+    elif link == "symbolic":
+        other.symlink_to(danl_path)
+    else:
+        other.hardlink_to(danl_path)
+    run_path = other if output == "file" else tmp_path / "run.json"
+    argv = ["measure-phase-noise", str(run_path), "--carrier", "300M"]
+    if output != "file":
+        argv += [output, str(other)]
+    resource = FakeSource()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match="the same file as .*danl.svg, not written"):
+        hp_8560e.main([*argv, "--danl", str(danl_path)])
+    assert not resource.written
+    assert danl_path.read_text(encoding="ascii") == kept
+
+
+def test_two_outputs_that_are_one_file_are_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run_path = tmp_path / "run.json"
+    with pytest.raises(ValueError, match="the same file as .*run.json, not written"):
+        phase_noise_cli(
+            monkeypatch, str(run_path), "--carrier", "300M", "--csv", str(run_path)
+        )
+
+
+@pytest.mark.parametrize("input_", ["run", "danl"])
+def test_a_plot_that_is_one_of_its_inputs_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, input_: str
+) -> None:
+    danl_path = write_danl(tmp_path / "danl.svg", measured_at((290e6, -170.0)))
+    run_path = tmp_path / "run.svg"
+    phase_noise_verb(monkeypatch, run_path)
+    kept = run_path.read_text(encoding="ascii")
+    picture = tmp_path / "link.svg"
+    picture.symlink_to(run_path if input_ == "run" else danl_path)
+    plot = ["plot-phase-noise", str(run_path), str(picture), "--danl", str(danl_path)]
+    with pytest.raises(ValueError, match="the same file as"):
+        hp_8560e.main(plot)
+    assert run_path.read_text(encoding="ascii") == kept
