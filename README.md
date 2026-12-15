@@ -413,7 +413,8 @@ trigger window is derived, what was verified on the scope) and
     reading, and writes it as JSON (`noise_floor_file`) naming the run
     and its date, not over a file there.  A run of another analyzer, or
     an analyzer other than an 8560E, is refused.  It presets the analyzer
-    again after, also after a failure or Ctrl-C.  A floor in the display's bottom division, clipped, is kept
+    again after, also after a failure or Ctrl-C.  A floor with a trace
+    point it averages in the display's bottom division, clipped, is kept
     as a bound, the floor at or below it: printed after `<=`, `bounded` in
     the file, and with `--floor` a point flagged against it is flagged
     `analyzer-bound` too.  Below 10 dB of attenuation the band is swept
