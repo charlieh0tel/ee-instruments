@@ -372,11 +372,14 @@ trigger window is derived, what was verified on the scope) and
     `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`
   - `measure-danl FILE`, the input terminated, presets and reads the
     noise marker, in 1 Hz, at each frequency of a grid (`--start HZ`,
-    100 kHz; `--stop HZ`, the top of the band; `--points-per-decade N`,
-    10) and each reference level of another (`--reference-levels
-    DBM,...`, -60,-50,-40,-30,-20,-10), each in a sweep 100 resolution
-    bandwidths wide about the frequency with the sample detector
-    (`--rbw HZ`, 1 kHz); it prints each frequency's readings, less the
+    100 kHz or a span of the widest bandwidth; `--stop HZ`, the top of
+    the band less half that span; `--points-per-decade N`, 10), through
+    each resolution bandwidth (`--rbws HZ,...`, those
+    `measure-phase-noise` sweeps its decades with: 10, 100, 300, 3k and
+    30k) and at each reference level (`--reference-levels DBM,...`,
+    -60,-50,-40,-30,-20,-10), each in a sweep 100 resolution bandwidths
+    wide about the frequency with the sample detector; it prints each
+    frequency's readings by bandwidth, less the
     attenuation (`--attenuation DB`, 0), beside the specified displayed
     noise, and writes the table as JSON (`danl_file`), not over a file
     there.  A reading in the display's bottom division, clipped, is

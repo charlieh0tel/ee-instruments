@@ -1,12 +1,13 @@
 """A spectrum analyzer's displayed average noise level (DANL), measured
 with its input terminated: its own noise, in dBm in 1 Hz with no
-attenuation, at each frequency of a grid it is tuned to and at each of a
-grid of reference levels.
+attenuation, at each frequency of a grid it is tuned to, through each of
+a set of resolution bandwidths and at each of a grid of reference levels.
 
 # Method
 
-`measure()` presets the analyzer and, at each frequency of `grid()` and
-each reference level, the lowest first, takes a sweep of
+`measure()` presets the analyzer and, at each frequency of `grid()`,
+each resolution bandwidth and each reference level, the lowest first,
+takes a sweep of
 `SPAN_PER_RESOLUTION_BANDWIDTH` resolution bandwidths centered on it with
 the sample detector, a video bandwidth a
 `phase_noise.RESOLUTION_PER_VIDEO_BANDWIDTH`th of the resolution
@@ -44,8 +45,9 @@ can say the input is terminated.
 `danl_file` writes a `Danl` as a JSON file and reads it back.
 """
 
+import itertools
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -62,13 +64,12 @@ from ee_instruments.spectrum_analyzer import (
 # The span swept about each frequency, in resolution bandwidths: the 33
 # trace points of 601 an 8560E's noise marker averages span 5 of them.
 SPAN_PER_RESOLUTION_BANDWIDTH = 100.0
-# The grid's least frequency, unless told: a span of 1 kHz bandwidths
-# about it is clear of 0 Hz, where the first LO's feedthrough is.
+# The grid's least frequency, unless told, for bandwidths to 1 kHz: a span
+# of 1 kHz bandwidths about it is clear of 0 Hz, where the first LO's
+# feedthrough is.  For wider ones it is a span of the widest
+# (`least_start_hz()`).
 DEFAULT_START_HZ = 100e3
 DEFAULT_POINTS_PER_DECADE = 10
-# The resolution bandwidth, unless told: a filter the video bandwidth
-# smooths a trace through (`phase_noise.AnalyzerNoise.filters`).
-DEFAULT_RESOLUTION_BANDWIDTH_HZ = 1e3
 # The reference levels, unless told, dBm: about those a run of `phase_noise`
 # is at, a carrier's level less `phase_noise.CARRIER_OFFSCREEN_DB` (-30 dBm
 # for a carrier of -10 dBm), and below.  At -60 dBm, 0 dB and 1 kHz, the
@@ -89,8 +90,9 @@ class Settings:
     start_hz: float
     stop_hz: float
     points_per_decade: int
-    resolution_bandwidth_hz: float
-    # Each frequency is measured at each, by rising level, dBm.
+    # Each frequency is measured through each, by rising bandwidth, Hz, and
+    # at each reference level, by rising level, dBm.
+    resolution_bandwidths_hz: tuple[float, ...]
     reference_levels_dBm: tuple[float, ...]
     attenuation_dB: int
 
@@ -102,20 +104,22 @@ class Point:
     # Where the analyzer was tuned.
     frequency_hz: float
     # The noise marker's reading less the attenuation, dBm in 1 Hz with
-    # none, at each of the settings' reference levels, in their order.
-    noise_dBm_Hz: tuple[float, ...]
+    # none, through each of the settings' resolution bandwidths, in their
+    # order, at each of their reference levels, in theirs.
+    noise_dBm_Hz: tuple[tuple[float, ...], ...]
     # For each, whether it is a bound, the noise at or below it: the
     # reading was in the display's bottom division, clipped.
-    bounded: tuple[bool, ...]
+    bounded: tuple[tuple[bool, ...], ...]
 
 
 @dataclass(frozen=True, kw_only=True)
 class Danl:
     """A measurement with what made it: what `danl_file` saves.  Raises
-    ValueError for no points or no reference level, a frequency not above
-    0, points not by rising frequency or reference levels not rising, a
-    point without a level and a bound's flag for each reference level, or a
-    level that is not finite."""
+    ValueError for no points, no resolution bandwidth or no reference
+    level, a frequency or a bandwidth not above 0, points, bandwidths or
+    reference levels not rising, a point without a level and a bound's flag
+    for each bandwidth and reference level, or a level that is not
+    finite."""
 
     when: datetime
     # The analyzer's model and options as it names them, its serial number
@@ -136,6 +140,16 @@ class Danl:
                 raise ValueError(
                     f"reference level {level} dBm after {lower}: not rising"
                 )
+        bandwidths = self.settings.resolution_bandwidths_hz
+        if not bandwidths:
+            raise ValueError("a DANL has a resolution bandwidth")
+        if bandwidths[0] <= 0:
+            raise ValueError(f"resolution bandwidth {bandwidths[0]} Hz not above 0")
+        for lower, bandwidth in zip(bandwidths, bandwidths[1:], strict=False):
+            if not lower < bandwidth:
+                raise ValueError(
+                    f"resolution bandwidth {bandwidth} Hz after {lower}: not rising"
+                )
         if not self.points:
             raise ValueError("a DANL has a point")
         if self.points[0].frequency_hz <= 0:
@@ -146,21 +160,21 @@ class Danl:
                     f"frequency {point.frequency_hz} Hz after {before.frequency_hz}:"
                     " not by rising frequency"
                 )
+        shape = (len(bandwidths), len(levels))
         for point in self.points:
-            if len(point.noise_dBm_Hz) != len(levels):
-                raise ValueError(
-                    f"{len(point.noise_dBm_Hz)} levels at {point.frequency_hz} Hz,"
-                    f" not one for each of {len(levels)} reference levels"
-                )
-            if len(point.bounded) != len(levels):
-                raise ValueError(
-                    f"{len(point.bounded)} bounds' flags at {point.frequency_hz} Hz,"
-                    f" not one for each of {len(levels)} reference levels"
-                )
-            if not all(map(math.isfinite, point.noise_dBm_Hz)):
-                raise ValueError(
-                    f"noise {point.noise_dBm_Hz} at {point.frequency_hz} Hz not finite"
-                )
+            at = f"at {point.frequency_hz} Hz"
+            for name, table in (
+                ("levels", point.noise_dBm_Hz),
+                ("bounds' flags", point.bounded),
+            ):
+                found = (len(table), *{len(row) for row in table})
+                if found != shape:
+                    raise ValueError(
+                        f"{name} {at} not one for each of {shape[0]} resolution"
+                        f" bandwidths and {shape[1]} reference levels"
+                    )
+            if not all(map(math.isfinite, itertools.chain(*point.noise_dBm_Hz))):
+                raise ValueError(f"noise {point.noise_dBm_Hz} {at} not finite")
 
 
 def grid(*, start_hz: float, stop_hz: float, points_per_decade: int) -> list[float]:
@@ -184,11 +198,14 @@ def grid(*, start_hz: float, stop_hz: float, points_per_decade: int) -> list[flo
 
 
 def sweep(
-    frequency_hz: float, settings: Settings, *, reference_level_dBm: float
+    frequency_hz: float,
+    settings: Settings,
+    *,
+    bandwidth_hz: float,
+    reference_level_dBm: float,
 ) -> Sweep:
-    """The sweep the noise at a frequency is read in, at a reference
-    level."""
-    bandwidth_hz = settings.resolution_bandwidth_hz
+    """The sweep the noise at a frequency is read in, through a resolution
+    bandwidth and at a reference level."""
     return Sweep(
         frequency=CenterSpan(
             center_hz=frequency_hz,
@@ -208,6 +225,34 @@ def highest_hz(
     """The highest frequency whose sweep a model of analyzer has."""
     span_hz = resolution_bandwidth_hz * SPAN_PER_RESOLUTION_BANDWIDTH
     return model.FREQUENCY_RANGE_HZ[1] - span_hz / 2
+
+
+def least_start_hz(bandwidths_hz: Sequence[float]) -> float:
+    """The least frequency, unless told, whose sweep through the widest
+    of the bandwidths is clear of 0 Hz: `DEFAULT_START_HZ`, or a span of the
+    widest, the sweep's lower end half a span above 0 Hz."""
+    return max(DEFAULT_START_HZ, max(bandwidths_hz) * SPAN_PER_RESOLUTION_BANDWIDTH)
+
+
+def decade_bandwidths_hz(
+    model: type[SpectrumAnalyzer], noise: AnalyzerNoise
+) -> tuple[float, ...]:
+    """The resolution bandwidths `phase_noise` sweeps its decades with,
+    from `phase_noise.MIN_OFFSET_HZ` to `phase_noise.MAX_OFFSET_HZ`, by
+    rising bandwidth."""
+    return tuple(
+        sorted(
+            {
+                phase_noise.resolution_bandwidth_hz(
+                    decade_hz, bandwidths_hz=model.RESOLUTION_BANDWIDTHS_HZ, noise=noise
+                )
+                for decade_hz in phase_noise.decades(
+                    min_offset_hz=phase_noise.MIN_OFFSET_HZ,
+                    max_offset_hz=phase_noise.MAX_OFFSET_HZ,
+                )
+            }
+        )
+    )
 
 
 def displayed_dBm(
@@ -232,17 +277,24 @@ def check(analyzer: SpectrumAnalyzer, settings: Settings) -> None:
     if settings.attenuation_dB < phase_noise.MIN_ATTENUATION_DB:
         analyzer.check_sweep(phase_noise.band_sweep(analyzer))
     for frequency_hz in _frequencies(settings):
-        for level in settings.reference_levels_dBm:
-            analyzer.check_sweep(
-                sweep(frequency_hz, settings, reference_level_dBm=level)
-            )
+        for bandwidth_hz in settings.resolution_bandwidths_hz:
+            for level in settings.reference_levels_dBm:
+                analyzer.check_sweep(
+                    sweep(
+                        frequency_hz,
+                        settings,
+                        bandwidth_hz=bandwidth_hz,
+                        reference_level_dBm=level,
+                    )
+                )
 
 
 def measure(
     analyzer: SpectrumAnalyzer, noise: AnalyzerNoise, settings: Settings
 ) -> Iterator[Point]:
     """Preset the analyzer and measure its noise at each frequency of the
-    grid and each reference level, a point a frequency as it is read; the
+    grid, through each resolution bandwidth and at each reference level, a
+    point a frequency as it is read; the
     analyzer is left as the last sweep set it, in single sweep.  Raises
     ValueError, before anything is sent, for what `check()` refuses; after
     the preset, before the attenuation is set, for one below
@@ -255,15 +307,19 @@ def measure(
         phase_noise.check_band(analyzer, settings.attenuation_dB)
     for frequency_hz in _frequencies(settings):
         readings = [
-            _read(analyzer, noise, settings, frequency_hz, level)
-            for level in settings.reference_levels_dBm
+            [
+                _read(analyzer, noise, settings, frequency_hz, bandwidth_hz, level)
+                for level in settings.reference_levels_dBm
+            ]
+            for bandwidth_hz in settings.resolution_bandwidths_hz
         ]
         yield Point(
             frequency_hz=frequency_hz,
             noise_dBm_Hz=tuple(
-                level - settings.attenuation_dB for level, _ in readings
+                tuple(level - settings.attenuation_dB for level, _ in row)
+                for row in readings
             ),
-            bounded=tuple(bounded for _, bounded in readings),
+            bounded=tuple(tuple(bounded for _, bounded in row) for row in readings),
         )
 
 
@@ -272,13 +328,20 @@ def _read(
     noise: AnalyzerNoise,
     settings: Settings,
     frequency_hz: float,
+    bandwidth_hz: float,
     reference_level_dBm: float,
 ) -> tuple[float, bool]:
     """The noise marker at a frequency and a reference level, dBm in 1 Hz,
     and whether it is a bound: for a reading in the display's bottom
     division, the division's top with the marker's corrections."""
     phase_noise.take(
-        analyzer, sweep(frequency_hz, settings, reference_level_dBm=reference_level_dBm)
+        analyzer,
+        sweep(
+            frequency_hz,
+            settings,
+            bandwidth_hz=bandwidth_hz,
+            reference_level_dBm=reference_level_dBm,
+        ),
     )
     marker = analyzer.read_noise_marker(frequency_hz=frequency_hz)
     if marker.unit is not AmplitudeUnit.DBM:
@@ -286,7 +349,7 @@ def _read(
     shown = displayed_dBm(
         marker.amplitude,
         noise=noise,
-        resolution_bandwidth_hz=settings.resolution_bandwidth_hz,
+        resolution_bandwidth_hz=bandwidth_hz,
     )
     bottom = noise.bottom_dBm(reference_level_dBm)
     if shown <= bottom:
