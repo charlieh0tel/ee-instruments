@@ -156,6 +156,12 @@ at behind the bench's gateway.
 Manuals are in [third_party/](third_party/); see its
 [NOTICE](third_party/NOTICE) for sources and licensing.
 
+Instruments' calibration backups are in [cal_backups/](cal_backups/).
+Analyzers' noise surveys, `hp_8560e measure-danl` files, are in
+[noise_floors/](noise_floors/), named
+`<model>_SN<serial>_<yyyymmdd>_danl.json`, as
+`8560E_SN3517A01898_20261215_danl.json`.
+
 ## Commands
 
 Each command is a module with a `main`.  `uv run COMMAND --help` lists its
@@ -467,7 +473,7 @@ trigger window is derived, what was verified on the scope) and
     attenuation
     the band is swept first, and refused if anything in it would be
     above -10 dBm at the mixer:
-    `uv run hp_8560e measure-danl danl.json`
+    `uv run hp_8560e measure-danl noise_floors/8560E_SN<serial>_<yyyymmdd>_danl.json`
   - `measure-flatness --siggen NAME --sensor FILE` reads the
     configuration memory, measures the flatness at the 8560E's 88
     frequencies (2 MHz to 2.89 GHz) against a 436A through a power
