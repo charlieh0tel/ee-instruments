@@ -9,11 +9,13 @@ The file is JSON, an object of:
     analyzer    identity (the model and options as the analyzer names
                 them), serial_number, firmware
     settings    what was asked: start_hz, stop_hz, points_per_decade,
-                resolution_bandwidth_hz, reference_level_dBm,
-                attenuation_dB
+                resolution_bandwidth_hz, reference_levels_dBm (a list, by
+                rising level), attenuation_dB
     points      by rising frequency, a point a line: frequency_hz (where
-                the analyzer was tuned), noise_dBm_Hz (the noise marker's
-                reading less the attenuation: dBm in 1 Hz with none)
+                the analyzer was tuned), noise_dBm_Hz (a list, the noise
+                marker's reading less the attenuation, dBm in 1 Hz with
+                none, at each of reference_levels_dBm in its order): a
+                table of frequency by reference level
 
 `as_json()` writes a `danl.Danl` and `parse()` reads one back, the same.
 It refuses a file that is not of this form: a key missing or one too
@@ -22,6 +24,7 @@ refuses.
 """
 
 from datetime import datetime
+from typing import Any
 
 from ee_instruments import json_fields
 from ee_instruments.danl import Danl, Point, Settings
@@ -37,7 +40,7 @@ SETTINGS_KEYS = (
     "stop_hz",
     "points_per_decade",
     "resolution_bandwidth_hz",
-    "reference_level_dBm",
+    "reference_levels_dBm",
     "attenuation_dB",
 )
 POINT_KEYS = ("frequency_hz", "noise_dBm_Hz")
@@ -60,7 +63,7 @@ def as_json(measured: Danl) -> str:
             "stop_hz": settings.stop_hz,
             "points_per_decade": settings.points_per_decade,
             "resolution_bandwidth_hz": settings.resolution_bandwidth_hz,
-            "reference_level_dBm": settings.reference_level_dBm,
+            "reference_levels_dBm": list(settings.reference_levels_dBm),
             "attenuation_dB": settings.attenuation_dB,
         },
     }
@@ -71,11 +74,23 @@ def as_json(measured: Danl) -> str:
     points = ",\n".join(
         "  "
         + json_fields.dumps(
-            {"frequency_hz": point.frequency_hz, "noise_dBm_Hz": point.noise_dBm_Hz}
+            {
+                "frequency_hz": point.frequency_hz,
+                "noise_dBm_Hz": list(point.noise_dBm_Hz),
+            }
         )
         for point in measured.points
     )
     return "\n".join(["{", *lines, ' "points": [', points, " ]", "}"]) + "\n"
+
+
+def _numbers(table: dict[str, Any], key: str, where: str) -> tuple[float, ...]:
+    """`table[key]`, a list of finite numbers."""
+    name = f"{where}: {key}"
+    return tuple(
+        json_fields.finite(value, f"{name} {at}")
+        for at, value in enumerate(json_fields.rows(table.get(key), name), start=1)
+    )
 
 
 def _parse_settings(value: object) -> Settings:
@@ -88,7 +103,7 @@ def _parse_settings(value: object) -> Settings:
         resolution_bandwidth_hz=json_fields.number(
             table, "resolution_bandwidth_hz", where
         ),
-        reference_level_dBm=json_fields.number(table, "reference_level_dBm", where),
+        reference_levels_dBm=_numbers(table, "reference_levels_dBm", where),
         attenuation_dB=json_fields.whole(table, "attenuation_dB", where),
     )
 
@@ -97,7 +112,7 @@ def _parse_point(value: object, where: str) -> Point:
     table = json_fields.table(value, where, POINT_KEYS)
     return Point(
         frequency_hz=json_fields.number(table, "frequency_hz", where),
-        noise_dBm_Hz=json_fields.number(table, "noise_dBm_Hz", where),
+        noise_dBm_Hz=_numbers(table, "noise_dBm_Hz", where),
     )
 
 

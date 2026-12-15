@@ -369,12 +369,14 @@ trigger window is derived, what was verified on the scope) and
   - `measure-danl FILE`, the input terminated, presets and reads the
     noise marker, in 1 Hz, at each frequency of a grid (`--start HZ`,
     100 kHz; `--stop HZ`, the top of the band; `--points-per-decade N`,
-    10), each in a sweep 100 resolution bandwidths wide about it with
-    the sample detector (`--rbw HZ`, 1 kHz; `--reference-level DBM`,
-    -60); it prints each, less the attenuation (`--attenuation DB`, 0),
-    beside the specified displayed noise, and writes them as JSON
-    (`danl_file`), not over a file there.  A reading in the display's
-    bottom division is refused, clipped.  Below 10 dB of attenuation
+    10) and each reference level of another (`--reference-levels
+    DBM,...`, -60,-50,-40,-30,-20,-10), each in a sweep 100 resolution
+    bandwidths wide about the frequency with the sample detector
+    (`--rbw HZ`, 1 kHz); it prints each frequency's readings, less the
+    attenuation (`--attenuation DB`, 0), beside the specified displayed
+    noise, and writes the table as JSON (`danl_file`), not over a file
+    there.  A reading in the display's bottom division is refused,
+    clipped, and ends the run.  Below 10 dB of attenuation
     the band is swept first, and refused if anything in it would be
     above -10 dBm at the mixer:
     `uv run hp_8560e measure-danl danl.json`
