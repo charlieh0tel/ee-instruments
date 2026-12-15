@@ -659,11 +659,11 @@ class Decade:
     offset_hz: float
     # As found just before it: what it was tuned from and is against.
     carrier: Carrier
-    # As set.
+    # As the analyzer had them after the sweep was set: what was asked,
+    # unless it lowered or rounded one, and the sweep time it coupled.
     resolution_bandwidth_hz: float
     video_bandwidth_hz: float
     reference_level_dBm: float
-    # As the analyzer had it, coupled.
     sweep_time_s: float
     # What is on each of its points for the decade's sake: the carrier
     # having moved.
@@ -1361,8 +1361,9 @@ def measure(
             attenuation_dB=fixed,
         )
         take(analyzer, sweep)
-        assert sweep.video_bandwidth_hz is not None
-        sweep_time_s = analyzer.sweep().sweep_time_s
+        state = analyzer.sweep()
+        if state.unit is not AmplitudeUnit.DBM:
+            raise ValueError(f"the analyzer reads in {state.unit}, not dBm")
         traces = [analyzer.trace()]
         for _ in range(1, noise.sweeps(bandwidth_hz)):
             analyzer.take_sweep()
@@ -1371,10 +1372,10 @@ def measure(
         decade = Decade(
             offset_hz=decade_hz,
             carrier=carrier,
-            resolution_bandwidth_hz=bandwidth_hz,
-            video_bandwidth_hz=sweep.video_bandwidth_hz,
-            reference_level_dBm=reference_level,
-            sweep_time_s=sweep_time_s,
+            resolution_bandwidth_hz=state.resolution_bandwidth_hz,
+            video_bandwidth_hz=state.video_bandwidth_hz,
+            reference_level_dBm=state.reference_level,
+            sweep_time_s=state.sweep_time_s,
             flags=frozenset({Flag.CARRIER_MOVED} if moved else ()),
             traces=tuple(traces),
         )
