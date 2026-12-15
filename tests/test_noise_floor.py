@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import matplotlib.axes
 import pytest
 import pyvisa
 from fake_scpi import FakeManager
@@ -729,3 +730,29 @@ def test_the_plots_analyzer_line_is_the_floor_and_marks_its_bounds(
     argv = ["plot-phase-noise", str(run_path), str(again), "--floor"]
     assert hp_8560e.main([*argv, str(unbounded)]) == 0
     assert "a bound, at or below it" not in again.read_text(encoding="utf-8")
+
+
+def test_the_plots_limits_take_in_a_floor_below_the_analyzers_own_noise(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_path: Path
+) -> None:
+    """A floor far below the sidebands, which the analyzer's own noise is
+    at: its line and bounds are on the plot still."""
+    run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
+    floor = floor_of(run_path, run.measurement.points, -300.0, bounded=True)
+    limits: list[tuple[float, float]] = []
+    set_ylim = matplotlib.axes.Axes.set_ylim
+
+    def record(self: matplotlib.axes.Axes, *args: Any, **kwargs: Any) -> Any:
+        # The plot's own call, the limits alone; matplotlib's have keywords.
+        if not kwargs:
+            limits.append(args)
+        return set_ylim(self, *args, **kwargs)
+
+    monkeypatch.setattr(matplotlib.axes.Axes, "set_ylim", record)
+    flagged, _ = noise_floor.flag(run, floor, NOISE)
+    assert min(p.analyzer_dBc_Hz for p in flagged.measurement.points) > -300.0
+    phase_noise.plot(
+        [flagged], tmp_path / "plot.svg", noise=NOISE, floor=floor.plotted("f.json")
+    )
+    [(low, _)] = limits
+    assert low <= -300.0
