@@ -10,6 +10,7 @@ empty; the others take its name whole, as `what`.
 import functools
 import json
 import math
+from datetime import datetime
 from typing import Any
 
 # JSON text of a value; a number that is not finite is refused, as JSON has
@@ -98,6 +99,20 @@ def string(table: dict[str, Any], key: str, where: str = "") -> str:
     if not isinstance(value, str):
         raise ValueError(f"{_name(where, key)} is not a string: {value!r}")
     return value
+
+
+def timestamp(table: dict[str, Any], key: str, where: str = "") -> datetime:
+    """`table[key]`, an ISO 8601 date and time with its offset from UTC: one
+    without is refused, as it says no instant."""
+    name = _name(where, key)
+    text = string(table, key, where)
+    try:
+        when = datetime.fromisoformat(text)
+    except ValueError as error:
+        raise ValueError(f"{name}: {error}") from error
+    if when.utcoffset() is None:
+        raise ValueError(f"{name}: {when.isoformat()} has no offset from UTC")
+    return when
 
 
 def optional_string(table: dict[str, Any], key: str, where: str = "") -> str | None:

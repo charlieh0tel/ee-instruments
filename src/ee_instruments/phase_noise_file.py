@@ -58,7 +58,6 @@ The file is ASCII: a label's other characters are written as JSON's
 escapes, and read back as they were.
 """
 
-from datetime import datetime
 from typing import Any
 
 from ee_instruments import json_fields
@@ -447,10 +446,7 @@ def parse(text: str) -> Run:
             "integrals",
         ),
     )
-    try:
-        when = datetime.fromisoformat(json_fields.string(file, "date"))
-    except ValueError as error:
-        raise ValueError(f"date: {error}") from error
+    when = json_fields.timestamp(file, "date")
     label = None
     if file["label"] is not None:
         label = json_fields.string(file, "label")
