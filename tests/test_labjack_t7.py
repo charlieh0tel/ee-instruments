@@ -500,14 +500,51 @@ def test_a_stream_that_ends_reads_no_more(calibrated: FakeT7, t7: LabJackT7) -> 
         assert stream.read() == []
 
 
-def test_a_stream_that_sends_nothing_times_out(
+def test_a_stream_that_sends_nothing_times_out_stopped(
     calibrated: FakeT7, t7: LabJackT7
 ) -> None:
-    with (
-        t7.start_stream(StreamConfig(channels=(0,), scan_rate_hz=1000)) as stream,
-        pytest.raises(TimeoutError, match="stream"),
-    ):
-        stream.read()
+    with t7.start_stream(StreamConfig(channels=(0,), scan_rate_hz=1000)) as stream:
+        with pytest.raises(TimeoutError, match="stream: no reply in 1.1 s"):
+            stream.read()
+        assert not stream.running
+        assert not calibrated.streaming
+        assert stream_writes(calibrated)[-1] == (STREAM_ENABLE, (0, 0))
+    assert stream_writes(calibrated).count((STREAM_ENABLE, (0, 0))) == 1
+
+
+@pytest.mark.parametrize("divisor", [None, 1])
+def test_a_read_timeout_is_kept_on_either_clock(
+    calibrated: FakeT7, t7: LabJackT7, divisor: int | None
+) -> None:
+    config = StreamConfig(
+        channels=(0,), scan_rate_hz=1000, clock_divisor=divisor, read_timeout_s=0.2
+    )
+    with t7.start_stream(config) as stream:
+        with pytest.raises(TimeoutError, match="no reply in 0.2 s"):
+            stream.read()
+        assert not calibrated.streaming
+
+
+def test_a_read_timeout_lets_packets_that_come_be_read(
+    calibrated: FakeT7, t7: LabJackT7
+) -> None:
+    calibrated.stream_packets = [stream_packet(0, [1, 2])]
+    config = StreamConfig(
+        channels=(0,), scan_rate_hz=1, clock_divisor=1, read_timeout_s=0.2
+    )
+    with t7.start_stream(config) as stream:
+        assert [scan.number for scan in stream.read()] == [0, 1]
+        assert calibrated.streaming
+
+
+@pytest.mark.parametrize("timeout", [0.0, -1.0])
+def test_a_read_timeout_not_above_0_is_refused(
+    calibrated: FakeT7, t7: LabJackT7, timeout: float
+) -> None:
+    config = StreamConfig(channels=(0,), scan_rate_hz=1, read_timeout_s=timeout)
+    with pytest.raises(ValueError, match="read timeout"):
+        t7.start_stream(config)
+    assert calibrated.writes == []
 
 
 @pytest.mark.parametrize(
@@ -739,6 +776,14 @@ def test_stream_names_an_external_clock(
     arguments = ["stream", "0", "--rate", "10", "--external-clock", "4"]
     assert main(["--host", "t7", *arguments]) == 0
     assert "# clock: external on CIO3, divisor 4" in capsys.readouterr().out
+
+
+def test_stream_takes_a_read_timeout(on_fake: FakeT7) -> None:
+    on_fake.calibrate()
+    arguments = ["stream", "0", "--rate", "10", "--external-clock", "1"]
+    with pytest.raises(TimeoutError, match="no reply in 0.2 s"):
+        main(["--host", "t7", *arguments, "--read-timeout", "0.2"])
+    assert not on_fake.streaming
 
 
 def test_stream_stops_after_scans(
