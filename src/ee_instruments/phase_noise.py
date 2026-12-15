@@ -378,6 +378,9 @@ class Flag(StrEnum):
     """What makes a point of the result doubtful."""
 
     ANALYZER_NOISE = "analyzer-noise"
+    # The analyzer's own noise there is a bound, its displayed noise at or
+    # below it: measured clipped in the display's bottom division.
+    ANALYZER_BOUND = "analyzer-bound"
     SPUR = "spur"
     TOP = "top"
     BOTTOM = "bottom"
@@ -390,6 +393,7 @@ class Flag(StrEnum):
 # several flags lie one within another and each can be told.
 FLAG_MARKERS = {
     Flag.ANALYZER_NOISE: ("v", 6.0),
+    Flag.ANALYZER_BOUND: ("x", 4.0),
     Flag.SPUR: ("o", 15.0),
     Flag.TOP: ("^", 9.0),
     Flag.BOTTOM: ("s", 11.0),
@@ -399,6 +403,7 @@ FLAG_MARKERS = {
 # What the plot's legend says of each.
 FLAG_LEGENDS = {
     Flag.ANALYZER_NOISE: f"within {ANALYZER_MARGIN_DB:g} dB of the analyzer's noise",
+    Flag.ANALYZER_BOUND: "the analyzer's noise a bound, at or below it: clipped",
     Flag.SPUR: "spur in the bin, with its level in dBc",
     Flag.TOP: "trace at the top of the display",
     Flag.BOTTOM: "trace in the bottom division",
@@ -468,8 +473,10 @@ class MeasuredDisplayedNoise:
     # By rising level, dBm: each reference level less the attenuation.
     mixer_levels_dBm: tuple[float, ...]
     # At each frequency, in their order, through each bandwidth, in theirs,
-    # the noise at each level, in theirs.
+    # the noise at each level, in theirs, and whether it is a bound, the
+    # noise at or below it.
     noise_dBm_Hz: tuple[tuple[tuple[float, ...], ...], ...]
+    bounded: tuple[tuple[tuple[bool, ...], ...], ...]
 
     def dBm_Hz(
         self,
@@ -477,13 +484,13 @@ class MeasuredDisplayedNoise:
         *,
         resolution_bandwidth_hz: float,
         mixer_level_dBm: float,
-    ) -> float | None:
+    ) -> tuple[float, bool] | None:
         """The noise at a tuned frequency, through a resolution bandwidth and
-        at a reference level at the mixer: that of the nearest frequency at
-        or below it, of the bandwidth, and of the least level at or above
-        it, which reads the higher noise.  None for a frequency below the
-        first or above the last, a bandwidth not measured, or a level above
-        the highest."""
+        at a reference level at the mixer, and whether it is a bound: that of
+        the nearest frequency at or below it, of the bandwidth, and of the
+        least level at or above it, which reads the higher noise.  None for a
+        frequency below the first or above the last, a bandwidth not
+        measured, or a level above the highest."""
         frequencies = self.frequencies_hz
         if not frequencies[0] <= tuned_hz <= frequencies[-1]:
             return None
@@ -501,7 +508,10 @@ class MeasuredDisplayedNoise:
         if column is None:
             return None
         row = bisect.bisect_right(frequencies, tuned_hz) - 1
-        return self.noise_dBm_Hz[row][through][column]
+        return (
+            self.noise_dBm_Hz[row][through][column],
+            self.bounded[row][through][column],
+        )
 
     def bandwidth_at(self, resolution_bandwidth_hz: float) -> int | None:
         """Where a resolution bandwidth is among those measured; None if it
@@ -613,23 +623,56 @@ class AnalyzerNoise:
         has it through the bandwidth and at the reference level at the mixer
         given, the reference level less the attenuation; otherwise
         specified."""
-        if (
-            self.measured is not None
-            and resolution_bandwidth_hz is not None
-            and mixer_level_dBm is not None
-        ):
-            found = self.measured.dBm_Hz(
-                tuned_hz,
-                resolution_bandwidth_hz=resolution_bandwidth_hz,
-                mixer_level_dBm=mixer_level_dBm,
-            )
-            if found is not None:
-                return found
+        found = self._measured(tuned_hz, resolution_bandwidth_hz, mixer_level_dBm)
+        if found is not None:
+            return found[0]
         for least_hz, displayed in self.displayed_noise_dBm:
             if tuned_hz >= least_hz:
                 correction = self.correction_dB(self.displayed_noise_bandwidth_hz)
                 return displayed + correction
         raise ValueError(f"no displayed noise for {tuned_hz} Hz")
+
+    def _measured(
+        self,
+        tuned_hz: float,
+        resolution_bandwidth_hz: float | None,
+        mixer_level_dBm: float | None,
+    ) -> tuple[float, bool] | None:
+        if (
+            self.measured is None
+            or resolution_bandwidth_hz is None
+            or mixer_level_dBm is None
+        ):
+            return None
+        return self.measured.dBm_Hz(
+            tuned_hz,
+            resolution_bandwidth_hz=resolution_bandwidth_hz,
+            mixer_level_dBm=mixer_level_dBm,
+        )
+
+    def own_bounded(
+        self,
+        offset_hz: float,
+        *,
+        carrier_hz: float,
+        carrier_dBm: float,
+        attenuation_dB: float,
+        resolution_bandwidth_hz: float | None = None,
+        reference_level_dBm: float | None = None,
+    ) -> bool:
+        """Whether `own_dBc_Hz()` is a bound, the analyzer's noise at or
+        below it: its displayed noise, the greater, is a measured bound."""
+        mixer = (
+            None
+            if reference_level_dBm is None
+            else mixer_level_dBm(reference_level_dBm, attenuation_dB)
+        )
+        found = self._measured(carrier_hz + offset_hz, resolution_bandwidth_hz, mixer)
+        if found is None or not found[1]:
+            return False
+        broadband = found[0] + attenuation_dB - carrier_dBm
+        sideband = self.sideband_dBc_Hz(offset_hz, carrier_hz)
+        return sideband is None or broadband >= sideband
 
     def broadband_dBc_Hz(
         self,
@@ -1304,6 +1347,15 @@ def reduce(
             reference_level_dBm=reference_level_dBm,
         )
         found = set(flags)
+        if noise.own_bounded(
+            offset_hz,
+            carrier_hz=carrier.frequency_hz,
+            carrier_dBm=carrier.level_dBm,
+            attenuation_dB=attenuation_dB,
+            resolution_bandwidth_hz=bandwidth_hz,
+            reference_level_dBm=reference_level_dBm,
+        ):
+            found.add(Flag.ANALYZER_BOUND)
         if len(averaged) < len(members):
             found.add(Flag.SPUR)
         # The carrier through the skirt reads as its level there does.

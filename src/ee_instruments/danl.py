@@ -291,6 +291,7 @@ def analyzer_noise(noise: AnalyzerNoise, measured: Danl) -> AnalyzerNoise:
             resolution_bandwidths_hz=measured.settings.resolution_bandwidths_hz,
             mixer_levels_dBm=mixer_levels_dBm(measured),
             noise_dBm_Hz=tuple(point.noise_dBm_Hz for point in measured.points),
+            bounded=tuple(point.bounded for point in measured.points),
         ),
     )
 
