@@ -290,6 +290,8 @@ SEPARATOR = ","
 TRACE_POINTS = 601
 # What a function takes in place of a value to be coupled to the others.
 AUTO = "AUTO"
+# Before a printed level that is a bound, the noise at or below it.
+BOUND_MARK = "<="
 # A setting's value.
 V = TypeVar("V")
 
@@ -2151,7 +2153,10 @@ def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
     print(f"dBm/Hz at reference levels {levels} dBm")
     points = []
     for point in danl.measure(analyzer, specified, settings):
-        readings = " ".join(f"{level:.2f}" for level in point.noise_dBm_Hz)
+        readings = " ".join(
+            f"{BOUND_MARK if bounded else ''}{level:.2f}"
+            for level, bounded in zip(point.noise_dBm_Hz, point.bounded, strict=True)
+        )
         print(
             f"{point.frequency_hz:.1f} Hz: {readings},"
             f" specified {specified.displayed_dBm_Hz(point.frequency_hz):.2f}"
@@ -2690,7 +2695,7 @@ def main(argv: list[str] | None = None) -> int:
         default=danl.DEFAULT_REFERENCE_LEVELS_DBM,
         metavar="DBM,...",
         help="each frequency is measured at each; a reading in the bottom"
-        " division of the display is refused, clipped (default "
+        " division of the display, clipped, is kept as a bound (default "
         + ",".join(f"{level:g}" for level in danl.DEFAULT_REFERENCE_LEVELS_DBM)
         + ")",
     )

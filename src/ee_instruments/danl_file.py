@@ -14,8 +14,11 @@ The file is JSON, an object of:
     points      by rising frequency, a point a line: frequency_hz (where
                 the analyzer was tuned), noise_dBm_Hz (a list, the noise
                 marker's reading less the attenuation, dBm in 1 Hz with
-                none, at each of reference_levels_dBm in its order): a
-                table of frequency by reference level
+                none, at each of reference_levels_dBm in its order),
+                bounded (a list, for each whether it is a bound, the
+                noise at or below it: the reading was clipped in the
+                display's bottom division): a table of frequency by
+                reference level
 
 `as_json()` writes a `danl.Danl` and `parse()` reads one back, the same.
 It refuses a file that is not of this form: a key missing or one too
@@ -43,7 +46,7 @@ SETTINGS_KEYS = (
     "reference_levels_dBm",
     "attenuation_dB",
 )
-POINT_KEYS = ("frequency_hz", "noise_dBm_Hz")
+POINT_KEYS = ("frequency_hz", "noise_dBm_Hz", "bounded")
 
 
 def as_json(measured: Danl) -> str:
@@ -77,6 +80,7 @@ def as_json(measured: Danl) -> str:
             {
                 "frequency_hz": point.frequency_hz,
                 "noise_dBm_Hz": list(point.noise_dBm_Hz),
+                "bounded": list(point.bounded),
             }
         )
         for point in measured.points
@@ -113,6 +117,12 @@ def _parse_point(value: object, where: str) -> Point:
     return Point(
         frequency_hz=json_fields.number(table, "frequency_hz", where),
         noise_dBm_Hz=_numbers(table, "noise_dBm_Hz", where),
+        bounded=tuple(
+            json_fields.truth(value, f"{where}: bounded {at}")
+            for at, value in enumerate(
+                json_fields.rows(table.get("bounded"), f"{where}: bounded"), start=1
+            )
+        ),
     )
 
 

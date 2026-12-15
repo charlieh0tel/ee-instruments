@@ -68,6 +68,13 @@ def finite(value: object, what: str) -> float:
     return number
 
 
+def truth(value: object, what: str) -> bool:
+    """A boolean."""
+    if not isinstance(value, bool):
+        raise ValueError(f"{what} is not true or false: {value!r}")
+    return value
+
+
 def _name(where: str, key: str) -> str:
     return f"{where}: {key}" if where else key
 

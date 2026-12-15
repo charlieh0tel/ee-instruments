@@ -26,10 +26,13 @@ on the display and how much of it is the IF's own: the bench's 8560E read
 reference level of the grid, and `phase_noise` takes, for a decade, the
 least of them at or above the decade's.  A reading in the display's
 bottom division, the reading less the analyzer's corrections
-(`displayed_dBm()`) at or below `AnalyzerNoise.bottom_dBm()`, is refused
-and ends the run: noise clipped at the display's bottom reads high, and
-lower than that is not to be read.  A wider resolution bandwidth brings
-the noise up the display.
+(`displayed_dBm()`) at or below `AnalyzerNoise.bottom_dBm()`, is clipped:
+noise there reads high, and lower than that is not to be read.  It is kept
+as a bound, the bottom division's top with the corrections, the noise at
+or below it (`Point.bounded`); against it a reading of `phase_noise` is
+flagged as against a measured noise, which is conservative.  A lower
+reference level or a wider resolution bandwidth brings the noise up the
+display.
 
 An attenuation below `phase_noise.MIN_ATTENUATION_DB` is refused, as
 `phase_noise.measure()` refuses one, if anything in the analyzer's band
@@ -101,6 +104,9 @@ class Point:
     # The noise marker's reading less the attenuation, dBm in 1 Hz with
     # none, at each of the settings' reference levels, in their order.
     noise_dBm_Hz: tuple[float, ...]
+    # For each, whether it is a bound, the noise at or below it: the
+    # reading was in the display's bottom division, clipped.
+    bounded: tuple[bool, ...]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -108,8 +114,8 @@ class Danl:
     """A measurement with what made it: what `danl_file` saves.  Raises
     ValueError for no points or no reference level, a frequency not above
     0, points not by rising frequency or reference levels not rising, a
-    point without a level for each reference level, or a level that is not
-    finite."""
+    point without a level and a bound's flag for each reference level, or a
+    level that is not finite."""
 
     when: datetime
     # The analyzer's model and options as it names them, its serial number
@@ -144,6 +150,11 @@ class Danl:
             if len(point.noise_dBm_Hz) != len(levels):
                 raise ValueError(
                     f"{len(point.noise_dBm_Hz)} levels at {point.frequency_hz} Hz,"
+                    f" not one for each of {len(levels)} reference levels"
+                )
+            if len(point.bounded) != len(levels):
+                raise ValueError(
+                    f"{len(point.bounded)} bounds' flags at {point.frequency_hz} Hz,"
                     f" not one for each of {len(levels)} reference levels"
                 )
             if not all(map(math.isfinite, point.noise_dBm_Hz)):
@@ -236,21 +247,23 @@ def measure(
     ValueError, before anything is sent, for what `check()` refuses; after
     the preset, before the attenuation is set, for one below
     `phase_noise.MIN_ATTENUATION_DB` that `phase_noise.check_band()`
-    refuses; and for a reading in the display's bottom division
-    (`displayed_dBm()`), clipped: a lower reference level or a wider
-    resolution bandwidth is needed."""
+    refuses.  A reading in the display's bottom division (`displayed_dBm()`),
+    clipped, is a bound."""
     check(analyzer, settings)
     analyzer.preset()
     if settings.attenuation_dB < phase_noise.MIN_ATTENUATION_DB:
         phase_noise.check_band(analyzer, settings.attenuation_dB)
     for frequency_hz in _frequencies(settings):
+        readings = [
+            _read(analyzer, noise, settings, frequency_hz, level)
+            for level in settings.reference_levels_dBm
+        ]
         yield Point(
             frequency_hz=frequency_hz,
             noise_dBm_Hz=tuple(
-                _read(analyzer, noise, settings, frequency_hz, level)
-                - settings.attenuation_dB
-                for level in settings.reference_levels_dBm
+                level - settings.attenuation_dB for level, _ in readings
             ),
+            bounded=tuple(bounded for _, bounded in readings),
         )
 
 
@@ -260,9 +273,10 @@ def _read(
     settings: Settings,
     frequency_hz: float,
     reference_level_dBm: float,
-) -> float:
-    """The noise marker at a frequency and a reference level, dBm in 1 Hz.
-    Raises ValueError for a reading in the display's bottom division."""
+) -> tuple[float, bool]:
+    """The noise marker at a frequency and a reference level, dBm in 1 Hz,
+    and whether it is a bound: for a reading in the display's bottom
+    division, the division's top with the marker's corrections."""
     phase_noise.take(
         analyzer, sweep(frequency_hz, settings, reference_level_dBm=reference_level_dBm)
     )
@@ -274,11 +288,7 @@ def _read(
         noise=noise,
         resolution_bandwidth_hz=settings.resolution_bandwidth_hz,
     )
-    if shown <= (bottom := noise.bottom_dBm(reference_level_dBm)):
-        raise ValueError(
-            f"the noise at {frequency_hz:.1f} Hz, {marker.amplitude:g} dBm/Hz at"
-            f" a reference level of {reference_level_dBm:g} dBm, is {shown:.1f} dBm"
-            f" on the display, in its bottom division from {bottom:g}: clipped;"
-            " give lower reference levels or a wider resolution bandwidth"
-        )
-    return marker.amplitude
+    bottom = noise.bottom_dBm(reference_level_dBm)
+    if shown <= bottom:
+        return marker.amplitude + bottom - shown, True
+    return marker.amplitude, False
