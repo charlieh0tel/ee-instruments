@@ -6,6 +6,7 @@
     labjack_t7 ... configure-ain CHANNEL [--range V] [--resolution N]
                    [--negative N] [--settling US]
     labjack_t7 ... write-dac DAC VOLTS
+    labjack_t7 ... write-fio LINE {high,low}
     labjack_t7 ... read-ain CHANNEL...
     labjack_t7 ... calibration
     labjack_t7 ... dump-calibration FILE
@@ -46,6 +47,11 @@ the factory (https://support.labjack.com/docs/15-0-dac-t-series-datasheet).
 The DAC Slope and Offset in the calibration are not applied by the
 driver.  A DAC may be set while a stream runs: command-response works
 then, analog inputs aside.
+
+`write-fio` makes FIO0 to FIO7 an output, high (3.3 V) or low, by
+`FIO#`, which "Also configures the direction to input or output"; a read
+of `FIO#` makes the line an input, so read-register is no way to check
+one (https://github.com/labjack/ljm_constants, ljm_constants.json).
 
 `calibration` prints the device's calibration constants, and
 `dump-calibration` writes their 164 bytes to a file
@@ -222,6 +228,8 @@ ADCS = 2
 DACS = 2
 # The volts a DAC is set to: its nominal span.
 DAC_VOLTS_LIMITS = (0.0, 5.0)
+# The FIO lines, FIO0 to FIO7.
+FIO_LINES = 8
 # How near a FLOAT32 holds a value, relatively.
 FLOAT32_RELATIVE_PRECISION = 1e-7
 # Stream registers.
@@ -825,6 +833,12 @@ class LabJackT7:
         units.check_range("DAC volts", volts, DAC_VOLTS_LIMITS, unit="V")
         self.backend.write([(member("DAC#", dac), volts)])
 
+    def write_fio(self, *, line: int, high: bool) -> None:
+        """Makes FIO`line` an output, high or low.  Raises ValueError,
+        before anything is written, for a line other than 0 to 7."""
+        units.check_range("FIO", line, (0, FIO_LINES - 1))
+        self.backend.write([(member("FIO#", line), int(high))])
+
     def read_ain(self, channel: int) -> float:
         """Channel `channel`'s reading, V, as the device calibrates it."""
         (volts,) = self.backend.read([member("AIN#", channel)])
@@ -1011,6 +1025,10 @@ def _write_dac(device: LabJackT7, args: argparse.Namespace) -> None:
     device.write_dac(dac=args.dac, volts=args.volts)
 
 
+def _write_fio(device: LabJackT7, args: argparse.Namespace) -> None:
+    device.write_fio(line=args.line, high=args.level == "high")
+
+
 def _read_ain(device: LabJackT7, args: argparse.Namespace) -> None:
     for channel in args.channels:
         print(f"AIN{channel} {formatted(DataType.FLOAT32, device.read_ain(channel))}")
@@ -1160,6 +1178,10 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("dac", type=int, metavar="DAC", help="0 or 1")
     verb.add_argument("volts", type=float, metavar="VOLTS", help="0 to 5")
     verb.set_defaults(act=_write_dac)
+    verb = verbs.add_parser("write-fio", help="make an FIO line an output, set")
+    verb.add_argument("line", type=int, metavar="LINE", help="0 to 7")
+    verb.add_argument("level", choices=["high", "low"])
+    verb.set_defaults(act=_write_fio)
     verb = verbs.add_parser("read-ain", help="channels' readings, V")
     verb.add_argument("channels", nargs="+", type=int, metavar="CHANNEL")
     verb.set_defaults(act=_read_ain)

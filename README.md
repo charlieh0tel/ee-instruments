@@ -243,7 +243,8 @@ firmware, the board numbering and the timeouts.
   `1122867 (0x00112233)`),
   `write-register NAME VALUE` (a register the table has as writable),
   `write-dac DAC VOLTS` (DAC0 or DAC1, 0 to 5 V, also while a stream
-  runs), `configure-ain CHANNEL` (`--range`, `--resolution`, `--negative`,
+  runs), `write-fio LINE high|low` (FIO0 to FIO7 made an output),
+  `configure-ain CHANNEL` (`--range`, `--resolution`, `--negative`,
   `--settling`; one left out is not written) and
   `read-ain CHANNEL...`, volts as the device calibrates them;
   `calibration` prints the calibration constants from internal flash and

@@ -255,6 +255,31 @@ def test_write_dac_verb(on_fake: FakeT7) -> None:
     assert on_fake.writes == [(DAC0 + 2, float_words(3.3))]
 
 
+# FIO0's address; FIO1's is 1 more.
+FIO0 = 2000
+
+
+@pytest.mark.parametrize(("line", "high"), [(0, True), (0, False), (7, True)])
+def test_write_fio_writes_the_level(
+    fake: FakeT7, t7: LabJackT7, line: int, high: bool
+) -> None:
+    t7.write_fio(line=line, high=high)
+    assert fake.writes == [(FIO0 + line, (int(high),))]
+
+
+@pytest.mark.parametrize("line", [8, -1])
+def test_write_fio_refuses_another_line(fake: FakeT7, t7: LabJackT7, line: int) -> None:
+    with pytest.raises(ValueError, match=f"FIO {line}"):
+        t7.write_fio(line=line, high=True)
+    assert fake.writes == []
+
+
+@pytest.mark.parametrize(("level", "word"), [("high", 1), ("low", 0)])
+def test_write_fio_verb(on_fake: FakeT7, level: str, word: int) -> None:
+    assert main(["--host", "t7", "write-fio", "0", level]) == 0
+    assert on_fake.writes == [(FIO0, (word,))]
+
+
 def test_the_timeout_covers_the_slowest_reading() -> None:
     assert labjack_t7.TIMEOUT_S > labjack_t7.HIGHEST_RESOLUTION_SAMPLE_S + 0.05
 

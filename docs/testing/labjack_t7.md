@@ -226,3 +226,5 @@ Not tried on the device; sources as given.
 - `aligned()` over several devices' streams: there is one T7.
 - `write_dac()` and `write-dac`, alone or during a stream: only the fake
   has run them; what DAC0 and DAC1 are wired to is not known.
+- `write_fio()` and `write-fio`: only the fake has run them, for the same
+  reason; FIO0 was not read either, since a read makes it an input.
