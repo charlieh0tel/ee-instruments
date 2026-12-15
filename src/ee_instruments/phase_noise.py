@@ -1194,6 +1194,21 @@ def reduce(
     return points
 
 
+def marker_points(
+    trace: Trace, frequency_hz: float, *, noise: AnalyzerNoise
+) -> tuple[int, tuple[float, ...]]:
+    """The trace point nearest a noise marker's frequency, and the trace
+    points the marker averages: those about it, as many as there are
+    within the trace."""
+    frequencies = trace.frequencies_hz
+    at = min(
+        range(len(frequencies)),
+        key=lambda index: abs(frequencies[index] - frequency_hz),
+    )
+    side = (noise.noise_marker_points - 1) // 2
+    return at, trace.amplitudes[max(at - side, 0) : at + side + 1]
+
+
 def cross_check(
     trace: Trace,
     marker: MarkerState,
@@ -1209,16 +1224,10 @@ def cross_check(
     for unit in (trace.unit, marker.unit):
         if unit is not AmplitudeUnit.DBM:
             raise ValueError(f"the analyzer reads in {unit}, not dBm")
-    frequencies = trace.frequencies_hz
-    at = min(
-        range(len(frequencies)),
-        key=lambda index: abs(frequencies[index] - marker.frequency_hz),
-    )
-    side = (noise.noise_marker_points - 1) // 2
-    averaged = trace.amplitudes[max(at - side, 0) : at + side + 1]
+    at, averaged = marker_points(trace, marker.frequency_hz, noise=noise)
     correction = noise.correction_dB(bandwidth_hz)
     return CrossCheck(
-        offset_hz=frequencies[at] - carrier.frequency_hz,
+        offset_hz=trace.frequencies_hz[at] - carrier.frequency_hz,
         resolution_bandwidth_hz=bandwidth_hz,
         noise_dBc_Hz=statistics.fmean(averaged) + correction - carrier.level_dBm,
         marker_dBc_Hz=marker.amplitude - carrier.level_dBm,
