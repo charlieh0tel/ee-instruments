@@ -2290,7 +2290,9 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
         raise ValueError(f"{len(labels)} labels for {len(files)} runs")
     for label in filter(None, labels):
         phase_noise.check_label(label)
-    runs = []
+    runs: list[phase_noise.Run] = []
+    # The first run's floor, which the plot draws.
+    plotted = None
     for file, label in zip(files, labels, strict=True):
         run, _ = _read(file, phase_noise_file.parse)
         noise, measured_noise = _analyzer_noise(run.serial_number, measured, run.when)
@@ -2311,6 +2313,8 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             if (floor.run_file, floor.run_when) == (file.name, run.when):
                 _check_serial(path, floor.serial_number, run.serial_number)
                 run = _floored(run, path, floor, noise, measured_noise)
+                if not runs:
+                    plotted = floor.plotted(path.name)
                 del floors[path]
                 break
         if label is not None:
@@ -2338,7 +2342,7 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
             " not one of those plotted"
         )
     noise, _ = _analyzer_noise(runs[0].serial_number, measured, runs[0].when)
-    phase_noise.plot(runs, picture, noise=noise)
+    phase_noise.plot(runs, picture, noise=noise, floor=plotted)
 
 
 def _floored(

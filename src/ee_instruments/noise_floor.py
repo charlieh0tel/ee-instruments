@@ -108,6 +108,17 @@ class Floor:
             and self.run_when == run.when
         )
 
+    def plotted(self, file: str) -> phase_noise.PlottedFloor:
+        """This, read from a file of the name given, as
+        `phase_noise.plot()` draws it."""
+        return phase_noise.PlottedFloor(
+            source=f"{file}, {self.when.isoformat(sep=' ')}",
+            levels={
+                point.offset_hz: (point.floor_dBc_Hz, point.bounded)
+                for point in self.points
+            },
+        )
+
     def stale(self) -> bool:
         """Whether this and its run were measured more than
         `phase_noise.MAX_AGE` apart: warned of, and used still."""

@@ -400,7 +400,10 @@ trigger window is derived, what was verified on the scope) and
     or of no run plotted is refused, one measured more than 30 days from
     its run is warned of on stderr and used, and at a point it has not the
     displayed noise (`--danl`'s, or the specified) is taken, which stderr
-    says; a plot that is one of the files it reads is refused:
+    says; with the first run's floor, the plot's dotted line is that
+    floor, the displayed noise where it has no point, and each point of it
+    that is a bound is marked (a gray tri-down, in the legend); a plot that
+    is one of the files it reads is refused:
     `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`
   - `measure-floor RUN OUT`, the input terminated, presets and takes a
     `measure-phase-noise` run's sweeps again as its file has them (span,

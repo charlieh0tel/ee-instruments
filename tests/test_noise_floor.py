@@ -364,7 +364,7 @@ def plot_floor(
     draw."""
     drawn: list[Run] = []
     monkeypatch.setattr(
-        phase_noise, "plot", lambda runs, path, *, noise: drawn.extend(runs)
+        phase_noise, "plot", lambda runs, path, *, noise, floor: drawn.extend(runs)
     )
     picture = run_path.with_suffix(".svg")
     assert (
@@ -470,3 +470,36 @@ def test_measured_floor_flags_the_plot_end_to_end(
     ):
         assert point.noise_dBc_Hz == before.noise_dBc_Hz
         assert point.analyzer_dBc_Hz >= FLOOR_DBC_HZ - 0.01
+
+
+def test_the_plots_analyzer_line_is_the_floor_and_marks_its_bounds(
+    tmp_path: Path, run_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With --floor, the dotted line is the floor, -60 dBc/Hz, with a bound
+    at every point but the first, which the floor has not: the displayed
+    noise there."""
+    run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
+    points = run.measurement.points
+    floor = floor_of(run, [p.offset_hz for p in points[1:]], -60.0, bounded=True)
+    floor_path = write_floor(tmp_path / "floor.json", floor)
+    picture = tmp_path / "plot.svg"
+    argv = ["plot-phase-noise", str(run_path), str(picture), "--floor"]
+    assert hp_8560e.main([*argv, str(floor_path)]) == 0
+    text = picture.read_text(encoding="utf-8")
+    assert (
+        "the analyzer's floor measured (floor.json, 2026-12-14 20:00:00+00:00);"
+        " where it has no point, its specified displayed noise, at 10 dB of"
+        " attenuation"
+    ) in text
+    assert "the analyzer's floor a bound, at or below it: clipped" in text
+    assert "the analyzer's specified displayed noise, at" not in text
+    plotted = floor.plotted("floor.json")
+    assert plotted.levels == {p.offset_hz: (-60.0, True) for p in points[1:]}
+    # Without bounds, no mark of them.
+    unbounded = write_floor(
+        tmp_path / "plain.json", floor_of(run, [p.offset_hz for p in points], -60.0)
+    )
+    again = tmp_path / "again.svg"
+    argv = ["plot-phase-noise", str(run_path), str(again), "--floor"]
+    assert hp_8560e.main([*argv, str(unbounded)]) == 0
+    assert "a bound, at or below it" not in again.read_text(encoding="utf-8")
