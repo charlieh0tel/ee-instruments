@@ -11,12 +11,15 @@ from fake_labjack_t7 import (
     AIN_RANGE,
     AIN_RESOLUTION_INDEX,
     AIN_SETTLING_US,
+    CALIBRATION_ADDRESS,
+    CALIBRATION_HEX,
     INTERNAL_FLASH_READ,
     INTERNAL_FLASH_READ_POINTER,
     SERIAL,
     FakeDiscovery,
     FakeT7,
     float_words,
+    stream_packet,
 )
 from fake_modbus import LOOPBACK
 
@@ -27,12 +30,20 @@ from ee_instruments.labjack_t7 import (
     AinRange,
     Calibration,
     LabJackT7,
+    Scan,
+    StreamConfig,
     WrongDevice,
     connect,
     main,
+    scan_rate_limit_hz,
 )
 from ee_instruments.labjack_t7_modbus import ModbusBackend, discover, discovered_serial
 from ee_instruments.labjack_t7_registers import DeviceError
+from ee_instruments.labjack_t7_stream import (
+    AUTO_RECOVERY_END,
+    SEPARATOR,
+    SkippedScans,
+)
 
 # AIN_RANGE_INVALID, and a short wait for discovery, s.
 AIN_RANGE_INVALID = 2370
@@ -46,7 +57,9 @@ def fake() -> Iterator[FakeT7]:
 
 
 def opened(fake: FakeT7) -> LabJackT7:
-    return LabJackT7(ModbusBackend(LOOPBACK, port=fake.port))
+    return LabJackT7(
+        ModbusBackend(LOOPBACK, port=fake.port, stream_port=fake.stream_port)
+    )
 
 
 @pytest.fixture
@@ -60,7 +73,9 @@ def on_fake(fake: FakeT7, monkeypatch: pytest.MonkeyPatch) -> FakeT7:
     """The command's backend opens the fake, whatever the host."""
 
     def backend(host: str, *, timeout_s: float) -> ModbusBackend:
-        return ModbusBackend(LOOPBACK, port=fake.port, timeout_s=timeout_s)
+        return ModbusBackend(
+            LOOPBACK, port=fake.port, stream_port=fake.stream_port, timeout_s=timeout_s
+        )
 
     monkeypatch.setattr(labjack_t7, "ModbusBackend", backend)
     return fake
@@ -286,22 +301,9 @@ def test_the_discovery_port_is_labjacks() -> None:
     assert labjack_t7_modbus.DISCOVERY_PORT == 52362
 
 
-# The calibration block read from a T7-Pro, serial 470035215.
-CALIBRATION_HEX = (
-    "39a5be9db9a5b8334702f3a0c1298a7e38048ffcb8048c0f4702f2dabf8799ba"
-    "365415d4b6540d944702ed5dbdd8e70534a9cd35b4a9847d4702adc2bc2d10ad"
-    "39a5bdd9b9a5b6314702f44fc129895438048fb3b8048a804702f392bf8798e0"
-    "36541546b6540a394702eeacbdd8e5c134a9bec1b4a986d04702b02ebc2d1641"
-    "464cd1024181114b464c976bc2914306c2b9333343e9cccd37283aa8395009e3"
-    "33212aa5"
-)
-CALIBRATION_ADDRESS = 0x3C4000
-
-
 @pytest.fixture
 def calibrated(fake: FakeT7) -> FakeT7:
-    data = bytes.fromhex(CALIBRATION_HEX)
-    fake.flash.update({CALIBRATION_ADDRESS + n: byte for n, byte in enumerate(data)})
+    fake.calibrate()
     return fake
 
 
@@ -385,3 +387,209 @@ def test_the_calibration_verb(
 ) -> None:
     assert main(["--host", "t7", "calibration"]) == 0
     assert capsys.readouterr().out.startswith("high speed +-10 V: PSlope")
+
+
+# Stream registers' addresses, as the datasheet has them.
+STREAM_SCANRATE_HZ = 4002
+STREAM_NUM_ADDRESSES = 4004
+STREAM_SAMPLES_PER_PACKET = 4006
+STREAM_SETTLING_US = 4008
+STREAM_RESOLUTION_INDEX = 4010
+STREAM_CLOCK_SOURCE = 4014
+STREAM_AUTO_TARGET = 4016
+STREAM_DATATYPE = 4018
+STREAM_NUM_SCANS = 4020
+STREAM_AUTORECOVER_DISABLE = 4028
+STREAM_SCANLIST_ADDRESS = 4100
+STREAM_ENABLE = 4990
+# The calibration's +-10 V high speed Center and slopes, as read.
+CENTER = 33523.625
+
+
+def stream_writes(fake: FakeT7) -> list[tuple[int, tuple[int, ...]]]:
+    """The writes other than the flash pointer's."""
+    return [each for each in fake.writes if each[0] != INTERNAL_FLASH_READ_POINTER]
+
+
+def test_a_stream_starts_with_its_settings_and_enable_last(
+    calibrated: FakeT7, t7: LabJackT7
+) -> None:
+    with t7.start_stream(StreamConfig(channels=(0, 15), scan_rate_hz=1000)):
+        assert stream_writes(calibrated) == [
+            (STREAM_SCANRATE_HZ, float_words(1000)),
+            (STREAM_NUM_ADDRESSES, (0, 2)),
+            (STREAM_SAMPLES_PER_PACKET, (0, 200)),
+            (STREAM_SETTLING_US, float_words(0)),
+            (STREAM_RESOLUTION_INDEX, (0, 0)),
+            (STREAM_CLOCK_SOURCE, (0, 0)),
+            (STREAM_AUTO_TARGET, (0, 1)),
+            (STREAM_DATATYPE, (0, 0)),
+            (STREAM_NUM_SCANS, (0, 0)),
+            (STREAM_AUTORECOVER_DISABLE, (0, 0)),
+            (STREAM_SCANLIST_ADDRESS, (0, 0)),
+            (STREAM_SCANLIST_ADDRESS + 2, (0, 30)),
+            (STREAM_ENABLE, (0, 1)),
+        ]
+        assert calibrated.stream_connection is not None
+    assert stream_writes(calibrated)[-1] == (STREAM_ENABLE, (0, 0))
+
+
+def test_a_stream_reads_nothing_back(calibrated: FakeT7, t7: LabJackT7) -> None:
+    with t7.start_stream(StreamConfig(channels=(0,), scan_rate_hz=100)):
+        reads = [
+            struct.unpack_from(">H", request, 8)[0]
+            for request in calibrated.requests
+            if request[7] == 3
+        ]
+    assert set(reads) == {STREAM_ENABLE, AIN_RANGE, INTERNAL_FLASH_READ}
+
+
+def test_a_stream_left_running_is_stopped_and_logged(
+    calibrated: FakeT7, t7: LabJackT7, caplog: pytest.LogCaptureFixture
+) -> None:
+    calibrated.set_words(STREAM_ENABLE, (0, 1))
+    with t7.start_stream(StreamConfig(channels=(0,), scan_rate_hz=100)):
+        assert stream_writes(calibrated)[0] == (STREAM_ENABLE, (0, 0))
+    assert "one was running; stopped" in caplog.text
+
+
+def test_scans_are_read_in_volts_by_each_channels_range(
+    calibrated: FakeT7, t7: LabJackT7
+) -> None:
+    calibrated.set_words(AIN_RANGE + 2, float_words(1.0))
+    calibrated.stream_packets = [
+        stream_packet(0, [33524, 33523]),
+        stream_packet(1, [40000, 30000, 33524]),
+    ]
+    with t7.start_stream(StreamConfig(channels=(0, 1), scan_rate_hz=100)) as stream:
+        (first,) = stream.read()
+        (second,) = stream.read()
+    calibration = Calibration.from_bytes(bytes.fromhex(CALIBRATION_HEX))
+    ten, one = calibration.high_speed[0], calibration.high_speed[1]
+    assert first == Scan(0, (ten.volts(33524), one.volts(33523)))
+    assert second == Scan(1, (ten.volts(40000), one.volts(30000)))
+    assert first.volts[0] == pytest.approx((33524 - CENTER) * ten.p_slope)
+
+
+def test_skipped_scans_are_raised_and_the_stream_reads_on_in_step(
+    calibrated: FakeT7, t7: LabJackT7
+) -> None:
+    calibrated.stream_packets = [
+        stream_packet(0, [1, 2]),
+        stream_packet(1, [3, SEPARATOR, 5], status=AUTO_RECOVERY_END, additional=10),
+    ]
+    with t7.start_stream(StreamConfig(channels=(0,), scan_rate_hz=100)) as stream:
+        assert [scan.number for scan in stream.read()] == [0, 1]
+        assert [scan.number for scan in stream.read()] == [2]
+        with pytest.raises(SkippedScans) as raised:
+            stream.read()
+        assert raised.value.count == 10
+        assert [scan.number for scan in stream.read()] == [13]
+
+
+def test_a_stream_that_ends_reads_no_more(calibrated: FakeT7, t7: LabJackT7) -> None:
+    calibrated.stream_packets = [stream_packet(0, [1, 2], status=2944, additional=1)]
+    with t7.start_stream(StreamConfig(channels=(0,), scan_rate_hz=100)) as stream:
+        assert [scan.number for scan in stream.read()] == [0]
+        assert stream.read() == []
+
+
+def test_a_stream_that_sends_nothing_times_out(
+    calibrated: FakeT7, t7: LabJackT7
+) -> None:
+    with (
+        t7.start_stream(StreamConfig(channels=(0,), scan_rate_hz=1000)) as stream,
+        pytest.raises(TimeoutError, match="stream"),
+    ):
+        stream.read()
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        (StreamConfig(channels=(), scan_rate_hz=1), "scan list 0"),
+        (StreamConfig(channels=(0,) * 129, scan_rate_hz=1), "scan list 129"),
+        (StreamConfig(channels=(255,), scan_rate_hz=1), "AIN255"),
+        (StreamConfig(channels=(0,), scan_rate_hz=1, resolution_index=9), "index 9"),
+        (StreamConfig(channels=(0,), scan_rate_hz=1, settling_us=4401), "4401"),
+        (StreamConfig(channels=(0,), scan_rate_hz=0), "not above 0"),
+        (
+            StreamConfig(channels=(0,), scan_rate_hz=1, samples_per_packet=513),
+            "samples per packet 513",
+        ),
+        (StreamConfig(channels=(0, 1), scan_rate_hz=50001), "above 50000.0 Hz"),
+        (StreamConfig(channels=(0,), scan_rate_hz=100001), "above 100000.0 Hz"),
+        (
+            StreamConfig(channels=(0, 1, 2), scan_rate_hz=25001),
+            "above 25000.0 Hz, Table A.1.7's for 3 channels",
+        ),
+        (
+            StreamConfig(channels=(0, 1), scan_rate_hz=601, resolution_index=8),
+            "above 315",
+        ),
+    ],
+)
+def test_a_stream_the_device_or_table_would_refuse_is_refused_before_setup(
+    calibrated: FakeT7, t7: LabJackT7, config: StreamConfig, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        t7.start_stream(config)
+    assert calibrated.writes == []
+
+
+def test_the_rate_limit_is_the_highest_gains(calibrated: FakeT7, t7: LabJackT7) -> None:
+    calibrated.set_words(AIN_RANGE + 2, float_words(1.0))
+    with pytest.raises(ValueError, match="above 4100.0 Hz.*at \\+-1 V"):
+        t7.start_stream(StreamConfig(channels=(0, 1), scan_rate_hz=4101))
+    calibrated.set_words(AIN_RANGE + 2, float_words(0.01))
+    with pytest.raises(ValueError, match="2 channels at \\+-0.01 V.*not supported"):
+        t7.start_stream(StreamConfig(channels=(0, 1), scan_rate_hz=1))
+    assert calibrated.writes == []
+
+
+@pytest.mark.parametrize(
+    ("channels", "index", "span", "limit"),
+    [
+        (1, 0, AinRange.V10, 100e3),
+        (1, 8, AinRange.V0_01, 600),
+        (3, 1, AinRange.V10, 25e3),
+        (5, 1, AinRange.V10, 12.5e3),
+        (16, 1, AinRange.V10, 6.25e3),
+        (2, 4, AinRange.V1, 1.3e3),
+    ],
+)
+def test_scan_rate_limits_follow_table_a_1_7(
+    channels: int, index: int, span: AinRange, limit: float
+) -> None:
+    assert (
+        scan_rate_limit_hz(channels=channels, resolution_index=index, range=span)
+        == limit
+    )
+
+
+def test_a_packet_holds_a_tenth_of_a_second_unless_told() -> None:
+    assert StreamConfig(channels=(0, 1), scan_rate_hz=1000).packet_samples == 200
+    assert StreamConfig(channels=(0,), scan_rate_hz=1).packet_samples == 1
+    assert StreamConfig(channels=(0,), scan_rate_hz=1e5).packet_samples == 512
+    config = StreamConfig(channels=(0,), scan_rate_hz=1, samples_per_packet=7)
+    assert config.packet_samples == 7
+
+
+def test_stream_stop_says_whether_one_was_running(
+    on_fake: FakeT7, capsys: pytest.CaptureFixture[str]
+) -> None:
+    on_fake.set_words(STREAM_ENABLE, (0, 1))
+    assert main(["--host", "t7", "stream-stop"]) == 0
+    assert main(["--host", "t7", "stream-stop"]) == 0
+    assert capsys.readouterr().out == "stopped\nno stream was running\n"
+
+
+@pytest.mark.parametrize("span", list(AinRange))
+def test_a_range_reads_back_from_its_float32(span: AinRange) -> None:
+    (held,) = struct.unpack(">f", struct.pack(">f", span.value))
+    assert AinRange.read(held, channel=0) is span
+
+
+def test_a_range_register_holding_no_range_is_refused() -> None:
+    with pytest.raises(ValueError, match="AIN3_RANGE 5.0: not a range"):
+        AinRange.read(5.0, channel=3)

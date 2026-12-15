@@ -77,6 +77,32 @@ itself.
   samples in it that are data (60 of 100 for a burst of 130 scans); the
   rest are 0xFFFF.
 
+## Stream
+
+Internal clock, AIN0 (open) and AIN15 (ground), by `start_stream()`.
+
+- 1000 scans/s for 2 s: 2000 scans, numbered 0 to 1999; AIN0's first
+  read 10.12 V (its first sample, 65534), then about 0.84 V; AIN15 about
+  0.5 mV.  STREAM_ENABLE was 0 after.
+- A reader stalled 4 s at 1000 scans/s, the data connection's receive
+  buffer set to 2 kB: auto-recovery was logged once, then `SkippedScans`
+  of 2186 scans, the next scan 4509, after scan 2322.  The last scan of
+  an 8.09 s run was 8084, so the numbering kept time across the gap.
+- STREAM_ENABLE written 1 by hand before a start: the start logged it,
+  stopped it and streamed.  `stream-stop` printed `stopped`, then `no
+  stream was running` (error 2620, STREAM_NOT_RUNNING).
+- Refused before anything was written: 50001 scans/s on 2 channels at
+  +-10 V, and resolution index 9.  The device itself started 50001
+  scans/s on 2 channels (its rate read 50251) and 5000 scans/s on 2
+  channels at +-1 V, whose first packet had status 2942; it refused
+  100000 on 2 channels (2608), 513 samples a packet (2618), 2 channels
+  at +-0.01 V (2621), and STREAM_RESOLUTION_INDEX 9 (2606).
+- AIN0 at +-0.1 V reads back from AIN0_RANGE as 0.1000000015, its
+  FLOAT32; the range is matched at that precision.  A 100 scans/s
+  stream of it read 0.1012 V, the open input at the range's top.
+- STREAM_SCANRATE_HZ_ACTUAL (4494) is an illegal address on firmware
+  1.0299.
+
 ## Not tried
 
 - A T7 without the Pro's high-resolution ADC.

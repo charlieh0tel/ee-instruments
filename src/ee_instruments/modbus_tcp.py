@@ -112,14 +112,14 @@ def frame(transaction: int, unit: int, pdu: bytes) -> bytes:
     return MBAP.pack(transaction, PROTOCOL_ID, UNIT_ID_BYTES + len(pdu), unit) + pdu
 
 
-def unframe(data: bytes) -> tuple[int, bytes]:
+def unframe(data: bytes, *, protocol_id: int = PROTOCOL_ID) -> tuple[int, bytes]:
     """A whole frame's transaction ID and PDU.  Raises ProtocolError for
-    one that is not a whole Modbus frame."""
+    one that is not a whole frame of protocol `protocol_id`."""
     if len(data) < MBAP.size:
         raise ProtocolError(f"{len(data)} bytes, shorter than a header")
     transaction, protocol, length, _ = MBAP.unpack_from(data)
-    if protocol != PROTOCOL_ID:
-        raise ProtocolError(f"protocol {protocol}, not Modbus")
+    if protocol != protocol_id:
+        raise ProtocolError(f"protocol {protocol}, not {protocol_id}")
     if MBAP.size - UNIT_ID_BYTES + length != len(data):
         raise ProtocolError(f"{len(data)} bytes, but the header says {length} more")
     return transaction, data[MBAP.size :]
@@ -222,13 +222,18 @@ class Client:
 
 
 def receive_frame(
-    connection: socket.socket, *, deadline: float, timeout_s: float, name: str
+    connection: socket.socket,
+    *,
+    deadline: float,
+    timeout_s: float,
+    name: str,
+    protocol_id: int = PROTOCOL_ID,
 ) -> tuple[int, bytes]:
     """The transaction ID and PDU of the next frame from `connection`, by
     `deadline` (`timeout_s` after the start, for the message), `name` the
-    peer's.  A frame cut short by the deadline, a closed connection or a
-    frame that is not Modbus closes the connection: the rest would be taken
-    for the start of the next."""
+    peer's, of protocol `protocol_id`.  A frame cut short by the deadline,
+    a closed connection or a frame that is not one closes the connection:
+    the rest would be taken for the start of the next."""
     try:
         header = _received(
             connection, MBAP.size, deadline, timeout_s=timeout_s, name=name, begun=False
@@ -242,7 +247,7 @@ def receive_frame(
             name=name,
             begun=True,
         )
-        return unframe(header + body)
+        return unframe(header + body, protocol_id=protocol_id)
     except ProtocolError:
         connection.close()
         raise
