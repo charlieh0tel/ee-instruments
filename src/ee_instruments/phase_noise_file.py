@@ -21,8 +21,9 @@ The file is JSON, an object of:
     decades       each decade of offsets, by rising offset: offset_hz (its
                   first), carrier (as found just before it),
                   resolution_bandwidth_hz, video_bandwidth_hz,
-                  reference_level_dBm, sweep_time_s (each as the analyzer
-                  had it), flags (the decade's), traces (each sweep's as the
+                  reference_level_dBm, detector (a
+                  `spectrum_analyzer.Detector`), sweep_time_s (each as the
+                  analyzer had it), flags (the decade's), traces (each sweep's as the
                   analyzer gave it, a line each: start_hz, stop_hz, unit,
                   amplitudes, evenly spaced from the one frequency to the
                   other)
@@ -78,7 +79,7 @@ from ee_instruments.phase_noise import (
     Settings,
     Spur,
 )
-from ee_instruments.spectrum_analyzer import AmplitudeUnit, Trace
+from ee_instruments.spectrum_analyzer import AmplitudeUnit, Detector, Trace
 
 FORMAT = "ee-instruments phase noise"
 # The format's version.
@@ -105,6 +106,7 @@ def as_json(run: Run) -> str:
             "resolution_bandwidth_hz": decade.resolution_bandwidth_hz,
             "video_bandwidth_hz": decade.video_bandwidth_hz,
             "reference_level_dBm": decade.reference_level_dBm,
+            "detector": str(decade.detector),
             "sweep_time_s": decade.sweep_time_s,
             "flags": _flags(decade.flags),
         }
@@ -302,11 +304,16 @@ def _parse_decade(value: object, where: str) -> Decade:
             "resolution_bandwidth_hz",
             "video_bandwidth_hz",
             "reference_level_dBm",
+            "detector",
             "sweep_time_s",
             "flags",
             "traces",
         ),
     )
+    try:
+        detector = Detector(json_fields.string(table, "detector", where))
+    except ValueError as error:
+        raise ValueError(f"{where}: detector: {error}") from error
     return Decade(
         offset_hz=json_fields.number(table, "offset_hz", where),
         carrier=_parse_carrier(table["carrier"], f"{where} carrier"),
@@ -315,6 +322,7 @@ def _parse_decade(value: object, where: str) -> Decade:
         ),
         video_bandwidth_hz=json_fields.number(table, "video_bandwidth_hz", where),
         reference_level_dBm=json_fields.number(table, "reference_level_dBm", where),
+        detector=detector,
         sweep_time_s=json_fields.number(table, "sweep_time_s", where),
         flags=_parse_flags(table, where),
         traces=tuple(

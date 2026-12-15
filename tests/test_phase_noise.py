@@ -34,7 +34,12 @@ from ee_instruments.phase_noise import (
     Settings,
     Spur,
 )
-from ee_instruments.spectrum_analyzer import AmplitudeUnit, MarkerState, Trace
+from ee_instruments.spectrum_analyzer import (
+    AmplitudeUnit,
+    Detector,
+    MarkerState,
+    Trace,
+)
 
 # The bench's analyzer: its sidebands are the improved ones, its displayed
 # noise the early one.
@@ -1777,6 +1782,7 @@ def test_measure_records_how_each_decade_was_swept() -> None:
         resolution_bandwidth_hz=10.0,
         video_bandwidth_hz=1.0,
         reference_level_dBm=-30.0,
+        detector=Detector.SAMPLE,
         sweep_time_s=3.3,
         flags=frozenset(),
         traces=(),
@@ -1787,6 +1793,7 @@ def test_measure_records_how_each_decade_was_swept() -> None:
         resolution_bandwidth_hz=100.0,
         video_bandwidth_hz=10.0,
         reference_level_dBm=-30.5,
+        detector=Detector.SAMPLE,
         sweep_time_s=0.25,
         flags=frozenset({Flag.CARRIER_MOVED}),
         traces=(),
