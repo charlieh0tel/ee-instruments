@@ -1491,7 +1491,7 @@ def reduce(
             resolution_bandwidth_hz=bandwidth_hz,
             reference_level_dBm=reference_level_dBm,
         )
-        found = set(flags) | _analyzer_flags(level, own, bounded=bounded)
+        found = set(flags) | analyzer_flags(level, own, bounded=bounded)
         if len(averaged) < len(members):
             found.add(Flag.SPUR)
         # The carrier through the skirt reads as its level there does.
@@ -1584,7 +1584,7 @@ def _reduce_decade(
     return points, found
 
 
-def _analyzer_flags(
+def analyzer_flags(
     level_dBc_Hz: float | None, own_dBc_Hz: float, *, bounded: bool
 ) -> set[Flag]:
     """What a point's level against the analyzer's own noise puts on it."""
@@ -1594,8 +1594,8 @@ def _analyzer_flags(
     return found
 
 
-# The flags `_analyzer_flags()` puts on a point.
-_ANALYZER_FLAGS = frozenset({Flag.ANALYZER_NOISE, Flag.ANALYZER_BOUND})
+# The flags `analyzer_flags()` puts on a point.
+ANALYZER_FLAGS = frozenset({Flag.ANALYZER_NOISE, Flag.ANALYZER_BOUND})
 
 
 def reflag(run: Run, noise: AnalyzerNoise) -> Run:
@@ -1611,7 +1611,7 @@ def reflag(run: Run, noise: AnalyzerNoise) -> Run:
         )
     points = []
     for point in measurement.points:
-        decade = _decade_of_point(measurement, point)
+        decade = decade_of_point(measurement, point)
         own, bounded = noise.own(
             point.offset_hz,
             carrier_hz=decade.carrier.frequency_hz,
@@ -1620,8 +1620,8 @@ def reflag(run: Run, noise: AnalyzerNoise) -> Run:
             resolution_bandwidth_hz=decade.resolution_bandwidth_hz,
             reference_level_dBm=decade.reference_level_dBm,
         )
-        flags = point.flags - _ANALYZER_FLAGS
-        flags |= _analyzer_flags(point.noise_dBc_Hz, own, bounded=bounded)
+        flags = point.flags - ANALYZER_FLAGS
+        flags |= analyzer_flags(point.noise_dBc_Hz, own, bounded=bounded)
         points.append(
             dataclasses.replace(point, analyzer_dBc_Hz=own, flags=frozenset(flags))
         )
@@ -1630,7 +1630,7 @@ def reflag(run: Run, noise: AnalyzerNoise) -> Run:
     )
 
 
-def _decade_of_point(measurement: PhaseNoise, point: Point) -> Decade:
+def decade_of_point(measurement: PhaseNoise, point: Point) -> Decade:
     """The decade a point is of: the last from at or below it swept through
     its bandwidth, which a point at the end a decade shares with the next is
     of, or else `decade_of()`'s."""
