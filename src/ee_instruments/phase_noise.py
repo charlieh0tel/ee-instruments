@@ -1365,6 +1365,60 @@ def spur_points(
     return frozenset(theirs)
 
 
+@dataclass(frozen=True, kw_only=True)
+class Bin:
+    """The trace points a point of the result is of."""
+
+    # The indexes of its trace points, and of those not a spur's.
+    members: tuple[int, ...]
+    averaged: tuple[int, ...]
+    # The mean in log of the offsets of `averaged`, or of `members` where
+    # that is empty.
+    offset_hz: float
+
+
+def bins(
+    trace: Trace,
+    *,
+    carrier: Carrier,
+    decade_hz: float,
+    bandwidth_hz: float,
+    noise: AnalyzerNoise,
+    points_per_decade: int,
+) -> list[Bin]:
+    """A decade's trace, taken with a resolution bandwidth, as the trace
+    points of each point of the result, by rising offset: `points_per_decade`
+    bins evenly spaced in log from `decade_hz`, the spurs' trace points
+    (`spur_points()`) set apart.  A bin no trace point falls in is left
+    out."""
+    spurious = spur_points(
+        trace,
+        find_spurs(trace, carrier=carrier, bandwidth_hz=bandwidth_hz),
+        carrier=carrier,
+        bandwidth_hz=bandwidth_hz,
+        noise=noise,
+    )
+    # Bin -> its trace points' indexes.
+    found: dict[int, list[int]] = {}
+    offsets = [frequency - carrier.frequency_hz for frequency in trace.frequencies_hz]
+    for at, offset_hz in enumerate(offsets):
+        if offset_hz <= 0:
+            continue
+        along = max(math.log10(offset_hz / decade_hz), 0.0)
+        bin_at = min(int(along * points_per_decade), points_per_decade - 1)
+        found.setdefault(bin_at, []).append(at)
+    result = []
+    for _, members in sorted(found.items()):
+        averaged = tuple(at for at in members if at not in spurious)
+        offset_hz = math.exp(
+            statistics.fmean(math.log(offsets[at]) for at in averaged or members)
+        )
+        result.append(
+            Bin(members=tuple(members), averaged=averaged, offset_hz=offset_hz)
+        )
+    return result
+
+
 def reduce(
     trace: Trace,
     *,
@@ -1391,30 +1445,20 @@ def reduce(
     to_1_hz = noise.correction_dB(bandwidth_hz)
     readings = sweeps or (trace,)
     correction = to_1_hz - carrier.level_dBm
-    spurious = spur_points(
+    bottom = noise.bottom_dBm(reference_level_dBm)
+    frequencies_hz = trace.frequencies_hz
+    points = []
+    for found_bin in bins(
         trace,
-        find_spurs(trace, carrier=carrier, bandwidth_hz=bandwidth_hz),
         carrier=carrier,
+        decade_hz=decade_hz,
         bandwidth_hz=bandwidth_hz,
         noise=noise,
-    )
-    bottom = noise.bottom_dBm(reference_level_dBm)
-    # Bin -> its trace points' indexes.
-    bins: dict[int, list[int]] = {}
-    offsets = [frequency - carrier.frequency_hz for frequency in trace.frequencies_hz]
-    for at, offset_hz in enumerate(offsets):
-        if offset_hz <= 0:
-            continue
-        along = max(math.log10(offset_hz / decade_hz), 0.0)
-        bin_at = min(int(along * points_per_decade), points_per_decade - 1)
-        bins.setdefault(bin_at, []).append(at)
-    points = []
-    for _, members in sorted(bins.items()):
+        points_per_decade=points_per_decade,
+    ):
+        members, averaged = found_bin.members, found_bin.averaged
+        offset_hz = found_bin.offset_hz
         amplitudes = [trace.amplitudes[at] for at in members]
-        averaged = [at for at in members if at not in spurious]
-        offset_hz = math.exp(
-            statistics.fmean(math.log(offsets[at]) for at in averaged or members)
-        )
         level = None
         if averaged:
             level = statistics.fmean(
@@ -1433,7 +1477,8 @@ def reduce(
         if len(averaged) < len(members):
             found.add(Flag.SPUR)
         # The carrier through the skirt reads as its level there does.
-        skirt = noise.skirt_dB(bandwidth_hz, offsets[members[0]])
+        nearest_hz = frequencies_hz[members[0]] - carrier.frequency_hz
+        skirt = noise.skirt_dB(bandwidth_hz, nearest_hz)
         skirt += to_1_hz
         if level is not None and level - skirt < SKIRT_MARGIN_DB:
             found.add(Flag.CARRIER_SKIRT)
