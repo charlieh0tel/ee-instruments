@@ -53,6 +53,30 @@ inputs.
   (AIN_NEGATIVE_CHANNEL_INVALID); `AIN0_SETTLING_US` 60000 is refused,
   error 2371 (AIN_SETTLING_INVALID).
 
+## Stream packets
+
+Seen on internal-clock streams of AIN0 and AIN15, +-10 V, 100 samples a
+packet, read from TCP port 702 by a script that wrote the registers
+itself.
+
+- The packets' transaction IDs start at 0 and go up by one a packet.
+  The unit ID is 0, not the datasheet's 1; labjack_t7_stream does not
+  check it.
+- The first sample of every stream, AIN0's, was 65534.
+- A reader stalled 4 s at 1000 scans/s, with a 2 kB receive buffer:
+  20 packets of status 2940, each with 100 samples and a backlog 100
+  less than the last (1946 down to 46), so the backlog counted samples,
+  not the datasheet's bytes.  Then one packet of status 2941,
+  additional 2389 (2387 on a second run): its first 46 samples, the last
+  backlog, were old data, then one scan of 0xFFFF, then new data.  The
+  transaction IDs had no gap.  Status 0 followed.
+- A burst of 6000 scans with the same stall delivered 12000 samples that
+  were not 0xFFFF, 6000 scans, with 2387 skipped as well: the skipped
+  scans are not in the burst's count, and the separator is no scan.
+- A burst's last packet has status 2944 and additional the number of
+  samples in it that are data (60 of 100 for a burst of 130 scans); the
+  rest are 0xFFFF.
+
 ## Not tried
 
 - A T7 without the Pro's high-resolution ADC.

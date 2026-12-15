@@ -98,6 +98,9 @@ to check is in `docs/testing/<module>.md`.
   registers through a `Backend`; command `labjack_t7`
 - **labjack_t7_modbus** -- the T7 by Modbus TCP (`ModbusBackend`), and
   discovery by serial number with a UDP broadcast
+- **labjack_t7_stream** -- the T7's stream packets, and the scans in them
+  numbered, with skipped scans, overlaps, overflows and lost packets
+  raised
 - **labjack_t7_registers** -- the LabJack T7's Modbus registers the driver
   uses, by name (families such as `AIN#_RANGE` included), their codec and
   the device's error codes
