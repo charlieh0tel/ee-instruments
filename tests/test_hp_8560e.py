@@ -2148,3 +2148,33 @@ def test_every_function_of_the_utilities_is_sent_and_they_fit_the_module() -> No
         text = (UTILITIES / f"{function.name}.dlp").read_bytes().decode("ascii")
         assert definition(function) == f"FUNCDEF {function.name},@{text}@;"
     assert sum(len(function.text) for function in functions) < MODULE_BYTES
+
+
+@pytest.mark.parametrize(
+    ("reference_level_dBm", "attenuation_dB", "refused"),
+    [(-10.0, 0, False), (-9.9, 0, True), (0.0, 10, False), (10.0, 10, True)],
+)
+def test_a_reference_level_the_attenuation_does_not_allow_is_refused(
+    reference_level_dBm: float, attenuation_dB: int, refused: bool
+) -> None:
+    """The analyzer would take it and lower it, unsaid."""
+    spectrum, resource = analyzer()
+    sweep = Sweep(
+        frequency=CenterSpan(center_hz=1e9, span_hz=1e6),
+        reference_level_dBm=reference_level_dBm,
+        detector=Detector.SAMPLE,
+        attenuation_dB=attenuation_dB,
+    )
+    if refused:
+        with pytest.raises(ValueError, match="the highest at"):
+            spectrum.check_sweep(sweep)
+    else:
+        spectrum.check_sweep(sweep)
+    # Coupled, the analyzer sets an attenuation that allows it.
+    spectrum.check_sweep(
+        Sweep(
+            frequency=CenterSpan(center_hz=1e9, span_hz=1e6),
+            reference_level_dBm=30.0,
+            detector=Detector.SAMPLE,
+        )
+    )

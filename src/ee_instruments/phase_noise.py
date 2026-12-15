@@ -920,9 +920,15 @@ def _peak(analyzer: SpectrumAnalyzer) -> Carrier:
     return Carrier(frequency_hz=marker.frequency_hz, level_dBm=marker.amplitude)
 
 
-def _search_level(carrier: Carrier) -> float:
-    """The reference level a carrier is searched for at."""
-    return round(carrier.level_dBm + SEARCH_HEADROOM_DB, REFERENCE_LEVEL_DECIMALS)
+def _search_level(carrier: Carrier, attenuation_dB: int) -> float:
+    """The reference level a carrier is searched for at, through an
+    attenuation: `SEARCH_HEADROOM_DB` above it, but no more than puts
+    `MAX_MIXER_DBM` at the mixer at the top of the display, the highest the
+    analyzer takes; a carrier the attenuation suits is below that."""
+    return min(
+        round(carrier.level_dBm + SEARCH_HEADROOM_DB, REFERENCE_LEVEL_DECIMALS),
+        attenuation_dB + MAX_MIXER_DBM,
+    )
 
 
 def band_sweep(analyzer: SpectrumAnalyzer) -> Sweep:
@@ -988,7 +994,7 @@ def find_carrier(
         carrier = _peak(analyzer)
         needed = attenuation_for(carrier.level_dBm, analyzer.ATTENUATIONS_DB)
         safe = needed if safe is None else max(safe, needed)
-        reference_level = _search_level(carrier)
+        reference_level = _search_level(carrier, safe)
     assert safe is not None
     if attenuation_dB is None:
         return carrier, safe
@@ -1320,7 +1326,7 @@ def measure(
             search_sweep(
                 center_hz=carrier.frequency_hz,
                 span_hz=SEARCH_SPANS_HZ[-1],
-                reference_level_dBm=_search_level(carrier),
+                reference_level_dBm=_search_level(carrier, fixed),
                 attenuation_dB=fixed,
             ),
         )

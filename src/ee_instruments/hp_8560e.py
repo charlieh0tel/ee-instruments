@@ -47,7 +47,9 @@ bandwidth below 10 Hz.  An 8560E whose serial number prefix is below 3424A
 sweeps a span in 100 s at most.
 
 A value out of range is taken without an error and clamped or rounded, so the
-checks made before sending are the only ones.  `ERR?` lists a hardware error
+checks made before sending are the only ones.  Among them `check_sweep()` refuses a
+reference level above the attenuation less 10 dB, which the analyzer
+lowers.  `ERR?` lists a hardware error
 that persists at every reading, so `errors()` passes over the hardware errors
 listed when the connection opened, which `open()` logs.
 
@@ -1040,6 +1042,9 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     MIN_SPAN_HZ = 100.0
     # The least is with no attenuation; with more it is higher.
     REFERENCE_LEVEL_RANGE_DBM = (-120.0, 30.0)
+    # The highest reference level over the attenuation, dB: asked for 10 dB
+    # more at 10 dB, the bench's 8560E set 0 dBm (`phase_noise.band_sweep()`).
+    MAX_REFERENCE_OVER_ATTENUATION_DB = -10.0
     ATTENUATIONS_DB = (0, 10, 20, 30, 40, 50, 60, 70)
     RESOLUTION_BANDWIDTHS_HZ = (
         1.0,
@@ -1075,6 +1080,21 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     )
     SWEEP_TIME_RANGE_S = (50e-3, 2000.0)
     ZERO_SPAN_SWEEP_TIME_RANGE_S = (50e-6, 6000.0)
+
+    def check_sweep(self, sweep: Sweep) -> None:
+        """As `SpectrumAnalyzer.check_sweep()`, and raises ValueError for a
+        reference level above what the attenuation given allows, which the
+        analyzer would take and lower."""
+        super().check_sweep(sweep)
+        attenuation_dB = sweep.attenuation_dB
+        if attenuation_dB is None:
+            return
+        highest = attenuation_dB + self.MAX_REFERENCE_OVER_ATTENUATION_DB
+        if sweep.reference_level_dBm > highest:
+            raise ValueError(
+                f"reference level {sweep.reference_level_dBm:g} dBm above"
+                f" {highest:g}, the highest at {attenuation_dB} dB of attenuation"
+            )
 
     def open(self) -> Self:
         """Open without a device clear, and read the errors left from

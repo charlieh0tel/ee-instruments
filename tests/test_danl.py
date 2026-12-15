@@ -186,15 +186,15 @@ def test_a_reading_in_the_bottom_division_is_kept_as_a_bound(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """At the preset's 0 dBm, as on the bench: -144 dBm/Hz in 1 kHz is
-    -116 dBm on the display, whose bottom division is from -90.  The
+    """At -10 dBm, the highest at 0 dB: -145 dBm/Hz in 1 kHz is -117 dBm
+    on the display, whose bottom division is from -100.  The
     reading is the division's top with the marker's corrections, -90 dBm
     less 28.02 dB, the noise at or below it; the run goes on."""
     file = tmp_path / "danl.json"
     resource = terminated()
-    verb(monkeypatch, resource, file, "--reference-levels", "-60,0")
+    verb(monkeypatch, resource, file, "--reference-levels", "-60,-10")
     measured = danl_file.parse(file.read_text(encoding="ascii"))
-    bound = -90.0 + NOISE.correction_dB(1e3)
+    bound = -100.0 + NOISE.correction_dB(1e3)
     for point in measured.points:
         assert point.bounded == (False, True)
         assert point.noise_dBm_Hz == pytest.approx(

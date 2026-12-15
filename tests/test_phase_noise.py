@@ -1436,7 +1436,8 @@ def test_a_strong_carrier_gets_more_attenuation_and_one_given_is_used() -> None:
     assert measured.attenuation_dB == 20
     assert resource.written.count("AT AUTO;") == 1
     assert resource.written.count("AT 20DB;") == 5
-    assert "RL 15.0DBM;" in resource.written
+    # 10 dB above the carrier, at most what puts -10 dBm at the mixer.
+    assert "RL 10.0DBM;" in resource.written
     assert "RL -15.0DBM;" in resource.written
 
     spectrum, resource = source()
@@ -1530,6 +1531,7 @@ def sweep_verb(
     )
     hp_8560e.main(
         ["sweep", "--center", "300M", "--span", "1M", "--attenuation", attenuation]
+        + ["--reference-level", "-20"]
     )
 
 
