@@ -1,5 +1,6 @@
 """Tests for modbus_tcp, against a fake server."""
 
+import socket
 import struct
 from collections.abc import Iterator
 
@@ -161,3 +162,13 @@ def test_unframe_takes_another_protocol_id_when_told() -> None:
     assert modbus_tcp.unframe(data, protocol_id=1) == (0, bytes.fromhex("4c10"))
     with pytest.raises(modbus_tcp.ProtocolError, match="protocol 1, not 0"):
         modbus_tcp.unframe(data)
+
+
+def test_receive_frame_waits_without_limit_for_no_deadline() -> None:
+    sender, receiver = socket.socketpair()
+    with sender, receiver:
+        sender.sendall(bytes.fromhex("0007 0000 0003 01 0304"))
+        assert modbus_tcp.receive_frame(
+            receiver, deadline=None, timeout_s=None, name="peer"
+        ) == (7, bytes.fromhex("0304"))
+        assert receiver.gettimeout() is None

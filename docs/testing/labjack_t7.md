@@ -110,3 +110,5 @@ Internal clock, AIN0 (open) and AIN15 (ground), by `start_stream()`.
 - Several T7s answering discovery, and a network that drops the
   broadcast.
 - An input with a known voltage on it.
+- A stream on an external clock on CIO3 (STREAM_CLOCK_SOURCE 2): it needs
+  wiring; only the fake has run it.
