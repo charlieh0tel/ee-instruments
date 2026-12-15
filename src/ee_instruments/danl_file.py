@@ -20,7 +20,8 @@ The file is JSON, an object of:
                 bounded (lists of the same form, whether each is a bound,
                 the noise at or below it: a trace point the marker
                 averaged was pinned at the display's bottom edge,
-                clipped):
+                clipped), residual (lists of the same form, whether a
+                discrete line stood among those, read again off it too):
                 a table of frequency by
                 resolution bandwidth by reference level
 
@@ -50,7 +51,7 @@ SETTINGS_KEYS = (
     "reference_levels_dBm",
     "attenuation_dB",
 )
-POINT_KEYS = ("frequency_hz", "noise_dBm_Hz", "bounded")
+POINT_KEYS = ("frequency_hz", "noise_dBm_Hz", "bounded", "residual")
 # A row of a point's table, as read.
 T = TypeVar("T")
 
@@ -87,6 +88,7 @@ def as_json(measured: Danl) -> str:
                 "frequency_hz": point.frequency_hz,
                 "noise_dBm_Hz": [list(row) for row in point.noise_dBm_Hz],
                 "bounded": [list(row) for row in point.bounded],
+                "residual": [list(row) for row in point.residual],
             }
         )
         for point in measured.points
@@ -144,6 +146,7 @@ def _parse_point(value: object, where: str) -> Point:
         frequency_hz=json_fields.number(table, "frequency_hz", where),
         noise_dBm_Hz=_rows(table, "noise_dBm_Hz", where, _numbers),
         bounded=_rows(table, "bounded", where, _truths),
+        residual=_rows(table, "residual", where, _truths),
     )
 
 

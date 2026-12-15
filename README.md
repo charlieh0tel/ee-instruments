@@ -459,7 +459,10 @@ trigger window is derived, what was verified on the scope) and
     the noise at or below it: printed after `<=`, and `bounded` in the
     file.  One in the bottom division above the edge is noise read, not
     clipped.  A reading with a trace point at the reference level is
-    refused.  It presets the analyzer
+    refused.  A reading with a discrete line among the trace points
+    it averages, as `measure-phase-noise` finds a spur, is read again a
+    quarter span lower; with one there too it is kept as a bound, printed
+    after `<=`, `residual` in the file, and logged on stderr.  It presets the analyzer
     again after, also after a failure or Ctrl-C.  Below 10 dB of
     attenuation
     the band is swept first, and refused if anything in it would be

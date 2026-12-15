@@ -49,7 +49,13 @@ reading on one is of the line, not the noise.  So a frequency of the grid
 within `HARMONIC_CLEARANCE_SPANS` of the widest bandwidth's sweep's span
 of a harmonic, or half the harmonics' spacing if less, is moved that far
 from it, on its own side unless that leaves the grid's range; a
-frequency moved onto another is measured once.
+frequency moved onto another is measured once.  A line may stand
+elsewhere still: a reading with one among the trace points it averages,
+as `phase_noise` finds a spur (`phase_noise.find_spurs()` and
+`phase_noise.spur_points()`), is read again `RESIDUAL_RETRY_SPANS` of its
+sweep's span lower, and if one stands there too, it is kept, flagged
+(`Point.residual`): the noise is at or below it, a bound to `phase_noise`
+as a clipped reading is.  Each is logged.
 
 An attenuation below `phase_noise.MIN_ATTENUATION_DB` is refused, as
 `phase_noise.measure()` refuses one, if anything in the analyzer's band
@@ -86,7 +92,9 @@ is all within the measured.
 
 import dataclasses
 import itertools
+import logging
 import math
+import operator
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -100,6 +108,8 @@ from ee_instruments.spectrum_analyzer import (
     SpectrumAnalyzer,
     Sweep,
 )
+
+logger = logging.getLogger(__name__)
 
 # The span swept about each frequency, in resolution bandwidths: the 33
 # trace points of 601 an 8560E's noise marker averages span 5 of them.
@@ -128,6 +138,10 @@ REFERENCE_HZ = 10e6
 # the line's skirt are apart.  At most half REFERENCE_HZ, which through the
 # widest default bandwidth, a span of 3 MHz, is 1.67 spans.
 HARMONIC_CLEARANCE_SPANS = 3.0
+# How far below a frequency a reading with a line by its noise marker is
+# read again, in its sweep's span: the marker averages the trace points
+# within about 0.03 of it, so the line is clear of them.
+RESIDUAL_RETRY_SPANS = 0.25
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -160,6 +174,9 @@ class Point:
     # point the reading averages was pinned at the display's bottom edge,
     # clipped.
     bounded: tuple[tuple[bool, ...], ...]
+    # For each, whether a discrete line stood among the trace points the
+    # reading averages, read again off it too: the noise is at or below it.
+    residual: tuple[tuple[bool, ...], ...]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -167,9 +184,9 @@ class Danl:
     """A measurement with what made it: what `danl_file` saves.  Raises
     ValueError for no points, no resolution bandwidth or no reference
     level, a frequency or a bandwidth not above 0, points, bandwidths or
-    reference levels not rising, a point without a level and a bound's flag
-    for each bandwidth and reference level, or a level that is not
-    finite."""
+    reference levels not rising, a point without a level, a bound's flag
+    and a residual's for each bandwidth and reference level, or a level
+    that is not finite."""
 
     when: datetime
     # The analyzer's model and options as it names them, its serial number
@@ -216,6 +233,7 @@ class Danl:
             for name, table in (
                 ("levels", point.noise_dBm_Hz),
                 ("bounds' flags", point.bounded),
+                ("residuals' flags", point.residual),
             ):
                 found = (len(table), *{len(row) for row in table})
                 if found != shape:
@@ -329,7 +347,8 @@ def decade_bandwidths_hz(
 
 
 def analyzer_noise(noise: AnalyzerNoise, measured: Danl) -> AnalyzerNoise:
-    """`noise` with its displayed noise measured where `measured` has it."""
+    """`noise` with its displayed noise measured where `measured` has it:
+    a reading clipped or of a residual line a bound."""
     return dataclasses.replace(
         noise,
         measured=MeasuredDisplayedNoise(
@@ -337,7 +356,15 @@ def analyzer_noise(noise: AnalyzerNoise, measured: Danl) -> AnalyzerNoise:
             resolution_bandwidths_hz=measured.settings.resolution_bandwidths_hz,
             mixer_levels_dBm=mixer_levels_dBm(measured),
             noise_dBm_Hz=tuple(point.noise_dBm_Hz for point in measured.points),
-            bounded=tuple(point.bounded for point in measured.points),
+            bounded=tuple(
+                tuple(
+                    tuple(map(operator.or_, bounds, residuals))
+                    for bounds, residuals in zip(
+                        point.bounded, point.residual, strict=True
+                    )
+                )
+                for point in measured.points
+            ),
         ),
     )
 
@@ -418,7 +445,8 @@ def measure(
     `phase_noise.MIN_ATTENUATION_DB` that `phase_noise.check_band()`
     refuses; while measuring, for a trace point at the reference level by
     the marker.  A reading with a trace point by it pinned at the display's
-    bottom edge, clipped, is a bound."""
+    bottom edge, clipped, is a bound; one with a line by it, read again off
+    it, is flagged if one is there too."""
     check(analyzer, settings)
     analyzer.preset()
     if settings.attenuation_dB < phase_noise.MIN_ATTENUATION_DB:
@@ -434,11 +462,26 @@ def measure(
         yield Point(
             frequency_hz=frequency_hz,
             noise_dBm_Hz=tuple(
-                tuple(level - settings.attenuation_dB for level, _ in row)
+                tuple(reading.level_dBm - settings.attenuation_dB for reading in row)
                 for row in readings
             ),
-            bounded=tuple(tuple(bounded for _, bounded in row) for row in readings),
+            bounded=tuple(
+                tuple(reading.bounded for reading in row) for row in readings
+            ),
+            residual=tuple(
+                tuple(reading.residual for reading in row) for row in readings
+            ),
         )
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Reading:
+    """The noise marker's reading at a frequency, as `Point` has it."""
+
+    # dBm in 1 Hz, with the attenuation.
+    level_dBm: float
+    bounded: bool
+    residual: bool
 
 
 def _read(
@@ -448,12 +491,49 @@ def _read(
     frequency_hz: float,
     bandwidth_hz: float,
     reference_level_dBm: float,
-) -> tuple[float, bool]:
+) -> _Reading:
     """The noise marker at a frequency, through a resolution bandwidth and
-    at a reference level, dBm in 1 Hz, and whether it is a bound: a trace
-    point it averages is pinned at the display's bottom edge.  Raises
-    ValueError for one at the reference level, a marker more than a trace
-    point from the frequency, or a reading or a trace not in dBm."""
+    at a reference level; with a line by it, read again
+    `RESIDUAL_RETRY_SPANS` lower, and flagged if one is there too.  Logs
+    each.  Raises as `_read_at()` does."""
+    reading = _read_at(
+        analyzer, noise, settings, frequency_hz, bandwidth_hz, reference_level_dBm
+    )
+    if not reading.residual:
+        return reading
+    moved_hz = frequency_hz - RESIDUAL_RETRY_SPANS * (
+        bandwidth_hz * SPAN_PER_RESOLUTION_BANDWIDTH
+    )
+    where = f"{frequency_hz:g} Hz, {bandwidth_hz:g} Hz RBW, {reference_level_dBm:g} dBm"
+    logger.warning(
+        "%s: a line by the noise marker; read again at %g Hz", where, moved_hz
+    )
+    reading = _read_at(
+        analyzer, noise, settings, moved_hz, bandwidth_hz, reference_level_dBm
+    )
+    if reading.residual:
+        logger.warning(
+            "%s: a line by the noise marker at %g Hz too; kept, flagged",
+            where,
+            moved_hz,
+        )
+    return reading
+
+
+def _read_at(
+    analyzer: SpectrumAnalyzer,
+    noise: AnalyzerNoise,
+    settings: Settings,
+    frequency_hz: float,
+    bandwidth_hz: float,
+    reference_level_dBm: float,
+) -> _Reading:
+    """The noise marker at a frequency, through a resolution bandwidth and
+    at a reference level, dBm in 1 Hz; whether it is a bound, a trace
+    point it averages pinned at the display's bottom edge; and whether a
+    line stands among those.  Raises ValueError for one at the reference
+    level, a marker more than a trace point from the frequency, or a
+    reading or a trace not in dBm."""
     phase_noise.take(
         analyzer,
         sweep(
@@ -474,10 +554,25 @@ def _read(
             f"the noise marker read at {marker.frequency_hz:g} Hz, more than a"
             f" trace point from {frequency_hz:g}"
         )
-    _, averaged = phase_noise.marker_points(trace, marker.frequency_hz, noise=noise)
+    indexes = phase_noise.marker_indexes(trace, marker.frequency_hz, noise=noise)
+    averaged = [trace.amplitudes[at] for at in indexes]
     if max(averaged) >= reference_level_dBm:
         raise ValueError(
             f"a trace point at the reference level, {reference_level_dBm:g} dBm,"
             f" by {frequency_hz:g} Hz: a signal, not noise; is the input terminated?"
         )
-    return marker.amplitude, noise.clipped(averaged, reference_level_dBm)
+    # The tuned frequency as a carrier of 0 dBm, which the lines found are
+    # against.
+    tuned = phase_noise.Carrier(frequency_hz=frequency_hz, level_dBm=0.0)
+    lines = phase_noise.spur_points(
+        trace,
+        phase_noise.find_spurs(trace, carrier=tuned, bandwidth_hz=bandwidth_hz),
+        carrier=tuned,
+        bandwidth_hz=bandwidth_hz,
+        noise=noise,
+    )
+    return _Reading(
+        level_dBm=marker.amplitude,
+        bounded=noise.clipped(averaged, reference_level_dBm),
+        residual=not lines.isdisjoint(indexes),
+    )
