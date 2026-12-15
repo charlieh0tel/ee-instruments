@@ -71,8 +71,10 @@ can say the input is terminated.
 `analyzer_noise()` puts a measurement in place of the specified displayed
 noise of an `AnalyzerNoise`, for `phase_noise`
 (`phase_noise.MeasuredDisplayedNoise`).  A decade takes the noise
-measured through its own resolution bandwidth: the noise in 1 Hz depends
-on it, by up to 9 dB on the bench's 8560E (docs/testing/hp_8560e.md).  At
+measured through its own resolution bandwidth: the bench's 8560E reads
+the noise in 1 Hz flat with the bandwidth within about 1.5 dB clear of
+the reference's harmonics, and a residual line stands out in the narrow
+ones (docs/testing/hp_8560e.md).  At
 a decade's reference level less its attenuation, the level at the mixer,
 it takes the noise along the line between the two levels measured either
 side, each less the measurement's attenuation (`mixer_levels_dBm()`), a
