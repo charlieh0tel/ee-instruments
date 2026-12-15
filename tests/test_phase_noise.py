@@ -1853,6 +1853,121 @@ def test_a_runs_points_and_spurs_are_worked_out_again_from_its_file() -> None:
     assert len(phase_noise.reduce_run(coarse, NOISE).measurement.points) == 4 * 3
 
 
+def measured_noise(
+    per_bandwidth_dB: float, lowest_dBm_Hz: float = -170.0
+) -> phase_noise.AnalyzerNoise:
+    """NOISE with a displayed noise measured about the carrier:
+    `lowest_dBm_Hz` through 10 Hz, `per_bandwidth_dB` more through each
+    wider bandwidth of the decades', the same at each level."""
+    bandwidths = tuple(sorted(BANDWIDTHS_HZ.values()))
+    levels = (-60.0, -40.0, -20.0)
+    table = tuple(
+        tuple(
+            (lowest_dBm_Hz + per_bandwidth_dB * at,) * len(levels)
+            for at in range(len(bandwidths))
+        )
+        for _ in range(2)
+    )
+    return dataclasses.replace(
+        NOISE,
+        measured=phase_noise.MeasuredDisplayedNoise(
+            frequencies_hz=(290e6, 320e6),
+            resolution_bandwidths_hz=bandwidths,
+            mixer_levels_dBm=levels,
+            noise_dBm_Hz=table,
+            bounded=tuple(
+                tuple((False,) * len(levels) for _ in bandwidths) for _ in range(2)
+            ),
+        ),
+    )
+
+
+def flagged_run(
+    noise: phase_noise.AnalyzerNoise, points_per_decade: int, below_dB: float = 55.0
+) -> Run:
+    """The fake's source with spurs, `below_dB` under `vco()` down to -120
+    dBc/Hz, measured to 1 MHz with `noise`."""
+    resource = FakeSource(
+        model=lambda offset_hz: max(vco(offset_hz) - below_dB, -120.0)
+    )
+    resource.tones = [(3e3, -60.0), (300e3, -60.0)]
+    spectrum, resource = source(resource)
+    measured = phase_noise.measure(
+        spectrum,
+        noise,
+        carrier_hz=CARRIER_HZ,
+        max_offset_hz=1e6,
+        points_per_decade=points_per_decade,
+    )
+    return saved(measurement=measured)
+
+
+@pytest.mark.parametrize("points_per_decade", [15, 2000])
+def test_reflag_gives_each_point_its_own_decades_analyzer_noise(
+    points_per_decade: int,
+) -> None:
+    """With the noise it was measured with, the run as it was, also with a
+    grid dense enough that a decade's last point is at the next's first
+    offset, where the next's bandwidth would give it another noise."""
+    noise = measured_noise(10.0)
+    run = flagged_run(noise, points_per_decade)
+    offsets = [p.offset_hz for p in run.measurement.points]
+    if points_per_decade == 2000:
+        assert len(set(offsets)) < len(offsets)
+    assert phase_noise.reflag(run, noise) == run
+
+
+def test_reflag_changes_the_analyzer_noise_and_its_flags_and_nothing_else() -> None:
+    # Loud: points not within 10 dB of the specified noise.
+    run = flagged_run(NOISE, 15, below_dB=0.0)
+    assert not all(Flag.ANALYZER_NOISE in p.flags for p in run.measurement.points)
+    # Levels as another criterion might have made them, kept.
+    moved = tuple(
+        dataclasses.replace(
+            p, noise_dBc_Hz=None if p.noise_dBc_Hz is None else p.noise_dBc_Hz + 0.5
+        )
+        for p in run.measurement.points
+    )
+    run = dataclasses.replace(
+        run, measurement=dataclasses.replace(run.measurement, points=moved)
+    )
+    # -100 dBm/Hz through 10 dB, -90 dBc/Hz: above every level.
+    again = phase_noise.reflag(run, measured_noise(0.0, -100.0))
+    analyzer = {Flag.ANALYZER_NOISE, Flag.ANALYZER_BOUND}
+    for before, after in zip(
+        run.measurement.points, again.measurement.points, strict=True
+    ):
+        assert dataclasses.replace(
+            after, analyzer_dBc_Hz=before.analyzer_dBc_Hz, flags=before.flags - analyzer
+        ) == dataclasses.replace(before, flags=before.flags - analyzer)
+    assert again.measurement.spurs == run.measurement.spurs
+    assert any(Flag.SPUR in p.flags for p in again.measurement.points)
+    changed = [
+        (b, a)
+        for b, a in zip(run.measurement.points, again.measurement.points, strict=True)
+        if a.analyzer_dBc_Hz != b.analyzer_dBc_Hz
+    ]
+    assert changed
+    # Flagged against the new noise, some newly.
+    assert all(
+        (Flag.ANALYZER_NOISE in p.flags)
+        is (p.noise_dBc_Hz - p.analyzer_dBc_Hz < phase_noise.ANALYZER_MARGIN_DB)
+        for p in again.measurement.points
+        if p.noise_dBc_Hz is not None
+    )
+    assert any(
+        Flag.ANALYZER_NOISE in a.flags and Flag.ANALYZER_NOISE not in b.flags
+        for b, a in changed
+    )
+
+
+def test_reflag_refuses_a_run_without_decades() -> None:
+    run = saved()
+    assert not run.measurement.decades
+    with pytest.raises(ValueError, match="no decades"):
+        phase_noise.reflag(run, NOISE)
+
+
 def test_the_csv_of_a_measurement_with_cross_checks_has_them_beside() -> None:
     plain = measurement()
     checks = (

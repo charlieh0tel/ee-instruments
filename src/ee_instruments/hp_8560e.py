@@ -2229,8 +2229,8 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
     between the offsets given, which prints its integrals; no analyzer is
     opened.  The analyzer's displayed noise is the --danl file's, refused
     unless of each run's analyzer, or else the specified; a run whose file
-    has the other is reduced again with it (`phase_noise.reduce_run()`),
-    which stderr says."""
+    has the other is flagged again with it (`phase_noise.reflag()`), which
+    stderr says."""
     *files, picture = args.files
     if not files:
         raise ValueError("give a run's file, or several, then the plot's")
@@ -2254,14 +2254,16 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
         noise, measured_noise = _analyzer_noise(run.serial_number, args.danl, measured)
         if run.measured_noise != measured_noise:
             print(
-                f"{file}: reduced again with the displayed noise"
+                f"{file}: flagged again with the displayed noise"
                 f" {_noise_text(measured_noise)}, in place of"
                 f" {_noise_text(run.measured_noise)}",
                 file=sys.stderr,
             )
-            run = dataclasses.replace(
-                phase_noise.reduce_run(run, noise), measured_noise=measured_noise
-            )
+            try:
+                run = phase_noise.reflag(run, noise)
+            except ValueError as error:
+                raise ValueError(f"{file}: {error}") from error
+            run = dataclasses.replace(run, measured_noise=measured_noise)
         _warn_uncovered(measured, run.measurement)
         if label is not None:
             run = dataclasses.replace(run, label=label)
