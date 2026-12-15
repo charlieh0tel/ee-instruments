@@ -1503,6 +1503,24 @@ def test_0_db_is_refused_for_a_strong_signal_anywhere_in_the_band() -> None:
     )
 
 
+@pytest.mark.parametrize("level", [math.nan, math.inf])
+def test_0_db_is_refused_for_a_band_trace_not_finite(level: float) -> None:
+    """A NaN first, as max() keeps it, before a signal above the limit."""
+    resource = FakeSource()
+    resource.band[0] = level
+    resource.band[300] = -9.5
+    spectrum, resource = source(resource)
+    with pytest.raises(ValueError, match="not a number"):
+        phase_noise.measure(
+            spectrum,
+            NOISE,
+            carrier_hz=CARRIER_HZ,
+            max_offset_hz=1e3,
+            attenuation_dB=0,
+        )
+    assert "AT 0DB;" not in resource.written
+
+
 def sweep_verb(
     monkeypatch: pytest.MonkeyPatch, resource: FakeSource, attenuation: str
 ) -> None:

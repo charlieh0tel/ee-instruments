@@ -942,11 +942,15 @@ def band_sweep(analyzer: SpectrumAnalyzer) -> Sweep:
 
 def check_band(analyzer: SpectrumAnalyzer, attenuation_dB: int) -> None:
     """Raises ValueError if anything in `band_sweep()` would be above
-    `MAX_MIXER_DBM` at the mixer through `attenuation_dB`."""
+    `MAX_MIXER_DBM` at the mixer through `attenuation_dB`, or for a trace
+    with a level that is not finite."""
     take(analyzer, band_sweep(analyzer))
     trace = analyzer.trace()
     if trace.unit is not AmplitudeUnit.DBM:
         raise ValueError(f"the analyzer reads in {trace.unit}, not dBm")
+    # A NaN would pass any comparison, and could hide a level above it.
+    if not all(map(math.isfinite, trace.amplitudes)):
+        raise ValueError("the band's trace has a level that is not a number")
     level, at_hz = max(zip(trace.amplitudes, trace.frequencies_hz, strict=True))
     if (mixer_dBm := level - attenuation_dB) > MAX_MIXER_DBM:
         raise ValueError(
