@@ -95,8 +95,9 @@ to check is in `docs/testing/<module>.md`.
 - **keysight_mso** -- Keysight InfiniiVision 4000 X-Series oscilloscope, by
   SCPI; command `keysight_mso`
 - **labjack_t7** -- LabJack T7 and T7-Pro data acquisition device, by its
-  registers through a `Backend`, and its stream on the internal clock, in
-  numbered scans of volts; command `labjack_t7`
+  registers through a `Backend`, and its stream on the internal clock or
+  an external clock on CIO3 (gated: every device's stream started before
+  the clock), in numbered scans of volts; command `labjack_t7`
 - **labjack_t7_modbus** -- the T7 by Modbus TCP (`ModbusBackend`), and
   discovery by serial number with a UDP broadcast; the stream's packets
   from TCP port 702

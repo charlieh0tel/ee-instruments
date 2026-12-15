@@ -78,12 +78,12 @@ class ModbusBackend:
         )
         self.write(writes)
 
-    def read_packet(self, *, timeout_s: float) -> Packet:
+    def read_packet(self, *, timeout_s: float | None) -> Packet:
         if self._stream is None:
             raise ConnectionError(f"{self.host}: no stream connection open")
         transaction, pdu = modbus_tcp.receive_frame(
             self._stream,
-            deadline=time.monotonic() + timeout_s,
+            deadline=None if timeout_s is None else time.monotonic() + timeout_s,
             timeout_s=timeout_s,
             name=f"{self.host} stream",
             protocol_id=STREAM_PROTOCOL_ID,

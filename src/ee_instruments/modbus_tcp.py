@@ -224,16 +224,17 @@ class Client:
 def receive_frame(
     connection: socket.socket,
     *,
-    deadline: float,
-    timeout_s: float,
+    deadline: float | None,
+    timeout_s: float | None,
     name: str,
     protocol_id: int = PROTOCOL_ID,
 ) -> tuple[int, bytes]:
     """The transaction ID and PDU of the next frame from `connection`, by
-    `deadline` (`timeout_s` after the start, for the message), `name` the
-    peer's, of protocol `protocol_id`.  A frame cut short by the deadline,
-    a closed connection or a frame that is not one closes the connection:
-    the rest would be taken for the start of the next."""
+    `deadline` (`timeout_s` after the start, for the message; None, waited
+    for without limit), `name` the peer's, of protocol `protocol_id`.  A
+    frame cut short by the deadline, a closed connection or a frame that is
+    not one closes the connection: the rest would be taken for the start of
+    the next."""
     try:
         header = _received(
             connection, MBAP.size, deadline, timeout_s=timeout_s, name=name, begun=False
@@ -256,20 +257,24 @@ def receive_frame(
 def _received(
     connection: socket.socket,
     count: int,
-    deadline: float,
+    deadline: float | None,
     *,
-    timeout_s: float,
+    timeout_s: float | None,
     name: str,
     begun: bool,
 ) -> bytes:
-    """`count` bytes by `deadline`; `begun`, the frame's start was read."""
+    """`count` bytes by `deadline`, None for no limit; `begun`, the frame's
+    start was read."""
     data = b""
     while len(data) < count:
-        remaining = deadline - time.monotonic()
         try:
-            if remaining <= 0:
-                raise TimeoutError
-            connection.settimeout(remaining)
+            if deadline is None:
+                connection.settimeout(None)
+            else:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError
+                connection.settimeout(remaining)
             chunk = connection.recv(count - len(data))
         except TimeoutError:
             if begun or data:

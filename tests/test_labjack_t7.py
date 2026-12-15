@@ -42,6 +42,7 @@ from ee_instruments.labjack_t7_registers import DeviceError
 from ee_instruments.labjack_t7_stream import (
     AUTO_RECOVERY_END,
     SEPARATOR,
+    Packet,
     SkippedScans,
 )
 
@@ -593,3 +594,51 @@ def test_a_range_reads_back_from_its_float32(span: AinRange) -> None:
 def test_a_range_register_holding_no_range_is_refused() -> None:
     with pytest.raises(ValueError, match="AIN3_RANGE 5.0: not a range"):
         AinRange.read(5.0, channel=3)
+
+
+STREAM_EXTERNAL_CLOCK_DIVISOR = 4022
+
+
+def test_an_external_clock_is_set_on_cio3_with_its_divisor(
+    calibrated: FakeT7, t7: LabJackT7
+) -> None:
+    config = StreamConfig(channels=(0,), scan_rate_hz=1000, clock_divisor=10)
+    with t7.start_stream(config):
+        writes = stream_writes(calibrated)
+    assert (STREAM_CLOCK_SOURCE, (0, 2)) in writes
+    assert (STREAM_EXTERNAL_CLOCK_DIVISOR, (0, 10)) in writes
+    assert writes[-1] == (STREAM_ENABLE, (0, 1))
+
+
+def test_an_internal_clock_writes_no_divisor(calibrated: FakeT7, t7: LabJackT7) -> None:
+    with t7.start_stream(StreamConfig(channels=(0,), scan_rate_hz=1000)):
+        addresses = [address for address, _ in stream_writes(calibrated)]
+    assert STREAM_EXTERNAL_CLOCK_DIVISOR not in addresses
+
+
+def test_a_divisor_below_1_is_refused_before_setup(
+    calibrated: FakeT7, t7: LabJackT7
+) -> None:
+    with pytest.raises(ValueError, match="external clock divisor 0"):
+        t7.start_stream(StreamConfig(channels=(0,), scan_rate_hz=1, clock_divisor=0))
+    assert calibrated.writes == []
+
+
+def test_an_external_clocks_packets_are_waited_for_without_limit(
+    calibrated: FakeT7, t7: LabJackT7, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timeouts: list[float | None] = []
+    read_packet = t7.backend.read_packet
+
+    def recorded(*, timeout_s: float | None) -> Packet:
+        timeouts.append(timeout_s)
+        return read_packet(timeout_s=timeout_s)
+
+    monkeypatch.setattr(t7.backend, "read_packet", recorded)
+    calibrated.stream_packets = [stream_packet(0, [1])]
+    config = StreamConfig(channels=(0,), scan_rate_hz=1000, clock_divisor=1)
+    with t7.start_stream(config) as stream:
+        stream.read()
+    with t7.start_stream(StreamConfig(channels=(0,), scan_rate_hz=1000)) as stream:
+        stream.read()
+    assert timeouts == [None, pytest.approx(1.1)]

@@ -51,9 +51,11 @@ reading below Center is (Center - raw) * NSlope volts, else
 never written.
 
 `start_stream()` streams the channels of a `StreamConfig` on the internal
-clock, and returns a `Stream`, whose `read()` gives `Scan`s, numbered from
-0, in volts from the high speed ADC's calibration for each channel's
-range (labjack_t7_stream has the packets).  Sources:
+clock, or on an external clock on CIO3 (STREAM_CLOCK_SOURCE 2, with
+STREAM_EXTERNAL_CLOCK_DIVISOR its pulses a scan), and returns a
+`Stream`, whose `read()` gives `Scan`s, numbered from 0, in volts from
+the high speed ADC's calibration for each channel's range
+(labjack_t7_stream has the packets).  Sources:
 https://support.labjack.com/docs/3-2-4-low-level-stream-t-series-datasheet
 (STREAM_DATATYPE 0, STREAM_ENABLE written last),
 https://support.labjack.com/docs/3-2-stream-mode-t-series-datasheet
@@ -72,6 +74,13 @@ A stream stalled until the device's buffer fills goes on in auto-recovery:
 `read()` raises `SkippedScans` where scans were lost, with their count,
 and the scans after are numbered past them, so a caller that catches it
 reads on in step.  `stream-stop` stops a stream left running.
+
+Several devices on one external clock scan together only if the clock is
+gated: start every device's stream, then start the clock.  A device whose
+stream starts after the clock does misses its first pulses, and its scan
+numbers are offset from the others' (source:
+https://support.labjack.com/docs/3-2-2-special-stream-modes-t-series-datasheet).
+Until the clock starts, `read()` waits without limit.
 
 # Testing
 
@@ -128,8 +137,9 @@ class Backend(Protocol):
         last of which starts the stream."""
         ...
 
-    def read_packet(self, *, timeout_s: float) -> Packet:
-        """The stream's next packet."""
+    def read_packet(self, *, timeout_s: float | None) -> Packet:
+        """The stream's next packet, waited for `timeout_s`, or without
+        limit for None."""
         ...
 
     def stop_stream(self) -> None:
@@ -188,6 +198,10 @@ STREAM_SCANLIST = "STREAM_SCANLIST_ADDRESS#"
 # STREAM_NUM_SCANS for a stream that runs until stopped.
 ETHERNET_TARGET = 1
 INTERNAL_CLOCK = 0
+# STREAM_CLOCK_SOURCE for an external clock, on CIO3.
+EXTERNAL_CLOCK = 2
+# STREAM_EXTERNAL_CLOCK_DIVISOR's limits: a UINT32 from 1.
+CLOCK_DIVISOR_LIMITS = (1, 0xFFFFFFFF)
 STREAM_DATATYPE = 0
 CONTINUOUS = 0
 # The most channels a scan list holds, the stream's resolution indexes, the
@@ -417,14 +431,19 @@ class StreamConfig:
     """A stream's settings: its channels, in scan order, each with the
     range, negative channel and settling configure_ain() gave it; its
     scans a second; its resolution index (0 is the default, 1); its
-    settling after the first channel, us (0 is automatic); and the samples
-    in a packet (None: a packet each PACKET_PERIOD_S)."""
+    settling after the first channel, us (0 is automatic); the samples in
+    a packet (None: a packet each PACKET_PERIOD_S); and, for a stream on
+    an external clock on CIO3, the clock's pulses a scan (None: the
+    internal clock).  On an external clock, `scan_rate_hz` is the rate
+    the clock is to give, checked against Table A.1.7 and used to size
+    packets; the device does not use it."""
 
     channels: tuple[int, ...]
     scan_rate_hz: float
     resolution_index: int = 0
     settling_us: float = 0.0
     samples_per_packet: int | None = None
+    clock_divisor: int | None = None
 
     @property
     def packet_samples(self) -> int:
@@ -481,8 +500,13 @@ class Stream:
         # order.
         self.calibrations = calibrations
         self._decoder = ScanDecoder(len(config.channels))
-        self._timeout_s = REQUEST_MARGIN_S + config.packet_samples / (
-            config.scan_rate_hz * len(config.channels)
+        # An external clock may not have started: its packets are waited
+        # for without limit.
+        self._timeout_s = (
+            None
+            if config.clock_divisor is not None
+            else REQUEST_MARGIN_S
+            + config.packet_samples / (config.scan_rate_hz * len(config.channels))
         )
         self.running = True
 
@@ -684,6 +708,10 @@ class LabJackT7:
         units.check_range(
             "samples per packet", config.packet_samples, (1, MAX_SAMPLES_PER_PACKET)
         )
+        if config.clock_divisor is not None:
+            units.check_range(
+                "external clock divisor", config.clock_divisor, CLOCK_DIVISOR_LIMITS
+            )
         if not config.scan_rate_hz > 0:
             raise ValueError(f"scan rate {config.scan_rate_hz} Hz: not above 0")
         (running,) = self.backend.read([STREAM_ENABLE])
@@ -717,7 +745,17 @@ class LabJackT7:
             (register("STREAM_SAMPLES_PER_PACKET"), config.packet_samples),
             (register("STREAM_SETTLING_US"), config.settling_us),
             (register("STREAM_RESOLUTION_INDEX"), config.resolution_index),
-            (register("STREAM_CLOCK_SOURCE"), INTERNAL_CLOCK),
+            *(
+                [(register("STREAM_CLOCK_SOURCE"), INTERNAL_CLOCK)]
+                if config.clock_divisor is None
+                else [
+                    (register("STREAM_CLOCK_SOURCE"), EXTERNAL_CLOCK),
+                    (
+                        register("STREAM_EXTERNAL_CLOCK_DIVISOR"),
+                        config.clock_divisor,
+                    ),
+                ]
+            ),
             (register("STREAM_AUTO_TARGET"), ETHERNET_TARGET),
             (register("STREAM_DATATYPE"), STREAM_DATATYPE),
             (register("STREAM_NUM_SCANS"), CONTINUOUS),
