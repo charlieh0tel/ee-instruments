@@ -329,8 +329,8 @@ def _read(
     """The noise marker at a frequency, through a resolution bandwidth and
     at a reference level, dBm in 1 Hz, and whether it is a bound: a trace
     point it averages is in the display's bottom division.  Raises
-    ValueError for one at the reference level, or a reading or a trace not
-    in dBm."""
+    ValueError for one at the reference level, a marker more than a trace
+    point from the frequency, or a reading or a trace not in dBm."""
     phase_noise.take(
         analyzer,
         sweep(
@@ -345,6 +345,12 @@ def _read(
     for unit in (marker.unit, trace.unit):
         if unit is not AmplitudeUnit.DBM:
             raise ValueError(f"the analyzer reads in {unit}, not dBm")
+    step_hz = (trace.stop_hz - trace.start_hz) / (len(trace.amplitudes) - 1)
+    if abs(marker.frequency_hz - frequency_hz) > step_hz:
+        raise ValueError(
+            f"the noise marker read at {marker.frequency_hz:g} Hz, more than a"
+            f" trace point from {frequency_hz:g}"
+        )
     _, averaged = phase_noise.marker_points(trace, marker.frequency_hz, noise=noise)
     if max(averaged) >= reference_level_dBm:
         raise ValueError(
