@@ -207,7 +207,7 @@ def test_main_refuses_such_a_level_before_anything_is_opened(
         cal_rf_sensor, "load_sensor", lambda path: a_sensor(levels_dBm=[25.0])
     )
     with pytest.raises(SystemExit):
-        cal_rf_sensor.main(["--sensor", "sensor.toml"])
+        cal_rf_sensor.main(["--sensor", "sensor.toml", "--siggen", "rssmb100a"])
     assert "[25.0] dBm are outside the sensor's" in capsys.readouterr().err
 
 
@@ -333,3 +333,15 @@ def test_a_run_of_the_same_day_is_not_written_over_and_nothing_is_opened(
             settings=Config.load(tmp_path / "none.toml"),
         )
     assert there.read_text() == "before"
+
+
+def test_main_without_a_generator_runs_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def run(*args: object) -> int:
+        raise AssertionError("run() was called")
+
+    monkeypatch.setattr(cal_rf_sensor, "run", run)
+    with pytest.raises(SystemExit):
+        cal_rf_sensor.main(["--sensor", str(SENSORS / "8482A_SN2652A12432.toml")])
+    assert "--siggen" in capsys.readouterr().err
