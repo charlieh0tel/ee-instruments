@@ -1,6 +1,6 @@
 """Calibrate an RF power sensor on a 436A against a signal generator.
 
-    cal_rf_sensor --sensor rf_sensors/sensors/<model>_SN<serial>.toml [--siggen NAME]
+    cal_rf_sensor --sensor rf_sensors/sensors/<model>_SN<serial>.toml --siggen NAME
         [--notes TEXT] [--config FILE]
 
 Writes the readings to `sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` in
@@ -27,7 +27,7 @@ from typing import TextIO
 
 from ee_instruments import cli, hp_436a
 from ee_instruments.config import Config
-from ee_instruments.generators import GENERATORS, HP_8663A, generator
+from ee_instruments.generators import GENERATORS, generator
 from ee_instruments.hp_436a import (
     CalFactor,
     Mode,
@@ -264,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="the sensor's file, in rf_sensors/sensors/",
     )
-    p.add_argument("--siggen", choices=GENERATORS, default=HP_8663A)
+    p.add_argument("--siggen", choices=GENERATORS, required=True, help="the generator")
     cli.add_config_argument(p)
     p.add_argument(
         "--notes",

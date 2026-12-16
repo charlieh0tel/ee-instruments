@@ -37,7 +37,7 @@ module with a `main` is also a command of the same name. Run commands through
 uv, which creates/updates `.venv` as needed:
 
 ```sh
-uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml
+uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml --siggen hp8663a
 ```
 
 As a library: `from ee_instruments.keysight_mso import KeysightMSO`.  The
@@ -577,7 +577,7 @@ trigger window is derived, what was verified on the scope) and
   refuses to run if either file is there.  Set CAL ADJ first, as the
   sensor's label says.
   Not run since the 436A and 8662A drivers moved to pyvisa:
-  `uv run cal_rf_sensor --sensor rf_sensors/sensors/<file>.toml`
+  `uv run cal_rf_sensor --sensor rf_sensors/sensors/<file>.toml --siggen NAME`
 - **measure_power** -- measures a signal with the 436A and a sensor,
   corrected by the sensor's cal factor at the signal's frequency.  Set
   CAL ADJ first.  It warns of a suspect cal factor (`--strict` refuses
