@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from ee_instruments import e5810a
+from ee_instruments.config import Config, ConfigError
 from ee_instruments.e5810a import (
     Client,
     Instrument,
@@ -256,6 +257,17 @@ def test_main_when_the_gateway_cannot_be_reached(
     assert capsys.readouterr().err.startswith("gateway: no page")
 
 
-def test_the_default_host_is_the_bench_s(gateway: FakeGateway) -> None:
+def test_the_default_host_is_the_settings(
+    gateway: FakeGateway, site_settings: Config
+) -> None:
     main(["list"])
-    assert gateway.requests[0][0].startswith("http://e5810a/")
+    host = site_settings.string(e5810a.CONFIG_SECTION, "host")
+    assert gateway.requests[0][0].startswith(f"http://{host}/")
+
+
+def test_without_a_host_or_its_setting_nothing_is_fetched(
+    gateway: FakeGateway, tmp_path: Path
+) -> None:
+    with pytest.raises(ConfigError, match=r"^no \[e5810a\] host: .* does not exist$"):
+        main(["--config", str(tmp_path / "none.toml"), "list"])
+    assert gateway.requests == []

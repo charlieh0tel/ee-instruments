@@ -45,3 +45,10 @@ resource = "TCPIP::siggen.example::INSTR"
 
 [tiny_gtc]
 resource = "ASRL/dev/ttyACM0::INSTR"
+
+# The gateway's web pages.
+[e5810a]
+host = "gateway.example"
+
+[tiny_pfa]
+port = "/dev/ttyACM1"

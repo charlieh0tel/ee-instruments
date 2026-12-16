@@ -4,10 +4,12 @@ import csv
 import datetime
 import io
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
 from ee_instruments import tiny_pfa
+from ee_instruments.config import Config, ConfigError
 from ee_instruments.tiny_pfa import (
     BadLine,
     LineClock,
@@ -285,3 +287,57 @@ def test_begin_writes_the_header_with_the_log_running() -> None:
     assert "# version: v1.2.00-234-g8d2dc65\n" in text
     assert "# info: Synthesizer: Si5351? (00 00 00 00)\n" in text
     assert "ChA" not in text
+
+
+class Opened:
+    """What main() opens in place of the port: its path, and stop_log."""
+
+    paths: ClassVar[list[str]] = []
+
+    @classmethod
+    def open(cls, path: str) -> "Opened":
+        cls.paths.append(path)
+        return cls()
+
+    def __enter__(self) -> "Opened":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        pass
+
+    def stop_log(self) -> None:
+        pass
+
+
+def test_main_opens_the_port_given_else_the_settings(
+    monkeypatch: pytest.MonkeyPatch, site_settings: Config
+) -> None:
+    monkeypatch.setattr(tiny_pfa, "TinyPfa", Opened)
+    Opened.paths = []
+    assert tiny_pfa.main(["--port", "/dev/null", "log-off"]) == 0
+    assert tiny_pfa.main(["log-off"]) == 0
+    assert Opened.paths == [
+        "/dev/null",
+        site_settings.string(tiny_pfa.CONFIG_SECTION, "port"),
+    ]
+
+
+def test_main_without_a_port_or_its_setting_opens_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tiny_pfa, "TinyPfa", Opened)
+    Opened.paths = []
+    with pytest.raises(ConfigError, match=r"^no \[tiny_pfa\] port: "):
+        tiny_pfa.main(["log-off"])
+    assert Opened.paths == []
+
+
+def test_analyze_needs_no_port(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from ee_instruments import tiny_pfa_analysis  # noqa: PLC0415
+
+    analyzed: list[Path] = []
+    monkeypatch.setattr(
+        tiny_pfa_analysis, "analyze", lambda log, **_: analyzed.append(log)
+    )
+    assert tiny_pfa.main(["analyze", str(tmp_path / "log.csv")]) == 0
+    assert analyzed == [tmp_path / "log.csv"]

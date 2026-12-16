@@ -85,16 +85,19 @@ def test_the_resource_option_names_its_setting(
     )
 
 
-def test_the_host_option_names_its_default_if_it_has_one(
+def test_the_host_option_names_its_setting_if_it_has_one(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     parser = argparse.ArgumentParser()
-    add_host_argument(parser, default="gateway", whose="the gateway")
-    assert parser.parse_args([]).host == "gateway"
+    add_host_argument(parser, section="e5810a", whose="the gateway")
+    assert parser.parse_args([]).host is None
     assert parser.parse_args(["--host", "10.0.0.1"]).host == "10.0.0.1"
     parser.print_help()
     help_text = " ".join(capsys.readouterr().out.split())
-    assert "--host HOST the gateway's host (default gateway)" in help_text
+    assert (
+        "--host HOST the gateway's host (default: [e5810a] host in --config)"
+        in help_text
+    )
     parser = argparse.ArgumentParser()
     add_host_argument(parser)
     assert parser.parse_args([]).host is None

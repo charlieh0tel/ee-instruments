@@ -1,8 +1,8 @@
 """Agilent E5810A LAN/GPIB gateway, by its web pages.
 
-    e5810a [--host HOST] status
-    e5810a [--host HOST] list
-    e5810a [--host HOST] find [--timeout S]
+    e5810a [--config FILE] [--host HOST] status
+    e5810a [--config FILE] [--host HOST] list
+    e5810a [--config FILE] [--host HOST] find [--timeout S]
 
 Source: the pages of a gateway with firmware A.01.10, read as HTML;
 tests/e5810a/ has copies.  Nothing here uses VXI-11.
@@ -41,8 +41,10 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 
 from ee_instruments import cli
+from ee_instruments.config import HOST
 
-DEFAULT_HOST = "e5810a"
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "e5810a"
 STATUS_PAGE = "/html/statuspage.html"
 CONFIG_PAGE = "/html/get_lan_config.html"
 INSTRUMENTS_PAGE = "/html/instrumentspage.html"
@@ -281,18 +283,18 @@ def fetch(
     return body.decode(ENCODING)
 
 
-def status(host: str = DEFAULT_HOST) -> Status:
+def status(host: str) -> Status:
     return parse_status(fetch(host, STATUS_PAGE), fetch(host, CONFIG_PAGE))
 
 
-def listed(host: str = DEFAULT_HOST) -> tuple[Instrument, ...]:
+def listed(host: str) -> tuple[Instrument, ...]:
     """The instruments the gateway lists, by a plain GET of the
     instruments page."""
     return _parse_instruments(fetch(host, INSTRUMENTS_PAGE), host)
 
 
 def find(
-    host: str = DEFAULT_HOST, *, timeout_s: int = DEFAULT_FIND_TIMEOUT_S
+    host: str, *, timeout_s: int = DEFAULT_FIND_TIMEOUT_S
 ) -> tuple[Instrument, ...]:
     """Have the gateway scan its bus, and the instruments it then lists.
     A scan addresses every address of the bus."""
@@ -337,7 +339,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An Agilent E5810A LAN/GPIB gateway, by its web pages."
     )
-    cli.add_host_argument(parser, default=DEFAULT_HOST, whose="the gateway")
+    cli.add_config_argument(parser)
+    cli.add_host_argument(parser, section=CONFIG_SECTION, whose="the gateway")
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser(
         "status", help="firmware revision, timeouts, GPIB address and clients"
@@ -361,6 +364,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_find)
     args = parser.parse_args(argv)
+    args.host = cli.setting(args.host, args, section=CONFIG_SECTION, key=HOST)
     try:
         return int(args.act(args))
     except ValueError as error:
