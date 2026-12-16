@@ -6,13 +6,16 @@ uv run python bench/rs_smb100a.py [RESOURCE]
 import sys
 import time
 
-from ee_instruments.rs_smb100a import DEFAULT_RESOURCE, RhodeSchwarzSMB100A
+from ee_instruments.config import Config
+from ee_instruments.rs_smb100a import CONFIG_SECTION, RhodeSchwarzSMB100A
 
 
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
-    resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
+    resource_name = (
+        argv[1] if len(argv) >= 2 else Config.load().resource(CONFIG_SECTION)
+    )
 
     with RhodeSchwarzSMB100A.at(resource_name) as siggen:
         siggen.reset()

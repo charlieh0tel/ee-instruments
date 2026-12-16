@@ -7,6 +7,7 @@ import pyvisa
 from fake_scpi import FakeManager, FakeResource
 
 from ee_instruments import hp_5334
+from ee_instruments.config import Config
 from ee_instruments.hp_5334 import (
     DATA_READY,
     HP5334A,
@@ -37,6 +38,9 @@ from ee_instruments.hp_5334 import (
 from ee_instruments.scpi import InstrumentError
 from ee_instruments.tic import Attenuation, Coupling, Slope
 from ee_instruments.units import MS_PER_S
+
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
 
 RESOURCE = "TCPIP::gateway::gpib0,3::INSTR"
 # What a setter sends after its codes: nothing, the error being looked for
@@ -731,15 +735,15 @@ def cli(
     return resource
 
 
-def test_cli_opens_the_factory_address_by_default(
-    monkeypatch: pytest.MonkeyPatch,
+def test_cli_opens_the_settings_counter_unless_given_one(
+    monkeypatch: pytest.MonkeyPatch, site_settings: Config
 ) -> None:
     manager = FakeManager(Fake5334())
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
     assert hp_5334.main(["restart"]) == 0
     assert hp_5334.main(["--counter", RESOURCE, "restart"]) == 0
     assert [name for name, _ in manager.opened] == [
-        "TCPIP::e5810a::gpib0,3::INSTR",
+        site_settings.resource(hp_5334.CONFIG_SECTION),
         RESOURCE,
     ]
 

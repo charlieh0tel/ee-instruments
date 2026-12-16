@@ -150,9 +150,8 @@ to check is in `docs/testing/<module>.md`.
 
 [bench/](bench/) has a script for most instruments that exercises it on
 the bench (`uv run python bench/hp_436a.py [RESOURCE]`); the drivers' tests
-use fakes.  Without a resource a script opens its driver module's
-`DEFAULT_RESOURCE`: the bench's instrument, or the address the model ships
-at behind the bench's gateway.
+use fakes.  Without a resource a script opens the `resource` of its driver
+module's table in the settings ([below](#settings)).
 
 Manuals are in [third_party/](third_party/); see its
 [NOTICE](third_party/NOTICE) for sources and licensing.
@@ -196,8 +195,9 @@ resource = "TCPIP::gateway.example::gpib0,18::INSTR"
 Each command is a module with a `main`.  `uv run COMMAND --help` lists its
 verbs and options, and its docstring, in the
 [documentation](https://charlieh0tel.github.io/ee-instruments/), says the
-rest.  A command takes its instrument as a VISA resource and has the
-bench's as its default, except e5810a and labjack_t7, which take a host.
+rest.  A command takes its instrument as a VISA resource, by default the
+settings' ([above](#settings)), except e5810a and labjack_t7, which take a
+host.
 
 A command that fails for its input, the instrument, the connection or a
 file prints one line, `COMMAND: message`, and exits 1; Ctrl-C exits 130.
@@ -262,8 +262,8 @@ firmware, the board numbering and the timeouts.
   `uv run hp_5334 configure time-interval --level-a 1 --level-b 1
   --impedance-a 50 --impedance-b 50`, then
   `uv run hp_5334 read --count 10 --timeout 5`
-- **tiny_gtc** -- a tinyGTC in SCPI SERIAL mode (`--counter RESOURCE`, by
-  default `ASRL/dev/tty_tinygtc::INSTR`): `identify`, `status`, `errors`,
+- **tiny_gtc** -- a tinyGTC in SCPI SERIAL mode (`--counter RESOURCE`, a
+  serial port's, as `ASRL/dev/ttyACM0::INSTR`): `identify`, `status`, `errors`,
   `read`.  `read` restarts a counter (`--channel 1|2`, input A or B) and
   prints its next `--count` readings, `none` for no reading; `--function`,
   `--frequency` and `--gate` configure it first:

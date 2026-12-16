@@ -15,6 +15,9 @@ from ee_instruments.hp_436a import (
     Status,
 )
 
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
+
 SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
 
 

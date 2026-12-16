@@ -13,6 +13,9 @@ from ee_instruments.hp_e3631a import (
 )
 from ee_instruments.scpi import ScpiError
 
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
+
 RESOURCE = "TCPIP::gateway::gpib0,5::INSTR"
 # What set() sends after its commands.
 CHECKED = ["*OPC?", "SYST:ERR?"]

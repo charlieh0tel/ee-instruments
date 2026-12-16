@@ -1,7 +1,7 @@
 """Calibrate an RF power sensor on a 436A against a signal generator.
 
     cal_rf_sensor --sensor rf_sensors/sensors/<model>_SN<serial>.toml [--siggen NAME]
-        [--notes TEXT]
+        [--notes TEXT] [--config FILE]
 
 Writes the readings to `sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` in
 rf_sensors/runs (or --out-dir), and the run's settings beside it, in a .toml
@@ -11,6 +11,9 @@ reading as it is taken, so a run that fails keeps what it measured.
 Before anything is sent, every level in the sensor file is checked against
 the sensor's range (one outside it is an error), and the levels and
 frequencies the generator cannot make are listed and left out.
+
+The generator and the 436A are at their resources in the site's settings
+(ee_instruments.config, or --config).
 """
 
 import argparse
@@ -23,6 +26,7 @@ from pathlib import Path
 from typing import TextIO
 
 from ee_instruments import cli, hp_436a
+from ee_instruments.config import Config
 from ee_instruments.generators import GENERATORS, HP_8663A, generator
 from ee_instruments.hp_436a import (
     CalFactor,
@@ -208,6 +212,8 @@ def run(
     siggy_name: str,
     notes: str,
     out_dir: Path,
+    *,
+    settings: Config,
 ) -> int:
     yyyymmdd = datetime.datetime.now().astimezone().strftime("%Y%m%d")
     stem = f"sensor_{sensor_info.model}_SN{sensor_info.serial}_{siggy_name}_{yyyymmdd}"
@@ -215,9 +221,9 @@ def run(
     toml_path, csv_path = (out_dir / f"{stem}{suffix}" for suffix in (".toml", ".csv"))
     if there := [str(path) for path in (toml_path, csv_path) if path.exists()]:
         raise FileExistsError(f"not written over: {', '.join(there)}")
-    siggy = generator(siggy_name)
+    siggy = generator(siggy_name, settings)
     levels_dBm, points = _plan(sensor_info, siggy)
-    power_meter_resource = hp_436a.DEFAULT_RESOURCE
+    power_meter_resource = settings.resource(hp_436a.CONFIG_SECTION)
 
     with siggy as siggen:
         siggen.reset()
@@ -259,6 +265,7 @@ def main(argv: list[str] | None = None) -> int:
         help="the sensor's file, in rf_sensors/sensors/",
     )
     p.add_argument("--siggen", choices=GENERATORS, default=HP_8663A)
+    cli.add_config_argument(p)
     p.add_argument(
         "--notes",
         default="",
@@ -276,7 +283,14 @@ def main(argv: list[str] | None = None) -> int:
         _check_levels(sensor_info)
     except ValueError as error:
         p.error(f"{args.sensor}: {error}")
-    return run(sensor_info, args.sensor.stem, args.siggen, args.notes, args.out_dir)
+    return run(
+        sensor_info,
+        args.sensor.stem,
+        args.siggen,
+        args.notes,
+        args.out_dir,
+        settings=Config.load(args.config),
+    )
 
 
 if __name__ == "__main__":

@@ -1,3 +1,47 @@
 # The site's settings, ee_instruments.config: copy to
 # ~/.config/ee-instruments/instruments.toml (or $XDG_CONFIG_HOME's) and
-# give each instrument's address.  The values here are placeholders.
+# give each instrument's address.  The values here are placeholders; a GPIB
+# address is the one the model ships at where its module says so.
+
+[hp_33120a]
+resource = "TCPIP::gateway.example::gpib0,10::INSTR"
+
+[hp_34401a]
+resource = "TCPIP::dmm.example::INSTR"
+
+[hp_436a]
+resource = "TCPIP::gateway.example::gpib0,13::INSTR"
+
+[hp_53132a]
+resource = "TCPIP::gateway.example::gpib0,3::INSTR"
+
+[hp_5334]
+resource = "TCPIP::gateway.example::gpib0,3::INSTR"
+
+[hp_8560e]
+resource = "TCPIP::gateway.example::gpib0,18::INSTR"
+
+# An 8662A or an 8663A.
+[hp_8662a]
+resource = "TCPIP::gateway.example::gpib0,25::INSTR"
+
+[hp_8753a]
+resource = "TCPIP::gateway.example::gpib0,16::INSTR"
+
+[hp_e3631a]
+resource = "TCPIP::gateway.example::gpib0,5::INSTR"
+
+[keithley_2015]
+resource = "TCPIP::gateway.example::gpib0,22::INSTR"
+
+[keysight_53230a]
+resource = "TCPIP::counter.example::INSTR"
+
+[keysight_mso]
+resource = "TCPIP::scope.example::5025::SOCKET"
+
+[rs_smb100a]
+resource = "TCPIP::siggen.example::INSTR"
+
+[tiny_gtc]
+resource = "ASRL/dev/ttyACM0::INSTR"

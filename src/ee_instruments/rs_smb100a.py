@@ -25,8 +25,8 @@ from enum import StrEnum
 from ee_instruments.scpi import BOOL, FLOAT, Parameter, ScpiInstrument, keyword
 from ee_instruments.signal_generator import SignalGenerator
 
-# The bench's generator.
-DEFAULT_RESOURCE = "TCPIP::rssmb100a180609.local::INSTR"
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "rs_smb100a"
 
 
 logger = logging.getLogger(__name__)

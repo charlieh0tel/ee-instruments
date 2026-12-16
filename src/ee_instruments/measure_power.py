@@ -59,7 +59,8 @@ def main(argv: list[str] | None = None) -> int:
         help="the sensor's file, in rf_sensors/sensors/",
     )
     p.add_argument("--mhz", type=float, required=True, help="the signal's frequency")
-    add_resource_argument(p, "--meter", default=hp_436a.DEFAULT_RESOURCE)
+    cli.add_config_argument(p)
+    add_resource_argument(p, "--meter", section=hp_436a.CONFIG_SECTION)
     p.add_argument("--readings", type=int, default=1)
     p.add_argument("--zero", action="store_true", help="zero first, with the RF off")
     p.add_argument(
@@ -89,7 +90,8 @@ def main(argv: list[str] | None = None) -> int:
     for problem in problems:
         print(f"warning: {problem}", file=sys.stderr)
 
-    with hp_436a.HP436A.at(args.meter) as pm:
+    resource = cli.resource(args.meter, args, section=hp_436a.CONFIG_SECTION)
+    with hp_436a.HP436A.at(resource) as pm:
         pm.set_range(Range.AUTO)
         pm.set_mode(Mode.DBM)
         pm.set_cal_factor(CalFactor.DISABLED)

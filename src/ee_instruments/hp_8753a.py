@@ -259,8 +259,8 @@ from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
 # The address it ships with (p. 11-8).
 FACTORY_ADDRESS = 16
-# Behind the bench's HP-IB gateway.
-DEFAULT_RESOURCE = f"TCPIP::e5810a::gpib0,{FACTORY_ADDRESS}::INSTR"
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "hp_8753a"
 # What the command takes when not told: the preset's (table A-1).
 PRESET_POINTS = 201
 PRESET_POWER_DBM = 0.0
@@ -2853,7 +2853,8 @@ def main(argv: list[str] | None = None) -> int:
         " of the active channel.",
         epilog=SI_EPILOG,
     )
-    add_resource_argument(parser, "--analyzer", default=DEFAULT_RESOURCE)
+    cli.add_config_argument(parser)
+    add_resource_argument(parser, "--analyzer", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the analyzer's IDN? answer")
     verb.set_defaults(act=print_identity)
@@ -3187,7 +3188,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(arguments(argv))
     if (prepare := getattr(args, "prepare", None)) is not None:
         prepare(parser, args)
-    with HP8753A.at(args.analyzer) as vna:
+    resource = cli.resource(args.analyzer, args, section=CONFIG_SECTION)
+    with HP8753A.at(resource) as vna:
         args.act(vna, args)
     return 0
 

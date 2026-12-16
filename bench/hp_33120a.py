@@ -6,8 +6,9 @@ uv run python bench/hp_33120a.py [RESOURCE]
 
 import sys
 
+from ee_instruments.config import Config
 from ee_instruments.function_generator import Function, Load, Waveform
-from ee_instruments.hp_33120a import DEFAULT_RESOURCE, HP33120A
+from ee_instruments.hp_33120a import CONFIG_SECTION, HP33120A
 
 FREQUENCY_HZ = 1e3
 AMPLITUDE_VPP = 1.0
@@ -17,7 +18,9 @@ def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
     # 10 is the address it ships with.
-    resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
+    resource_name = (
+        argv[1] if len(argv) >= 2 else Config.load().resource(CONFIG_SECTION)
+    )
 
     with HP33120A.at(resource_name) as generator:
         print(generator.identity())

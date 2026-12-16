@@ -20,6 +20,7 @@ from ee_instruments.cal_rf_sensor import (
     _row_writer,
     _run_record,
 )
+from ee_instruments.config import Config
 from ee_instruments.hp_436a import (
     HP436A,
     Code,
@@ -46,22 +47,33 @@ def test_a_run_record_is_toml() -> None:
     assert parsed["reference_pad_dB"] == 30
 
 
-def test_main_runs_the_sensor_file(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_runs_the_sensor_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     # The arguments of each run() call.
-    calls: list[tuple[SensorInfo, str, str, str, Path]] = []
+    calls: list[tuple[SensorInfo, str, str, str, Path, Config]] = []
 
     def run(
-        sensor: SensorInfo, name: str, siggen: str, notes: str, out_dir: Path
+        sensor: SensorInfo,
+        name: str,
+        siggen: str,
+        notes: str,
+        out_dir: Path,
+        *,
+        settings: Config,
     ) -> int:
-        calls.append((sensor, name, siggen, notes, out_dir))
+        calls.append((sensor, name, siggen, notes, out_dir, settings))
         return 0
 
     monkeypatch.setattr(cal_rf_sensor, "run", run)
     path = SENSORS / "8482A_SN2652A12432.toml"
+    config_path = tmp_path / "instruments.toml"
+    config_path.write_text('[hp_436a]\nresource = "GPIB0::13::INSTR"\n')
     argv = ["--sensor", str(path), "--siggen", "rssmb100a", "--notes", "direct"]
-    assert cal_rf_sensor.main(argv) == 0
-    sensor, name, siggen, notes, out_dir = calls[0]
+    assert cal_rf_sensor.main([*argv, "--config", str(config_path)]) == 0
+    sensor, name, siggen, notes, out_dir, settings = calls[0]
     assert out_dir.parts[-2:] == ("rf_sensors", "runs")
+    assert settings.resource(hp_436a.CONFIG_SECTION) == "GPIB0::13::INSTR"
     assert (sensor.model, name, siggen, notes) == (
         "8482A",
         "8482A_SN2652A12432",
@@ -259,18 +271,25 @@ def test_each_level_is_zeroed_with_the_output_off_then_read_at_each_point(
 
 
 def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site_settings: Config
 ) -> None:
     generator = Generator()
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
     monkeypatch.setattr("builtins.input", lambda prompt: "")
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: object())
-    monkeypatch.setattr(cal_rf_sensor, "generator", lambda name: generator)
+    monkeypatch.setattr(cal_rf_sensor, "generator", lambda name, settings: generator)
     monkeypatch.setattr(hp_436a, "HP436A", RunMeter)
     # POWER REF, two points, then the meter stops answering.
     RunMeter.readings = [0.01, -20.0, -20.2, NoReading("meter")]
     with pytest.raises(NoReading):
-        cal_rf_sensor.run(a_sensor(), "8482A_SN1", "hp8663a", "direct", tmp_path)
+        cal_rf_sensor.run(
+            a_sensor(),
+            "8482A_SN1",
+            "hp8663a",
+            "direct",
+            tmp_path,
+            settings=site_settings,
+        )
     (record_path,) = tmp_path.glob("*.toml")
     with record_path.open("rb") as file:
         record = tomllib.load(file)
@@ -289,7 +308,7 @@ def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
 def test_a_run_of_the_same_day_is_not_written_over_and_nothing_is_opened(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, suffix: str
 ) -> None:
-    def generator(name: str) -> None:
+    def generator(name: str, settings: Config) -> None:
         raise AssertionError("the generator was opened")
 
     class Day(datetime.datetime):
@@ -305,5 +324,12 @@ def test_a_run_of_the_same_day_is_not_written_over_and_nothing_is_opened(
     )
     there.write_text("before")
     with pytest.raises(FileExistsError, match="not written over"):
-        cal_rf_sensor.run(sensor, "8482A_SN1", "hp8663a", "direct", tmp_path)
+        cal_rf_sensor.run(
+            sensor,
+            "8482A_SN1",
+            "hp8663a",
+            "direct",
+            tmp_path,
+            settings=Config.load(tmp_path / "none.toml"),
+        )
     assert there.read_text() == "before"

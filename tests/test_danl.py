@@ -30,6 +30,9 @@ from ee_instruments.hp_8560e import HP8560E
 from ee_instruments.phase_noise import Flag, MeasuredNoise
 from ee_instruments.spectrum_analyzer import Detector
 
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
+
 SETTINGS = Settings(
     start_hz=1e6,
     stop_hz=10e6,

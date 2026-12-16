@@ -41,9 +41,10 @@ from ee_instruments.tic import (
     input_parameter,
 )
 
-# The address a counter ships at (programmer's reference,
-# SYSTem:COMMunicate:GPIB:ADDRess), behind the bench's gateway.
-DEFAULT_RESOURCE = "TCPIP::a-53230a-01726.local::INSTR"
+# The GPIB address a counter ships at is in the programmer's reference,
+# SYSTem:COMMunicate:GPIB:ADDRess.
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "keysight_53230a"
 # How much longer the resource waits than the counter's own timeout.
 TIMEOUT_MARGIN_S = 2.0
 # Input range, volts, at x1 attenuation: 5 V, and 50 V at x10.

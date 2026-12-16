@@ -53,6 +53,9 @@ from ee_instruments.spectrum_analyzer import (
 )
 from ee_instruments.units import MS_PER_S
 
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
+
 # What set() sends after its commands.
 CHECKED = ["DONE?;", "ERR?;"]
 # The calibrator's 300 MHz, 20 MHz wide, everything else left to the

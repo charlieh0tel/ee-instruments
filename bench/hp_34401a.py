@@ -6,8 +6,9 @@ uv run python bench/hp_34401a.py [RESOURCE]
 
 import sys
 
+from ee_instruments.config import Config
 from ee_instruments.dmm import Function
-from ee_instruments.hp_34401a import DEFAULT_RESOURCE, HP34401A
+from ee_instruments.hp_34401a import CONFIG_SECTION, HP34401A
 
 READINGS = 10
 NPLC = 10.0
@@ -16,7 +17,9 @@ NPLC = 10.0
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
-    resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
+    resource_name = (
+        argv[1] if len(argv) >= 2 else Config.load().resource(CONFIG_SECTION)
+    )
 
     with HP34401A.at(resource_name) as meter:
         print(meter.identity())

@@ -115,8 +115,9 @@ from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 logger = logging.getLogger(__name__)
 
-# The address a counter ships at (3-281), behind the bench's gateway.
-DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,3::INSTR"
+# A counter ships at address 3 (3-281).
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "hp_5334"
 # What ends a message sent, as an HP-85's OUTPUT ends it, and a message read
 # (3-338).
 WRITE_TERMINATION = "\r\n"
@@ -993,7 +994,8 @@ def main(argv: list[str] | None = None) -> int:
         " the measurement in progress and zeroes a totalize count.",
         epilog=SI_EPILOG,
     )
-    add_resource_argument(parser, "--counter", default=DEFAULT_RESOURCE)
+    cli.add_config_argument(parser)
+    add_resource_argument(parser, "--counter", section=CONFIG_SECTION)
     parser.add_argument("--model", choices=sorted(MODELS), default=HP5334A.MODEL)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print what ID answers")
@@ -1036,7 +1038,8 @@ def main(argv: list[str] | None = None) -> int:
         verb.add_argument("register", type=int)
         verb.set_defaults(act=act)
     args = parser.parse_args(arguments(argv))
-    with MODELS[args.model].at(args.counter) as counter:
+    resource = cli.resource(args.counter, args, section=CONFIG_SECTION)
+    with MODELS[args.model].at(resource) as counter:
         args.act(counter, args)
     return 0
 

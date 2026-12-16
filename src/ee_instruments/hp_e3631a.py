@@ -48,9 +48,9 @@ from ee_instruments.scpi import (
 )
 from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
-# The address a supply ships at (user's guide, "Power-on checkout"), behind
-# the bench's gateway.
-DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,5::INSTR"
+# A supply ships at address 5 (user's guide, "Power-on checkout").
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "hp_e3631a"
 
 
 class Output(StrEnum):
@@ -219,7 +219,8 @@ def main(argv: list[str] | None = None) -> int:
         " it changes no output and no limit.",
         epilog=SI_EPILOG,
     )
-    add_resource_argument(parser, "--supply", default=DEFAULT_RESOURCE)
+    cli.add_config_argument(parser)
+    add_resource_argument(parser, "--supply", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser(
         "status",
@@ -254,7 +255,8 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("state", choices=sorted(ON_OFF))
     verb.set_defaults(act=_track)
     args = parser.parse_args(arguments(argv))
-    with HPE3631A.at(args.supply) as supply:
+    resource = cli.resource(args.supply, args, section=CONFIG_SECTION)
+    with HPE3631A.at(resource) as supply:
         args.act(supply, args)
     return 0
 

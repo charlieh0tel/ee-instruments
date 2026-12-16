@@ -18,6 +18,7 @@ from fake_scpi import (
 from pyvisa.constants import StatusCode
 
 from ee_instruments import keysight_mso
+from ee_instruments.config import Config
 from ee_instruments.keysight_mso import (
     AcquireMode,
     AcquireType,
@@ -53,6 +54,9 @@ from ee_instruments.keysight_mso import (
     TriggerMode,
 )
 from ee_instruments.scpi import ScpiError, SettingsMismatch
+
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
 
 RESOURCE = "TCPIP::scope::5025::SOCKET"
 
@@ -1443,7 +1447,9 @@ def test_cli_identify(
     assert capsys.readouterr().out == "KEYSIGHT,MSO-X 4054A,0,07.60\n"
 
 
-def test_cli_opens_the_scope_given(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cli_opens_the_scope_given(
+    monkeypatch: pytest.MonkeyPatch, site_settings: Config
+) -> None:
     opened_names: list[str] = []
 
     class Manager(FakeManager):
@@ -1456,7 +1462,10 @@ def test_cli_opens_the_scope_given(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     keysight_mso.main(["--scope", "USB0::scope", "identify"])
     keysight_mso.main(["identify"])
-    assert opened_names == ["USB0::scope", keysight_mso.DEFAULT_RESOURCE]
+    assert opened_names == [
+        "USB0::scope",
+        site_settings.resource(keysight_mso.CONFIG_SECTION),
+    ]
 
 
 def test_cli_grab_writes_the_png(

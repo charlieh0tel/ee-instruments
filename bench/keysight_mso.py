@@ -7,13 +7,16 @@ to scope.png.
 import sys
 import time
 
-from ee_instruments.keysight_mso import DEFAULT_RESOURCE, KeysightMSO, Measurement
+from ee_instruments.config import Config
+from ee_instruments.keysight_mso import CONFIG_SECTION, KeysightMSO, Measurement
 
 
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
-    resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
+    resource_name = (
+        argv[1] if len(argv) >= 2 else Config.load().resource(CONFIG_SECTION)
+    )
 
     with KeysightMSO.at(resource_name) as scope:
         print("stopping")

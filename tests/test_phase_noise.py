@@ -41,6 +41,9 @@ from ee_instruments.spectrum_analyzer import (
     Trace,
 )
 
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
+
 # The bench's analyzer: its sidebands are the improved ones, its displayed
 # noise the early one.
 SERIAL = "3517A01898"

@@ -66,8 +66,8 @@ logger = logging.getLogger(__name__)
 # A parameter's value.
 T = TypeVar("T")
 
-# The bench's scope.
-DEFAULT_RESOURCE = "TCPIP::a-mx4054a-10545.local::5025::SOCKET"
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "keysight_mso"
 # Wait between attempts to open.
 OPEN_RETRY_S = 2
 # The analog channels' numbers.
@@ -1598,7 +1598,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="A Keysight InfiniiVision 4000 X-Series oscilloscope, by SCPI."
     )
-    add_resource_argument(parser, "--scope", default=DEFAULT_RESOURCE)
+    cli.add_config_argument(parser)
+    add_resource_argument(parser, "--scope", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the scope's *IDN? answer")
     verb.set_defaults(act=print_identity)
@@ -1616,7 +1617,8 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_restore)
     args = parser.parse_args(argv)
-    with KeysightMSO.at(args.scope) as scope:
+    resource = cli.resource(args.scope, args, section=CONFIG_SECTION)
+    with KeysightMSO.at(resource) as scope:
         args.act(scope, args)
     return 0
 

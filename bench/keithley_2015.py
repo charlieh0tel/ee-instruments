@@ -6,7 +6,8 @@ frequency, until interrupted.
 
 import sys
 
-from ee_instruments.keithley_2015 import DEFAULT_RESOURCE, Distortion, Keithley2015
+from ee_instruments.config import Config
+from ee_instruments.keithley_2015 import CONFIG_SECTION, Distortion, Keithley2015
 
 # The SINAD loop's high cutoff.
 HIGH_CUTOFF_HZ = 8000.0
@@ -16,7 +17,9 @@ def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
 
-    resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
+    resource_name = (
+        argv[1] if len(argv) >= 2 else Config.load().resource(CONFIG_SECTION)
+    )
 
     with Keithley2015.at(resource_name) as meter:
         print(meter.identity())
