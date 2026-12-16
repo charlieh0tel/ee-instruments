@@ -34,6 +34,9 @@ from ee_instruments.hp_8753a import (
 from ee_instruments.network_analyzer import Measurement, Sweep
 from ee_instruments.scpi import InstrumentError, SettingsMismatch
 
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
+
 # What KIT is sent as.
 KIT_COMMANDS = [
     "CALKN50",

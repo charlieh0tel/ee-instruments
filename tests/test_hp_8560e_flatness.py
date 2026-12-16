@@ -12,6 +12,7 @@ from fake_hp_8560e import RESOURCE, Fake8560E
 from fake_scpi import FakeManager
 
 from ee_instruments import generators, hp_436a, hp_8560e
+from ee_instruments.config import ConfigError
 from ee_instruments.hp_8560e import HP8560E
 from ee_instruments.hp_8560e_flatness import (
     CHECKSUM,
@@ -46,6 +47,9 @@ from ee_instruments.hp_8560e_flatness import (
 )
 from ee_instruments.rf_sensor import CalPoint, SensorInfo
 from ee_instruments.signal_generator import SignalGenerator
+
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
 
 # This 8560E's configuration memory, dump-cal's.
 DUMP = (
@@ -646,7 +650,7 @@ def flatness_cli(
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
-    monkeypatch.setattr(generators, "generator", lambda name: generator)
+    monkeypatch.setattr(generators, "generator", lambda name, settings: generator)
     monkeypatch.setattr(hp_436a, "HP436A", Meter)
     assert hp_8560e.main(list(argv)) == 0
     return generator
@@ -714,6 +718,31 @@ def test_cli_measure_flatness_refuses_another_model(
             str(sensor),
         )
     assert not any(w.startswith("ZSETADDR") for w in resource.written)
+
+
+def test_cli_measure_flatness_refuses_a_meter_the_settings_lack_before_opening(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    settings = tmp_path / "instruments.toml"
+    settings.write_text('[hp_8560e]\nresource = "GPIB0::18::INSTR"\n')
+    resource = Swept8560E()
+    with pytest.raises(ConfigError, match=rf"^no \[hp_436a\] resource in {settings}$"):
+        flatness_cli(
+            monkeypatch,
+            resource,
+            "--config",
+            str(settings),
+            "measure-flatness",
+            "--out-dir",
+            str(tmp_path),
+            "--siggen",
+            "hp8663a",
+            "--sensor",
+            str(sensor),
+        )
+    assert resource.written == []
 
 
 def test_cli_measure_flatness_writes_over_nothing(

@@ -12,6 +12,7 @@ from fake_hp_8753a import SYNTAX_ERROR, Fake8753A
 from fake_scpi import FakeManager
 
 from ee_instruments import hp_8753a
+from ee_instruments.config import Config, ConfigError
 from ee_instruments.hp_8753a import (
     ARRAY_TIMEOUT_S,
     CMOS_RAM,
@@ -66,6 +67,9 @@ from ee_instruments.network_analyzer import (
     Sweep,
 )
 from ee_instruments.scpi import InstrumentError, SettingsMismatch
+
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
 
 RESOURCE = "TCPIP::gateway::gpib0,16::INSTR"
 # What set() sends after its commands: the wait, then the error queue and
@@ -826,17 +830,34 @@ def test_cli_identify(
     assert capsys.readouterr().out == "HEWLETT PACKARD,8753A,0,1.00\n"
 
 
-def test_cli_opens_the_analyzer_given(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cli_opens_the_analyzer_given_else_the_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site_settings: Config
+) -> None:
     resource = Fake8753A()
     resource.answers["IDN"] = "HEWLETT PACKARD,8753A,0,1.00"
     manager = FakeManager(resource)
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    other = tmp_path / "other.toml"
+    other.write_text('[hp_8753a]\nresource = "GPIB1::16::INSTR"\n')
     hp_8753a.main(["--analyzer", "GPIB0::16::INSTR", "identify"])
     hp_8753a.main(["identify"])
+    hp_8753a.main(["--config", str(other), "identify"])
+    hp_8753a.main(["--config", str(other), "--analyzer", RESOURCE, "identify"])
     assert [name for name, _ in manager.opened] == [
         "GPIB0::16::INSTR",
-        "TCPIP::e5810a::gpib0,16::INSTR",
+        site_settings.resource(hp_8753a.CONFIG_SECTION),
+        "GPIB1::16::INSTR",
+        RESOURCE,
     ]
+
+
+def test_cli_without_the_analyzer_or_its_setting_refuses_naming_the_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    other = tmp_path / "other.toml"
+    other.write_text('[hp_8560e]\nresource = "GPIB1::18::INSTR"\n')
+    with pytest.raises(ConfigError, match=f"^no \\[hp_8753a\\] resource in {other}$"):
+        hp_8753a.main(["--config", str(other), "identify"])
 
 
 def test_cli_errors_prints_those_queued_when_opened_then_those_since(

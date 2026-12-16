@@ -70,17 +70,18 @@ def test_a_timeout_is_set_within_and_put_back_after(settle: bool) -> None:
     assert resource.clears == clears + settle
 
 
-def test_the_resource_option_names_its_default(
+def test_the_resource_option_names_its_setting(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     parser = argparse.ArgumentParser()
-    add_resource_argument(parser, "--meter", default=RESOURCE, whose="the 436A")
-    assert parser.parse_args([]).meter == RESOURCE
+    add_resource_argument(parser, "--meter", section="hp_436a", whose="the 436A")
+    assert parser.parse_args([]).meter is None
     assert parser.parse_args(["--meter", SOCKET]).meter == SOCKET
     parser.print_help()
     help_text = " ".join(capsys.readouterr().out.split())
     assert (
-        f"--meter RESOURCE the 436A's VISA resource (default {RESOURCE})" in help_text
+        "--meter RESOURCE the 436A's VISA resource (default: [hp_436a] resource in"
+        " --config)" in help_text
     )
 
 

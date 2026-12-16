@@ -8,8 +8,9 @@ uv run python bench/hp_5334.py [RESOURCE [MODEL]]
 
 import sys
 
+from ee_instruments.config import Config
 from ee_instruments.hp_5334 import (
-    DEFAULT_RESOURCE,
+    CONFIG_SECTION,
     HP5334A,
     MODELS,
     Channel,
@@ -28,7 +29,9 @@ TIMEOUT_S = 5.0
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
-    resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
+    resource_name = (
+        argv[1] if len(argv) >= 2 else Config.load().resource(CONFIG_SECTION)
+    )
     model = argv[2] if len(argv) >= 3 else HP5334A.MODEL
     channel = Channel(level_v=LEVEL_V, impedance_ohm=IMPEDANCE_OHM)
 

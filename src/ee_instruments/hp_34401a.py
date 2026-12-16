@@ -28,7 +28,8 @@ from typing import ClassVar
 from ee_instruments.dmm import SAMPLE_COUNT, TRIGGER_COUNT, Dmm, Function
 from ee_instruments.scpi import BOOL, Parameter
 
-DEFAULT_RESOURCE = "TCPIP::a-34461a-09553.local::INSTR"
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "hp_34401a"
 
 # DC volts' input resistance: >10 Gohm on the 100 mV, 1 V and 10 V ranges
 # when on, 10 Mohm on every range when off.

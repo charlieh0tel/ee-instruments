@@ -28,8 +28,8 @@ from ee_instruments.scpi import Connection, ResourceOpener
 from ee_instruments.signal_generator import SignalGenerator
 from ee_instruments.units import check_range
 
-# The bench's generator, an 8662A or an 8663A, behind its gateway.
-DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,25::INSTR"
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "hp_8662a"
 
 
 class HP8662A(Connection, SignalGenerator):

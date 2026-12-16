@@ -27,8 +27,8 @@ from typing import Self
 
 from ee_instruments.scpi import Connection
 
-# The bench's meter, behind its gateway.
-DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,13::INSTR"
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "hp_436a"
 # Bytes of an output message.
 MESSAGE_LENGTH = 14
 # Where in it the mantissa, the exponent (after its "E") and the terminator

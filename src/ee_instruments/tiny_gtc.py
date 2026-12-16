@@ -47,8 +47,8 @@ from ee_instruments.scpi import (
 )
 from ee_instruments.units import SI_EPILOG, arguments, si_number
 
-# The bench's tinyGTC: its command port, by the udev rule's symlink.
-DEFAULT_RESOURCE = "ASRL/dev/tty_tinygtc::INSTR"
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "tiny_gtc"
 # Counter 1 (input A) and counter 2 (input B).
 COUNTERS = (1, 2)
 # How long a read waits beyond its gates: the unit gives up on a missing
@@ -370,7 +370,8 @@ def main(argv: list[str] | None = None) -> int:
         " SERIAL mode.",
         epilog=SI_EPILOG,
     )
-    add_resource_argument(parser, "--counter", default=DEFAULT_RESOURCE)
+    cli.add_config_argument(parser)
+    add_resource_argument(parser, "--counter", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print *IDN?")
     verb.set_defaults(act=print_identity)
@@ -407,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("--count", type=int, default=1)
     verb.set_defaults(act=_read)
     args = parser.parse_args(arguments(argv))
-    resource = args.counter
+    resource = cli.resource(args.counter, args, section=CONFIG_SECTION)
     with TinyGtc.at(resource) as gtc:
         args.act(gtc, args)
     return 0

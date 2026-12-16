@@ -22,8 +22,8 @@ from ee_instruments.dmm import Dmm, Function, Terminals, TriggerSource
 from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, keyword, same_boolean
 from ee_instruments.units import check_range
 
-# The bench's meter, behind its gateway.
-DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,22::INSTR"
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "keithley_2015"
 # The resource's timeout covers a distortion reading.
 TIMEOUT_S = 10.0
 # The limits, from the user's manual, "Measuring distortion": a set

@@ -20,7 +20,7 @@ from typing import Protocol
 
 import pyvisa
 
-from ee_instruments.config import Config, default_path
+from ee_instruments.config import RESOURCE, Config, default_path
 from ee_instruments.scpi import MessageInstrument
 
 # The failures reported in a line; the domain's own errors derive from
@@ -63,17 +63,23 @@ def setting(
 
 
 def add_resource_argument(
-    parser: argparse.ArgumentParser, option: str, *, default: str, whose: str = ""
+    parser: argparse.ArgumentParser, option: str, *, section: str, whose: str = ""
 ) -> None:
     """An option naming the VISA resource of an instrument, `whose` if
-    given, with a default."""
+    given; left out, None, and `resource()` reads it from the settings'
+    table `section`."""
     owner = f"{whose}'s " if whose else ""
     parser.add_argument(
         option,
         metavar="RESOURCE",
-        default=default,
-        help=f"{owner}VISA resource (default {default})",
+        help=f"{owner}VISA resource (default: [{section}] {RESOURCE} in --config)",
     )
+
+
+def resource(given: str | None, args: argparse.Namespace, *, section: str) -> str:
+    """`given`, a resource option's value, or if that is None, the settings'
+    `resource` of the table `section`, as `setting()`."""
+    return setting(given, args, section=section, key=RESOURCE)
 
 
 def add_host_argument(

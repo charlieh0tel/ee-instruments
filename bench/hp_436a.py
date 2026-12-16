@@ -5,8 +5,9 @@ uv run python bench/hp_436a.py [RESOURCE]
 
 import sys
 
+from ee_instruments.config import Config
 from ee_instruments.hp_436a import (
-    DEFAULT_RESOURCE,
+    CONFIG_SECTION,
     HP436A,
     Mode,
     Range,
@@ -16,7 +17,9 @@ from ee_instruments.hp_436a import (
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
-    resource_name = argv[1] if len(argv) >= 2 else DEFAULT_RESOURCE
+    resource_name = (
+        argv[1] if len(argv) >= 2 else Config.load().resource(CONFIG_SECTION)
+    )
 
     with HP436A.at(resource_name) as pm:
         input("turn off power and hit return -> ")

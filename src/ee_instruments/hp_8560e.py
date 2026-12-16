@@ -266,6 +266,7 @@ from ee_instruments import (
     phase_noise_file,
 )
 from ee_instruments.cli import add_resource_argument, print_errors
+from ee_instruments.config import Config
 from ee_instruments.hp_8560e_flatness import CONFIGURATION_MEMORY
 from ee_instruments.hpgl import add_grab_arguments, grab
 from ee_instruments.phase_noise import AnalyzerNoise, Filter, MeasuredNoise, Sideband
@@ -299,9 +300,9 @@ from ee_instruments.units import (
 
 logger = logging.getLogger(__name__)
 
-# The bench's analyzer; one ships at address 18 (user's guide, "GPIB Address
-# Selection").
-DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,11::INSTR"
+# An analyzer ships at address 18 (user's guide, "GPIB Address Selection").
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "hp_8560e"
 # Ends a command; any of five characters does, and the manual recommends
 # this one.
 TERMINATOR = ";"
@@ -2620,9 +2621,10 @@ def _reduce_flatness(
 
 def _checkflatness(args: argparse.Namespace) -> None:
     """Refuse, before the analyzer is opened, corrections that cannot be
-    read; make the generator."""
+    read, and a generator or meter the settings lack; make the generator."""
     _flatness_corrections(args)
-    args.generator = generators.generator(args.siggen)
+    args.generator = generators.generator(args.siggen, Config.load(args.config))
+    args.meter = cli.resource(args.meter, args, section=hp_436a.CONFIG_SECTION)
 
 
 def _print_reading(reading: hp_8560e_flatness.Reading) -> None:
@@ -2753,7 +2755,8 @@ def main(argv: list[str] | None = None) -> int:
         " sends no device clear, so the front panel's setup stays.",
         epilog=SI_EPILOG,
     )
-    add_resource_argument(parser, "--analyzer", default=DEFAULT_RESOURCE)
+    cli.add_config_argument(parser)
+    add_resource_argument(parser, "--analyzer", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the model, serial and firmware")
     verb.set_defaults(act=_identify)
@@ -3147,7 +3150,7 @@ def main(argv: list[str] | None = None) -> int:
         "--siggen", choices=generators.GENERATORS, required=True, help="the source"
     )
     add_resource_argument(
-        verb, "--meter", default=hp_436a.DEFAULT_RESOURCE, whose="the 436A"
+        verb, "--meter", section=hp_436a.CONFIG_SECTION, whose="the 436A"
     )
     verb.add_argument(
         "--power",
@@ -3195,7 +3198,8 @@ def main(argv: list[str] | None = None) -> int:
     check: Callable[[argparse.Namespace], None] | None = vars(args).get("check")
     if check is not None:
         check(args)
-    with HP8560E.at(args.analyzer) as analyzer:
+    resource = cli.resource(args.analyzer, args, section=CONFIG_SECTION)
+    with HP8560E.at(resource) as analyzer:
         args.act(analyzer, args)
     return 0
 

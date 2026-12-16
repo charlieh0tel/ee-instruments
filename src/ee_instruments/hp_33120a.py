@@ -80,9 +80,9 @@ from ee_instruments.scpi import (
 )
 from ee_instruments.units import check_range
 
-# The address a generator ships at (user's guide 33120-90006), behind the
-# bench's gateway.
-DEFAULT_RESOURCE = "TCPIP::e5810a::gpib0,10::INSTR"
+# A generator ships at address 10 (user's guide 33120-90006).
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "hp_33120a"
 # Duty cycle limits, percent, and the narrower ones above a frequency.
 DUTY_CYCLE_PCT = (20.0, 80.0)
 FAST_DUTY_CYCLE_PCT = (40.0, 60.0)

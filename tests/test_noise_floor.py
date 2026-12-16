@@ -32,6 +32,9 @@ from ee_instruments.hp_8560e import TRACE_STEP_DB, Setting
 from ee_instruments.noise_floor import Floor, Point
 from ee_instruments.phase_noise import Decade, Flag, Run
 
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
+
 # The fake's floor, dBc/Hz against its carrier of -10 dBm: on the display
 # through every decade's bandwidth, from 1 kHz to 100 kHz.
 FLOOR_DBC_HZ = -100.0
