@@ -16,10 +16,13 @@ Everything runs from the repo root (`/home/ch/src/ee-instruments`) with
 
 ## Defaults
 
-- Resource: `USB0::0x0957::0x17B2::MY54310545::0::INSTR` (MSO-X 4054A on
-  USB). If step 1 fails with "No device found" (the PC doesn't see it on
-  USB), use the network: `TCPIP::a-mx4054a-10545::5025::SOCKET`. If neither
-  answers, stop and ask the user to check the scope.
+- Resource: from the site's settings file
+  (`$XDG_CONFIG_HOME/ee-instruments/instruments.toml`, by default
+  `~/.config/ee-instruments/instruments.toml`): `[canfd_eye_report]
+  resource`, the scope on USB. If step 1 fails with "No device found" (the
+  PC doesn't see it on USB), use the network, `[keysight_mso] resource`. If
+  the file has neither, ask the user for the resource; if neither answers,
+  stop and ask the user to check the scope.
 - Test: `1M 2M --sp-min 70 --sp-max 80 --dsp 75`, polarity and probe from the
   tool defaults (L-H, `--impedance 50`, `--probe 10`)
 - Probe: Keysight N2792A differential probe, the one normally used. 10:1,

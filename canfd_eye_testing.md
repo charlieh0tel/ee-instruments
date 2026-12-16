@@ -23,7 +23,7 @@ bits low: `--polarity L-H`, the default (how our fixture is wired). Red lead
 on CAN_H shows them high: `H-L`.
 
 ```sh
-R=TCPIP::a-mx4054a-10545.local::5025::SOCKET
+R=TCPIP::scope.example::5025::SOCKET
 uv run canfd_eye_test 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
     -o runs/ --scope $R --collect
 ```
@@ -152,7 +152,7 @@ terminator needed for a short
 cable.
 
 ```sh
-R=TCPIP::a-mx4054a-10545.local::5025::SOCKET
+R=TCPIP::scope.example::5025::SOCKET
 uv run canfd_frame_gen 1M 2M --sp 75 --dsp 75 --polarity H-L --scope $R
 uv run canfd_eye_test 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
     --polarity H-L --scope $R --no-reset --impedance 1M --probe 1 \

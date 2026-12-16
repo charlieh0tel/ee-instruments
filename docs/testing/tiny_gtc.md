@@ -1,8 +1,8 @@
 # tiny_gtc
 
 Tried on a tinyGTC ZC412 (`*IDN?`: `Zeenko,tinyGTC,V1.1/V1.0-425-ge8f46,07D49415`)
-in SCPI SERIAL mode, at `ASRL/dev/tty_tinygtc::INSTR`, with no GPS antenna
-and nothing on the inputs.
+in SCPI SERIAL mode, at its command port by a udev rule's symlink, with no
+GPS antenna and nothing on the inputs.
 
 ## Works
 

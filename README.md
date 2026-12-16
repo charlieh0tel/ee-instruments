@@ -174,8 +174,8 @@ command needs that is neither given nor in the file is refused, naming the
 key and the file: `hp_8560e: no [hp_8560e] resource in
 /home/USER/.config/ee-instruments/instruments.toml`.
 
-The file has a table for each driver module, by the module's name, with a
-string:
+The file has a table for each driver module, by the module's name, and
+for the canfd-eye-report skill (`canfd_eye_report`), with a string:
 
 - `resource` -- the VISA resource name of the module's instrument, as its
   command's resource option takes it

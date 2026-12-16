@@ -18,7 +18,7 @@ from ee_instruments.tiny_gtc import (
 )
 from ee_instruments.units import MS_PER_S
 
-RESOURCE = "ASRL/dev/tty_tinygtc::INSTR"
+RESOURCE = "ASRL/dev/ttyACM0::INSTR"
 IDN = "Zeenko,tinyGTC,V1.1/V1.0-425-ge8f46,07D49415"
 # What set() sends after its commands.
 CHECKED = ["*OPC?", "SYST:ERR?"]

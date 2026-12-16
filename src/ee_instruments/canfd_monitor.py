@@ -18,7 +18,7 @@ reported settings changed. See canfd_eye_testing.md.
 
 Examples:
   canfd_monitor.py 1M 2M --sp 75 --dsp 75 --polarity L-H \\
-      --scope TCPIP::a-mx4054a-10545.local::5025::SOCKET
+      --scope TCPIP::scope.example::5025::SOCKET
   canfd_monitor.py 1M 2M --scope $R --seconds 600 --trigger CRCerror -o runs/
 """
 

@@ -17,9 +17,9 @@ a differential probe such as the N2792A (50 ohm, 10:1 by default:
 low, the default), on CAN_H for `H-L`.
 
 ```sh
-R=TCPIP::a-mx4054a-10545.local::5025::SOCKET
+R=TCPIP::scope.example::5025::SOCKET
 # or over USB (needs write access to the device, e.g. a udev rule for 0957):
-# R=USB0::0x0957::0x17B2::MY54310545::0::INSTR
+# R=USB0::0x0957::0x17B2::<serial>::0::INSTR
 uv run canfd_monitor 1M 2M --sp 75 --dsp 75 --scope $R -o runs/
 ```
 
