@@ -33,12 +33,13 @@ import serial
 import serial.tools.list_ports
 
 from ee_instruments import cli
+from ee_instruments.config import PORT
 from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 logger = logging.getLogger(__name__)
 
-# The bench's tinyPFA, by the udev rule's symlink.
-DEFAULT_PORT = "/dev/tty_tinypfa"
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "tiny_pfa"
 # The console's speed; a USB CDC port ignores it.
 BAUD_RATE = 115200
 PROMPT = b"ch> "
@@ -463,8 +464,9 @@ def main(argv: list[str] | None = None) -> int:
         description="A tinyPFA phase/frequency analyzer, by its USB serial console.",
         epilog=SI_EPILOG,
     )
+    cli.add_config_argument(parser)
     parser.add_argument(
-        "--port", default=DEFAULT_PORT, help=f"serial port (default {DEFAULT_PORT})"
+        "--port", help=f"serial port (default: [{CONFIG_SECTION}] {PORT} in --config)"
     )
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the version and info")
@@ -508,6 +510,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_analyze)
     args = parser.parse_args(arguments(argv))
+    # Every verb but analyze opens the port.
+    if args.act is not _analyze:
+        args.port = cli.setting(args.port, args, section=CONFIG_SECTION, key=PORT)
     args.act(args)
     return 0
 

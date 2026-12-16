@@ -197,7 +197,8 @@ verbs and options, and its docstring, in the
 [documentation](https://charlieh0tel.github.io/ee-instruments/), says the
 rest.  A command takes its instrument as a VISA resource, by default the
 settings' ([above](#settings)), except e5810a and labjack_t7, which take a
-host.
+host (e5810a's by default the settings'), and tiny_pfa, which takes a
+serial port (by default the settings').
 
 A command that fails for its input, the instrument, the connection or a
 file prints one line, `COMMAND: message`, and exits 1; Ctrl-C exits 130.
@@ -215,7 +216,7 @@ help says.
 ### Agilent E5810A LAN/GPIB gateway
 
 - **e5810a** -- the gateway by its web pages, not VXI-11 (`--host HOST`,
-  default `e5810a`).  `status` prints its firmware, settings and the
+  by default the settings' `[e5810a] host`).  `status` prints its firmware, settings and the
   clients connected; `list` prints the instruments it lists, each with
   its VISA resource name; `find` submits the page's Find, which may scan
   the bus and so disturb whatever is using it:
@@ -298,8 +299,8 @@ firmware, the board numbering and the timeouts.
 
 ### Phase analyzer
 
-- **tiny_pfa** -- a tinyPFA (`--port`, by default `/dev/tty_tinypfa`, a
-  udev rule's symlink): `identify`, `status`, `log`, `log-off`,
+- **tiny_pfa** -- a tinyPFA (`--port`, by default the settings'
+  `[tiny_pfa] port`, as a udev rule's symlink): `identify`, `status`, `log`, `log-off`,
   `analyze LOG`.  `log` sets decimation, tau and frequency (by default 10,
   0.1 s and 10 MHz), logs unwrapped phase over USB and writes it, one row
   per line with host UTC and monotonic time, to `logs/` (gitignored) until

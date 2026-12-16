@@ -20,7 +20,7 @@ from typing import Protocol
 
 import pyvisa
 
-from ee_instruments.config import RESOURCE, Config, default_path
+from ee_instruments.config import HOST, RESOURCE, Config, default_path
 from ee_instruments.scpi import MessageInstrument
 
 # The failures reported in a line; the domain's own errors derive from
@@ -83,15 +83,14 @@ def resource(given: str | None, args: argparse.Namespace, *, section: str) -> st
 
 
 def add_host_argument(
-    parser: argparse.ArgumentParser, *, default: str | None = None, whose: str = ""
+    parser: argparse.ArgumentParser, *, section: str | None = None, whose: str = ""
 ) -> None:
     """`--host`, the host name or address of a networked instrument, `whose`
-    if given; without a default, None when left out."""
+    if given; None when left out, and with a `section`, `setting()` reads
+    it from the settings' table `section`."""
     owner = f"{whose}'s " if whose else ""
-    shown = f" (default {default})" if default is not None else ""
-    parser.add_argument(
-        "--host", metavar="HOST", default=default, help=f"{owner}host{shown}"
-    )
+    shown = f" (default: [{section}] {HOST} in --config)" if section else ""
+    parser.add_argument("--host", metavar="HOST", help=f"{owner}host{shown}")
 
 
 def print_identity(instrument: Identified, args: argparse.Namespace) -> None:

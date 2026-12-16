@@ -7,9 +7,11 @@ with phase_noise.plot(), which imports it when called, of matplotlib. Every
 module here is __main__-guarded, so importing them performs no I/O.
 """
 
+import ast
 import importlib
 import pathlib
 import pkgutil
+import re
 
 import pytest
 
@@ -55,6 +57,9 @@ DRIVERS = [
     "tiny_gtc",
 ]
 
+# A VISA resource name, or a serial port: an address, which is the site's.
+ADDRESS = re.compile(r"(TCPIP\d*::|GPIB\d*::|USB\d*::|ASRL)\S|/dev/tty")
+
 
 @pytest.mark.parametrize("driver", DRIVERS)
 def test_a_driver_module_has_a_resource_in_the_example_settings(
@@ -73,3 +78,33 @@ def test_a_bench_script_opens_its_drivers_resource_in_the_settings() -> None:
     for path in bench.glob("*.py"):
         text = path.read_text()
         assert "Config.load().resource(CONFIG_SECTION)" in text, path
+
+
+def _strings(tree: ast.Module) -> list[str]:
+    """The string constants of a module, but for docstrings."""
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(
+            node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+        )
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+    }
+    return [
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    sorted([*(ROOT / "src").rglob("*.py"), *(ROOT / "bench").glob("*.py")]),
+    ids=lambda p: str(p.relative_to(ROOT)),
+)
+def test_no_code_holds_an_address(path: pathlib.Path) -> None:
+    tree = ast.parse(path.read_text())
+    assert [text for text in _strings(tree) if ADDRESS.search(text)] == []
