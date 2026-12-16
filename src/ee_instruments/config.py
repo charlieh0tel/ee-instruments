@@ -4,8 +4,9 @@ the repository.
 The file is `$XDG_CONFIG_HOME/ee-instruments/instruments.toml`, by default
 `~/.config/ee-instruments/instruments.toml`; a command's `--config FILE`
 names another.  It has a table for each driver module, by the module's
-name, with that instrument's `resource` (a VISA resource name), or `host`
-or `port` where the command takes one:
+name, and for the canfd-eye-report skill, with that instrument's
+`resource` (a VISA resource name), or `host` or `port` where the command
+takes one:
 
     [hp_8560e]
     resource = "TCPIP::gateway.example::gpib0,18::INSTR"

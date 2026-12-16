@@ -798,7 +798,7 @@ def test_a_gpib_boards_resource_is_the_82357_backends(
 @pytest.mark.parametrize(
     "name",
     [
-        "TCPIP::e5810a::gpib0,16::INSTR",
+        "TCPIP::gateway.example::gpib0,16::INSTR",
         "TCPIP::gateway::GPIB0,16::INSTR",
         "TCPIP::scope::5025::SOCKET",
         "USB0::0x0957::0x17B2::MY1::0::INSTR",
@@ -814,9 +814,9 @@ def test_any_other_resource_is_pyvisa_pys(managers: Managers, name: str) -> None
 
 
 def test_resources_of_one_backend_share_its_manager(managers: Managers) -> None:
-    gateway = resource_manager("TCPIP::e5810a::gpib0,16::INSTR")
+    gateway = resource_manager("TCPIP::gateway.example::gpib0,16::INSTR")
     adapter = resource_manager("GPIB0::22::INSTR")
-    assert resource_manager("TCPIP::e5810a::gpib0,13::INSTR") is gateway
+    assert resource_manager("TCPIP::gateway.example::gpib0,13::INSTR") is gateway
     assert resource_manager("GPIB1::11::INSTR") is adapter
     assert gateway is not adapter
     assert len(managers.made) == 2

@@ -39,9 +39,9 @@ Examples:
   canfd_eye_test.py 1M 2M
   canfd_eye_test.py 500k 5M --polarity L-H -o masks/
   canfd_eye_test.py 1M 2M --polarity L-H \\
-      --scope TCPIP::a-mx4054a-10545.local::5025::SOCKET --start
+      --scope TCPIP::scope.example::5025::SOCKET --start
   canfd_eye_test.py 1M 2M --polarity H-L \\
-      --scope TCPIP::a-mx4054a-10545.local::5025::SOCKET --collect   # ^C ends
+      --scope TCPIP::scope.example::5025::SOCKET --collect   # ^C ends
   canfd_eye_test.py --verify .      # regenerate Keysight's files and compare
 """
 

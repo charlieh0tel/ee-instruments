@@ -34,15 +34,15 @@ should count them all as spec errors and none as good frames.
 
 Loopback eye test, in this order: canfd_eye_test's `*RST` would stop the
 wavegen, and `*RST` during a running eye test has wedged the scope.
-  R=TCPIP::a-mx4054a-10545.local::5025::SOCKET
+  R=TCPIP::scope.example::5025::SOCKET
   canfd_frame_gen.py 1M 2M --sp 75 --dsp 75 --polarity H-L --scope $R
   canfd_eye_test.py 1M 2M --sp-min 70 --sp-max 80 --dsp 75 --polarity H-L \\
       --scope $R --no-reset --impedance 1M --probe 1 --start
   canfd_frame_gen.py 1M 2M --off --scope $R
 
 Other examples: canfd_frame_gen.py 1M 2M --dip 1 --scope
-TCPIP::a-mx4054a-10545.local::5025::SOCKET canfd_frame_gen.py 1M 2M --off
---scope TCPIP::a-mx4054a-10545.local::5025::SOCKET canfd_frame_gen.py 1M
+TCPIP::scope.example::5025::SOCKET canfd_frame_gen.py 1M 2M --off
+--scope TCPIP::scope.example::5025::SOCKET canfd_frame_gen.py 1M
 2M          # just print the frame
 """
 
