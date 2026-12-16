@@ -5,6 +5,9 @@ the instrument, the connection or a file (`REPORTED`) is printed as one
 line, `COMMAND: message`, and the command exits 1; Ctrl-C exits 130.  Any
 other exception is a fault of the program and keeps its traceback, as
 every exception does with `TRACEBACK_VARIABLE` set in the environment.
+
+An instrument's address left off the command line is the site's settings
+file's (`setting()`, ee_instruments.config).
 """
 
 import argparse
@@ -17,6 +20,7 @@ from typing import Protocol
 
 import pyvisa
 
+from ee_instruments.config import Config, default_path
 from ee_instruments.scpi import MessageInstrument
 
 # The failures reported in a line; the domain's own errors derive from
@@ -33,6 +37,29 @@ INTERRUPTED = 130
 
 class Identified(Protocol):
     def identity(self) -> str: ...
+
+
+def add_config_argument(parser: argparse.ArgumentParser) -> None:
+    """`--config FILE`, the site's settings file (ee_instruments.config) in
+    place of the default, which `setting()` reads."""
+    parser.add_argument(
+        "--config",
+        type=Path,
+        metavar="FILE",
+        help=f"the site's settings, TOML (default {default_path()})",
+    )
+
+
+def setting(
+    given: str | None, args: argparse.Namespace, *, section: str, key: str
+) -> str:
+    """`given`, an option's value, or if that is None, `key` of the table
+    `section` in the settings file `--config` names.  Raises ConfigError if
+    that file lacks it."""
+    if given is not None:
+        return given
+    path: Path | None = args.config
+    return Config.load(path).string(section, key)
 
 
 def add_resource_argument(
