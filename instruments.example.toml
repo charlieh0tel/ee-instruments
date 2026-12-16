@@ -1,0 +1,3 @@
+# The site's settings, ee_instruments.config: copy to
+# ~/.config/ee-instruments/instruments.toml (or $XDG_CONFIG_HOME's) and
+# give each instrument's address.  The values here are placeholders.

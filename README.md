@@ -59,9 +59,10 @@ to check is in `docs/testing/<module>.md`.
 - **calibration_file** -- a network analyzer's saved calibration, as a JSON
   file
 - **calibration_kit** -- a calibration kit definition, read from a TOML file
-- **cli** -- what the command lines share: the `--RESOURCE` and `--host`
-  options, the `identify` verb, and the `errors` verb, which prints the
+- **cli** -- what the command lines share: the `--RESOURCE`, `--host` and
+  `--config` options, `setting()`, the `identify` verb, and the `errors` verb, which prints the
   errors opening cleared, then those since
+- **config** -- the site's settings file, below: each instrument's address
 - **danl** -- a `SpectrumAnalyzer`'s displayed average noise level, its
   input terminated, by its noise marker on a grid of frequencies
 - **danl_file** -- a displayed average noise level measurement as a JSON
@@ -161,6 +162,34 @@ Analyzers' noise surveys, `hp_8560e measure-danl` files, are in
 [noise_floors/](noise_floors/), named
 `<model>_SN<serial>_<yyyymmdd>_danl.json`, as
 `8560E_SN3517A01898_20261215_danl.json`.
+
+## Settings
+
+Each instrument's address is the site's, so none is in the code: it is in
+a TOML file outside the repository,
+`$XDG_CONFIG_HOME/ee-instruments/instruments.toml`, by default
+`~/.config/ee-instruments/instruments.toml`.  A command's `--config FILE`
+reads another, and an option naming the instrument (`--analyzer`,
+`--meter`, ...) is used in place of the file's setting.  A setting a
+command needs that is neither given nor in the file is refused, naming the
+key and the file: `hp_8560e: no [hp_8560e] resource in
+/home/USER/.config/ee-instruments/instruments.toml`.
+
+The file has a table for each driver module, by the module's name, with a
+string:
+
+- `resource` -- the VISA resource name of the module's instrument, as its
+  command's resource option takes it
+- `host` -- a host name or address, where the command takes `--host`
+- `port` -- a serial port, where the command takes `--port`
+
+[instruments.example.toml](instruments.example.toml) has every key, with
+placeholder values:
+
+```toml
+[hp_8560e]
+resource = "TCPIP::gateway.example::gpib0,18::INSTR"
+```
 
 ## Commands
 
