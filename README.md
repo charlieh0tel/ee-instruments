@@ -43,7 +43,8 @@ uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml --sigge
 As a library: `from ee_instruments.keysight_mso import KeysightMSO`.  The
 package is typed (`py.typed`) and checked with `mypy --strict`.  Extras
 beyond the core drivers: `plot` (rf_sensors/runs/, and
-`phase_noise.plot()`), `adev` (`tiny_pfa analyze`).
+`phase_noise.plot()`), `adev` (`tiny_pfa analyze`).  `analog_discovery_3`
+needs Digilent WaveForms installed, whose library it calls.
 
 ## Instruments
 
@@ -56,6 +57,8 @@ to check is in `docs/testing/<module>.md`.
   backend and `agilent_82357` command; a dependency, [its own
   repository](https://github.com/charlieh0tel/agilent-82357)
   ([below](#agilent-82357-usbgpib-adapter))
+- **analog_discovery_3** -- Digilent Analog Discovery 3, by the WaveForms
+  library (`dwf`); command `analog_discovery_3`
 - **calibration_file** -- a network analyzer's saved calibration, as a JSON
   file
 - **calibration_kit** -- a calibration kit definition, read from a TOML file
@@ -68,6 +71,8 @@ to check is in `docs/testing/<module>.md`.
 - **danl_file** -- a displayed average noise level measurement as a JSON
   file
 - **dmm** -- `Dmm`, the base of the SCPI multimeters
+- **dwf** -- Digilent's WaveForms library (libdwf) by ctypes, the functions
+  used, each raising `DwfError` when it fails
 - **function_generator** -- `FunctionGenerator`, the interface of the function
   generators
 - **generators** -- the bench's signal generators by name (`hp8663a`,
@@ -213,8 +218,9 @@ verbs and options, and its docstring, in the
 [documentation](https://charlieh0tel.github.io/ee-instruments/), says the
 rest.  A command takes its instrument as a VISA resource, by default the
 settings' ([above](#settings)), except e5810a and labjack_t7, which take a
-host (e5810a's by default the settings'), and tiny_pfa, which takes a
-serial port (by default the settings').
+host (e5810a's by default the settings'), tiny_pfa, which takes a serial
+port (by default the settings'), and analog_discovery_3, which takes a
+serial number (by default the only one connected).
 
 A command that fails for its input, the instrument, the connection or a
 file prints one line, `COMMAND: message`, and exits 1; Ctrl-C exits 130.
@@ -288,6 +294,11 @@ firmware, the board numbering and the timeouts.
 
 ### Data acquisition
 
+- **analog_discovery_3** -- a Digilent Analog Discovery 3 on USB, by
+  `--serial SN` (the 12 characters after the library's `SN:`), by default
+  the only one connected; one open in another process is refused.
+  `list` prints every device the library finds, `identify` the one
+  chosen: `uv run analog_discovery_3 identify`
 - **labjack_t7** -- a LabJack T7 or T7-Pro by Modbus TCP, by `--host HOST`,
   `--serial N` (found by UDP broadcast) or both (the serial number
   checked); there is no default.  `identify`, `read-register NAME...` (an
