@@ -16,7 +16,7 @@ from canfd_traces import trace
 from fake_scope import FakeScope
 from fake_scpi import FakeBlocks, FakeManager, FakeResource, like_a_scope
 
-from ee_instruments import canfd_trigger_check
+from ee_instruments import canfd_trigger_check, csv_comments
 from ee_instruments.canfd import interrupt_flag
 from ee_instruments.canfd_trigger_check import (
     Header,
@@ -619,6 +619,7 @@ def test_analyze_classifies_a_saved_capture(
     _save_capture(path, *glitch_capture(), META)
     assert _analyze(path) == 0
     rows = (tmp_path / "trig-glitch.csv").read_text().splitlines()
+    assert rows.pop(0) == csv_comments.revision().rstrip()
     assert rows[0].startswith("segment,ttag_s,verdict,trigger_width_ns,id,")
     for row in rows[1:]:
         _, _, verdict, width, can_id, *_ = row.split(",")

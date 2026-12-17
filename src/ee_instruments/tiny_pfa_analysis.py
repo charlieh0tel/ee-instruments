@@ -27,7 +27,7 @@ from pathlib import Path
 import allantools
 import matplotlib
 
-from ee_instruments import plots
+from ee_instruments import csv_comments, plots
 from ee_instruments.units import NS_PER_S, PS_PER_S, S_PER_DAY
 
 matplotlib.use("Agg")
@@ -83,7 +83,7 @@ def read_log(path: Path) -> tuple[dict[str, str], list[Channel]]:
     body: list[str] = []
     with path.open(newline="") as f:
         for line in f:
-            if line.startswith("#"):
+            if line.startswith(csv_comments.COMMENT):
                 name, _, value = line[1:].strip().partition(": ")
                 header.setdefault(name, value)
             else:
@@ -217,6 +217,7 @@ def write_steps(
     with path.open("a", newline="") as f:
         writer = csv.DictWriter(f, columns)
         if f.tell() == 0:
+            f.write(csv_comments.revision())
             writer.writeheader()
         for step in steps:
             phase = step.kind == "phase"
@@ -243,6 +244,7 @@ def write_deviations(
     with path.open("a", newline="") as f:
         writer = csv.writer(f)
         if f.tell() == 0:
+            f.write(csv_comments.revision())
             writer.writerow(
                 ["channel", "tau_s", "n"]
                 + [c for n in names for c in (n, f"{n}_error")]

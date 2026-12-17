@@ -10,7 +10,7 @@ import pytest
 import pyvisa
 from fake_hp_436a import FakeMeter
 
-from ee_instruments import cal_rf_sensor, hp_436a
+from ee_instruments import cal_rf_sensor, csv_comments, hp_436a
 from ee_instruments.cal_rf_sensor import (
     COLUMNS,
     _check_levels,
@@ -235,9 +235,9 @@ def test_a_row_is_in_the_file_as_soon_as_it_is_written(tmp_path: Path) -> None:
     path = tmp_path / "run.csv"
     with path.open("w", newline="") as file:
         write = _row_writer(file)
-        assert path.read_text() == ",".join(COLUMNS) + "\n"
+        assert path.read_text() == csv_comments.revision() + ",".join(COLUMNS) + "\n"
         write(dict(zip(COLUMNS, (50e6, 99.3, -5.0, -4.99, -4.9594), strict=True)))
-        assert path.read_text().splitlines()[1] == "50000000.0,99.3,-5.0,-4.99,-4.9594"
+        assert path.read_text().splitlines()[2] == "50000000.0,99.3,-5.0,-4.99,-4.9594"
 
 
 def test_each_level_is_zeroed_with_the_output_off_then_read_at_each_point(
@@ -296,7 +296,7 @@ def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
     assert record["reference_dBm"] == 0.01
     assert record["sensor"] == "8482A_SN1"
     with record_path.with_suffix(".csv").open() as file:
-        rows = list(csv.DictReader(file))
+        rows = list(csv.DictReader(csv_comments.uncommented(file)))
     assert [(row["power_level_dBm"], row["hz"]) for row in rows] == [
         ("-20.0", "50000000.0"),
         ("-20.0", "1000000000.0"),

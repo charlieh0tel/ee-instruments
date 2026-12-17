@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ee_instruments import tiny_pfa, tiny_pfa_analysis
+from ee_instruments import csv_comments, tiny_pfa, tiny_pfa_analysis
 from ee_instruments.tiny_pfa_analysis import Channel
 
 TAU_S = 0.1
@@ -142,6 +142,7 @@ def test_analyze_writes_every_output(tmp_path: Path) -> None:
     ):
         assert (tmp_path / f"run_{suffix}").stat().st_size > 0
     with (tmp_path / "run_steps.csv").open() as f:
+        assert f.readline() == csv_comments.revision()
         (step,) = list(csv.DictReader(f))
     assert step["kind"] == "phase"
     assert step["unit"] == "ns"
