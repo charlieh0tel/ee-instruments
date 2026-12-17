@@ -32,7 +32,7 @@ from typing import Protocol, TextIO
 import serial
 import serial.tools.list_ports
 
-from ee_instruments import cli
+from ee_instruments import cli, csv_comments
 from ee_instruments.config import PORT
 from ee_instruments.units import SI_EPILOG, arguments, si_number
 
@@ -300,8 +300,10 @@ def usb_serial(path: str) -> str | None:
 def write_header(
     out: TextIO, *, path: str, version: str, info: str, settings: dict[str, str]
 ) -> None:
-    """The log's `#` comment lines: firmware, info, settings read back."""
+    """The log's `#` comment lines: the revision, the port, firmware, info,
+    settings read back."""
     out.write("# tinyPFA unwrapped phase log\n")
+    out.write(csv_comments.revision())
     out.write(f"# port: {path}\n")
     out.write(f"# usb serial: {usb_serial(path)}\n")
     out.write(f"# version: {version}\n")

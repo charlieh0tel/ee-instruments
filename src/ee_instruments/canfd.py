@@ -19,6 +19,7 @@ from pathlib import Path
 from types import FrameType
 from typing import TypeVar
 
+from ee_instruments import csv_comments
 from ee_instruments.keysight_mso import Input
 from ee_instruments.units import NS_PER_S
 
@@ -166,6 +167,7 @@ def save_run(
     rate labels like 2.5Mbps contain dots."""
     csv_path = stem.parent / f"{stem.name}.csv"
     with open(csv_path, "x", newline="") as f:
+        f.write(csv_comments.revision())
         out = csv.writer(f)
         out.writerow(header)
         out.writerows(rows)

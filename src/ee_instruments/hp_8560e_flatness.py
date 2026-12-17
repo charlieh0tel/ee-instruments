@@ -47,18 +47,19 @@ copy of the image and stores its checksum; `verify()` raises
 `ImageError` unless the checksum recomputes and only the 8560E's entries
 and the checksum differ.
 
-The readings file (`readings_csv()`) and the table file (`table_csv()`)
-start each row with the analyzer's serial number.  The table has a row
-for each frequency: the meter's
-reading, the cal factor and where it came from, the splitter ratio, the
-level at the input, the analyzer's reading, the error, the error less
+Each CSV file begins with a comment line of the revision that wrote it
+(`csv_comments`), which the parsers skip.  The readings file
+(`readings_csv()`) and the table file (`table_csv()`) start each row with
+the analyzer's serial number.  The table has a row for each frequency: the
+meter's reading, the cal factor and where it came from, the splitter ratio,
+the level at the input, the analyzer's reading, the error, the error less
 the error at 300 MHz, the old and the new DAC word.  `parse_readings()`
-reads back the serial number, the frequency, the meter's and the
-analyzer's readings of a table or a readings file, so the reduction can
-be done again from them and a dump.  `reduce()` refuses a dump whose
-serial number (at 0xFF1000, ASCII, `dump_serial()`) is not the
-readings'.  The diff (`diff_csv()`) is a row for each byte that changed:
-its address, the old byte and the new.
+reads back the serial number, the frequency, the meter's and the analyzer's
+readings of a table or a readings file, so the reduction can be done again
+from them and a dump.  `reduce()` refuses a dump whose serial number (at
+0xFF1000, ASCII, `dump_serial()`) is not the readings'.  The diff
+(`diff_csv()`) is a row for each byte that changed: its address, the old
+byte and the new.
 """
 
 import csv
@@ -69,6 +70,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from ee_instruments import csv_comments
 from ee_instruments.rf_sensor import SensorInfo, corrected_dBm
 from ee_instruments.signal_generator import SignalGenerator
 from ee_instruments.spectrum_analyzer import (
@@ -328,7 +330,7 @@ def splitter_dB(ratios: Sequence[tuple[float, float]], frequency_hz: float) -> f
 def parse_splitter(text: str) -> list[tuple[float, float]]:
     """A splitter ratio table: CSV with SPLITTER_COLUMNS, frequencies
     rising.  Raises ValueError for any other."""
-    reader = csv.DictReader(io.StringIO(text))
+    reader = csv.DictReader(csv_comments.uncommented(io.StringIO(text)))
     if reader.fieldnames is None or not set(SPLITTER_COLUMNS) <= set(reader.fieldnames):
         raise ValueError(f"not a splitter table with {', '.join(SPLITTER_COLUMNS)}")
     ratios = [(float(row["frequency_hz"]), float(row["ratio_dB"])) for row in reader]
@@ -552,6 +554,7 @@ def measure(
 
 def _csv(columns: Sequence[str], rows: list[Sequence[object]]) -> str:
     text = io.StringIO()
+    text.write(csv_comments.revision())
     writer = csv.writer(text, lineterminator="\n")
     writer.writerow(columns)
     writer.writerows(rows)
@@ -600,7 +603,7 @@ def parse_readings(text: str) -> tuple[str, list[Reading]]:
     readings file: READING_COLUMNS of each row.  Raises ValueError for a
     file without them, or with no row, or with more than one serial
     number."""
-    reader = csv.DictReader(io.StringIO(text))
+    reader = csv.DictReader(csv_comments.uncommented(io.StringIO(text)))
     if reader.fieldnames is None or not set(READING_COLUMNS) <= set(reader.fieldnames):
         raise ValueError(f"not a table with {', '.join(READING_COLUMNS)}")
     rows = list(reader)

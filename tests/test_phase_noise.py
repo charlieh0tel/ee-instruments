@@ -19,7 +19,7 @@ from fake_hp_8560e import RESOURCE, Fake8560E
 from fake_scpi import FakeManager
 from test_hp_8560e import CHECKED
 
-from ee_instruments import hp_8560e, phase_noise, phase_noise_file
+from ee_instruments import csv_comments, hp_8560e, phase_noise, phase_noise_file
 from ee_instruments.hp_8560e import HP8560E, TERMINATOR, TRACE_POINTS, own_noise
 from ee_instruments.phase_noise import (
     CSV_HEADER,
@@ -2056,7 +2056,7 @@ def test_the_csv_of_a_measurement_with_cross_checks_has_them_beside() -> None:
         points=plain.points,
         cross_checks=checks,
     )
-    lines = phase_noise.as_csv(checked).splitlines()
+    lines = list(csv_comments.uncommented(phase_noise.as_csv(checked).splitlines()))
     assert lines[0] == (
         f"{CSV_HEADER},cross_check_offset_hz,cross_check_noise_dBc_Hz,"
         "marker_dBc_Hz,difference_dB"
@@ -2066,7 +2066,7 @@ def test_the_csv_of_a_measurement_with_cross_checks_has_them_beside() -> None:
     assert {line.count(",") for line in lines} == {9}
     assert [line.rsplit(",", 4)[0] for line in lines[1:]] == phase_noise.as_csv(
         plain
-    ).splitlines()[1:]
+    ).splitlines()[2:]
     assert [line.split(",", 6)[6] for line in lines[1:]] == [
         ",,,",
         "3160.00,-70.10,-69.85,-0.25",
@@ -2091,12 +2091,13 @@ def test_a_cross_check_in_a_bandwidth_with_no_point_is_on_no_line() -> None:
             ),
         ),
     )
-    lines = phase_noise.as_csv(checked).splitlines()
+    lines = list(csv_comments.uncommented(phase_noise.as_csv(checked).splitlines()))
     assert all(line.endswith(",,,,") for line in lines[1:])
 
 
 def test_the_csv_has_a_line_for_each_point() -> None:
     lines = phase_noise.as_csv(measurement(Flag.SPUR, Flag.BOTTOM)).splitlines()
+    assert lines.pop(0) == csv_comments.revision().rstrip()
     assert lines[0] == CSV_HEADER
     assert lines[1] == "1200.00,-61.58,100,30,-110.00,"
     assert lines[4] == "12000.00,-81.58,300,30,-110.00,bottom spur"
@@ -2612,7 +2613,9 @@ def test_cli_measures_writes_the_run_and_prints_the_carrier_and_flags(
     assert len(run.measurement.decades) == 5
     # The CSV is the run's points.
     assert table.read_text(encoding="ascii") == phase_noise.as_csv(run.measurement)
-    lines = table.read_text(encoding="ascii").splitlines()
+    lines = list(
+        csv_comments.uncommented(table.read_text(encoding="ascii").splitlines())
+    )
     assert lines[0] == CSV_HEADER
     assert len(lines) == 1 + 5 * phase_noise.POINTS_PER_DECADE
     offset, noise, bandwidth, count, own, flags = lines[1].split(",")
@@ -2751,7 +2754,9 @@ def test_cli_prints_the_cross_checks_and_saves_them(
         100.0,
     ]
     assert run.settings.cross_check
-    lines = table.read_text(encoding="ascii").splitlines()
+    lines = list(
+        csv_comments.uncommented(table.read_text(encoding="ascii").splitlines())
+    )
     assert lines[0] == f"{CSV_HEADER},{phase_noise.CROSS_CHECK_CSV_HEADER}"
     assert {line.count(",") for line in lines} == {9}
     assert [at for at, line in enumerate(lines) if not line.endswith(",,,,")] == [
@@ -2803,7 +2808,9 @@ def test_cli_prints_each_spur_and_saves_it(
     assert "-60.0 dBc" in said
     assert "-80.0 dBc" in said
     # The CSV is the points, as without spurs.
-    lines = table.read_text(encoding="ascii").splitlines()
+    lines = list(
+        csv_comments.uncommented(table.read_text(encoding="ascii").splitlines())
+    )
     assert lines[0] == CSV_HEADER
     assert len([line for line in lines if line.endswith("spur")]) == 4
     # The bin that is all the -60 dBc tone's has no noise.

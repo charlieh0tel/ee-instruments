@@ -11,7 +11,7 @@ from fake_hp_436a import FakeMeter
 from fake_hp_8560e import RESOURCE, Fake8560E
 from fake_scpi import FakeManager
 
-from ee_instruments import generators, hp_436a, hp_8560e
+from ee_instruments import csv_comments, generators, hp_436a, hp_8560e
 from ee_instruments.config import ConfigError
 from ee_instruments.hp_8560e import HP8560E
 from ee_instruments.hp_8560e_flatness import (
@@ -230,6 +230,9 @@ def test_parse_splitter() -> None:
         (1e6, 0.1),
         (3e9, 0.2),
     ]
+    assert parse_splitter("# a comment\nfrequency_hz,ratio_dB\n1e6,0.1\n") == [
+        (1e6, 0.1)
+    ]
     with pytest.raises(ValueError, match="do not rise"):
         parse_splitter("frequency_hz,ratio_dB\n3e9,0.1\n1e6,0.2\n")
     with pytest.raises(ValueError, match="not a splitter table"):
@@ -435,11 +438,11 @@ def test_the_table_s_readings_read_back() -> None:
         splitter=[(0.0, 0.0)],
     )
     text = table_csv(points, serial_number=SERIAL)
-    assert text.splitlines()[0] == (
+    assert text.splitlines()[1] == (
         "serial_number,frequency_hz,meter_dBm,cal_factor_percent,cal_factor_source,splitter_dB,"
         "input_dBm,analyzer_dBm,error_dB,relative_error_dB,old_dac,new_dac"
     )
-    assert text.splitlines()[1] == (
+    assert text.splitlines()[2] == (
         "3517A01898,2000000.0,-10.0,100.000,"
         '"nearest, label 100 MHz",0.000,-10.000,-10.1,0.100,0.100,2586,2576'
     )
@@ -483,7 +486,9 @@ def test_reduce_refuses_a_dump_of_another_analyzer() -> None:
 
 
 def test_diff_csv() -> None:
-    assert diff_csv([(0xFF108A, 0x0A, 0x09)]) == "address,old,new\n0xff108a,0x0a,0x09\n"
+    assert diff_csv([(0xFF108A, 0x0A, 0x09)]) == csv_comments.revision() + (
+        "address,old,new\n0xff108a,0x0a,0x09\n"
+    )
 
 
 class Generator(SignalGenerator):
@@ -689,6 +694,7 @@ def test_cli_measure_flatness_writes_the_dump_readings_table_image_and_diff(
     verify(DUMP, new)
     assert dac_words(new) == corrected()
     rows = (tmp_path / f"{NAME}_flatness_diff.csv").read_text().splitlines()
+    assert rows.pop(0) == csv_comments.revision().rstrip()
     assert rows[0] == "address,old,new"
     assert len(rows) - 1 == len(diff(DUMP, new))
     out = capsys.readouterr().out

@@ -37,7 +37,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from ee_instruments import cli
+from ee_instruments import cli, csv_comments
 from ee_instruments.rf_sensor import (
     RF_SENSORS,
     SensorInfo,
@@ -121,7 +121,7 @@ def _run_residuals(record_path: Path, sensors: dict[str, SensorInfo]) -> list[Re
     sensor = sensors[record["sensor"]]
     errors: dict[float, list[float]] = defaultdict(list)
     with record_path.with_suffix(".csv").open() as file:
-        for row in csv.DictReader(file):
+        for row in csv.DictReader(csv_comments.uncommented(file)):
             hz = float(row["hz"])
             reading = corrected_dBm(float(row["measured_dBm"]), sensor.cf_at(hz))
             errors[hz].append(reading - float(row["power_level_dBm"]))

@@ -7,7 +7,7 @@ import pytest
 from fake_scope import FakeScope
 from fake_scpi import FakeManager
 
-from ee_instruments import canfd_monitor
+from ee_instruments import canfd_monitor, csv_comments
 from ee_instruments.keysight_mso import KeysightMSO
 
 PNG = b"\x89PNG"
@@ -59,6 +59,7 @@ def test_monitor_saves_the_totals_and_the_screen(
     assert sorted(files) == [".csv", ".png"]
     assert files[".png"].read_bytes() == PNG
     lines = files[".csv"].read_text().splitlines()
+    assert lines.pop(0) == csv_comments.revision().rstrip()
     assert lines[0] == "wall_s,frames,error_frames,spec_errors,overload,utilization"
     assert lines[-1].split(",")[1:] == ["7", "0", "0", "0", "82.8"]
     assert ":SBUS1:CAN:TRIGger ALLerrors" in scope.written

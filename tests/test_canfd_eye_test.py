@@ -6,7 +6,7 @@ import pytest
 from fake_scope import FakeScope
 from fake_scpi import FakeManager
 
-from ee_instruments import canfd_eye_test
+from ee_instruments import canfd_eye_test, csv_comments
 from ee_instruments.canfd import (
     Window,
     brs_window,
@@ -223,7 +223,9 @@ def test_save_run_writes_the_rows_before_the_screenshot(tmp_path: Path) -> None:
     with pytest.raises(TimeoutError):
         save_run(stem, ["a", "b"], [(1, 2)], unanswered)
     assert [path.name for path in tmp_path.iterdir()] == [f"{stem.name}.csv"]
-    assert (tmp_path / f"{stem.name}.csv").read_text() == "a,b\n1,2\n"
+    assert (
+        tmp_path / f"{stem.name}.csv"
+    ).read_text() == csv_comments.revision() + "a,b\n1,2\n"
 
 
 def test_save_run_does_not_overwrite(tmp_path: Path) -> None:

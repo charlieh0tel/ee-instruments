@@ -43,7 +43,7 @@ from typing import Any
 
 import numpy as np
 
-from ee_instruments import cli
+from ee_instruments import cli, csv_comments
 from ee_instruments.canfd import (
     GLITCH_LEVEL,
     IMPEDANCES,
@@ -555,6 +555,7 @@ def _analyze(path: str | Path) -> int:
         )
     out = Path(path).with_suffix(".csv")
     with open(out, "w", newline="") as f:
+        f.write(csv_comments.revision())
         wr = csv.DictWriter(f, fieldnames=list(rows[0]))
         wr.writeheader()
         wr.writerows(rows)

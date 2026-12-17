@@ -25,7 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
-from ee_instruments import cli, hp_436a
+from ee_instruments import cli, csv_comments, hp_436a
 from ee_instruments.config import Config
 from ee_instruments.generators import GENERATORS, generator
 from ee_instruments.hp_436a import (
@@ -92,8 +92,10 @@ def _plan(
 
 
 def _row_writer(file: TextIO) -> Callable[[Row], None]:
-    """Writes the CSV's header to `file`, and returns what writes a row and
-    flushes it, so the file holds every reading taken so far."""
+    """Writes the CSV's revision comment and header to `file`, and returns
+    what writes a row and flushes it, so the file holds every reading taken
+    so far."""
+    file.write(csv_comments.revision())
     writer = csv.DictWriter(file, COLUMNS, lineterminator="\n")
     writer.writeheader()
     file.flush()

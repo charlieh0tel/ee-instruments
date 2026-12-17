@@ -223,7 +223,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 
-from ee_instruments import plots
+from ee_instruments import csv_comments, plots
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
     CenterSpan,
@@ -1935,10 +1935,10 @@ def integrals_text(integrated: Integrals, *, carrier_hz: float) -> str:
 
 
 def as_csv(measurement: PhaseNoise) -> str:
-    """The points as CSV, a line each: the offset, the noise, the
-    resolution bandwidth, the trace points averaged, the analyzer's own
-    noise and the flags, blank between them.  A point without a noise
-    value has that field empty.
+    """The points as CSV, after the revision comment, a line each: the
+    offset, the noise, the resolution bandwidth, the trace points averaged,
+    the analyzer's own noise and the flags, blank between them.  A point
+    without a noise value has that field empty.
 
     A measurement with cross-checks has `CROSS_CHECK_CSV_HEADER`'s columns
     too: each cross-check's offset, this module's figure, the noise
@@ -1980,7 +1980,7 @@ def as_csv(measurement: PhaseNoise) -> str:
         elif measurement.cross_checks:
             line += "," * len(CROSS_CHECK_CSV_HEADER.split(","))
         lines.append(line)
-    return "\n".join([header, *lines]) + "\n"
+    return csv_comments.revision() + "\n".join([header, *lines]) + "\n"
 
 
 def require_matplotlib() -> None:

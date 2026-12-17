@@ -258,6 +258,7 @@ def test_write_header_records_firmware_and_settings() -> None:
         settings={"tau": "0.100"},
     )
     text = out.getvalue()
+    assert text.splitlines()[1] == "# revision: abc1234"
     assert "# version: v1\n" in text
     assert "# info: Synthesizer: Si5351? (00 00 00 00)\n" in text
     assert "# tau: 0.100\n" in text
