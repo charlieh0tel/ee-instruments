@@ -470,7 +470,9 @@ trigger window is derived, what was verified on the scope) and
     floor, the displayed noise where it has no point, and each point of it
     that is a bound is marked (a gray tri-down, in the legend); a plot that
     is one of the files it reads is refused:
-    `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`
+    `uv run hp_8560e plot-phase-noise baseline.json vco.json both.png`.
+    [examples/phase_noise](examples/phase_noise/README.md) has a run, its
+    floor and their plot.
   - `measure-floor RUN OUT`, the input terminated, presets and takes a
     `measure-phase-noise` run's sweeps again as its file has them (span,
     resolution and video bandwidths, reference level, detector, sweep
