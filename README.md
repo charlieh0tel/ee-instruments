@@ -200,8 +200,8 @@ Each CSV file a command makes (not the scope's lister, saved as sent, nor
 `labjack_t7 stream` on stdout) begins with a comment line,
 `# revision: REV`, which this package's readers skip; a file appended to
 says the revision that began it.  A Touchstone file's first comment is
-`! revision: REV`, and a `cal_rf_sensor` run's settings (TOML) have it as
-their `revision`.  The revision is the git commit, abbreviated to 7
+`! revision: REV`; a `cal_rf_sensor` run's settings (TOML) and an
+`hp_8560e dump-state` file have it as their `revision`.  The revision is the git commit, abbreviated to 7
 digits, with `+dirty` when a tracked file differs from it (untracked files
 do not count).  Outside a git checkout it is the installed package's
 version, and stderr says so.
@@ -393,7 +393,8 @@ trigger window is derived, what was verified on the scope) and
     frequency; `trace [FILE]` writes the trace as CSV
   - `grab [FILE]` writes the screen as SVG, drawn from the HP-GL the
     analyzer plots
-  - `dump-state [FILE]` and `restore-state FILE` (JSON).  A restored
+  - `dump-state [FILE]` and `restore-state FILE` (JSON: the revision,
+    then each query and its answer).  A restored
     `RLCAL` is then stored only at the front panel (CAL, REF LVL ADJ,
     STORE REF LVL)
   - `dump-cal FILE` writes the 8 KiB configuration memory, which holds
