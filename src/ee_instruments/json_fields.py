@@ -4,7 +4,10 @@ returns the value as its type or raises ValueError naming it.
 A keyed check names the value `where: key`, or `key` when `where` is
 empty; the others take its name whole, as `what`.
 
-`dumps()` writes a value as such a file has it.
+`dumps()` writes a value as such a file has it.  `header()` begins a
+file of a format: its `format`, `version` and the `revision` of
+ee-instruments that wrote it (`provenance.revision()`), which `document()`
+checks is text, if the file has one, and drops.
 """
 
 import functools
@@ -13,15 +16,25 @@ import math
 from datetime import datetime
 from typing import Any
 
+from ee_instruments import provenance
+
 # JSON text of a value; a number that is not finite is refused, as JSON has
 # none.
 dumps = functools.partial(json.dumps, allow_nan=False)
+# The key of the revision that wrote a file.
+REVISION_KEY = "revision"
+
+
+def header(*, format: str, version: int) -> dict[str, Any]:
+    """The keys a file of a format begins with."""
+    return {"format": format, "version": version, REVISION_KEY: provenance.revision()}
 
 
 def document(text: str, *, format: str, version: int) -> dict[str, Any]:
-    """A JSON file's object, with its `format` and `version` checked.
-    Raises ValueError for text that is not JSON, not an object of that
-    format, or another version."""
+    """A JSON file's object, with its `format` and `version` checked and
+    its `revision`, if any, dropped.  Raises ValueError for text that is
+    not JSON, not an object of that format, another version, or a revision
+    that is not text."""
     try:
         file = json.loads(text)
     except json.JSONDecodeError as error:
@@ -31,6 +44,9 @@ def document(text: str, *, format: str, version: int) -> dict[str, Any]:
     found = file.get("version")
     if isinstance(found, bool) or found != version:
         raise ValueError(f"version {found!r}: not {version}")
+    if REVISION_KEY in file:
+        string(file, REVISION_KEY)
+        del file[REVISION_KEY]
     return file
 
 

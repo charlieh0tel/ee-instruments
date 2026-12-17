@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from ee_instruments import json_fields
+from ee_instruments import json_fields, provenance
 
 FORMAT = "ee-instruments test"
 
@@ -14,6 +14,31 @@ FORMAT = "ee-instruments test"
 def test_a_document_of_the_format_and_version_is_its_object() -> None:
     text = json.dumps({"format": FORMAT, "version": 2, "x": 1})
     assert json_fields.document(text, format=FORMAT, version=2)["x"] == 1
+
+
+def test_a_header_has_the_format_version_and_revision() -> None:
+    assert json_fields.header(format="f", version=3) == {
+        "format": "f",
+        "version": 3,
+        "revision": provenance.revision(),
+    }
+
+
+def test_a_documents_revision_is_dropped_and_may_be_absent() -> None:
+    with_one = json.dumps({**json_fields.header(format="f", version=1), "x": 1})
+    without = json.dumps({"format": "f", "version": 1, "x": 1})
+    for text in (with_one, without):
+        assert json_fields.document(text, format="f", version=1) == {
+            "format": "f",
+            "version": 1,
+            "x": 1,
+        }
+
+
+def test_a_documents_revision_not_text_raises() -> None:
+    text = json.dumps({"format": "f", "version": 1, "revision": 7})
+    with pytest.raises(ValueError, match="revision"):
+        json_fields.document(text, format="f", version=1)
 
 
 @pytest.mark.parametrize(

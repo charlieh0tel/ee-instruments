@@ -193,10 +193,13 @@ resource = "TCPIP::gateway.example::gpib0,18::INSTR"
 ## Revision
 
 Each plot a command draws says, at its top right, the revision of
-ee-instruments that drew it (`provenance.revision()`): the git commit,
-abbreviated to 7 digits, with `+dirty` when a tracked file differs from it
-(untracked files do not count).  Outside a git checkout it is the installed
-package's version, and stderr says so.
+ee-instruments that drew it, and each JSON file of a format (a phase noise
+run, a noise floor, a DANL survey, a network analyzer calibration) has it
+as its `revision` (`provenance.revision()`); a file without one is read.
+The revision is the git commit, abbreviated to 7 digits, with `+dirty`
+when a tracked file differs from it (untracked files do not count).
+Outside a git checkout it is the installed package's version, and stderr
+says so.
 
 ## Commands
 

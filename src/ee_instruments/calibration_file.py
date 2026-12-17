@@ -5,6 +5,8 @@ The file is JSON, an object of:
 
     format      FORMAT, which says what the file is
     version     VERSION
+    revision    the revision of ee-instruments that wrote it
+                (`provenance.revision()`); a file without one is read
     identity    the analyzer's answer to its identity query
     date        when it was read, ISO 8601
     type        the calibration's type, as the analyzer's driver names it
@@ -57,8 +59,7 @@ class SavedCalibration:
     def json(self) -> str:
         """The file's text, an array a line."""
         header = {
-            "format": FORMAT,
-            "version": VERSION,
+            **json_fields.header(format=FORMAT, version=VERSION),
             "identity": self.identity,
             "date": self.when.isoformat(timespec="seconds"),
             "type": self.type,
