@@ -27,6 +27,7 @@ from pathlib import Path
 import allantools
 import matplotlib
 
+from ee_instruments import plots
 from ee_instruments.units import NS_PER_S, PS_PER_S, S_PER_DAY
 
 matplotlib.use("Agg")
@@ -257,7 +258,7 @@ def write_deviations(
 
 def _save(fig: Figure, path: Path) -> None:
     fig.tight_layout()
-    fig.savefig(path, dpi=DPI)
+    plots.save(fig, path, dpi=DPI)
     plt.close(fig)
     logger.info("wrote %s", path)
 

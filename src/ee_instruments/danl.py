@@ -115,7 +115,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from ee_instruments import phase_noise
+from ee_instruments import phase_noise, plots
 from ee_instruments.phase_noise import AnalyzerNoise, MeasuredDisplayedNoise
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
@@ -736,4 +736,4 @@ def plot(
         f"Displayed average noise; {model}, serial number {measured.serial_number};"
         f" {measured.when.isoformat(sep=' ', timespec='seconds')}"
     )
-    phase_noise.save_plot(figure, path)
+    plots.save(figure, path, dpi=phase_noise.PLOT_DPI)
