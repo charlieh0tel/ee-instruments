@@ -264,6 +264,7 @@ from ee_instruments import (
     noise_floor_file,
     phase_noise,
     phase_noise_file,
+    provenance,
 )
 from ee_instruments.cli import add_resource_argument, print_errors
 from ee_instruments.config import Config
@@ -1917,7 +1918,9 @@ def _trace(analyzer: HP8560E, args: argparse.Namespace) -> None:
 
 
 def _dumpstate(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    text = json.dumps(analyzer.dump_state(), indent=1) + "\n"
+    """Write the revision, then each query and its answer."""
+    dumped = {provenance.NAME: provenance.revision(), **analyzer.dump_state()}
+    text = json.dumps(dumped, indent=1) + "\n"
     if args.file is None:
         sys.stdout.write(text)
     else:

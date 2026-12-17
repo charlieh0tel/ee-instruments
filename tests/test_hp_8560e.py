@@ -764,6 +764,7 @@ def test_cli_dumpstate_writes_json(
 ) -> None:
     cli(monkeypatch, "dump-state", str(tmp_path / "dump.json"))
     dumped = json.loads((tmp_path / "dump.json").read_text())
+    assert next(iter(dumped.items())) == ("revision", "abc1234")
     assert dumped["RLCAL?"] == "answer to RLCAL?"
 
 
@@ -908,7 +909,8 @@ def test_cli_restorestate_prints_each_value_and_sets_it(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     file = tmp_path / "dump.json"
-    file.write_text(json.dumps({**DUMPED, "SER?": "answer to SER?"}))
+    dumped = {"revision": "abc1234", **DUMPED, "SER?": "answer to SER?"}
+    file.write_text(json.dumps(dumped))
     resource = cli(monkeypatch, "restore-state", str(file))
     assert "RLCAL: has answer to RLCAL?, dump -25" in capsys.readouterr().out
     assert "RLCAL -25;" in resource.written
