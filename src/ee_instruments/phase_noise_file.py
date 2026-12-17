@@ -5,6 +5,8 @@ The file is JSON, an object of:
 
     format        FORMAT, which says what the file is
     version       VERSION
+    revision      the revision of ee-instruments that wrote it
+                  (`provenance.revision()`); a file without one is read
     label         what was measured, a line of the user's text, or null
     measured_noise  null if the analyzer's own noise is the specified; else
                   the measured displayed noise it is of: file (the DANL
@@ -172,8 +174,7 @@ def as_json(run: Run) -> str:
         "residual_fm_without_spurs_hz": run.integrals.residual_fm_without_spurs_hz,
     }
     header = {
-        "format": FORMAT,
-        "version": VERSION,
+        **json_fields.header(format=FORMAT, version=VERSION),
         "label": run.label,
         "measured_noise": run.measured_noise
         and {

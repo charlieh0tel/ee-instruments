@@ -5,6 +5,8 @@ The file is JSON, an object of:
 
     format      FORMAT, which says what the file is
     version     VERSION
+    revision    the revision of ee-instruments that wrote it
+                (`provenance.revision()`); a file without one is read
     date        when it was measured, ISO 8601, UTC, to the second
     analyzer    identity (the model and options as the analyzer names
                 them), serial_number, firmware
@@ -40,8 +42,7 @@ POINT_KEYS = ("offset_hz", "resolution_bandwidth_hz", "floor_dBc_Hz", "bounded")
 def as_json(floor: Floor) -> str:
     """The file's text: a key a line, and a point a line."""
     header = {
-        "format": FORMAT,
-        "version": VERSION,
+        **json_fields.header(format=FORMAT, version=VERSION),
         "date": floor.when.isoformat(timespec="seconds"),
         "analyzer": {
             "identity": floor.identity,

@@ -4,15 +4,25 @@ from pathlib import Path
 
 import pytest
 
-from ee_instruments import config
+from ee_instruments import config, provenance
 from ee_instruments.config import Config
 
 # matplotlib picks a backend at import time; force the headless one before
 # any test module pulls in pyplot.
 os.environ.setdefault("MPLBACKEND", "Agg")
 
+# The revision every test but provenance's own runs as, so a file or plot
+# written does not depend on the checkout.
+REVISION = "abc1234"
+
 # The settings file checked in, of placeholders.
 EXAMPLE_SETTINGS = Path(__file__).parents[1] / "instruments.example.toml"
+
+
+@pytest.fixture(autouse=True)
+def revision(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    if request.module.__name__ != "test_provenance":
+        monkeypatch.setattr(provenance, "revision", lambda: REVISION)
 
 
 @pytest.fixture(autouse=True)

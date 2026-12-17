@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from ee_instruments import provenance
 from ee_instruments.calibration_file import FORMAT, SavedCalibration
 from ee_instruments.network_analyzer import Measurement, StimulusState, Sweep
 
@@ -37,6 +38,7 @@ def test_a_file_says_what_it_is_and_holds_each_array_as_pairs() -> None:
     assert file == {
         "format": FORMAT,
         "version": 2,
+        "revision": provenance.revision(),
         "identity": "HEWLETT PACKARD,8753A,0,1.01",
         "date": "2026-12-03T09:30:00+00:00",
         "type": "s11-1-port",

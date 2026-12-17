@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from ee_instruments import phase_noise, phase_noise_file
+from ee_instruments import phase_noise, phase_noise_file, provenance
 from ee_instruments.phase_noise import (
     Carrier,
     CrossCheck,
@@ -184,6 +184,7 @@ def test_the_file_is_json_of_the_documented_keys_with_their_units() -> None:
     assert list(file) == [
         "format",
         "version",
+        "revision",
         "label",
         "measured_noise",
         "date",
@@ -207,6 +208,7 @@ def test_the_file_is_json_of_the_documented_keys_with_their_units() -> None:
         },
     ]
     assert (file["format"], file["version"]) == ("ee-instruments phase noise", 1)
+    assert file["revision"] == provenance.revision()
     assert file["label"] is None
     assert file["date"] == "2026-12-08T09:30:15-08:00"
     assert file["analyzer"] == {
