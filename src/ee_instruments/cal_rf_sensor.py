@@ -4,9 +4,10 @@
         [--notes TEXT] [--config FILE]
 
 Writes the readings to `sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` in
-rf_sensors/runs (or --out-dir), and the run's settings beside it, in a .toml
-of the same name.  The settings are written once POWER REF is read and each
-reading as it is taken, so a run that fails keeps what it measured.
+rf_sensors/runs (or --out-dir), and the run's settings and the revision
+that took it beside it, in a .toml of the same name.  The settings are
+written once POWER REF is read and each reading as it is taken, so a run
+that fails keeps what it measured.
 
 Before anything is sent, every level in the sensor file is checked against
 the sensor's range (one outside it is an error), and the levels and
@@ -25,7 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
-from ee_instruments import cli, csv_comments, hp_436a
+from ee_instruments import cli, csv_comments, hp_436a, provenance
 from ee_instruments.config import Config
 from ee_instruments.generators import GENERATORS, generator
 from ee_instruments.hp_436a import (
@@ -151,8 +152,10 @@ def _run_record(
     reference_dBm: float,
     notes: str,
 ) -> dict[str, object]:
-    """A run's settings, for the file beside its readings."""
+    """A run's settings, for the file beside its readings, and the revision
+    that took it."""
     record: dict[str, object] = {
+        provenance.NAME: provenance.revision(),
         "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "sensor": sensor_name,
         "generator": siggen_name,

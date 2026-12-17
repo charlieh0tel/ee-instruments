@@ -43,6 +43,7 @@ def test_a_run_record_is_toml() -> None:
     record = _run_record(sensor, "8484A_SN2237A11252", "rssmb100a", -30.15, 'a "note"')
     parsed = tomllib.loads(toml_text(record))
     assert parsed == record
+    assert parsed["revision"] == "abc1234"
     assert parsed["expected_reference_dBm"] == pytest.approx(-30.132, abs=1e-3)
     assert parsed["reference_pad_dB"] == 30
 
