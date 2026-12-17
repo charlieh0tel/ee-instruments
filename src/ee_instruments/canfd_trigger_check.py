@@ -59,13 +59,13 @@ from ee_instruments.canfd import (
 from ee_instruments.keysight_mso import (
     CanFdBus,
     CanTrigger,
-    FloatArray,
     GlitchTrigger,
     KeysightMSO,
     Polarity,
     Preamble,
     Timebase,
 )
+from ee_instruments.sampled import FloatArray
 from ee_instruments.units import NS_PER_S, SI_EPILOG, US_PER_S, arguments, si_number
 
 HYSTERESIS = 0.05  # volts each side of the threshold, for pulses()

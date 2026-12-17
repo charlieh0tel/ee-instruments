@@ -128,6 +128,8 @@ to check is in `docs/testing/<module>.md`.
   `SpectrumAnalyzer`: HP's direct spectrum method
 - **phase_noise_file** -- a phase noise measurement as a JSON file
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI
+- **sampled** -- what the sampling instruments share: an array of
+  samples, and a channel's record of them (`Waveform`)
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators
 - **scpi** -- `Connection`, `MessageInstrument` and `ScpiInstrument`, the
