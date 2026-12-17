@@ -22,7 +22,7 @@ from ee_instruments import provenance
 # none.
 dumps = functools.partial(json.dumps, allow_nan=False)
 # The key of the revision that wrote a file.
-REVISION_KEY = "revision"
+REVISION_KEY = provenance.NAME
 
 
 def header(*, format: str, version: int) -> dict[str, Any]:
