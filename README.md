@@ -58,7 +58,8 @@ to check is in `docs/testing/<module>.md`.
   repository](https://github.com/charlieh0tel/agilent-82357)
   ([below](#agilent-82357-usbgpib-adapter))
 - **analog_discovery_3** -- Digilent Analog Discovery 3, by the WaveForms
-  library (`dwf`); command `analog_discovery_3`
+  library (`dwf`): the scope, one record at a time; command
+  `analog_discovery_3`
 - **calibration_file** -- a network analyzer's saved calibration, as a JSON
   file
 - **calibration_kit** -- a calibration kit definition, read from a TOML file
@@ -300,7 +301,14 @@ firmware, the board numbering and the timeouts.
   `--serial SN` (the 12 characters after the library's `SN:`), by default
   the only one connected; one open in another process is refused.
   `list` prints every device the library finds, `identify` the one
-  chosen: `uv run analog_discovery_3 identify`
+  chosen: `uv run analog_discovery_3 identify`.  `acquire [FILE]` takes
+  one record of the scope's channels (`--channel N`, repeated; by default
+  1) and writes it as CSV, time and volts: `--range` 5 or 50 V peak to
+  peak, `--offset V`, `--rate HZ` (100 MHz divided by a whole number),
+  `--samples N` (16 to 16384); `--trigger N --level V` (`--slope`,
+  `--position S`, the record's middle after the trigger, `--auto-timeout
+  S`) waits for an edge, up to `--timeout S`:
+  `uv run analog_discovery_3 acquire --rate 1M --samples 1000 --trigger 1 --level 1`
 - **labjack_t7** -- a LabJack T7 or T7-Pro by Modbus TCP, by `--host HOST`,
   `--serial N` (found by UDP broadcast) or both (the serial number
   checked); there is no default.  `identify`, `read-register NAME...` (an

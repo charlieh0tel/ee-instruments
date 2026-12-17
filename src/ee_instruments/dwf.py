@@ -7,7 +7,13 @@ function returns 1 if it succeeds and 0 if not, and then
 FDwfGetLastError and FDwfGetLastErrorMsg say why.  A string comes back
 in a buffer of 32 characters (512 for the error message).  An `index` is
 of the list FDwfEnum last built, zero based; a `handle` is an open
-device's.
+device's.  The ctypes types the library takes are given explicitly: a
+float as a C double, a DwfState as an unsigned char.
+
+An instrument's functions are called by name with `apply()` (each `int`
+passed as a C int, each `float` as a C double), `state()` (the DwfState a
+status function gives) and `doubles()` (an array of doubles filled).  The
+device functions (enumerate, open, close) have methods of their own.
 
 The library is WaveForms' own: install WaveForms, which has it; nothing
 from PyPI is needed.  `Dwf.load()` finds it by `ctypes.util.find_library`.
@@ -27,6 +33,19 @@ ERROR_MESSAGE_LENGTH = 512
 ENUM_FILTER_ALL = 0
 # A device's DEVID, as FDwfEnumDeviceType gives it.
 DEVICE_ID_DISCOVERY3 = 10
+# TRIGSRC: none, and the Analog In trigger detector.
+TRIGGER_SOURCE_NONE = 0
+TRIGGER_SOURCE_ANALOG_IN = 2
+# TRIGTYPE: an edge.
+TRIGGER_TYPE_EDGE = 0
+# DwfTriggerSlope.
+SLOPE_RISE = 0
+SLOPE_FALL = 1
+SLOPE_EITHER = 2
+# ACQMODE: one buffer.
+ACQUISITION_SINGLE = 0
+# DwfState: an acquisition done.
+STATE_DONE = 2
 
 
 class DwfError(RuntimeError):
@@ -73,6 +92,25 @@ class Dwf:
         self._call(function, *arguments, ctypes.pointer(value))
         return value.value
 
+    def apply(self, function: str, *arguments: int | float) -> None:
+        """Call an instrument's function, as a set or a configure."""
+        self._call(function, *map(_argument, arguments))
+
+    def state(self, function: str, *arguments: int | float) -> int:
+        """A status function's DwfState."""
+        value = ctypes.c_ubyte()
+        self._call(function, *map(_argument, arguments), ctypes.pointer(value))
+        return value.value
+
+    def doubles(
+        self, function: str, *arguments: int | float, count: int
+    ) -> list[float]:
+        """`count` doubles a function writes to an array, which it takes
+        after `arguments` and before `count`."""
+        values = (ctypes.c_double * count)()
+        self._call(function, *map(_argument, arguments), values, count)
+        return list(values)
+
     def version(self) -> str:
         """The library's version, as "3.25.1"."""
         return self._string("FDwfGetVersion")
@@ -113,3 +151,8 @@ class Dwf:
 
     def close(self, handle: int) -> None:
         self._call("FDwfDeviceClose", handle)
+
+
+def _argument(value: int | float) -> int | ctypes.c_double:
+    """A value as the library takes it: a float as a C double."""
+    return ctypes.c_double(value) if isinstance(value, float) else value

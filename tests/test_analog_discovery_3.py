@@ -1,8 +1,23 @@
+import math
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
 import pytest
 from fake_dwf import DISCOVERY2, FakeDevice, FakeDwf
 
 from ee_instruments import analog_discovery_3
-from ee_instruments.analog_discovery_3 import Listed, chosen, connect, listed
+from ee_instruments.analog_discovery_3 import (
+    Acquisition,
+    AnalogDiscovery3,
+    ChannelSetup,
+    EdgeTrigger,
+    Listed,
+    Slope,
+    chosen,
+    connect,
+    listed,
+)
 from ee_instruments.dwf import Dwf
 
 
@@ -90,3 +105,185 @@ def test_cli_identify(
     assert cli(monkeypatch, fake, "--serial", "210415BFB128", "identify") == 0
     assert capsys.readouterr().out.startswith("Analog Discovery 3, serial 210415BFB128")
     assert not fake.devices[0].opened
+
+
+def opened(fake: FakeDwf) -> AnalogDiscovery3:
+    return connect(serial=None, dwf=Dwf(fake))
+
+
+def test_open_turns_auto_configure_off() -> None:
+    fake = FakeDwf()
+    opened(fake).close()
+    assert fake.applied[0] == ("FDwfDeviceAutoConfigureSet", (1, 0))
+
+
+@pytest.mark.parametrize(
+    ("make", "match"),
+    [
+        (lambda: ChannelSetup(range_v=10.0), "range 10 V: not one of"),
+        (lambda: ChannelSetup(offset_v=25.5), r"offset 25.5 V: beyond \+-25 V"),
+        (lambda: ChannelSetup(offset_v=math.nan), "offset nan V"),
+        (lambda: Acquisition(rate_hz=3e6, samples=100), "not 1e\\+08 Hz divided"),
+        (lambda: Acquisition(rate_hz=200e6, samples=100), "not 1e\\+08 Hz divided"),
+        (lambda: Acquisition(rate_hz=0.0, samples=100), "not above 0"),
+        (lambda: Acquisition(rate_hz=1e6, samples=15), "15 samples: not 16 to 16384"),
+        (lambda: Acquisition(rate_hz=1e6, samples=16385), "not 16 to 16384"),
+        (lambda: EdgeTrigger(channel=3, level_v=0.0), "channel 3: not one of"),
+        (lambda: EdgeTrigger(channel=1, level_v=-26.0), "level -26 V"),
+        (lambda: EdgeTrigger(channel=1, level_v=0.0, position_s=21.0), "position 21 s"),
+        (
+            lambda: EdgeTrigger(channel=1, level_v=0.0, auto_timeout_s=-1.0),
+            "auto timeout",
+        ),
+        (
+            lambda: EdgeTrigger(channel=1, level_v=0.0, auto_timeout_s=22.0),
+            "auto timeout",
+        ),
+    ],
+)
+def test_settings_beyond_the_device_s_are_refused(
+    make: Callable[[], object], match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        make()
+
+
+def test_rates_the_clock_divides_to_are_taken() -> None:
+    for rate_hz in (100e6, 50e6, 100e6 / 3, 1e6, 100e6 / 14286, 0.05):
+        Acquisition(rate_hz=rate_hz, samples=16)
+
+
+def test_an_untriggered_record() -> None:
+    fake = FakeDwf(armed_polls=2)
+    with opened(fake) as device:
+        records = device.acquire(
+            channels={1: ChannelSetup(), 2: ChannelSetup(range_v=50.0, offset_v=-1.0)},
+            acquisition=Acquisition(rate_hz=1e6, samples=16),
+            sleep=lambda s: None,
+        )
+    assert list(records) == [1, 2]
+    np.testing.assert_allclose(records[1].times, np.arange(16) * 1e-6)
+    np.testing.assert_allclose(records[2].volts, 1 + np.arange(16) / 1000)
+    assert fake.applied[1:] == [
+        ("FDwfAnalogInReset", (1,)),
+        ("FDwfAnalogInChannelEnableSet", (1, 0, 1)),
+        ("FDwfAnalogInChannelEnableSet", (1, 1, 1)),
+        ("FDwfAnalogInChannelRangeSet", (1, 0, 5.0)),
+        ("FDwfAnalogInChannelOffsetSet", (1, 0, 0.0)),
+        ("FDwfAnalogInChannelRangeSet", (1, 1, 50.0)),
+        ("FDwfAnalogInChannelOffsetSet", (1, 1, -1.0)),
+        ("FDwfAnalogInAcquisitionModeSet", (1, 0)),
+        ("FDwfAnalogInFrequencySet", (1, 1e6)),
+        ("FDwfAnalogInBufferSizeSet", (1, 16)),
+        ("FDwfAnalogInTriggerSourceSet", (1, 0)),
+        ("FDwfAnalogInConfigure", (1, 1, 1)),
+    ]
+    assert fake.polls == 3
+
+
+def test_a_triggered_record_is_timed_from_the_trigger() -> None:
+    fake = FakeDwf()
+    trigger = EdgeTrigger(
+        channel=2, level_v=1.5, slope=Slope.FALLING, position_s=1e-5, auto_timeout_s=0.5
+    )
+    with opened(fake) as device:
+        records = device.acquire(
+            channels={2: ChannelSetup()},
+            acquisition=Acquisition(rate_hz=1e6, samples=20),
+            trigger=trigger,
+        )
+    np.testing.assert_allclose(
+        records[2].times, 1e-5 + (np.arange(20) - 10) * 1e-6, atol=1e-15
+    )
+    assert ("FDwfAnalogInChannelEnableSet", (1, 0, 0)) in fake.applied
+    assert fake.applied[-8:] == [
+        ("FDwfAnalogInTriggerSourceSet", (1, 2)),
+        ("FDwfAnalogInTriggerTypeSet", (1, 0)),
+        ("FDwfAnalogInTriggerChannelSet", (1, 1)),
+        ("FDwfAnalogInTriggerLevelSet", (1, 1.5)),
+        ("FDwfAnalogInTriggerConditionSet", (1, 1)),
+        ("FDwfAnalogInTriggerPositionSet", (1, 1e-5)),
+        ("FDwfAnalogInTriggerAutoTimeoutSet", (1, 0.5)),
+        ("FDwfAnalogInConfigure", (1, 1, 1)),
+    ]
+
+
+def test_a_record_not_taken_in_time_stops_the_scope() -> None:
+    fake = FakeDwf(armed_polls=None)
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    with (
+        opened(fake) as device,
+        pytest.raises(TimeoutError, match="no record in 0.05 s"),
+    ):
+        device.acquire(
+            channels={1: ChannelSetup()},
+            acquisition=Acquisition(rate_hz=1e6, samples=16),
+            timeout_s=0.05,
+            sleep=sleep,
+            clock=lambda: now[0],
+        )
+    assert fake.applied[-1] == ("FDwfAnalogInConfigure", (1, 0, 0))
+
+
+@pytest.mark.parametrize(
+    ("channels", "trigger", "match"),
+    [
+        ({}, None, "no channel"),
+        ({3: ChannelSetup()}, None, "channel 3: not one of"),
+        (
+            {1: ChannelSetup()},
+            EdgeTrigger(channel=2, level_v=0.0),
+            "channel 2, not acquired",
+        ),
+    ],
+)
+def test_acquire_refuses_before_sending(
+    channels: dict[int, ChannelSetup], trigger: EdgeTrigger | None, match: str
+) -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        sent = len(fake.applied)
+        with pytest.raises(ValueError, match=match):
+            device.acquire(
+                channels=channels,
+                acquisition=Acquisition(rate_hz=1e6, samples=16),
+                trigger=trigger,
+            )
+        assert len(fake.applied) == sent
+
+
+def test_acquire_of_a_closed_device() -> None:
+    fake = FakeDwf()
+    device = opened(fake)
+    device.close()
+    with pytest.raises(ValueError, match="not open"):
+        device.acquire(
+            channels={1: ChannelSetup()},
+            acquisition=Acquisition(rate_hz=1e6, samples=16),
+        )
+
+
+def test_cli_acquire_writes_csv(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out = tmp_path / "record.csv"
+    argv = ["acquire", str(out), "--channel", "1", "--channel", "2"]
+    argv += ["--rate", "1M", "--samples", "16", "--trigger", "1", "--level", "-0.5"]
+    assert cli(monkeypatch, FakeDwf(), *argv) == 0
+    lines = out.read_text().splitlines()
+    assert lines[:3] == [
+        "# revision: abc1234",
+        "time_s,channel1_v,channel2_v",
+        "-8e-06,0.0,1.0",
+    ]
+    assert len(lines) == 2 + 16
+
+
+def test_cli_acquire_trigger_needs_a_level(monkeypatch: pytest.MonkeyPatch) -> None:
+    argv = ["acquire", "--rate", "1M", "--samples", "16", "--trigger", "1"]
+    with pytest.raises(ValueError, match="--trigger needs --level"):
+        cli(monkeypatch, FakeDwf(), *argv)
