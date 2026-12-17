@@ -222,8 +222,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING
 
+from ee_instruments import plots
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
     CenterSpan,
@@ -234,9 +234,6 @@ from ee_instruments.spectrum_analyzer import (
     Sweep,
     Trace,
 )
-
-if TYPE_CHECKING:
-    from matplotlib.figure import Figure
 
 # The least offset measured: its decade's resolution bandwidth is 10 Hz at
 # the most.
@@ -2324,7 +2321,7 @@ def plot(
         fontsize="small",
         ncols=PLOT_LEGEND_COLUMNS,
     )
-    save_plot(figure, path)
+    plots.save(figure, path, dpi=PLOT_DPI)
 
 
 def _wrapped(label: str) -> str:
@@ -2339,12 +2336,3 @@ def _wrapped(label: str) -> str:
         )
         for line in label.splitlines()
     )
-
-
-def save_plot(figure: "Figure", path: Path) -> None:
-    """Write a figure as a plot, of the kind its file's suffix names, at
-    `PLOT_DPI`: ASCII only, a hyphen for a minus sign."""
-    from matplotlib import rc_context  # noqa: PLC0415
-
-    with rc_context({"axes.unicode_minus": False}):
-        figure.savefig(path, dpi=PLOT_DPI)
