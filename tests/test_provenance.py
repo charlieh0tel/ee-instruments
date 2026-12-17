@@ -96,6 +96,11 @@ def test_with_neither_unknown(
     assert "is not installed" in capsys.readouterr().err
 
 
+def test_labeled(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(provenance, "revision", lambda: "abc1234")
+    assert provenance.labeled() == "revision: abc1234"
+
+
 def test_this_checkout(capsys: pytest.CaptureFixture[str]) -> None:
     """The tests' own source: a commit, dirty or not, in a checkout."""
     assert re.fullmatch(r"[0-9a-f]{7}(\+dirty)?", provenance.revision())

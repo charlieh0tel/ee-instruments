@@ -23,6 +23,8 @@ ABBREVIATED_LENGTH = 7
 DIRTY_SUFFIX = "+dirty"
 # The revision with neither a checkout nor an installed package.
 UNKNOWN = "unknown"
+# What a file calls the revision that wrote it.
+NAME = "revision"
 # This file, whose checkout is asked.
 SOURCE = Path(__file__).resolve()
 
@@ -60,3 +62,8 @@ def revision(source: Path = SOURCE) -> str:
         return UNKNOWN
     print(f"provenance: the installed {PACKAGE} {version}", file=sys.stderr)
     return version
+
+
+def labeled() -> str:
+    """The running revision, after its name, for a comment line."""
+    return f"{NAME}: {revision()}"
