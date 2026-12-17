@@ -190,6 +190,14 @@ placeholder values:
 resource = "TCPIP::gateway.example::gpib0,18::INSTR"
 ```
 
+## Revision
+
+Each plot a command draws says, at its top right, the revision of
+ee-instruments that drew it (`provenance.revision()`): the git commit,
+abbreviated to 7 digits, with `+dirty` when a tracked file differs from it
+(untracked files do not count).  Outside a git checkout it is the installed
+package's version, and stderr says so.
+
 ## Commands
 
 Each command is a module with a `main`.  `uv run COMMAND --help` lists its
