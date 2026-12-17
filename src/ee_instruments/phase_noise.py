@@ -2063,12 +2063,12 @@ def plot(
     `floor`, the dotted line is the floor at each of its points, and the
     displayed noise at a point it has not; a point where the floor is a
     bound is marked.  The legend is under the
-    plot, clear of it, each entry wrapped at
-    `PLOT_LEGEND_LINE_CHARACTERS`.  One run alone has its label, carrier, analyzer and
-    date in the title and its integrated range shaded, with the integrals;
-    several are told apart in the legend, by label, or without one carrier,
-    and date, each with the integrals it has on a line below, and the
-    offsets any is integrated over are shaded.  Raises as `check_plot()`
+    plot, clear of it, each entry wrapped at `PLOT_LEGEND_LINE_CHARACTERS`.
+    One run alone has its label, carrier, analyzer and date in the title
+    and its integrated range shaded, with the integrals at the plot's top
+    right; several are told apart in the legend, by label, or without one
+    carrier, and date, each with the integrals it has on a line below, and
+    the offsets any is integrated over are shaded.  Raises as `check_plot()`
     does, and ValueError for no run or a run without points."""
     check_plot(path)
     if not runs or not all(
@@ -2273,12 +2273,15 @@ def plot(
                 f"{ratio}, {jitter},",
                 f"{si_text(without_s, 's')}, {fm}",
             ]
+        # Top right, where a run's noise, falling with the offset, is least.
         axes.text(
-            0.02,
-            0.03,
+            0.98,
+            0.97,
             "\n".join(notes),
             transform=axes.transAxes,
-            verticalalignment="bottom",
+            horizontalalignment="right",
+            verticalalignment="top",
+            multialignment="left",
             bbox={"facecolor": "white", "edgecolor": "0.5"},
         )
     ranges = [run.integrals for run in runs if run.integrals is not None]
