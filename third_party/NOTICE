@@ -432,5 +432,11 @@ In `digilent/`.
                              "Analog Discovery 3 Datasheet", revision 1,
                              May 2025.  The waveform generator and
                              digital I/O used as a source and scan clock
-                             in labjack_t7's tests.
+                             in labjack_t7's tests; the device
+                             analog_discovery_3 drives.
                              SHA-256 282abbbbc6d8e3a65ed3371504abc59c828e7dda58f6a9223fb82b0e44407f85.
+  dwfsdk.pdf                 "WaveForms SDK Reference Manual", revised
+                             March 4, 2026, as installed with WaveForms
+                             3.25.1 (/usr/share/digilent/waveforms/
+                             manual/).  The library functions dwf calls.
+                             SHA-256 ee7ca86ff4d4ab07d24e12558a22a4ee9f9f16b61a4790d0adf62eb28d9da77d.
