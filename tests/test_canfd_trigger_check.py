@@ -36,7 +36,8 @@ from ee_instruments.canfd_trigger_check import (
     fetch,
     pulses,
 )
-from ee_instruments.keysight_mso import FloatArray, KeysightMSO
+from ee_instruments.keysight_mso import KeysightMSO
+from ee_instruments.sampled import FloatArray
 
 WINDOW = (807e-9, 913e-9)
 T_END = 6e-6

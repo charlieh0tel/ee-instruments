@@ -37,7 +37,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum, StrEnum, auto
 from pathlib import Path
-from typing import Any, Self, TypeVar, cast
+from typing import Self, TypeVar, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -46,6 +46,7 @@ from pyvisa.resources import MessageBasedResource
 
 from ee_instruments import cli
 from ee_instruments.cli import add_resource_argument, print_errors, print_identity
+from ee_instruments.sampled import FloatArray, Waveform
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -169,8 +170,6 @@ class Edge:
 
 # (probe ID, attenuation, input impedance) as the scope reports them.
 ProbeInfo = tuple[str, float, str]
-# Sample times or voltages.
-FloatArray = npt.NDArray[np.floating[Any]]
 # Samples as :WAVeform:DATA? sends them in WORD format, signed.
 WordArray = npt.NDArray[np.int16]
 
@@ -495,14 +494,6 @@ class Preamble:
         # 16-bit values wraps.
         values = data.astype(np.float64)
         return (values - self.y_reference) * self.y_increment + self.y_origin
-
-
-@dataclass(frozen=True, eq=False)
-class Waveform:
-    """An analog channel's record: each sample's time, s, and voltage."""
-
-    times: FloatArray
-    volts: FloatArray
 
 
 class TriggerMode(StrEnum):
