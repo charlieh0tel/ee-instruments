@@ -16,6 +16,34 @@ ALREADY_OPENED = 3
 INVALID_PARAMETER0 = 0x10
 # The handle the first open gives.
 FIRST_HANDLE = 1
+# DwfState: armed, done.
+ARMED = 1
+DONE = 2
+# The setters and configures the fake takes and records, whatever their
+# arguments.
+APPLIED = (
+    "FDwfDeviceAutoConfigureSet",
+    "FDwfAnalogInReset",
+    "FDwfAnalogInConfigure",
+    "FDwfAnalogInChannelEnableSet",
+    "FDwfAnalogInChannelRangeSet",
+    "FDwfAnalogInChannelOffsetSet",
+    "FDwfAnalogInAcquisitionModeSet",
+    "FDwfAnalogInFrequencySet",
+    "FDwfAnalogInBufferSizeSet",
+    "FDwfAnalogInTriggerSourceSet",
+    "FDwfAnalogInTriggerTypeSet",
+    "FDwfAnalogInTriggerChannelSet",
+    "FDwfAnalogInTriggerLevelSet",
+    "FDwfAnalogInTriggerConditionSet",
+    "FDwfAnalogInTriggerPositionSet",
+    "FDwfAnalogInTriggerAutoTimeoutSet",
+)
+
+
+def plain(value: Any) -> Any:
+    """A ctypes value's Python value; any other as it is."""
+    return getattr(value, "value", value)
 
 
 @dataclass
@@ -39,6 +67,39 @@ class FakeDwf:
     handles: dict[int, int] = field(default_factory=dict)
     error_code: int = NO_ERROR
     error_message: str = ""
+    # Each APPLIED call: its name and arguments, ctypes values made plain.
+    applied: list[tuple[str, tuple[Any, ...]]] = field(default_factory=list)
+    # How many FDwfAnalogInStatus calls answer ARMED before one answers
+    # DONE; None, never DONE.
+    armed_polls: int | None = 0
+    polls: int = 0
+
+    def __getattr__(self, name: str) -> Any:
+        if name not in APPLIED:
+            raise AttributeError(name)
+
+        def apply(*arguments: Any) -> int:
+            self.calls.append(name)
+            self.applied.append((name, tuple(map(plain, arguments))))
+            return 1
+
+        return apply
+
+    def FDwfAnalogInStatus(self, handle: int, read_data: int, state: Any) -> int:
+        self.calls.append("FDwfAnalogInStatus")
+        self.polls += 1
+        done = self.armed_polls is not None and self.polls > self.armed_polls
+        state.contents.value = DONE if done else ARMED
+        return 1
+
+    def FDwfAnalogInStatusData(
+        self, handle: int, channel: int, values: Any, count: int
+    ) -> int:
+        """Channel c's sample i is c + i / 1000 V."""
+        self.calls.append("FDwfAnalogInStatusData")
+        for at in range(count):
+            values[at] = channel + at / 1000
+        return 1
 
     def _fail(self, code: int, message: str) -> int:
         self.error_code, self.error_message = code, message

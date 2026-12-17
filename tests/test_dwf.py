@@ -1,3 +1,5 @@
+import ctypes
+
 import pytest
 from fake_dwf import ALREADY_OPENED, DISCOVERY3, FakeDevice, FakeDwf
 
@@ -50,3 +52,22 @@ def test_load_without_the_library(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("ctypes.util.find_library", lambda name: None)
     with pytest.raises(OSError, match="install Digilent WaveForms"):
         Dwf.load()
+
+
+class Recording:
+    """A library whose one function keeps the arguments it was given."""
+
+    def __init__(self) -> None:
+        self.arguments: tuple[object, ...] = ()
+
+    def FDwfSomething(self, *arguments: object) -> int:
+        self.arguments = arguments
+        return 1
+
+
+def test_a_float_is_passed_as_a_double_and_an_int_as_it_is() -> None:
+    library = Recording()
+    Dwf(library).apply("FDwfSomething", 1, 2.5, True)
+    handle, value, flag = library.arguments
+    assert handle == 1 and flag is True
+    assert isinstance(value, ctypes.c_double) and value.value == 2.5
