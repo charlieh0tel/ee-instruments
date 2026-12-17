@@ -215,6 +215,7 @@ import dataclasses
 import math
 import re
 import statistics
+import textwrap
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -337,8 +338,10 @@ PLOT_ANALYZER_ORDER = 1.5
 # floor at or below it: a matplotlib marker pointing down, and its size.
 PLOT_BOUND_MARKER = "1"
 PLOT_BOUND_SIZE = 8.0
-# How many columns the legend under a plot has.
+# How many columns the legend under a plot has, and the characters a line of
+# an entry is wrapped at, to fit a column.
 PLOT_LEGEND_COLUMNS = 2
+PLOT_LEGEND_LINE_CHARACTERS = 80
 # How many colors matplotlib's cycle has, C0 to C9: a run more takes the
 # first again.
 PLOT_COLORS = 10
@@ -2060,7 +2063,8 @@ def plot(
     `floor`, the dotted line is the floor at each of its points, and the
     displayed noise at a point it has not; a point where the floor is a
     bound is marked.  The legend is under the
-    plot, clear of it.  One run alone has its label, carrier, analyzer and
+    plot, clear of it, each entry wrapped at
+    `PLOT_LEGEND_LINE_CHARACTERS`.  One run alone has its label, carrier, analyzer and
     date in the title and its integrated range shaded, with the integrals;
     several are told apart in the legend, by label, or without one carrier,
     and date, each with the integrals it has on a line below, and the
@@ -2309,10 +2313,29 @@ def plot(
     elif len({run.instrument for run in runs}) == 1:
         title.append(first.instrument)
     axes.set_title("\n".join(title), fontsize="medium")
+    handles, labels = axes.get_legend_handles_labels()
     figure.legend(
-        loc="outside lower center", fontsize="small", ncols=PLOT_LEGEND_COLUMNS
+        handles,
+        [_wrapped(label) for label in labels],
+        loc="outside lower center",
+        fontsize="small",
+        ncols=PLOT_LEGEND_COLUMNS,
     )
     save_plot(figure, path)
+
+
+def _wrapped(label: str) -> str:
+    """A legend entry, each of its lines wrapped at
+    `PLOT_LEGEND_LINE_CHARACTERS`, between words only."""
+    return "\n".join(
+        textwrap.fill(
+            line,
+            PLOT_LEGEND_LINE_CHARACTERS,
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+        for line in label.splitlines()
+    )
 
 
 def save_plot(figure: "Figure", path: Path) -> None:
