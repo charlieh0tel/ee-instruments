@@ -55,6 +55,7 @@ def test_the_reference_impedance_and_the_comments_read_back(tmp_path: Path) -> N
     network = read(tmp_path, "device.s1p", text)
     assert np.array_equal(network.z0, np.full((3, 1), 75.0))
     assert [line.strip() for line in network.comments.splitlines()] == [
+        "revision: abc1234",
         "HP 8753A",
         "S11 corrected",
     ]

@@ -1141,6 +1141,7 @@ def test_cli_touchstone_two_port_by_its_suffix(
     ]
     assert resource.written.count("OPC?;SING;") == 4
     lines = file.read_text().splitlines()
+    assert lines.pop(0) == "! revision: abc1234"
     assert lines[0] == "! HEWLETT PACKARD,8753A,0,1.00"
     assert re.fullmatch(r"! \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", lines[1])
     assert lines[2:6] == [
@@ -1172,7 +1173,7 @@ def test_cli_touchstone_one_port_of_a_measurement_averaged(
     assert selected == ["S22;", "S11;"]
     assert resource.written.count("OPC?;NUMG 8;") == 1
     lines = file.read_text().splitlines()
-    assert lines[4:6] == [
+    assert lines[5:7] == [
         "! averaging factor 8 (8 sweeps taken), error correction on",
         "! columns: frequency, then S22, each from a sweep of its own",
     ]

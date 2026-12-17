@@ -3,11 +3,16 @@ import pytest
 from ee_instruments.touchstone import TWO_PORT_ORDER, ports_of, touchstone
 
 FREQUENCIES_HZ = [1e6, 2e6]
+# Every file's first line.
+REVISION = "! revision: abc1234"
 
 
 def test_a_one_port_file() -> None:
     text = touchstone(FREQUENCIES_HZ, [[0.5 - 0.25j, -1.0]])
-    assert text == "# HZ S RI R 50.0\n1000000.0 0.5 -0.25\n2000000.0 -1.0 0.0\n"
+    assert (
+        text
+        == REVISION + "\n# HZ S RI R 50.0\n1000000.0 0.5 -0.25\n2000000.0 -1.0 0.0\n"
+    )
 
 
 def test_a_two_port_file_is_s11_s21_s12_s22() -> None:
@@ -15,17 +20,19 @@ def test_a_two_port_file_is_s11_s21_s12_s22() -> None:
     s11, s21, s12, s22 = ([n + 0.5j, n + 10 + 0j] for n in (11, 21, 12, 22))
     text = touchstone(FREQUENCIES_HZ, [s11, s21, s12, s22])
     assert text.splitlines() == [
+        REVISION,
         "# HZ S RI R 50.0",
         "1000000.0 11.0 0.5 21.0 0.5 12.0 0.5 22.0 0.5",
         "2000000.0 21.0 0.0 31.0 0.0 22.0 0.0 32.0 0.0",
     ]
 
 
-def test_comments_come_first_and_the_reference_is_given() -> None:
+def test_comments_come_after_the_revision_and_the_reference_is_given() -> None:
     text = touchstone(
         [3e9], [[1j]], comments=["HP 8753A", "", "0 dBm"], reference_ohm=75
     )
     assert text.splitlines() == [
+        REVISION,
         "! HP 8753A",
         "!",
         "! 0 dBm",
@@ -42,7 +49,7 @@ def test_numbers_read_back_as_they_were() -> None:
 
 
 def test_no_points_is_a_file_of_its_option_line() -> None:
-    assert touchstone([], [[]]) == "# HZ S RI R 50.0\n"
+    assert touchstone([], [[]]) == REVISION + "\n# HZ S RI R 50.0\n"
 
 
 @pytest.mark.parametrize(

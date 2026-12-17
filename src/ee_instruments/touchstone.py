@@ -8,7 +8,8 @@ then one line a frequency, lowest first.  A two-port line is
     frequency  S11  S21  S12  S22
 
 S21 before S12: only two-port files are in this order, a file of more ports
-is by rows.  Comment lines start with `!`.
+is by rows.  Comment lines start with `!`; the first says the revision
+that wrote the file (`provenance.labeled()`).
 
 Numbers are written with `repr()`, the shortest text that reads back as the
 same float.
@@ -16,6 +17,8 @@ same float.
 
 import math
 from collections.abc import Sequence
+
+from ee_instruments import provenance
 
 # A two-port file's S-parameters, in the order of its columns.
 TWO_PORT_ORDER = ("S11", "S21", "S12", "S22")
@@ -56,7 +59,8 @@ def touchstone(
     comments: Sequence[str] = (),
     reference_ohm: float = 50.0,
 ) -> str:
-    """A Touchstone file's text.  `parameters` is one S-parameter for a
+    """A Touchstone file's text, its comments after the revision's.
+    `parameters` is one S-parameter for a
     one-port file, or four in TWO_PORT_ORDER for a two-port file, each with
     a value a frequency.  Raises ValueError for another number of
     parameters, a parameter not as long as the frequencies, frequencies
@@ -74,7 +78,8 @@ def touchstone(
     check_frequencies(frequencies_hz)
     if any("\n" in comment or "\r" in comment for comment in comments):
         raise ValueError("a comment of more than one line")
-    lines = [f"{COMMENT} {comment}".rstrip() for comment in comments]
+    described = [provenance.labeled(), *comments]
+    lines = [f"{COMMENT} {comment}".rstrip() for comment in described]
     lines.append(f"# HZ S RI R {_number(reference_ohm)}")
     for index, frequency in enumerate(frequencies_hz):
         fields = [_number(frequency)]
