@@ -2220,6 +2220,12 @@ def texts(picture: Path) -> list[str]:
     return re.findall(r"<!-- (.*?) -->", text)
 
 
+def joined(picture: Path) -> str:
+    """What an SVG plot says, its pieces of text joined by spaces, so that
+    a legend entry wrapped onto several lines reads whole."""
+    return " ".join(texts(picture))
+
+
 @pytest.mark.parametrize(
     "label",
     [
@@ -2249,6 +2255,16 @@ def test_a_runs_label_is_in_its_plots_title_and_names_it_in_a_legend(
     for picture in (tmp_path / "alone.png", tmp_path / "several.png"):
         phase_noise.plot([saved(label=label), quieter()], picture, noise=NOISE)
         assert picture.stat().st_size > 1000
+
+
+def test_a_long_legend_entry_is_wrapped_to_fit_its_column(tmp_path: Path) -> None:
+    label = " ".join(f"word{n}" for n in range(40))
+    picture = tmp_path / "several.svg"
+    phase_noise.plot([saved(label=label), quieter()], picture, noise=NOISE)
+    lines = [text for text in texts(picture) if text.startswith("word")]
+    assert len(lines) > 1
+    assert all(len(line) <= phase_noise.PLOT_LEGEND_LINE_CHARACTERS for line in lines)
+    assert " ".join(lines).startswith(label)
 
 
 def spurious(*found: Spur, label: str | None = None) -> Run:

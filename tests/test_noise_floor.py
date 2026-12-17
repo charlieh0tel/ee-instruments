@@ -18,7 +18,7 @@ import pytest
 import pyvisa
 from fake_scpi import FakeManager
 from test_danl import preset_last
-from test_phase_noise import NOISE, SERIAL, FakeSource, flagged_run, source
+from test_phase_noise import NOISE, SERIAL, FakeSource, flagged_run, joined, source
 from test_phase_noise import cli as phase_noise_cli
 
 from ee_instruments import (
@@ -763,7 +763,7 @@ def test_the_plots_analyzer_line_is_the_floor_and_marks_its_bounds(
     picture = tmp_path / "plot.svg"
     argv = ["plot-phase-noise", str(run_path), str(picture), "--floor"]
     assert hp_8560e.main([*argv, str(floor_path)]) == 0
-    text = picture.read_text(encoding="utf-8")
+    text = joined(picture)
     assert (
         f"the analyzer's floor measured (floor.json, {floor.when.isoformat(sep=' ')});"
         " where it has no point, its specified displayed noise, at 10 dB of"

@@ -20,6 +20,7 @@ from test_phase_noise import (
     SERIAL,
     FakeSource,
     decade_trace,
+    joined,
     reduced,
 )
 from test_phase_noise import cli as phase_noise_cli
@@ -1166,7 +1167,7 @@ def test_plot_phase_noise_flags_a_run_again_with_the_danl_given(
         f"{run_path}: flagged again with the displayed noise measured,"
         " danl.json, 2026-12-14 20:00:00+00:00, in place of specified"
     ) in err
-    text = picture.read_text(encoding="utf-8")
+    text = joined(picture)
     assert (
         "the analyzer's displayed noise measured (danl.json, 2026-12-14"
         " 20:00:00+00:00), specified outside it, at 10 dB of attenuation"
