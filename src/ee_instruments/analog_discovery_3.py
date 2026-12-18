@@ -37,6 +37,11 @@ record starts when the acquisition does, sample i at `i / rate`.  These
 limits are FDwfAnalogIn*Info's, read from an Analog Discovery 3 (see
 docs/testing/analog_discovery_3.md).
 
+The settings are sent before the record starts.  If an input's range or
+offset is not what was last sent since the device opened, the record
+first waits `SETTLE_S` for the input to settle; the WaveForms samples
+wait after an open or a range or offset change.
+
 `acquire` writes the record as CSV, to FILE or standard output: after
 the revision comment (csv_comments), the time in seconds and each
 channel's volts.
@@ -103,6 +108,11 @@ DIVIDER_TOLERANCE = 1e-9
 # How long acquire() waits for a record, by default, and between polls.
 ACQUIRE_TIMEOUT_S = 10.0
 POLL_S = 0.01
+# How long an input settles after the device opens or the input's range or
+# offset changes, s: three times the 0.1 s it took on an Analog Discovery 3.
+# A record taken 30 ms after a change from the 5 V to the 50 V range read
+# 11.2 times the level.
+SETTLE_S = 0.3
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -287,9 +297,12 @@ class AnalogDiscovery3:
         self.dwf = dwf
         self.device = device
         self._handle: int | None = None
+        # Each input's setup as last sent since the device opened.
+        self._inputs: dict[int, ChannelSetup] = {}
 
     def open(self) -> Self:
         self._handle = self.dwf.open(self.device.index)
+        self._inputs = {}
         self.dwf.apply("FDwfDeviceAutoConfigureSet", self._handle, 0)
         return self
 
@@ -375,7 +388,11 @@ class AnalogDiscovery3:
                 handle,
                 float(trigger.auto_timeout_s),
             )
-        dwf.apply("FDwfAnalogInConfigure", handle, 1, 1)
+        dwf.apply("FDwfAnalogInConfigure", handle, 1, 0)
+        if any(self._inputs.get(c) != setup for c, setup in channels.items()):
+            sleep(SETTLE_S)
+        self._inputs.update(channels)
+        dwf.apply("FDwfAnalogInConfigure", handle, 0, 1)
         deadline = clock() + timeout_s
         while dwf.state("FDwfAnalogInStatus", handle, 1) != STATE_DONE:
             if clock() > deadline:
