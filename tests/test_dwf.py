@@ -1,5 +1,7 @@
 import ctypes
+from typing import Any
 
+import fake_dwf
 import pytest
 from fake_dwf import ALREADY_OPENED, DISCOVERY3, FakeDevice, FakeDwf
 
@@ -9,6 +11,9 @@ from ee_instruments.dwf import Dwf, DwfError
 
 def test_the_constants_are_the_manual_s() -> None:
     assert dwf.DEVICE_ID_DISCOVERY3 == DISCOVERY3
+    functions = ("DC", "SINE", "SQUARE", "TRIANGLE", "RAMP_UP", "NOISE")
+    for name in functions:
+        assert getattr(dwf, f"FUNC_{name}") == getattr(fake_dwf, f"FUNC_{name}")
 
 
 def test_enumeration_reads_each_device() -> None:
@@ -71,3 +76,19 @@ def test_a_float_is_passed_as_a_double_and_an_int_as_it_is() -> None:
     handle, value, flag = library.arguments
     assert handle == 1 and flag is True
     assert isinstance(value, ctypes.c_double) and value.value == 2.5
+
+
+class Writing:
+    """A library whose one function writes 7 through its last argument."""
+
+    def FDwfSomethingGet(self, *arguments: object) -> int:
+        pointer: Any = arguments[-1]
+        pointer.contents.value = 7
+        return 1
+
+
+def test_a_getter_s_int_and_double() -> None:
+    library = Dwf(Writing())
+    assert library.integer("FDwfSomethingGet", 1, 0) == 7
+    value = library.double("FDwfSomethingGet", 1, 0)
+    assert value == 7.0 and isinstance(value, float)

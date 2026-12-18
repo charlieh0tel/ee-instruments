@@ -34,7 +34,7 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
   record auto-triggered, its first sample at -0.5 ms.  `--trigger 1
   --level 1 --timeout 1` with no edge: "no record in 1 s", exit 1.
   `--rate 3M` refused before anything is sent.
-- W1 to scope channel 1 by BNC: a 1 V sine at 1 kHz (FDwfAnalogOut*
+- W1 to scope channel 1 by fly wire: a 1 V sine at 1 kHz (FDwfAnalogOut*
   directly), taken at 1 MHz, 4000 samples, 5 V range, rising edge at 0 V.
   With no hysteresis set, 19 records of 30 had their edge 0.5 ms from
   t = 0 (triggered on the falling slope by noise); with
@@ -54,8 +54,31 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
   channels (FDwfAnalogOutCount); W1 and W2 each: nodes bit field 7,
   1 uHz to 100 MHz, amplitude 0.01 to 5 V, offset +-5 V, 1 to 16384
   samples.
+  Symmetry 0 to 100 percent.  DwfParamOnClose 1, the outputs stopped on
+  close; FDwfAnalogOutIdleGet 2.
+- `wavegen(channel=1)`, W1 to scope channel 1, 5 V range (50 V for 9.9
+  Vpp), 10000 samples at 1 MHz; the amplitude is half what is sent, the
+  peak:
+  - Sine 2 Vpp at 1 kHz, offset 0.5 V: -0.501 to +1.499 V, 1000.00 Hz.
+  - Square 3 Vpp at 2 kHz, duty cycle 25: +-1.52 V, 2000.00 Hz, high 25.2
+    percent of the time.
+  - Triangle 4 Vpp at 500 Hz: -1.995 to +1.998 V, 500.00 Hz.
+  - Ramp 2 Vpp at 1 kHz: a sawtooth, -1.011 to +0.998 V, mean 0.000 V,
+    1000.00 Hz.  At symmetry 50 the library's ramp up rose for half the
+    period and held +1 V the rest, mean +0.499 V; at 0, held +1 V.
+  - Noise 1 Vpp: -0.470 to +0.444 V.
+  - DC -1.25 V: -1.249 to -1.246 V.
+  - Sine 9.9 Vpp at 10 kHz: -4.969 to +5.006 V.
+  - `waveform()` read each back: function, frequency, amplitude within
+    0.1 mV of 2 x the peak, offset within 0.4 mV, symmetry.
+  - Applied while stopped, a sine sat at its offset, 0.500 V; a square
+    wave at its high level, +1.498 V; stopped after running, the same.
+    After the device closed and opened again, 0.000 V.
 
 ## Not tried
+
+- A wavegen output into 50 ohm, and its 30 mA limit: no load was
+  connected.
 
 - A device open in another process (WaveForms, say): `chosen()` refuses
   it by FDwfEnumDeviceIsOpened; only the fake has been open.
