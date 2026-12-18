@@ -46,6 +46,20 @@ SLOPE_EITHER = 2
 ACQUISITION_SINGLE = 0
 # DwfState: an acquisition done.
 STATE_DONE = 2
+# AnalogOutNode: the carrier, which makes the waveform.
+NODE_CARRIER = 0
+# FUNC: the waveforms a node makes.
+FUNC_DC = 0
+FUNC_SINE = 1
+FUNC_SQUARE = 2
+FUNC_TRIANGLE = 3
+FUNC_RAMP_UP = 4
+FUNC_NOISE = 6
+# FDwfAnalogOutConfigure's fStart: stop, start, and apply the settings
+# leaving the output started or stopped.
+CONFIGURE_STOP = 0
+CONFIGURE_START = 1
+CONFIGURE_APPLY = 3
 
 
 class DwfError(RuntimeError):
@@ -94,6 +108,12 @@ class Dwf:
     def integer(self, function: str, *arguments: int | float) -> int:
         """The int a function writes, after `arguments`."""
         value = ctypes.c_int()
+        self._call(function, *map(_argument, arguments), ctypes.pointer(value))
+        return value.value
+
+    def double(self, function: str, *arguments: int | float) -> float:
+        """The double a function writes, after `arguments`."""
+        value = ctypes.c_double()
         self._call(function, *map(_argument, arguments), ctypes.pointer(value))
         return value.value
 

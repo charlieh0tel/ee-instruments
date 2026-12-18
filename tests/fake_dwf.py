@@ -19,6 +19,14 @@ FIRST_HANDLE = 1
 # DwfState: armed, done.
 ARMED = 1
 DONE = 2
+# FUNC: DC, sine, square, triangle, ramp up, ramp down, noise.
+FUNC_DC = 0
+FUNC_SINE = 1
+FUNC_SQUARE = 2
+FUNC_TRIANGLE = 3
+FUNC_RAMP_UP = 4
+FUNC_RAMP_DOWN = 5
+FUNC_NOISE = 6
 # The setters and configures the fake takes and records, whatever their
 # arguments.
 APPLIED = (
@@ -39,7 +47,23 @@ APPLIED = (
     "FDwfAnalogInTriggerHysteresisSet",
     "FDwfAnalogInTriggerPositionSet",
     "FDwfAnalogInTriggerAutoTimeoutSet",
+    "FDwfAnalogOutConfigure",
+    "FDwfAnalogOutNodeEnableSet",
+    "FDwfAnalogOutNodeFunctionSet",
+    "FDwfAnalogOutNodeFrequencySet",
+    "FDwfAnalogOutNodeAmplitudeSet",
+    "FDwfAnalogOutNodeOffsetSet",
+    "FDwfAnalogOutNodeSymmetrySet",
 )
+# The getters the fake takes, each answering what its setter last set for
+# the same channel and node, or else its value here.
+GOTTEN = {
+    "FDwfAnalogOutNodeFunctionGet": FUNC_DC,
+    "FDwfAnalogOutNodeFrequencyGet": 1000.0,
+    "FDwfAnalogOutNodeAmplitudeGet": 1.0,
+    "FDwfAnalogOutNodeOffsetGet": 0.0,
+    "FDwfAnalogOutNodeSymmetryGet": 50.0,
+}
 
 
 def plain(value: Any) -> Any:
@@ -76,6 +100,8 @@ class FakeDwf:
     polls: int = 0
 
     def __getattr__(self, name: str) -> Any:
+        if name in GOTTEN:
+            return self._getter(name)
         if name not in APPLIED:
             raise AttributeError(name)
 
@@ -85,6 +111,22 @@ class FakeDwf:
             return 1
 
         return apply
+
+    def _getter(self, name: str) -> Any:
+        setter = name.removesuffix("Get") + "Set"
+
+        def get(*arguments: Any) -> int:
+            self.calls.append(name)
+            *where, out = arguments
+            where = list(map(plain, where))
+            value = GOTTEN[name]
+            for applied, given in self.applied:
+                if applied == setter and list(given[:-1]) == where:
+                    value = given[-1]
+            out.contents.value = value
+            return 1
+
+        return get
 
     def FDwfAnalogInStatus(self, handle: int, read_data: int, state: Any) -> int:
         self.calls.append("FDwfAnalogInStatus")

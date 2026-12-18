@@ -1,10 +1,12 @@
+import dataclasses
 import math
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
-from fake_dwf import DISCOVERY2, FakeDevice, FakeDwf
+from fake_dwf import DISCOVERY2, FUNC_RAMP_DOWN, FakeDevice, FakeDwf
 
 from ee_instruments import analog_discovery_3
 from ee_instruments.analog_discovery_3 import (
@@ -19,6 +21,7 @@ from ee_instruments.analog_discovery_3 import (
     listed,
 )
 from ee_instruments.dwf import Dwf
+from ee_instruments.function_generator import Function, Load, Unit, Waveform
 
 
 def devices(*fakes: FakeDevice) -> list[Listed]:
@@ -335,3 +338,153 @@ def test_cli_acquire_trigger_needs_a_level(monkeypatch: pytest.MonkeyPatch) -> N
     argv = ["acquire", "--rate", "1M", "--samples", "16", "--trigger", "1"]
     with pytest.raises(ValueError, match="--trigger needs --level"):
         cli(monkeypatch, FakeDwf(), *argv)
+
+
+def sine(**changes: Any) -> Waveform:
+    """A sine wave, 2 Vpp at 1 kHz into high impedance, with `changes`."""
+    base = Waveform(
+        function=Function.SINE,
+        load=Load.HIGH_IMPEDANCE,
+        frequency_hz=1e3,
+        amplitude=2.0,
+    )
+    return dataclasses.replace(base, **changes)
+
+
+def test_a_sine_on_w2_is_set_and_applied() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        sent = len(fake.applied)
+        device.wavegen(channel=2).set_waveform(sine(offset_v=0.5))
+    assert fake.applied[sent:] == [
+        ("FDwfAnalogOutNodeEnableSet", (1, 1, 0, 1)),
+        ("FDwfAnalogOutNodeFunctionSet", (1, 1, 0, 1)),
+        ("FDwfAnalogOutNodeFrequencySet", (1, 1, 0, 1e3)),
+        ("FDwfAnalogOutNodeAmplitudeSet", (1, 1, 0, 1.0)),
+        ("FDwfAnalogOutNodeOffsetSet", (1, 1, 0, 0.5)),
+        ("FDwfAnalogOutNodeSymmetrySet", (1, 1, 0, 50.0)),
+        ("FDwfAnalogOutConfigure", (1, 1, 3)),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("waveform", "function", "frequency_set", "peak", "symmetry"),
+    [
+        (sine(function=Function.SQUARE, duty_cycle_pct=25.0), 2, True, 1.0, 25.0),
+        (sine(function=Function.SQUARE), 2, True, 1.0, 50.0),
+        (sine(function=Function.TRIANGLE), 3, True, 1.0, 50.0),
+        (sine(function=Function.RAMP), 4, True, 1.0, 100.0),
+        (sine(function=Function.NOISE, frequency_hz=None), 6, False, 1.0, 50.0),
+        (
+            Waveform(function=Function.DC, load=Load.FIFTY, offset_v=-1.5),
+            0,
+            False,
+            0.0,
+            50.0,
+        ),
+    ],
+)
+def test_each_function(
+    waveform: Waveform, function: int, frequency_set: bool, peak: float, symmetry: float
+) -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        device.wavegen(channel=1).set_waveform(waveform)
+    sent = dict(fake.applied)
+    assert sent["FDwfAnalogOutNodeFunctionSet"] == (1, 0, 0, function)
+    assert ("FDwfAnalogOutNodeFrequencySet" in sent) is frequency_set
+    assert sent["FDwfAnalogOutNodeAmplitudeSet"] == (1, 0, 0, peak)
+    assert sent["FDwfAnalogOutNodeSymmetrySet"] == (1, 0, 0, symmetry)
+
+
+@pytest.mark.parametrize(
+    ("waveform", "match"),
+    [
+        (sine(function=Function.USER), "not a function of this model"),
+        (sine(frequency_hz=101e6), "frequency"),
+        (sine(frequency_hz=1e-7), "frequency"),
+        (sine(amplitude=10.5), "amplitude"),
+        (sine(amplitude=4.0, offset_v=3.5), "peaks beyond 5.0 V"),
+        (sine(amplitude=0.015, load=Load.FIFTY), "below 0.02 Vpp"),
+        (sine(amplitude=2.0, offset_v=0.6, load=Load.FIFTY), "1.6 V into 50 ohm"),
+        (
+            Waveform(function=Function.DC, load=Load.FIFTY, offset_v=1.6),
+            "into 50 ohm",
+        ),
+        (
+            Waveform(function=Function.DC, load=Load.HIGH_IMPEDANCE, offset_v=5.5),
+            "level",
+        ),
+        (sine(unit=Unit.VRMS, amplitude=0.5), "only VPP"),
+        (sine(function=Function.SQUARE, duty_cycle_pct=101.0), "duty cycle"),
+    ],
+)
+def test_a_waveform_beyond_the_wavegen_is_refused_before_sending(
+    waveform: Waveform, match: str
+) -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        sent = len(fake.applied)
+        with pytest.raises(ValueError, match=match):
+            device.wavegen(channel=1).set_waveform(waveform)
+        assert len(fake.applied) == sent
+
+
+def test_the_extremes_are_taken() -> None:
+    with opened(FakeDwf()) as device:
+        wavegen = device.wavegen(channel=1)
+        wavegen.set_waveform(sine(amplitude=10.0))
+        wavegen.set_waveform(sine(amplitude=0.02, frequency_hz=100e6))
+        wavegen.set_waveform(sine(amplitude=1.0, offset_v=1.0, load=Load.FIFTY))
+        wavegen.set_waveform(sine(amplitude=3.0, load=Load.FIFTY))
+
+
+def test_wavegen_channels() -> None:
+    with (
+        opened(FakeDwf()) as device,
+        pytest.raises(ValueError, match="W3: not one of"),
+    ):
+        device.wavegen(channel=3)
+
+
+def test_set_output() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        wavegen = device.wavegen(channel=2)
+        wavegen.set_output(True)
+        wavegen.set_output(False)
+    assert fake.applied[-2:] == [
+        ("FDwfAnalogOutConfigure", (1, 1, 1)),
+        ("FDwfAnalogOutConfigure", (1, 1, 0)),
+    ]
+
+
+def test_waveform_reads_the_device() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        wavegen = device.wavegen(channel=1)
+        assert wavegen.waveform().load is Load.HIGH_IMPEDANCE
+        wavegen.set_waveform(
+            sine(
+                function=Function.SQUARE,
+                load=Load.FIFTY,
+                amplitude=1.0,
+                offset_v=0.25,
+                duty_cycle_pct=30.0,
+            )
+        )
+        state = wavegen.waveform()
+    assert state.function is Function.SQUARE
+    assert state.load is Load.FIFTY
+    assert state.frequency_hz == 1e3
+    assert state.amplitude == 1.0 and state.unit is Unit.VPP
+    assert state.offset_v == 0.25
+    assert state.duty_cycle_pct == 30.0
+
+
+def test_waveform_of_a_function_not_a_function_generator_s() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        fake.applied.append(("FDwfAnalogOutNodeFunctionSet", (1, 0, 0, FUNC_RAMP_DOWN)))
+        with pytest.raises(ValueError, match="function 5"):
+            device.wavegen(channel=1).waveform()

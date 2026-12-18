@@ -46,6 +46,23 @@ wait after an open or a range or offset change.
 the revision comment (csv_comments), the time in seconds and each
 channel's volts.
 
+The wavegen (`wavegen()`, W1 or W2) is a `FunctionGenerator`: sine,
+square, triangle, ramp (up), noise and DC, at 1 uHz to 100 MHz
+(FDwfAnalogOutNodeFrequencyInfo; the datasheet's bandwidth without the
+BNC adapter is 9 MHz at -3 dB).  Each output is 0 ohm, within +-5 V
+(`WAVEGEN_PEAK_V`), up to 30 mA (`WAVEGEN_CURRENT_A`): an amplitude is
+the level the load sees, peak to peak, whatever the load, and into 50 ohm
+a peak is at most 1.5 V; the library is sent half the amplitude, the
+peak.  An amplitude in volts RMS or dBm is refused.  A square wave's duty
+cycle is its symmetry, 50 percent by default; a ramp is sent 100, a
+sawtooth, and every other function 50.  Noise keeps the frequency set
+before.  `set_waveform()` applies the waveform, leaving the output
+started or stopped; `set_output()` starts or stops it.  A stopped output
+sits at its waveform's first value: the offset for a sine, the high
+level for a square wave.  `waveform()` reads what the device has; the
+load is the one last set (the device has none), or high impedance.  The
+library stops the outputs when the device closes (DwfParamOnClose 1).
+
 The device's AutoConfigure is turned off when it is opened, so a setting
 is sent when the instrument is configured, not each on its own.  Nothing
 is read back after it is set.
@@ -63,10 +80,20 @@ from typing import Self, TextIO
 
 import numpy as np
 
-from ee_instruments import cli, csv_comments
+from ee_instruments import cli, csv_comments, function_generator
 from ee_instruments.dwf import (
     ACQUISITION_SINGLE,
+    CONFIGURE_APPLY,
+    CONFIGURE_START,
+    CONFIGURE_STOP,
     DEVICE_ID_DISCOVERY3,
+    FUNC_DC,
+    FUNC_NOISE,
+    FUNC_RAMP_UP,
+    FUNC_SINE,
+    FUNC_SQUARE,
+    FUNC_TRIANGLE,
+    NODE_CARRIER,
     SLOPE_EITHER,
     SLOPE_FALL,
     SLOPE_RISE,
@@ -76,8 +103,16 @@ from ee_instruments.dwf import (
     TRIGGER_TYPE_EDGE,
     Dwf,
 )
+from ee_instruments.function_generator import (
+    APERIODIC,
+    Function,
+    FunctionGenerator,
+    Load,
+    Unit,
+    WaveformState,
+)
 from ee_instruments.sampled import FloatArray, Waveform
-from ee_instruments.units import SI_EPILOG, arguments, si_number
+from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
 # What the library's serial numbers begin with.
 SERIAL_PREFIX = "SN:"
@@ -113,6 +148,35 @@ POLL_S = 0.01
 # A record taken 30 ms after a change from the 5 V to the 50 V range read
 # 11.2 times the level.
 SETTLE_S = 0.3
+# The wavegen's channels, W1 and W2.
+WAVEGEN_CHANNELS = (1, 2)
+# The library's function for each FunctionGenerator function.
+WAVEGEN_FUNCTIONS = {
+    Function.SINE: FUNC_SINE,
+    Function.SQUARE: FUNC_SQUARE,
+    Function.TRIANGLE: FUNC_TRIANGLE,
+    Function.RAMP: FUNC_RAMP_UP,
+    Function.NOISE: FUNC_NOISE,
+    Function.DC: FUNC_DC,
+}
+# Frequency, lowest and highest, Hz (FDwfAnalogOutNodeFrequencyInfo).
+WAVEGEN_HZ = (1e-6, 100e6)
+# An output's peak from 0 V, and the least amplitude the library sets, a
+# peak, V (FDwfAnalogOutNodeOffsetInfo, FDwfAnalogOutNodeAmplitudeInfo).
+WAVEGEN_PEAK_V = 5.0
+WAVEGEN_AMPLITUDE_MIN_V = 0.01
+# An output's most current for a waveform without distortion, A
+# (datasheet, "Arbitrary Waveform Generator").
+WAVEGEN_CURRENT_A = 0.03
+# The 50 ohm load's resistance.
+FIFTY_OHMS = 50.0
+# The symmetry the library takes for each waveform but a square wave with
+# a duty cycle, percent: a ramp up at 50 ramps for half the period and
+# holds its peak for the rest; at 100 it is a sawtooth.  And a duty
+# cycle's range, percent (FDwfAnalogOutNodeSymmetryInfo).
+SYMMETRY_PCT = 50.0
+RAMP_SYMMETRY_PCT = 100.0
+DUTY_CYCLE_RANGE_PCT = (0.0, 100.0)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -330,6 +394,11 @@ class AnalogDiscovery3:
     def identity(self) -> str:
         return str(self.identify())
 
+    def wavegen(self, *, channel: int) -> "Wavegen":
+        """Wavegen channel W`channel`.  Raises ValueError for one the
+        device lacks."""
+        return Wavegen(self, channel=channel)
+
     def acquire(
         self,
         *,
@@ -414,6 +483,119 @@ class AnalogDiscovery3:
             )
             for channel in sorted(channels)
         }
+
+
+def _check_wavegen_channel(channel: int) -> None:
+    if channel not in WAVEGEN_CHANNELS:
+        raise ValueError(f"W{channel}: not one of {WAVEGEN_CHANNELS}")
+
+
+class Wavegen(FunctionGenerator):
+    """One of an open Analog Discovery 3's wavegen channels, W1 or W2.
+    Opening and closing it are the device's."""
+
+    MAX_FREQUENCY_HZ = dict.fromkeys(
+        (f for f in WAVEGEN_FUNCTIONS if f not in APERIODIC), WAVEGEN_HZ[1]
+    )
+    MIN_FREQUENCY_HZ = WAVEGEN_HZ[0]
+    # As FunctionGenerator takes it, into 50 ohm, half what high impedance
+    # sees: a 0 ohm output's levels, halved.  check_waveform() holds a 50
+    # ohm load to the output's current and least amplitude as well.
+    AMPLITUDE_RANGE_VPP = (WAVEGEN_AMPLITUDE_MIN_V, WAVEGEN_PEAK_V)
+
+    def __init__(self, device: AnalogDiscovery3, *, channel: int) -> None:
+        _check_wavegen_channel(channel)
+        self.device = device
+        self.channel = channel
+        self._load = Load.HIGH_IMPEDANCE
+
+    def open(self) -> Self:
+        return self
+
+    def close(self) -> None:
+        pass
+
+    def _apply(self, function: str, *arguments: int | float) -> None:
+        dwf = self.device.dwf
+        dwf.apply(function, self.device.handle, self.channel - 1, *arguments)
+
+    def check_waveform(self, waveform: function_generator.Waveform) -> None:
+        """FunctionGenerator's checks, and: an amplitude in volts peak to
+        peak, at least twice the least peak; a duty cycle of 0 to 100
+        percent; into 50 ohm, peaks within the current the output
+        drives."""
+        super().check_waveform(waveform)
+        if waveform.duty_cycle_pct is not None:
+            check_range(
+                "duty cycle", waveform.duty_cycle_pct, DUTY_CYCLE_RANGE_PCT, unit="%"
+            )
+        if waveform.unit is not Unit.VPP:
+            raise ValueError(f"amplitude in {waveform.unit}: only VPP")
+        amplitude = waveform.amplitude or 0.0
+        if waveform.amplitude is not None and amplitude < 2 * WAVEGEN_AMPLITUDE_MIN_V:
+            raise ValueError(
+                f"amplitude {amplitude:g} Vpp below {2 * WAVEGEN_AMPLITUDE_MIN_V:g} Vpp"
+            )
+        most = WAVEGEN_CURRENT_A * FIFTY_OHMS
+        peak = abs(waveform.offset_v) + amplitude / 2
+        if waveform.load is Load.FIFTY and peak > most:
+            raise ValueError(
+                f"peak {peak:g} V into 50 ohm beyond {most:g} V,"
+                f" {WAVEGEN_CURRENT_A * 1e3:g} mA"
+            )
+
+    def _set_waveform(self, waveform: function_generator.Waveform) -> None:
+        self._apply("FDwfAnalogOutNodeEnableSet", NODE_CARRIER, 1)
+        self._apply(
+            "FDwfAnalogOutNodeFunctionSet",
+            NODE_CARRIER,
+            WAVEGEN_FUNCTIONS[waveform.function],
+        )
+        if waveform.frequency_hz is not None:
+            self._apply(
+                "FDwfAnalogOutNodeFrequencySet",
+                NODE_CARRIER,
+                float(waveform.frequency_hz),
+            )
+        peak = (waveform.amplitude or 0.0) / 2
+        self._apply("FDwfAnalogOutNodeAmplitudeSet", NODE_CARRIER, float(peak))
+        self._apply(
+            "FDwfAnalogOutNodeOffsetSet", NODE_CARRIER, float(waveform.offset_v)
+        )
+        symmetry = waveform.duty_cycle_pct
+        if symmetry is None:
+            ramp = waveform.function is Function.RAMP
+            symmetry = RAMP_SYMMETRY_PCT if ramp else SYMMETRY_PCT
+        self._apply("FDwfAnalogOutNodeSymmetrySet", NODE_CARRIER, float(symmetry))
+        self._apply("FDwfAnalogOutConfigure", CONFIGURE_APPLY)
+        self._load = waveform.load
+
+    def waveform(self) -> WaveformState:
+        """The waveform as the device has it.  Raises ValueError for a
+        function not a FunctionGenerator one, set by another program."""
+        dwf, handle, index = self.device.dwf, self.device.handle, self.channel - 1
+        code = dwf.integer("FDwfAnalogOutNodeFunctionGet", handle, index, NODE_CARRIER)
+        functions = {c: f for f, c in WAVEGEN_FUNCTIONS.items()}
+        if code not in functions:
+            raise ValueError(f"W{self.channel}: function {code}, not one of these")
+
+        def get(name: str) -> float:
+            return dwf.double(
+                f"FDwfAnalogOutNode{name}Get", handle, index, NODE_CARRIER
+            )
+
+        return WaveformState(
+            function=functions[code],
+            load=self._load,
+            frequency_hz=get("Frequency"),
+            amplitude=2 * get("Amplitude"),
+            unit=Unit.VPP,
+            offset_v=get("Offset"),
+            duty_cycle_pct=get("Symmetry"),
+        )
+
+    def set_output(self, on: bool) -> None:
+        self._apply("FDwfAnalogOutConfigure", CONFIGURE_START if on else CONFIGURE_STOP)
 
 
 def connect(*, serial: str | None, dwf: Dwf | None = None) -> AnalogDiscovery3:
