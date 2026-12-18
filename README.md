@@ -306,8 +306,9 @@ firmware, the board numbering and the timeouts.
   1) and writes it as CSV, time and volts: `--range` 5 or 50 V peak to
   peak, `--offset V`, `--rate HZ` (100 MHz divided by a whole number),
   `--samples N` (16 to 16384); `--trigger N --level V` (`--slope`,
-  `--position S`, the record's middle after the trigger, `--auto-timeout
-  S`) waits for an edge, up to `--timeout S`:
+  `--hysteresis V`, by default 50 mV, `--position S`, the record's middle
+  after the trigger, `--auto-timeout S`) waits for an edge, up to
+  `--timeout S`:
   `uv run analog_discovery_3 acquire --rate 1M --samples 1000 --trigger 1 --level 1`
 - **labjack_t7** -- a LabJack T7 or T7-Pro by Modbus TCP, by `--host HOST`,
   `--serial N` (found by UDP broadcast) or both (the serial number

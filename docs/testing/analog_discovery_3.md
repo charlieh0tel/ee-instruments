@@ -34,12 +34,20 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
   record auto-triggered, its first sample at -0.5 ms.  `--trigger 1
   --level 1 --timeout 1` with no edge: "no record in 1 s", exit 1.
   `--rate 3M` refused before anything is sent.
+- W1 to scope channel 1 by BNC: a 1 V sine at 1 kHz (FDwfAnalogOut*
+  directly), taken at 1 MHz, 4000 samples, 5 V range, rising edge at 0 V.
+  With no hysteresis set, 19 records of 30 had their edge 0.5 ms from
+  t = 0 (triggered on the falling slope by noise); with
+  FDwfAnalogInTriggerHysteresisSet 0 V, 10; 20 mV, 3; 50 mV, 0; by the
+  driver's default, 0 of 100.  With 50 mV, at `position_s` -1.9, -1, -0.3, -0.1, 0, 0.3 and 1 ms, the rising
+  zero crossing nearest t = 0 was within 3.4 us of it, as
+  `sample_times()` has it.
+- The Analog Out limits, from its FDwfAnalogOut*Info functions: 4
+  channels (FDwfAnalogOutCount); W1 and W2 each: nodes bit field 7,
+  1 uHz to 100 MHz, amplitude 0.01 to 5 V, offset +-5 V, 1 to 16384
+  samples.
 
 ## Not tried
-
-- A triggered record against a known edge: that `position_s` puts the
-  record's middle after the trigger, as the manual has it, and the times
-  `sample_times()` gives.
 
 - A device open in another process (WaveForms, say): `chosen()` refuses
   it by FDwfEnumDeviceIsOpened; only the fake has been open.

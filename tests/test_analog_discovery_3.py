@@ -130,6 +130,14 @@ def test_open_turns_auto_configure_off() -> None:
         (lambda: Acquisition(rate_hz=1e6, samples=16385), "not 16 to 16384"),
         (lambda: EdgeTrigger(channel=3, level_v=0.0), "channel 3: not one of"),
         (lambda: EdgeTrigger(channel=1, level_v=-26.0), "level -26 V"),
+        (
+            lambda: EdgeTrigger(channel=1, level_v=0.0, hysteresis_v=-0.1),
+            "hysteresis -0.1 V",
+        ),
+        (
+            lambda: EdgeTrigger(channel=1, level_v=0.0, hysteresis_v=26.0),
+            "hysteresis 26 V",
+        ),
         (lambda: EdgeTrigger(channel=1, level_v=0.0, position_s=21.0), "position 21 s"),
         (
             lambda: EdgeTrigger(channel=1, level_v=0.0, auto_timeout_s=-1.0),
@@ -196,12 +204,13 @@ def test_a_triggered_record_is_timed_from_the_trigger() -> None:
         records[2].times, 1e-5 + (np.arange(20) - 10) * 1e-6, atol=1e-15
     )
     assert ("FDwfAnalogInChannelEnableSet", (1, 0, 0)) in fake.applied
-    assert fake.applied[-8:] == [
+    assert fake.applied[-9:] == [
         ("FDwfAnalogInTriggerSourceSet", (1, 2)),
         ("FDwfAnalogInTriggerTypeSet", (1, 0)),
         ("FDwfAnalogInTriggerChannelSet", (1, 1)),
         ("FDwfAnalogInTriggerLevelSet", (1, 1.5)),
         ("FDwfAnalogInTriggerConditionSet", (1, 1)),
+        ("FDwfAnalogInTriggerHysteresisSet", (1, 0.05)),
         ("FDwfAnalogInTriggerPositionSet", (1, 1e-5)),
         ("FDwfAnalogInTriggerAutoTimeoutSet", (1, 0.5)),
         ("FDwfAnalogInConfigure", (1, 1, 1)),
@@ -281,6 +290,14 @@ def test_cli_acquire_writes_csv(
         "-8e-06,0.0,1.0",
     ]
     assert len(lines) == 2 + 16
+
+
+def test_cli_acquire_sets_the_hysteresis(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeDwf()
+    argv = ["acquire", "--rate", "1M", "--samples", "16", "--trigger", "1"]
+    argv += ["--level", "0", "--hysteresis", "200m"]
+    assert cli(monkeypatch, fake, *argv) == 0
+    assert ("FDwfAnalogInTriggerHysteresisSet", (1, 0.2)) in fake.applied
 
 
 def test_cli_acquire_trigger_needs_a_level(monkeypatch: pytest.MonkeyPatch) -> None:
