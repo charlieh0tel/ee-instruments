@@ -78,6 +78,7 @@ def test_connect_opens_and_closes() -> None:
 
 def cli(monkeypatch: pytest.MonkeyPatch, fake: FakeDwf, *argv: str) -> int:
     monkeypatch.setattr(Dwf, "load", classmethod(lambda cls: cls(fake)))
+    monkeypatch.setattr(analog_discovery_3, "SETTLE_S", 0.0)
     return analog_discovery_3.main(list(argv))
 
 
@@ -184,7 +185,8 @@ def test_an_untriggered_record() -> None:
         ("FDwfAnalogInFrequencySet", (1, 1e6)),
         ("FDwfAnalogInBufferSizeSet", (1, 16)),
         ("FDwfAnalogInTriggerSourceSet", (1, 0)),
-        ("FDwfAnalogInConfigure", (1, 1, 1)),
+        ("FDwfAnalogInConfigure", (1, 1, 0)),
+        ("FDwfAnalogInConfigure", (1, 0, 1)),
     ]
     assert fake.polls == 3
 
@@ -199,12 +201,13 @@ def test_a_triggered_record_is_timed_from_the_trigger() -> None:
             channels={2: ChannelSetup()},
             acquisition=Acquisition(rate_hz=1e6, samples=20),
             trigger=trigger,
+            sleep=lambda s: None,
         )
     np.testing.assert_allclose(
         records[2].times, 1e-5 + (np.arange(20) - 10) * 1e-6, atol=1e-15
     )
     assert ("FDwfAnalogInChannelEnableSet", (1, 0, 0)) in fake.applied
-    assert fake.applied[-9:] == [
+    assert fake.applied[-10:] == [
         ("FDwfAnalogInTriggerSourceSet", (1, 2)),
         ("FDwfAnalogInTriggerTypeSet", (1, 0)),
         ("FDwfAnalogInTriggerChannelSet", (1, 1)),
@@ -213,8 +216,36 @@ def test_a_triggered_record_is_timed_from_the_trigger() -> None:
         ("FDwfAnalogInTriggerHysteresisSet", (1, 0.05)),
         ("FDwfAnalogInTriggerPositionSet", (1, 1e-5)),
         ("FDwfAnalogInTriggerAutoTimeoutSet", (1, 0.5)),
-        ("FDwfAnalogInConfigure", (1, 1, 1)),
+        ("FDwfAnalogInConfigure", (1, 1, 0)),
+        ("FDwfAnalogInConfigure", (1, 0, 1)),
     ]
+
+
+def test_a_record_waits_for_an_input_s_new_range_or_offset() -> None:
+    fake = FakeDwf()
+    slept: list[float] = []
+    device = opened(fake)
+
+    def acquire(channels: dict[int, ChannelSetup]) -> None:
+        device.acquire(
+            channels=channels,
+            acquisition=Acquisition(rate_hz=1e6, samples=16),
+            sleep=slept.append,
+        )
+
+    acquire({1: ChannelSetup()})
+    acquire({1: ChannelSetup()})
+    assert slept == [analog_discovery_3.SETTLE_S]
+    acquire({1: ChannelSetup(range_v=50.0)})
+    acquire({1: ChannelSetup(range_v=50.0), 2: ChannelSetup()})
+    acquire({1: ChannelSetup(range_v=50.0, offset_v=1.0)})
+    acquire({2: ChannelSetup()})
+    assert len(slept) == 4
+    device.close()
+    device.open()
+    acquire({2: ChannelSetup()})
+    assert len(slept) == 5
+    device.close()
 
 
 def test_a_record_not_taken_in_time_stops_the_scope() -> None:

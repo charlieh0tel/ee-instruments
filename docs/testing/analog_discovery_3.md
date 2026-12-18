@@ -42,6 +42,14 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
   driver's default, 0 of 100.  With 50 mV, at `position_s` -1.9, -1, -0.3, -0.1, 0, 0.3 and 1 ms, the rising
   zero crossing nearest t = 0 was within 3.4 us of it, as
   `sample_times()` has it.
+- Input settling, W1 at 1 V DC on scope channel 1, 1000 samples at
+  1 MHz, the ranges alternated: started at once after the change from
+  5 V to 50 V, the record read 11.43 V, the 5 V range's gain under the
+  50 V range's scale; 1 ms, 10 ms and 30 ms after, the same, or wrong in
+  part; 0.1 s and after, 1.019 V.  An offset change from 0 to 2 V and
+  back on the 5 V range read wrong at once, right after 10 ms.  With
+  `SETTLE_S`: 5 V range 0.998 to 0.999 V, 50 V range 1.019 to 1.020 V,
+  each change 0.31 s, a repeat 0.01 s.
 - The Analog Out limits, from its FDwfAnalogOut*Info functions: 4
   channels (FDwfAnalogOutCount); W1 and W2 each: nodes bit field 7,
   1 uHz to 100 MHz, amplitude 0.01 to 5 V, offset +-5 V, 1 to 16384
