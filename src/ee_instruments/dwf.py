@@ -87,14 +87,15 @@ class Dwf:
         self._call(function, *arguments, buffer)
         return buffer.value.decode("ascii")
 
-    def _int(self, function: str, *arguments: object) -> int:
-        value = ctypes.c_int()
-        self._call(function, *arguments, ctypes.pointer(value))
-        return value.value
-
     def apply(self, function: str, *arguments: int | float) -> None:
         """Call an instrument's function, as a set or a configure."""
         self._call(function, *map(_argument, arguments))
+
+    def integer(self, function: str, *arguments: int | float) -> int:
+        """The int a function writes, after `arguments`."""
+        value = ctypes.c_int()
+        self._call(function, *map(_argument, arguments), ctypes.pointer(value))
+        return value.value
 
     def state(self, function: str, *arguments: int | float) -> int:
         """A status function's DwfState."""
@@ -117,7 +118,7 @@ class Dwf:
 
     def enumerate(self) -> int:
         """List the devices connected; how many there are."""
-        return self._int("FDwfEnum", ENUM_FILTER_ALL)
+        return self.integer("FDwfEnum", ENUM_FILTER_ALL)
 
     def device_type(self, index: int) -> tuple[int, int]:
         """A device's DEVID and revision."""
@@ -132,7 +133,7 @@ class Dwf:
 
     def is_opened(self, index: int) -> bool:
         """Whether a device is open, by this process or another."""
-        return bool(self._int("FDwfEnumDeviceIsOpened", index))
+        return bool(self.integer("FDwfEnumDeviceIsOpened", index))
 
     def device_name(self, index: int) -> str:
         return self._string("FDwfEnumDeviceName", index)
@@ -147,7 +148,7 @@ class Dwf:
 
     def open(self, index: int) -> int:
         """Open a device; its handle."""
-        return self._int("FDwfDeviceOpen", index)
+        return self.integer("FDwfDeviceOpen", index)
 
     def close(self, handle: int) -> None:
         self._call("FDwfDeviceClose", handle)
