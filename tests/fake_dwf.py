@@ -36,6 +36,7 @@ APPLIED = (
     "FDwfAnalogInTriggerChannelSet",
     "FDwfAnalogInTriggerLevelSet",
     "FDwfAnalogInTriggerConditionSet",
+    "FDwfAnalogInTriggerHysteresisSet",
     "FDwfAnalogInTriggerPositionSet",
     "FDwfAnalogInTriggerAutoTimeoutSet",
 )
