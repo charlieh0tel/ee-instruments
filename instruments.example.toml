@@ -55,6 +55,11 @@ resource = "TCPIP::siggen.example::INSTR"
 [tiny_gtc]
 resource = "ASRL/dev/ttyACM0::INSTR"
 
+# An Analog Discovery 3's serial number, without SN:; left out, the only
+# one connected.
+[analog_discovery_3]
+serial = "000000000000"
+
 # The gateway's web pages.
 [e5810a]
 host = "gateway.example"

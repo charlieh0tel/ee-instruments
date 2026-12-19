@@ -245,8 +245,8 @@ settings' ([above](#settings)), except e5810a, which takes a host (by
 default the settings'), labjack_t7, which takes a host, a serial number or
 both (by default the settings'), tiny_pfa, which takes a serial
 port (by default the settings'), and analog_discovery_3, which takes a
-serial number (by default the only one connected), and scpi and
-firmware_update, which have no default.
+serial number (by default the settings', else the only one connected),
+and scpi and firmware_update, which have no default.
 
 A command that fails for its input, the instrument, the connection or a
 file prints one line, `COMMAND: message`, and exits 1; Ctrl-C exits 130.
@@ -340,7 +340,9 @@ firmware, the board numbering and the timeouts.
 
 - **analog_discovery_3** -- a Digilent Analog Discovery 3 on USB, by
   `--serial SN` (the 12 characters after the library's `SN:`), by default
-  the only one connected; one open in another process is refused.
+  the settings' `[analog_discovery_3] serial`, else the only one
+  connected (`analog_discovery_3.from_settings()` for a program); one
+  open in another process is refused.
   `list` prints every device the library finds, `identify` the one
   chosen: `uv run analog_discovery_3 identify`.  `acquire [FILE]` takes
   one record of the scope's channels (`--channel N`, repeated; by default

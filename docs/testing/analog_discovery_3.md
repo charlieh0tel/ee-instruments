@@ -112,3 +112,6 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
 - A device open in another process (WaveForms, say): `chosen()` refuses
   it by FDwfEnumDeviceIsOpened; only the fake has been open.
 - More than one Analog Discovery 3.
+
+- `from_settings()` and the command's serial number from the settings
+  file: tried against the fake only.
