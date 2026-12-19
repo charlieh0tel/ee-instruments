@@ -6,7 +6,14 @@ from typing import Any
 
 import numpy as np
 import pytest
-from fake_dwf import DISCOVERY2, FUNC_RAMP_DOWN, FakeDevice, FakeDwf
+from fake_dwf import (
+    DISCOVERY2,
+    FUNC_RAMP_DOWN,
+    ON_CLOSE_STOP,
+    PARAM_ON_CLOSE,
+    FakeDevice,
+    FakeDwf,
+)
 
 from ee_instruments import analog_discovery_3
 from ee_instruments.analog_discovery_3 import (
@@ -116,10 +123,13 @@ def opened(fake: FakeDwf) -> AnalogDiscovery3:
     return connect(serial=None, dwf=Dwf(fake))
 
 
-def test_open_turns_auto_configure_off() -> None:
+def test_open_turns_auto_configure_off_and_stops_the_outputs_on_close() -> None:
     fake = FakeDwf()
     opened(fake).close()
-    assert fake.applied[0] == ("FDwfDeviceAutoConfigureSet", (1, 0))
+    assert fake.applied[:2] == [
+        ("FDwfDeviceAutoConfigureSet", (1, 0)),
+        ("FDwfDeviceParamSet", (1, PARAM_ON_CLOSE, ON_CLOSE_STOP)),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -177,7 +187,7 @@ def test_an_untriggered_record() -> None:
     assert list(records) == [1, 2]
     np.testing.assert_allclose(records[1].times, np.arange(16) * 1e-6)
     np.testing.assert_allclose(records[2].volts, 1 + np.arange(16) / 1000)
-    assert fake.applied[1:] == [
+    assert fake.applied[2:] == [
         ("FDwfAnalogInReset", (1,)),
         ("FDwfAnalogInChannelEnableSet", (1, 0, 1)),
         ("FDwfAnalogInChannelEnableSet", (1, 1, 1)),
