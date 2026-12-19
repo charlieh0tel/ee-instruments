@@ -81,6 +81,29 @@ it is given high or low and makes every other line an input; `dio()`
 reads every line's level, driven or not.  The library stops the outputs
 when the device closes.
 
+A scan drive (`start_scan_drive()`) starts a sine on W1 and a scan clock
+on a DIO line (DIO0 by default, `SCAN_CLOCK_PIN`) together, the sine's
+period a whole number of the clock's periods, `scans_per_period`.  The
+clock is a square wave, the DigitalOut internal clock
+(FDwfDigitalOutInternalClockInfo) divided by a divider and by a low and a
+high count, each within FDwfDigitalOutDividerInfo's and
+FDwfDigitalOutCounterInfo's; `clock_division()` takes the division
+nearest the scan rate asked for, from the smallest divider the counter
+allows and the `DIVIDERS_TRIED` after it, the smallest divider among
+equals.  The sine is set to the clock's rate over `scans_per_period`,
+checked as `wavegen()`'s is; with `antiphase`, W2 makes it as well,
+180 degrees from W1 (`ANTIPHASE_DEG`, W1 inverted), at an offset of its
+own.  The outputs and the clock are each armed on the PC trigger, the
+clock idle low and its counter starting high, and started by one
+FDwfDeviceTriggerPC: the clock's first rising edge is the sine's phase
+0.  Before the trigger, W1's frequency is read back
+(FDwfAnalogOutNodeFrequencyGet); a sine whose period is more than
+`MAX_MISMATCH` (a fraction) from `scans_per_period` scans stops the
+drive and is refused.  The `ScanDrive` returned is the clock's rate and
+the sine's frequency as the device makes them.  `stop_scan_drive()`
+stops and resets W1 and W2, each by its own FDwfAnalogOutConfigure,
+then the clock.  A line driven by `set_dio()` must not be the clock's.
+
 The device's AutoConfigure is turned off when it is opened, so a setting
 is sent when the instrument is configured, not each on its own.  Nothing
 is read back after it is set.
@@ -88,6 +111,7 @@ is read back after it is set.
 
 import argparse
 import csv
+import math
 import sys
 import time
 from collections.abc import Callable, Mapping
@@ -110,6 +134,8 @@ from ee_instruments.dwf import (
     CONFIGURE_STOP,
     DEVICE_ID_DISCOVERY3,
     DEVICE_PARAM_ON_CLOSE,
+    DIGITAL_OUT_IDLE_LOW,
+    DIGITAL_OUT_TYPE_PULSE,
     FUNC_DC,
     FUNC_NOISE,
     FUNC_RAMP_UP,
@@ -124,6 +150,7 @@ from ee_instruments.dwf import (
     STATE_DONE,
     TRIGGER_SOURCE_ANALOG_IN,
     TRIGGER_SOURCE_NONE,
+    TRIGGER_SOURCE_PC,
     TRIGGER_TYPE_EDGE,
     Dwf,
 )
@@ -340,6 +367,18 @@ SUPPLY_RANGES_V = {Supply.POSITIVE: (0.5, 5.0), Supply.NEGATIVE: (-5.0, -0.5)}
 # fields line n (FDwfDigitalIOOutputEnableInfo, FDwfDigitalIOInputInfo:
 # 0xffff).
 DIO_LINES = tuple(range(16))
+# A scan drive's clock line by default, DIO0.
+SCAN_CLOCK_PIN = 0
+# The fewest counts in a scan clock's period: one low, one high.
+MIN_COUNT = 2
+# How many dividers clock_division() tries after the smallest the counter
+# allows.
+DIVIDERS_TRIED = 1024
+# The most a scan drive's sine period may be from its whole number of
+# scans, a fraction.
+MAX_MISMATCH = 1e-7
+# W2's phase from W1's in a scan drive with antiphase, degrees.
+ANTIPHASE_DEG = 180.0
 
 
 class Slope(Enum):
@@ -380,6 +419,77 @@ class EdgeTrigger:
             raise ValueError(
                 f"auto timeout {self.auto_timeout_s:g} s: not 0 to"
                 f" {AUTO_TIMEOUT_LIMIT_S:g} s"
+            )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ClockDivision:
+    """A scan clock's division of the internal clock: its divider, and the
+    divided ticks it is low and high."""
+
+    divider: int
+    low: int
+    high: int
+
+    @property
+    def ticks(self) -> int:
+        """Internal clock ticks in a period of the scan clock."""
+        return self.divider * (self.low + self.high)
+
+
+def clock_division(
+    *, ticks: float, counter_max: int, divider_max: int
+) -> ClockDivision:
+    """The division of the internal clock nearest `ticks` a period, its low
+    and high counts at most `counter_max` and its divider at most
+    `divider_max`: of the smallest divider the counter allows and the
+    DIVIDERS_TRIED after it, the one whose whole count comes nearest, the
+    smallest of equals; low is half the count, rounded down.  Raises
+    ValueError for fewer than MIN_COUNT ticks, or more than the largest
+    divider and counts make."""
+    if not ticks >= MIN_COUNT:
+        raise ValueError(f"{ticks:g} clock ticks a scan: fewer than {MIN_COUNT}")
+    smallest = max(1, math.ceil(ticks / (MIN_COUNT * counter_max)))
+    if smallest > divider_max:
+        raise ValueError(
+            f"{ticks:g} clock ticks a scan: beyond a divider of {divider_max}"
+            f" and counts of {counter_max}"
+        )
+    largest = max(
+        smallest, min(smallest + DIVIDERS_TRIED, int(ticks / MIN_COUNT), divider_max)
+    )
+    divider = min(
+        range(smallest, largest + 1),
+        key=lambda d: abs(d * round(ticks / d) - ticks),
+    )
+    count = round(ticks / divider)
+    return ClockDivision(divider=divider, low=count // 2, high=count - count // 2)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ScanDrive:
+    """A scan drive as the device makes it: the sine's frequency, W1's as
+    the library has it, Hz; the scan clock's rate, Hz, and its division;
+    and the scans in a sine period asked for."""
+
+    sine_hz: float
+    scan_hz: float
+    division: ClockDivision
+    scans_per_period: int
+
+    @property
+    def mismatch(self) -> float:
+        """How far the sine's period is from `scans_per_period` scans, a
+        fraction: positive for a period short of them."""
+        return self.sine_hz * self.scans_per_period / self.scan_hz - 1
+
+    def check(self, *, limit: float = MAX_MISMATCH) -> None:
+        """Raises ValueError for a mismatch beyond `limit`, either way."""
+        if not abs(self.mismatch) <= limit:
+            raise ValueError(
+                f"sine {self.sine_hz!r} Hz: {self.mismatch:+.3g} from"
+                f" {self.scans_per_period} scans at {self.scan_hz!r} Hz, beyond"
+                f" {limit:g}"
             )
 
 
@@ -501,6 +611,109 @@ class AnalogDiscovery3:
         dwf.apply("FDwfDigitalIOStatus", handle)
         read = dwf.integer("FDwfDigitalIOInputStatus", handle)
         return {line: bool(read >> line & 1) for line in DIO_LINES}
+
+    def start_scan_drive(
+        self,
+        *,
+        frequency_hz: float,
+        scans_per_period: int,
+        amplitude_vpp: float,
+        offset_v: float = 0.0,
+        antiphase: bool = False,
+        antiphase_offset_v: float = 0.0,
+        load: Load = Load.HIGH_IMPEDANCE,
+        clock_pin: int = SCAN_CLOCK_PIN,
+    ) -> ScanDrive:
+        """Start a sine on W1 near `frequency_hz` (with `antiphase`, on W2
+        as well, inverted), and a scan clock on DIO `clock_pin` at
+        `scans_per_period` times its frequency, together.  Raises
+        ValueError, before anything is sent, for a line the device lacks,
+        no scans or no frequency, a rate the clock cannot make, or a sine
+        the wavegen cannot; and, after stopping the drive, for a sine
+        period more than MAX_MISMATCH from its scans."""
+        if clock_pin not in DIO_LINES:
+            raise ValueError(f"DIO{clock_pin}: not DIO0 to DIO{DIO_LINES[-1]}")
+        if not scans_per_period >= 1:
+            raise ValueError(f"{scans_per_period} scans a period: not 1 or more")
+        if not frequency_hz > 0:
+            raise ValueError(f"frequency {frequency_hz:g} Hz: not above 0")
+        handle, dwf = self.handle, self.dwf
+        system_hz = dwf.double("FDwfDigitalOutInternalClockInfo", handle)
+        _, counter_max = dwf.unsigneds("FDwfDigitalOutCounterInfo", handle, clock_pin)
+        _, divider_max = dwf.unsigneds("FDwfDigitalOutDividerInfo", handle, clock_pin)
+        division = clock_division(
+            ticks=system_hz / (frequency_hz * scans_per_period),
+            counter_max=counter_max,
+            divider_max=divider_max,
+        )
+        scan_hz = system_hz / division.ticks
+        # Each output's wavegen, sine and phase, degrees.
+        outputs = [(WAVEGEN_CHANNELS[0], offset_v, 0.0)]
+        if antiphase:
+            outputs.append((WAVEGEN_CHANNELS[1], antiphase_offset_v, ANTIPHASE_DEG))
+        sines = [
+            (
+                self.wavegen(channel=channel),
+                function_generator.Waveform(
+                    function=Function.SINE,
+                    load=load,
+                    frequency_hz=scan_hz / scans_per_period,
+                    amplitude=amplitude_vpp,
+                    offset_v=offset,
+                ),
+                phase,
+            )
+            for channel, offset, phase in outputs
+        ]
+        for wavegen, sine, _ in sines:
+            wavegen.check_waveform(sine)
+        self.stop_scan_drive()
+        for wavegen, sine, phase in sines:
+            wavegen.set_waveform(sine)
+            index = wavegen.channel - 1
+            dwf.apply("FDwfAnalogOutNodePhaseSet", handle, index, NODE_CARRIER, phase)
+            dwf.apply("FDwfAnalogOutTriggerSourceSet", handle, index, TRIGGER_SOURCE_PC)
+            dwf.apply("FDwfAnalogOutConfigure", handle, index, CONFIGURE_START)
+        dwf.apply("FDwfDigitalOutEnableSet", handle, clock_pin, 1)
+        dwf.apply("FDwfDigitalOutTypeSet", handle, clock_pin, DIGITAL_OUT_TYPE_PULSE)
+        dwf.apply("FDwfDigitalOutDividerSet", handle, clock_pin, division.divider)
+        dwf.apply(
+            "FDwfDigitalOutCounterSet", handle, clock_pin, division.low, division.high
+        )
+        dwf.apply("FDwfDigitalOutIdleSet", handle, clock_pin, DIGITAL_OUT_IDLE_LOW)
+        # Low until the trigger, then high: the first rising edge is the
+        # trigger's.
+        dwf.apply("FDwfDigitalOutCounterInitSet", handle, clock_pin, 1, division.high)
+        dwf.apply("FDwfDigitalOutTriggerSourceSet", handle, TRIGGER_SOURCE_PC)
+        dwf.apply("FDwfDigitalOutConfigure", handle, 1)
+        drive = ScanDrive(
+            sine_hz=dwf.double(
+                "FDwfAnalogOutNodeFrequencyGet",
+                handle,
+                WAVEGEN_CHANNELS[0] - 1,
+                NODE_CARRIER,
+            ),
+            scan_hz=scan_hz,
+            division=division,
+            scans_per_period=scans_per_period,
+        )
+        try:
+            drive.check()
+        except ValueError:
+            self.stop_scan_drive()
+            raise
+        dwf.apply("FDwfDeviceTriggerPC", handle)
+        return drive
+
+    def stop_scan_drive(self) -> None:
+        """Stop and reset W1 and W2, each by its own configure, then the
+        DigitalOut instrument."""
+        handle, dwf = self.handle, self.dwf
+        for channel in WAVEGEN_CHANNELS:
+            dwf.apply("FDwfAnalogOutConfigure", handle, channel - 1, CONFIGURE_STOP)
+            dwf.apply("FDwfAnalogOutReset", handle, channel - 1)
+        dwf.apply("FDwfDigitalOutReset", handle)
+        dwf.apply("FDwfDigitalOutConfigure", handle, 0)
 
     def wavegen(self, *, channel: int) -> "Wavegen":
         """Wavegen channel W`channel`.  Raises ValueError for one the

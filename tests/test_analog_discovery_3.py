@@ -7,10 +7,14 @@ from typing import Any
 import numpy as np
 import pytest
 from fake_dwf import (
+    DIGITAL_OUT_HZ,
+    DIGITAL_OUT_IDLE_LOW,
+    DIGITAL_OUT_TYPE_PULSE,
     DISCOVERY2,
     FUNC_RAMP_DOWN,
     ON_CLOSE_STOP,
     PARAM_ON_CLOSE,
+    TRIGGER_SOURCE_PC,
     FakeDevice,
     FakeDwf,
 )
@@ -20,11 +24,14 @@ from ee_instruments.analog_discovery_3 import (
     Acquisition,
     AnalogDiscovery3,
     ChannelSetup,
+    ClockDivision,
     EdgeTrigger,
     Listed,
+    ScanDrive,
     Slope,
     Supply,
     chosen,
+    clock_division,
     connect,
     listed,
 )
@@ -594,3 +601,215 @@ def test_dio_reads_every_line() -> None:
         levels = device.dio()
     assert list(levels) == list(range(16))
     assert {line for line, high in levels.items() if high} == {0, 2, 15}
+
+
+@pytest.mark.parametrize(
+    ("ticks", "counter_max", "divider_max", "division"),
+    [
+        (100.0, 2**15, 2**31, ClockDivision(divider=1, low=50, high=50)),
+        (101.0, 2**15, 2**31, ClockDivision(divider=1, low=50, high=51)),
+        (2.0, 2**15, 2**31, ClockDivision(divider=1, low=1, high=1)),
+        (100.4, 2**15, 2**31, ClockDivision(divider=1, low=50, high=50)),
+        # Dividers 1 and 2 both make 100, 0.5 off: the smaller.
+        (100.5, 2**15, 2**31, ClockDivision(divider=1, low=50, high=50)),
+        # The counter allows no divider below 5, nor below 3, of which 5
+        # comes nearest.
+        (1000.0, 100, 2**31, ClockDivision(divider=5, low=100, high=100)),
+        (10.5, 2, 2**31, ClockDivision(divider=5, low=1, high=1)),
+        # The largest divider, 3, is the only one tried.
+        (21.0, 5, 3, ClockDivision(divider=3, low=3, high=4)),
+    ],
+)
+def test_clock_division(
+    ticks: float, counter_max: int, divider_max: int, division: ClockDivision
+) -> None:
+    assert (
+        clock_division(ticks=ticks, counter_max=counter_max, divider_max=divider_max)
+        == division
+    )
+
+
+def test_clock_division_of_dividers_beyond_those_tried() -> None:
+    ticks = 2.0 * (analog_discovery_3.DIVIDERS_TRIED + 10) + 1
+    division = clock_division(ticks=ticks, counter_max=1, divider_max=2**31)
+    assert division == ClockDivision(
+        divider=analog_discovery_3.DIVIDERS_TRIED + 11, low=1, high=1
+    )
+
+
+@pytest.mark.parametrize(
+    ("ticks", "counter_max", "divider_max", "match"),
+    [
+        (1.9, 2**15, 2**31, "1.9 clock ticks a scan: fewer than 2"),
+        (math.nan, 2**15, 2**31, "fewer than 2"),
+        (1e12, 10, 1000, "beyond a divider of 1000 and counts of 10"),
+        (7.0, 1, 3, "beyond a divider of 3"),
+    ],
+)
+def test_clock_division_refuses(
+    ticks: float, counter_max: int, divider_max: int, match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        clock_division(ticks=ticks, counter_max=counter_max, divider_max=divider_max)
+
+
+def scan_drive(**changes: Any) -> ScanDrive:
+    """1 kHz, 100 scans a period, at 100 kHz, with `changes`."""
+    base = ScanDrive(
+        sine_hz=1e3,
+        scan_hz=1e5,
+        division=ClockDivision(divider=1, low=500, high=500),
+        scans_per_period=100,
+    )
+    return dataclasses.replace(base, **changes)
+
+
+def test_scan_drive_mismatch() -> None:
+    assert scan_drive().mismatch == 0.0
+    assert scan_drive(sine_hz=1e3 * (1 + 1e-6)).mismatch == pytest.approx(1e-6)
+    scan_drive(sine_hz=1e3 * (1 + 0.5e-7)).check()
+    with pytest.raises(ValueError, match=r"-1e-06 from 100 scans .* beyond 1e-07"):
+        scan_drive(sine_hz=1e3 * (1 - 1e-6)).check()
+    scan_drive(sine_hz=1e3 * (1 - 1e-6)).check(limit=2e-6)
+
+
+STOP_SCAN_DRIVE = [
+    ("FDwfAnalogOutConfigure", (1, 0, 0)),
+    ("FDwfAnalogOutReset", (1, 0)),
+    ("FDwfAnalogOutConfigure", (1, 1, 0)),
+    ("FDwfAnalogOutReset", (1, 1)),
+    ("FDwfDigitalOutReset", (1,)),
+    ("FDwfDigitalOutConfigure", (1, 0)),
+]
+
+
+def test_start_scan_drive_arms_both_on_the_pc_trigger_and_triggers_once() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        sent = len(fake.applied)
+        drive = device.start_scan_drive(
+            frequency_hz=1e3, scans_per_period=100, amplitude_vpp=1.0, offset_v=0.25
+        )
+    assert drive == scan_drive()
+    assert fake.applied[sent : sent + len(STOP_SCAN_DRIVE)] == STOP_SCAN_DRIVE
+    assert fake.applied[sent + len(STOP_SCAN_DRIVE) :] == [
+        ("FDwfAnalogOutNodeEnableSet", (1, 0, 0, 1)),
+        ("FDwfAnalogOutNodeFunctionSet", (1, 0, 0, 1)),
+        ("FDwfAnalogOutNodeFrequencySet", (1, 0, 0, 1e3)),
+        ("FDwfAnalogOutNodeAmplitudeSet", (1, 0, 0, 0.5)),
+        ("FDwfAnalogOutNodeOffsetSet", (1, 0, 0, 0.25)),
+        ("FDwfAnalogOutNodeSymmetrySet", (1, 0, 0, 50.0)),
+        ("FDwfAnalogOutConfigure", (1, 0, 3)),
+        ("FDwfAnalogOutNodePhaseSet", (1, 0, 0, 0.0)),
+        ("FDwfAnalogOutTriggerSourceSet", (1, 0, TRIGGER_SOURCE_PC)),
+        ("FDwfAnalogOutConfigure", (1, 0, 1)),
+        ("FDwfDigitalOutEnableSet", (1, 0, 1)),
+        ("FDwfDigitalOutTypeSet", (1, 0, DIGITAL_OUT_TYPE_PULSE)),
+        ("FDwfDigitalOutDividerSet", (1, 0, 1)),
+        ("FDwfDigitalOutCounterSet", (1, 0, 500, 500)),
+        ("FDwfDigitalOutIdleSet", (1, 0, DIGITAL_OUT_IDLE_LOW)),
+        ("FDwfDigitalOutCounterInitSet", (1, 0, 1, 500)),
+        ("FDwfDigitalOutTriggerSourceSet", (1, TRIGGER_SOURCE_PC)),
+        ("FDwfDigitalOutConfigure", (1, 1)),
+        ("FDwfDeviceTriggerPC", (1,)),
+    ]
+    assert fake.calls.count("FDwfDeviceTriggerPC") == 1
+    assert fake.calls.index("FDwfAnalogOutNodeFrequencyGet") < fake.calls.index(
+        "FDwfDeviceTriggerPC"
+    )
+
+
+def test_start_scan_drive_with_antiphase_on_w2() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        device.start_scan_drive(
+            frequency_hz=1e3,
+            scans_per_period=100,
+            amplitude_vpp=2.0,
+            offset_v=0.5,
+            antiphase=True,
+            antiphase_offset_v=-0.5,
+            clock_pin=7,
+        )
+    applied = fake.applied
+    assert ("FDwfAnalogOutNodeOffsetSet", (1, 0, 0, 0.5)) in applied
+    assert ("FDwfAnalogOutNodeOffsetSet", (1, 1, 0, -0.5)) in applied
+    assert ("FDwfAnalogOutNodeAmplitudeSet", (1, 1, 0, 1.0)) in applied
+    assert ("FDwfAnalogOutNodeFrequencySet", (1, 1, 0, 1e3)) in applied
+    assert ("FDwfAnalogOutNodePhaseSet", (1, 1, 0, 180.0)) in applied
+    assert ("FDwfAnalogOutTriggerSourceSet", (1, 1, TRIGGER_SOURCE_PC)) in applied
+    w2_started = applied.index(("FDwfAnalogOutConfigure", (1, 1, 1)))
+    assert w2_started < applied.index(("FDwfDeviceTriggerPC", (1,)))
+    assert ("FDwfDigitalOutCounterInitSet", (1, 7, 1, 500)) in applied
+
+
+def test_start_scan_drive_reports_the_rates_made() -> None:
+    with opened(FakeDwf()) as device:
+        drive = device.start_scan_drive(
+            frequency_hz=3e3, scans_per_period=7, amplitude_vpp=1.0
+        )
+    # 100 MHz / 21 kHz is 4761.9 ticks a scan: 4762, low 2381 and high 2381.
+    assert drive.division == ClockDivision(divider=1, low=2381, high=2381)
+    assert drive.scan_hz == DIGITAL_OUT_HZ / 4762
+    assert drive.sine_hz == drive.scan_hz / 7
+    assert drive.mismatch == pytest.approx(0.0, abs=1e-15)
+
+
+def test_start_scan_drive_refuses_a_sine_off_its_scans_after_stopping() -> None:
+    fake = FakeDwf(frequency_scale=1 + 1e-6)
+    with opened(fake) as device:
+        with pytest.raises(ValueError, match="beyond 1e-07"):
+            device.start_scan_drive(
+                frequency_hz=1e3, scans_per_period=100, amplitude_vpp=1.0
+            )
+        assert fake.applied[-len(STOP_SCAN_DRIVE) :] == STOP_SCAN_DRIVE
+    assert "FDwfDeviceTriggerPC" not in fake.calls
+
+
+def test_start_scan_drive_takes_a_sine_within_its_scans() -> None:
+    fake = FakeDwf(frequency_scale=1 + 0.5e-7)
+    with opened(fake) as device:
+        drive = device.start_scan_drive(
+            frequency_hz=1e3, scans_per_period=100, amplitude_vpp=1.0
+        )
+    assert drive.mismatch == pytest.approx(0.5e-7)
+    assert fake.calls.count("FDwfDeviceTriggerPC") == 1
+
+
+@pytest.mark.parametrize(
+    ("changes", "match"),
+    [
+        ({"clock_pin": 16}, "DIO16: not DIO0 to DIO15"),
+        ({"scans_per_period": 0}, "0 scans a period"),
+        ({"frequency_hz": 0.0}, "frequency 0 Hz"),
+        ({"frequency_hz": 1e7, "scans_per_period": 10}, "fewer than 2"),
+        ({"amplitude_vpp": 10.5}, "amplitude"),
+        (
+            {"amplitude_vpp": 4.0, "antiphase": True, "antiphase_offset_v": 3.5},
+            "peaks beyond 5.0 V",
+        ),
+        ({"amplitude_vpp": 4.0, "load": Load.FIFTY}, "into 50 ohm"),
+    ],
+)
+def test_start_scan_drive_refuses_before_sending(
+    changes: dict[str, Any], match: str
+) -> None:
+    fake = FakeDwf()
+    arguments: dict[str, Any] = {
+        "frequency_hz": 1e3,
+        "scans_per_period": 100,
+        "amplitude_vpp": 1.0,
+    }
+    with opened(fake) as device:
+        sent = len(fake.applied)
+        with pytest.raises(ValueError, match=match):
+            device.start_scan_drive(**(arguments | changes))
+        assert len(fake.applied) == sent
+
+
+def test_stop_scan_drive_stops_each_wavegen_channel_then_the_clock() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        sent = len(fake.applied)
+        device.stop_scan_drive()
+    assert fake.applied[sent:] == STOP_SCAN_DRIVE

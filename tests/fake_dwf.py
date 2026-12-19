@@ -31,6 +31,15 @@ FUNC_NOISE = 6
 # outputs.
 PARAM_ON_CLOSE = 4
 ON_CLOSE_STOP = 1
+# The DigitalOut internal clock, Hz, and each line's divider and counter
+# ranges, least and most: assumed, not read from a device.
+DIGITAL_OUT_HZ = 100e6
+DIGITAL_OUT_DIVIDERS = (1, 2**31 - 1)
+DIGITAL_OUT_COUNTS = (0, 2**15)
+# TRIGSRC: the PC's.  DwfDigitalOutType: pulse.  DwfDigitalOutIdle: low.
+TRIGGER_SOURCE_PC = 1
+DIGITAL_OUT_TYPE_PULSE = 0
+DIGITAL_OUT_IDLE_LOW = 1
 # The setters and configures the fake takes and records, whatever their
 # arguments.
 APPLIED = (
@@ -67,6 +76,19 @@ APPLIED = (
     "FDwfDigitalIOOutputSet",
     "FDwfDigitalIOConfigure",
     "FDwfDigitalIOStatus",
+    "FDwfAnalogOutNodePhaseSet",
+    "FDwfAnalogOutTriggerSourceSet",
+    "FDwfAnalogOutReset",
+    "FDwfDigitalOutReset",
+    "FDwfDigitalOutConfigure",
+    "FDwfDigitalOutEnableSet",
+    "FDwfDigitalOutTypeSet",
+    "FDwfDigitalOutDividerSet",
+    "FDwfDigitalOutCounterSet",
+    "FDwfDigitalOutIdleSet",
+    "FDwfDigitalOutCounterInitSet",
+    "FDwfDigitalOutTriggerSourceSet",
+    "FDwfDeviceTriggerPC",
 )
 # The getters the fake takes, each answering what its setter last set for
 # the same channel and node, or else its value here.
@@ -113,6 +135,8 @@ class FakeDwf:
     polls: int = 0
     # The digital lines' levels where not driven, a bit each.
     dio_inputs: int = 0
+    # FDwfAnalogOutNodeFrequencyGet answers what was set times this.
+    frequency_scale: float = 1.0
 
     def __getattr__(self, name: str) -> Any:
         if name in GOTTEN:
@@ -138,10 +162,29 @@ class FakeDwf:
             for applied, given in self.applied:
                 if applied == setter and list(given[:-1]) == where:
                     value = given[-1]
+            if name == "FDwfAnalogOutNodeFrequencyGet":
+                value *= self.frequency_scale
             out.contents.value = value
             return 1
 
         return get
+
+    def FDwfDigitalOutInternalClockInfo(self, handle: int, hz: Any) -> int:
+        self.calls.append("FDwfDigitalOutInternalClockInfo")
+        hz.contents.value = DIGITAL_OUT_HZ
+        return 1
+
+    def _range(self, function: str, values: tuple[int, int], *out: Any) -> int:
+        self.calls.append(function)
+        least, most = out
+        least.contents.value, most.contents.value = values
+        return 1
+
+    def FDwfDigitalOutDividerInfo(self, handle: int, line: int, *out: Any) -> int:
+        return self._range("FDwfDigitalOutDividerInfo", DIGITAL_OUT_DIVIDERS, *out)
+
+    def FDwfDigitalOutCounterInfo(self, handle: int, line: int, *out: Any) -> int:
+        return self._range("FDwfDigitalOutCounterInfo", DIGITAL_OUT_COUNTS, *out)
 
     def FDwfAnalogIOChannelNodeStatus(
         self, handle: int, channel: int, node: int, value: Any

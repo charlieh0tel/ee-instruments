@@ -15,6 +15,9 @@ def test_the_constants_are_the_manual_s() -> None:
     assert (dwf.ANALOG_IO_NODE_ENABLE, dwf.ANALOG_IO_NODE_VOLTAGE) == (0, 1)
     assert dwf.DEVICE_PARAM_ON_CLOSE == fake_dwf.PARAM_ON_CLOSE
     assert dwf.ON_CLOSE_STOP == fake_dwf.ON_CLOSE_STOP
+    assert dwf.TRIGGER_SOURCE_PC == fake_dwf.TRIGGER_SOURCE_PC
+    assert dwf.DIGITAL_OUT_TYPE_PULSE == fake_dwf.DIGITAL_OUT_TYPE_PULSE
+    assert dwf.DIGITAL_OUT_IDLE_LOW == fake_dwf.DIGITAL_OUT_IDLE_LOW
     functions = ("DC", "SINE", "SQUARE", "TRIANGLE", "RAMP_UP", "NOISE")
     for name in functions:
         assert getattr(dwf, f"FUNC_{name}") == getattr(fake_dwf, f"FUNC_{name}")
@@ -29,6 +32,16 @@ def test_enumeration_reads_each_device() -> None:
     assert library.device_type(0) == (DISCOVERY3, 3)
     assert library.is_opened(0) is False
     assert library.version() == "3.25.1"
+
+
+def test_unsigneds_reads_an_info_function_s_range() -> None:
+    library = Dwf(FakeDwf())
+    assert library.unsigneds("FDwfDigitalOutCounterInfo", 1, 0) == (
+        fake_dwf.DIGITAL_OUT_COUNTS
+    )
+    assert library.unsigneds("FDwfDigitalOutDividerInfo", 1, 0) == (
+        fake_dwf.DIGITAL_OUT_DIVIDERS
+    )
 
 
 def test_open_and_close() -> None:
