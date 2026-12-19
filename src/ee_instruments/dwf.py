@@ -66,6 +66,10 @@ ANALOG_IO_POSITIVE = 0
 ANALOG_IO_NEGATIVE = 1
 ANALOG_IO_NODE_ENABLE = 0
 ANALOG_IO_NODE_VOLTAGE = 1
+# DwfParam: what a device does when it closes; and its value that stops
+# the outputs, keeping the device running.
+DEVICE_PARAM_ON_CLOSE = 4
+ON_CLOSE_STOP = 1
 
 
 class DwfError(RuntimeError):

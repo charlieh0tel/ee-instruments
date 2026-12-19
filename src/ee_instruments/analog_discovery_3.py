@@ -61,7 +61,8 @@ started or stopped; `set_output()` starts or stops it.  A stopped output
 sits at its waveform's first value: the offset for a sine, the high
 level for a square wave.  `waveform()` reads what the device has; the
 load is the one last set (the device has none), or high impedance.  The
-library stops the outputs when the device closes (DwfParamOnClose 1).
+library stops the outputs when the device closes: DwfParamOnClose is set
+to 1 (`ON_CLOSE_STOP`) when it opens.
 
 The supplies, V+ and V- (`Supply`), are set from 0.5 to 5 V and -5 to
 -0.5 V (`SUPPLY_RANGES_V`); each is turned on by `set_supply()` and
@@ -108,6 +109,7 @@ from ee_instruments.dwf import (
     CONFIGURE_START,
     CONFIGURE_STOP,
     DEVICE_ID_DISCOVERY3,
+    DEVICE_PARAM_ON_CLOSE,
     FUNC_DC,
     FUNC_NOISE,
     FUNC_RAMP_UP,
@@ -115,6 +117,7 @@ from ee_instruments.dwf import (
     FUNC_SQUARE,
     FUNC_TRIANGLE,
     NODE_CARRIER,
+    ON_CLOSE_STOP,
     SLOPE_EITHER,
     SLOPE_FALL,
     SLOPE_RISE,
@@ -404,6 +407,9 @@ class AnalogDiscovery3:
         self._handle = self.dwf.open(self.device.index)
         self._inputs = {}
         self.dwf.apply("FDwfDeviceAutoConfigureSet", self._handle, 0)
+        self.dwf.apply(
+            "FDwfDeviceParamSet", self._handle, DEVICE_PARAM_ON_CLOSE, ON_CLOSE_STOP
+        )
         return self
 
     @property

@@ -93,6 +93,9 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
 
 ## Not tried
 
+- FDwfDeviceParamSet of DwfParamOnClose 1 when the device opens: the
+  value read before the driver set it was already 1.
+
 - A supply under load, and its current or power limit.
 
 - A wavegen output into 50 ohm, and its 30 mA limit: no load was

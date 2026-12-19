@@ -27,10 +27,15 @@ FUNC_TRIANGLE = 3
 FUNC_RAMP_UP = 4
 FUNC_RAMP_DOWN = 5
 FUNC_NOISE = 6
+# DwfParam: what a device does on close; its value that stops the
+# outputs.
+PARAM_ON_CLOSE = 4
+ON_CLOSE_STOP = 1
 # The setters and configures the fake takes and records, whatever their
 # arguments.
 APPLIED = (
     "FDwfDeviceAutoConfigureSet",
+    "FDwfDeviceParamSet",
     "FDwfAnalogInReset",
     "FDwfAnalogInConfigure",
     "FDwfAnalogInChannelEnableSet",
