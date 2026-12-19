@@ -25,9 +25,10 @@ SMU's own choice (`TRIGger:SOURce AINT`) once per point, starts it
 source stays in its sweep mode until `set_source()`, and `measure()`
 measures in it.
 
-`INITiate` turns the output on if it is off, as `OUTPut:ON:AUTO`, on
-after `*RST`, has it; the driver leaves that setting as it is, and the
-output-off settings (`OUTPut:OFF:AUTO`, `OUTPut:OFF:MODE`).
+`INITiate` and `MEASure?` (so `sweep()` and `measure()`) turn the output
+on if it is off, as `OUTPut:ON:AUTO`, on after `*RST`, has it; the driver
+leaves that setting as it is, and the output-off settings
+(`OUTPut:OFF:AUTO`, `OUTPut:OFF:MODE`).
 
 A limit is checked against the measurement's range only, as the
 reference gives (`SENSe:CURRent:PROTection`); the output's DC envelope,
