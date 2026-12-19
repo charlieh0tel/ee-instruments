@@ -12,6 +12,9 @@ is one in which each setting is valid with those before it:
 - auto range first, as the 100 kohm and 1 Mohm ranges are not available
   at 100 kHz, nor the 100 mohm range below 315 mV, and a level set below
   315 mV on the 100 mohm range moves the range to 1 ohm;
+- the cable length before the frequency, as a cable length moves a
+  frequency it does not have to one it has, and a frequency is refused at
+  a cable length that lacks it;
 - the sensor function before the two parameters' formats, which the meter
   refuses unless they suit the function (manual, `CALCulate1:FORMat`);
 - the frequency, the level and the measurement time;
@@ -40,8 +43,11 @@ data and the LOAD reference.  The meter stores a reference part of
 magnitude below `LOAD_REFERENCE_MIN_OHM`, zero included, as that minimum,
 and queues no error.
 
+Correction data is taken at the cable length set; take it again after
+changing the cable length.
+
 Not here: the comparator, DC bias, the contact check, averaging, the
-trigger delay, the cable length, the level monitor and the data buffers.
+trigger delay, the level monitor and the data buffers.
 
 # Testing
 
@@ -75,6 +81,10 @@ LEVEL_RANGE_V = (0.02, 1.0)
 LEVEL_STEP_V = 0.005
 # How far from a step a level may be, as a fraction of a step.
 LEVEL_STEP_TOLERANCE = 1e-6
+# The cable lengths the phase is corrected for, m (`CALibration:CABLe`),
+# and the highest frequency each has, Hz.
+CABLE_LENGTHS_M = (0, 1, 2, 4)
+MAX_FREQUENCY_HZ_BY_CABLE_M = {0: 100e3, 1: 100e3, 2: 20e3, 4: 1e3}
 # The measurement ranges, ohms.
 RANGES_OHM = (0.1, 1.0, 10.0, 100.0, 1e3, 10e3, 100e3, 1e6)
 # The 100 mohm range needs a level of at least this, V.
@@ -213,6 +223,8 @@ class Settings:
     # A held range, ohms; None for auto range.
     range_ohm: float | None = None
     measurement_time: MeasurementTime = MeasurementTime.MEDIUM
+    # The test cable's length, m: one of CABLE_LENGTHS_M.
+    cable_length_m: int = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -251,6 +263,7 @@ FREQUENCY_HZ = Parameter(header="SOUR:FREQ", codec=FLOAT)
 LEVEL_V = Parameter(header="SOUR:VOLT", codec=FLOAT)
 AUTO_RANGE = Parameter(header="SENS:FIMP:RANG:AUTO", codec=BOOL)
 RANGE_OHM = Parameter(header="SENS:FIMP:RANG", codec=FLOAT)
+CABLE_LENGTH_M = Parameter(header="CAL:CABL", codec=INT)
 MEASUREMENT_TIME = Parameter(
     header="SENS:FIMP:APER", codec=Codec(_format_time, _parse_time)
 )
@@ -294,11 +307,22 @@ def check_load_reference(impedance_ohm: complex) -> None:
 
 
 def check_settings(settings: Settings) -> None:
-    """Raises ValueError for a frequency, level or range the meter does not
-    have, or a range not available at the frequency or level."""
+    """Raises ValueError for a frequency, level, range or cable length the
+    meter does not have, a frequency not available at the cable length, or
+    a range not available at the frequency or level."""
     if settings.frequency_hz not in FREQUENCIES_HZ:
         raise ValueError(
             f"frequency {settings.frequency_hz} Hz: one of {FREQUENCIES_HZ}"
+        )
+    if settings.cable_length_m not in CABLE_LENGTHS_M:
+        raise ValueError(
+            f"cable length {settings.cable_length_m} m: one of {CABLE_LENGTHS_M}"
+        )
+    max_frequency_hz = MAX_FREQUENCY_HZ_BY_CABLE_M[settings.cable_length_m]
+    if settings.frequency_hz > max_frequency_hz:
+        raise ValueError(
+            f"frequency {settings.frequency_hz} Hz: at most {max_frequency_hz} Hz"
+            f" with a {settings.cable_length_m} m cable"
         )
     check_range("level", settings.level_v, LEVEL_RANGE_V, unit="V")
     steps = settings.level_v / LEVEL_STEP_V
@@ -330,6 +354,7 @@ def settings_commands(settings: Settings) -> list[str]:
     mode = settings.mode.value
     commands = [
         AUTO_RANGE.command(True),
+        CABLE_LENGTH_M.command(settings.cable_length_m),
         SENSOR_FUNCTION.command(mode.function),
         PRIMARY.command(mode.primary),
         SECONDARY.command(mode.secondary),
@@ -380,6 +405,7 @@ class HP4263B(ScpiInstrument):
             level_v=self.get(LEVEL_V),
             range_ohm=None if self.get(AUTO_RANGE) else self.get(RANGE_OHM),
             measurement_time=self.get(MEASUREMENT_TIME),
+            cable_length_m=self.get(CABLE_LENGTH_M),
         )
 
     def measure(self, *, timeout_s: float = MEASURE_TIMEOUT_S) -> Reading:

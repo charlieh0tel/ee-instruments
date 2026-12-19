@@ -48,6 +48,7 @@ def sent(resource: FakeResource, start: int) -> list[str]:
 def test_settings_commands_auto_range() -> None:
     assert settings_commands(Settings(mode=Mode.CS_RS, frequency_hz=100.0)) == [
         "SENS:FIMP:RANG:AUTO ON",
+        "CAL:CABL 0",
         "SENS:FUNC 'FIMPedance'",
         "CALC1:FORM CS",
         "CALC2:FORM REAL",
@@ -69,6 +70,7 @@ def test_settings_commands_hold_the_range_last() -> None:
     )
     assert commands == [
         "SENS:FIMP:RANG:AUTO ON",
+        "CAL:CABL 0",
         "SENS:FUNC 'FIMPedance'",
         "CALC1:FORM MLINear",
         "CALC2:FORM PHASe",
@@ -83,9 +85,9 @@ def test_settings_commands_hold_the_range_last() -> None:
 @pytest.mark.parametrize("mode", list(Mode))
 def test_each_mode_puts_the_function_before_the_formats(mode: Mode) -> None:
     commands = settings_commands(Settings(mode=mode))
-    assert commands[1].startswith("SENS:FUNC '")
-    assert commands[2].startswith("CALC1:FORM ")
-    assert commands[3].startswith("CALC2:FORM ")
+    assert commands[2].startswith("SENS:FUNC '")
+    assert commands[3].startswith("CALC1:FORM ")
+    assert commands[4].startswith("CALC2:FORM ")
 
 
 def test_the_defaults_are_the_reset_state() -> None:
@@ -95,12 +97,16 @@ def test_the_defaults_are_the_reset_state() -> None:
         level_v=1.0,
         range_ohm=None,
         measurement_time=MeasurementTime.MEDIUM,
+        cable_length_m=0,
     )
 
 
 @pytest.mark.parametrize(
     "settings",
     [
+        Settings(cable_length_m=1, frequency_hz=100e3),
+        Settings(cable_length_m=2, frequency_hz=20e3),
+        Settings(cable_length_m=4, frequency_hz=1e3),
         Settings(frequency_hz=100.0, level_v=0.02),
         Settings(frequency_hz=120.0, level_v=1.0),
         Settings(frequency_hz=20e3, level_v=0.315, range_ohm=0.1),
@@ -124,6 +130,9 @@ def test_check_settings_takes(settings: Settings) -> None:
         (Settings(level_v=0.31, range_ohm=0.1), "at least 0.315 V"),
         (Settings(frequency_hz=100e3, range_ohm=100e3), "not available at"),
         (Settings(frequency_hz=100e3, range_ohm=1e6), "not available at"),
+        (Settings(cable_length_m=3), "cable length 3 m: one of"),
+        (Settings(cable_length_m=2, frequency_hz=100e3), "with a 2 m cable"),
+        (Settings(cable_length_m=4, frequency_hz=10e3), "with a 4 m cable"),
     ],
 )
 def test_check_settings_refuses(settings: Settings, message: str) -> None:
@@ -166,6 +175,7 @@ def test_set_settings_raises_an_error_the_meter_queues() -> None:
             level_v=0.5,
             range_ohm=0.1,
             measurement_time=MeasurementTime.SHORT,
+            cable_length_m=2,
         ),
         *(Settings(mode=mode) for mode in Mode),
     ],
@@ -188,9 +198,10 @@ def test_settings_reads_the_meters_answers() -> None:
             "SENS:FIMP:RANG:AUTO?": "0",
             "SENS:FIMP:RANG?": "+1.00000E+05",
             "SENS:FIMP:APER?": "+6.50000E-02",
+            "CAL:CABL?": "+1",
         }
     )
-    assert instrument.settings() == Settings(range_ohm=100e3)
+    assert instrument.settings() == Settings(range_ohm=100e3, cable_length_m=1)
 
 
 def test_settings_refuses_a_mode_it_lacks() -> None:
