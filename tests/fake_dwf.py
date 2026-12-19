@@ -58,6 +58,10 @@ APPLIED = (
     "FDwfAnalogIOEnableSet",
     "FDwfAnalogIOConfigure",
     "FDwfAnalogIOStatus",
+    "FDwfDigitalIOOutputEnableSet",
+    "FDwfDigitalIOOutputSet",
+    "FDwfDigitalIOConfigure",
+    "FDwfDigitalIOStatus",
 )
 # The getters the fake takes, each answering what its setter last set for
 # the same channel and node, or else its value here.
@@ -102,6 +106,8 @@ class FakeDwf:
     # DONE; None, never DONE.
     armed_polls: int | None = 0
     polls: int = 0
+    # The digital lines' levels where not driven, a bit each.
+    dio_inputs: int = 0
 
     def __getattr__(self, name: str) -> Any:
         if name in GOTTEN:
@@ -146,6 +152,18 @@ class FakeDwf:
             ):
                 reading = given[3] - 1e-3
         value.contents.value = reading
+        return 1
+
+    def FDwfDigitalIOInputStatus(self, handle: int, read: Any) -> int:
+        """The lines driven high; `dio_inputs` for the rest."""
+        self.calls.append("FDwfDigitalIOInputStatus")
+        enabled = high = 0
+        for applied, given in self.applied:
+            if applied == "FDwfDigitalIOOutputEnableSet":
+                enabled = given[1]
+            elif applied == "FDwfDigitalIOOutputSet":
+                high = given[1]
+        read.contents.value = (high & enabled) | (self.dio_inputs & ~enabled)
         return 1
 
     def FDwfAnalogInStatus(self, handle: int, read_data: int, state: Any) -> int:

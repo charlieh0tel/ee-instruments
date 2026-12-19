@@ -59,8 +59,8 @@ to check is in `docs/testing/<module>.md`.
   ([below](#agilent-82357-usbgpib-adapter))
 - **analog_discovery_3** -- Digilent Analog Discovery 3, by the WaveForms
   library (`dwf`): the scope, one record at a time; the wavegen, W1 and
-  W2, each a `FunctionGenerator`; and the supplies, V+ and V-; command
-  `analog_discovery_3`
+  W2, each a `FunctionGenerator`; the supplies, V+ and V-; and the
+  digital I/O lines, static; command `analog_discovery_3`
 - **calibration_file** -- a network analyzer's saved calibration, as a JSON
   file
 - **calibration_kit** -- a calibration kit definition, read from a TOML file

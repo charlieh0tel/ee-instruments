@@ -549,3 +549,38 @@ def test_supply_voltage_reads_the_status() -> None:
         voltage = device.supply_voltage(supply=Supply.POSITIVE)
     assert voltage == pytest.approx(3.299)
     assert fake.calls[-3:-1] == ["FDwfAnalogIOStatus", "FDwfAnalogIOChannelNodeStatus"]
+
+
+def test_set_dio_drives_the_lines_given() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        sent = len(fake.applied)
+        device.set_dio(levels={0: True, 3: False, 15: True})
+        device.set_dio(levels={})
+    assert fake.applied[sent:] == [
+        ("FDwfDigitalIOOutputEnableSet", (1, 0x8009)),
+        ("FDwfDigitalIOOutputSet", (1, 0x8001)),
+        ("FDwfDigitalIOConfigure", (1,)),
+        ("FDwfDigitalIOOutputEnableSet", (1, 0)),
+        ("FDwfDigitalIOOutputSet", (1, 0)),
+        ("FDwfDigitalIOConfigure", (1,)),
+    ]
+
+
+@pytest.mark.parametrize("line", [-1, 16])
+def test_set_dio_refuses_a_line_the_device_lacks(line: int) -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        sent = len(fake.applied)
+        with pytest.raises(ValueError, match=f"DIO{line}: not DIO0 to DIO15"):
+            device.set_dio(levels={0: True, line: True})
+        assert len(fake.applied) == sent
+
+
+def test_dio_reads_every_line() -> None:
+    fake = FakeDwf(dio_inputs=0b1000_0000_0000_0110)
+    with opened(fake) as device:
+        device.set_dio(levels={0: True, 1: False})
+        levels = device.dio()
+    assert list(levels) == list(range(16))
+    assert {line for line, high in levels.items() if high} == {0, 2, 15}
