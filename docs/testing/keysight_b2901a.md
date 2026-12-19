@@ -1,21 +1,28 @@
 # keysight_b2901a
 
-Not tried on an SMU.  The commands and ranges are the B2900 Series SCPI
-command reference's, B2910-90030, edition 8.
+Tried on a B2901A, serial MY51140768, firmware 3.4.2011.5100, with the
+output open.  The commands and ranges are the B2900 Series SCPI command
+reference's, B2910-90030, edition 8.
+
+## Checked
+
+- Opening by HiSLIP (`::hislip0::INSTR`) and by VXI-11 (`::INSTR`):
+  `identity()`, `source()` and `output()` answer, no error queued.
+- `bench/keysight_b2901a.py` runs: 1 V at a 1 mA limit read back,
+  measured as 0.999998 V and 0.17 nA, and a 0 V to 1 V sweep in 5 points,
+  each point at its level.
+- `measure()` with the output off turns it on (`MEASure?` under
+  `OUTPut:ON:AUTO`).
+- After `sweep()` the voltage mode is `SWE` and the output stays on;
+  `set_source()` sets it back to `FIX`.
+- A 1 uA current source at a 2 V limit, open: measures 2.0 V, no error.
+- With the output off, 20 V at a 3 A limit, 200 V at 1 A and 5 V at
+  3.03 A are each accepted and read back as set, with no error queued.
 
 ## To check
 
-- `bench/keysight_b2901a.py`, into an open output or 1 kohm or more.
-- Opening by HiSLIP (`::hislip0::INSTR`) and by VXI-11 (`::inst0::INSTR`):
-  the device clear, and that the output and the source stay as they were.
-- `set_source()` and `source()` of a voltage and of a current source, each
-  read back as set with no error queued, at the ranges' ends.
-- What the SMU does with a limit outside its DC envelope, such as 20 V at
-  a 3 A limit, which the driver does not check.
-- `set_output()` and `output()`.
-- `measure()` with the output on into a known resistor, and with it off:
-  whether `MEASure?` turns the output on, as `INITiate` and `READ?` do
-  under `OUTPut:ON:AUTO`.
-- `sweep()`: the points against the levels set, the timeout on a long
-  sweep, and the output's state and level after it.
+- `measure()` into a known resistor.
+- What the SMU does with the output on at a level and limit outside its
+  DC envelope, such as 20 V at a 3 A limit.
+- The timeout of a long sweep.
 - `MAX_SWEEP_POINTS` (2500) against the unit's license and firmware.
