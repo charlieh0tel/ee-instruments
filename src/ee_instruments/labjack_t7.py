@@ -79,12 +79,15 @@ https://support.labjack.com/docs/3-2-4-low-level-stream-t-series-datasheet
 https://support.labjack.com/docs/3-2-stream-mode-t-series-datasheet
 (resolution index 0 to 8, 0 being 1; the high resolution ADC does not
 stream; analog inputs cannot be read by command while a stream runs,
-other registers can) and `STREAM_SCAN_RATE_LIMITS_HZ`'s.  It:
+other registers can).  `LabJackT7.scan_rate_limit_hz()` gives LabJack's
+Table A.1.7 rate for a scan list, as data.  It:
 
 - stops a stream left running, and logs it;
 - reads each channel's range (AIN#_RANGE), and the calibration;
-- refuses a scan rate above Table A.1.7's for the scan list's highest
-  gain, its resolution index and its number of channels;
+- leaves the scan rate to the device: one too fast for the scan list
+  is reported in the stream's first packet as ScanOverlap (status
+  2942); LabJack's Table A.1.7 is lower than what a T7-Pro ran (see
+  docs/testing/labjack_t7.md);
 - writes the stream's settings, data to Ethernet (STREAM_AUTO_TARGET 1)
   and auto-recovery on, with the data connection on port 702 open, and
   STREAM_ENABLE last.
@@ -136,7 +139,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
 from types import TracebackType
-from typing import Protocol, Self
+from typing import ClassVar, Protocol, Self
 
 from ee_instruments import cli, memory_dump, units
 from ee_instruments.labjack_t7_modbus import ModbusBackend, discover
@@ -257,46 +260,6 @@ STREAM_SETTLING_LIMITS_US = (0.0, 4400.0)
 PACKET_PERIOD_S = 0.1
 # The device error a stop of a stream not running gets.
 STREAM_NOT_RUNNING = 2620
-# Table A.1.7, T7 Stream: the most scans a second, by resolution index
-# (0 is 1) and range, for 1, 2, 4 and 8 channels in the scan list; None
-# is not supported.  A scan list of other sizes takes the next column up;
-# above 8 channels, the 8-channel column's sample rate is shared.
-# https://support.labjack.com/docs/a-1-1-stream-data-rates-t-series-datasheet
-STREAM_RATE_CHANNELS = (1, 2, 4, 8)
-STREAM_SCAN_RATE_LIMITS_HZ: dict[tuple[int, float], tuple[float | None, ...]] = {
-    (1, 10.0): (100e3, 50e3, 25e3, 12.5e3),
-    (1, 1.0): (100e3, 4.1e3, 1.4e3, 585),
-    (1, 0.1): (100e3, 850, 315, 120),
-    (1, 0.01): (100e3, None, None, None),
-    (2, 10.0): (48e3, 19.8e3, 9.0e3, 4.0e3),
-    (2, 1.0): (48e3, 3.6e3, 1.3e3, 550),
-    (2, 0.1): (48e3, 400, None, None),
-    (2, 0.01): (48e3, None, None, None),
-    (3, 10.0): (22e3, 9.9e3, 4.5e3, 2.4e3),
-    (3, 1.0): (22e3, 1.4e3, 500, 225),
-    (3, 0.1): (22e3, None, None, None),
-    (3, 0.01): (22e3, None, None, None),
-    (4, 10.0): (11e3, 4.9e3, 2.2e3, 1.3e3),
-    (4, 1.0): (11e3, 1.3e3, 45, None),
-    (4, 0.1): (11e3, None, None, None),
-    (4, 0.01): (11e3, None, None, None),
-    (5, 10.0): (5500, 2.2e3, 990, 630),
-    (5, 1.0): (5500, 630, 23, None),
-    (5, 0.1): (5500, None, None, None),
-    (5, 0.01): (5500, None, None, None),
-    (6, 10.0): (2500, 1.3e3, 630, 315),
-    (6, 1.0): (2500, 320, None, None),
-    (6, 0.1): (2500, None, None, None),
-    (6, 0.01): (2500, None, None, None),
-    (7, 10.0): (1200, 650, 315, None),
-    (7, 1.0): (1200, 220, None, None),
-    (7, 0.1): (1200, None, None, None),
-    (7, 0.01): (1200, None, None, None),
-    (8, 10.0): (600, 315, None, None),
-    (8, 1.0): (600, 200, None, None),
-    (8, 0.1): (600, None, None, None),
-    (8, 0.01): (600, None, None, None),
-}
 # Table A.1.8, T7 interchannel delay: the time between samples in a scan,
 # us, by resolution index and range (the scan list's highest gain, whose
 # settling the device gives every channel); None is not supported.  At
@@ -510,7 +473,7 @@ class StreamConfig:
     clock); and the longest read() waits for a packet, s (None: a
     packet's time plus REQUEST_MARGIN_S on the internal clock, no limit
     on an external one).  On an external clock, `scan_rate_hz` is the fastest rate the
-    clock will give: it is checked against Table A.1.7, it sizes packets
+    clock will give: it sizes packets
     and it is written to STREAM_SCANRATE_HZ, which LJM's guide says has
     no effect on the hardware then."""
 
@@ -529,27 +492,6 @@ class StreamConfig:
             return self.samples_per_packet
         wanted = round(self.scan_rate_hz * len(self.channels) * PACKET_PERIOD_S)
         return max(1, min(MAX_SAMPLES_PER_PACKET, wanted))
-
-
-def scan_rate_limit_hz(
-    *, channels: int, resolution_index: int, range: AinRange
-) -> float:
-    """Table A.1.7's most scans a second for a scan list of `channels`
-    channels whose highest gain is `range`'s.  Raises ValueError for one
-    the table has as not supported."""
-    index = resolution_index or DEFAULT_STREAM_RESOLUTION_INDEX
-    row = STREAM_SCAN_RATE_LIMITS_HZ[(index, range.value)]
-    column = next(
-        (at for at, most in enumerate(STREAM_RATE_CHANNELS) if channels <= most),
-        len(STREAM_RATE_CHANNELS) - 1,
-    )
-    limit = row[column]
-    if limit is None:
-        raise ValueError(
-            f"{channels} channels at +-{formatted(DataType.FLOAT32, range.value)} V,"
-            f" resolution index {index}: not supported in stream"
-        )
-    return limit * min(1.0, STREAM_RATE_CHANNELS[-1] / channels)
 
 
 def sample_offsets_us(
@@ -739,6 +681,77 @@ class LabJackT7:
     """A T7 through `backend`.  Use as a context manager, which closes
     the backend."""
 
+    # Table A.1.7, T7 Stream: the most scans a second, by resolution index
+    # (0 is 1) and range, for 1, 2, 4 and 8 channels in the scan list; None
+    # is not supported.  A scan list of other sizes takes the next column
+    # up; above 8 channels, the 8-channel column's sample rate is shared.
+    # Data only, not enforced: a T7-Pro ran faster, and the device reports
+    # a rate too fast for its scan list as ScanOverlap.
+    # https://support.labjack.com/docs/a-1-1-stream-data-rates-t-series-datasheet
+    STREAM_RATE_CHANNELS: ClassVar[tuple[int, ...]] = (1, 2, 4, 8)
+    STREAM_SCAN_RATE_LIMITS_HZ: ClassVar[
+        dict[tuple[int, float], tuple[float | None, ...]]
+    ] = {
+        (1, 10.0): (100e3, 50e3, 25e3, 12.5e3),
+        (1, 1.0): (100e3, 4.1e3, 1.4e3, 585),
+        (1, 0.1): (100e3, 850, 315, 120),
+        (1, 0.01): (100e3, None, None, None),
+        (2, 10.0): (48e3, 19.8e3, 9.0e3, 4.0e3),
+        (2, 1.0): (48e3, 3.6e3, 1.3e3, 550),
+        (2, 0.1): (48e3, 400, None, None),
+        (2, 0.01): (48e3, None, None, None),
+        (3, 10.0): (22e3, 9.9e3, 4.5e3, 2.4e3),
+        (3, 1.0): (22e3, 1.4e3, 500, 225),
+        (3, 0.1): (22e3, None, None, None),
+        (3, 0.01): (22e3, None, None, None),
+        (4, 10.0): (11e3, 4.9e3, 2.2e3, 1.3e3),
+        (4, 1.0): (11e3, 1.3e3, 45, None),
+        (4, 0.1): (11e3, None, None, None),
+        (4, 0.01): (11e3, None, None, None),
+        (5, 10.0): (5500, 2.2e3, 990, 630),
+        (5, 1.0): (5500, 630, 23, None),
+        (5, 0.1): (5500, None, None, None),
+        (5, 0.01): (5500, None, None, None),
+        (6, 10.0): (2500, 1.3e3, 630, 315),
+        (6, 1.0): (2500, 320, None, None),
+        (6, 0.1): (2500, None, None, None),
+        (6, 0.01): (2500, None, None, None),
+        (7, 10.0): (1200, 650, 315, None),
+        (7, 1.0): (1200, 220, None, None),
+        (7, 0.1): (1200, None, None, None),
+        (7, 0.01): (1200, None, None, None),
+        (8, 10.0): (600, 315, None, None),
+        (8, 1.0): (600, 200, None, None),
+        (8, 0.1): (600, None, None, None),
+        (8, 0.01): (600, None, None, None),
+    }
+
+    @classmethod
+    def scan_rate_limit_hz(
+        cls, *, channels: int, resolution_index: int, range: AinRange
+    ) -> float:
+        """Table A.1.7's most scans a second for a scan list of `channels`
+        channels whose highest gain is `range`'s.  Raises ValueError for one
+        the table has as not supported."""
+        index = resolution_index or DEFAULT_STREAM_RESOLUTION_INDEX
+        row = cls.STREAM_SCAN_RATE_LIMITS_HZ[(index, range.value)]
+        column = next(
+            (
+                at
+                for at, most in enumerate(cls.STREAM_RATE_CHANNELS)
+                if channels <= most
+            ),
+            len(cls.STREAM_RATE_CHANNELS) - 1,
+        )
+        limit = row[column]
+        if limit is None:
+            span = formatted(DataType.FLOAT32, range.value)
+            raise ValueError(
+                f"{channels} channels at +-{span} V,"
+                f" resolution index {index}: not supported in stream"
+            )
+        return limit * min(1.0, cls.STREAM_RATE_CHANNELS[-1] / channels)
+
     def __init__(self, backend: Backend) -> None:
         self.backend = backend
         self._identity: Identity | None = None
@@ -880,7 +893,7 @@ class LabJackT7:
     def start_stream(self, config: StreamConfig) -> Stream:
         """Starts the stream `config` gives, on the internal clock.  Raises
         ValueError, before the stream is set up, for settings the device
-        would refuse or Table A.1.7 does not allow."""
+        would refuse."""
         channels = config.channels
         units.check_range(
             "scan list", len(channels), (1, MAX_SCAN_LIST), unit="channels"
@@ -917,18 +930,6 @@ class LabJackT7:
             strict=True,
         ):
             ranges.append(AinRange.read(value, channel=channel))
-        highest_gain = min(ranges, key=lambda each: each.value)
-        limit = scan_rate_limit_hz(
-            channels=len(channels),
-            resolution_index=config.resolution_index,
-            range=highest_gain,
-        )
-        if config.scan_rate_hz > limit:
-            raise ValueError(
-                f"scan rate {config.scan_rate_hz} Hz: above {limit} Hz, Table"
-                f" A.1.7's for {len(channels)} channels at"
-                f" +-{formatted(DataType.FLOAT32, highest_gain.value)} V"
-            )
         calibration = self.calibration()
         by_range = dict(zip(AinRange, calibration.high_speed, strict=True))
         writes: list[tuple[Register, float]] = [

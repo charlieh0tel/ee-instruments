@@ -66,11 +66,13 @@ the LAN by Ethernet, by Modbus TCP.
     SPC high from 0.6, 202.6 and 404.4 us: every channel settles about
     200 us when one is at +-1 V.
 - AIN0 at +-10 V and AIN1 to AIN4 at +-1 V, single-ended, stream
-  resolution index 0, the driver's Table A.1.7 limit (585 scans/s)
-  patched out: 1169 and 1200 scans/s ran 20 s without a gap, 1210 and
+  resolution index 0 (Table A.1.7 has 585 scans/s): 1169 and 1200 scans/s ran 20 s without a gap, 1210 and
   1220 ran 2 s; 1230, 1260 and 1300 gave ScanOverlap before scan 0.  A
   scan of 813 to 820 us: 4 x 202 us, the first channel not settled.
   STREAM_SETTLING_US read 199.5 after.
+  With no rate check in the driver: `stream 0 1 2 3 4 --rate 1169`, 3 s
+  without a gap; `--rate 1300` printed "stream: scan overlap before
+  scan 0", exit 1, STREAM_ENABLE 0 after.
 
 ## Worth knowing
 
@@ -137,8 +139,8 @@ Internal clock, AIN0 (open) and AIN15 (ground), by `start_stream()`.
 - STREAM_ENABLE written 1 by hand before a start: the start logged it,
   stopped it and streamed.  `stream-stop` printed `stopped`, then `no
   stream was running` (error 2620, STREAM_NOT_RUNNING).
-- Refused before anything was written: 50001 scans/s on 2 channels at
-  +-10 V, and resolution index 9.  The device itself started 50001
+- Refused before anything was written: resolution index 9.  The device
+  itself started 50001
   scans/s on 2 channels (its rate read 50251) and 5000 scans/s on 2
   channels at +-1 V, whose first packet had status 2942; it refused
   100000 on 2 channels (2608), 513 samples a packet (2618), 2 channels
@@ -159,7 +161,6 @@ The scan list AIN0-1, AIN2-3 (+-1 V), AIN4-5, AIN6-7, AIN8-9 (+-0.1 V),
 AIN10-11 (+-10 V), each differential, and AIN12 single-ended (+-10 V):
 seven channels, set by `configure_ain()` (each its own range and
 negative channel), streamed on the internal clock, resolution index 0.
-Rates above the driver's limit were run with its check patched out.
 
 - The stream settles every channel alike.  With STREAM_SETTLING_US 0
   (automatic), it read back 9.5 us for lists at +-10 V, 199.5 us with a
@@ -171,10 +172,10 @@ Rates above the driver's limit were run with its check patched out.
     (ScanOverlap) in every packet; a scan of about 6.0 ms, 6 x 1.0 ms;
   - AIN4 and AIN6 alone: 1000 scans/s ran, 1100 overlapped;
   - 500 us: 320 scans/s ran, 340 overlapped; about 3.0 ms, 6 x 0.5 ms.
-- The driver's limit for this list is Table A.1.7's at +-0.1 V, 8
-  channels: 120 scans/s at resolution index 0 or 1; at 2 and up, 7
-  channels at +-0.1 V are not supported.  300 scans/s is refused, with
-  any settling.  The table assumes the device's automatic settling.
+- Table A.1.7 has, for this list, its +-0.1 V, 8-channel rate: 120
+  scans/s at resolution index 0 or 1; at 2 and up, 7 channels at
+  +-0.1 V are not supported.  The table assumes the device's automatic
+  settling.  165 scans/s ran.
 - Table A.1.8 (same page as A.1.7) gives the interchannel delay, the
   time between samples in a scan, for the highest gain: at resolution
   index 1, 15 us at +-10 V (8 us above 60k samples/s), 210 us at +-1 V,
