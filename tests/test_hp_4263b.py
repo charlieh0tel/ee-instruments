@@ -8,15 +8,21 @@ from fake_scpi import (
 )
 
 from ee_instruments.hp_4263b import (
+    COLLECT,
     HP4263B,
+    LOAD_REFERENCE_MAX_OHM,
     TRIGGER_QUERY,
     TRIGGER_SETUP,
+    CorrectionMethod,
     MeasurementTime,
     Mode,
     Reading,
     Settings,
+    Standard,
     Status,
+    check_load_reference,
     check_settings,
+    parse_pair,
     parse_reading,
     settings_commands,
 )
@@ -273,3 +279,112 @@ def test_measure_raises_an_error_the_meter_queues() -> None:
     with pytest.raises(ScpiError):
         instrument.measure()
     assert TRIGGER_QUERY not in resource.written
+
+
+@pytest.mark.parametrize("method", list(CorrectionMethod))
+def test_correction_method_reads_what_was_set(method: CorrectionMethod) -> None:
+    instrument, resource = meter()
+    start = len(resource.written)
+    instrument.set_correction_method(method=method)
+    assert sent(resource, start) == [f"SENS:CORR:COLL:METH {method}"]
+    assert instrument.correction_method() is method
+
+
+def test_correction_method_reads_the_meters_answer() -> None:
+    instrument, resource = meter()
+    resource.answers["SENS:CORR:COLL:METH?"] = "REFL3"
+    assert instrument.correction_method() is CorrectionMethod.OPEN_SHORT_LOAD
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_correction_reads_what_was_set(on: bool) -> None:
+    instrument, resource = meter()
+    start = len(resource.written)
+    instrument.set_correction(on=on)
+    assert sent(resource, start) == [f"SENS:CORR {'ON' if on else 'OFF'}"]
+    assert instrument.correction() is on
+
+
+def test_load_reference_sends_resistance_then_reactance() -> None:
+    instrument, resource = meter()
+    start = len(resource.written)
+    instrument.set_load_reference(impedance_ohm=complex(100.0, -1e3))
+    assert sent(resource, start) == ["SENS:CORR:CKIT:STAN3 100.0,-1000.0"]
+
+
+def test_load_reference_reads_the_meters_answer() -> None:
+    instrument, resource = meter()
+    resource.answers["SENS:CORR:CKIT:STAN3?"] = "-5.00000E+01,-1.00000E+03"
+    assert instrument.load_reference() == complex(-50.0, -1e3)
+
+
+@pytest.mark.parametrize(
+    "impedance_ohm",
+    [0j, complex(LOAD_REFERENCE_MAX_OHM, -LOAD_REFERENCE_MAX_OHM), complex(1.0, 0)],
+)
+def test_check_load_reference_takes(impedance_ohm: complex) -> None:
+    check_load_reference(impedance_ohm)
+
+
+@pytest.mark.parametrize(
+    ("impedance_ohm", "message"),
+    [
+        (complex(2e9, 0), "resistance 2000000000.0 ohm"),
+        (complex(0, -2e9), "reactance -2000000000.0 ohm"),
+    ],
+)
+def test_check_load_reference_refuses(impedance_ohm: complex, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        check_load_reference(impedance_ohm)
+
+
+def test_set_load_reference_sends_nothing_it_refuses() -> None:
+    instrument, resource = meter()
+    start = len(resource.written)
+    with pytest.raises(ValueError):
+        instrument.set_load_reference(impedance_ohm=complex(2e9, 0))
+    assert resource.written[start:] == []
+
+
+@pytest.mark.parametrize("standard", list(Standard))
+def test_collect_measures_the_standard_and_waits(standard: Standard) -> None:
+    instrument, resource = meter()
+    start = len(resource.written)
+    instrument.collect(standard=standard)
+    assert resource.written[start:] == [f"{COLLECT} {standard}", *CHECKED]
+
+
+def test_collect_raises_an_error_the_meter_queues() -> None:
+    instrument, resource = meter()
+    resource.refused.add(COLLECT)
+    with pytest.raises(ScpiError, match="SENS:CORR:COLL STAN1 refused"):
+        instrument.collect(standard=Standard.OPEN)
+
+
+def test_collect_settles_when_it_is_not_done() -> None:
+    instrument, resource = meter()
+    # The standard is never measured: nothing answers *OPC?.
+    resource.silent.add("*OPC?")
+    clears = resource.clears
+    with pytest.raises(TimeoutError):
+        instrument.collect(standard=Standard.SHORT, timeout_s=1.0)
+    assert resource.clears == clears + 1
+
+
+def test_correction_data_reads_the_standards_numbers() -> None:
+    instrument, resource = meter()
+    resource.answers["SENS:CORR:DATA? STAN2"] = "+1.50000E-03,+2.00000E-04"
+    assert instrument.correction_data(standard=Standard.SHORT) == complex(1.5e-3, 2e-4)
+
+
+def test_correction_data_refuses_an_answer_that_is_not_two_numbers() -> None:
+    instrument, resource = meter()
+    resource.answers["SENS:CORR:DATA? STAN1"] = "+1.0E+00"
+    with pytest.raises(ValueError, match=r"SENS:CORR:DATA\? STAN1 answered"):
+        instrument.correction_data(standard=Standard.OPEN)
+
+
+@pytest.mark.parametrize("answer", ["1", "1,2,3", "x,1"])
+def test_parse_pair_refuses(answer: str) -> None:
+    with pytest.raises(ValueError):
+        parse_pair(answer)
