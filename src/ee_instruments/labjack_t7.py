@@ -891,9 +891,10 @@ class LabJackT7:
         return True
 
     def start_stream(self, config: StreamConfig) -> Stream:
-        """Starts the stream `config` gives, on the internal clock.  Raises
-        ValueError, before the stream is set up, for settings the device
-        would refuse."""
+        """Starts the stream `config` gives: on the internal clock, or with
+        `config.clock_divisor`, on the external clock on CIO3, a scan every
+        `clock_divisor` pulses.  Raises ValueError, before the stream is set
+        up, for settings the device would refuse."""
         channels = config.channels
         units.check_range(
             "scan list", len(channels), (1, MAX_SCAN_LIST), unit="channels"
