@@ -11,8 +11,11 @@ device's.  The ctypes types the library takes are given explicitly: a
 float as a C double, a DwfState as an unsigned char.
 
 An instrument's functions are called by name with `apply()` (each `int`
-passed as a C int, each `float` as a C double), `state()` (the DwfState a
-status function gives) and `doubles()` (an array of doubles filled).  The
+passed as a C int, each `float` as a C double; an unsigned int or a byte
+is passed the same, the library taking its low bits), `integer()`,
+`double()` and `unsigneds()` (what a getter or an Info function writes),
+`state()` (the DwfState a status function gives) and `doubles()` (an
+array of doubles filled).  The
 device functions (enumerate, open, close) have methods of their own.
 
 The library is WaveForms' own: install WaveForms, which has it; nothing
@@ -33,8 +36,10 @@ ERROR_MESSAGE_LENGTH = 512
 ENUM_FILTER_ALL = 0
 # A device's DEVID, as FDwfEnumDeviceType gives it.
 DEVICE_ID_DISCOVERY3 = 10
-# TRIGSRC: none, and the Analog In trigger detector.
+# TRIGSRC: none, the PC's (FDwfDeviceTriggerPC), and the Analog In
+# trigger detector.
 TRIGGER_SOURCE_NONE = 0
+TRIGGER_SOURCE_PC = 1
 TRIGGER_SOURCE_ANALOG_IN = 2
 # TRIGTYPE: an edge.
 TRIGGER_TYPE_EDGE = 0
@@ -66,6 +71,11 @@ ANALOG_IO_POSITIVE = 0
 ANALOG_IO_NEGATIVE = 1
 ANALOG_IO_NODE_ENABLE = 0
 ANALOG_IO_NODE_VOLTAGE = 1
+# DwfDigitalOutType: a pulse, the internal clock divided by the divider
+# and by the low and high counts.
+DIGITAL_OUT_TYPE_PULSE = 0
+# DwfDigitalOutIdle: low while not running.
+DIGITAL_OUT_IDLE_LOW = 1
 # DwfParam: what a device does when it closes; and its value that stops
 # the outputs, keeping the device running.
 DEVICE_PARAM_ON_CLOSE = 4
@@ -126,6 +136,18 @@ class Dwf:
         value = ctypes.c_double()
         self._call(function, *map(_argument, arguments), ctypes.pointer(value))
         return value.value
+
+    def unsigneds(self, function: str, *arguments: int | float) -> tuple[int, int]:
+        """The two unsigned ints a function writes, after `arguments`: an
+        Info function's least and most."""
+        least, most = ctypes.c_uint(), ctypes.c_uint()
+        self._call(
+            function,
+            *map(_argument, arguments),
+            ctypes.pointer(least),
+            ctypes.pointer(most),
+        )
+        return least.value, most.value
 
     def state(self, function: str, *arguments: int | float) -> int:
         """A status function's DwfState."""

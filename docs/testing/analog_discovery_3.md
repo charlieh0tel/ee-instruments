@@ -93,6 +93,14 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
 
 ## Not tried
 
+- The scan drive (`start_scan_drive()`, `stop_scan_drive()`): the
+  clock on a DIO line, its phase against W1, W2 in antiphase, and the
+  sine frequency read back; tested only against the fake.  The
+  DigitalOut limits it reads (FDwfDigitalOutInternalClockInfo,
+  FDwfDigitalOutDividerInfo, FDwfDigitalOutCounterInfo) have not been
+  read from an Analog Discovery 3; the fake's (100 MHz, divider 1 to
+  2^31 - 1, counts 0 to 32768) are assumed values.
+
 - FDwfDeviceParamSet of DwfParamOnClose 1 when the device opens: the
   value read before the driver set it was already 1.
 
