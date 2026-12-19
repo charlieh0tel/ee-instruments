@@ -96,8 +96,8 @@ to check is in `docs/testing/<module>.md`.
 - **hp_53132a** -- HP 53132A counter as a time-interval counter, by SCPI
 - **hp_436a** -- HP 436A power meter, by HP-IB program codes
 - **hp_4263b** -- HP/Agilent 4263B LCR meter, by SCPI: measurement
-  parameter pair, test frequency and level, range and measurement time,
-  a triggered reading of both parameters and its status, and
+  parameter pair, test frequency and level, range, measurement time and
+  cable length, a triggered reading of both parameters and its status, and
   open/short/load correction
 - **hp_5334** -- HP 5334A and 5334B counters, by HP-IB program codes; command
   `hp_5334`
