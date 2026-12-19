@@ -51,6 +51,7 @@ DRIVERS = [
     "hp_8753a",
     "hp_e3631a",
     "keithley_2015",
+    "keysight_33500b",
     "keysight_53230a",
     "keysight_mso",
     "rs_smb100a",
