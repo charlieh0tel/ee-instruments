@@ -54,6 +54,7 @@ DRIVERS = [
     "keithley_2015",
     "keysight_33500b",
     "keysight_53230a",
+    "keysight_b2901a",
     "keysight_mso",
     "rs_smb100a",
     "tiny_gtc",
