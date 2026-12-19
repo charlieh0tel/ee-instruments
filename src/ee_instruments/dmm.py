@@ -27,6 +27,7 @@ from ee_instruments.scpi import (
     Parameter,
     ScpiInstrument,
     keyword,
+    readings,
     same_keyword,
 )
 from ee_instruments.units import check_range
@@ -91,11 +92,6 @@ class Terminals(StrEnum):
 
     FRONT = "FRONt"
     REAR = "REAR"
-
-
-def readings(answer: str) -> list[float]:
-    """READ? or FETCh?'s comma-separated readings."""
-    return [float(reading) for reading in answer.split(",")]
 
 
 def _quoted(function: Function) -> str:

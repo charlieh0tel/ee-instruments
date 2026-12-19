@@ -325,6 +325,16 @@ def keyword(enum: type[E]) -> Codec[E]:
     return Codec(format, parse)
 
 
+def readings(answer: str) -> list[float]:
+    """A measurement query's comma-separated numbers (READ?, FETCh?)."""
+    return [float(reading) for reading in answer.split(",")]
+
+
+def reading(value: float) -> float | None:
+    """A reading, or None for INFINITY or more: no reading."""
+    return None if value >= INFINITY else value
+
+
 def definite_block(data: bytes) -> bytes:
     """`data` as an IEEE 488.2 definite-length arbitrary block: `#`, the
     count of the length's digits, the length, then the bytes."""

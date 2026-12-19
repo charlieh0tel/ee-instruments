@@ -39,11 +39,12 @@ from ee_instruments.cli import add_resource_argument, print_errors, print_identi
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
-    INFINITY,
     INT,
     Parameter,
     ScpiInstrument,
     keyword,
+    reading,
+    readings,
 )
 from ee_instruments.units import SI_EPILOG, arguments, si_number
 
@@ -226,11 +227,6 @@ class CounterState:
     usb_log: bool
 
 
-def reading(value: float) -> float | None:
-    """A reading, or None for 9.91e37, no reading."""
-    return None if value >= INFINITY else value
-
-
 def _check_counter(c: int) -> None:
     if c not in COUNTERS:
         raise ValueError(f"counter {c} not one of {COUNTERS}")
@@ -317,7 +313,7 @@ class TinyGtc(ScpiInstrument):
         except TimeoutError:
             self.flush()
             raise
-        return [reading(float(value)) for value in answer.split(",")]
+        return [reading(value) for value in readings(answer)]
 
     def set_lock(self, lock: Lock) -> None:
         """A switch to or from the REF input takes effect 2 to 3 s later."""

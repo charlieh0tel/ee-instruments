@@ -23,6 +23,7 @@ from ee_instruments.scpi import (
     BOOL,
     FLOAT,
     FLUSH_LIMIT_S,
+    INFINITY,
     INT,
     MAX_ERRORS,
     MAX_STALE,
@@ -36,6 +37,8 @@ from ee_instruments.scpi import (
     definite_block,
     keyword,
     on_off,
+    reading,
+    readings,
     resource_manager,
     same_boolean,
     same_keyword,
@@ -864,3 +867,22 @@ def test_a_definite_block_gives_its_length_s_digits_then_its_length(
 ) -> None:
     data = bytes(range(256)) * (size // 256) + bytes(size % 256)
     assert definite_block(data) == header + data
+
+
+def test_readings_are_the_comma_separated_numbers() -> None:
+    assert readings("+1.5E+00,-2.0E-03,+9.91E+37") == [1.5, -2e-3, 9.91e37]
+
+
+def test_readings_raise_for_what_is_no_number() -> None:
+    with pytest.raises(ValueError):
+        readings("1.0,x")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(1.5, 1.5), (-INFINITY, -INFINITY), (INFINITY, None), (9.91e37, None)],
+)
+def test_a_reading_of_infinity_or_more_is_none(
+    value: float, expected: float | None
+) -> None:
+    assert reading(value) == expected
