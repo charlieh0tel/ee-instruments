@@ -378,6 +378,39 @@ In `agilent/`.
   5991-1103EN.pdf            "InfiniiVision 4000 X-Series Oscilloscopes"
                              data sheet, 5991-1103EN, January 7, 2025.
                              SHA-256 262c7f1dd90c02656ea70f90a5f443e79586fbdc8fc91e25d6a245088ba9d988.
+  33500-90901.pdf            "Keysight Trueform Series Operating and
+                             Service Guide" (33500B and 33600A series),
+                             English and French, manual part number
+                             33500-90901, edition 8, August 2026,
+                             Keysight asset 9018-03714.  SCPI commands
+                             for the 33500B series.
+                             SHA-256 f30d075dce773fdc405feb5873dff372ac1f4e0fc0580e5ced1f036ea50f1ada.
+  5991-0692EN.pdf            "Keysight Technologies 33500B Series
+                             Waveform Generators Data Sheet", 5991-0692EN,
+                             November 10, 2015.
+                             SHA-256 eb4106bf73b879af17041b73250d5045058f69e26d3d9e6d0b23a4f21ac53f5b.
+  5991-0757EN.pdf            "Keysight 33500B Series Waveform
+                             Generators", two-page overview, 5991-0757EN,
+                             November 1, 2019.
+                             SHA-256 1040a64a12bacbe01d72999aa7eec157931263219158c01482c1411bc1ea3b91.
+  5992-3310EN.pdf            "Adding DC Offsets to a Function Generator's
+                             Output", white paper 5992-3310EN, September
+                             18, 2018.
+                             SHA-256 b1e15cf13e81c6c7fbd780398758de512196332b1d00492e54f7b3a5279d732e.
+  3125-1383EN.pdf            "Arbitrary Waveform Generation Using
+                             Keysight Trueform Waveform Generators",
+                             application note 3125-1383.EN, October 5,
+                             2026.
+                             SHA-256 c3450fee12908d71002946a531bd8d9f4bdb58667aad49115decb17050a19956.
+  3125-1387EN.pdf            "Couple or Synchronize Two Signals on a
+                             Waveform Generator", application note
+                             3125-1387.EN, May 25, 2026.
+                             SHA-256 622115dc8a102fe188db35cc2a0542114e35fe91761f399937a2ffe872c8c0a1.
+  3125-1359EN.pdf            "High-Integrity Signal Simulation with
+                             Keysight Trueform Waveform Generators",
+                             application note 3125-1359.EN, October 5,
+                             2026.
+                             SHA-256 e9a9c41a55f3cee4e83249454852bb7317cf9527080a7fab33a354c7816f9f7d.
 
 Keithley
 --------
