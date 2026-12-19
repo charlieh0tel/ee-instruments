@@ -5,6 +5,7 @@ command reference's, B2910-90030, edition 8.
 
 ## To check
 
+- `bench/keysight_b2901a.py`, into an open output or 1 kohm or more.
 - Opening by HiSLIP (`::hislip0::INSTR`) and by VXI-11 (`::inst0::INSTR`):
   the device clear, and that the output and the source stay as they were.
 - `set_source()` and `source()` of a voltage and of a current source, each
