@@ -33,6 +33,7 @@ from ee_instruments.scpi import (
     ScpiError,
     ScpiInstrument,
     SettingsMismatch,
+    definite_block,
     keyword,
     on_off,
     resource_manager,
@@ -853,3 +854,13 @@ def test_a_clear_that_fails_otherwise_raises() -> None:
 
     with pytest.raises(pyvisa.errors.VisaIOError):
         ScpiInstrument(FakeManager(Broken()), RESOURCE).open()
+
+
+@pytest.mark.parametrize(
+    ("size", "header"), [(0, b"#10"), (9, b"#19"), (10, b"#210"), (123456, b"#6123456")]
+)
+def test_a_definite_block_gives_its_length_s_digits_then_its_length(
+    size: int, header: bytes
+) -> None:
+    data = bytes(range(256)) * (size // 256) + bytes(size % 256)
+    assert definite_block(data) == header + data

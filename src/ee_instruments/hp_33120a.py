@@ -76,6 +76,7 @@ from ee_instruments.scpi import (
     Codec,
     Parameter,
     ScpiInstrument,
+    definite_block,
     keyword,
 )
 from ee_instruments.units import check_range
@@ -212,9 +213,8 @@ def arbitrary_message(points: Sequence[float]) -> bytes:
     for index, point in enumerate(points):
         check_range(f"point {index}", point, (-1.0, 1.0))
     data = struct.pack(f">{len(points)}h", *(round(p * DAC_PEAK) for p in points))
-    size = str(len(data))
-    header = f"DATA:DAC {VOLATILE}, #{len(size)}{size}"
-    return header.encode("ascii") + data + TERMINATION
+    header = f"DATA:DAC {VOLATILE}, ".encode("ascii")
+    return header + definite_block(data) + TERMINATION
 
 
 def _name(name: str) -> str:
