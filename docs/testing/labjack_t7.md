@@ -48,6 +48,19 @@ the LAN by Ethernet, by Modbus TCP.
     During a stream, 1 and 3 V read 1.0125 and 3.0160 V; the stream
     lost no scan.
   - `write-fio 0 high` read high on DIO0, `low` low, twice each.
+  - Timing within a scan: W1 also on AIN2 and AIN3, the AD3's scope
+    channel 2 on SPC; AIN0, AIN2 and AIN3 single-ended, the scan list in
+    that order, stream resolution index 1.  A sine's fitted phase lag
+    behind AIN0, over 2 pi times its frequency, is the channel's offset
+    in the scan.  All at +-10 V, 2 V peak to peak at 50 Hz, 1000
+    scans/s: AIN2 0.21 degrees (11.7 us), AIN3 0.43 (23.9 us), twice.
+    SPC is high (3.27 V) through a stream and low between conversions:
+    low at 0 to 0.5 us, high to 6.2, low to 12.4, high to 18.1, low to
+    24.3, high to 30.1, low to 30.6; three conversions 11.9 us apart.
+    AIN3 at +-0.1 V, the others +-10 V, 150 mV peak to peak at 5 Hz, 100
+    scans/s: AIN2 1.76 degrees (0.978 ms), AIN3 3.56 (1.978 ms); SPC
+    high from 0.6, 1002.6 and 2004.4 us, each about 5.7 us: every
+    channel settles about 1 ms when one is at +-0.1 V.
 
 ## Worth knowing
 
@@ -217,13 +230,6 @@ Not tried on the device; sources as given.
 - Several T7s answering discovery, and a network that drops the
   broadcast.
 - A level against a meter better than W1's +-10 mV: none was on AIN0.
-- Timing within a scan, from the screw terminals: a sine on AIN0, AIN2
-  and AIN3 single-ended, +-10 V, the scan list in that order.  Fit each
-  channel's phase; its lag behind the first channel over 2 pi times
-  the frequency is that channel's offset in the scan.  Repeat with one
-  channel at +-0.1 V, which settles every channel about 1 ms.  A scope
-  on SPC shows each sample's start and end
-  (https://support.labjack.com/docs/3-2-1-stream-timing-t-series-datasheet).
 - DAC1.
 - A stream on an external clock on CIO3 (STREAM_CLOCK_SOURCE 2): CIO3 is
   on the DB15, not the screw terminals; only the fake has run it.  With
