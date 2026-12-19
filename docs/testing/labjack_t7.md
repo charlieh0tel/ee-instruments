@@ -198,33 +198,47 @@ Not tried on the device; sources as given.
 - WiFi and USB.
 - Several T7s answering discovery, and a network that drops the
   broadcast.
-- An input with a known voltage on it.  To try, with a function
-  generator into one differential pair, AIN4 (+) and AIN5 (-), and the
-  stream clock into CIO3, GND common:
-  1. A sine, 50 mV amplitude (100 mV peak to peak), 10 Hz, on the
-     external clock at 100 scans/s (100 pulses a second into CIO3,
-     3.3 V logic, started after the stream), AIN4-5 at +-0.1 V:
-     `labjack_t7 --host HOST configure-ain 4 --range 0.1 --negative 5`,
+- An input with a known voltage on it.  To try, from the screw
+  terminals only (AIN0 to AIN3, DAC0, DAC1, FIO0 to FIO3, SPC, GND),
+  with an Analog Discovery 3 (`analog_discovery_3`) as source and meter,
+  GND common: W1 into AIN0, AIN2 and AIN3; AIN1 to GND, so AIN0-1 is a
+  differential pair with its negative side grounded.  W1 is set within
+  +-10 mV +-0.5 percent (AD3 datasheet), far coarser than the T7: a
+  level is checked against a meter on AIN0, or else only to W1's
+  accuracy; frequency, shape and noise against W1 itself.
+  1. A sine, 50 mV amplitude (100 mV peak to peak), 10 Hz, at 100
+     scans/s on the internal clock, AIN0-1 at +-0.1 V:
+     `labjack_t7 --host HOST configure-ain 0 --range 0.1 --negative 1`,
      then
-     `labjack_t7 --host HOST stream 4 --rate 100 --external-clock 1 --scans 1000 > sine.csv`.
-     Pass: 1000 scans, numbered without gaps; drop scan 0; a sine fit
-     gives 50 mV +-0.5 mV amplitude, 10 Hz to the clock's accuracy,
-     offset within +-0.5 mV.  The first clock pulse may give no scan.
-  2. The same on the internal clock: `stream 4 --rate 100 --scans 1000`.
-  3. DC, 50 mV, then 0 V (the pair shorted) at +-0.1 V: mean within
-     +-0.1 mV of the source, a standard deviation under 0.05 mV.
-  4. At +-10 V (`configure-ain 4 --range 10 --negative 5`): DC 5 V,
-     mean within +-5 mV; a sine of 5 V amplitude, fit within +-10 mV.
-  5. Timing within a scan: the same sine, 1 V amplitude at 50 Hz, on
-     AIN0 to AIN12 single-ended, +-10 V, the scan list in that order.
-     Fit each channel's phase; its lag behind the first channel over
+     `labjack_t7 --host HOST stream 0 --rate 100 --scans 1000 > sine.csv`.
+     Pass: 1000 scans, numbered without gaps; a sine fit gives 10 Hz,
+     the amplitude and offset W1 has to its accuracy.
+  2. DC, 50 mV, then W1 off and the pair at 0 V, at +-0.1 V: mean within
+     +-0.1 mV of the meter (0 V: of 0), a standard deviation under
+     0.05 mV.
+  3. At +-10 V (`configure-ain 0 --range 10 --negative 1`): DC 4 V, mean
+     within +-5 mV of the meter; a sine of 4 V amplitude (W1 is +-5 V at
+     most), fit within +-10 mV of W1's.
+  4. Timing within a scan: a sine, 1 V amplitude at 50 Hz, on AIN0, AIN2
+     and AIN3 single-ended, +-10 V, the scan list in that order.  Fit
+     each channel's phase; its lag behind the first channel over
      2 pi 50 Hz is that channel's offset in the scan.  Repeat with one
-     channel at +-0.1 V, which settles every channel about 1 ms.  A scope on SPC shows each sample's start and end
+     channel at +-0.1 V, which settles every channel about 1 ms.  The
+     AD3's scope channel 2 on SPC shows each sample's start and end
      (https://support.labjack.com/docs/3-2-1-stream-timing-t-series-datasheet).
-- A stream on an external clock on CIO3 (STREAM_CLOCK_SOURCE 2): it needs
-  wiring; only the fake has run it.
+  5. DAC0 into the AD3's scope channel 1: `write-dac DAC0 V` at 0, 1.25,
+     2.5 and 5 V, each within the scope's accuracy; then during a
+     stream.
+  6. FIO0 into the AD3's DIO0: `write-fio FIO0 high` reads high on DIO0,
+     `low` low.
+- A stream on an external clock on CIO3 (STREAM_CLOCK_SOURCE 2): CIO3 is
+  on the DB15, not the screw terminals; only the fake has run it.  With
+  a DB15 breakout: the sine of step 1 at 100 scans/s on the external
+  clock, 100 pulses a second into CIO3, 3.3 V logic, started after the
+  stream (`stream 0 --rate 100 --external-clock 1 --scans 1000`); drop
+  scan 0, since the first pulse may give no scan.
 - `aligned()` over several devices' streams: there is one T7.
-- `write_dac()` and `write-dac`, alone or during a stream: only the fake
-  has run them; what DAC0 and DAC1 are wired to is not known.
-- `write_fio()` and `write-fio`: only the fake has run them, for the same
-  reason; FIO0 was not read either, since a read makes it an input.
+- `write_dac()` and `write-dac`, alone or during a stream, and
+  `write_fio()` and `write-fio`: only the fake has run them (steps 5
+  and 6 above); FIO0 was not read either, since a read makes it an
+  input.
