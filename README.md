@@ -83,7 +83,8 @@ to check is in `docs/testing/<module>.md`.
 - **dwf** -- Digilent's WaveForms library (libdwf) by ctypes, the functions
   used, each raising `DwfError` when it fails
 - **firmware_update** -- a Keysight instrument's firmware updated from its
-  `.upd` file over SCPI, as Keysight's utility does; command
+  `.upd` file over SCPI, or a USB drive prepared for its front-panel
+  update, as Keysight's utility does; command
   `firmware_update`
 - **function_generator** -- `FunctionGenerator`, the interface of the function
   generators
@@ -340,7 +341,13 @@ help says.
   it (`DIAG:UPD:STOP`) and locks the instrument again.  An instrument
   that takes the files by FTP is refused:
   `uv run firmware_update --resource TCPIP::generator.example::5025::SOCKET
-  33500.upd`
+  33500.upd`.
+  `--usb DIR`, in place of `--resource`, sends nothing: it writes what the
+  utility's `Prepare a USB drive` does under `DIR`, a USB drive's root,
+  for the instrument's front-panel update: a folder for the family
+  (`335xx`, `336xxA`, `DAQ970A`, `34461A`, or a 53200A counter's model)
+  holding `Nk.bin`, the image decompressed, and `build.xml`, the
+  description: `uv run firmware_update --usb /media/usb 33500.upd`
 
 ### Agilent 82357 USB/GPIB adapter
 

@@ -14,5 +14,9 @@ updated it from 3.03-1.19-2.00-52-00 to 5.03-1.19-2.00-58-00.
 
 ## To check
 
+- `--usb`, untried on hardware: a 33512B's front-panel update from a
+  drive holding `335xx/Nk.bin` and `335xx/build.xml`.  The layout is from
+  the utility's code (Keysight.FirmwareUpdate.dll 1.0.31), not a drive it
+  prepared.
 - The FTP path, for an instrument whose `DIAG:UPD:DIR?` names a
   temporary directory.

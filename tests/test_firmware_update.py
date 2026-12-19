@@ -17,6 +17,8 @@ from ee_instruments.firmware_update import (
     Updatable,
     UpdateError,
     parse_update,
+    usb_folder,
+    write_usb,
 )
 from ee_instruments.scpi import definite_block
 
@@ -349,3 +351,85 @@ def test_main_prints_the_file_the_identity_and_each_stage(
         *STAGES,
         "restarting",
     ]
+
+
+def test_a_usb_drive_gets_the_family_folder_with_the_image_then_the_description(
+    tmp_path: Path,
+) -> None:
+    update = parse_update(upd())
+    (tmp_path / "335xx").mkdir()
+    (tmp_path / "335xx" / "Nk.bin").write_bytes(b"old")
+    assert write_usb(update, tmp_path) == [
+        tmp_path / "335xx" / "Nk.bin",
+        tmp_path / "335xx" / "build.xml",
+    ]
+    assert (tmp_path / "335xx" / "Nk.bin").read_bytes() == IMAGE
+    assert (tmp_path / "335xx" / "build.xml").read_bytes() == description(IMAGE)
+    assert sorted(p.name for p in tmp_path.rglob("*")) == [
+        "335xx",
+        "Nk.bin",
+        "build.xml",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("models", "folder"),
+    [
+        (("33521A", "33522A"), "335xx"),
+        (("33622A",), "336xxA"),
+        (("DAQ973A",), "DAQ970A"),
+        (("34470A",), "34461A"),
+        (("X", "34465A"), "34461A"),
+        (("53220A", "53230A"), "53220A"),
+        (("X", "53230A"), "X"),
+    ],
+)
+def test_the_usb_folder_is_the_familys_or_a_counters_first_model(
+    models: tuple[str, ...], folder: str
+) -> None:
+    assert usb_folder(parse_update(upd(text=description(IMAGE, models)))) == folder
+
+
+def test_a_model_without_a_front_panel_update_is_refused(tmp_path: Path) -> None:
+    update = parse_update(upd(text=description(IMAGE, ("N6705C",))))
+    with pytest.raises(ValueError, match="no front-panel update for N6705C"):
+        write_usb(update, tmp_path)
+    assert not any(tmp_path.iterdir())
+
+
+def test_main_with_usb_writes_the_drive_and_sends_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def refuse(cls: type[Updatable], name: str) -> Updatable:
+        raise AssertionError(f"opened {name}")
+
+    monkeypatch.setattr(Updatable, "at", classmethod(refuse))
+    path = tmp_path / "fw.upd"
+    path.write_bytes(upd())
+    drive = tmp_path / "drive"
+    drive.mkdir()
+    assert firmware_update.main(["--usb", str(drive), str(path)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"{path}: 05.03B for 33511B, 33512B",
+        f"wrote {drive / '335xx' / 'Nk.bin'}",
+        f"wrote {drive / '335xx' / 'build.xml'}",
+    ]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["fw.upd"],
+        ["--resource", RESOURCE, "--usb", "drive", "fw.upd"],
+        ["--usb", "drive", "--code", "1234", "fw.upd"],
+    ],
+)
+def test_main_takes_one_of_a_resource_and_usb_and_no_code_with_usb(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as raised:
+        firmware_update.main(argv)
+    assert raised.value.code == 2
+    assert "error:" in capsys.readouterr().err
