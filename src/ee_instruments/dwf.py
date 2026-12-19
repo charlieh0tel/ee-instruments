@@ -60,6 +60,12 @@ FUNC_NOISE = 6
 CONFIGURE_STOP = 0
 CONFIGURE_START = 1
 CONFIGURE_APPLY = 3
+# The Analog Discovery 3's AnalogIO channels: the supplies, V+ and V-;
+# and a supply's nodes, its enable and its voltage.
+ANALOG_IO_POSITIVE = 0
+ANALOG_IO_NEGATIVE = 1
+ANALOG_IO_NODE_ENABLE = 0
+ANALOG_IO_NODE_VOLTAGE = 1
 
 
 class DwfError(RuntimeError):

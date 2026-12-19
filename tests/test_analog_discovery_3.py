@@ -16,6 +16,7 @@ from ee_instruments.analog_discovery_3 import (
     EdgeTrigger,
     Listed,
     Slope,
+    Supply,
     chosen,
     connect,
     listed,
@@ -488,3 +489,63 @@ def test_waveform_of_a_function_not_a_function_generator_s() -> None:
         fake.applied.append(("FDwfAnalogOutNodeFunctionSet", (1, 0, 0, FUNC_RAMP_DOWN)))
         with pytest.raises(ValueError, match="function 5"):
             device.wavegen(channel=1).waveform()
+
+
+def test_set_supply() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        sent = len(fake.applied)
+        device.set_supply(supply=Supply.NEGATIVE, voltage_v=-2.5, on=True)
+        device.set_supply(supply=Supply.POSITIVE, voltage_v=5.0, on=False)
+    assert fake.applied[sent:] == [
+        ("FDwfAnalogIOChannelNodeSet", (1, 1, 1, -2.5)),
+        ("FDwfAnalogIOChannelNodeSet", (1, 1, 0, 1.0)),
+        ("FDwfAnalogIOConfigure", (1,)),
+        ("FDwfAnalogIOChannelNodeSet", (1, 0, 1, 5.0)),
+        ("FDwfAnalogIOChannelNodeSet", (1, 0, 0, 0.0)),
+        ("FDwfAnalogIOConfigure", (1,)),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("supply", "voltage_v"),
+    [
+        (Supply.POSITIVE, 0.4),
+        (Supply.POSITIVE, 5.1),
+        (Supply.POSITIVE, -1.0),
+        (Supply.NEGATIVE, -0.4),
+        (Supply.NEGATIVE, -5.1),
+        (Supply.NEGATIVE, 1.0),
+    ],
+)
+def test_a_supply_voltage_beyond_the_supply_s_is_refused_before_sending(
+    supply: Supply, voltage_v: float
+) -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        sent = len(fake.applied)
+        with pytest.raises(ValueError, match=f"{supply.name.lower()} supply"):
+            device.set_supply(supply=supply, voltage_v=voltage_v, on=True)
+        assert len(fake.applied) == sent
+
+
+def test_set_supplies_on() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        device.set_supplies_on(True)
+        device.set_supplies_on(False)
+    assert fake.applied[-4:] == [
+        ("FDwfAnalogIOEnableSet", (1, 1)),
+        ("FDwfAnalogIOConfigure", (1,)),
+        ("FDwfAnalogIOEnableSet", (1, 0)),
+        ("FDwfAnalogIOConfigure", (1,)),
+    ]
+
+
+def test_supply_voltage_reads_the_status() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        device.set_supply(supply=Supply.POSITIVE, voltage_v=3.3, on=True)
+        voltage = device.supply_voltage(supply=Supply.POSITIVE)
+    assert voltage == pytest.approx(3.299)
+    assert fake.calls[-3:-1] == ["FDwfAnalogIOStatus", "FDwfAnalogIOChannelNodeStatus"]

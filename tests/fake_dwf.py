@@ -54,6 +54,10 @@ APPLIED = (
     "FDwfAnalogOutNodeAmplitudeSet",
     "FDwfAnalogOutNodeOffsetSet",
     "FDwfAnalogOutNodeSymmetrySet",
+    "FDwfAnalogIOChannelNodeSet",
+    "FDwfAnalogIOEnableSet",
+    "FDwfAnalogIOConfigure",
+    "FDwfAnalogIOStatus",
 )
 # The getters the fake takes, each answering what its setter last set for
 # the same channel and node, or else its value here.
@@ -127,6 +131,22 @@ class FakeDwf:
             return 1
 
         return get
+
+    def FDwfAnalogIOChannelNodeStatus(
+        self, handle: int, channel: int, node: int, value: Any
+    ) -> int:
+        """What the node was last set to, 1 mV low; 0 V if never."""
+        self.calls.append("FDwfAnalogIOChannelNodeStatus")
+        reading = 0.0
+        for applied, given in self.applied:
+            if applied == "FDwfAnalogIOChannelNodeSet" and given[:3] == (
+                handle,
+                channel,
+                node,
+            ):
+                reading = given[3] - 1e-3
+        value.contents.value = reading
+        return 1
 
     def FDwfAnalogInStatus(self, handle: int, read_data: int, state: Any) -> int:
         self.calls.append("FDwfAnalogInStatus")
