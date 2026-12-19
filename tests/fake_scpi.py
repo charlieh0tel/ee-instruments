@@ -95,7 +95,8 @@ class FakeResource:
 
     `late` is output that arrives after a device clear, as a reply to a query
     that timed out can.  A query in `sequences` takes its answers in turn,
-    the last one repeated.  Headers in `refused` queue an error instead.  Queries
+    the last one repeated.  Headers in `refused`, a command without a
+    value its own header, queue an error instead.  Queries
     in `silent` get no answer.  With `stalls`, the operation after a read that
     timed out fails, as through an E5810A gateway: a write is delivered all
     the same, a device clear is not.  read_bytes() takes its bytes from `raw`;
@@ -168,6 +169,8 @@ class FakeResource:
             self.output.append(self._answer(message))
         elif message == "*CLS":
             self.errors.clear()
+        elif message in self.refused:
+            self.errors.append(UNDEFINED_HEADER)
         elif " " in message:
             header, value = message.split(" ", 1)
             if header in self.refused:
