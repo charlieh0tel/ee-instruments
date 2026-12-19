@@ -1,0 +1,275 @@
+from collections import deque
+
+import pytest
+from fake_scpi import (
+    FakeManager,
+    FakeResource,
+    like_a_function_generator,
+)
+
+from ee_instruments.hp_4263b import (
+    HP4263B,
+    TRIGGER_QUERY,
+    TRIGGER_SETUP,
+    MeasurementTime,
+    Mode,
+    Reading,
+    Settings,
+    Status,
+    check_settings,
+    parse_reading,
+    settings_commands,
+)
+from ee_instruments.scpi import ScpiError
+
+RESOURCE = "TCPIP::gateway::gpib0,17::INSTR"
+# What set() sends after its commands.
+CHECKED = ["*OPC?", "SYST:ERR?"]
+
+
+def meter() -> tuple[HP4263B, FakeResource]:
+    resource = FakeResource(
+        idn="HEWLETT-PACKARD,4263B,0000J00000,01.06", echo=like_a_function_generator
+    )
+    return HP4263B(FakeManager(resource), RESOURCE).open(), resource
+
+
+def sent(resource: FakeResource, start: int) -> list[str]:
+    """What was written from `start`, without the checks set() adds."""
+    return [w for w in resource.written[start:] if w not in CHECKED]
+
+
+def test_settings_commands_auto_range() -> None:
+    assert settings_commands(Settings(mode=Mode.CS_RS, frequency_hz=100.0)) == [
+        "SENS:FIMP:RANG:AUTO ON",
+        "SENS:FUNC 'FIMPedance'",
+        "CALC1:FORM CS",
+        "CALC2:FORM REAL",
+        "SOUR:FREQ 100.0",
+        "SOUR:VOLT 1.0",
+        "SENS:FIMP:APER 0.065",
+    ]
+
+
+def test_settings_commands_hold_the_range_last() -> None:
+    commands = settings_commands(
+        Settings(
+            mode=Mode.Z_THETA,
+            frequency_hz=10e3,
+            level_v=0.5,
+            range_ohm=1e3,
+            measurement_time=MeasurementTime.LONG,
+        )
+    )
+    assert commands == [
+        "SENS:FIMP:RANG:AUTO ON",
+        "SENS:FUNC 'FIMPedance'",
+        "CALC1:FORM MLINear",
+        "CALC2:FORM PHASe",
+        "SOUR:FREQ 10000.0",
+        "SOUR:VOLT 0.5",
+        "SENS:FIMP:APER 0.5",
+        "SENS:FIMP:RANG:AUTO OFF",
+        "SENS:FIMP:RANG 1000.0",
+    ]
+
+
+@pytest.mark.parametrize("mode", list(Mode))
+def test_each_mode_puts_the_function_before_the_formats(mode: Mode) -> None:
+    commands = settings_commands(Settings(mode=mode))
+    assert commands[1].startswith("SENS:FUNC '")
+    assert commands[2].startswith("CALC1:FORM ")
+    assert commands[3].startswith("CALC2:FORM ")
+
+
+def test_the_defaults_are_the_reset_state() -> None:
+    assert Settings() == Settings(
+        mode=Mode.CP_D,
+        frequency_hz=1e3,
+        level_v=1.0,
+        range_ohm=None,
+        measurement_time=MeasurementTime.MEDIUM,
+    )
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        Settings(frequency_hz=100.0, level_v=0.02),
+        Settings(frequency_hz=120.0, level_v=1.0),
+        Settings(frequency_hz=20e3, level_v=0.315, range_ohm=0.1),
+        Settings(frequency_hz=100e3, level_v=0.255, range_ohm=10e3),
+        Settings(frequency_hz=10e3, range_ohm=1e6),
+    ],
+)
+def test_check_settings_takes(settings: Settings) -> None:
+    check_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (Settings(frequency_hz=50.0), "frequency 50.0 Hz"),
+        (Settings(frequency_hz=1001.0), "frequency 1001.0 Hz"),
+        (Settings(level_v=0.015), "level 0.015 V not from"),
+        (Settings(level_v=1.005), "level 1.005 V not from"),
+        (Settings(level_v=0.0201), "not in 0.005 V steps"),
+        (Settings(range_ohm=50.0), "range 50.0 ohm: one of"),
+        (Settings(level_v=0.31, range_ohm=0.1), "at least 0.315 V"),
+        (Settings(frequency_hz=100e3, range_ohm=100e3), "not available at"),
+        (Settings(frequency_hz=100e3, range_ohm=1e6), "not available at"),
+    ],
+)
+def test_check_settings_refuses(settings: Settings, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        check_settings(settings)
+
+
+def test_set_settings_sends_and_checks() -> None:
+    instrument, resource = meter()
+    start = len(resource.written)
+    settings = Settings(mode=Mode.LS_Q, frequency_hz=100e3, level_v=0.1)
+    instrument.set_settings(settings=settings)
+    assert sent(resource, start) == settings_commands(settings)
+    assert resource.written[-2:] == CHECKED
+
+
+def test_set_settings_sends_nothing_it_refuses() -> None:
+    instrument, resource = meter()
+    start = len(resource.written)
+    with pytest.raises(ValueError):
+        instrument.set_settings(settings=Settings(frequency_hz=50.0))
+    assert resource.written[start:] == []
+
+
+def test_set_settings_raises_an_error_the_meter_queues() -> None:
+    instrument, resource = meter()
+    resource.refused.add("SOUR:FREQ")
+    with pytest.raises(ScpiError, match="Undefined header"):
+        instrument.set_settings(settings=Settings(frequency_hz=20e3))
+    assert resource.errors == deque()
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        Settings(),
+        Settings(
+            mode=Mode.G_B,
+            frequency_hz=120.0,
+            level_v=0.5,
+            range_ohm=0.1,
+            measurement_time=MeasurementTime.SHORT,
+        ),
+        *(Settings(mode=mode) for mode in Mode),
+    ],
+)
+def test_settings_reads_what_was_set(settings: Settings) -> None:
+    instrument, _ = meter()
+    instrument.set_settings(settings=settings)
+    assert instrument.settings() == settings
+
+
+def test_settings_reads_the_meters_answers() -> None:
+    instrument, resource = meter()
+    resource.answers.update(
+        {
+            "SENS:FUNC?": '"FADM"',
+            "CALC1:FORM?": "CP",
+            "CALC2:FORM?": "D",
+            "SOUR:FREQ?": "+1.00000E+03",
+            "SOUR:VOLT?": "+1.00000E+00",
+            "SENS:FIMP:RANG:AUTO?": "0",
+            "SENS:FIMP:RANG?": "+1.00000E+05",
+            "SENS:FIMP:APER?": "+6.50000E-02",
+        }
+    )
+    assert instrument.settings() == Settings(range_ohm=100e3)
+
+
+def test_settings_refuses_a_mode_it_lacks() -> None:
+    instrument, resource = meter()
+    resource.answers.update(
+        {"SENS:FUNC?": '"FIMP"', "CALC1:FORM?": "CP", "CALC2:FORM?": "D"}
+    )
+    with pytest.raises(ValueError, match="no mode"):
+        instrument.settings()
+
+
+def test_settings_refuses_an_unknown_measurement_time() -> None:
+    instrument, resource = meter()
+    instrument.set_settings(settings=Settings())
+    resource.answers["SENS:FIMP:APER?"] = "+1.00000E-01"
+    with pytest.raises(ValueError, match="SENS:FIMP:APER"):
+        instrument.settings()
+
+
+@pytest.mark.parametrize(
+    ("answer", "reading"),
+    [
+        (
+            "+0,+1.23456E-09,+2.50000E-03",
+            Reading(status=Status.NORMAL, primary=1.23456e-9, secondary=2.5e-3),
+        ),
+        (
+            "+1,+9.9E37,+9.9E37",
+            Reading(status=Status.OVERLOAD, primary=9.9e37, secondary=9.9e37),
+        ),
+        (
+            "2,+1.0E+00,-9.0E+01,+8,+8",
+            Reading(status=Status.NO_CONTACT, primary=1.0, secondary=-90.0),
+        ),
+    ],
+)
+def test_parse_reading(answer: str, reading: Reading) -> None:
+    assert parse_reading(answer) == reading
+
+
+@pytest.mark.parametrize(
+    "answer", ["+0,+1.0", "+0,+1.0,+2.0,+1", "+3,+1.0,+2.0", "+0.5,+1.0,+2.0", "x"]
+)
+def test_parse_reading_refuses(answer: str) -> None:
+    with pytest.raises(ValueError):
+        parse_reading(answer)
+
+
+def test_measure_sets_up_the_bus_trigger_and_triggers() -> None:
+    instrument, resource = meter()
+    resource.answers[TRIGGER_QUERY] = "+0,+1.00000E-09,+1.00000E-03"
+    start = len(resource.written)
+    assert instrument.measure() == Reading(
+        status=Status.NORMAL, primary=1e-9, secondary=1e-3
+    )
+    assert sent(resource, start) == [*TRIGGER_SETUP, TRIGGER_QUERY]
+
+
+def test_measure_takes_each_reading_in_turn() -> None:
+    instrument, resource = meter()
+    resource.sequences[TRIGGER_QUERY] = deque(
+        ["+0,+1.0E-09,+1.0E-03", "+1,+9.9E37,+9.9E37"]
+    )
+    assert instrument.measure().status is Status.NORMAL
+    assert instrument.measure().status is Status.OVERLOAD
+
+
+def test_measure_raises_for_an_answer_that_is_not_a_reading() -> None:
+    instrument, resource = meter()
+    resource.answers[TRIGGER_QUERY] = "+0,+1.0E-09"
+    with pytest.raises(ValueError, match=r"\*TRG answered"):
+        instrument.measure()
+
+
+def test_measure_settles_when_no_reading_comes() -> None:
+    instrument, resource = meter()
+    clears = resource.clears
+    with pytest.raises(TimeoutError):
+        instrument.measure(timeout_s=1.0)
+    assert resource.clears == clears + 1
+
+
+def test_measure_raises_an_error_the_meter_queues() -> None:
+    instrument, resource = meter()
+    resource.refused.add("TRIG:SOUR")
+    with pytest.raises(ScpiError):
+        instrument.measure()
+    assert TRIGGER_QUERY not in resource.written
