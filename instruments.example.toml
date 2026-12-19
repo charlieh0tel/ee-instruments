@@ -43,6 +43,9 @@ resource = "TCPIP::generator.example::5025::SOCKET"
 [keysight_53230a]
 resource = "TCPIP::counter.example::INSTR"
 
+[keysight_b2901a]
+resource = "TCPIP::smu.example::hislip0::INSTR"
+
 [keysight_mso]
 resource = "TCPIP::scope.example::5025::SOCKET"
 
