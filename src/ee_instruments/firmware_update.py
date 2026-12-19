@@ -1,4 +1,5 @@
-"""Update a Keysight instrument's firmware from its `.upd` file, over SCPI.
+"""Update a Keysight instrument's firmware from its `.upd` file, over SCPI
+or by a USB drive.
 
 The sequence is the Keysight Firmware Update Utility's (`Direct
 Connect`, Keysight.FirmwareUpdate.dll 1.0.31), read from its code:
@@ -28,6 +29,13 @@ An instrument whose calibration security is on (`CAL:SEC:STAT?` answers
 1) is unlocked first with its code (`CAL:SEC:STAT OFF, CODE`) and locked
 again (`CAL:SEC:STAT ON, CODE`) once the update is done, before the
 restart, or once it is abandoned before the image is unpacked.
+
+For a front-panel update, the utility's `Prepare a USB drive` writes,
+under the drive's root, a folder named for the family holding `Nk.bin`,
+the image decompressed, then `build.xml`, the description as the file
+has it.  The folder is `335xx`, `336xxA`, `DAQ970A` or `34461A`, or, for
+a 53200A counter, the description's first model; the utility offers no
+front-panel update for other models.
 
 # Testing
 
@@ -66,6 +74,39 @@ FTP_DIRECTORY = "temp"
 # The files' names on the instrument.
 DESCRIPTION_FILE = "Build.xml"
 IMAGE_FILE = "Nk.bin"
+# The description's name on a USB drive, for a front-panel update; the
+# image's is IMAGE_FILE.
+USB_DESCRIPTION_FILE = "build.xml"
+# The folder under a USB drive's root that a front-panel update reads, by
+# family: the family's models, from the utility's table.
+USB_FOLDERS: dict[str, tuple[str, ...]] = {
+    "335xx": (
+        "33521A",
+        "33522A",
+        "33509B",
+        "33510B",
+        "33511B",
+        "33512B",
+        "33519B",
+        "33520B",
+        "33521B",
+        "33522B",
+    ),
+    "336xxA": (
+        "33609A",
+        "33610A",
+        "33611A",
+        "33612A",
+        "33619A",
+        "33620A",
+        "33621A",
+        "33622A",
+    ),
+    "DAQ970A": ("DAQ970A", "DAQ973A"),
+    "34461A": ("34460A", "34461A", "34465A", "34470A"),
+}
+# The counters, whose folder is the description's first model.
+USB_COUNTERS = ("53210A", "53210AN", "53220A", "53220AN", "53230A", "53230AN")
 # What DIAG:UPD:FIRM:ERR? answers for a whole image.
 NO_ERROR = "No Error"
 # What DIAG:UPD:FIRM:PROG? answers when the update is done.
@@ -134,6 +175,36 @@ def model(identity: str) -> str:
     if len(fields) < 2:
         raise ValueError(f"not an identity: {identity!r}")
     return fields[1].strip()
+
+
+def usb_folder(update: Update) -> str:
+    """The folder under a USB drive's root that a front-panel update from
+    `update` reads.  Raises ValueError for models with no front-panel
+    update."""
+    for listed in update.models:
+        if listed in USB_COUNTERS:
+            return update.models[0]
+        for folder, family in USB_FOLDERS.items():
+            if listed in family:
+                return folder
+    raise ValueError(f"no front-panel update for {', '.join(update.models)}")
+
+
+def write_usb(update: Update, root: Path) -> list[Path]:
+    """Write `update` under `root`, a USB drive's, for a front-panel update,
+    as the utility does, replacing what is there; the files written, in
+    order."""
+    folder = root / usb_folder(update)
+    folder.mkdir(exist_ok=True)
+    written = []
+    for name, data in (
+        (IMAGE_FILE, update.image),
+        (USB_DESCRIPTION_FILE, update.description),
+    ):
+        path = folder / name
+        path.write_bytes(data)
+        written.append(path)
+    return written
 
 
 class UpdateError(RuntimeError):
@@ -264,18 +335,35 @@ class Updatable(ScpiInstrument):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Update a Keysight instrument's firmware from its .upd"
-        " file, over SCPI, as Keysight's utility does."
+        " file, over SCPI, or prepare a USB drive for its front-panel update,"
+        " as Keysight's utility does."
     )
-    parser.add_argument("resource", metavar="RESOURCE", help="VISA resource")
+    parser.add_argument("resource", nargs="?", metavar="RESOURCE", help="VISA resource")
+    parser.add_argument(
+        "--usb",
+        type=Path,
+        metavar="DIR",
+        help="a USB drive's root, to write the firmware under for a"
+        " front-panel update; nothing is sent",
+    )
     parser.add_argument("file", type=Path, help="the firmware, a .upd file")
     parser.add_argument(
         "--code",
         help="the calibration security code, to unlock a locked instrument"
         " and lock it again",
     )
-    args = parser.parse_args(argv)
+    # Intermixed, so that RESOURCE before --usb is still RESOURCE.
+    args = parser.parse_intermixed_args(argv)
+    if (args.resource is None) == (args.usb is None):
+        parser.error("give one of RESOURCE and --usb DIR")
+    if args.usb is not None and args.code is not None:
+        parser.error("--code is for an update over SCPI, not --usb")
     update = parse_update(args.file.read_bytes())
     print(f"{args.file}: {update.version} for {', '.join(update.models)}")
+    if args.usb is not None:
+        for path in write_usb(update, args.usb):
+            print(f"wrote {path}")
+        return 0
     with Updatable.at(args.resource) as instrument:
         print(f"was: {instrument.identity()}")
         instrument.update(update, progress=print, code=args.code)
