@@ -59,11 +59,11 @@ import struct
 from collections.abc import Sequence
 from enum import StrEnum
 
+from ee_instruments import scpi_function_generator
 from ee_instruments.function_generator import (
     APERIODIC,
     Function,
     FunctionGenerator,
-    Load,
     Unit,
     Waveform,
     WaveformState,
@@ -71,7 +71,6 @@ from ee_instruments.function_generator import (
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
-    INFINITY,
     INT,
     Codec,
     Parameter,
@@ -139,25 +138,15 @@ class TriggerSource(StrEnum):
     BUS = "BUS"
 
 
-def _parse_load(answer: str) -> Load:
-    """The query answers 50 or 9.9E+37."""
-    ohms = float(answer)
-    if ohms == float(Load.FIFTY.value):
-        return Load.FIFTY
-    if ohms >= INFINITY:
-        return Load.HIGH_IMPEDANCE
-    raise ValueError(f"not a Load: {answer!r}")
-
-
-FUNCTION = Parameter(header="FUNC:SHAP", codec=keyword(Function))
+FUNCTION = Parameter(header="FUNC:SHAP", codec=scpi_function_generator.FUNCTION)
 FREQUENCY_HZ = Parameter(header="FREQ", codec=FLOAT)
 # In the unit selected.
 AMPLITUDE = Parameter(header="VOLT", codec=FLOAT)
-UNIT = Parameter(header="VOLT:UNIT", codec=keyword(Unit))
+UNIT = Parameter(header="VOLT:UNIT", codec=scpi_function_generator.UNIT)
 OFFSET_V = Parameter(header="VOLT:OFFS", codec=FLOAT)
 # A square wave's time high, percent of the period.
 DUTY_CYCLE = Parameter(header="PULS:DCYC", codec=FLOAT)
-LOAD = Parameter(header="OUTP:LOAD", codec=Codec(str, _parse_load))
+LOAD = Parameter(header="OUTP:LOAD", codec=scpi_function_generator.LOAD)
 # The SYNC terminal's output.
 SYNC = Parameter(header="OUTP:SYNC", codec=BOOL)
 # The arbitrary waveform Function.USER makes: a name.
