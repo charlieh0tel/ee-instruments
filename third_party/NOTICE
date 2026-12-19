@@ -460,6 +460,10 @@ In `agilent/`.
                              Unit" data sheet 5990-7009EN, June 16,
                              2020.
                              SHA-256 2a12b4301206a42b4e608dd162917584fb6b9fa6797bd86e57893c2ccd80b074.
+  B29x1A-B-BL-wo-Bumper.zip  3D model of the B29x1A, B29x1B and B29x1BL
+                             without bumpers: one STEP file,
+                             B29x1A_B_wo_Bumper.stp, January 10, 2022.
+                             SHA-256 ade423619c512401c8da658ced960afb794e49985a38c479219824cd485ee860.
   5992-1212EN.pdf            "Wide Range of Resistance Measurement
                              Solutions from micro-ohms to peta-ohms",
                              application note 5992-1212EN, April 29,
