@@ -1,7 +1,14 @@
 from typing import Any
 
 import pytest
-from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
+from fake_scpi import (
+    HIGH_IMPEDANCE_ANSWER,
+    UNDEFINED_HEADER,
+    FakeManager,
+    FakeResource,
+    like_a_function_generator,
+    short_form,
+)
 
 from ee_instruments.function_generator import (
     Function,
@@ -38,30 +45,8 @@ OUTPUT_ASKED = ["BM:STAT?"]
 # is.
 NOT_HELD = {"BM:STAT?": "0", "TRIG:SOUR?": "IMM"}
 HELD = {"BM:STAT?": "1", "TRIG:SOUR?": "BUS"}
-# What OUTP:LOAD? answers for high impedance.
-HIGH_IMPEDANCE_ANSWER = "+9.90000000000000E+37"
 # The queries APPLy's frequency, amplitude and offset answer, in its order.
 APPLIED = ("FREQ?", "VOLT?", "VOLT:OFFS?")
-
-
-def short_form(mnemonic: str) -> str:
-    """A keyword as a query answers it: its capitals and digits."""
-    short = "".join(c for c in mnemonic if not c.islower())
-    return short or mnemonic
-
-
-def like_a_33120a(header: str, value: str) -> str:
-    """How the generator answers: a number in scientific form, high
-    impedance as 9.9E+37, ON and OFF as 1 and 0, a keyword in its short
-    form."""
-    if header == "OUTP:LOAD" and value.upper().startswith("INF"):
-        return HIGH_IMPEDANCE_ANSWER
-    if value in ("ON", "OFF"):
-        return str(int(value == "ON"))
-    try:
-        return f"{float(value):+.12E}"
-    except ValueError:
-        return short_form(value)
 
 
 class Generator(FakeResource):
@@ -76,11 +61,13 @@ class Generator(FakeResource):
         self.answers["FUNC:SHAP?"] = short_form(function)
         for query, value in zip(APPLIED, values.split(","), strict=True):
             if value != "DEF":
-                self.answers[query] = like_a_33120a(query, value)
+                self.answers[query] = like_a_function_generator(query, value)
 
 
 def generator() -> tuple[HP33120A, Generator]:
-    resource = Generator(idn="HEWLETT-PACKARD,33120A,0,8.0-5.0-1.0", echo=like_a_33120a)
+    resource = Generator(
+        idn="HEWLETT-PACKARD,33120A,0,8.0-5.0-1.0", echo=like_a_function_generator
+    )
     resource.answers.update(NOT_HELD)
     return HP33120A(FakeManager(resource), RESOURCE).open(), resource
 

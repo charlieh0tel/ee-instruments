@@ -41,6 +41,30 @@ MAX_OFFSET_V = 2.0
 SCOPE_BOOLEANS = {"ON": "1", "OFF": "0"}
 
 
+# What a function generator's load query answers for high impedance.
+HIGH_IMPEDANCE_ANSWER = "+9.90000000000000E+37"
+
+
+def short_form(mnemonic: str) -> str:
+    """A keyword as a query answers it: its capitals and digits."""
+    short = "".join(c for c in mnemonic if not c.islower())
+    return short or mnemonic
+
+
+def like_a_function_generator(header: str, value: str) -> str:
+    """How a 33120A or 33500B answers: a number in scientific form, high
+    impedance as 9.9E+37, ON and OFF as 1 and 0, a keyword in its short
+    form."""
+    if header.endswith(":LOAD") and value.upper().startswith("INF"):
+        return HIGH_IMPEDANCE_ANSWER
+    if value in ("ON", "OFF"):
+        return str(int(value == "ON"))
+    try:
+        return f"{float(value):+.12E}"
+    except ValueError:
+        return short_form(value)
+
+
 def like_a_scope(header: str, value: str) -> str:
     """How a Keysight scope answers: short keywords, booleans as 0 or 1 (but
     the lister's OFF as OFF), numbers to three significant digits, an offset
