@@ -19,7 +19,7 @@ from fake_dwf import (
     FakeDwf,
 )
 
-from ee_instruments import analog_discovery_3
+from ee_instruments import analog_discovery_3, config
 from ee_instruments.analog_discovery_3 import (
     Acquisition,
     AnalogDiscovery3,
@@ -33,8 +33,10 @@ from ee_instruments.analog_discovery_3 import (
     chosen,
     clock_division,
     connect,
+    from_settings,
     listed,
 )
+from ee_instruments.config import Config, ConfigError
 from ee_instruments.dwf import Dwf
 from ee_instruments.function_generator import Function, Load, Unit, Waveform
 
@@ -94,6 +96,72 @@ def test_connect_opens_and_closes() -> None:
     assert fake.calls[-1] == "FDwfDeviceClose"
 
 
+def two() -> FakeDwf:
+    """Two Analog Discovery 3s, A and B."""
+    return FakeDwf(devices=[FakeDevice(serial="SN:A"), FakeDevice(serial="SN:B")])
+
+
+def ad3_settings(tmp_path: Path, table: str) -> Path:
+    path = tmp_path / "instruments.toml"
+    path.write_text(f"[{analog_discovery_3.CONFIG_SECTION}]\n{table}")
+    return path
+
+
+def test_from_settings_opens_the_serial_of_the_settings(tmp_path: Path) -> None:
+    fake = two()
+    path = ad3_settings(tmp_path, 'serial = "B"\n')
+    with from_settings(settings=Config.load(path), dwf=Dwf(fake)):
+        assert [d.opened for d in fake.devices] == [False, True]
+
+
+def test_from_settings_reads_the_default_file(xdg_config_home: Path) -> None:
+    (xdg_config_home / config.DIRECTORY).mkdir()
+    path = xdg_config_home / config.DIRECTORY / config.FILE_NAME
+    path.write_text(f'[{analog_discovery_3.CONFIG_SECTION}]\nserial = "B"\n')
+    fake = two()
+    with from_settings(dwf=Dwf(fake)):
+        assert [d.opened for d in fake.devices] == [False, True]
+
+
+def test_a_serial_given_replaces_the_settings(tmp_path: Path) -> None:
+    fake = two()
+    path = ad3_settings(tmp_path, 'serial = "B"\n')
+    with from_settings(settings=Config.load(path), serial="A", dwf=Dwf(fake)):
+        assert [d.opened for d in fake.devices] == [True, False]
+
+
+@pytest.mark.parametrize("table", ["", None])
+def test_without_a_serial_from_settings_opens_the_only_one(
+    tmp_path: Path, table: str | None
+) -> None:
+    path = tmp_path / "none.toml" if table is None else ad3_settings(tmp_path, table)
+    fake = FakeDwf()
+    with from_settings(settings=Config.load(path), dwf=Dwf(fake)):
+        assert fake.devices[0].opened
+
+
+def test_without_a_serial_from_settings_refuses_more_than_one(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="A, B: give --serial"):
+        from_settings(settings=Config.load(tmp_path / "none.toml"), dwf=Dwf(two()))
+
+
+def test_from_settings_refuses_a_serial_not_a_string(tmp_path: Path) -> None:
+    path = ad3_settings(tmp_path, "serial = 210415\n")
+    with pytest.raises(ConfigError) as raised:
+        from_settings(settings=Config.load(path), dwf=Dwf(FakeDwf()))
+    assert str(raised.value) == (
+        f"{path}: [analog_discovery_3]: serial is not a string: 210415"
+    )
+
+
+def test_the_example_settings_have_a_serial(site_settings: Config) -> None:
+    serial = site_settings.optional_string(
+        analog_discovery_3.CONFIG_SECTION, config.SERIAL
+    )
+    assert serial is not None
+    assert len(serial) == len("210415BFB128")
+
+
 def cli(monkeypatch: pytest.MonkeyPatch, fake: FakeDwf, *argv: str) -> int:
     monkeypatch.setattr(Dwf, "load", classmethod(lambda cls: cls(fake)))
     monkeypatch.setattr(analog_discovery_3, "SETTLE_S", 0.0)
@@ -124,6 +192,21 @@ def test_cli_identify(
     assert cli(monkeypatch, fake, "--serial", "210415BFB128", "identify") == 0
     assert capsys.readouterr().out.startswith("Analog Discovery 3, serial 210415BFB128")
     assert not fake.devices[0].opened
+
+
+def test_cli_opens_the_serial_of_the_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = ad3_settings(tmp_path, 'serial = "B"\n')
+    assert cli(monkeypatch, two(), "--config", str(path), "identify") == 0
+    assert capsys.readouterr().out.startswith("Analog Discovery 3, serial B")
+
+
+def test_cli_without_a_serial_or_settings_opens_the_only_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli(monkeypatch, FakeDwf(), "identify") == 0
+    assert capsys.readouterr().out.startswith("Analog Discovery 3, serial 210415BFB128")
 
 
 def opened(fake: FakeDwf) -> AnalogDiscovery3:

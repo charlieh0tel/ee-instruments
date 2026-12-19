@@ -1,8 +1,8 @@
 """Digilent Analog Discovery 3, by the WaveForms library (ee_instruments.dwf).
 
     analog_discovery_3 list
-    analog_discovery_3 [--serial SN] identify
-    analog_discovery_3 [--serial SN] acquire [FILE] [--channel N]...
+    analog_discovery_3 [--config FILE] [--serial SN] identify
+    analog_discovery_3 ... acquire [FILE] [--channel N]...
         [--range V] [--offset V] --rate HZ --samples N
         [--trigger N --level V [--slope SLOPE] [--hysteresis V]
          [--position S] [--auto-timeout S]] [--timeout S]
@@ -15,8 +15,11 @@ Sources: the WaveForms SDK Reference Manual, revised March 4, 2026
 index, name, serial number, user name and whether a process has it open.
 
 A device is chosen by serial number, the 12 characters after the
-library's "SN:" (`SERIAL_PREFIX`); without one, it is the only Analog
-Discovery 3 connected, and none or more than one is an error.  One open
+library's "SN:" (`SERIAL_PREFIX`), given or, with `from_settings()` and
+the command, by default the site's settings' `serial` of the table
+`analog_discovery_3` (`CONFIG_SECTION`, ee_instruments.config); without
+one, it is the only Analog Discovery 3 connected, and none or more than
+one is an error.  One open
 by another process (WaveForms, say) is refused before it is opened: the
 library allows one process a device.
 
@@ -123,6 +126,7 @@ from typing import Self, TextIO
 import numpy as np
 
 from ee_instruments import cli, csv_comments, function_generator
+from ee_instruments.config import SERIAL, Config
 from ee_instruments.dwf import (
     ACQUISITION_SINGLE,
     ANALOG_IO_NEGATIVE,
@@ -167,6 +171,8 @@ from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
 # What the library's serial numbers begin with.
 SERIAL_PREFIX = "SN:"
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "analog_discovery_3"
 # The scope's channels, as the device labels them; the library's index is
 # one less.
 CHANNELS = (1, 2)
@@ -926,6 +932,24 @@ def connect(*, serial: str | None, dwf: Dwf | None = None) -> AnalogDiscovery3:
     return AnalogDiscovery3(library, chosen(listed(library), serial=serial)).open()
 
 
+def from_settings(
+    *,
+    settings: Config | None = None,
+    serial: str | None = None,
+    dwf: Dwf | None = None,
+) -> AnalogDiscovery3:
+    """The Analog Discovery 3 connect() opens of `serial`, or if that is
+    None, of the `serial` of the table CONFIG_SECTION in `settings`, by
+    default the file at config.default_path(), or without one, the only
+    one.  Raises ConfigError for a setting not a string, and as connect()
+    does."""
+    if serial is None:
+        if settings is None:
+            settings = Config.load()
+        serial = settings.optional_string(CONFIG_SECTION, SERIAL)
+    return connect(serial=serial, dwf=dwf)
+
+
 def _list(args: argparse.Namespace) -> None:
     devices = listed(Dwf.load())
     if not devices:
@@ -975,7 +999,7 @@ def _acquire(device: AnalogDiscovery3, args: argparse.Namespace) -> None:
 
 def _on_device(args: argparse.Namespace) -> None:
     """Open the device and do the verb's `act` with it."""
-    with connect(serial=args.serial) as device:
+    with from_settings(settings=Config.load(args.config), serial=args.serial) as device:
         args.act(device, args)
 
 
@@ -985,10 +1009,12 @@ def main(argv: list[str] | None = None) -> int:
         epilog=SI_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    cli.add_config_argument(parser)
     parser.add_argument(
         "--serial",
         metavar="SN",
-        help="the device's serial number, without SN: (default: the only one)",
+        help="the device's serial number, without SN: (default:"
+        f" [{CONFIG_SECTION}] {SERIAL} in --config, or the only one)",
     )
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("list", help="the devices the library finds")
