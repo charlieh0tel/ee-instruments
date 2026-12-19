@@ -65,7 +65,8 @@ ADDRESS_OPTIONS = {
     "tiny_pfa": "--port",
 }
 # Commands with no settings section: --resource is required.
-REQUIRED_RESOURCE = frozenset({"firmware_update", "scpi_command"})
+# firmware_update has none either, but takes --usb in its place.
+REQUIRED_RESOURCE = frozenset({"scpi_command"})
 # Commands that do one thing, with no verbs.  canfd_eye_test and
 # canfd_frame_gen do without the scope when --resource is left out: they
 # write the masks, or print the frame.
