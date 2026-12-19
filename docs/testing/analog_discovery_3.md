@@ -84,6 +84,13 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
   -2.5 V read -2.501 V.  Set on with the supplies off: nothing at the pin
   until `set_supplies_on(True)`.
 
+- DigitalIO, from its FDwfDigitalIO*Info functions: output enable,
+  output and input masks 0xffff.
+- Pins 0 and 1 jumpered: `set_dio(levels={0: True})` read 0 and 1 high
+  by `dio()`, `{0: False}` none; the same from pin 1; `{0: True, 5:
+  True}` read 0, 1 and 5; `{}` none.  DIO0 left high, the device closed
+  and opened again: none.
+
 ## Not tried
 
 - A supply under load, and its current or power limit.

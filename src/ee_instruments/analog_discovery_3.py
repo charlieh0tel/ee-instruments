@@ -73,6 +73,13 @@ USB alone, 0.6 W (FDwfAnalogIOChannelNodeStatus, the "Limit" node); the
 datasheet's 800 mA or 2.4 W a supply needs the auxiliary supply.  The
 library stops them when the device closes.
 
+The digital I/O lines, DIO0 to DIO15 (`DIO_LINES`; the pins marked 0 to
+15, not T1 and T2, the trigger pins), are LVCMOS 3.3 V, 5 V tolerant,
+each with a 1 Mohm pull-down (datasheet).  `set_dio()` drives the lines
+it is given high or low and makes every other line an input; `dio()`
+reads every line's level, driven or not.  The library stops the outputs
+when the device closes.
+
 The device's AutoConfigure is turned off when it is opened, so a setting
 is sent when the instrument is configured, not each on its own.  Nothing
 is read back after it is set.
@@ -326,6 +333,10 @@ class Supply(Enum):
 
 # Each supply's voltage, least and most, V (FDwfAnalogIOChannelNodeSetInfo).
 SUPPLY_RANGES_V = {Supply.POSITIVE: (0.5, 5.0), Supply.NEGATIVE: (-5.0, -0.5)}
+# The digital I/O lines, DIO0 to DIO15, each bit n of the library's bit
+# fields line n (FDwfDigitalIOOutputEnableInfo, FDwfDigitalIOInputInfo:
+# 0xffff).
+DIO_LINES = tuple(range(16))
 
 
 class Slope(Enum):
@@ -463,6 +474,27 @@ class AnalogDiscovery3:
             supply.value,
             ANALOG_IO_NODE_VOLTAGE,
         )
+
+    def set_dio(self, *, levels: Mapping[int, bool]) -> None:
+        """Drive each line of `levels` high or low; every other line is an
+        input.  Raises ValueError, before anything is sent, for a line the
+        device lacks."""
+        for line in levels:
+            if line not in DIO_LINES:
+                raise ValueError(f"DIO{line}: not DIO0 to DIO{DIO_LINES[-1]}")
+        enabled = sum(1 << line for line in levels)
+        high = sum(1 << line for line, level in levels.items() if level)
+        handle, dwf = self.handle, self.dwf
+        dwf.apply("FDwfDigitalIOOutputEnableSet", handle, enabled)
+        dwf.apply("FDwfDigitalIOOutputSet", handle, high)
+        dwf.apply("FDwfDigitalIOConfigure", handle)
+
+    def dio(self) -> dict[int, bool]:
+        """Each line's level as the device reads it, driven or not."""
+        handle, dwf = self.handle, self.dwf
+        dwf.apply("FDwfDigitalIOStatus", handle)
+        read = dwf.integer("FDwfDigitalIOInputStatus", handle)
+        return {line: bool(read >> line & 1) for line in DIO_LINES}
 
     def wavegen(self, *, channel: int) -> "Wavegen":
         """Wavegen channel W`channel`.  Raises ValueError for one the
