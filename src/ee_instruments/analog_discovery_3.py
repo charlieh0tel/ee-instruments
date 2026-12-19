@@ -63,6 +63,16 @@ level for a square wave.  `waveform()` reads what the device has; the
 load is the one last set (the device has none), or high impedance.  The
 library stops the outputs when the device closes (DwfParamOnClose 1).
 
+The supplies, V+ and V- (`Supply`), are set from 0.5 to 5 V and -5 to
+-0.5 V (`SUPPLY_RANGES_V`); each is turned on by `set_supply()` and
+reaches its pin only while `set_supplies_on()` has them on, the master
+enable.  `supply_voltage()` is what the device reads at the pin, from -16
+to 16 V (FDwfAnalogIOChannelNodeStatusInfo; the datasheet's readback
+resolution is 8 mV).  Their power is the library's automatic limit: on
+USB alone, 0.6 W (FDwfAnalogIOChannelNodeStatus, the "Limit" node); the
+datasheet's 800 mA or 2.4 W a supply needs the auxiliary supply.  The
+library stops them when the device closes.
+
 The device's AutoConfigure is turned off when it is opened, so a setting
 is sent when the instrument is configured, not each on its own.  Nothing
 is read back after it is set.
@@ -83,6 +93,10 @@ import numpy as np
 from ee_instruments import cli, csv_comments, function_generator
 from ee_instruments.dwf import (
     ACQUISITION_SINGLE,
+    ANALOG_IO_NEGATIVE,
+    ANALOG_IO_NODE_ENABLE,
+    ANALOG_IO_NODE_VOLTAGE,
+    ANALOG_IO_POSITIVE,
     CONFIGURE_APPLY,
     CONFIGURE_START,
     CONFIGURE_STOP,
@@ -303,6 +317,17 @@ class Acquisition:
             )
 
 
+class Supply(Enum):
+    """A supply, as its AnalogIO channel."""
+
+    POSITIVE = ANALOG_IO_POSITIVE
+    NEGATIVE = ANALOG_IO_NEGATIVE
+
+
+# Each supply's voltage, least and most, V (FDwfAnalogIOChannelNodeSetInfo).
+SUPPLY_RANGES_V = {Supply.POSITIVE: (0.5, 5.0), Supply.NEGATIVE: (-5.0, -0.5)}
+
+
 class Slope(Enum):
     """An edge, as DwfTriggerSlope."""
 
@@ -393,6 +418,51 @@ class AnalogDiscovery3:
 
     def identity(self) -> str:
         return str(self.identify())
+
+    def set_supply(self, *, supply: Supply, voltage_v: float, on: bool) -> None:
+        """Set a supply's voltage and turn it on or off; it reaches its
+        pin only while the supplies are on (set_supplies_on()).  Raises
+        ValueError, before anything is sent, for a voltage beyond the
+        supply's."""
+        check_range(
+            f"{supply.name.lower()} supply",
+            voltage_v,
+            SUPPLY_RANGES_V[supply],
+            unit="V",
+        )
+        handle, dwf, channel = self.handle, self.dwf, supply.value
+        dwf.apply(
+            "FDwfAnalogIOChannelNodeSet",
+            handle,
+            channel,
+            ANALOG_IO_NODE_VOLTAGE,
+            float(voltage_v),
+        )
+        dwf.apply(
+            "FDwfAnalogIOChannelNodeSet",
+            handle,
+            channel,
+            ANALOG_IO_NODE_ENABLE,
+            float(on),
+        )
+        dwf.apply("FDwfAnalogIOConfigure", handle)
+
+    def set_supplies_on(self, on: bool) -> None:
+        """Turn the supplies on or off together: those set on reach
+        their pins only while this is on."""
+        self.dwf.apply("FDwfAnalogIOEnableSet", self.handle, int(on))
+        self.dwf.apply("FDwfAnalogIOConfigure", self.handle)
+
+    def supply_voltage(self, *, supply: Supply) -> float:
+        """The voltage the device reads at a supply's pin, V."""
+        handle, dwf = self.handle, self.dwf
+        dwf.apply("FDwfAnalogIOStatus", handle)
+        return dwf.double(
+            "FDwfAnalogIOChannelNodeStatus",
+            handle,
+            supply.value,
+            ANALOG_IO_NODE_VOLTAGE,
+        )
 
     def wavegen(self, *, channel: int) -> "Wavegen":
         """Wavegen channel W`channel`.  Raises ValueError for one the

@@ -11,6 +11,8 @@ from ee_instruments.dwf import Dwf, DwfError
 
 def test_the_constants_are_the_manual_s() -> None:
     assert dwf.DEVICE_ID_DISCOVERY3 == DISCOVERY3
+    assert (dwf.ANALOG_IO_POSITIVE, dwf.ANALOG_IO_NEGATIVE) == (0, 1)
+    assert (dwf.ANALOG_IO_NODE_ENABLE, dwf.ANALOG_IO_NODE_VOLTAGE) == (0, 1)
     functions = ("DC", "SINE", "SQUARE", "TRIANGLE", "RAMP_UP", "NOISE")
     for name in functions:
         assert getattr(dwf, f"FUNC_{name}") == getattr(fake_dwf, f"FUNC_{name}")

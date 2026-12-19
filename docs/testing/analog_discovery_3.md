@@ -75,7 +75,18 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
     wave at its high level, +1.498 V; stopped after running, the same.
     After the device closed and opened again, 0.000 V.
 
+- AnalogIO, from its FDwfAnalogIO*Info functions: 4 channels; V+ set
+  0.5 to 5 V, V- -5 to -0.5 V, each read -16 to 16 V; master enable
+  settable and readable; the power limit 0 (automatic) to 15.2 W, on USB
+  alone 0.6 W.
+- V+ to scope channel 2 by fly wire, no load: V+ 3.3 V read 3.304 V on
+  the scope, 3.295 V by `supply_voltage()`; 5 V, 5.003 and 5.001 V; V-
+  -2.5 V read -2.501 V.  Set on with the supplies off: nothing at the pin
+  until `set_supplies_on(True)`.
+
 ## Not tried
+
+- A supply under load, and its current or power limit.
 
 - A wavegen output into 50 ohm, and its 30 mA limit: no load was
   connected.
