@@ -24,7 +24,10 @@ A `.upd` file is the length of its description, 8 bytes little-endian,
 the description (XML: the version, the models and the MD5 of the image),
 then the image, gzipped.
 
-Calibration security must be unlocked (`CAL:SEC:STAT?` answers 0).
+An instrument whose calibration security is on (`CAL:SEC:STAT?` answers
+1) is unlocked first with its code (`CAL:SEC:STAT OFF, CODE`) and locked
+again (`CAL:SEC:STAT ON, CODE`) once the update is done, before the
+restart, or once it is abandoned before the image is unpacked.
 
 # Testing
 
@@ -45,13 +48,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ee_instruments import cli
-from ee_instruments.scpi import ScpiInstrument, definite_block
+from ee_instruments.scpi import BOOL, ScpiInstrument, definite_block
 
 # The length of a .upd file's description.
 DESCRIPTION_LENGTH = struct.Struct("<Q")
 # The description's namespace and root element.
 NAMESPACE = "{http://www.keysight.com/Schemas/ScpiDL/2008}"
 ROOT = f"{NAMESPACE}FwUpdateDefinition"
+# Calibration security: on (locked) or off, and the command that sets it
+# with the code.
+SECURITY_QUERY = "CAL:SEC:STAT?"
+SECURITY_COMMAND = "CAL:SEC:STAT {state}, {code}"
 # What DIAG:UPD:START? answers when an update may start.
 READY = "+1"
 # In the DIAG:UPD:DIR? answer of an instrument that takes the files by FTP.
@@ -133,6 +140,11 @@ class UpdateError(RuntimeError):
     """The instrument refused or failed the update."""
 
 
+class UnpackedError(UpdateError):
+    """The update failed once the image was unpacked: the instrument is
+    left as it is."""
+
+
 class Updatable(ScpiInstrument):
     """A Keysight instrument, to update."""
 
@@ -150,21 +162,63 @@ class Updatable(ScpiInstrument):
         if errors:
             raise self._stop(f"{name} refused: {'; '.join(errors)}")
 
+    def _secure(self, *, on: bool, code: str) -> None:
+        """Calibration security on or off, with its code.  Raises
+        UpdateError if the instrument refuses."""
+        state = "ON" if on else "OFF"
+        self.write(SECURITY_COMMAND.format(state=state, code=code))
+        if errors := self.errors():
+            raise UpdateError(
+                f"{self.resource_name}: calibration security {state} refused:"
+                f" {'; '.join(errors)}"
+            )
+
     def update(
         self,
         update: Update,
         *,
         progress: Callable[[str], None],
+        code: str | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Update the instrument from `update`, telling `progress` each
-        stage, and restart it.  Raises ValueError, with nothing sent, for
-        a model the update is not for, and UpdateError for one that refuses
-        or fails it."""
+        stage, and restart it; one whose calibration security is on is
+        unlocked with `code` and locked again.  Raises ValueError, with
+        nothing sent, for a model the update is not for and for a locked
+        instrument without a code, and UpdateError for one that refuses or
+        fails it."""
         instrument = model(self.identity())
         if instrument not in update.models:
             raise ValueError(f"{instrument}: not one of {', '.join(update.models)}")
+        locked = BOOL.parse(self.query(SECURITY_QUERY))
+        if locked and code is None:
+            raise ValueError(f"{instrument}: calibration security on; give its code")
+        if locked and code is not None:
+            progress("unlocking")
+            self._secure(on=False, code=code)
+            try:
+                self._update(update, progress=progress, sleep=sleep, clock=clock)
+            except UnpackedError:
+                raise
+            except UpdateError:
+                self._secure(on=True, code=code)
+                raise
+            progress("locking")
+            self._secure(on=True, code=code)
+        else:
+            self._update(update, progress=progress, sleep=sleep, clock=clock)
+        self.write("DIAG:UPD:REB")
+
+    def _update(
+        self,
+        update: Update,
+        *,
+        progress: Callable[[str], None],
+        sleep: Callable[[float], None],
+        clock: Callable[[], float],
+    ) -> None:
+        """Everything but the restart."""
         if READY not in self.query("DIAG:UPD:START?"):
             raise self._stop("cannot be updated now; power cycle it")
         directory = self.query("DIAG:UPD:DIR?").strip().strip('"')
@@ -183,7 +237,7 @@ class Updatable(ScpiInstrument):
         with self._timeout(UNPACK_TIMEOUT_S):
             verdict = self.query("DIAG:UPD:FIRM:ERR?")
         if NO_ERROR not in verdict:
-            raise UpdateError(f"{self.resource_name}: image refused: {verdict}")
+            raise UnpackedError(f"{self.resource_name}: image refused: {verdict}")
         progress("verified")
         deadline = clock() + UPDATE_LIMIT_S
         last = ""
@@ -191,7 +245,7 @@ class Updatable(ScpiInstrument):
             stage = answer.split(",", 1)[0]
             if FAILED in stage.lower():
                 self.write("DIAG:UPD:STOP")
-                raise UpdateError(
+                raise UnpackedError(
                     f"{self.resource_name}: update failed: {answer};"
                     " power cycle the instrument"
                 )
@@ -199,13 +253,12 @@ class Updatable(ScpiInstrument):
                 progress(answer)
                 last = answer
             if clock() > deadline:
-                raise UpdateError(
+                raise UnpackedError(
                     f"{self.resource_name}: not done after {UPDATE_LIMIT_S:g} s:"
                     f" {answer}"
                 )
             sleep(POLL_S)
         progress(answer)
-        self.write("DIAG:UPD:REB")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -215,12 +268,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("resource", metavar="RESOURCE", help="VISA resource")
     parser.add_argument("file", type=Path, help="the firmware, a .upd file")
+    parser.add_argument(
+        "--code",
+        help="the calibration security code, to unlock a locked instrument"
+        " and lock it again",
+    )
     args = parser.parse_args(argv)
     update = parse_update(args.file.read_bytes())
     print(f"{args.file}: {update.version} for {', '.join(update.models)}")
     with Updatable.at(args.resource) as instrument:
         print(f"was: {instrument.identity()}")
-        instrument.update(update, progress=print)
+        instrument.update(update, progress=print, code=args.code)
     print("restarting")
     return 0
 
