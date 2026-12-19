@@ -411,6 +411,60 @@ In `agilent/`.
                              application note 3125-1359.EN, October 5,
                              2026.
                              SHA-256 e9a9c41a55f3cee4e83249454852bb7317cf9527080a7fab33a354c7816f9f7d.
+  9018-01378.pdf             "Agilent 4263B LCR Meter Operation Manual",
+                             June 2009, no part number, as keysight.com
+                             serves it.  GPIB commands for the 4263B.
+                             SHA-256 d0f1b55b081eae02c3ceb20fc46d6110a159e731348d0d1bb05bc7f49056e7f1.
+  04263-90022.pdf            "Agilent 4263B LCR Meter User's Guide",
+                             manual part number 04263-90022, fourth
+                             edition, December 2000, as keysight.com
+                             serves it (asset 9018-40465).
+                             SHA-256 e8d0d08c800ec232559d5ead8bba8b5cc582c6f8ed12937e69d6acc9c24c3b62.
+  9018-06458.pdf             "4263B Rear Panel", as keysight.com serves
+                             it.
+                             SHA-256 7cfadf7a2acf3d271900f61f0a3d2e9fa44cc6565fa45fbca5df3761320c1864.
+  9018-06476.pdf             "4263B Outer Dimension", as keysight.com
+                             serves it.
+                             SHA-256 0b529aa8ea3c3d23ed2dc225452eba34c642d31951d1bf5129b881e0408522d0.
+  9018-06653.pdf             "4263B LCR Meter Firmware Revision History",
+                             as keysight.com serves it.
+                             SHA-256 a1698c6aeb8aae455087a7ee91e67eb3408e9a389ff1bf7be9d7c72465493c06.
+  9018-08022.pdf             "Output Impedance Rs Table" (Agilent
+                             impedance analyzers and LCR meters), as
+                             keysight.com serves it.
+                             SHA-256 702bb57365388d40357e0e8b19d66c480034132c23461e41658c151d0ae32574.
+  5990-4792EN.pdf            "Keysight 4263B LCR Meter" product fact
+                             sheet 5990-4792EN, December 1, 2017.
+                             SHA-256 eaf3f1d8fffa2793afd4a07a5b9685136b17d3c6473a96fba6b2c5bf3b5089ba.
+  5950-3000.pdf              "Impedance Measurement Handbook", 6th
+                             edition, application note 5950-3000,
+                             February 28, 2026.
+                             SHA-256 695966d43264ae4e1883dfafeec9ff9149626aba75470147495c8bf8426b5d12.
+  5952-1430E.pdf             "LCR Meters, Impedance Analyzers and Test
+                             Fixtures" selection guide 5952-1430E,
+                             December 10, 2018.
+                             SHA-256 6c3a235457cb3c8cd34c2b6f9b23d9b4847f7a7b9f2238b0cd8056649d7ae0e0.
+  B2910-90030.pdf            "Keysight B2900 Series Source/Measure Unit
+                             SCPI Command Reference", manual part number
+                             B2910-90030, edition 8, March 2019, as
+                             keysight.com serves it (asset 9018-01705).
+                             SCPI commands for the B2901A.
+                             SHA-256 32da1c0a27f3a6fae831b2b6091d4c19921a3a2e5026bb8269b043cbebcede81.
+  B2910-90010.pdf            "Keysight B2900 Series Precision
+                             Source/Measure Unit User's Guide", manual
+                             part number B2910-90010, edition 6, March
+                             2019, as keysight.com serves it (asset
+                             9018-01860).
+                             SHA-256 9108aa545a7ad651dfe0fb43f3ba0455e5453a70356fbcde335b76b61307a129.
+  5990-7009EN.pdf            "B2900A Series Precision Source/Measure
+                             Unit" data sheet 5990-7009EN, June 16,
+                             2020.
+                             SHA-256 2a12b4301206a42b4e608dd162917584fb6b9fa6797bd86e57893c2ccd80b074.
+  5992-1212EN.pdf            "Wide Range of Resistance Measurement
+                             Solutions from micro-ohms to peta-ohms",
+                             application note 5992-1212EN, April 29,
+                             2025.
+                             SHA-256 4757359673366cfc4abcbe3c5cd8b35e942f76a88c156ebe1ae7229d9ed8f0d7.
 
 Keithley
 --------
