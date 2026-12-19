@@ -85,6 +85,62 @@ def test_a_section_not_a_table_is_refused(tmp_path: Path) -> None:
         Config.load(path).resource("hp_8560e")
 
 
+OPTIONAL = '[labjack_t7]\nhost = "t7.example"\nserial = 470000000\n'
+
+
+def test_an_optional_setting_is_read(tmp_path: Path) -> None:
+    loaded = Config.load(settings(tmp_path, OPTIONAL))
+    assert loaded.optional_string("labjack_t7", "host") == "t7.example"
+    assert loaded.optional_whole("labjack_t7", "serial") == 470000000
+
+
+@pytest.mark.parametrize(("section", "key"), [("labjack_t7", "port"), ("x", "host")])
+def test_an_optional_setting_missing_is_none(
+    tmp_path: Path, section: str, key: str
+) -> None:
+    loaded = Config.load(settings(tmp_path, OPTIONAL))
+    assert loaded.optional_string(section, key) is None
+    assert loaded.optional_whole(section, key) is None
+
+
+def test_an_optional_setting_without_a_file_is_none(tmp_path: Path) -> None:
+    loaded = Config.load(tmp_path / "none.toml")
+    assert loaded.optional_string("labjack_t7", "host") is None
+    assert loaded.optional_whole("labjack_t7", "serial") is None
+
+
+def test_an_optional_setting_of_the_wrong_type_is_refused(tmp_path: Path) -> None:
+    path = settings(tmp_path, OPTIONAL)
+    loaded = Config.load(path)
+    with pytest.raises(ConfigError) as raised:
+        loaded.optional_string("labjack_t7", "serial")
+    assert str(raised.value) == (
+        f"{path}: [labjack_t7]: serial is not a string: 470000000"
+    )
+    with pytest.raises(ConfigError) as raised:
+        loaded.optional_whole("labjack_t7", "host")
+    assert str(raised.value) == (
+        f"{path}: [labjack_t7]: host is not a whole number: 't7.example'"
+    )
+
+
+def test_an_optional_setting_of_a_section_not_a_table_is_refused(
+    tmp_path: Path,
+) -> None:
+    path = settings(tmp_path, 'labjack_t7 = "x"\n')
+    with pytest.raises(ConfigError, match=r"\[labjack_t7\] is not an object"):
+        Config.load(path).optional_string("labjack_t7", "host")
+
+
+def test_missing_names_the_settings_and_the_file(tmp_path: Path) -> None:
+    path = settings(tmp_path)
+    assert str(Config.load(path).missing("[x] a or b")) == f"no [x] a or b in {path}"
+    none = tmp_path / "none.toml"
+    assert str(Config.load(none).missing("[x] a or b")) == (
+        f"no [x] a or b: {none} does not exist"
+    )
+
+
 def test_a_file_not_toml_is_refused(tmp_path: Path) -> None:
     path = settings(tmp_path, "[hp_8560e\n")
     with pytest.raises(ConfigError, match=f"^{path}: "):

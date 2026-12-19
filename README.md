@@ -205,6 +205,8 @@ for the canfd-eye-report skill (`canfd_eye_report`), with a string:
   command's resource option takes it
 - `host` -- a host name or address, where the command takes `--host`
 - `port` -- a serial port, where the command takes `--port`
+- `serial` -- a serial number, where the command takes `--serial`: an
+  integer where `--serial` takes one
 
 [instruments.example.toml](instruments.example.toml) has every key, with
 placeholder values:
