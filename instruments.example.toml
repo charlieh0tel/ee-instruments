@@ -34,6 +34,9 @@ resource = "TCPIP::gateway.example::gpib0,5::INSTR"
 [keithley_2015]
 resource = "TCPIP::gateway.example::gpib0,22::INSTR"
 
+[keysight_33500b]
+resource = "TCPIP::generator.example::5025::SOCKET"
+
 [keysight_53230a]
 resource = "TCPIP::counter.example::INSTR"
 

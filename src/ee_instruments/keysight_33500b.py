@@ -1,0 +1,223 @@
+"""Keysight (Agilent) 33500B Series 20 MHz waveform generators, by SCPI.
+
+Commands are from the Trueform Series Operating and Service Guide,
+33500-90901 (third_party/agilent/).  The limits are the 20 MHz models'
+(33509B to 33512B); the 30 MHz ones (33519B to 33522B) are held to them.
+
+`channel()` gives each output, 1 or 2, as a `FunctionGenerator`.
+`set_waveform()` checks the waveform against the limits below, then sends
+each setting alone: APPLy, which sets them together, also turns the output
+on.  Set alone, a value valid only with the others queues -221, "Settings
+conflict", and is changed (guide, `FUNCtion`).  So they go in an order in
+which each is valid with the settings before, which takes two queries, the
+frequency and the offset:
+
+- the termination and the amplitude's unit first, the unit before a high
+  impedance and after 50 ohm, as dBm needs 50 ohm;
+- the amplitude and offset, the smaller of the old and new offsets while
+  the amplitude changes, before the function: DC holds neither to the
+  other, and leaving DC checks them;
+- toward a higher frequency the duty cycle, the function, then the
+  frequency; toward a lower one the frequency, the duty cycle, then the
+  function.  A square wave's duty cycle is limited by its frequency, and
+  a ramp's or a triangle's frequency by the function;
+- DC: the function, then the level.
+
+It raises `ScpiError` if the generator queues an error; nothing is read
+back.  A square wave's duty cycle left out is 50%, and a ramp's symmetry is
+100%, a rising ramp, as APPLy sets them.  `waveform()` reads what the
+generator has.
+
+A square wave's duty cycle is 0.01% to 99.98%, narrowed so neither part
+of the period is shorter than 16 ns (guide, `FUNCtion:SQUare:DCYCle`).
+The guide gives 99.99%, which the generator sets but queues -222, "Data
+out of range" (docs/testing/keysight_33500b.md).
+
+# Testing
+
+.. include:: ../../docs/testing/keysight_33500b.md
+   :start-line: 2
+"""
+
+from dataclasses import dataclass
+from typing import Self
+
+from ee_instruments import scpi_function_generator
+from ee_instruments.function_generator import (
+    Function,
+    FunctionGenerator,
+    Load,
+    Unit,
+    Waveform,
+    WaveformState,
+)
+from ee_instruments.scpi import BOOL, FLOAT, Parameter, ScpiInstrument
+from ee_instruments.units import check_range
+
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "keysight_33500b"
+CHANNELS = (1, 2)
+# A square wave's duty cycle limits, percent, at low frequencies, and the
+# digits of percent it is set to.
+DUTY_CYCLE_PCT = (0.01, 99.98)
+DUTY_CYCLE_DIGITS = 2
+# The shortest part of a square wave's period, seconds.
+MIN_PULSE_S = 16e-9
+# The duty cycle and ramp symmetry APPLy sets, percent.
+DEFAULT_DUTY_PCT = 50.0
+RAMP_SYMMETRY_PCT = 100.0
+
+
+def duty_cycle_range_pct(frequency_hz: float) -> tuple[float, float]:
+    """A square wave's least and most duty cycle at a frequency."""
+    pulse_pct = round(100 * MIN_PULSE_S * frequency_hz, DUTY_CYCLE_DIGITS)
+    least, most = DUTY_CYCLE_PCT
+    return max(least, pulse_pct), min(most, 100 - pulse_pct)
+
+
+@dataclass(frozen=True)
+class Settings:
+    """One channel's settings."""
+
+    function: Parameter[Function]
+    frequency_hz: Parameter[float]
+    # In `unit`.
+    amplitude: Parameter[float]
+    unit: Parameter[Unit]
+    offset_v: Parameter[float]
+    duty_cycle_pct: Parameter[float]
+    # A ramp's rising part, percent of the period.
+    symmetry_pct: Parameter[float]
+    load: Parameter[Load]
+    output: Parameter[bool]
+
+
+def settings(channel: int) -> Settings:
+    """Channel `channel`'s settings.  Raises ValueError for one the
+    generator lacks."""
+    if channel not in CHANNELS:
+        raise ValueError(f"channel {channel}: one of {CHANNELS}")
+    source, output = f"SOUR{channel}:", f"OUTP{channel}"
+    return Settings(
+        function=Parameter(
+            header=f"{source}FUNC", codec=scpi_function_generator.FUNCTION
+        ),
+        frequency_hz=Parameter(header=f"{source}FREQ", codec=FLOAT),
+        amplitude=Parameter(header=f"{source}VOLT", codec=FLOAT),
+        unit=Parameter(header=f"{source}VOLT:UNIT", codec=scpi_function_generator.UNIT),
+        offset_v=Parameter(header=f"{source}VOLT:OFFS", codec=FLOAT),
+        duty_cycle_pct=Parameter(header=f"{source}FUNC:SQU:DCYC", codec=FLOAT),
+        symmetry_pct=Parameter(header=f"{source}FUNC:RAMP:SYMM", codec=FLOAT),
+        load=Parameter(header=f"{output}:LOAD", codec=scpi_function_generator.LOAD),
+        output=Parameter(header=output, codec=BOOL),
+    )
+
+
+class Keysight33500B(ScpiInstrument):
+    def channel(self, *, channel: int) -> "Channel":
+        """Output `channel`.  Raises ValueError for one the generator
+        lacks."""
+        return Channel(self, channel=channel)
+
+
+class Channel(FunctionGenerator):
+    """One of an open generator's outputs.  Opening and closing it are the
+    generator's."""
+
+    MAX_FREQUENCY_HZ = {
+        Function.SINE: 20e6,
+        Function.SQUARE: 20e6,
+        Function.TRIANGLE: 200e3,
+        Function.RAMP: 200e3,
+    }
+    MIN_FREQUENCY_HZ = 1e-6
+    AMPLITUDE_RANGE_VPP = (1e-3, 10.0)
+
+    def __init__(self, generator: Keysight33500B, *, channel: int) -> None:
+        self.settings = settings(channel)
+        self.generator = generator
+        self.channel = channel
+
+    def open(self) -> Self:
+        return self
+
+    def close(self) -> None:
+        pass
+
+    def check_waveform(self, waveform: Waveform) -> None:
+        """As FunctionGenerator's, and: a square wave's duty cycle within
+        its frequency's limits; no dBm into high impedance."""
+        super().check_waveform(waveform)
+        if waveform.duty_cycle_pct is not None and waveform.frequency_hz is not None:
+            check_range(
+                f"at {waveform.frequency_hz} Hz, duty cycle",
+                waveform.duty_cycle_pct,
+                duty_cycle_range_pct(waveform.frequency_hz),
+                unit="%",
+            )
+        if waveform.unit is Unit.DBM and waveform.load is Load.HIGH_IMPEDANCE:
+            raise ValueError("an amplitude in dBm needs a 50 ohm load")
+
+    def _set_waveform(self, waveform: Waveform) -> None:
+        unit = self.settings.unit.command(waveform.unit)
+        load = self.settings.load.command(waveform.load)
+        first = [unit, load] if waveform.load is Load.HIGH_IMPEDANCE else [load, unit]
+        self.generator.set(*first)
+        self.generator.set(
+            *self._commands(
+                waveform,
+                frequency_before_hz=self.generator.get(self.settings.frequency_hz),
+                offset_before_v=self.generator.get(self.settings.offset_v),
+            )
+        )
+
+    def _commands(
+        self, waveform: Waveform, *, frequency_before_hz: float, offset_before_v: float
+    ) -> list[str]:
+        """What sets `waveform` after its termination and unit, on a
+        channel whose frequency and offset are those given, in the order
+        the module's docstring gives."""
+        s = self.settings
+        function = s.function.command(waveform.function)
+        if waveform.amplitude is None:
+            return [function, s.offset_v.command(waveform.offset_v)]
+        level = [
+            s.amplitude.command(waveform.amplitude),
+            s.offset_v.command(waveform.offset_v),
+        ]
+        if abs(waveform.offset_v) <= abs(offset_before_v):
+            level.reverse()
+        shape = []
+        if waveform.function is Function.SQUARE:
+            duty = waveform.duty_cycle_pct
+            shape = [
+                s.duty_cycle_pct.command(DEFAULT_DUTY_PCT if duty is None else duty)
+            ]
+        elif waveform.function is Function.RAMP:
+            shape = [s.symmetry_pct.command(RAMP_SYMMETRY_PCT)]
+        if waveform.frequency_hz is None:
+            return [*level, *shape, function]
+        frequency = s.frequency_hz.command(waveform.frequency_hz)
+        if waveform.frequency_hz > frequency_before_hz:
+            carrier = [*shape, function, frequency]
+        else:
+            carrier = [frequency, *shape, function]
+        return [*level, *carrier]
+
+    def waveform(self) -> WaveformState:
+        s, get = self.settings, self.generator.get
+        return WaveformState(
+            function=get(s.function),
+            load=get(s.load),
+            frequency_hz=get(s.frequency_hz),
+            amplitude=get(s.amplitude),
+            unit=get(s.unit),
+            offset_v=get(s.offset_v),
+            duty_cycle_pct=get(s.duty_cycle_pct),
+        )
+
+    def set_output(self, on: bool) -> None:
+        self.generator.set(self.settings.output.command(on))
+
+    def output(self) -> bool:
+        return self.generator.get(self.settings.output)

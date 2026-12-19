@@ -1,0 +1,232 @@
+from typing import Any
+
+import pytest
+from fake_scpi import (
+    UNDEFINED_HEADER,
+    FakeManager,
+    FakeResource,
+    like_a_function_generator,
+)
+
+from ee_instruments.function_generator import (
+    Function,
+    Load,
+    Unit,
+    Waveform,
+    WaveformState,
+)
+from ee_instruments.keysight_33500b import (
+    Channel,
+    Keysight33500B,
+    duty_cycle_range_pct,
+)
+from ee_instruments.scpi import ScpiError
+
+RESOURCE = "TCPIP::generator::5025::SOCKET"
+# What set() sends after its commands.
+CHECKED = ["*OPC?", "SYST:ERR?"]
+# A 1 kHz, 1 Vpp sine into 50 ohm.
+SINE: dict[str, Any] = {
+    "function": Function.SINE,
+    "load": Load.FIFTY,
+    "frequency_hz": 1e3,
+    "amplitude": 1.0,
+}
+
+
+def channel(
+    number: int = 1, *, frequency_hz: float = 1e3, offset_v: float = 0.0
+) -> tuple[Channel, FakeResource]:
+    """A channel whose generator has the frequency and offset given."""
+    resource = FakeResource(
+        idn="Agilent Technologies,33512B,MY0,5.03", echo=like_a_function_generator
+    )
+    resource.answers.update(
+        {
+            f"SOUR{number}:FREQ?": f"{frequency_hz:+.12E}",
+            f"SOUR{number}:VOLT:OFFS?": f"{offset_v:+.12E}",
+        }
+    )
+    generator = Keysight33500B(FakeManager(resource), RESOURCE).open()
+    return generator.channel(channel=number), resource
+
+
+def sent(resource: FakeResource, start: int) -> list[str]:
+    """What was written from `start`, without the checks set() adds."""
+    return [w for w in resource.written[start:] if w not in CHECKED]
+
+
+def set_waveform(
+    waveform: Waveform, *, frequency_hz: float = 1e3, offset_v: float = 0.0
+) -> list[str]:
+    """What setting `waveform` sends on channel 1, after its queries."""
+    output, resource = channel(frequency_hz=frequency_hz, offset_v=offset_v)
+    start = len(resource.written)
+    output.set_waveform(waveform)
+    return sent(resource, start)
+
+
+def test_a_channel_the_generator_lacks_is_refused() -> None:
+    with pytest.raises(ValueError, match="channel 3"):
+        channel(3)
+
+
+def test_a_waveform_goes_setting_by_setting_with_the_channel_s_headers() -> None:
+    output, resource = channel(2)
+    start = len(resource.written)
+    output.set_waveform(Waveform(**SINE))
+    assert sent(resource, start) == [
+        "OUTP2:LOAD 50",
+        "SOUR2:VOLT:UNIT VPP",
+        "SOUR2:FREQ?",
+        "SOUR2:VOLT:OFFS?",
+        "SOUR2:VOLT:OFFS 0.0",
+        "SOUR2:VOLT 1.0",
+        "SOUR2:FREQ 1000.0",
+        "SOUR2:FUNC SINusoid",
+    ]
+    assert "OUTP2 ON" not in resource.written
+
+
+def test_the_unit_goes_before_a_high_impedance_and_after_50_ohm() -> None:
+    high = set_waveform(Waveform(**{**SINE, "load": Load.HIGH_IMPEDANCE}))
+    assert high[:2] == ["SOUR1:VOLT:UNIT VPP", "OUTP1:LOAD INFinity"]
+    fifty = set_waveform(Waveform(**{**SINE, "unit": Unit.DBM, "amplitude": 0.0}))
+    assert fifty[:2] == ["OUTP1:LOAD 50", "SOUR1:VOLT:UNIT DBM"]
+
+
+@pytest.mark.parametrize(
+    ("offset_before_v", "offset_v", "order"),
+    [
+        (2.0, 1.0, ["SOUR1:VOLT:OFFS 1.0", "SOUR1:VOLT 1.0"]),
+        (1.0, 1.0, ["SOUR1:VOLT:OFFS 1.0", "SOUR1:VOLT 1.0"]),
+        (0.0, -1.0, ["SOUR1:VOLT 1.0", "SOUR1:VOLT:OFFS -1.0"]),
+    ],
+)
+def test_the_smaller_offset_is_held_while_the_amplitude_changes(
+    offset_before_v: float, offset_v: float, order: list[str]
+) -> None:
+    waveform = Waveform(**{**SINE, "offset_v": offset_v})
+    assert set_waveform(waveform, offset_v=offset_before_v)[4:6] == order
+
+
+def test_toward_a_higher_frequency_the_function_goes_first() -> None:
+    square = Waveform(**{**SINE, "function": Function.SQUARE, "frequency_hz": 10e6})
+    assert set_waveform(square, frequency_hz=1e3)[6:] == [
+        "SOUR1:FUNC:SQU:DCYC 50.0",
+        "SOUR1:FUNC SQUare",
+        "SOUR1:FREQ 10000000.0",
+    ]
+
+
+def test_toward_a_lower_frequency_the_frequency_goes_first() -> None:
+    ramp = Waveform(**{**SINE, "function": Function.RAMP, "frequency_hz": 100e3})
+    assert set_waveform(ramp, frequency_hz=10e6)[6:] == [
+        "SOUR1:FREQ 100000.0",
+        "SOUR1:FUNC:RAMP:SYMM 100.0",
+        "SOUR1:FUNC RAMP",
+    ]
+
+
+def test_a_duty_cycle_given_is_sent() -> None:
+    square = Waveform(**{**SINE, "function": Function.SQUARE, "duty_cycle_pct": 20.0})
+    assert "SOUR1:FUNC:SQU:DCYC 20.0" in set_waveform(square)
+
+
+def test_noise_has_no_frequency_and_dc_only_its_level() -> None:
+    noise = Waveform(function=Function.NOISE, load=Load.FIFTY, amplitude=2.0)
+    assert set_waveform(noise)[4:] == [
+        "SOUR1:VOLT:OFFS 0.0",
+        "SOUR1:VOLT 2.0",
+        "SOUR1:FUNC NOISe",
+    ]
+    level = Waveform(function=Function.DC, load=Load.FIFTY, offset_v=-2.5)
+    assert set_waveform(level)[4:] == ["SOUR1:FUNC DC", "SOUR1:VOLT:OFFS -2.5"]
+
+
+@pytest.mark.parametrize(
+    ("frequency_hz", "limits"),
+    [
+        (1e3, (0.01, 99.98)),
+        (100e3, (0.16, 99.84)),
+        (1e6, (1.6, 98.4)),
+        (10e6, (16.0, 84.0)),
+        (20e6, (32.0, 68.0)),
+    ],
+)
+def test_a_duty_cycle_is_limited_by_16_ns_and_the_ends(
+    frequency_hz: float, limits: tuple[float, float]
+) -> None:
+    assert duty_cycle_range_pct(frequency_hz) == limits
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"frequency_hz": 30e6}, "frequency"),
+        ({"function": Function.RAMP, "frequency_hz": 300e3}, "frequency"),
+        ({"function": Function.USER}, "not a function"),
+        ({"amplitude": 11.0}, "amplitude"),
+        ({"amplitude": 0.5e-3}, "amplitude"),
+        ({"amplitude": 4.0, "offset_v": 3.5}, "offset"),
+        ({"function": Function.SQUARE, "duty_cycle_pct": 99.99}, "duty cycle"),
+        (
+            {"function": Function.SQUARE, "frequency_hz": 10e6, "duty_cycle_pct": 15},
+            "duty cycle",
+        ),
+        ({"unit": Unit.DBM, "load": Load.HIGH_IMPEDANCE}, "dBm"),
+    ],
+)
+def test_a_waveform_beyond_the_limits_is_refused_with_nothing_sent(
+    change: dict[str, Any], message: str
+) -> None:
+    output, resource = channel()
+    start = len(resource.written)
+    with pytest.raises(ValueError, match=message):
+        output.set_waveform(Waveform(**{**SINE, **change}))
+    assert resource.written[start:] == []
+
+
+def test_a_high_impedance_takes_twice_the_amplitude() -> None:
+    high = Waveform(**{**SINE, "load": Load.HIGH_IMPEDANCE, "amplitude": 20.0})
+    assert "SOUR1:VOLT 20.0" in set_waveform(high)
+
+
+def test_an_error_the_generator_queues_raises() -> None:
+    output, resource = channel()
+    resource.refused.add("SOUR1:FUNC")
+    with pytest.raises(ScpiError, match="Undefined header"):
+        output.set_waveform(Waveform(**SINE))
+    assert UNDEFINED_HEADER not in resource.errors
+
+
+def test_the_waveform_is_read_from_the_generator() -> None:
+    output, resource = channel(2)
+    resource.answers.update(
+        {
+            "SOUR2:FUNC?": "SQU",
+            "OUTP2:LOAD?": "9.9E37",
+            "SOUR2:FREQ?": "+1.000000000000000E+06",
+            "SOUR2:VOLT?": "+2.0000000000000E+00",
+            "SOUR2:VOLT:UNIT?": "VPP",
+            "SOUR2:VOLT:OFFS?": "+5.0000000000000E-01",
+            "SOUR2:FUNC:SQU:DCYC?": "+2.500000000000000E+01",
+        }
+    )
+    assert output.waveform() == WaveformState(
+        function=Function.SQUARE,
+        load=Load.HIGH_IMPEDANCE,
+        frequency_hz=1e6,
+        amplitude=2.0,
+        unit=Unit.VPP,
+        offset_v=0.5,
+        duty_cycle_pct=25.0,
+    )
+
+
+def test_the_output_is_each_channel_s_own() -> None:
+    output, resource = channel(2)
+    start = len(resource.written)
+    output.set_output(True)
+    assert sent(resource, start) == ["OUTP2 ON"]
+    assert output.output() is True

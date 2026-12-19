@@ -101,6 +101,8 @@ to check is in `docs/testing/<module>.md`.
 - **json_fields** -- checks of the values read from a JSON or TOML file,
   and a JSON file's format and version
 - **keithley_2015** -- Keithley 2015 THD multimeter, by SCPI
+- **keysight_33500b** -- Keysight 33500B Series 20 MHz waveform generators,
+  by SCPI, each output a `FunctionGenerator`
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter,
   by SCPI
 - **keysight_mso** -- Keysight InfiniiVision 4000 X-Series oscilloscope, by
