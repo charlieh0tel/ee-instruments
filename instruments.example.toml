@@ -62,6 +62,11 @@ host = "gateway.example"
 [tiny_pfa]
 port = "/dev/ttyACM1"
 
+# A T7's host, serial number (an integer), or both, checked.
+[labjack_t7]
+host = "t7.example"
+serial = 470000000
+
 # The canfd-eye-report skill's scope on USB; [keysight_mso] is its network
 # resource.
 [canfd_eye_report]

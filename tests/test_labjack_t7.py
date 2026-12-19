@@ -23,7 +23,8 @@ from fake_labjack_t7 import (
 )
 from fake_modbus import LOOPBACK
 
-from ee_instruments import labjack_t7, labjack_t7_modbus
+from ee_instruments import config, labjack_t7, labjack_t7_modbus
+from ee_instruments.config import Config, ConfigError
 from ee_instruments.labjack_t7 import (
     AinCalibration,
     AinConfig,
@@ -37,6 +38,7 @@ from ee_instruments.labjack_t7 import (
     WrongDevice,
     aligned,
     connect,
+    from_settings,
     main,
     sample_offsets_us,
 )
@@ -323,12 +325,143 @@ def test_a_discovery_answer_is_parsed(data: str, serial: int | None) -> None:
     assert discovered_serial(bytes.fromhex(data)) == serial
 
 
-def test_the_command_needs_a_host_or_a_serial(
-    capsys: pytest.CaptureFixture[str],
+@pytest.fixture
+def hosts(fake: FakeT7, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The hosts the command's backend is opened at, each opening the fake."""
+    opened_at: list[str] = []
+
+    def recorded(host: str, *, timeout_s: float) -> ModbusBackend:
+        opened_at.append(host)
+        return ModbusBackend(
+            LOOPBACK, port=fake.port, stream_port=fake.stream_port, timeout_s=timeout_s
+        )
+
+    monkeypatch.setattr(labjack_t7, "ModbusBackend", recorded)
+    return opened_at
+
+
+@pytest.fixture
+def discovered(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The serial numbers discovery is asked for, each found at the fake's
+    host."""
+    serials: list[int] = []
+
+    def found(serial: int) -> str:
+        serials.append(serial)
+        return LOOPBACK
+
+    monkeypatch.setattr(labjack_t7, "discover", found)
+    return serials
+
+
+def t7_settings(tmp_path: Path, table: str) -> Path:
+    path = tmp_path / "instruments.toml"
+    path.write_text(f"[{labjack_t7.CONFIG_SECTION}]\n{table}")
+    return path
+
+
+def test_from_settings_opens_the_host_of_the_settings(
+    hosts: list[str], tmp_path: Path
 ) -> None:
-    with pytest.raises(SystemExit):
+    path = t7_settings(tmp_path, f'host = "t7.example"\nserial = {SERIAL}\n')
+    with from_settings(settings=Config.load(path)) as t7:
+        assert t7.identify().serial == SERIAL
+    assert hosts == ["t7.example"]
+
+
+def test_from_settings_checks_the_serial_of_the_settings(
+    hosts: list[str], tmp_path: Path
+) -> None:
+    path = t7_settings(tmp_path, 'host = "t7.example"\nserial = 1\n')
+    with pytest.raises(WrongDevice, match=f"serial {SERIAL}, not 1"):
+        from_settings(settings=Config.load(path))
+
+
+def test_from_settings_finds_the_serial_of_the_settings(
+    hosts: list[str], discovered: list[int], tmp_path: Path
+) -> None:
+    path = t7_settings(tmp_path, f"serial = {SERIAL}\n")
+    with from_settings(settings=Config.load(path)):
+        pass
+    assert (discovered, hosts) == ([SERIAL], [LOOPBACK])
+
+
+def test_from_settings_reads_the_default_file(
+    hosts: list[str], xdg_config_home: Path
+) -> None:
+    (xdg_config_home / config.DIRECTORY).mkdir()
+    path = xdg_config_home / config.DIRECTORY / config.FILE_NAME
+    path.write_text(f'[{labjack_t7.CONFIG_SECTION}]\nhost = "t7.example"\n')
+    with from_settings():
+        pass
+    assert hosts == ["t7.example"]
+
+
+def test_a_host_given_replaces_the_settings_address(
+    hosts: list[str], tmp_path: Path
+) -> None:
+    path = t7_settings(tmp_path, 'host = "t7.example"\nserial = 1\n')
+    with from_settings(settings=Config.load(path), host="t7") as t7:
+        assert t7.identify().serial == SERIAL
+    assert hosts == ["t7"]
+
+
+def test_a_serial_given_replaces_the_settings_address(
+    hosts: list[str], discovered: list[int], tmp_path: Path
+) -> None:
+    path = t7_settings(tmp_path, 'host = "t7.example"\n')
+    with from_settings(settings=Config.load(path), serial=SERIAL):
+        pass
+    assert (discovered, hosts) == ([SERIAL], [LOOPBACK])
+
+
+def test_an_address_given_reads_no_settings(hosts: list[str]) -> None:
+    with from_settings(host="t7"):
+        pass
+    assert hosts == ["t7"]
+
+
+def test_from_settings_without_an_address_is_refused(
+    hosts: list[str], tmp_path: Path
+) -> None:
+    path = t7_settings(tmp_path, "")
+    with pytest.raises(ConfigError) as raised:
+        from_settings(settings=Config.load(path))
+    assert str(raised.value) == f"no [labjack_t7] host or serial in {path}"
+    none = tmp_path / "none.toml"
+    with pytest.raises(ConfigError) as raised:
+        from_settings(settings=Config.load(none))
+    assert str(raised.value) == f"no [labjack_t7] host or serial: {none} does not exist"
+    assert hosts == []
+
+
+def test_from_settings_refuses_a_serial_not_an_integer(tmp_path: Path) -> None:
+    path = t7_settings(tmp_path, 'serial = "470035215"\n')
+    with pytest.raises(ConfigError, match="serial is not a whole number"):
+        from_settings(settings=Config.load(path))
+
+
+def test_the_example_settings_have_a_host_and_a_serial(site_settings: Config) -> None:
+    section = labjack_t7.CONFIG_SECTION
+    assert site_settings.optional_string(section, config.HOST) == "t7.example"
+    assert isinstance(site_settings.optional_whole(section, config.SERIAL), int)
+
+
+def test_the_command_opens_the_settings_address(
+    hosts: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = t7_settings(tmp_path, f'host = "t7.example"\nserial = {SERIAL}\n')
+    assert main(["--config", str(path), "identify"]) == 0
+    assert hosts == ["t7.example"]
+    assert "serial 470035215" in capsys.readouterr().out
+
+
+def test_the_command_needs_a_host_a_serial_or_the_settings(
+    hosts: list[str],
+) -> None:
+    with pytest.raises(ConfigError, match=r"^no \[labjack_t7\] host or serial: "):
         main(["identify"])
-    assert "give --host, --serial or both" in capsys.readouterr().err
+    assert hosts == []
 
 
 def test_the_commands_verbs(
@@ -352,17 +485,10 @@ def test_the_commands_verbs(
 
 
 def test_the_command_finds_a_t7_by_serial(
-    on_fake: FakeT7, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    on_fake: FakeT7, discovered: list[int], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    hosts: list[int] = []
-
-    def found(serial: int) -> str:
-        hosts.append(serial)
-        return LOOPBACK
-
-    monkeypatch.setattr(labjack_t7, "discover", found)
     assert main(["--serial", str(SERIAL), "identify"]) == 0
-    assert hosts == [SERIAL]
+    assert discovered == [SERIAL]
     assert "serial 470035215" in capsys.readouterr().out
 
 

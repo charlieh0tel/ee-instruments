@@ -1,6 +1,6 @@
 """LabJack T7 and T7-Pro data acquisition device, by its registers.
 
-    labjack_t7 (--host HOST | --serial N | both) identify
+    labjack_t7 [--config FILE] [--host HOST] [--serial N] identify
     labjack_t7 ... read-register NAME...
     labjack_t7 ... write-register NAME VALUE
     labjack_t7 ... configure-ain CHANNEL [--range V] [--resolution N]
@@ -30,7 +30,12 @@ there is.  It has no threads, and nothing is read back after it is set.
 
 A device is addressed by host, by serial number, or both.  By serial
 number alone it is found by a UDP broadcast; given both, the serial number
-read from the host must be the one given.  There is no default.
+read from the host must be the one given.  `from_settings()`, and the
+command without `--host` or `--serial`, take the address from the site's
+settings (ee_instruments.config): `host` and `serial`, either or both, of
+the table `labjack_t7` (`CONFIG_SECTION`).  An address given, host or
+serial number, is the whole address: the file's is not used.  Neither
+given nor in the file is refused (`ConfigError`).
 
 `read-register` prints an integer register in decimal and in hex, padded
 to the register's width, `1122867 (0x00112233)`; a float to its
@@ -142,6 +147,7 @@ from types import TracebackType
 from typing import ClassVar, Protocol, Self
 
 from ee_instruments import cli, memory_dump, units
+from ee_instruments.config import HOST, SERIAL, Config
 from ee_instruments.labjack_t7_modbus import ModbusBackend, discover
 from ee_instruments.labjack_t7_registers import (
     DataType,
@@ -192,6 +198,8 @@ class Backend(Protocol):
 
 logger = logging.getLogger(__name__)
 
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "labjack_t7"
 # PRODUCT_ID of a T7.
 T7_PRODUCT_ID = 7
 # HARDWARE_INSTALLED's bit for the high-resolution ADC, which makes a
@@ -993,6 +1001,27 @@ def connect(
     return device
 
 
+def from_settings(
+    *,
+    settings: Config | None = None,
+    host: str | None = None,
+    serial: int | None = None,
+    timeout_s: float = TIMEOUT_S,
+) -> LabJackT7:
+    """The T7 connect() opens at `host`, `serial` or both, or if both are
+    None, at the `host` and `serial` of the table CONFIG_SECTION in
+    `settings`, by default the file at config.default_path().  Raises
+    ConfigError if neither gives an address, and as connect() does."""
+    if host is None and serial is None:
+        if settings is None:
+            settings = Config.load()
+        host = settings.optional_string(CONFIG_SECTION, HOST)
+        serial = settings.optional_whole(CONFIG_SECTION, SERIAL)
+        if host is None and serial is None:
+            raise settings.missing(f"[{CONFIG_SECTION}] {HOST} or {SERIAL}")
+    return connect(host=host, serial=serial, timeout_s=timeout_s)
+
+
 def _parsed_value(target: Register, text: str) -> float:
     """`text` as a value of `target`'s type: a float, or an integer in
     any base Python's literals take."""
@@ -1123,13 +1152,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="A LabJack T7 or T7-Pro, by Modbus TCP."
     )
-    cli.add_host_argument(parser, whose="the T7")
+    cli.add_config_argument(parser)
+    cli.add_host_argument(parser, section=CONFIG_SECTION, whose="the T7")
     parser.add_argument(
         "--serial",
         type=int,
         metavar="N",
         help="the T7's serial number: found by broadcast without --host,"
-        " checked with it",
+        f" checked with it (default: [{CONFIG_SECTION}] {SERIAL} in --config)",
     )
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="model, serial number and firmware")
@@ -1243,9 +1273,9 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser("stream-stop", help="stop a stream left running")
     verb.set_defaults(act=_stream_stop)
     args = parser.parse_args(argv)
-    if args.host is None and args.serial is None:
-        parser.error("give --host, --serial or both")
-    with connect(host=args.host, serial=args.serial) as device:
+    with from_settings(
+        settings=Config.load(args.config), host=args.host, serial=args.serial
+    ) as device:
         args.act(device, args)
     return 0
 
