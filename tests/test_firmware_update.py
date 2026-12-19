@@ -11,6 +11,7 @@ from ee_instruments import firmware_update
 from ee_instruments.firmware_update import (
     DESCRIPTION_LENGTH,
     UPDATE_LIMIT_S,
+    UnpackedError,
     Updatable,
     UpdateError,
     parse_update,
@@ -50,6 +51,7 @@ def ready(resource: FakeResource, *, stages: list[str] = STAGES) -> FakeResource
             "DIAG:UPD:DIR?": DIRECTORY,
             SPACE_QUERY: "52101120",
             "DIAG:UPD:FIRM:ERR?": "No Error",
+            "CAL:SEC:STAT?": "0",
         }
     )
     resource.sequences["DIAG:UPD:FIRM:PROG?"] = deque(stages)
@@ -92,6 +94,7 @@ def test_an_update_copies_unpacks_polls_then_restarts() -> None:
     instrument.update(parse_update(upd()), progress=told.append, sleep=lambda s: None)
     sent = [w for w in resource.written[start:] if w not in ("SYST:ERR?", "*IDN?")]
     assert sent == [
+        "CAL:SEC:STAT?",
         "DIAG:UPD:START?",
         "DIAG:UPD:DIR?",
         SPACE_QUERY,
@@ -118,6 +121,62 @@ def test_another_model_is_refused_with_nothing_sent() -> None:
         instrument.update(parse_update(upd()), progress=print)
     assert resource.written[start:] == ["*IDN?"]
     assert resource.written_raw == []
+
+
+def test_a_locked_instrument_without_a_code_is_refused_with_nothing_sent() -> None:
+    resource = ready(FakeResource())
+    resource.answers["CAL:SEC:STAT?"] = "1"
+    instrument = opened(resource)
+    start = len(resource.written)
+    with pytest.raises(ValueError, match="give its code"):
+        instrument.update(parse_update(upd()), progress=print)
+    assert resource.written[start:] == ["*IDN?", "CAL:SEC:STAT?"]
+    assert resource.written_raw == []
+
+
+def test_a_locked_instrument_is_unlocked_then_locked_before_the_restart() -> None:
+    resource = ready(FakeResource())
+    resource.answers["CAL:SEC:STAT?"] = "1"
+    instrument = opened(resource)
+    told: list[str] = []
+    instrument.update(
+        parse_update(upd()), progress=told.append, code="AT33", sleep=lambda s: None
+    )
+    sent = [w for w in resource.written if w.startswith(("CAL:SEC:STAT ", "DIAG:UPD:"))]
+    assert sent[0] == "CAL:SEC:STAT OFF, AT33"
+    assert sent[-2:] == ["CAL:SEC:STAT ON, AT33", "DIAG:UPD:REB"]
+    assert told[0] == "unlocking"
+    assert told[-1] == "locking"
+
+
+def test_a_wrong_code_is_refused_before_the_update() -> None:
+    resource = ready(FakeResource())
+    resource.answers["CAL:SEC:STAT?"] = "1"
+    resource.refused.add("CAL:SEC:STAT")
+    instrument = opened(resource)
+    with pytest.raises(UpdateError, match="security OFF refused"):
+        instrument.update(parse_update(upd()), progress=print, code="wrong")
+    assert "DIAG:UPD:START?" not in resource.written
+
+
+def test_an_update_abandoned_before_the_unpack_locks_again() -> None:
+    resource = ready(FakeResource())
+    resource.answers.update({"CAL:SEC:STAT?": "1", "DIAG:UPD:START?": "+0"})
+    instrument = opened(resource)
+    with pytest.raises(UpdateError, match="cannot be updated"):
+        instrument.update(parse_update(upd()), progress=print, code="AT33")
+    assert resource.written[-2:] == ["CAL:SEC:STAT ON, AT33", "SYST:ERR?"]
+
+
+def test_an_update_failed_once_unpacked_leaves_the_lock() -> None:
+    resource = ready(FakeResource(), stages=["Write Error, -7"])
+    resource.answers["CAL:SEC:STAT?"] = "1"
+    instrument = opened(resource)
+    with pytest.raises(UnpackedError):
+        instrument.update(
+            parse_update(upd()), progress=print, code="AT33", sleep=lambda s: None
+        )
+    assert "CAL:SEC:STAT ON, AT33" not in resource.written
 
 
 @pytest.mark.parametrize(

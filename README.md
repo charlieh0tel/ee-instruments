@@ -267,7 +267,8 @@ help says.
   Keysight's Firmware Update Utility: the file's description and image
   copied by `MMEM:DOWN`, unpacked by `DIAG:UPD:NKBIN`, progress polled,
   then a restart.  The image's MD5 and the model are checked before
-  anything is sent; calibration security must be unlocked.  An
+  anything is sent.  `--code CODE` unlocks a locked instrument's
+  calibration security first and locks it again before the restart.  An
   instrument that takes the files by FTP is refused:
   `uv run firmware_update TCPIP::generator.example::5025::SOCKET 33500.upd`
 
