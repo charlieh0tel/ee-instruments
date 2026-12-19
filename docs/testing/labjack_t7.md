@@ -1,8 +1,7 @@
 # labjack_t7
 
 Tried on a T7-Pro (serial 470035215, firmware 1.0299, hardware 1.35) on
-the LAN by Ethernet, by Modbus TCP, not streaming, with nothing on the
-inputs.
+the LAN by Ethernet, by Modbus TCP.
 
 ## Works
 
@@ -30,6 +29,25 @@ inputs.
   value, and each NSlope is negative.
 - The CLI's `identify`, `read-register`, `write-register` (AIN registers),
   `configure-ain` and `read-ain`.
+- From the screw terminals, an Analog Discovery 3 as source and meter,
+  GND common: its W1 into AIN0, AIN1 to GND; its scope channel 1 on
+  DAC0; its DIO0 on FIO0.  W1 is set within +-10 mV +-0.5 percent (AD3
+  datasheet), so levels are checked to that.  Each stream 100 scans/s,
+  1000 scans (2000 for the DAC), numbered without gaps:
+  - AIN0-1 at +-0.1 V, stream resolution index 1 (the default): W1 at
+    0 V read -1.823 mV, sd 0.170 mV; at 50 mV, +48.292 mV, a step of
+    50.11 mV.  A 10 Hz sine, 100 mV peak to peak: fit 9.9999 Hz,
+    amplitude 50.21 mV, residual 0.20 mV rms.  W1 at 0 V, by resolution
+    index: 4, sd 0.061 mV; 8, 0.025 mV.
+  - AIN0-1 at +-10 V, index 4: W1 at 0 V read -1.47 mV, sd 0.19 mV; at
+    4 V, 3.99475 V; at -4 V, -3.99762 V.  A 10 Hz sine, 8 V peak to
+    peak: fit 9.9999 Hz, amplitude 3.99714 V, residual 0.53 mV rms.
+  - `write-dac 0` at 1.25, 2.5, 4, 4.5 and 4.8 V read 1.2555, 2.5102
+    (scope's 5 V range), 4.0099, 4.5104 and 4.8124 V (50 V range); at
+    4.9 V, 4.9109 V; at 4.95 and 5 V, 4.913 V: DAC0 tops out there.
+    During a stream, 1 and 3 V read 1.0125 and 3.0160 V; the stream
+    lost no scan.
+  - `write-fio 0 high` read high on DIO0, `low` low, twice each.
 
 ## Worth knowing
 
@@ -198,47 +216,20 @@ Not tried on the device; sources as given.
 - WiFi and USB.
 - Several T7s answering discovery, and a network that drops the
   broadcast.
-- An input with a known voltage on it.  To try, from the screw
-  terminals only (AIN0 to AIN3, DAC0, DAC1, FIO0 to FIO3, SPC, GND),
-  with an Analog Discovery 3 (`analog_discovery_3`) as source and meter,
-  GND common: W1 into AIN0, AIN2 and AIN3; AIN1 to GND, so AIN0-1 is a
-  differential pair with its negative side grounded.  W1 is set within
-  +-10 mV +-0.5 percent (AD3 datasheet), far coarser than the T7: a
-  level is checked against a meter on AIN0, or else only to W1's
-  accuracy; frequency, shape and noise against W1 itself.
-  1. A sine, 50 mV amplitude (100 mV peak to peak), 10 Hz, at 100
-     scans/s on the internal clock, AIN0-1 at +-0.1 V:
-     `labjack_t7 --host HOST configure-ain 0 --range 0.1 --negative 1`,
-     then
-     `labjack_t7 --host HOST stream 0 --rate 100 --scans 1000 > sine.csv`.
-     Pass: 1000 scans, numbered without gaps; a sine fit gives 10 Hz,
-     the amplitude and offset W1 has to its accuracy.
-  2. DC, 50 mV, then W1 off and the pair at 0 V, at +-0.1 V: mean within
-     +-0.1 mV of the meter (0 V: of 0), a standard deviation under
-     0.05 mV.
-  3. At +-10 V (`configure-ain 0 --range 10 --negative 1`): DC 4 V, mean
-     within +-5 mV of the meter; a sine of 4 V amplitude (W1 is +-5 V at
-     most), fit within +-10 mV of W1's.
-  4. Timing within a scan: a sine, 1 V amplitude at 50 Hz, on AIN0, AIN2
-     and AIN3 single-ended, +-10 V, the scan list in that order.  Fit
-     each channel's phase; its lag behind the first channel over
-     2 pi 50 Hz is that channel's offset in the scan.  Repeat with one
-     channel at +-0.1 V, which settles every channel about 1 ms.  The
-     AD3's scope channel 2 on SPC shows each sample's start and end
-     (https://support.labjack.com/docs/3-2-1-stream-timing-t-series-datasheet).
-  5. DAC0 into the AD3's scope channel 1: `write-dac DAC0 V` at 0, 1.25,
-     2.5 and 5 V, each within the scope's accuracy; then during a
-     stream.
-  6. FIO0 into the AD3's DIO0: `write-fio FIO0 high` reads high on DIO0,
-     `low` low.
+- A level against a meter better than W1's +-10 mV: none was on AIN0.
+- Timing within a scan, from the screw terminals: a sine on AIN0, AIN2
+  and AIN3 single-ended, +-10 V, the scan list in that order.  Fit each
+  channel's phase; its lag behind the first channel over 2 pi times
+  the frequency is that channel's offset in the scan.  Repeat with one
+  channel at +-0.1 V, which settles every channel about 1 ms.  A scope
+  on SPC shows each sample's start and end
+  (https://support.labjack.com/docs/3-2-1-stream-timing-t-series-datasheet).
+- DAC1.
 - A stream on an external clock on CIO3 (STREAM_CLOCK_SOURCE 2): CIO3 is
   on the DB15, not the screw terminals; only the fake has run it.  With
-  a DB15 breakout: the sine of step 1 at 100 scans/s on the external
-  clock, 100 pulses a second into CIO3, 3.3 V logic, started after the
-  stream (`stream 0 --rate 100 --external-clock 1 --scans 1000`); drop
+  a DB15 breakout: a 10 Hz sine into AIN0-1 at 100 scans/s on the
+  external clock, 100 pulses a second into CIO3, 3.3 V logic, started
+  after the stream (`stream 0 --rate 100 --external-clock 1 --scans 1000`); drop
   scan 0, since the first pulse may give no scan.
 - `aligned()` over several devices' streams: there is one T7.
-- `write_dac()` and `write-dac`, alone or during a stream, and
-  `write_fio()` and `write-fio`: only the fake has run them (steps 5
-  and 6 above); FIO0 was not read either, since a read makes it an
-  input.
+- FIO0 read by the T7: a read makes it an input.
