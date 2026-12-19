@@ -137,6 +137,8 @@ to check is in `docs/testing/<module>.md`.
   samples, and a channel's record of them (`Waveform`)
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators
+- **scpi_function_generator** -- what the SCPI function generators share:
+  the function, load and unit codecs
 - **scpi_command** -- any SCPI instrument, by `*IDN?` and its error queue;
   command `scpi`
 - **scpi** -- `Connection`, `MessageInstrument` and `ScpiInstrument`, the
