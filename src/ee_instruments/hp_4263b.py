@@ -26,7 +26,7 @@ A mode is one of the measurement parameter pairs of Table 5-2 without
 Option 001 (Rdc, and the transformer's L2, N, M and R2).  On a meter with
 Option 001, `SENS:FUNC:CONC ON` takes two sensor functions; set it off
 before `set_settings()`.  20 kHz is Option 002's only: a meter without it
-refuses it.
+sets 10 kHz and queues no error.
 
 Not here: open/short/load correction, the comparator, DC bias, the contact
 check, averaging, the trigger delay, the cable length, the level monitor
