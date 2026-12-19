@@ -39,7 +39,6 @@ from ee_instruments.labjack_t7 import (
     connect,
     main,
     sample_offsets_us,
-    scan_rate_limit_hz,
 )
 from ee_instruments.labjack_t7_modbus import ModbusBackend, discover, discovered_serial
 from ee_instruments.labjack_t7_registers import DeviceError
@@ -624,19 +623,9 @@ def test_a_read_timeout_not_above_0_is_refused(
             StreamConfig(channels=(0,), scan_rate_hz=1, samples_per_packet=513),
             "samples per packet 513",
         ),
-        (StreamConfig(channels=(0, 1), scan_rate_hz=50001), "above 50000.0 Hz"),
-        (StreamConfig(channels=(0,), scan_rate_hz=100001), "above 100000.0 Hz"),
-        (
-            StreamConfig(channels=(0, 1, 2), scan_rate_hz=25001),
-            "above 25000.0 Hz, Table A.1.7's for 3 channels",
-        ),
-        (
-            StreamConfig(channels=(0, 1), scan_rate_hz=601, resolution_index=8),
-            "above 315",
-        ),
     ],
 )
-def test_a_stream_the_device_or_table_would_refuse_is_refused_before_setup(
+def test_a_stream_the_device_would_refuse_is_refused_before_setup(
     calibrated: FakeT7, t7: LabJackT7, config: StreamConfig, message: str
 ) -> None:
     with pytest.raises(ValueError, match=message):
@@ -644,14 +633,10 @@ def test_a_stream_the_device_or_table_would_refuse_is_refused_before_setup(
     assert calibrated.writes == []
 
 
-def test_the_rate_limit_is_the_highest_gains(calibrated: FakeT7, t7: LabJackT7) -> None:
+def test_a_scan_rate_is_left_to_the_device(calibrated: FakeT7, t7: LabJackT7) -> None:
     calibrated.set_words(AIN_RANGE + 2, float_words(1.0))
-    with pytest.raises(ValueError, match="above 4100.0 Hz.*at \\+-1 V"):
-        t7.start_stream(StreamConfig(channels=(0, 1), scan_rate_hz=4101))
-    calibrated.set_words(AIN_RANGE + 2, float_words(0.01))
-    with pytest.raises(ValueError, match="2 channels at \\+-0.01 V.*not supported"):
-        t7.start_stream(StreamConfig(channels=(0, 1), scan_rate_hz=1))
-    assert calibrated.writes == []
+    with t7.start_stream(StreamConfig(channels=(0, 1, 2), scan_rate_hz=1220)):
+        assert stream_writes(calibrated)[0] == (STREAM_SCANRATE_HZ, float_words(1220))
 
 
 @pytest.mark.parametrize(
@@ -669,9 +654,18 @@ def test_scan_rate_limits_follow_table_a_1_7(
     channels: int, index: int, span: AinRange, limit: float
 ) -> None:
     assert (
-        scan_rate_limit_hz(channels=channels, resolution_index=index, range=span)
+        LabJackT7.scan_rate_limit_hz(
+            channels=channels, resolution_index=index, range=span
+        )
         == limit
     )
+
+
+def test_a_scan_rate_limit_the_table_has_as_not_supported() -> None:
+    with pytest.raises(ValueError, match="2 channels at \\+-0.01 V.*not supported"):
+        LabJackT7.scan_rate_limit_hz(
+            channels=2, resolution_index=1, range=AinRange.V0_01
+        )
 
 
 @pytest.mark.parametrize(

@@ -329,8 +329,10 @@ firmware, the board numbering and the timeouts.
   and calibration, and stops it at `--scans N`, Ctrl-C or an error
   (`--read-timeout S` makes S s without a packet one);
   `stream-stop` stops a stream left running.  A stream settles every
-  channel for its highest gain, and its rate is held to Table A.1.7's
-  for that gain; `Stream.sample_offsets_us()` gives each channel's offset
+  channel for its highest gain; its rate is left to the device, which
+  reports one too fast as ScanOverlap, and
+  `LabJackT7.scan_rate_limit_hz()` gives Table A.1.7's;
+  `Stream.sample_offsets_us()` gives each channel's offset
   in the scan by Table A.1.8; docs/testing/labjack_t7.md has the timing measured, the
   external clock's documented behavior and long-stream limits:
   `uv run labjack_t7 --serial 470035215 configure-ain 0 --resolution 12`,
