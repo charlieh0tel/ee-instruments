@@ -238,8 +238,9 @@ Each command is a module with a `main`.  `uv run COMMAND --help` lists its
 verbs and options, and its docstring, in the
 [documentation](https://charlieh0tel.github.io/ee-instruments/), says the
 rest.  A command takes its instrument as a VISA resource, by default the
-settings' ([above](#settings)), except e5810a and labjack_t7, which take a
-host (e5810a's by default the settings'), tiny_pfa, which takes a serial
+settings' ([above](#settings)), except e5810a, which takes a host (by
+default the settings'), labjack_t7, which takes a host, a serial number or
+both (by default the settings'), tiny_pfa, which takes a serial
 port (by default the settings'), and analog_discovery_3, which takes a
 serial number (by default the only one connected), and scpi and
 firmware_update, which have no default.
@@ -349,7 +350,9 @@ firmware, the board numbering and the timeouts.
   `uv run analog_discovery_3 acquire --rate 1M --samples 1000 --trigger 1 --level 1`
 - **labjack_t7** -- a LabJack T7 or T7-Pro by Modbus TCP, by `--host HOST`,
   `--serial N` (found by UDP broadcast) or both (the serial number
-  checked); there is no default.  `identify`, `read-register NAME...` (an
+  checked); with neither, the settings' `[labjack_t7] host` and `serial`,
+  either or both (`labjack_t7.from_settings()` for a program).
+  `identify`, `read-register NAME...` (an
   integer in decimal and in hex padded to its register's width,
   `1122867 (0x00112233)`),
   `write-register NAME VALUE` (a register the table has as writable),

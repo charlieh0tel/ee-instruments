@@ -236,6 +236,8 @@ Not tried on the device; sources as given.
 
 ## Not tried
 
+- `from_settings()` and the command's address from the settings file:
+  tried against the fake only.
 - A T7 without the Pro's high-resolution ADC.
 - WiFi and USB.
 - Several T7s answering discovery, and a network that drops the
