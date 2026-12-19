@@ -325,6 +325,13 @@ def keyword(enum: type[E]) -> Codec[E]:
     return Codec(format, parse)
 
 
+def definite_block(data: bytes) -> bytes:
+    """`data` as an IEEE 488.2 definite-length arbitrary block: `#`, the
+    count of the length's digits, the length, then the bytes."""
+    length = str(len(data))
+    return f"#{len(length)}{length}".encode("ascii") + data
+
+
 @dataclass(frozen=True, kw_only=True)
 class Parameter(Generic[T]):
     """A setting of one type: `HEADER VALUE` sets it, `HEADER?` reads it."""
