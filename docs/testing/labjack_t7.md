@@ -61,6 +61,16 @@ the LAN by Ethernet, by Modbus TCP.
     scans/s: AIN2 1.76 degrees (0.978 ms), AIN3 3.56 (1.978 ms); SPC
     high from 0.6, 1002.6 and 2004.4 us, each about 5.7 us: every
     channel settles about 1 ms when one is at +-0.1 V.
+    AIN3 at +-1 V, the others +-10 V, 1.5 V peak to peak at 50 Hz, 200
+    scans/s: AIN2 3.61 degrees (200.6 us), AIN3 7.24 (402 us), twice;
+    SPC high from 0.6, 202.6 and 404.4 us: every channel settles about
+    200 us when one is at +-1 V.
+- AIN0 at +-10 V and AIN1 to AIN4 at +-1 V, single-ended, stream
+  resolution index 0, the driver's Table A.1.7 limit (585 scans/s)
+  patched out: 1169 and 1200 scans/s ran 20 s without a gap, 1210 and
+  1220 ran 2 s; 1230, 1260 and 1300 gave ScanOverlap before scan 0.  A
+  scan of 813 to 820 us: 4 x 202 us, the first channel not settled.
+  STREAM_SETTLING_US read 199.5 after.
 
 ## Worth knowing
 
