@@ -5,8 +5,8 @@ The file is `$XDG_CONFIG_HOME/ee-instruments/instruments.toml`, by default
 `~/.config/ee-instruments/instruments.toml`; a command's `--config FILE`
 names another.  It has a table for each driver module, by the module's
 name, and for the canfd-eye-report skill, with that instrument's
-`resource` (a VISA resource name), or `host` or `port` where the command
-takes one:
+`resource` (a VISA resource name), or `host`, `port` or `serial` where the
+command takes one:
 
     [hp_8560e]
     resource = "TCPIP::gateway.example::gpib0,18::INSTR"
@@ -19,9 +19,10 @@ place.
 
 import os
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from ee_instruments import json_fields
 
@@ -34,6 +35,10 @@ FILE_NAME = "instruments.toml"
 RESOURCE = "resource"
 HOST = "host"
 PORT = "port"
+SERIAL = "serial"
+
+# A setting's type, as its check returns it.
+T = TypeVar("T")
 
 
 class ConfigError(ValueError):
@@ -74,22 +79,48 @@ class Config:
             raise ConfigError(f"{path}: {error}") from error
         return cls(path, tables, found=True)
 
+    def _optional(
+        self,
+        section: str,
+        key: str,
+        check: Callable[[dict[str, Any], str, str], T],
+    ) -> T | None:
+        """`key` of the table `section`, as `check` (a json_fields check)
+        returns it, or None if the file, the table or the key is missing.
+        Raises ConfigError if the table is not one, or `check` refuses the
+        value."""
+        try:
+            table = json_fields.table(self.tables.get(section, {}), f"[{section}]")
+            if key not in table:
+                return None
+            return check(table, key, f"[{section}]")
+        except ValueError as error:
+            raise ConfigError(f"{self.path}: {error}") from error
+
+    def optional_string(self, section: str, key: str) -> str | None:
+        """`key` of the table `section`, a string, or None if the file or the
+        table lacks it.  Raises ConfigError if it is not a string."""
+        return self._optional(section, key, json_fields.string)
+
+    def optional_whole(self, section: str, key: str) -> int | None:
+        """`key` of the table `section`, an integer, or None if the file or
+        the table lacks it.  Raises ConfigError if it is not an integer."""
+        return self._optional(section, key, json_fields.whole)
+
+    def missing(self, what: str) -> ConfigError:
+        """The error for settings `what` (`[section] key`, say) neither the
+        file nor the command gives."""
+        if not self.found:
+            return ConfigError(f"no {what}: {self.path} does not exist")
+        return ConfigError(f"no {what} in {self.path}")
+
     def string(self, section: str, key: str) -> str:
         """`key` of the table `section`, a string.  Raises ConfigError if the
         file or the table lacks it, or it is not a string."""
-        name = f"[{section}] {key}"
-        if not self.found:
-            raise ConfigError(f"no {name}: {self.path} does not exist")
-        try:
-            table = json_fields.table(self.tables.get(section, {}), f"[{section}]")
-        except ValueError as error:
-            raise ConfigError(f"{self.path}: {error}") from error
-        if key not in table:
-            raise ConfigError(f"no {name} in {self.path}")
-        try:
-            return json_fields.string(table, key, f"[{section}]")
-        except ValueError as error:
-            raise ConfigError(f"{self.path}: {error}") from error
+        value = self.optional_string(section, key)
+        if value is None:
+            raise self.missing(f"[{section}] {key}")
+        return value
 
     def resource(self, section: str) -> str:
         """The VISA resource name of the instrument of table `section`."""
