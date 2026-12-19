@@ -136,6 +136,8 @@ to check is in `docs/testing/<module>.md`.
   samples, and a channel's record of them (`Waveform`)
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators
+- **scpi_command** -- any SCPI instrument, by `*IDN?` and its error queue;
+  command `scpi`
 - **scpi** -- `Connection`, `MessageInstrument` and `ScpiInstrument`, the
   bases of every driver; `Connection.at(RESOURCE)`, a driver at a resource
   name, with the manager `resource_manager()` gives
@@ -226,8 +228,8 @@ rest.  A command takes its instrument as a VISA resource, by default the
 settings' ([above](#settings)), except e5810a and labjack_t7, which take a
 host (e5810a's by default the settings'), tiny_pfa, which takes a serial
 port (by default the settings'), and analog_discovery_3, which takes a
-serial number (by default the only one connected), and firmware_update,
-which has no default.
+serial number (by default the only one connected), and scpi and
+firmware_update, which have no default.
 
 A command that fails for its input, the instrument, the connection or a
 file prints one line, `COMMAND: message`, and exits 1; Ctrl-C exits 130.
@@ -250,6 +252,12 @@ help says.
   its VISA resource name; `find` submits the page's Find, which may scan
   the bus and so disturb whatever is using it:
   `uv run e5810a list`
+
+### Any SCPI instrument
+
+- **scpi** -- any SCPI instrument (`RESOURCE`, no default): `identify`,
+  `errors`.  Opening clears the device:
+  `uv run scpi TCPIP::generator.example::5025::SOCKET identify`
 
 ### Firmware
 
