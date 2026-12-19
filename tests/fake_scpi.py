@@ -100,7 +100,8 @@ class FakeResource:
     timed out fails, as through an E5810A gateway: a write is delivered all
     the same, a device clear is not.  read_bytes() takes its bytes from `raw`;
     write_raw() keeps its message in `written_raw`.  read_stb() answers
-    `status_byte`.
+    `status_byte`.  A command without `?` that has an entry in `answers`
+    or `sequences` answers too, as `*TRG` does.
     """
 
     def __init__(
@@ -159,7 +160,11 @@ class FakeResource:
         self.written.append(message)
         if message in self.silent:
             pass
-        elif message.split(" ", 1)[0].endswith("?"):
+        elif (
+            message.split(" ", 1)[0].endswith("?")
+            or message in self.answers
+            or message in self.sequences
+        ):
             self.output.append(self._answer(message))
         elif message == "*CLS":
             self.errors.clear()
