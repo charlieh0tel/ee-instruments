@@ -28,9 +28,20 @@ Option 001, `SENS:FUNC:CONC ON` takes two sensor functions; set it off
 before `set_settings()`.  20 kHz is Option 002's only: a meter without it
 sets 10 kHz and queues no error.
 
-Not here: open/short/load correction, the comparator, DC bias, the contact
-check, averaging, the trigger delay, the cable length, the level monitor
-and the data buffers.
+Correction (manual, chapter 7, "Correction Functions of the 4263B"):
+`set_correction_method()` picks OPEN/SHORT or OPEN/SHORT/LOAD, `collect()`
+measures a standard on the fixture, which turns correction on, and
+`set_correction()` turns it on or off.  The OPEN and SHORT standards are
+measured at every frequency at the long measurement time and the present
+level, so they hold for any frequency set after; the LOAD standard is
+measured at the present settings, against the reference
+`set_load_reference()` gives.  `*RST` turns correction off but keeps the
+data and the LOAD reference.  The meter stores a reference part of
+magnitude below `LOAD_REFERENCE_MIN_OHM`, zero included, as that minimum,
+and queues no error.
+
+Not here: the comparator, DC bias, the contact check, averaging, the
+trigger delay, the cable length, the level monitor and the data buffers.
 
 # Testing
 
@@ -81,6 +92,19 @@ MEASURE_TIMEOUT_S = 20.0
 TRIGGER_SETUP = ("FORM ASC", "TRIG:SOUR BUS", "INIT:CONT ON")
 # Triggers a measurement and answers its reading.
 TRIGGER_QUERY = "*TRG"
+# How long collect() waits for a standard's data by default, s: the OPEN
+# and SHORT standards are measured at every frequency at the long
+# measurement time.
+CORRECTION_TIMEOUT_S = 60.0
+# The LOAD standard's reference: the magnitude of its resistance and of its
+# reactance, ohms, least and most.  The meter stores a smaller magnitude as
+# the least.
+LOAD_REFERENCE_MIN_OHM = 1e-7
+LOAD_REFERENCE_MAX_OHM = 1e9
+# Measures a standard (no query).
+COLLECT = "SENS:CORR:COLL"
+# A standard's correction data: two numbers.
+CORRECTION_DATA_QUERY = "SENS:CORR:DATA?"
 # The fields of *TRG's answer: status and two parameters, and with the
 # comparator on, its two results.
 READING_FIELDS = (3, 5)
@@ -161,6 +185,23 @@ class Status(IntEnum):
     NO_CONTACT = 2
 
 
+class Standard(StrEnum):
+    """A correction standard on the fixture, as `CORRection:COLLect`
+    names it."""
+
+    OPEN = "STAN1"
+    SHORT = "STAN2"
+    LOAD = "STAN3"
+
+
+class CorrectionMethod(StrEnum):
+    """The standards a correction uses, as `CORRection:COLLect:METHod`
+    names them."""
+
+    OPEN_SHORT = "REFL2"
+    OPEN_SHORT_LOAD = "REFL3"
+
+
 @dataclass(frozen=True, kw_only=True)
 class Settings:
     """What a measurement is made with; the defaults are `*RST`'s."""
@@ -213,6 +254,43 @@ RANGE_OHM = Parameter(header="SENS:FIMP:RANG", codec=FLOAT)
 MEASUREMENT_TIME = Parameter(
     header="SENS:FIMP:APER", codec=Codec(_format_time, _parse_time)
 )
+
+
+def _format_impedance(impedance: complex) -> str:
+    return f"{FLOAT.format(impedance.real)},{FLOAT.format(impedance.imag)}"
+
+
+def parse_pair(answer: str) -> complex:
+    """Two numbers, `<first>,<second>`, as first + j second.  Raises
+    ValueError for anything else."""
+    fields = answer.split(",")
+    if len(fields) != 2:
+        raise ValueError(f"not two numbers: {answer!r}")
+    return complex(float(fields[0]), float(fields[1]))
+
+
+CORRECTION = Parameter(header="SENS:CORR", codec=BOOL)
+CORRECTION_METHOD = Parameter(
+    header="SENS:CORR:COLL:METH", codec=keyword(CorrectionMethod)
+)
+# The LOAD standard's reference: R + jX, ohms.
+LOAD_REFERENCE_OHM = Parameter(
+    header="SENS:CORR:CKIT:STAN3", codec=Codec(_format_impedance, parse_pair)
+)
+
+
+def check_load_reference(impedance_ohm: complex) -> None:
+    """Raises ValueError for a resistance or reactance of magnitude above
+    LOAD_REFERENCE_MAX_OHM."""
+    for name, part in (
+        ("resistance", impedance_ohm.real),
+        ("reactance", impedance_ohm.imag),
+    ):
+        if abs(part) > LOAD_REFERENCE_MAX_OHM:
+            raise ValueError(
+                f"LOAD reference {name} {part} ohm: magnitude at most"
+                f" {LOAD_REFERENCE_MAX_OHM} ohm"
+            )
 
 
 def check_settings(settings: Settings) -> None:
@@ -318,3 +396,55 @@ class HP4263B(ScpiInstrument):
             raise ValueError(
                 f"{self.resource_name}: {TRIGGER_QUERY} answered {answer!r}"
             ) from error
+
+    def set_correction_method(self, *, method: CorrectionMethod) -> None:
+        """Which standards the correction uses.  Raises ScpiError if the
+        meter queues an error."""
+        self.set(CORRECTION_METHOD.command(method))
+
+    def correction_method(self) -> CorrectionMethod:
+        return self.get(CORRECTION_METHOD)
+
+    def set_load_reference(self, *, impedance_ohm: complex) -> None:
+        """The LOAD standard's value, R + jX, ohms.  Raises ValueError,
+        before anything is sent, for a part check_load_reference() refuses,
+        and ScpiError if the meter queues an error."""
+        check_load_reference(impedance_ohm)
+        self.set(LOAD_REFERENCE_OHM.command(impedance_ohm))
+
+    def load_reference(self) -> complex:
+        """The LOAD standard's value, R + jX, ohms."""
+        return self.get(LOAD_REFERENCE_OHM)
+
+    def collect(
+        self, *, standard: Standard, timeout_s: float = CORRECTION_TIMEOUT_S
+    ) -> None:
+        """Measure `standard`, on the fixture now, for the correction, and
+        turn correction on.  Raises TimeoutError if it is not done within
+        `timeout_s`, after settle(), and ScpiError if the meter queues an
+        error."""
+        self.write(f"{COLLECT} {standard}")
+        with self._timeout(timeout_s, settle=True):
+            self.wait()
+        self.check_errors(f"{COLLECT} {standard} refused")
+
+    def correction_data(self, *, standard: Standard) -> complex:
+        """A standard's correction data, the meter's two numbers as first +
+        j second.  Raises ValueError for an answer that is not two
+        numbers."""
+        query = f"{CORRECTION_DATA_QUERY} {standard}"
+        answer = self.query(query)
+        try:
+            return parse_pair(answer)
+        except ValueError as error:
+            raise ValueError(
+                f"{self.resource_name}: {query} answered {answer!r}"
+            ) from error
+
+    def set_correction(self, *, on: bool) -> None:
+        """Correct the measurements with the data collected, or not.  Raises
+        ScpiError if the meter queues an error."""
+        self.set(CORRECTION.command(on))
+
+    def correction(self) -> bool:
+        return self.get(CORRECTION)
