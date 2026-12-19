@@ -1,3 +1,7 @@
+import base64
+import gzip
+import hashlib
+from collections import deque
 from pathlib import Path
 
 import pytest
@@ -5,60 +9,199 @@ from fake_scpi import FakeManager, FakeResource
 
 from ee_instruments import firmware_update
 from ee_instruments.firmware_update import (
-    UPDATE_COMMAND,
+    DESCRIPTION_LENGTH,
+    UPDATE_LIMIT_S,
     Updatable,
-    update_message,
+    UpdateError,
+    parse_update,
 )
+from ee_instruments.scpi import definite_block
 
-RESOURCE = "TCPIP::instrument::inst0::INSTR"
-FIRMWARE = bytes(range(256)) * 4
+RESOURCE = "TCPIP::instrument::5025::SOCKET"
+IDENTITY = "Agilent Technologies,33512B,MY0,3.03"
+DIRECTORY = "\\Agilent Flash\\User\\"
+IMAGE = bytes(range(256)) * 8
+SPACE_QUERY = f'DIAG:UPD:FSPace? "{DIRECTORY}"'
+# The progress answers of an update that goes well.
+STAGES = ["Started, 0", "Writing, 50", "Verifying, 90", "Done, 100"]
+
+
+def description(image: bytes, models: tuple[str, ...] = ("33511B", "33512B")) -> bytes:
+    md5 = base64.b64encode(hashlib.md5(image).digest()).decode()
+    listed = "".join(f"<model>{m}</model>" for m in models)
+    return (
+        '<?xml version="1.0"?>\r\n<FwUpdateDefinition version="05.03B"'
+        ' xmlns="http://www.keysight.com/Schemas/ScpiDL/2008">'
+        f"{listed}<fwversion>05.03B</fwversion><md5hash>{md5}</md5hash>"
+        "</FwUpdateDefinition>"
+    ).encode()
+
+
+def upd(image: bytes = IMAGE, text: bytes | None = None) -> bytes:
+    text = description(image) if text is None else text
+    return DESCRIPTION_LENGTH.pack(len(text)) + text + gzip.compress(image)
+
+
+def ready(resource: FakeResource, *, stages: list[str] = STAGES) -> FakeResource:
+    resource.idn = IDENTITY
+    resource.answers.update(
+        {
+            "DIAG:UPD:START?": "+1",
+            "DIAG:UPD:DIR?": DIRECTORY,
+            SPACE_QUERY: "52101120",
+            "DIAG:UPD:FIRM:ERR?": "No Error",
+        }
+    )
+    resource.sequences["DIAG:UPD:FIRM:PROG?"] = deque(stages)
+    return resource
 
 
 def opened(resource: FakeResource) -> Updatable:
     return Updatable(FakeManager(resource), RESOURCE).open()
 
 
-def test_the_message_is_the_command_then_a_definite_block_then_a_newline() -> None:
-    assert update_message("SYST:UPD", b"abc") == b"SYST:UPD #13abc\n"
+def test_a_upd_file_is_its_description_then_its_image_gzipped() -> None:
+    update = parse_update(upd())
+    assert update.image == IMAGE
+    assert update.version == "05.03B"
+    assert update.models == ("33511B", "33512B")
+    assert update.description == description(IMAGE)
 
 
-def test_no_firmware_is_refused_with_nothing_sent() -> None:
-    resource = FakeResource()
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (b"\x01", "too short"),
+        (DESCRIPTION_LENGTH.pack(99) + b"<x/>", "description of 99"),
+        (DESCRIPTION_LENGTH.pack(4) + b"<x/>" + gzip.compress(IMAGE), "root x"),
+        (DESCRIPTION_LENGTH.pack(3) + b"<x>", "not a .upd file"),
+        (upd()[:-40], "image"),
+        (upd(text=description(b"other")), "MD5"),
+    ],
+)
+def test_what_is_not_a_whole_upd_file_is_refused(data: bytes, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        parse_update(data)
+
+
+def test_an_update_copies_unpacks_polls_then_restarts() -> None:
+    resource = ready(FakeResource())
     instrument = opened(resource)
-    written = list(resource.written)
-    with pytest.raises(ValueError, match="empty"):
-        instrument.update(firmware=b"")
-    assert (resource.written, resource.written_raw) == (written, [])
-
-
-def test_update_sends_the_bytes_as_they_are_within_its_timeout() -> None:
-    resource = FakeResource()
-    instrument = opened(resource)
-    written = list(resource.written)
-    before = resource.timeout
-    instrument.update(firmware=FIRMWARE, timeout_s=30.0)
-    assert resource.written_raw == [
-        f"{UPDATE_COMMAND} #41024".encode("ascii") + FIRMWARE + b"\n"
+    start = len(resource.written)
+    told: list[str] = []
+    instrument.update(parse_update(upd()), progress=told.append, sleep=lambda s: None)
+    sent = [w for w in resource.written[start:] if w not in ("SYST:ERR?", "*IDN?")]
+    assert sent == [
+        "DIAG:UPD:START?",
+        "DIAG:UPD:DIR?",
+        SPACE_QUERY,
+        'MMEM:DOWN:FNAM "INT:\\Build.xml"',
+        'MMEM:DOWN:FNAM "INT:\\Nk.bin"',
+        f'DIAG:UPD:NKBIN "{DIRECTORY}Nk.bin"',
+        "DIAG:UPD:FIRM:ERR?",
+        *["DIAG:UPD:FIRM:PROG?"] * len(STAGES),
+        "DIAG:UPD:REB",
     ]
-    # Nothing read or written after it, and the timeout put back.
-    assert resource.written == written
-    assert resource.timeout == before
+    assert resource.written_raw == [
+        b"MMEM:DOWN:DATA " + definite_block(description(IMAGE)) + b"\n",
+        b"MMEM:DOWN:DATA #42048" + IMAGE + b"\n",
+    ]
+    assert told == ["copying", "unpacking", "verified", *STAGES]
 
 
-def test_main_prints_the_identity_then_what_it_sent(
+def test_another_model_is_refused_with_nothing_sent() -> None:
+    resource = ready(FakeResource())
+    resource.idn = "Agilent Technologies,33622A,MY0,1.0"
+    instrument = opened(resource)
+    start = len(resource.written)
+    with pytest.raises(ValueError, match="33622A"):
+        instrument.update(parse_update(upd()), progress=print)
+    assert resource.written[start:] == ["*IDN?"]
+    assert resource.written_raw == []
+
+
+@pytest.mark.parametrize(
+    ("answers", "message"),
+    [
+        ({"DIAG:UPD:START?": "+0"}, "cannot be updated"),
+        ({"DIAG:UPD:DIR?": '"\\Temp\\FW\\"'}, "FTP"),
+        ({SPACE_QUERY: "100"}, "100 bytes free"),
+    ],
+)
+def test_a_refusal_before_the_copy_stops_the_update(
+    answers: dict[str, str], message: str
+) -> None:
+    resource = ready(FakeResource())
+    resource.answers.update(answers)
+    instrument = opened(resource)
+    with pytest.raises(UpdateError, match=message):
+        instrument.update(parse_update(upd()), progress=print)
+    assert resource.written[-1] == "DIAG:UPD:STOP"
+    assert resource.written_raw == []
+
+
+def test_a_file_refused_stops_the_update() -> None:
+    resource = ready(FakeResource())
+    instrument = opened(resource)
+    resource.errors.append('-257,"File name error"')
+    with pytest.raises(UpdateError, match="Build.xml refused: -257"):
+        instrument.update(parse_update(upd()), progress=print)
+    assert resource.written[-1] == "DIAG:UPD:STOP"
+    assert len(resource.written_raw) == 1
+
+
+def test_an_image_refused_raises_before_any_progress() -> None:
+    resource = ready(FakeResource())
+    resource.answers["DIAG:UPD:FIRM:ERR?"] = "Checksum Error"
+    instrument = opened(resource)
+    with pytest.raises(UpdateError, match="image refused: Checksum Error"):
+        instrument.update(parse_update(upd()), progress=print, sleep=lambda s: None)
+    assert "DIAG:UPD:FIRM:PROG?" not in resource.written
+
+
+def test_a_failed_update_stops_and_says_to_power_cycle() -> None:
+    resource = ready(FakeResource(), stages=["Started, 0", "Write Error, -7"])
+    instrument = opened(resource)
+    with pytest.raises(UpdateError, match="Write Error, -7; power cycle"):
+        instrument.update(parse_update(upd()), progress=print, sleep=lambda s: None)
+    assert resource.written[-1] == "DIAG:UPD:STOP"
+    assert "DIAG:UPD:REB" not in resource.written
+
+
+def test_an_update_not_done_in_time_raises_without_a_restart() -> None:
+    resource = ready(FakeResource(), stages=["Writing, 10"])
+    instrument = opened(resource)
+    now = iter([0.0, 0.0, UPDATE_LIMIT_S + 1])
+    with pytest.raises(UpdateError, match="not done"):
+        instrument.update(
+            parse_update(upd()),
+            progress=print,
+            sleep=lambda s: None,
+            clock=lambda: next(now),
+        )
+    assert "DIAG:UPD:REB" not in resource.written
+
+
+def test_main_prints_the_file_the_identity_and_each_stage(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    resource = FakeResource()
+    resource = ready(FakeResource())
     monkeypatch.setattr(
         Updatable, "at", classmethod(lambda cls, name: cls(FakeManager(resource), name))
     )
+    monkeypatch.setattr(firmware_update, "UNPACK_WAIT_S", 0.0)
+    monkeypatch.setattr(firmware_update, "POLL_S", 0.0)
     path = tmp_path / "fw.upd"
-    path.write_bytes(FIRMWARE)
-    assert firmware_update.main([RESOURCE, str(path), "--command", "X:Y"]) == 0
-    assert resource.written_raw == [b"X:Y #41024" + FIRMWARE + b"\n"]
+    path.write_bytes(upd())
+    assert firmware_update.main([RESOURCE, str(path)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"was: {resource.idn}",
-        f"sent {len(FIRMWARE)} bytes from {path}",
+        f"{path}: 05.03B for 33511B, 33512B",
+        f"was: {IDENTITY}",
+        "copying",
+        "unpacking",
+        "verified",
+        *STAGES,
+        "restarting",
     ]

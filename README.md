@@ -75,8 +75,9 @@ to check is in `docs/testing/<module>.md`.
 - **dmm** -- `Dmm`, the base of the SCPI multimeters
 - **dwf** -- Digilent's WaveForms library (libdwf) by ctypes, the functions
   used, each raising `DwfError` when it fails
-- **firmware_update** -- a firmware file sent to a SCPI instrument, as a
-  block after `SYSTem:UPDate`; command `firmware_update`
+- **firmware_update** -- a Keysight instrument's firmware updated from its
+  `.upd` file over SCPI, as Keysight's utility does; command
+  `firmware_update`
 - **function_generator** -- `FunctionGenerator`, the interface of the function
   generators
 - **generators** -- the bench's signal generators by name (`hp8663a`,
@@ -261,13 +262,14 @@ help says.
 
 ### Firmware
 
-- **firmware_update** -- sends a firmware file to a SCPI instrument
-  (`RESOURCE FILE`, no default): the file's bytes, as they are, in a
-  definite-length block after `--command`, by default `SYSTem:UPDate`,
-  the form Keysight gives for its `.upd` files.  It prints the identity
-  first and reads nothing after.  The 33500 Series guide (33500-90901)
-  lists no such command:
-  `uv run firmware_update TCPIP::generator.example::INSTR 33500.upd`
+- **firmware_update** -- updates a Keysight instrument's firmware from its
+  `.upd` file (`RESOURCE FILE`, no default), by the SCPI sequence of
+  Keysight's Firmware Update Utility: the file's description and image
+  copied by `MMEM:DOWN`, unpacked by `DIAG:UPD:NKBIN`, progress polled,
+  then a restart.  The image's MD5 and the model are checked before
+  anything is sent; calibration security must be unlocked.  An
+  instrument that takes the files by FTP is refused:
+  `uv run firmware_update TCPIP::generator.example::5025::SOCKET 33500.upd`
 
 ### Agilent 82357 USB/GPIB adapter
 
