@@ -75,6 +75,8 @@ to check is in `docs/testing/<module>.md`.
 - **dmm** -- `Dmm`, the base of the SCPI multimeters
 - **dwf** -- Digilent's WaveForms library (libdwf) by ctypes, the functions
   used, each raising `DwfError` when it fails
+- **firmware_update** -- a firmware file sent to a SCPI instrument, as a
+  block after `SYSTem:UPDate`; command `firmware_update`
 - **function_generator** -- `FunctionGenerator`, the interface of the function
   generators
 - **generators** -- the bench's signal generators by name (`hp8663a`,
@@ -224,7 +226,8 @@ rest.  A command takes its instrument as a VISA resource, by default the
 settings' ([above](#settings)), except e5810a and labjack_t7, which take a
 host (e5810a's by default the settings'), tiny_pfa, which takes a serial
 port (by default the settings'), and analog_discovery_3, which takes a
-serial number (by default the only one connected).
+serial number (by default the only one connected), and firmware_update,
+which has no default.
 
 A command that fails for its input, the instrument, the connection or a
 file prints one line, `COMMAND: message`, and exits 1; Ctrl-C exits 130.
@@ -247,6 +250,16 @@ help says.
   its VISA resource name; `find` submits the page's Find, which may scan
   the bus and so disturb whatever is using it:
   `uv run e5810a list`
+
+### Firmware
+
+- **firmware_update** -- sends a firmware file to a SCPI instrument
+  (`RESOURCE FILE`, no default): the file's bytes, as they are, in a
+  definite-length block after `--command`, by default `SYSTem:UPDate`,
+  the form Keysight gives for its `.upd` files.  It prints the identity
+  first and reads nothing after.  The 33500 Series guide (33500-90901)
+  lists no such command:
+  `uv run firmware_update TCPIP::generator.example::INSTR 33500.upd`
 
 ### Agilent 82357 USB/GPIB adapter
 
