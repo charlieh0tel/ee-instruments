@@ -13,17 +13,28 @@ read back.  `source()` reads what the SMU has.  `set_output()` turns the
 output on or off.
 
 `measure()` is a spot measurement (`MEASure?`) of the voltage, the current
-and the resistance, in one.  It sets the resistance's manual mode, voltage
-over current, then enables the three measurement functions: enabled in
-its automatic mode, the resistance would set the source to a current of
-its own.
+and the resistance, in one: it enables the three measurement functions,
+in the resistance mode `set_resistance()` set.
+
+`set_resistance()` sets `ResistanceSettings`: the resistance mode,
+offset compensation (`SENSe:RESistance:OCOMpensated`) and the automatic
+mode's range.  In the manual mode, `*RST`'s, the resistance is the
+voltage over the current, the source as set.  In the automatic mode the
+SMU sets the source itself once the resistance is enabled, as
+`measure()` does: a fixed current source, the range's test current
+(table 2-9, 1 A in the 2 ohm range to 10 nA in the 200 Mohm range), at a
+2.1 V limit in the 2 V voltage range.  The automatic mode's range is
+held, or auto range between a lower and an upper limit, which are sent
+so that they never cross on the way (the SMU refuses a lower limit above
+the upper, -221).
 
 `sweep()` checks a `Sweep`, a linear staircase from a start to a stop
 level in a number of points, with a limit, then sets it, triggered by the
 SMU's own choice (`TRIGger:SOURce AINT`) once per point, starts it
 (`INITiate`), waits for it and returns the measurement at each point.  The
 source stays in its sweep mode until `set_source()`, and `measure()`
-measures in it.
+measures in it.  A sweep sets the resistance's manual mode: in the
+automatic mode the SMU would set the source itself.
 
 `set_output_settings()` sets an `OutputSettings`: remote sense (the
 4-wire connection, `SENSe:REMote`), the low terminal floating or
@@ -136,6 +147,15 @@ class OffMode(StrEnum):
     ZERO = "ZERO"
 
 
+class ResistanceMode(StrEnum):
+    """How the resistance is measured (reference,
+    `SENSe:RESistance:MODE`): voltage over current with the source as set,
+    or with a test current the SMU sets for the range."""
+
+    MANUAL = "MANual"
+    AUTO = "AUTO"
+
+
 class AutoRangeMode(StrEnum):
     """How a measurement's auto range moves (reference,
     `SENSe:<CURRent|VOLTage>:RANGe:AUTO:MODE`): down at once below a
@@ -164,6 +184,8 @@ RANGES = {
     Function.VOLTAGE: (0.2, 2.0, 20.0, 200.0),
     Function.CURRENT: (1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1.0, 1.5, 3.0),
 }
+# The automatic resistance mode's ranges, ohms (table 2-9).
+RESISTANCE_RANGES_OHM = (2.0, 20.0, 200.0, 2e3, 2e4, 2e5, 2e6, 2e7, 2e8)
 # A measurement's auto range threshold, least and most, percent.
 AUTO_RANGE_THRESHOLD_RANGE = (11.0, 100.0)
 # The power line cycles of a measurement, least and most, at each line
@@ -253,6 +275,10 @@ AUTO_RANGE_THRESHOLD = {
 NPLC = Parameter(header=":SENS:VOLT:NPLC", codec=FLOAT)
 AUTO_APERTURE = Parameter(header=":SENS:VOLT:NPLC:AUTO", codec=BOOL)
 LINE_FREQUENCY = Parameter(header=":SYST:LFR", codec=INT)
+RESISTANCE_MODE = Parameter(header=":SENS:RES:MODE", codec=keyword(ResistanceMode))
+OFFSET_COMPENSATION = Parameter(header=":SENS:RES:OCOM", codec=BOOL)
+RESISTANCE_RANGING = _ranging_parameters(":SENS:RES")
+RESISTANCE_AUTO_UPPER_LIMIT = Parameter(header=":SENS:RES:RANG:AUTO:ULIM", codec=FLOAT)
 FUNCTION = Parameter(header=":SOUR:FUNC:MODE", codec=keyword(Function))
 OUTPUT = Parameter(header=":OUTP", codec=BOOL)
 REMOTE_SENSE = Parameter(header=":SENS:REM", codec=BOOL)
@@ -266,15 +292,15 @@ TRIGGER_COUNT = Parameter(header=":TRIG:COUN", codec=INT)
 # Triggers as the SMU chooses: one a point, as soon as it is ready.
 AUTOMATIC_TRIGGER = ":TRIG:SOUR AINT"
 # What each measurement answers, in this order: the voltage, the current
-# and the resistance, in ASCII; the resistance as voltage over current.
-# The resistance's manual mode comes first: enabled in its automatic mode,
-# it would set the source to a current of its own.
+# and the resistance, in ASCII.
 MEASUREMENT_SETUP = (
-    ":SENS:RES:MODE MAN",
     ':SENS:FUNC "VOLT","CURR","RES"',
     ":FORM:ELEM:SENS VOLT,CURR,RES",
     ":FORM ASC",
 )
+# What a sweep sets first: in the automatic mode, enabling the resistance
+# would set the source to a current of the SMU's own.
+MANUAL_RESISTANCE = RESISTANCE_MODE.command(ResistanceMode.MANUAL)
 # The numbers in each measurement MEASUREMENT_SETUP has answered.
 ELEMENTS = 3
 MEASURE = ":MEAS?"
@@ -335,6 +361,20 @@ RESET_MEASUREMENT_RANGING = {
     Function.VOLTAGE: MeasurementRanging(range=None, auto_lower_limit=0.2),
     Function.CURRENT: MeasurementRanging(range=None, auto_lower_limit=1e-6),
 }
+
+
+@dataclass(frozen=True, kw_only=True)
+class ResistanceSettings:
+    """How the resistance is measured; the defaults are `*RST`'s.  The
+    ranges are the automatic mode's, one of `RESISTANCE_RANGES_OHM`."""
+
+    mode: ResistanceMode = ResistanceMode.MANUAL
+    # Each measurement less one at no source: thermal EMFs cancel.
+    offset_compensation: bool = False
+    # The held range; None for auto range.
+    range_ohm: float | None = None
+    auto_lower_limit_ohm: float = RESISTANCE_RANGES_OHM[0]
+    auto_upper_limit_ohm: float = RESISTANCE_RANGES_OHM[-1]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -478,6 +518,42 @@ def measurement_ranging_commands(
     ]
 
 
+def resistance_commands(settings: ResistanceSettings) -> list[str]:
+    """What sets `settings`, in order: the mode, offset compensation, the
+    auto range limits, then auto range on or the held range.  The lower
+    limit is set to the least range before the upper limit is sent, so
+    the two never cross.  Raises ValueError for a range not one of
+    `RESISTANCE_RANGES_OHM` or a lower limit above the upper."""
+    for name, value in (
+        ("range", settings.range_ohm),
+        ("auto range lower limit", settings.auto_lower_limit_ohm),
+        ("auto range upper limit", settings.auto_upper_limit_ohm),
+    ):
+        if value is not None and value not in RESISTANCE_RANGES_OHM:
+            raise ValueError(
+                f"resistance {name} {value} ohm: one of {RESISTANCE_RANGES_OHM}"
+            )
+    if settings.auto_lower_limit_ohm > settings.auto_upper_limit_ohm:
+        raise ValueError(
+            f"resistance auto range lower limit {settings.auto_lower_limit_ohm}"
+            f" ohm above the upper, {settings.auto_upper_limit_ohm} ohm"
+        )
+    lower_limit = RESISTANCE_RANGING.auto_lower_limit
+    return [
+        RESISTANCE_MODE.command(settings.mode),
+        OFFSET_COMPENSATION.command(settings.offset_compensation),
+        lower_limit.command(RESISTANCE_RANGES_OHM[0]),
+        RESISTANCE_AUTO_UPPER_LIMIT.command(settings.auto_upper_limit_ohm),
+        *_ranging_commands(
+            RESISTANCE_RANGING,
+            Ranging(
+                range=settings.range_ohm,
+                auto_lower_limit=settings.auto_lower_limit_ohm,
+            ),
+        ),
+    ]
+
+
 def integration_commands(
     integration: Integration, *, line_frequency_hz: int
 ) -> list[str]:
@@ -600,6 +676,23 @@ class KeysightB2901A(ScpiInstrument):
             auto_lower_limit=self.get(parameters.auto_lower_limit),
         )
 
+    def set_resistance(self, *, settings: ResistanceSettings) -> None:
+        """Set how the resistance is measured.  Raises ValueError, before
+        anything is sent, for a range not one of `RESISTANCE_RANGES_OHM`
+        or a lower limit above the upper, and ScpiError if the SMU queues
+        an error."""
+        self.set(*resistance_commands(settings))
+
+    def resistance(self) -> ResistanceSettings:
+        ranging = self._ranging(RESISTANCE_RANGING)
+        return ResistanceSettings(
+            mode=self.get(RESISTANCE_MODE),
+            offset_compensation=self.get(OFFSET_COMPENSATION),
+            range_ohm=ranging.range,
+            auto_lower_limit_ohm=ranging.auto_lower_limit,
+            auto_upper_limit_ohm=self.get(RESISTANCE_AUTO_UPPER_LIMIT),
+        )
+
     def line_frequency(self) -> int:
         """The power line frequency the SMU is set for, Hz."""
         return self.get(LINE_FREQUENCY)
@@ -631,7 +724,7 @@ class KeysightB2901A(ScpiInstrument):
         ValueError, before anything is sent, for a value outside its
         range; ScpiError if the SMU queues an error; TimeoutError, after a
         device clear, if the sweep does not end in time."""
-        self.set(*sweep_commands(sweep), *MEASUREMENT_SETUP)
+        self.set(*sweep_commands(sweep), MANUAL_RESISTANCE, *MEASUREMENT_SETUP)
         self.write(INITIATE)
         with self._timeout(timeout_s, settle=True):
             self.wait()

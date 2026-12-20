@@ -11,6 +11,7 @@ from ee_instruments.keysight_b2901a import (
     RANGES,
     RESET_MEASUREMENT_RANGING,
     RESET_SOURCE_RANGING,
+    RESISTANCE_RANGES_OHM,
     AutoRangeMode,
     Function,
     Integration,
@@ -21,12 +22,15 @@ from ee_instruments.keysight_b2901a import (
     OffMode,
     OutputSettings,
     Ranging,
+    ResistanceMode,
+    ResistanceSettings,
     Source,
     Sweep,
     integration_commands,
     measurement_ranging_commands,
     measurements,
     output_settings_commands,
+    resistance_commands,
     source_commands,
     source_ranging_commands,
     sweep_commands,
@@ -181,9 +185,8 @@ def test_measure_enables_the_three_functions_then_measures_once() -> None:
     assert resource.written[sent:] == [*MEASUREMENT_SETUP, *CHECKED, MEASURE]
 
 
-def test_measure_s_setup_is_manual_resistance_of_v_i_and_r() -> None:
+def test_measure_s_setup_is_v_i_and_r_in_the_mode_set() -> None:
     assert MEASUREMENT_SETUP == (
-        ":SENS:RES:MODE MAN",
         ':SENS:FUNC "VOLT","CURR","RES"',
         ":FORM:ELEM:SENS VOLT,CURR,RES",
         ":FORM ASC",
@@ -253,6 +256,7 @@ def test_sweep_sets_initiates_waits_then_fetches_each_point() -> None:
     assert len(points) == sweep.points
     assert resource.written[sent:] == [
         *sweep_commands(sweep),
+        ":SENS:RES:MODE MANual",
         *MEASUREMENT_SETUP,
         *CHECKED,
         INITIATE,
@@ -586,3 +590,91 @@ def test_integration_reads_the_cycles_only_without_auto_aperture() -> None:
     sent = sent_by(resource)
     assert instrument.integration() == Integration()
     assert resource.written[sent:] == [":SENS:VOLT:NPLC:AUTO?"]
+
+
+def test_resistance_settings_default_to_rst_s() -> None:
+    assert resistance_commands(ResistanceSettings()) == [
+        ":SENS:RES:MODE MANual",
+        ":SENS:RES:OCOM OFF",
+        ":SENS:RES:RANG:AUTO:LLIM 2.0",
+        ":SENS:RES:RANG:AUTO:ULIM 200000000.0",
+        ":SENS:RES:RANG:AUTO:LLIM 2.0",
+        ":SENS:RES:RANG:AUTO ON",
+    ]
+
+
+def test_resistance_limits_are_sent_so_that_they_never_cross() -> None:
+    instrument, resource = smu()
+    settings = ResistanceSettings(
+        mode=ResistanceMode.AUTO,
+        offset_compensation=True,
+        auto_lower_limit_ohm=2e4,
+        auto_upper_limit_ohm=2e6,
+    )
+    sent = sent_by(resource)
+    instrument.set_resistance(settings=settings)
+    assert resource.written[sent:] == [
+        ":SENS:RES:MODE AUTO",
+        ":SENS:RES:OCOM ON",
+        ":SENS:RES:RANG:AUTO:LLIM 2.0",
+        ":SENS:RES:RANG:AUTO:ULIM 2000000.0",
+        ":SENS:RES:RANG:AUTO:LLIM 20000.0",
+        ":SENS:RES:RANG:AUTO ON",
+        *CHECKED,
+    ]
+    assert instrument.resistance() == settings
+
+
+def test_a_held_resistance_range_is_sent_last() -> None:
+    settings = ResistanceSettings(mode=ResistanceMode.AUTO, range_ohm=200.0)
+    assert resistance_commands(settings)[-1] == ":SENS:RES:RANG 200.0"
+
+
+def test_every_resistance_range_is_taken() -> None:
+    for value in RESISTANCE_RANGES_OHM:
+        resistance_commands(
+            ResistanceSettings(
+                range_ohm=value,
+                auto_lower_limit_ohm=value,
+                auto_upper_limit_ohm=value,
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("settings", "name"),
+    [
+        (ResistanceSettings(range_ohm=12.5), "range 12.5 ohm"),
+        (ResistanceSettings(auto_lower_limit_ohm=1.0), "lower limit 1.0 ohm"),
+        (ResistanceSettings(auto_upper_limit_ohm=2e9), "upper limit 2000000000.0"),
+        (
+            ResistanceSettings(auto_lower_limit_ohm=2e4, auto_upper_limit_ohm=2e3),
+            "above the upper",
+        ),
+    ],
+)
+def test_resistance_settings_the_smu_lacks_raise_before_sending(
+    settings: ResistanceSettings, name: str
+) -> None:
+    instrument, resource = smu()
+    sent = sent_by(resource)
+    with pytest.raises(ValueError, match=name):
+        instrument.set_resistance(settings=settings)
+    assert resource.written[sent:] == []
+
+
+def test_resistance_reads_a_held_range() -> None:
+    instrument, resource = smu()
+    resource.answers.update(
+        {
+            ":SENS:RES:MODE?": "AUTO",
+            ":SENS:RES:OCOM?": "0",
+            ":SENS:RES:RANG:AUTO?": "0",
+            ":SENS:RES:RANG?": "+2.00000000E+002",
+            ":SENS:RES:RANG:AUTO:LLIM?": "+2.00000000E+000",
+            ":SENS:RES:RANG:AUTO:ULIM?": "+2.00000000E+008",
+        }
+    )
+    assert instrument.resistance() == ResistanceSettings(
+        mode=ResistanceMode.AUTO, range_ohm=200.0
+    )
