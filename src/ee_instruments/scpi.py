@@ -330,6 +330,18 @@ def readings(answer: str) -> list[float]:
     return [float(reading) for reading in answer.split(",")]
 
 
+def _format_floats(values: tuple[float, ...]) -> str:
+    return ",".join(FLOAT.format(value) for value in values)
+
+
+def _parse_floats(answer: str) -> tuple[float, ...]:
+    return tuple(readings(answer))
+
+
+# Comma-separated numbers, each written as FLOAT writes one.
+FLOATS = Codec(_format_floats, _parse_floats)
+
+
 def reading(value: float) -> float | None:
     """A reading, or None for INFINITY or more: no reading."""
     return None if value >= INFINITY else value

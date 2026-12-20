@@ -22,6 +22,7 @@ from ee_instruments.cli import (
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
+    FLOATS,
     FLUSH_LIMIT_S,
     INFINITY,
     INT,
@@ -902,6 +903,17 @@ def test_readings_are_the_comma_separated_numbers() -> None:
 def test_readings_raise_for_what_is_no_number() -> None:
     with pytest.raises(ValueError):
         readings("1.0,x")
+
+
+def test_floats_are_written_and_read_comma_separated() -> None:
+    assert FLOATS.format((0.2, -1e-3, 3)) == "0.2,-0.001,3.0"
+    assert FLOATS.parse("+2.0E-01,-1.0E-03") == (0.2, -1e-3)
+
+
+@pytest.mark.parametrize("values", [(1.0, float("nan")), (True,)])
+def test_floats_raise_for_what_is_no_finite_number(values: tuple[float, ...]) -> None:
+    with pytest.raises(ValueError):
+        FLOATS.format(values)
 
 
 @pytest.mark.parametrize(
