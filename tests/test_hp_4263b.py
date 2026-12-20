@@ -1024,7 +1024,7 @@ def test_cli_cal_restore_refuses_another_fixture(
 def test_cli_cal_restore_needs_a_file(
     monkeypatch: pytest.MonkeyPatch, argv: list[str]
 ) -> None:
-    with pytest.raises(ValueError, match="no correction file"):
+    with pytest.raises(ValueError, match="no calibration file"):
         run_holding(monkeypatch, record(), *argv, "cal-restore")
 
 

@@ -274,3 +274,12 @@ def test_the_fixture_is_the_option_s_or_the_settings(
 ) -> None:
     args = calibration_args(["--config", str(settings(tmp_path, CALIBRATED)), *argv])
     assert cli.fixture(args, section="hp_4263b") == expected
+
+
+@pytest.mark.parametrize("argv", [[], ["--no-calibration"]])
+def test_a_required_calibration_missing_is_refused(
+    tmp_path: Path, argv: list[str]
+) -> None:
+    args = calibration_args(["--config", str(settings(tmp_path)), *argv])
+    with pytest.raises(ConfigError, match=r"no calibration file: .*\[hp_4263b\]"):
+        cli.required_calibration(None, args, section="hp_4263b")

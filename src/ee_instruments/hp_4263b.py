@@ -122,7 +122,6 @@ from typing import Any, NamedTuple, Self
 
 from ee_instruments import cli, json_fields, memory_dump
 from ee_instruments.calibration import CalibrationMismatch, check_fixture
-from ee_instruments.config import CALIBRATION
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -967,12 +966,7 @@ def _restore(meter: HP4263B, path: Path, args: argparse.Namespace) -> str:
 
 
 def _cal_restore(meter: HP4263B, args: argparse.Namespace) -> None:
-    path = cli.calibration(args.file, args, section=CONFIG_SECTION)
-    if path is None:
-        raise ValueError(
-            f"no correction file: give FILE, --calibration, or [{CONFIG_SECTION}]"
-            f" {CALIBRATION} in the settings"
-        )
+    path = cli.required_calibration(args.file, args, section=CONFIG_SECTION)
     print(_restore(meter, path, args))
 
 
