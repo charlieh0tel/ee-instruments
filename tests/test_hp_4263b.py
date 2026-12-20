@@ -1092,6 +1092,31 @@ def test_cli_measure_restores_the_settings_file_first(
     assert captured.err.startswith(f"{RECORD}: correction of ")
 
 
+def test_cli_correction_on_restores_the_settings_file(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    config = settings_naming(tmp_path, RECORD)
+    sent = run_holding(
+        monkeypatch, record(), "--config", str(config), "correction", "on"
+    )
+    assert sent.index("CAL:CABL 1") < sent.index("SENS:CORR ON")
+    assert capsys.readouterr().out.startswith(f"{RECORD}: correction of ")
+
+
+@pytest.mark.parametrize(("argv", "state"), [(["--no-calibration"], "on"), ([], "off")])
+def test_cli_correction_without_restoring(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: list[str], state: str
+) -> None:
+    config = settings_naming(tmp_path, RECORD)
+    sent = run_holding(
+        monkeypatch, record(), "--config", str(config), *argv, "correction", state
+    )
+    assert not [c for c in sent if c.startswith("CAL:CABL")]
+    assert f"SENS:CORR {state.upper()}" in sent
+
+
 def test_cli_measure_with_no_calibration_restores_none(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
