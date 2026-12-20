@@ -48,6 +48,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ee_instruments import cli
+from ee_instruments.idn import parse_idn
 from ee_instruments.scpi import BOOL, ScpiInstrument, definite_block
 
 # The length of a .upd file's description.
@@ -128,14 +129,6 @@ def parse_update(data: bytes) -> Update:
     )
 
 
-def model(identity: str) -> str:
-    """The model in an *IDN? answer."""
-    fields = identity.split(",")
-    if len(fields) < 2:
-        raise ValueError(f"not an identity: {identity!r}")
-    return fields[1].strip()
-
-
 class UpdateError(RuntimeError):
     """The instrument refused or failed the update."""
 
@@ -188,7 +181,7 @@ class Updatable(ScpiInstrument):
         nothing sent, for a model the update is not for and for a locked
         instrument without a code, and UpdateError for one that refuses or
         fails it."""
-        instrument = model(self.identity())
+        instrument = parse_idn(self.identity()).model
         if instrument not in update.models:
             raise ValueError(f"{instrument}: not one of {', '.join(update.models)}")
         locked = BOOL.parse(self.query(SECURITY_QUERY))

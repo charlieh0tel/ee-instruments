@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from ee_instruments.dmm import SAMPLE_COUNT, TRIGGER_COUNT, Dmm, Function
+from ee_instruments.idn import parse_idn
 from ee_instruments.scpi import BOOL, Parameter
 
 # Its table in the site's settings (ee_instruments.config).
@@ -98,7 +99,7 @@ class HP34401A(Dmm):
         readings than the model stores: a 34401A would queue +531,
         "Insufficient memory", take none, and answer FETCh? with nothing; a
         34461A would drop the oldest with no error."""
-        model = self.identity().split(",")[1].strip()
+        model = parse_idn(self.identity()).model
         if (stored := STORED_READINGS.get(model)) is not None:
             configured = self.get(TRIGGER_COUNT) * self.get(SAMPLE_COUNT)
             if configured > stored:
