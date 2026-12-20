@@ -1,0 +1,18 @@
+HP 4263B calibration EEPROM backup
+
+Instrument:   HEWLETT-PACKARD,4263B,SG40101818,01.06 (*IDN?), options 001,002
+Interface:    GPIB address 17 through an E5810A LAN/GPIB gateway
+Read:         2026-12-19 with `hp_4263b dump-eeprom`, 4096 :TEST:MEM:WORD?
+              queries from :TEST:MEM:ADDR 1966080 (0x1E0000); each answer
+              is two EEPROM bytes, high first.  Read twice, identical.
+EEPROM:       AT28HC64B, 8192 bytes, on the CPU's odd bytes at 0x1E0000.
+              0x00 model "4263B", 0x06 serial "SG40101818", 0x12 date
+              "31/Oct/2008", 0x20 option codes (Option 001 and 002 enabled
+              2026-12-19), from 0x80 calibration constants.
+File:         4263B_SNSG40101818_20261219_eeprom.bin, 8192 bytes,
+              SHA-256 7a81d121263ef3da1e5939ede2d0c09c1547da04537d8a7c111cd52c14dcf59a
+
+Restore: the meter's :TEST:MEM:WORD <value> writes a word at the address
+(the option unlocker writes the option codes so); nothing here writes it.
+Writing calibration constants back is untried: back up again and ask
+before writing anything.
