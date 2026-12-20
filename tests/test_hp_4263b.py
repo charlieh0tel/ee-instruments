@@ -750,6 +750,7 @@ def test_restore_correction_checks_the_data_and_turns_it_on() -> None:
     assert method is CorrectionMethod.OPEN_SHORT_LOAD
     commands = [c for c in sent(resource, start) if "?" not in c]
     assert commands == [
+        "CAL:CABL 1",
         *(f"SOUR:FREQ {f!r}" for f in saved.open),
         "SOUR:FREQ 1000.0",
         "SENS:CORR:CKIT:STAN3 678.496,0.0",
@@ -804,23 +805,64 @@ def test_restore_correction_refuses_a_file_without_a_fixture_asked_one() -> None
         instrument.restore_correction(saved=saved, fixture="0001")
 
 
-@pytest.mark.parametrize(
-    ("answers", "message"),
-    [
-        ({"*OPT?": "001"}, r"options \('001',\), the file's \('001', '002'\)"),
-        ({"CAL:CABL?": "+0"}, "cable length, m 0, the file's 1"),
-    ],
-)
-def test_restore_correction_refuses_another_setup_before_a_frequency(
-    answers: dict[str, str], message: str
-) -> None:
+def test_restore_correction_refuses_other_options_before_setting() -> None:
     saved = record()
     instrument, resource = holding(saved)
-    resource.answers.update(answers)
+    resource.answers["*OPT?"] = "001"
     start = len(resource.written)
-    with pytest.raises(CalibrationMismatch, match=message):
+    with pytest.raises(
+        CalibrationMismatch, match=r"options \('001',\), the file's \('001', '002'\)"
+    ):
         instrument.restore_correction(saved=saved, fixture=None)
     assert not [c for c in resource.written[start:] if "?" not in c]
+
+
+def test_restore_correction_sets_the_files_cable_length_first() -> None:
+    saved = record()
+    instrument, resource = holding(saved)
+    resource.answers["CAL:CABL?"] = "+0"
+    start = len(resource.written)
+    instrument.restore_correction(saved=saved, fixture="0001")
+    commands = [c for c in sent(resource, start) if "?" not in c]
+    assert commands[0] == "CAL:CABL 1"
+    assert commands[-1] == "SENS:CORR ON"
+    assert resource.answers["CAL:CABL?"] == like_a_function_generator("CAL:CABL", "1")
+
+
+def test_restore_correction_refuses_a_cable_length_the_meter_lacks() -> None:
+    saved = replace(record(), cable_length_m=3)
+    instrument, resource = holding(saved)
+    start = len(resource.written)
+    with pytest.raises(ValueError, match="cable length 3 m: one of"):
+        instrument.restore_correction(saved=saved, fixture=None)
+    assert resource.written[start:] == []
+
+
+def test_restore_correction_ends_where_a_cable_length_moved_the_frequency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    low = (100.0, 120.0, 1e3)
+    four_m = replace(
+        record(),
+        cable_length_m=4,
+        open={f: z for f, z in record().open.items() if f in low},
+        short={f: z for f, z in record().short.items() if f in low},
+    )
+    instrument, resource = holding(four_m, frequency_hz=100e3, method="REFL2")
+    write = resource._write
+
+    def moving(message: str) -> None:
+        """CAL:CABL 4 moves 100 kHz to 1 kHz, as the meter does."""
+        write(message)
+        if message == "CAL:CABL 4":
+            resource.answers["SOUR:FREQ?"] = frequency_answer(1e3)
+
+    monkeypatch.setattr(resource, "_write", moving)
+    start = len(resource.written)
+    method = instrument.restore_correction(saved=four_m, fixture=None)
+    assert method is CorrectionMethod.OPEN_SHORT_LOAD
+    frequencies = [c for c in sent(resource, start) if c.startswith("SOUR:FREQ ")]
+    assert frequencies == [*(f"SOUR:FREQ {f!r}" for f in low), "SOUR:FREQ 1000.0"]
 
 
 def test_restore_correction_refuses_another_meter() -> None:
@@ -986,7 +1028,7 @@ def test_cli_cal_restore(
     assert sent[-3:] == ["SENS:CORR ON", "*OPC?", "SYST:ERR?"]
     assert capsys.readouterr().out == (
         f"{RECORD}: correction of 2026-12-20T01:43:10+00:00, fixture 0001,"
-        " checked; OPEN_SHORT_LOAD, correction on\n"
+        " cable length 1 m set, checked; OPEN_SHORT_LOAD, correction on\n"
     )
 
 
