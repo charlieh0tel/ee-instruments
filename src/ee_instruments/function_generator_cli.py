@@ -49,7 +49,8 @@ VERBS = ("set", "status", "output")
 # line.
 FUNCTIONS = cli.choices(Function)
 UNITS = cli.choices(Unit)
-LOADS = {"50": Load.FIFTY, "high-z": Load.HIGH_IMPEDANCE}
+# A load by its ohms, high impedance as inf, as SCPI's INFinity.
+LOADS = {"50": Load.FIFTY, "inf": Load.HIGH_IMPEDANCE}
 # A load's name on the command line, by load.
 LOAD_NAMES = {load: name for name, load in LOADS.items()}
 

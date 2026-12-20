@@ -441,7 +441,7 @@ default the first:
 
 | Verb | Options |
 |---|---|
-| `set FUNCTION` | FUNCTION `sine`, `square`, `triangle`, `ramp`, `noise`, `dc` or `user`; `--load 50\|high-z` (required); `--frequency HZ` (none for noise and DC); `--amplitude A` (none for DC); `--unit vpp\|vrms\|dbm` (default `vpp`); `--offset V` (default 0; DC's level); `--duty PCT` (a square wave's; default the model's) |
+| `set FUNCTION` | FUNCTION `sine`, `square`, `triangle`, `ramp`, `noise`, `dc` or `user`; `--load 50\|inf` (required); `--frequency HZ` (none for noise and DC); `--amplitude A` (none for DC); `--unit vpp\|vrms\|dbm` (default `vpp`); `--offset V` (default 0; DC's level); `--duty PCT` (a square wave's; default the model's) |
 | `status` | none: the waveform read back, and whether the output is on |
 | `output on\|off` | none |
 
@@ -453,7 +453,7 @@ is sent.
   above.  It has no output switch: `output off` holds the output with a
   burst waiting for a trigger, at the offset (a square wave at one of its
   levels); noise, DC and a carrier above 5 MHz cannot be held off:
-  `uv run hp_33120a set square --load high-z --frequency 10k --amplitude 2
+  `uv run hp_33120a set square --load inf --frequency 10k --amplitude 2
   --duty 25`
 - **keysight_33500b** -- a Keysight 33500B Series generator: `identify`,
   `errors` and the verbs above, `--channel 1|2`:
