@@ -31,13 +31,14 @@ so that they never cross on the way (the SMU refuses a lower limit above
 the upper, -221).
 
 `sweep()` checks a `Sweep`, a staircase from a start to a stop level in
-a number of points, with a limit, then sets it, triggered by the SMU's
-own choice (`TRIGger:SOURce AINT`) once per measurement, starts it
-(`INITiate`), waits for it and returns each measurement.  A `Sweep` is
-linear or logarithmic (its start and stop of one sign, not 0), up from
-the start or down from the stop, single or double (start to stop and
-back: twice the points, the stop measured twice), and its source ranged
-as `SweepRanging` says.  The source stays in its sweep mode until
+a number of points, with a limit, or a `ListSweep`, levels in turn with
+a limit, then sets it, triggered by the SMU's own choice
+(`TRIGger:SOURce AINT`) once per measurement, starts it (`INITiate`),
+waits for it and returns each measurement.  A `Sweep` is linear or
+logarithmic (its start and stop of one sign, not 0), up from the start
+or down from the stop, single or double (start to stop and back: twice
+the points, the stop measured twice), and its source ranged as
+`SweepRanging` says.  The source stays in its sweep or list mode until
 `set_source()`, and `measure()` measures in it.  A sweep sets the
 resistance's manual mode: in the automatic mode the SMU would set the
 source itself.
@@ -104,9 +105,9 @@ A value the SMU has not, +9.91E+37, is None.
 Opening sends a device clear and no reset: the output and the source stay
 as they are.
 
-Not here: the pulsed source, list sweeps, the sweep's center, span and
-step, the trigger outputs, bypasses and LXI events, and the B2902A,
-B2911A and B2912A.
+Not here: the pulsed source, the sweep's center, span and step, the
+list's start index and appending, the trigger outputs, bypasses and LXI
+events, and the B2902A, B2911A and B2912A.
 
 # Command
 
@@ -158,6 +159,7 @@ from ee_instruments.cli import (
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
+    FLOATS,
     INT,
     Parameter,
     ScpiInstrument,
@@ -193,10 +195,11 @@ class Function(StrEnum):
 
 
 class SourceMode(StrEnum):
-    """A source's mode: a fixed level or a staircase sweep."""
+    """A source's mode: a fixed level, a staircase sweep or a list."""
 
     FIXED = "FIXed"
     SWEEP = "SWEep"
+    LIST = "LIST"
 
 
 class Spacing(StrEnum):
@@ -368,6 +371,8 @@ class SourceParameters:
     start: Parameter[float]
     stop: Parameter[float]
     points: Parameter[int]
+    # A list sweep's levels.
+    levels: Parameter[tuple[float, ...]]
     limit: Parameter[float]
     # Whether the source is at its limit (in compliance); a query only.
     limited: Parameter[bool]
@@ -381,6 +386,7 @@ def _source_parameters(source: str, sense: str) -> SourceParameters:
         start=Parameter(header=f":SOUR:{source}:STAR", codec=FLOAT),
         stop=Parameter(header=f":SOUR:{source}:STOP", codec=FLOAT),
         points=Parameter(header=f":SOUR:{source}:POIN", codec=INT),
+        levels=Parameter(header=f":SOUR:LIST:{source}", codec=FLOATS),
         limit=Parameter(header=f":SENS:{sense}:PROT", codec=FLOAT),
         limited=Parameter(header=f":SENS:{sense}:PROT:TRIP", codec=BOOL),
     )
@@ -536,6 +542,21 @@ class Sweep:
     def count(self) -> int:
         """The measurements the sweep takes."""
         return self.points * (2 if self.stair is Stair.DOUBLE else 1)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ListSweep:
+    """A sweep through `levels` in turn, each limited to `limit`; units as
+    `Source`'s."""
+
+    function: Function
+    levels: tuple[float, ...]
+    limit: float
+
+    @property
+    def count(self) -> int:
+        """The measurements the sweep takes."""
+        return len(self.levels)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -700,6 +721,25 @@ def sweep_commands(sweep: Sweep) -> list[str]:
         parameters.start.command(sweep.start),
         parameters.stop.command(sweep.stop),
         parameters.points.command(sweep.points),
+        AUTOMATIC_TRIGGER,
+        TRIGGER_COUNT.command(sweep.count),
+    ]
+
+
+def list_sweep_commands(sweep: ListSweep) -> list[str]:
+    """What sets `sweep` and its triggers, in order.  Raises ValueError for
+    a level outside its range, or a count of levels outside 1 to
+    MAX_SWEEP_POINTS."""
+    check_range("list sweep levels", len(sweep.levels), (1, MAX_SWEEP_POINTS))
+    for level in sweep.levels:
+        _check_level(sweep.function, "list level", level)
+    _check_limit(sweep.function, sweep.limit)
+    parameters = PARAMETERS[sweep.function]
+    return [
+        FUNCTION.command(sweep.function),
+        parameters.limit.command(sweep.limit),
+        parameters.mode.command(SourceMode.LIST),
+        parameters.levels.command(sweep.levels),
         AUTOMATIC_TRIGGER,
         TRIGGER_COUNT.command(sweep.count),
     ]
@@ -999,14 +1039,19 @@ class KeysightB2901A(ScpiInstrument):
         return self._measurements(MEASURE, count=1)[0]
 
     def sweep(
-        self, *, sweep: Sweep, timeout_s: float = SWEEP_TIMEOUT_S
+        self, *, sweep: Sweep | ListSweep, timeout_s: float = SWEEP_TIMEOUT_S
     ) -> list[Measurement]:
         """Run `sweep` and return each point's measurement.  `timeout_s` is
         how long the sweep is waited for: give one that covers it.  Raises
         ValueError, before anything is sent, for a value outside its
         range; ScpiError if the SMU queues an error; TimeoutError, after a
         device clear, if the sweep does not end in time."""
-        self.set(*sweep_commands(sweep), MANUAL_RESISTANCE, *MEASUREMENT_SETUP)
+        commands = (
+            list_sweep_commands(sweep)
+            if isinstance(sweep, ListSweep)
+            else sweep_commands(sweep)
+        )
+        self.set(*commands, MANUAL_RESISTANCE, *MEASUREMENT_SETUP)
         self._run("sweep", timeout_s, action=None)
         return self._measurements(FETCH, count=sweep.count)
 

@@ -74,12 +74,17 @@ reference's, B2910-90030, edition 8.
   readings, 1, 0.464, 0.215, 0.1, 0.1, 0.215, 0.464 and 1 V, no error.
   The SMU took a logarithmic spacing with a start of -0.1 V and a stop
   of 1 V without an error, which the driver refuses.
+- `sweep()` of a list, 0.2, 0.4 and 0.3 V, right after the double sweep:
+  3 readings, at the levels in turn; `SOURce:LIST:VOLTage?` answered the
+  list.
 
 ## To check
 
 - What the SMU does with the output on at a level and limit outside its
   DC envelope, such as 20 V at a 3 A limit.
 - The timeout of a long sweep.
+- A list sweep with the sweep's direction DOWN: whether the list heeds
+  it (the reference does not say).
 - `NPLC_RANGE` at 50 Hz.
 - The automatic resistance mode with the output on (its 2.1 V limit),
   and `measure-resistance --auto`.
