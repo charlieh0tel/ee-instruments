@@ -1,5 +1,9 @@
 """Keysight (Agilent) 33500B Series 20 MHz waveform generators, by SCPI.
 
+    keysight_33500b [--config FILE] [--resource RESOURCE] identify
+    keysight_33500b ... errors
+    keysight_33500b ... set|status|output ... [--channel 1|2]
+
 Commands are from the Trueform Series Operating and Service Guide,
 33500-90901 (third_party/agilent/).  The limits are the 20 MHz models'
 (33509B to 33512B); the 30 MHz ones (33519B to 33522B) are held to them.
@@ -33,16 +37,27 @@ of the period is shorter than 16 ns (guide, `FUNCtion:SQUare:DCYCle`).
 The guide gives 99.99%, which the generator sets but queues -222, "Data
 out of range" (docs/testing/keysight_33500b.md).
 
+The command takes the generator by `--resource`, by default the site's
+settings' (ee_instruments.config, table `keysight_33500b`).  `identify`
+prints the `*IDN?` answer and `errors` the error queue; `set`, `status`
+and `output` are the function generators' verbs
+(ee_instruments.function_generator_cli), of output `--channel`, by
+default 1.  Opening sends a device clear.
+
 # Testing
 
 .. include:: ../../docs/testing/keysight_33500b.md
    :start-line: 2
 """
 
+import argparse
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Self
 
-from ee_instruments import scpi_function_generator
+from ee_instruments import cli, function_generator_cli, scpi_function_generator
 from ee_instruments.function_generator import (
     Function,
     FunctionGenerator,
@@ -52,7 +67,7 @@ from ee_instruments.function_generator import (
     WaveformState,
 )
 from ee_instruments.scpi import BOOL, FLOAT, Parameter, ScpiInstrument
-from ee_instruments.units import check_range
+from ee_instruments.units import SI_EPILOG, arguments, check_range
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "keysight_33500b"
@@ -221,3 +236,43 @@ class Channel(FunctionGenerator):
 
     def output(self) -> bool:
         return self.generator.get(self.settings.output)
+
+
+def _generator(args: argparse.Namespace) -> Keysight33500B:
+    """The generator the command names, not opened."""
+    return Keysight33500B.at(cli.resource(args.resource, args, section=CONFIG_SECTION))
+
+
+@contextmanager
+def _channel(args: argparse.Namespace) -> Iterator[Channel]:
+    """The output `--channel` of the generator opened."""
+    with _generator(args) as generator:
+        yield generator.channel(channel=args.channel)
+
+
+def _on_generator(args: argparse.Namespace) -> None:
+    """Open the generator and do the verb's `act` with it."""
+    with _generator(args) as generator:
+        args.act(generator, args)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="A Keysight 33500B Series waveform generator, by SCPI.",
+        epilog=SI_EPILOG,
+    )
+    cli.add_config_argument(parser)
+    cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print the generator's *IDN? answer")
+    verb.set_defaults(run=_on_generator, act=cli.print_identity)
+    verb = verbs.add_parser("errors", help="print and empty the error queue")
+    verb.set_defaults(run=_on_generator, act=cli.print_errors)
+    function_generator_cli.add_verbs(verbs, _channel, channels=CHANNELS)
+    args = parser.parse_args(arguments(argv))
+    args.run(args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))

@@ -1,6 +1,7 @@
 """The shape every command's command line shares (issue #301): the
 instrument named by `--resource`, and the universal verbs, `identify`,
-`errors` and `status`.
+`errors` and `status`; and a class's commands have exactly its builder's
+core verbs.
 
 Each command's parser is the one its `main` builds: `parse_args()` is
 replaced by a stand-in that raises with the parser, so nothing is parsed
@@ -10,11 +11,15 @@ and no instrument is opened.
 import argparse
 import importlib
 import pkgutil
+from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from typing import Any, NoReturn
 
 import pytest
 
 import ee_instruments
+from ee_instruments import function_generator_cli, keysight_33500b
+from ee_instruments.function_generator import FunctionGenerator
 
 # Every module of the package with a `main`: the commands.
 COMMANDS = sorted(
@@ -81,6 +86,12 @@ LACKING = {
     "tiny_pfa": frozenset({"errors"}),
 }
 
+# The function generators' commands, each with the outputs `--channel`
+# chooses among, none where there is one.
+FUNCTION_GENERATORS: dict[str, Sequence[int]] = {
+    "keysight_33500b": keysight_33500b.CHANNELS,
+}
+
 CHECKED = [command for command in COMMANDS if command not in UNCHECKED]
 VERB_COMMANDS = [command for command in CHECKED if command not in ONE_ACTION]
 
@@ -113,14 +124,46 @@ def options(parser: argparse.ArgumentParser) -> dict[str, argparse.Action]:
     }
 
 
-def verbs(parser: argparse.ArgumentParser) -> set[str]:
-    """The parser's verbs."""
+def verb_parsers(
+    parser: argparse.ArgumentParser,
+) -> dict[str, argparse.ArgumentParser]:
+    """The parser's verbs, each with its parser."""
     return {
-        verb
+        verb: verb_parser
         for action in parser._actions
         if isinstance(action, argparse._SubParsersAction)
-        for verb in action.choices
+        for verb, verb_parser in action.choices.items()
     }
+
+
+def verbs(parser: argparse.ArgumentParser) -> set[str]:
+    """The parser's verbs."""
+    return set(verb_parsers(parser))
+
+
+def signature(parser: argparse.ArgumentParser) -> list[tuple[Any, ...]]:
+    """What a parser's arguments take: each one's spellings, destination,
+    choices, default, whether it is required, its count and type."""
+    return [
+        (
+            action.option_strings,
+            action.dest,
+            None if action.choices is None else list(action.choices),
+            action.default,
+            action.required,
+            action.nargs,
+            action.type,
+        )
+        for action in parser._actions
+        if not isinstance(action, argparse._HelpAction)
+    ]
+
+
+def never_opened(
+    args: argparse.Namespace,
+) -> AbstractContextManager[FunctionGenerator]:
+    """An opener for a parser that is only compared."""
+    raise AssertionError("not to be opened")
 
 
 def test_each_exception_names_a_command() -> None:
@@ -161,3 +204,18 @@ def test_a_one_action_command_has_no_verbs(
     command: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert verbs(parser_of(command, monkeypatch)) == set()
+
+
+@pytest.mark.parametrize("command", sorted(FUNCTION_GENERATORS))
+def test_a_function_generator_has_exactly_the_core_verbs(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = verb_parsers(parser_of(command, monkeypatch))
+    expected = argparse.ArgumentParser().add_subparsers()
+    function_generator_cli.add_verbs(
+        expected, never_opened, channels=FUNCTION_GENERATORS[command]
+    )
+    core = set(function_generator_cli.VERBS) - LACKING.get(command, frozenset())
+    assert core <= set(found)
+    for verb in core:
+        assert signature(found[verb]) == signature(expected.choices[verb]), verb

@@ -33,3 +33,4 @@ queue.
 
 - The output on an oscilloscope.
 - A 30 MHz model (33519B to 33522B), held here to the 20 MHz limits.
+- The command: `identify`, `errors`, `set`, `status` and `output`.

@@ -1,13 +1,16 @@
 from typing import Any
 
 import pytest
+import pyvisa
 from fake_scpi import (
+    HIGH_IMPEDANCE_ANSWER,
     UNDEFINED_HEADER,
     FakeManager,
     FakeResource,
     like_a_function_generator,
 )
 
+from ee_instruments import keysight_33500b
 from ee_instruments.function_generator import (
     Function,
     Load,
@@ -16,6 +19,7 @@ from ee_instruments.function_generator import (
     WaveformState,
 )
 from ee_instruments.keysight_33500b import (
+    CHANNELS,
     Channel,
     Keysight33500B,
     duty_cycle_range_pct,
@@ -230,3 +234,82 @@ def test_the_output_is_each_channel_s_own() -> None:
     output.set_output(True)
     assert sent(resource, start) == ["OUTP2 ON"]
     assert output.output() is True
+
+
+def run(monkeypatch: pytest.MonkeyPatch, *argv: str) -> tuple[FakeResource, list[str]]:
+    """Run the command on a fake generator; the resource and what it was
+    sent after open."""
+    resource = FakeResource(
+        idn="Agilent Technologies,33512B,MY0,5.03", echo=like_a_function_generator
+    )
+    for number in CHANNELS:
+        resource.answers.update(
+            {
+                f"SOUR{number}:FUNC?": "SIN",
+                f"OUTP{number}:LOAD?": HIGH_IMPEDANCE_ANSWER,
+                f"SOUR{number}:FREQ?": "+1.000000000000E+03",
+                f"SOUR{number}:VOLT?": "+1.000000000000E-01",
+                f"SOUR{number}:VOLT:UNIT?": "VPP",
+                f"SOUR{number}:VOLT:OFFS?": "+0.000000000000E+00",
+                f"SOUR{number}:FUNC:SQU:DCYC?": "+5.000000000000E+01",
+                f"OUTP{number}?": "0",
+            }
+        )
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert keysight_33500b.main(["--resource", RESOURCE, *argv]) == 0
+    assert resource.closed
+    _, opened = channel()
+    return resource, resource.written[len(opened.written) :]
+
+
+def test_cli_set_on_channel_2(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, written = run(
+        monkeypatch, "set", "sine", "--channel", "2", "--load", "50",
+        "--frequency", "1k", "--amplitude", "1",
+    )  # fmt: skip
+    assert [w for w in written if w not in CHECKED] == [
+        "OUTP2:LOAD 50",
+        "SOUR2:VOLT:UNIT VPP",
+        "SOUR2:FREQ?",
+        "SOUR2:VOLT:OFFS?",
+        "SOUR2:VOLT:OFFS 0.0",
+        "SOUR2:VOLT 1.0",
+        "SOUR2:FREQ 1000.0",
+        "SOUR2:FUNC SINusoid",
+    ]
+
+
+def test_cli_output_on_channel_1_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert run(monkeypatch, "output", "on")[1] == ["OUTP1 ON", *CHECKED]
+
+
+def test_cli_status(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, "status", "--channel", "2")
+    assert capsys.readouterr().out.splitlines() == [
+        "function: sine",
+        "frequency: 1000 Hz",
+        "amplitude: 0.1 vpp",
+        "offset: 0 V",
+        "duty cycle: 50 %",
+        "load: high-z",
+        "output: off",
+    ]
+
+
+def test_cli_identify(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource, _ = run(monkeypatch, "identify")
+    assert capsys.readouterr().out == resource.idn + "\n"
+
+
+def test_cli_errors(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, written = run(monkeypatch, "errors")
+    assert written == ["SYST:ERR?"]
+    assert capsys.readouterr().out == ""
