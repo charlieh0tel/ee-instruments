@@ -552,7 +552,7 @@ def run(monkeypatch: pytest.MonkeyPatch, *argv: str) -> tuple[Generator, list[st
 
 def test_cli_set(monkeypatch: pytest.MonkeyPatch) -> None:
     _, sent = run(
-        monkeypatch, "set", "square", "--load", "high-z", "--frequency", "10k",
+        monkeypatch, "set", "square", "--load", "inf", "--frequency", "10k",
         "--amplitude", "2", "--duty", "25",
     )  # fmt: skip
     assert sent == [

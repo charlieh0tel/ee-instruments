@@ -295,7 +295,7 @@ def test_cli_status(
         "amplitude: 0.1 vpp",
         "offset: 0 V",
         "duty cycle: 50 %",
-        "load: high-z",
+        "load: inf",
         "output: off",
     ]
 

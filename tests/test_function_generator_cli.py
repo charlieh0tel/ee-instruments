@@ -77,7 +77,7 @@ def run(*argv: str, channels: tuple[int, ...] = ()) -> tuple[Generator, list[int
 
 def test_set_makes_the_waveform_given() -> None:
     generator, _ = run(
-        "set", "square", "--load", "high-z", "--frequency", "1k",
+        "set", "square", "--load", "inf", "--frequency", "1k",
         "--amplitude", "2", "--offset", "-0.5", "--duty", "25",
     )  # fmt: skip
     assert generator.waveforms == [
