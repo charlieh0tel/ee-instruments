@@ -30,6 +30,7 @@ from ee_instruments.keysight_b2901a import (
     Integration,
     KeysightB2901A,
     LayerSettings,
+    ListSweep,
     LowTerminal,
     Measurement,
     MeasurementRanging,
@@ -47,6 +48,7 @@ from ee_instruments.keysight_b2901a import (
     Triggering,
     TriggerSource,
     integration_commands,
+    list_sweep_commands,
     measurement_ranging_commands,
     measurements,
     output_settings_commands,
@@ -1350,3 +1352,62 @@ def test_a_negative_logarithmic_sweep_is_taken() -> None:
         )
     )
     assert ":SOUR:SWE:SPAC LOGarithmic" in commands
+
+
+def test_a_list_sweep_sends_its_levels_and_triggers_each() -> None:
+    instrument, resource = smu()
+    resource.answers[FETCH] = "0.2,1e-3,200.0,0.4,1e-3,400.0,0.3,1e-3,300.0"
+    sweep = ListSweep(function=Function.VOLTAGE, levels=(0.2, 0.4, 0.3), limit=1e-3)
+    sent = sent_by(resource)
+    points = instrument.sweep(sweep=sweep)
+    assert [point.voltage_v for point in points] == [0.2, 0.4, 0.3]
+    assert resource.written[sent : sent + 6] == [
+        ":SOUR:FUNC:MODE VOLTage",
+        ":SENS:CURR:PROT 0.001",
+        ":SOUR:VOLT:MODE LIST",
+        ":SOUR:LIST:VOLT 0.2,0.4,0.3",
+        ":TRIG:SOUR AINT",
+        ":TRIG:COUN 3",
+    ]
+
+
+def test_a_current_list_is_limited_by_a_voltage() -> None:
+    instrument, resource = smu()
+    resource.answers[FETCH] = "1.0,1e-3,1e3"
+    sent = sent_by(resource)
+    instrument.sweep(
+        sweep=ListSweep(function=Function.CURRENT, levels=(1e-3,), limit=2.0)
+    )
+    assert resource.written[sent : sent + 4] == [
+        ":SOUR:FUNC:MODE CURRent",
+        ":SENS:VOLT:PROT 2.0",
+        ":SOUR:CURR:MODE LIST",
+        ":SOUR:LIST:CURR 0.001",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("levels", "name"),
+    [
+        ((), "list sweep levels 0"),
+        ((0.0,) * (MAX_SWEEP_POINTS + 1), "list sweep levels 2501"),
+        ((0.1, 210.1), "list level"),
+    ],
+)
+def test_a_list_out_of_range_raises_before_sending(
+    levels: tuple[float, ...], name: str
+) -> None:
+    instrument, resource = smu()
+    sent = sent_by(resource)
+    with pytest.raises(ValueError, match=name):
+        instrument.sweep(
+            sweep=ListSweep(function=Function.VOLTAGE, levels=levels, limit=1e-3)
+        )
+    assert resource.written[sent:] == []
+
+
+def test_a_list_of_the_most_levels_is_taken() -> None:
+    sweep = ListSweep(
+        function=Function.VOLTAGE, levels=(0.0,) * MAX_SWEEP_POINTS, limit=1e-3
+    )
+    assert list_sweep_commands(sweep)[-1] == f":TRIG:COUN {MAX_SWEEP_POINTS}"
