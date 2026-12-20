@@ -1,6 +1,17 @@
+import statistics
+import sys
+import time
+import tomllib
+from collections import deque
+from collections.abc import Callable
+from pathlib import Path
+
 import pytest
+import pyvisa
 from fake_scpi import FakeManager, FakeResource, like_a_function_generator
 
+from ee_instruments import cli, keysight_b2901a
+from ee_instruments.config import Config
 from ee_instruments.keysight_b2901a import (
     FETCH,
     INITIATE,
@@ -695,3 +706,389 @@ def test_limited_asks_whether_the_other_quantity_tripped(
     sent = sent_by(resource)
     assert instrument.limited(function=function) is True
     assert resource.written[sent:] == [query]
+
+
+# What the CLI tests' SMU answers: a 12.5 ohm resistor at 1 mA.
+READING = "+1.250000E-02,+1.000000E-03,+1.250000E+01"
+SECOND_READING = "+1.250100E-02,+1.000000E-03,+1.250100E+01"
+
+
+def command_resource() -> FakeResource:
+    """A fake SMU for the command, at 60 Hz, measuring the resistor, not
+    at its limit."""
+    resource = FakeResource(
+        idn="Agilent Technologies,B2901A,MY00000000,3.4.2011.5100",
+        echo=like_a_function_generator,
+    )
+    resource.answers.update(
+        {":SYST:LFR?": "+60", ":SENS:VOLT:PROT:TRIP?": "0", MEASURE: READING}
+    )
+    return resource
+
+
+def run(
+    monkeypatch: pytest.MonkeyPatch,
+    *argv: str,
+    resource: FakeResource | None = None,
+) -> tuple[FakeResource, list[str]]:
+    """Run the command on a fake SMU; the resource and what it was sent
+    after opening (the *CLS)."""
+    resource = resource or command_resource()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    assert keysight_b2901a.main(["--resource", RESOURCE, *argv]) == 0
+    assert resource.closed
+    return resource, after_open(resource)
+
+
+def after_open(resource: FakeResource) -> list[str]:
+    written = resource.written
+    return written[written.index("*CLS") + 1 :]
+
+
+def settings_sent(sent: list[str]) -> list[str]:
+    """`sent` without the queries set() sends after its commands."""
+    return [c for c in sent if c not in CHECKED]
+
+
+def test_cli_resource_defaults_to_the_settings(
+    site_settings: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resource = command_resource()
+    manager = FakeManager(resource)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    assert keysight_b2901a.main(["identify"]) == 0
+    assert manager.opened[0][0] == site_settings.resource(
+        keysight_b2901a.CONFIG_SECTION
+    )
+    assert capsys.readouterr().out.split(",")[1] == "B2901A"
+
+
+def test_cli_errors_prints_each_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = command_resource()
+    resource.errors.append('-222,"Data out of range"')
+    run(monkeypatch, "errors", resource=resource)
+    assert capsys.readouterr().out == '-222,"Data out of range"\n'
+
+
+def test_cli_status_prints_every_setting_read_back(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = command_resource()
+    # The SMU after *RST, with a 1 V source at a 1 mA limit.
+    smu_ = KeysightB2901A(FakeManager(resource), RESOURCE).open()
+    smu_.set_source(source=Source(function=Function.VOLTAGE, level=1.0, limit=1e-3))
+    smu_.set_output(on=False)
+    smu_.set_output_settings(settings=OutputSettings())
+    for function in Function:
+        smu_.set_source_ranging(
+            function=function, ranging=RESET_SOURCE_RANGING[function]
+        )
+        smu_.set_measurement_ranging(
+            function=function, ranging=RESET_MEASUREMENT_RANGING[function]
+        )
+    smu_.set_integration(integration=Integration())
+    smu_.set_resistance(settings=ResistanceSettings())
+    smu_.close()
+    resource.closed = False
+    run(monkeypatch, "status", resource=resource)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "output: off"
+    assert lines[1] == "source: function VOLTage, level 1.0, limit 0.001"
+    assert lines[2].startswith("output settings: remote_sense False,")
+    assert "voltage measurement ranging: range None, auto_lower_limit 0.2," in (
+        "\n".join(lines)
+    )
+    assert lines[-3] == "integration: nplc None"
+    assert lines[-2].startswith("resistance: mode MANual,")
+    assert lines[-1] == "line frequency: 60 Hz"
+
+
+@pytest.mark.parametrize(
+    ("state", "command"), [("on", ":OUTP ON"), ("off", ":OUTP OFF")]
+)
+def test_cli_output(monkeypatch: pytest.MonkeyPatch, state: str, command: str) -> None:
+    _, sent = run(monkeypatch, "output", state)
+    assert sent == [command, *CHECKED]
+
+
+def test_cli_set_source_takes_si_prefixes(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, sent = run(monkeypatch, "set-source", "current", "--level", "1m", "--limit", "2")
+    assert settings_sent(sent) == source_commands(
+        Source(function=Function.CURRENT, level=1e-3, limit=2.0)
+    )
+
+
+def test_cli_set_source_out_of_range_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = command_resource()
+    with pytest.raises(ValueError, match="level"):
+        run(
+            monkeypatch,
+            "set-source",
+            "voltage",
+            "--level",
+            "300",
+            "--limit",
+            "1m",
+            resource=resource,
+        )
+    assert after_open(resource) == []
+
+
+def test_measure_resistance_defaults_to_1_ma_at_2_v_4_wire_floating(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, sent = run(monkeypatch, "measure-resistance", "--count", "1")
+    setup = [
+        ":OUTP OFF",
+        *output_settings_commands(
+            OutputSettings(remote_sense=True, low_terminal=LowTerminal.FLOATING)
+        ),
+        *resistance_commands(ResistanceSettings()),
+        *source_commands(Source(function=Function.CURRENT, level=1e-3, limit=2.0)),
+        *measurement_ranging_commands(
+            Function.VOLTAGE, RESET_MEASUREMENT_RANGING[Function.VOLTAGE]
+        ),
+        ":SYST:LFR?",
+        ":SENS:VOLT:NPLC 1.0",
+        ":OUTP ON",
+        *MEASUREMENT_SETUP,
+        MEASURE,
+        ":SENS:VOLT:PROT:TRIP?",
+        ":OUTP OFF",
+    ]
+    assert settings_sent(sent) == setup
+    assert capsys.readouterr().out.splitlines() == [
+        "0.0125 V 0.001 A 12.5 ohm",
+        "n 1",
+        "mean 12.5 ohm",
+        "standard deviation none ohm",
+    ]
+
+
+def test_measure_resistance_two_wire_grounded_held_range(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, sent = run(
+        monkeypatch,
+        "measure-resistance",
+        "--two-wire",
+        "--grounded",
+        "--current",
+        "5m",
+        "--limit",
+        "1",
+        "--voltage-range",
+        "200m",
+        "--offset-compensation",
+        "--nplc",
+        "10",
+        "--count",
+        "1",
+    )
+    sent = settings_sent(sent)
+    assert ":SENS:REM OFF" in sent
+    assert ":OUTP:LOW GROund" in sent
+    assert ":SENS:RES:OCOM ON" in sent
+    assert ":SOUR:CURR 0.005" in sent
+    assert ":SENS:VOLT:PROT 1.0" in sent
+    assert ":SENS:VOLT:RANG 0.2" in sent
+    assert ":SENS:VOLT:NPLC 10.0" in sent
+
+
+def test_measure_resistance_auto_from_2_kohm_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, sent = run(monkeypatch, "measure-resistance", "--auto", "--count", "1")
+    sent = settings_sent(sent)
+    resistance = resistance_commands(
+        ResistanceSettings(mode=ResistanceMode.AUTO, auto_lower_limit_ohm=2e3)
+    )
+    start = sent.index(resistance[0])
+    assert sent[start : start + len(resistance)] == resistance
+    assert not any(c.startswith(":SOUR:") for c in sent)
+
+
+def test_measure_resistance_auto_with_limits_or_a_held_range(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, sent = run(
+        monkeypatch,
+        "measure-resistance",
+        "--auto",
+        "--lower",
+        "20",
+        "--upper",
+        "20k",
+        "--count",
+        "1",
+    )
+    assert ":SENS:RES:RANG:AUTO:LLIM 20.0" in sent
+    assert ":SENS:RES:RANG:AUTO:ULIM 20000.0" in sent
+    _, sent = run(
+        monkeypatch, "measure-resistance", "--auto", "--range", "200", "--count", "1"
+    )
+    assert ":SENS:RES:RANG 200.0" in sent
+    assert ":SENS:RES:RANG:AUTO:ULIM 200000000.0" in sent
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (["--auto", "--current", "1m"], "--current: not with --auto"),
+        (["--auto", "--limit", "1", "--voltage-range", "2"], "--limit, --voltage"),
+        (["--range", "200"], "--range: only with --auto"),
+        (["--lower", "20", "--upper", "2k"], "--lower, --upper: only with --auto"),
+        (["--auto", "--range", "200", "--lower", "20"], "not with --lower"),
+        (["--count", "-1"], "--count -1: negative"),
+        (["--interval", "-1"], "--interval -1.0 s: negative"),
+    ],
+)
+def test_measure_resistance_refuses_options_that_conflict_before_sending(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], message: str
+) -> None:
+    resource = command_resource()
+    with pytest.raises(ValueError, match=message):
+        run(monkeypatch, "measure-resistance", *argv, resource=resource)
+    assert after_open(resource) == []
+
+
+def test_measure_resistance_summarizes_the_readings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = command_resource()
+    del resource.answers[MEASURE]
+    resource.sequences[MEASURE] = deque([READING, SECOND_READING, READING])
+    run(
+        monkeypatch,
+        "measure-resistance",
+        "--count",
+        "3",
+        "--interval",
+        "500m",
+        resource=resource,
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[3:] == [
+        "n 3",
+        f"mean {statistics.fmean([12.5, 12.501, 12.5]):.9g} ohm",
+        f"standard deviation {statistics.stdev([12.5, 12.501, 12.5]):.9g} ohm",
+    ]
+
+
+def test_measure_resistance_waits_the_interval_between_readings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slept: list[float] = []
+    resource = command_resource()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    monkeypatch.setattr(time, "sleep", slept.append)
+    argv = ["--resource", RESOURCE, "measure-resistance", "--count", "3"]
+    assert keysight_b2901a.main([*argv, "--interval", "0.5"]) == 0
+    assert slept == [0.5, 0.5]
+
+
+def test_a_limited_reading_or_none_is_left_out_of_the_summary(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = command_resource()
+    del resource.answers[MEASURE]
+    resource.sequences[MEASURE] = deque(
+        [READING, f"+2.0E+00,+1.0E-09,{NOT_A_NUMBER}", "+2.0E+00,+1.0E-09,+2.0E+09"]
+    )
+    resource.sequences[":SENS:VOLT:PROT:TRIP?"] = deque(["0", "0", "1"])
+    run(monkeypatch, "measure-resistance", "--count", "3", resource=resource)
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert lines[1] == "2 V 1e-09 A none ohm"
+    assert lines[2] == "2 V 1e-09 A 2e+09 ohm limited"
+    assert lines[3] == "n 1"
+    assert captured.err.splitlines() == [
+        "reading 2: no resistance, left out",
+        "reading 3: at the limit, left out",
+    ]
+
+
+def interrupted_at(
+    resource: FakeResource, reading: int, clears: list[int]
+) -> Callable[[str], int]:
+    """The resource's write, with Ctrl-C at the `reading`th MEASure?;
+    `clears` gets the resource's count of device clears then."""
+    write = resource.write
+    readings_ = 0
+
+    def interrupting(message: str) -> int:
+        nonlocal readings_
+        if message == MEASURE:
+            readings_ += 1
+            if readings_ == reading:
+                clears.append(resource.clears)
+                raise KeyboardInterrupt
+        return write(message)
+
+    return interrupting
+
+
+def test_ctrl_c_clears_turns_the_output_off_then_summarizes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = command_resource()
+    clears: list[int] = []
+    monkeypatch.setattr(resource, "write", interrupted_at(resource, 3, clears))
+    with pytest.raises(KeyboardInterrupt):
+        run(monkeypatch, "measure-resistance", "--count", "5", resource=resource)
+    assert resource.clears == clears[0] + 1
+    assert settings_sent(after_open(resource))[-1] == ":OUTP OFF"
+    assert capsys.readouterr().out.splitlines()[-3] == "n 2"
+
+
+def test_ctrl_c_ends_count_0_s_readings_normally(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = command_resource()
+    monkeypatch.setattr(resource, "write", interrupted_at(resource, 4, []))
+    _, sent = run(monkeypatch, "measure-resistance", "--count", "0", resource=resource)
+    assert settings_sent(sent)[-1] == ":OUTP OFF"
+    assert capsys.readouterr().out.splitlines()[-3] == "n 3"
+
+
+def test_an_error_turns_the_output_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = command_resource()
+    resource.answers[MEASURE] = "garbage"
+    with pytest.raises(ValueError, match="answered"):
+        run(monkeypatch, "measure-resistance", resource=resource)
+    sent = settings_sent(after_open(resource))
+    assert sent[-2:] == [MEASURE, ":OUTP OFF"]
+
+
+def test_a_refused_setting_turns_the_output_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = command_resource()
+    resource.refused.add(":SENS:REM")
+    with pytest.raises(ScpiError):
+        run(monkeypatch, "measure-resistance", resource=resource)
+    sent = settings_sent(after_open(resource))
+    assert sent[-1] == ":OUTP OFF"
+    assert ":OUTP ON" not in sent
+
+
+def test_the_command_is_an_entry_point_that_runs_main(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    scripts = tomllib.loads(pyproject.read_text())["project"]["scripts"]
+    assert scripts["keysight_b2901a"] == "ee_instruments.cli:run"
+    monkeypatch.setattr(sys, "argv", ["/venv/bin/keysight_b2901a"])
+    monkeypatch.setattr(keysight_b2901a, "main", lambda: 7)
+    assert cli.run() == 7

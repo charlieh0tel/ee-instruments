@@ -50,13 +50,22 @@ reference's, B2910-90030, edition 8.
   source measured 2.0 V, at its limit, with no error.
 - A 2 mA current source at a 20 mV limit: turning the output on was
   refused (-222, "Data out of range; Source current level").
+- The command, the output open: `status`; `measure-resistance` with its
+  defaults (4-wire, the sense terminals open), with `--two-wire
+  --offset-compensation --voltage-range 2`, and with `--count 0` and
+  `--count 100` ended by SIGINT: each reading at the 2 V limit marked
+  `limited` and left out, the summary printed, the output off after;
+  `--count 100` ended by SIGINT printed `interrupted`.  With offset
+  compensation at the limit, a reading answered no resistance.
 
 ## To check
 
-- `measure()` into a known resistor.
 - What the SMU does with the output on at a level and limit outside its
   DC envelope, such as 20 V at a 3 A limit.
 - The timeout of a long sweep.
 - `MAX_SWEEP_POINTS` (2500) against the unit's license and firmware.
 - `NPLC_RANGE` at 50 Hz.
-- The automatic resistance mode with the output on (its 2.1 V limit).
+- The automatic resistance mode with the output on (its 2.1 V limit),
+  and `measure-resistance --auto`.
+- `measure-resistance` into a known resistor, 4-wire and 2-wire, with
+  and without offset compensation.
