@@ -98,8 +98,8 @@ import logging
 import re
 import sys
 from dataclasses import dataclass
-from enum import Enum, StrEnum
-from typing import ClassVar, Self, TypeVar
+from enum import StrEnum
+from typing import ClassVar, Self
 
 from ee_instruments import cli
 from ee_instruments.cli import (
@@ -194,9 +194,6 @@ FAILURE = 8
 LOCAL = 16
 NO_OSCILLATOR = 32
 SERVICE_REQUEST = 64
-
-# A member of an enumeration, for choice().
-M = TypeVar("M", bound=Enum)
 
 
 class Function(StrEnum):
@@ -839,14 +836,8 @@ class HP5334B(HP5334A):
 MODELS: dict[str, type[HP5334A]] = {cls.MODEL: cls for cls in (HP5334A, HP5334B)}
 
 
-def choice(enum: type[M]) -> dict[str, M]:
-    """An enumeration's members by their names in lower case, for an
-    option's choices."""
-    return {member.name.lower(): member for member in enum}
-
-
-SLOPE_CHOICES = choice(Slope)
-COUPLING_CHOICES = choice(Coupling)
+SLOPE_CHOICES = cli.choices(Slope)
+COUPLING_CHOICES = cli.choices(Coupling)
 ATTENUATION_CHOICES = {str(int(member)): member for member in Attenuation}
 # The functions whose signal is not at input A or B: the command sends no
 # input settings with them.

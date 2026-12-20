@@ -970,6 +970,10 @@ def write_csv(out: TextIO, records: Mapping[int, Waveform]) -> None:
         writer.writerow([repr(float(moment)), *(repr(float(c[at])) for c in columns)])
 
 
+# A trigger's slope by its name on the command line.
+SLOPE_CHOICES = cli.choices(Slope)
+
+
 def _acquire(device: AnalogDiscovery3, args: argparse.Namespace) -> None:
     setup = ChannelSetup(range_v=args.range, offset_v=args.offset)
     trigger = None
@@ -979,7 +983,7 @@ def _acquire(device: AnalogDiscovery3, args: argparse.Namespace) -> None:
         trigger = EdgeTrigger(
             channel=args.trigger,
             level_v=args.level,
-            slope=Slope[args.slope.upper()],
+            slope=SLOPE_CHOICES[args.slope],
             hysteresis_v=args.hysteresis,
             position_s=args.position,
             auto_timeout_s=args.auto_timeout,
@@ -1041,7 +1045,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("--trigger", type=int, choices=CHANNELS, metavar="N")
     verb.add_argument("--level", type=si_number, metavar="V")
     verb.add_argument(
-        "--slope", choices=[s.name.lower() for s in Slope], default="rising"
+        "--slope", choices=SLOPE_CHOICES, default=Slope.RISING.name.lower()
     )
     verb.add_argument("--hysteresis", type=si_number, default=HYSTERESIS_V, metavar="V")
     verb.add_argument("--position", type=si_number, default=0.0, metavar="S")

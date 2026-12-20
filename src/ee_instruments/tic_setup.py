@@ -91,7 +91,7 @@ COMPARED = (
     "noise_rejection",
 )
 # --reference -> timebase.
-REFERENCES = {r.name.lower(): r for r in Reference}
+REFERENCES = cli.choices(Reference)
 # A per-channel option's value type.
 T = TypeVar("T")
 # --model -> driver.

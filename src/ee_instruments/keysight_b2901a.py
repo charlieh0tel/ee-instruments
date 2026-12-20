@@ -1198,7 +1198,7 @@ class KeysightB2901A(ScpiInstrument):
 
 
 # A source function by its name on the command line.
-FUNCTION_CHOICES = {function.name.lower(): function for function in Function}
+FUNCTION_CHOICES = cli.choices(Function)
 # measure-resistance's options of the manual mode and of the automatic
 # mode (--auto): the attribute each sets, by option.
 MANUAL_OPTIONS = {
