@@ -18,7 +18,11 @@ from typing import Any, NoReturn
 import pytest
 
 import ee_instruments
-from ee_instruments import function_generator_cli, keysight_33500b
+from ee_instruments import (
+    analog_discovery_3,
+    function_generator_cli,
+    keysight_33500b,
+)
 from ee_instruments.function_generator import FunctionGenerator
 
 # Every module of the package with a `main`: the commands.
@@ -76,6 +80,7 @@ ONE_ACTION = frozenset(
 LACKING = {
     # No error queue; and no status: the library reads back no waveform
     # a run before set.
+    # Of the function generators' core verbs, it has set and output.
     "analog_discovery_3": frozenset({"errors", "status"}),
     # Its web pages: no model or serial number to identify it by, no
     # error queue.  status prints its firmware revision.
@@ -89,6 +94,7 @@ LACKING = {
 # The function generators' commands, each with the outputs `--channel`
 # chooses among, none where there is one.
 FUNCTION_GENERATORS: dict[str, Sequence[int]] = {
+    "analog_discovery_3": analog_discovery_3.WAVEGEN_CHANNELS,
     "hp_33120a": (),
     "keysight_33500b": keysight_33500b.CHANNELS,
 }
