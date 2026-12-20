@@ -103,8 +103,9 @@ to check is in `docs/testing/<module>.md`.
   parameter pair, test frequency and level, range, measurement time and
   cable length, a triggered reading of both parameters and its status, and
   open/short/load correction, taken with prompts and written to a file
-  naming the fixture, and checked against the meter and turned on from
-  one, by default the settings' before measuring, and a dump of the
+  naming the fixture and its cable length, and checked against the meter
+  and turned on from one at that cable length, which it sets, by default
+  the settings' before measuring, and a dump of the
   calibration EEPROM; command `hp_4263b`
 - **hp_5334** -- HP 5334A and 5334B counters, by HP-IB program codes; command
   `hp_5334`

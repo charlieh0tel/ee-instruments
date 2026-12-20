@@ -43,11 +43,11 @@ turns correction off but keeps the data and the LOAD reference.  The meter
 stores a reference part of magnitude below `LOAD_REFERENCE_MIN_OHM`, zero
 included, as that minimum, and queues no error.
 
-Correction data is taken at the cable length set; take it again after
-changing the cable length.  It is kept through a power cycle.  A change of
-frequency sets the method to OPEN/SHORT, keeping the LOAD data, and a
-return to the LOAD standard's frequency does not set it back: set
-OPEN/SHORT/LOAD again there.
+Correction data is taken at the cable length set, and the meter keeps
+the OPEN and SHORT data of each cable length apart.  It is kept through a
+power cycle.  A change of frequency sets the method to OPEN/SHORT, keeping
+the LOAD data, and a return to the LOAD standard's frequency does not set
+it back: set OPEN/SHORT/LOAD again there.
 `CORRection:DATA?` answers a standard's data at the present frequency, and
 cannot be written back.
 
@@ -58,18 +58,23 @@ then reads the OPEN and SHORT data at every frequency the meter has and
 returns all of it as a `SavedCorrection`, which `json()` writes as a file
 of the format CORRECTION_FORMAT.
 
+A correction is of one fixture at one cable length: the file's cable
+length is the fixture's, and correction is never turned on at another.
 The meter cannot be given a correction back, so `restore_correction()`
 checks that the meter's is a file's and turns it on: the file's fixture,
-if one is asked for, the meter's identity (serial number and firmware),
-options and cable length, then the OPEN and SHORT data at every frequency
-the meter has (each set in turn, the frequency then set back) and the LOAD
-point it keeps (answered at any frequency) against the file's, number for
-number as the meter answers them, and its last LOAD point's.  A difference
-is refused (`CalibrationMismatch`), naming each, the method set back as it
-was found.  Otherwise it sets the file's LOAD reference, the method (the
-file's at the LOAD standard's frequency, the last it was collected at, and
-OPEN/SHORT at any other, as the meter sets it on a change of frequency),
-and correction on.
+if one is asked for, and the meter's identity (serial number and
+firmware) and options, before anything is set; then it sets the file's
+cable length and checks the OPEN and SHORT data at every frequency the
+meter has at that length (each set in turn) and the LOAD point it keeps
+(answered at any frequency) against the file's, number for number as the
+meter answers them, and its last LOAD point's.  The frequency is then set
+back to the one found, if the cable length has it, else left where the
+cable length moved it (4 m moves 100 kHz to 1 kHz).  A difference is
+refused (`CalibrationMismatch`), naming each, the method set back as it
+was found and the cable length left at the file's.  Otherwise it sets the
+file's LOAD reference, the method (the file's at the LOAD standard's
+frequency, the last it was collected at, and OPEN/SHORT at any other, as
+the meter sets it on a change of frequency), and correction on.
 
 Not here: the comparator, DC bias, the contact check, averaging, the
 trigger delay, the level monitor and the data buffers.
@@ -718,13 +723,13 @@ class HP4263B(ScpiInstrument):
             ) from error
 
     def read_open_short(
-        self, *, frequencies_hz: Sequence[float]
+        self, *, frequencies_hz: Sequence[float], end_hz: float | None = None
     ) -> tuple[dict[float, complex], dict[float, complex]]:
         """The OPEN and SHORT data at each of `frequencies_hz`, set in
-        turn, then the frequency set back; a change of frequency sets the
-        method to OPEN/SHORT.  Raises ValueError as correction_data()
-        does."""
-        found_hz = self.get(FREQUENCY_HZ)
+        turn, then the frequency set to `end_hz`, by default set back; a
+        change of frequency sets the method to OPEN/SHORT.  Raises
+        ValueError as correction_data() does."""
+        found_hz = self.get(FREQUENCY_HZ) if end_hz is None else end_hz
         open_data: dict[float, complex] = {}
         short_data: dict[float, complex] = {}
         for frequency_hz in frequencies_hz:
@@ -738,18 +743,23 @@ class HP4263B(ScpiInstrument):
         self, *, saved: SavedCorrection, fixture: str | None
     ) -> CorrectionMethod:
         """Check that the meter's correction is `saved`, of `fixture` if
-        that is given, and turn it on, as the module's docstring says;
-        the method set.  Raises CalibrationMismatch for a fixture not the
-        file's, before anything is sent, or for a difference from the
-        meter, naming each; ScpiError if the meter queues an error; and
+        that is given, at the file's cable length, which it sets, and turn
+        it on, as the module's docstring says; the method set.  Raises
+        ValueError for a file's cable length not one of CABLE_LENGTHS_M,
+        and CalibrationMismatch for a fixture not the file's, before
+        anything is sent; CalibrationMismatch for a meter or options not
+        the file's, before anything is set, or for data that differ,
+        naming each; ScpiError if the meter queues an error; and
         ValueError as correction_data() does."""
         check_fixture(saved=saved.fixture, asked=fixture)
+        if saved.cable_length_m not in CABLE_LENGTHS_M:
+            raise ValueError(
+                f"cable length {saved.cable_length_m} m: one of {CABLE_LENGTHS_M}"
+            )
         options = self.options()
-        cable_length_m = self.get(CABLE_LENGTH_M)
         found = {
             "identity": (self.identity(), saved.identity),
             "options": (options, saved.options),
-            "cable length, m": (cable_length_m, saved.cable_length_m),
         }
         if differences := [
             f"{name} {mine!r}, the file's {theirs!r}"
@@ -758,8 +768,13 @@ class HP4263B(ScpiInstrument):
         ]:
             raise CalibrationMismatch(f"{self.resource_name}: {'; '.join(differences)}")
         method = self.correction_method()
+        found_hz = self.get(FREQUENCY_HZ)
+        available = frequencies_hz(options, saved.cable_length_m)
+        # A cable length moves a frequency it does not have to one it has.
+        self.set(CABLE_LENGTH_M.command(saved.cable_length_m))
         open_data, short_data = self.read_open_short(
-            frequencies_hz=frequencies_hz(options, cable_length_m)
+            frequencies_hz=available,
+            end_hz=found_hz if found_hz in available else None,
         )
         differences = [
             f"{standard.name} differs at {', '.join(map(repr, differing))} Hz"
@@ -961,7 +976,8 @@ def _restore(meter: HP4263B, path: Path, args: argparse.Namespace) -> str:
         raise CalibrationMismatch(f"{path}: not the meter's correction") from error
     return (
         f"{path}: correction of {saved.when.isoformat()}, fixture {saved.fixture},"
-        f" checked; {method.name}, correction on"
+        f" cable length {saved.cable_length_m} m set, checked; {method.name},"
+        " correction on"
     )
 
 
@@ -1132,8 +1148,9 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_calibrate)
     verb = verbs.add_parser(
         "cal-restore",
-        help="check that the meter's correction is a calibrate file's, of the"
-        " fixture, and turn it on: its LOAD reference, method and correction on",
+        help="set a calibrate file's cable length, check that the meter's"
+        " correction is the file's, of the fixture, and turn it on: its LOAD"
+        " reference, method and correction on",
     )
     verb.add_argument(
         "file",
