@@ -31,6 +31,11 @@ reference's, B2910-90030, edition 8.
   answer.
 - A held 0.2 V measurement range at a 2 V limit, and a 100 uA current
   measurement range with a 1 mA current source, are taken with no error.
+- `set_integration()` at 60 Hz: 0.00048, 1, 10 and 120 PLC read back as
+  set, `APERture?` answering 8 us, 16.7 ms, 167 ms and 2 s; auto aperture
+  read back; the SMU set 130 PLC to 120 without an error, which the
+  driver refuses.  The SMU answers `NPLCycles? MIN` and `MAX` 0.00048
+  and 120 at 60 Hz.
 
 ## To check
 
@@ -39,3 +44,4 @@ reference's, B2910-90030, edition 8.
   DC envelope, such as 20 V at a 3 A limit.
 - The timeout of a long sweep.
 - `MAX_SWEEP_POINTS` (2500) against the unit's license and firmware.
+- `NPLC_RANGE` at 50 Hz.

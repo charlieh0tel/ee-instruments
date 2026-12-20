@@ -45,6 +45,14 @@ ranges: held, it turns auto range off.  `RESET_SOURCE_RANGING` and
 taken below the limit's range (the 0.2 V range at a 2 V limit).  The
 getters read what the SMU has.
 
+`set_integration()` sets an `Integration`, each measurement's
+integration time in power line cycles (`SENSe:VOLTage:NPLCycles`, common
+to the three functions), or the SMU's own choice for the range (auto
+aperture).  It reads the line frequency (`SYSTem:LFRequency?`) first and
+checks the count against that frequency's range, `NPLC_RANGE`, since the
+SMU sets a count out of it to its least or most without an error.
+The integration time in seconds (`APERture`) is the same setting.
+
 `INITiate` and `MEASure?` (so `sweep()` and `measure()`) turn the output
 on if it is off while the automatic output on is set, as it is after
 `*RST`.
@@ -61,8 +69,7 @@ Opening sends a device clear and no reset: the output and the source stay
 as they are.
 
 Not here: the pulsed source, list sweeps, logarithmic and double sweeps,
-the trigger and arm layers beyond the sweep's, integration time, and the
-B2902A, B2911A and B2912A.
+the trigger and arm layers beyond the sweep's, and the B2902A, B2911A and B2912A.
 
 # Testing
 
@@ -159,6 +166,9 @@ RANGES = {
 }
 # A measurement's auto range threshold, least and most, percent.
 AUTO_RANGE_THRESHOLD_RANGE = (11.0, 100.0)
+# The power line cycles of a measurement, least and most, at each line
+# frequency, Hz (reference, NPLCycles): 8 us to 2 s.
+NPLC_RANGE = {50: (4e-4, 100.0), 60: (4.8e-4, 120.0)}
 # Each function's limit, least and most (data sheet), in its limit's unit;
 # it applies to both polarities.
 LIMIT_RANGE = {
@@ -238,6 +248,11 @@ AUTO_RANGE_THRESHOLD = {
     function: Parameter(header=f":SENS:{name}:RANG:AUTO:THR", codec=FLOAT)
     for function, name in ((Function.VOLTAGE, "VOLT"), (Function.CURRENT, "CURR"))
 }
+# The integration time, power line cycles, and auto aperture: common to
+# the three measurement functions.
+NPLC = Parameter(header=":SENS:VOLT:NPLC", codec=FLOAT)
+AUTO_APERTURE = Parameter(header=":SENS:VOLT:NPLC:AUTO", codec=BOOL)
+LINE_FREQUENCY = Parameter(header=":SYST:LFR", codec=INT)
 FUNCTION = Parameter(header=":SOUR:FUNC:MODE", codec=keyword(Function))
 OUTPUT = Parameter(header=":OUTP", codec=BOOL)
 REMOTE_SENSE = Parameter(header=":SENS:REM", codec=BOOL)
@@ -320,6 +335,15 @@ RESET_MEASUREMENT_RANGING = {
     Function.VOLTAGE: MeasurementRanging(range=None, auto_lower_limit=0.2),
     Function.CURRENT: MeasurementRanging(range=None, auto_lower_limit=1e-6),
 }
+
+
+@dataclass(frozen=True, kw_only=True)
+class Integration:
+    """How long each measurement integrates; the default is `*RST`'s."""
+
+    # Power line cycles; None for auto aperture, the SMU's choice for the
+    # range.
+    nplc: float | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -454,6 +478,28 @@ def measurement_ranging_commands(
     ]
 
 
+def integration_commands(
+    integration: Integration, *, line_frequency_hz: int
+) -> list[str]:
+    """What sets `integration` at a line frequency: auto aperture on, or
+    the count of cycles, which turns it off.  Raises ValueError for a
+    line frequency not one of `NPLC_RANGE`'s or a count out of its
+    range."""
+    if (limits := NPLC_RANGE.get(line_frequency_hz)) is None:
+        raise ValueError(
+            f"line frequency {line_frequency_hz} Hz: one of {tuple(NPLC_RANGE)}"
+        )
+    if integration.nplc is None:
+        return [AUTO_APERTURE.command(True)]
+    check_range(
+        f"integration at {line_frequency_hz} Hz",
+        integration.nplc,
+        limits,
+        unit="PLC",
+    )
+    return [NPLC.command(integration.nplc)]
+
+
 def output_settings_commands(settings: OutputSettings) -> list[str]:
     """What sets `settings`, in order."""
     return [
@@ -553,6 +599,22 @@ class KeysightB2901A(ScpiInstrument):
             range=None if self.get(parameters.auto) else self.get(parameters.range),
             auto_lower_limit=self.get(parameters.auto_lower_limit),
         )
+
+    def line_frequency(self) -> int:
+        """The power line frequency the SMU is set for, Hz."""
+        return self.get(LINE_FREQUENCY)
+
+    def set_integration(self, *, integration: Integration) -> None:
+        """Set each measurement's integration time.  Raises ValueError,
+        before any setting is sent, for a count out of the line
+        frequency's range, and ScpiError if the SMU queues an error."""
+        commands = integration_commands(
+            integration, line_frequency_hz=self.line_frequency()
+        )
+        self.set(*commands)
+
+    def integration(self) -> Integration:
+        return Integration(nplc=None if self.get(AUTO_APERTURE) else self.get(NPLC))
 
     def measure(self) -> Measurement:
         """A spot measurement of the voltage, the current and the
