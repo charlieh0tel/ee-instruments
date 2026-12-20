@@ -9,10 +9,14 @@ from ee_instruments.keysight_b2901a import (
     MEASUREMENT_SETUP,
     Function,
     KeysightB2901A,
+    LowTerminal,
     Measurement,
+    OffMode,
+    OutputSettings,
     Source,
     Sweep,
     measurements,
+    output_settings_commands,
     source_commands,
     sweep_commands,
 )
@@ -318,3 +322,66 @@ def test_a_sweep_of_most_points_is_taken() -> None:
         limit=0.1,
     )
     assert sweep_commands(sweep)[-1] == f":TRIG:COUN {MAX_SWEEP_POINTS}"
+
+
+def test_output_settings_default_to_rst_s() -> None:
+    assert output_settings_commands(OutputSettings()) == [
+        ":SENS:REM OFF",
+        ":OUTP:LOW GROund",
+        ":OUTP:ON:AUTO ON",
+        ":OUTP:OFF:AUTO OFF",
+        ":OUTP:OFF:MODE NORMal",
+        ":OUTP:PROT OFF",
+    ]
+
+
+def test_output_settings_are_sent_then_checked() -> None:
+    instrument, resource = smu()
+    settings = OutputSettings(
+        remote_sense=True,
+        low_terminal=LowTerminal.FLOATING,
+        auto_on=False,
+        auto_off=True,
+        off_mode=OffMode.HIGH_IMPEDANCE,
+        protection=True,
+    )
+    sent = sent_by(resource)
+    instrument.set_output_settings(settings=settings)
+    assert resource.written[sent:] == [
+        ":SENS:REM ON",
+        ":OUTP:LOW FLOat",
+        ":OUTP:ON:AUTO OFF",
+        ":OUTP:OFF:AUTO ON",
+        ":OUTP:OFF:MODE HIZ",
+        ":OUTP:PROT ON",
+        *CHECKED,
+    ]
+    assert instrument.output_settings() == settings
+
+
+def test_output_settings_read_what_the_smu_answers() -> None:
+    instrument, resource = smu()
+    resource.answers.update(
+        {
+            ":SENS:REM?": "1",
+            ":OUTP:LOW?": "FLO",
+            ":OUTP:ON:AUTO?": "0",
+            ":OUTP:OFF:AUTO?": "1",
+            ":OUTP:OFF:MODE?": "ZERO",
+            ":OUTP:PROT?": "0",
+        }
+    )
+    assert instrument.output_settings() == OutputSettings(
+        remote_sense=True,
+        low_terminal=LowTerminal.FLOATING,
+        auto_on=False,
+        auto_off=True,
+        off_mode=OffMode.ZERO,
+    )
+
+
+def test_a_low_terminal_refused_with_the_output_on_raises() -> None:
+    instrument, resource = smu()
+    resource.refused.add(":OUTP:LOW")
+    with pytest.raises(ScpiError):
+        instrument.set_output_settings(settings=OutputSettings())
