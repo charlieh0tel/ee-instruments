@@ -35,6 +35,7 @@ from ee_instruments.config import (
     HOST,
     RESOURCE,
     Config,
+    ConfigError,
     default_path,
 )
 from ee_instruments.scpi import MessageInstrument
@@ -157,6 +158,20 @@ def calibration(
     if args.no_calibration:
         return None
     return Config.load(args.config).optional_path(section, CALIBRATION)
+
+
+def required_calibration(
+    given: Path | None, args: argparse.Namespace, *, section: str
+) -> Path:
+    """`calibration()`, for a verb that loads one.  Raises ConfigError if
+    there is none."""
+    path = calibration(given, args, section=section)
+    if path is None:
+        raise ConfigError(
+            f"no calibration file: give FILE, --calibration, or [{section}]"
+            f" {CALIBRATION} in the settings"
+        )
+    return path
 
 
 def fixture(args: argparse.Namespace, *, section: str) -> str | None:
