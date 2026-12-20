@@ -88,7 +88,8 @@ The command `hp_4263b [--config FILE] [--resource RESOURCE]
     set            set the measurement's settings (each defaults to *RST's)
     measure        restore the correction file, if one is named, then
                    trigger readings and print them
-    correction     turn correction on or off
+    correction     turn correction off, or on: with a correction file
+                   named, by restoring it
     calibrate      take OPEN/SHORT (and LOAD) with prompts, write a
                    correction file naming the fixture
     cal-restore    restore a correction file: FILE, else the one named
@@ -98,7 +99,9 @@ The correction file named is `--calibration`'s, else the settings'
 `[hp_4263b] calibration` unless `--no-calibration` (ee_instruments.cli);
 the fixture, `--fixture`'s, else the settings' `[hp_4263b] fixture`.  To
 restore one is `restore_correction()`, which a file of another fixture,
-meter or setup, or whose data the meter lacks, fails.
+meter or setup, or whose data the meter lacks, fails.  With one named,
+`measure`, `cal-restore` and `correction on` restore it, setting its
+cable length.
 
 The EEPROM, an AT28HC64B on the CPU's odd bytes at EEPROM_ADDRESS, holds
 the model, serial number, calibration date, options and calibration
@@ -959,7 +962,13 @@ def _measure(meter: HP4263B, args: argparse.Namespace) -> None:
 
 
 def _correction(meter: HP4263B, args: argparse.Namespace) -> None:
-    meter.set_correction(on=cli.ON_OFF[args.state])
+    """On, with a correction file named, restores it: correction is never
+    turned on at a cable length not the file's."""
+    on = cli.ON_OFF[args.state]
+    if on and (path := cli.calibration(None, args, section=CONFIG_SECTION)):
+        print(_restore(meter, path, args))
+        return
+    meter.set_correction(on=on)
 
 
 def _restore(meter: HP4263B, path: Path, args: argparse.Namespace) -> str:
@@ -1099,7 +1108,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("--count", type=int, default=1, metavar="N")
     verb.set_defaults(act=_measure)
-    verb = verbs.add_parser("correction", help="turn correction on or off")
+    verb = verbs.add_parser(
+        "correction",
+        help="turn correction off, or on; with a correction file named, on"
+        " restores it, as cal-restore does",
+    )
     verb.add_argument("state", choices=sorted(cli.ON_OFF))
     verb.set_defaults(act=_correction)
     verb = verbs.add_parser(
