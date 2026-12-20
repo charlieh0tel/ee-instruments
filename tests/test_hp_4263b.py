@@ -506,6 +506,30 @@ def test_calibrate_load_at_each_frequency_ends_at_the_last() -> None:
     assert settings[-2:] == ["SOUR:FREQ 1000.0", "SENS:CORR:COLL:METH REFL3"]
 
 
+def test_calibrate_load_first_prompts_for_the_load_before_open_and_short() -> None:
+    instrument, resource = calibrating_meter()
+    prompts: list[str] = []
+    start = len(resource.written)
+    saved = instrument.calibrate(
+        method=CorrectionMethod.OPEN_SHORT_LOAD,
+        prompt=prompts.append,
+        when=WHEN,
+        load_reference_ohm=complex(12.5177, 0),
+        load_frequencies_hz=[1e3],
+        load_first=True,
+    )
+    assert prompts == [
+        "put the LOAD standard on the fixture",
+        "open the fixture",
+        "short the fixture",
+    ]
+    commands = sent(resource, start)
+    assert commands.index("SENS:CORR:COLL STAN3") < commands.index(
+        "SENS:CORR:COLL STAN1"
+    )
+    assert list(saved.load) == [1e3]
+
+
 @pytest.mark.parametrize(
     ("method", "reference", "frequencies", "message"),
     [
