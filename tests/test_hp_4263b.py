@@ -13,6 +13,8 @@ from fake_scpi import (
 from ee_instruments import hp_4263b
 from ee_instruments.hp_4263b import (
     COLLECT,
+    EEPROM_ADDRESS,
+    EEPROM_BYTES,
     HP4263B,
     LOAD_REFERENCE_MAX_OHM,
     TRIGGER_QUERY,
@@ -597,7 +599,10 @@ def test_a_correction_file_is_checked(change: tuple[str, str], message: str) -> 
 
 
 def run(
-    monkeypatch: pytest.MonkeyPatch, *argv: str, stdin: str = ""
+    monkeypatch: pytest.MonkeyPatch,
+    *argv: str,
+    stdin: str = "",
+    sequences: dict[str, deque[str]] | None = None,
 ) -> tuple[FakeResource, list[str]]:
     """Run the command on a fake meter; the resource and what it was sent
     after open."""
@@ -611,6 +616,7 @@ def run(
     resource.answers.update(
         {"*OPT?": "001", TRIGGER_QUERY: "+0,+1.5E-09,+2.0E-03", **DATA}
     )
+    resource.sequences.update(sequences or {})
     before = len(resource.written)
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
@@ -686,3 +692,53 @@ def test_cli_calibrate_takes_nothing_over_a_file(
     with pytest.raises(FileExistsError):
         run(monkeypatch, "calibrate", str(out), stdin="\n\n")
     assert out.read_text(encoding="ascii") == "kept"
+
+
+def test_read_eeprom_sets_the_address_and_reads_words_high_first() -> None:
+    instrument, resource = meter()
+    resource.sequences[":TEST:MEM:WORD?"] = deque(["+13362", "-1", "+16896"])
+    start = len(resource.written)
+    assert instrument.read_eeprom(words=range(2, 5)) == bytes.fromhex("3432ffff4200")
+    assert sent(resource, start) == [
+        f":TEST:MEM:ADDR {EEPROM_ADDRESS + 8}",
+        *[":TEST:MEM:WORD?"] * 3,
+    ]
+
+
+@pytest.mark.parametrize(
+    "words", [range(-1, 2), range(EEPROM_BYTES // 2 + 1), range(0, 4, 2)]
+)
+def test_read_eeprom_refuses_outside_the_eeprom(words: range) -> None:
+    instrument, resource = meter()
+    start = len(resource.written)
+    with pytest.raises(ValueError, match="not within"):
+        instrument.read_eeprom(words=words)
+    assert resource.written[start:] == []
+
+
+def test_read_eeprom_refuses_an_answer_that_is_not_a_number() -> None:
+    instrument, resource = meter()
+    resource.answers[":TEST:MEM:WORD?"] = "x"
+    with pytest.raises(ValueError, match="TEST:MEM:WORD"):
+        instrument.read_eeprom(words=range(1))
+
+
+def test_cli_dump_eeprom(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    image = b"4263B\x00SG40101818" + b"\xff" * (EEPROM_BYTES - 16)
+    words = [
+        str(int.from_bytes(image[i : i + 2], "big", signed=True))
+        for i in range(0, EEPROM_BYTES, 2)
+    ]
+    out = tmp_path / "eeprom.bin"
+    run(
+        monkeypatch,
+        "dump-eeprom",
+        str(out),
+        sequences={":TEST:MEM:WORD?": deque([*words, words[-1]])},
+    )
+    assert out.read_bytes() == image
+    assert "serial number field: SG40101818" in capsys.readouterr().out

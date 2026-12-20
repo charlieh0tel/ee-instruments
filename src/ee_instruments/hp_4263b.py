@@ -72,6 +72,15 @@ The command `hp_4263b [--config FILE] [--resource RESOURCE] VERB`:
     correction     turn correction on or off
     calibrate      take OPEN/SHORT (and LOAD) with prompts, write a
                    correction file
+    dump-eeprom    write the calibration EEPROM, 8 KiB, to a new file
+
+The EEPROM, an AT28HC64B on the CPU's odd bytes at EEPROM_ADDRESS, holds
+the model, serial number, calibration date, options and calibration
+constants (firmware 1.06 analysis; the option unlocker of the EEVblog
+thread "I've got a hacking challenge for you guys!").  `read_eeprom()`
+reads it by the firmware's memory test commands, `:TEST:MEM:ADDR` then
+`:TEST:MEM:WORD?`, which answers two EEPROM bytes, high first, and moves
+the address on by EEPROM_STEP_PER_WORD.  Nothing is written.
 
 # Testing
 
@@ -90,7 +99,7 @@ from enum import Enum, IntEnum, StrEnum
 from pathlib import Path
 from typing import Any, NamedTuple, Self
 
-from ee_instruments import cli, json_fields
+from ee_instruments import cli, json_fields, memory_dump
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -152,6 +161,21 @@ OPTION_20_KHZ = "002"
 OPTION_20_KHZ_HZ = 20e3
 # What `*OPT?` answers for a meter with no options.
 NO_OPTIONS = "0"
+# The EEPROM: its CPU address, its size, bytes, the CPU address step a
+# `:TEST:MEM:WORD?` moves on by (two bytes, on odd addresses), the bytes it
+# answers, how many words dump-eeprom reads at a time, and where the
+# serial number field is.
+EEPROM_ADDRESS = 0x1E0000
+EEPROM_BYTES = 8192
+EEPROM_STEP_PER_WORD = 4
+EEPROM_WORD_BYTES = 2
+EEPROM_CHUNK_WORDS = 256
+EEPROM_SERIAL = slice(6, 16)
+MEMORY_ADDRESS = Parameter(header=":TEST:MEM:ADDR", codec=INT)
+MEMORY_WORD_QUERY = ":TEST:MEM:WORD?"
+# What a `:TEST:MEM:WORD?` answer is masked with: the meter answers a
+# signed 16-bit number.
+WORD_MASK = 0xFFFF
 # A correction file (SavedCorrection.json()): its format and version.
 CORRECTION_FORMAT = "ee-instruments 4263B correction"
 CORRECTION_VERSION = 1
@@ -642,6 +666,31 @@ class HP4263B(ScpiInstrument):
     def correction(self) -> bool:
         return self.get(CORRECTION)
 
+    def read_eeprom(self, *, words: range) -> bytes:
+        """EEPROM words `words`, counted from 0, two bytes each, high first.
+        Raises ValueError for a range outside the EEPROM, before anything is
+        sent, or for an answer that is not a number."""
+        if (
+            words.step != 1
+            or words.start < 0
+            or words.stop * EEPROM_WORD_BYTES > EEPROM_BYTES
+        ):
+            raise ValueError(f"words {words}: not within the EEPROM's")
+        self.set(
+            MEMORY_ADDRESS.command(EEPROM_ADDRESS + words.start * EEPROM_STEP_PER_WORD)
+        )
+        data = bytearray()
+        for _ in words:
+            answer = self.query(MEMORY_WORD_QUERY)
+            try:
+                word = int(answer) & WORD_MASK
+            except ValueError as error:
+                raise ValueError(
+                    f"{self.resource_name}: {MEMORY_WORD_QUERY} answered {answer!r}"
+                ) from error
+            data += word.to_bytes(EEPROM_WORD_BYTES, "big")
+        return bytes(data)
+
     def options(self) -> tuple[str, ...]:
         """The meter's options, as `*OPT?` answers them."""
         return parse_options(self.query("*OPT?"))
@@ -794,6 +843,27 @@ def _calibrate(meter: HP4263B, args: argparse.Namespace) -> None:
     )
 
 
+def _dump_eeprom(meter: HP4263B, args: argparse.Namespace) -> None:
+    """The serial number field is printed as a check of the read."""
+    data = memory_dump.dump(
+        args.file,
+        lambda words: meter.read_eeprom(words=words),
+        name="EEPROM",
+        units=EEPROM_BYTES // EEPROM_WORD_BYTES,
+        chunk=EEPROM_CHUNK_WORDS,
+        unit="word",
+        unit_bytes=EEPROM_WORD_BYTES,
+    )
+    serial = data[EEPROM_SERIAL]
+    if serial.isascii() and serial.decode("ascii").isprintable():
+        print(f"serial number field: {serial.decode('ascii')}")
+    else:
+        print(
+            f"serial number field is not {len(serial)} printable ASCII"
+            f" characters ({serial.hex()}): the read may be wrong"
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP/Agilent 4263B LCR meter, by SCPI.", epilog=SI_EPILOG
@@ -888,6 +958,13 @@ def main(argv: list[str] | None = None) -> int:
         help="how long each standard is waited for",
     )
     verb.set_defaults(act=_calibrate)
+    verb = verbs.add_parser(
+        "dump-eeprom",
+        help="write the calibration EEPROM, 8 KiB, read a word at a time, to a"
+        " new file, and print the serial number in it (4096 queries)",
+    )
+    verb.add_argument("file", type=Path)
+    verb.set_defaults(act=_dump_eeprom)
     args = parser.parse_args(arguments(argv))
     resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with HP4263B.at(resource) as meter:
