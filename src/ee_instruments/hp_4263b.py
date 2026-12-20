@@ -684,6 +684,23 @@ class HP4263B(ScpiInstrument):
                 f"{self.resource_name}: {query} answered {answer!r}"
             ) from error
 
+    def read_open_short(
+        self, *, frequencies_hz: Sequence[float]
+    ) -> tuple[dict[float, complex], dict[float, complex]]:
+        """The OPEN and SHORT data at each of `frequencies_hz`, set in
+        turn, then the frequency set back; a change of frequency sets the
+        method to OPEN/SHORT.  Raises ValueError as correction_data()
+        does."""
+        found_hz = self.get(FREQUENCY_HZ)
+        open_data: dict[float, complex] = {}
+        short_data: dict[float, complex] = {}
+        for frequency_hz in frequencies_hz:
+            self.set(FREQUENCY_HZ.command(frequency_hz))
+            open_data[frequency_hz] = self.correction_data(standard=Standard.OPEN)
+            short_data[frequency_hz] = self.correction_data(standard=Standard.SHORT)
+        self.set(FREQUENCY_HZ.command(found_hz))
+        return open_data, short_data
+
     def set_correction(self, *, on: bool) -> None:
         """Correct the measurements with the data collected, or not.  Raises
         ScpiError if the meter queues an error."""
@@ -784,14 +801,9 @@ class HP4263B(ScpiInstrument):
                 self.set(FREQUENCY_HZ.command(frequency_hz))
                 self.collect(standard=Standard.LOAD, timeout_s=timeout_s)
                 load[frequency_hz] = self.correction_data(standard=Standard.LOAD)
-        last_hz = self.get(FREQUENCY_HZ)
-        open_data: dict[float, complex] = {}
-        short_data: dict[float, complex] = {}
-        for frequency_hz in frequencies_hz(options, settings.cable_length_m):
-            self.set(FREQUENCY_HZ.command(frequency_hz))
-            open_data[frequency_hz] = self.correction_data(standard=Standard.OPEN)
-            short_data[frequency_hz] = self.correction_data(standard=Standard.SHORT)
-        self.set(FREQUENCY_HZ.command(last_hz))
+        open_data, short_data = self.read_open_short(
+            frequencies_hz=frequencies_hz(options, settings.cable_length_m)
+        )
         # A change of frequency sets the method to OPEN/SHORT.
         self.set_correction_method(method=method)
         return SavedCorrection(
