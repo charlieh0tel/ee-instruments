@@ -1340,3 +1340,52 @@ def test_cli_dump_eeprom(
     )
     assert out.read_bytes() == image
     assert "serial number field: SG40101818" in capsys.readouterr().out
+
+
+def test_cli_set_refuses_a_frequency_the_files_cable_length_lacks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    two_m = tmp_path / "two_m.json"
+    two_m.write_text(replace(record(), cable_length_m=2).json(), encoding="ascii")
+    config = settings_naming(tmp_path, two_m)
+    resource = FakeResource(idn="", echo=like_a_function_generator)
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(
+        CalibrationMismatch,
+        match=r"frequency 100000.0 Hz: .* is at 2 m, which has at most 20000.0 Hz;"
+        " give --no-calibration",
+    ):
+        hp_4263b.main(
+            [
+                "--resource",
+                RESOURCE,
+                "--config",
+                str(config),
+                "set",
+                "--frequency",
+                "100k",
+            ]
+        )
+    assert settings_sent(resource.written) == []
+
+
+@pytest.mark.parametrize(
+    ("argv", "commands"),
+    [
+        (["set", "--frequency", "20k"], ["SOUR:FREQ 20000.0"]),
+        (["--no-calibration", "set", "--frequency", "100k"], ["SOUR:FREQ 100000.0"]),
+    ],
+)
+def test_cli_set_a_frequency_with_a_2_m_correction_file_named(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    argv: list[str],
+    commands: list[str],
+) -> None:
+    two_m = tmp_path / "two_m.json"
+    two_m.write_text(replace(record(), cable_length_m=2).json(), encoding="ascii")
+    config = settings_naming(tmp_path, two_m)
+    _, sent = run(monkeypatch, "--config", str(config), *argv)
+    assert settings_sent(sent) == commands

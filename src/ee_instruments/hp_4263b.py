@@ -91,8 +91,9 @@ The command `hp_4263b [--config FILE] [--resource RESOURCE]
     errors         the errors queued
     status         the settings, the options and the correction's state
     set            set the measurement's settings given; the others are
-                   left as the meter has them, and a cable length not the
-                   correction file's, with one named, is refused
+                   left as the meter has them, and with a correction file
+                   named, a cable length not its own, or a frequency its
+                   cable length lacks, is refused
     measure        restore the correction file, if one is named, then
                    trigger readings and print them
     correction     turn correction off, or on: with a correction file
@@ -108,7 +109,9 @@ the fixture, `--fixture`'s, else the settings' `[hp_4263b] fixture`.  To
 restore one is `restore_correction()`, which a file of another fixture,
 meter or setup, or whose data the meter lacks, fails.  With one named,
 `measure`, `cal-restore` and `correction on` restore it, setting its
-cable length, and `set --cable` refuses another length.
+cable length, `set --cable` refuses another length and `set --frequency`
+a frequency above the highest the file's cable length has (100 kHz with a
+2 m file).
 
 The EEPROM, an AT28HC64B on the CPU's odd bytes at EEPROM_ADDRESS, holds
 the model, serial number, calibration date, options and calibration
@@ -1011,18 +1014,28 @@ def _changes(args: argparse.Namespace) -> SettingsChange:
 
 def _set(meter: HP4263B, args: argparse.Namespace) -> None:
     """A cable length not the correction file's, with one named, is
-    refused before anything is set: the file's is the fixture's."""
+    refused before anything is set, and so is a frequency that cable length
+    does not have: the file's is the fixture's."""
     changes = _changes(args)
-    if (
-        "cable_length_m" in changes
-        and (path := cli.calibration(None, args, section=CONFIG_SECTION))
-        and (saved := _load(path)).cable_length_m != changes["cable_length_m"]
+    if ("cable_length_m" in changes or "frequency_hz" in changes) and (
+        path := cli.calibration(None, args, section=CONFIG_SECTION)
     ):
-        raise CalibrationMismatch(
-            f"cable length {changes['cable_length_m']} m: {path}, the correction"
-            f" of fixture {saved.fixture}, is at {saved.cable_length_m} m; give"
-            " --no-calibration to set another"
+        saved = _load(path)
+        of_fixture = (
+            f"{path}, the correction of fixture {saved.fixture}, is at"
+            f" {saved.cable_length_m} m"
         )
+        if changes.get("cable_length_m", saved.cable_length_m) != saved.cable_length_m:
+            raise CalibrationMismatch(
+                f"cable length {changes['cable_length_m']} m: {of_fixture}; give"
+                " --no-calibration to set another"
+            )
+        max_frequency_hz = max_frequency_hz_at(saved.cable_length_m)
+        if changes.get("frequency_hz", 0.0) > max_frequency_hz:
+            raise CalibrationMismatch(
+                f"frequency {changes['frequency_hz']} Hz: {of_fixture}, which has"
+                f" at most {max_frequency_hz} Hz; give --no-calibration to set it"
+            )
     meter.change_settings(**changes)
     print(meter.settings())
 
@@ -1161,7 +1174,13 @@ def main(argv: list[str] | None = None) -> int:
         argument_default=argparse.SUPPRESS,
     )
     verb.add_argument("--mode", choices=[mode.name for mode in Mode])
-    verb.add_argument("--frequency", dest="frequency_hz", type=si_number, metavar="HZ")
+    verb.add_argument(
+        "--frequency",
+        dest="frequency_hz",
+        type=si_number,
+        metavar="HZ",
+        help="with a correction file named, one its cable length has",
+    )
     verb.add_argument("--level", dest="level_v", type=si_number, metavar="V")
     verb.add_argument(
         "--range",
