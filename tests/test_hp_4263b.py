@@ -20,6 +20,7 @@ from ee_instruments.hp_4263b import (
     EEPROM_BYTES,
     HP4263B,
     LOAD_REFERENCE_MAX_OHM,
+    SETTINGS_FIELDS,
     STANDARD_PROMPTS,
     TRIGGER_QUERY,
     TRIGGER_SETUP,
@@ -29,6 +30,7 @@ from ee_instruments.hp_4263b import (
     Reading,
     SavedCorrection,
     Settings,
+    SettingsChange,
     Standard,
     Status,
     check_load_reference,
@@ -37,6 +39,7 @@ from ee_instruments.hp_4263b import (
     parse_options,
     parse_order,
     parse_pair,
+    parse_range,
     parse_reading,
     settings_commands,
 )
@@ -161,6 +164,46 @@ def test_set_settings_sends_and_checks() -> None:
     instrument.set_settings(settings=settings)
     assert sent(resource, start) == settings_commands(settings)
     assert resource.written[-2:] == CHECKED
+
+
+def test_settings_commands_of_the_settings_changed() -> None:
+    settings = Settings(mode=Mode.R_X, frequency_hz=100e3, cable_length_m=1)
+    assert settings_commands(settings, changed=("frequency_hz", "cable_length_m")) == [
+        "CAL:CABL 1",
+        "SOUR:FREQ 100000.0",
+    ]
+
+
+def test_settings_commands_refuses_a_name_not_a_setting() -> None:
+    with pytest.raises(ValueError, match=r"not settings: \['cable'\]"):
+        settings_commands(Settings(), changed=("cable",))
+
+
+def test_settings_change_names_the_settings() -> None:
+    assert SettingsChange.__annotations__.keys() == SETTINGS_FIELDS
+
+
+def test_change_settings_leaves_the_others() -> None:
+    instrument, resource = meter()
+    instrument.set_settings(settings=Settings(range_ohm=10.0, frequency_hz=100e3))
+    start = len(resource.written)
+    instrument.change_settings(cable_length_m=1, level_v=0.5)
+    assert [c for c in sent(resource, start) if "?" not in c] == [
+        "CAL:CABL 1",
+        "SOUR:VOLT 0.5",
+    ]
+    assert instrument.settings() == Settings(
+        range_ohm=10.0, frequency_hz=100e3, cable_length_m=1, level_v=0.5
+    )
+
+
+def test_change_settings_sets_nothing_it_refuses_with_the_meters() -> None:
+    instrument, resource = meter()
+    instrument.set_settings(settings=Settings(frequency_hz=100e3))
+    start = len(resource.written)
+    with pytest.raises(ValueError, match="with a 2 m cable"):
+        instrument.change_settings(cable_length_m=2)
+    assert not [c for c in resource.written[start:] if "?" not in c]
 
 
 def test_set_settings_sends_nothing_it_refuses() -> None:
@@ -573,6 +616,13 @@ def test_parse_order(text: str, order: tuple[Standard, ...]) -> None:
     assert parse_order(text) == order
 
 
+@pytest.mark.parametrize(
+    ("text", "range_ohm"), [("auto", None), ("AUTO", None), ("1k", 1e3)]
+)
+def test_parse_range(text: str, range_ohm: float | None) -> None:
+    assert parse_range(text) == range_ohm
+
+
 def test_parse_order_refuses_another_letter() -> None:
     with pytest.raises(ValueError, match="letters of osl"):
         parse_order("oxs")
@@ -936,10 +986,53 @@ def test_cli_status(
     ]
 
 
-def test_cli_set(monkeypatch: pytest.MonkeyPatch) -> None:
+def settings_sent(written: list[str]) -> list[str]:
+    """What of `written` sets something: no query, no common command."""
+    return [c for c in written if "?" not in c and not c.startswith("*")]
+
+
+def test_cli_set_sends_only_the_settings_given(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _, sent = run(monkeypatch, "set", "--mode", "LS_Q", "--frequency", "100k")
-    assert "CALC1:FORM LS" in sent
-    assert "SOUR:FREQ 100000.0" in sent
+    assert settings_sent(sent) == [
+        "SENS:FUNC 'FIMPedance'",
+        "CALC1:FORM LS",
+        "CALC2:FORM Q",
+        "SOUR:FREQ 100000.0",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("argv", "commands"),
+    [
+        (["--cable", "1"], ["CAL:CABL 1"]),
+        (["--range", "auto"], ["SENS:FIMP:RANG:AUTO ON"]),
+        (
+            ["--range", "1k", "--level", "0.5"],
+            [
+                "SENS:FIMP:RANG:AUTO ON",
+                "SOUR:VOLT 0.5",
+                "SENS:FIMP:RANG:AUTO OFF",
+                "SENS:FIMP:RANG 1000.0",
+            ],
+        ),
+        (["--time", "LONG"], ["SENS:FIMP:APER 0.5"]),
+        ([], []),
+    ],
+)
+def test_cli_set_leaves_the_others(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], commands: list[str]
+) -> None:
+    _, sent = run(monkeypatch, "set", *argv)
+    assert settings_sent(sent) == commands
+
+
+def test_cli_set_checks_the_settings_given_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="at most 1000.0 Hz with a 4 m cable"):
+        run(monkeypatch, "set", "--frequency", "100k", "--cable", "4")
 
 
 def test_cli_measure(
