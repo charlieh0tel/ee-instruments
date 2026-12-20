@@ -11,6 +11,11 @@ command takes one:
     [hp_8560e]
     resource = "TCPIP::gateway.example::gpib0,18::INSTR"
 
+A table may also name the instrument's default calibration or correction
+file, `calibration`, a path relative to the settings file's directory
+(`~` expanded) or absolute, and the ID of its default fixture, `fixture`
+(a string, as "0001"); see ee_instruments.cli.
+
 instruments.example.toml, at the top of the repository, has every key.  A
 setting a command needs that the file lacks is refused (`ConfigError`),
 naming the key and the file; an option on the command line is used in its
@@ -36,6 +41,8 @@ RESOURCE = "resource"
 HOST = "host"
 PORT = "port"
 SERIAL = "serial"
+CALIBRATION = "calibration"
+FIXTURE = "fixture"
 
 # A setting's type, as its check returns it.
 T = TypeVar("T")
@@ -106,6 +113,16 @@ class Config:
         """`key` of the table `section`, an integer, or None if the file or
         the table lacks it.  Raises ConfigError if it is not an integer."""
         return self._optional(section, key, json_fields.whole)
+
+    def optional_path(self, section: str, key: str) -> Path | None:
+        """`key` of the table `section`, a string naming a file, `~`
+        expanded and relative to the settings file's directory, or None if
+        the file or the table lacks it.  Raises ConfigError if it is not a
+        string."""
+        value = self.optional_string(section, key)
+        if value is None:
+            return None
+        return self.path.parent / Path(value).expanduser()
 
     def missing(self, what: str) -> ConfigError:
         """The error for settings `what` (`[section] key`, say) neither the
