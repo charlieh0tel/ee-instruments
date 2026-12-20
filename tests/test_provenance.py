@@ -10,10 +10,32 @@ import pytest
 
 from ee_instruments import provenance
 
+# The environment variables that point git at a repository other than the
+# one its directory is in, as `git rev-parse --local-env-vars` lists them.
+# Git sets some for the commands it runs, as `git rebase --exec` does.
+GIT_LOCAL_ENVIRONMENT = subprocess.run(
+    ["git", "rev-parse", "--local-env-vars"],
+    capture_output=True,
+    check=True,
+    text=True,
+).stdout.split()
+
 
 @pytest.fixture(autouse=True)
 def uncached() -> None:
     provenance.revision.cache_clear()
+
+
+def without_git_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in GIT_LOCAL_ENVIRONMENT:
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test's git commands in its own checkout, whatever repository
+    the environment names."""
+    without_git_environment(monkeypatch)
 
 
 def git(where: Path, *arguments: str) -> str:
@@ -44,6 +66,25 @@ def source(tmp_path: Path) -> Path:
     git(tmp_path, "add", "module.py")
     git(tmp_path, "commit", "-q", "-m", "one")
     return path
+
+
+def test_a_checkout_made_leaves_the_environments_repository_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decoy = tmp_path / "decoy"
+    decoy.mkdir()
+    git(decoy, "init", "-q")
+    monkeypatch.setenv("GIT_DIR", str(decoy / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(decoy))
+    without_git_environment(monkeypatch)
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    git(checkout, "init", "-q")
+    (checkout / "module.py").write_text("one\n", encoding="ascii")
+    git(checkout, "add", "module.py")
+    git(checkout, "commit", "-q", "-m", "one")
+    assert git(decoy, "rev-list", "--all") == ""
+    assert git(checkout, "rev-list", "--all")
 
 
 def test_a_clean_checkout_is_its_abbreviated_commit(source: Path) -> None:
