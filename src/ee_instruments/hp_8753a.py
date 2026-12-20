@@ -227,7 +227,12 @@ from ee_instruments import cli, memory_dump
 from ee_instruments.calibration_file import SavedCalibration
 from ee_instruments.calibration_kit import Kit, StandardType
 from ee_instruments.calibration_kit import parse as parse_kit
-from ee_instruments.cli import add_resource_argument, print_errors, print_identity
+from ee_instruments.cli import (
+    ON_OFF,
+    add_resource_argument,
+    print_errors,
+    print_identity,
+)
 from ee_instruments.hpgl import add_grab_arguments, grab
 from ee_instruments.network_analyzer import (
     REVERSE,
@@ -2472,7 +2477,7 @@ def _average(vna: HP8753A, args: argparse.Namespace) -> None:
 
 
 def _correction(vna: HP8753A, args: argparse.Namespace) -> None:
-    vna.set_correction(args.state == "on")
+    vna.set_correction(ON_OFF[args.state])
 
 
 def _channel(vna: HP8753A, args: argparse.Namespace) -> None:
@@ -2703,11 +2708,11 @@ def _limit_table(vna: HP8753A, args: argparse.Namespace) -> None:
 
 
 def _limit_lines(vna: HP8753A, args: argparse.Namespace) -> None:
-    vna.set_limit_lines(args.state == "on")
+    vna.set_limit_lines(ON_OFF[args.state])
 
 
 def _limit_test(vna: HP8753A, args: argparse.Namespace) -> None:
-    vna.set_limit_test(args.state == "on")
+    vna.set_limit_test(ON_OFF[args.state])
 
 
 def _limit_results(vna: HP8753A, args: argparse.Namespace) -> None:
@@ -2750,7 +2755,7 @@ def _time_domain(vna: HP8753A, args: argparse.Namespace) -> None:
     span = _time_span("time-domain", args)
     if args.state is not None:
         vna.set_transform(
-            on=args.state == "on", mode=args.mode, span=span, window=args.window
+            on=ON_OFF[args.state], mode=args.mode, span=span, window=args.window
         )
     elif (args.mode, span, args.window) != (None,) * 3:
         raise SystemExit("time-domain: give on or off with the settings")
@@ -2766,7 +2771,7 @@ def _gate(vna: HP8753A, args: argparse.Namespace) -> None:
     """Set the gate if told on or off, then print it."""
     span = _time_span("gate", args)
     if args.state is not None:
-        vna.set_gate(on=args.state == "on", span=span, shape=args.shape)
+        vna.set_gate(on=ON_OFF[args.state], span=span, shape=args.shape)
     elif (span, args.shape) != (None,) * 2:
         raise SystemExit("gate: give on or off with the settings")
     print(vna.gate())
@@ -2901,7 +2906,7 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser(
         "correction", help="error correction by an existing calibration"
     )
-    verb.add_argument("state", choices=["on", "off"])
+    verb.add_argument("state", choices=ON_OFF)
     verb.set_defaults(act=_correction)
     verb = verbs.add_parser("channel", help="make a channel the active one")
     verb.add_argument("channel", type=int, choices=CHANNELS)
@@ -3061,12 +3066,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_limit_table)
     verb = verbs.add_parser("limit-lines", help="display the limit lines, or not")
-    verb.add_argument("state", choices=["on", "off"])
+    verb.add_argument("state", choices=ON_OFF)
     verb.set_defaults(act=_limit_lines)
     verb = verbs.add_parser(
         "limit-test", help="test the trace against its limits, or not"
     )
-    verb.add_argument("state", choices=["on", "off"])
+    verb.add_argument("state", choices=ON_OFF)
     verb.set_defaults(act=_limit_test)
     verb = verbs.add_parser(
         "limit-results",
@@ -3083,7 +3088,7 @@ def main(argv: list[str] | None = None) -> int:
         help="turn the transform (Option 010) on or off with its settings, then"
         " print its mode and window",
     )
-    verb.add_argument("state", nargs="?", choices=["on", "off"])
+    verb.add_argument("state", nargs="?", choices=ON_OFF)
     verb.add_argument("--mode", type=TransformMode, choices=list(TransformMode))
     verb.add_argument(
         "--window",
@@ -3098,7 +3103,7 @@ def main(argv: list[str] | None = None) -> int:
         help="turn the gate (Option 010) on or off with its settings, then print"
         " it; a negative span removes what is inside",
     )
-    verb.add_argument("state", nargs="?", choices=["on", "off"])
+    verb.add_argument("state", nargs="?", choices=ON_OFF)
     verb.add_argument("--shape", type=GateShape, choices=list(GateShape))
     verb.set_defaults(act=_gate)
     timed.append(verb)

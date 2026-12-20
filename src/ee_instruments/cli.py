@@ -30,6 +30,8 @@ REPORTED = (ValueError, OSError, RuntimeError, pyvisa.errors.Error)
 UNREPORTED = (NotImplementedError, RecursionError)
 # Set (to anything), a reported failure keeps its traceback.
 TRACEBACK_VARIABLE = "EE_INSTRUMENTS_TRACEBACK"
+# An on-or-off argument's words, its argparse choices, and their values.
+ON_OFF = {"on": True, "off": False}
 # Exit statuses: a reported failure, and Ctrl-C (128 + SIGINT).
 FAILED = 1
 INTERRUPTED = 130
