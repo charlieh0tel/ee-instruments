@@ -18,6 +18,7 @@ from ee_instruments.hp_4263b import (
     COLLECT,
     EEPROM_ADDRESS,
     EEPROM_BYTES,
+    EEPROM_STEP_PER_WORD,
     HP4263B,
     LOAD_REFERENCE_MAX_OHM,
     SETTINGS_FIELDS,
@@ -37,6 +38,8 @@ from ee_instruments.hp_4263b import (
     check_settings,
     frequencies_hz,
     max_frequency_hz_at,
+    option_code,
+    option_fields,
     parse_options,
     parse_order,
     parse_pair,
@@ -44,7 +47,7 @@ from ee_instruments.hp_4263b import (
     parse_reading,
     settings_commands,
 )
-from ee_instruments.scpi import ScpiError
+from ee_instruments.scpi import ScpiError, SettingsMismatch
 
 RESOURCE = "TCPIP::gateway::gpib0,17::INSTR"
 # What set() sends after its commands.
@@ -1389,3 +1392,248 @@ def test_cli_set_a_frequency_with_a_2_m_correction_file_named(
     config = settings_naming(tmp_path, two_m)
     _, sent = run(monkeypatch, "--config", str(config), *argv)
     assert settings_sent(sent) == commands
+
+
+# The 4263B's EEPROM dumped after Option 002 was enabled; Option 001 was
+# enabled at the factory.
+EEPROM_DUMP = RECORD.parent / "4263B_SNSG40101818_20261219_eeprom.bin"
+DUMP_SERIAL = "SG40101818"
+# A meter without options: its option fields, offsets 0x1E-0x2D.
+NO_OPTIONS_FIELDS = b"000\0" + bytes(8) + b"000\0"
+
+
+def unlocker_code(serial: str) -> bytes:
+    """The option code as the unlocker script computes it, line for line."""
+    sn = bytes(serial, "ascii")
+    yhp = b"YHP Kobe-Instrument-Division HP4263A.   "
+    result = [0] * 8
+    for i, c in enumerate(sn):
+        u1 = (c * i) % 0x28
+        for j in range(len(result)):
+            u2 = u1 % 0x28
+            result[j] += yhp[u2]
+            u1 += 1
+    return bytes((x % 0x5F) + 0x20 for x in result)
+
+
+def test_option_code_is_the_one_in_the_meters_eeprom() -> None:
+    assert option_code(DUMP_SERIAL) == EEPROM_DUMP.read_bytes()[0x22:0x2A]
+
+
+@pytest.mark.parametrize("serial", ["MY40106994", "SG40101818", "0000J00000", ""])
+def test_option_code_is_the_unlockers(serial: str) -> None:
+    code = option_code(serial)
+    assert code == unlocker_code(serial)
+    assert len(code) == 8
+    assert all(0x20 <= c < 0x7F for c in code)
+
+
+def test_option_fields_enabled_are_the_meters() -> None:
+    image = EEPROM_DUMP.read_bytes()
+    for option in ("001", "002"):
+        offset, data = option_fields(option, enabled=True, serial=DUMP_SERIAL)
+        assert image[offset : offset + len(data)] == data
+    assert image[0x1E:0x2E] == b"001\0" + option_code(DUMP_SERIAL) + b"002\0"
+
+
+def test_option_fields_disabled_are_a_meters_without_options() -> None:
+    fields = dict(
+        option_fields(option, enabled=False, serial=DUMP_SERIAL)
+        for option in ("001", "002")
+    )
+    assert fields == {0x1E: NO_OPTIONS_FIELDS[:12], 0x2A: NO_OPTIONS_FIELDS[12:]}
+
+
+def test_option_fields_refuses_another_option() -> None:
+    with pytest.raises(ValueError, match="option '003'"):
+        option_fields("003", enabled=True, serial=DUMP_SERIAL)
+
+
+class FakeEeprom(FakeResource):
+    """A 4263B whose memory test commands read and write `image`, the
+    EEPROM, as the firmware does: word n, bytes 2n and 2n + 1, is at
+    EEPROM_ADDRESS + EEPROM_STEP_PER_WORD n, and each read or write moves
+    the address on a word.  A word whose offset is in `stuck` keeps its
+    value."""
+
+    def __init__(self, image: bytes, idn: str) -> None:
+        super().__init__(idn=idn, echo=like_a_function_generator)
+        self.image = bytearray(image)
+        self.address = EEPROM_ADDRESS
+        self.stuck: set[int] = set()
+
+    def _offset(self) -> int:
+        offset = (self.address - EEPROM_ADDRESS) // EEPROM_STEP_PER_WORD * 2
+        self.address += EEPROM_STEP_PER_WORD
+        return offset
+
+    def _write(self, message: str) -> None:
+        header, _, value = message.partition(" ")
+        if header == ":TEST:MEM:ADDR":
+            self.address = int(value)
+        elif header == ":TEST:MEM:WORD":
+            offset = self._offset()
+            if offset not in self.stuck:
+                word = int(value) & 0xFFFF
+                self.image[offset : offset + 2] = word.to_bytes(2, "big")
+        super()._write(message)
+
+    def _answer(self, query: str) -> str:
+        if query == ":TEST:MEM:WORD?":
+            offset = self._offset()
+            word = int.from_bytes(self.image[offset : offset + 2], "big", signed=True)
+            return f"{word:+d}"
+        return super()._answer(query)
+
+
+def eeprom_meter(image: bytes) -> tuple[HP4263B, FakeEeprom]:
+    resource = FakeEeprom(image, idn=f"HEWLETT-PACKARD,4263B,{DUMP_SERIAL},01.06")
+    return HP4263B(FakeManager(resource), RESOURCE).open(), resource
+
+
+def without_options() -> bytes:
+    image = bytearray(EEPROM_DUMP.read_bytes())
+    image[0x1E:0x2E] = NO_OPTIONS_FIELDS
+    return bytes(image)
+
+
+def word_address(offset: int) -> int:
+    return EEPROM_ADDRESS + offset // 2 * EEPROM_STEP_PER_WORD
+
+
+def test_enable_option_002_writes_only_the_word_that_changes() -> None:
+    instrument, resource = eeprom_meter(without_options())
+    start = len(resource.written)
+    assert instrument.set_option(option="002", enabled=True) == [0x2C]
+    assert sent(resource, start) == [
+        "*IDN?",
+        f":TEST:MEM:ADDR {word_address(0x2A)}",
+        *[":TEST:MEM:WORD?"] * 2,
+        f":TEST:MEM:ADDR {word_address(0x2C)}",
+        f":TEST:MEM:WORD {0x3200}",
+        f":TEST:MEM:ADDR {word_address(0x2A)}",
+        *[":TEST:MEM:WORD?"] * 2,
+    ]
+    assert resource.image[0x1E:0x2E] == NO_OPTIONS_FIELDS[:12] + b"002\0"
+
+
+def test_enable_option_001_writes_the_flag_and_the_serial_numbers_code() -> None:
+    instrument, resource = eeprom_meter(without_options())
+    written = instrument.set_option(option="001", enabled=True)
+    assert written == [0x20, 0x22, 0x24, 0x26, 0x28]
+    assert resource.image[0x1E:0x2E] == (
+        b"001\0" + option_code(DUMP_SERIAL) + NO_OPTIONS_FIELDS[12:]
+    )
+
+
+def test_enable_both_options_makes_the_meters_eeprom() -> None:
+    instrument, resource = eeprom_meter(without_options())
+    for option in ("001", "002"):
+        instrument.set_option(option=option, enabled=True)
+    assert resource.image == EEPROM_DUMP.read_bytes()
+
+
+def test_disable_option_001_zeroes_the_code_and_leaves_option_002() -> None:
+    instrument, resource = eeprom_meter(EEPROM_DUMP.read_bytes())
+    assert instrument.set_option(option="001", enabled=False) == [
+        0x20,
+        0x22,
+        0x24,
+        0x26,
+        0x28,
+    ]
+    assert resource.image[0x1E:0x2E] == NO_OPTIONS_FIELDS[:12] + b"002\0"
+    assert resource.image[:0x1E] == EEPROM_DUMP.read_bytes()[:0x1E]
+    assert resource.image[0x2E:] == EEPROM_DUMP.read_bytes()[0x2E:]
+
+
+def test_disable_both_options_makes_a_meter_without_options() -> None:
+    instrument, resource = eeprom_meter(EEPROM_DUMP.read_bytes())
+    for option in ("001", "002"):
+        instrument.set_option(option=option, enabled=False)
+    assert resource.image == without_options()
+
+
+def test_set_option_already_so_writes_nothing() -> None:
+    instrument, resource = eeprom_meter(EEPROM_DUMP.read_bytes())
+    start = len(resource.written)
+    assert instrument.set_option(option="002", enabled=True) == []
+    assert not [c for c in sent(resource, start) if c.startswith(":TEST:MEM:WORD ")]
+
+
+def test_set_option_refuses_another_option_before_sending() -> None:
+    instrument, resource = eeprom_meter(EEPROM_DUMP.read_bytes())
+    start = len(resource.written)
+    with pytest.raises(ValueError, match="option '003'"):
+        instrument.set_option(option="003", enabled=True)
+    assert resource.written[start:] == []
+
+
+def test_write_eeprom_refuses_a_word_read_again_otherwise() -> None:
+    instrument, resource = eeprom_meter(without_options())
+    resource.stuck.add(0x24)
+    with pytest.raises(
+        SettingsMismatch, match="EEPROM word 0x0024: expected"
+    ) as raised:
+        instrument.set_option(option="001", enabled=True)
+    assert len(raised.value.errors) == 1
+
+
+def test_write_eeprom_sends_a_word_signed_as_the_meter_answers_it() -> None:
+    instrument, resource = eeprom_meter(without_options())
+    start = len(resource.written)
+    assert instrument.write_eeprom(offset=0x40, data=b"\xff\xfe") == [0x40]
+    assert ":TEST:MEM:WORD -2" in sent(resource, start)
+    assert resource.image[0x40:0x42] == b"\xff\xfe"
+
+
+@pytest.mark.parametrize(
+    ("offset", "data"),
+    [(0x1F, b"00"), (0x1E, b"000"), (-2, b"00"), (EEPROM_BYTES - 2, b"0000")],
+)
+def test_write_eeprom_refuses_other_than_whole_words_within(
+    offset: int, data: bytes
+) -> None:
+    instrument, resource = eeprom_meter(without_options())
+    start = len(resource.written)
+    with pytest.raises(ValueError, match="not whole words within"):
+        instrument.write_eeprom(offset=offset, data=data)
+    assert resource.written[start:] == []
+
+
+@pytest.mark.parametrize(
+    ("verb", "image", "state", "fields"),
+    [
+        (
+            "enable-option",
+            without_options(),
+            "enabled",
+            NO_OPTIONS_FIELDS[:12] + b"002\0",
+        ),
+        (
+            "disable-option",
+            EEPROM_DUMP.read_bytes(),
+            "disabled",
+            EEPROM_DUMP.read_bytes()[0x1E:0x2A] + b"000\0",
+        ),
+    ],
+)
+def test_cli_option(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    verb: str,
+    image: bytes,
+    state: str,
+    fields: bytes,
+) -> None:
+    instrument, resource = eeprom_meter(image)
+    instrument.close()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert hp_4263b.main(["--resource", RESOURCE, verb, "002"]) == 0
+    assert resource.image[0x1E:0x2E] == fields
+    assert capsys.readouterr().out == (
+        f"Option 002 {state} in the EEPROM: 1 words written, all read again as"
+        " written; power-cycle the meter for it to take effect\n"
+    )
