@@ -276,6 +276,32 @@ class CorrectionMethod(StrEnum):
     OPEN_SHORT_LOAD = "REFL3"
 
 
+# Each method's standards, in the order calibrate() takes them by default.
+METHOD_STANDARDS = {
+    CorrectionMethod.OPEN_SHORT: (Standard.OPEN, Standard.SHORT),
+    CorrectionMethod.OPEN_SHORT_LOAD: (Standard.OPEN, Standard.SHORT, Standard.LOAD),
+}
+# What calibrate() asks the operator to put on the fixture for a standard.
+STANDARD_PROMPTS = {
+    Standard.OPEN: "open the fixture",
+    Standard.SHORT: "short the fixture",
+    Standard.LOAD: "put the LOAD standard on the fixture",
+}
+# The letter that names a standard in calibrate's --order.
+STANDARD_LETTERS = {"o": Standard.OPEN, "s": Standard.SHORT, "l": Standard.LOAD}
+
+
+def parse_order(text: str) -> tuple[Standard, ...]:
+    """Standards named by letters of STANDARD_LETTERS, in turn: `sol` is
+    SHORT, OPEN, LOAD.  Raises ValueError for another letter."""
+    try:
+        return tuple(STANDARD_LETTERS[letter] for letter in text.lower())
+    except KeyError as error:
+        raise ValueError(
+            f"order {text!r}: letters of {''.join(STANDARD_LETTERS)}"
+        ) from error
+
+
 @dataclass(frozen=True, kw_only=True)
 class Settings:
     """What a measurement is made with; the defaults are `*RST`'s."""
@@ -704,21 +730,30 @@ class HP4263B(ScpiInstrument):
         fixture: str | None = None,
         load_reference_ohm: complex | None = None,
         load_frequencies_hz: Sequence[float] = (),
-        load_first: bool = False,
+        order: Sequence[Standard] | None = None,
         timeout_s: float = CORRECTION_TIMEOUT_S,
     ) -> SavedCorrection:
         """Take a correction with an operator, as the module's docstring
         says, at the present settings, and return it; the frequency is left
         at the last LOAD frequency, or as it was, and the method set again,
         as a change of frequency sets it to OPEN/SHORT.  `prompt` is called with
-        what to put on the fixture and returns once it is there, OPEN, SHORT
-        then LOAD, or with `load_first` LOAD first; `when` is
+        what to put on the fixture and returns once it is there, the
+        standards in `order` (default: OPEN, SHORT, then LOAD); `when` is
         the time the correction is dated.  Raises ValueError, before
-        anything is sent, for a LOAD reference or frequencies given with
+        anything is sent, for an order that is not each of the method's
+        standards once, a LOAD reference or frequencies given with
         OPEN/SHORT, missing with OPEN/SHORT/LOAD, refused by
         check_load_reference(), or a LOAD frequency the meter does not have
         at the present settings; TimeoutError and ScpiError as collect()
         does."""
+        standards = METHOD_STANDARDS[method]
+        if order is None:
+            order = standards
+        if sorted(order) != sorted(standards):
+            raise ValueError(
+                f"order {[standard.name for standard in order]}: each of"
+                f" {[standard.name for standard in standards]} once"
+            )
         settings = self.settings()
         options = self.options()
         if method is CorrectionMethod.OPEN_SHORT:
@@ -738,24 +773,17 @@ class HP4263B(ScpiInstrument):
         self.set_correction_method(method=method)
         load: dict[float, complex] = {}
 
-        def collect_load() -> None:
-            if load_reference_ohm is None:
-                return
+        for standard in order:
+            prompt(STANDARD_PROMPTS[standard])
+            if standard is not Standard.LOAD:
+                self.collect(standard=standard, timeout_s=timeout_s)
+                continue
+            assert load_reference_ohm is not None
             self.set_load_reference(impedance_ohm=load_reference_ohm)
-            prompt("put the LOAD standard on the fixture")
             for frequency_hz in load_frequencies_hz:
                 self.set(FREQUENCY_HZ.command(frequency_hz))
                 self.collect(standard=Standard.LOAD, timeout_s=timeout_s)
                 load[frequency_hz] = self.correction_data(standard=Standard.LOAD)
-
-        if load_first:
-            collect_load()
-        prompt("open the fixture")
-        self.collect(standard=Standard.OPEN, timeout_s=timeout_s)
-        prompt("short the fixture")
-        self.collect(standard=Standard.SHORT, timeout_s=timeout_s)
-        if not load_first:
-            collect_load()
         last_hz = self.get(FREQUENCY_HZ)
         open_data: dict[float, complex] = {}
         short_data: dict[float, complex] = {}
@@ -843,7 +871,7 @@ def _calibrate(meter: HP4263B, args: argparse.Namespace) -> None:
         fixture=args.fixture,
         load_reference_ohm=reference,
         load_frequencies_hz=load_frequencies,
-        load_first=args.load_first,
+        order=args.order,
         timeout_s=args.timeout,
     )
     with args.out.open("x", encoding="ascii") as file:
@@ -962,9 +990,12 @@ def main(argv: list[str] | None = None) -> int:
         " the meter keeps the last (default: the present frequency)",
     )
     verb.add_argument(
-        "--load-first",
-        action="store_true",
-        help="take the LOAD standard before OPEN and SHORT",
+        "--order",
+        type=parse_order,
+        metavar="LETTERS",
+        help="the standards in the order they are put on the fixture: o OPEN,"
+        " s SHORT, l LOAD, each once, e.g. los (default: os, or osl with"
+        " --load)",
     )
     verb.add_argument(
         "--timeout",
