@@ -238,6 +238,8 @@ Not tried on the device; sources as given.
 
 - `from_settings()` and the command's address from the settings file:
   tried against the fake only.
+- `TEMPERATURE_DEVICE_K` (60052): the address is the datasheet's, not
+  yet read from the device.
 - A T7 without the Pro's high-resolution ADC.
 - WiFi and USB.
 - Several T7s answering discovery, and a network that drops the
