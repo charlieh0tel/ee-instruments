@@ -8,6 +8,15 @@ every exception does with `TRACEBACK_VARIABLE` set in the environment.
 
 An instrument's address left off the command line is the site's settings
 file's (`setting()`, ee_instruments.config).
+
+An instrument whose readings depend on a calibration (or correction) file
+takes `--calibration FILE` or `--no-calibration`, and `--fixture ID`
+(`add_calibration_arguments()`).  `calibration()` is the file to load: a
+verb's own FILE, else `--calibration`, else none with `--no-calibration`,
+else the settings' `calibration`, else none.  `fixture()` is the fixture's
+ID: `--fixture`, else the settings' `fixture`, else none.  A file named
+that does not exist, or that is not for the instrument or the fixture, is
+the driver's error to raise; nothing named is skipped.
 """
 
 import argparse
@@ -20,7 +29,14 @@ from typing import Protocol
 
 import pyvisa
 
-from ee_instruments.config import HOST, RESOURCE, Config, default_path
+from ee_instruments.config import (
+    CALIBRATION,
+    FIXTURE,
+    HOST,
+    RESOURCE,
+    Config,
+    default_path,
+)
 from ee_instruments.scpi import MessageInstrument
 
 # The failures reported in a line; the domain's own errors derive from
@@ -99,6 +115,58 @@ def add_host_argument(
     owner = f"{whose}'s " if whose else ""
     shown = f" (default: [{section}] {HOST} in --config)" if section else ""
     parser.add_argument("--host", metavar="HOST", help=f"{owner}host{shown}")
+
+
+def add_calibration_arguments(parser: argparse.ArgumentParser, *, section: str) -> None:
+    """`--calibration FILE` or `--no-calibration`, which `calibration()`
+    reads, and `--fixture ID`, which `fixture()` reads, their defaults from
+    the settings' table `section`."""
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--calibration",
+        type=Path,
+        metavar="FILE",
+        help=f"the calibration file to load (default: [{section}] {CALIBRATION}"
+        " in --config, relative to it)",
+    )
+    group.add_argument(
+        "--no-calibration",
+        action="store_true",
+        help=f"load no calibration, whatever [{section}] {CALIBRATION} names",
+    )
+    parser.add_argument(
+        "--fixture",
+        metavar="ID",
+        help="the fixture's ID, which a calibration taken names and one loaded"
+        f" must name (default: [{section}] {FIXTURE} in --config)",
+    )
+
+
+def calibration(
+    given: Path | None, args: argparse.Namespace, *, section: str
+) -> Path | None:
+    """The calibration file to load: `given` (a verb's FILE), else
+    `--calibration`, else None with `--no-calibration`, else the settings'
+    `calibration` of the table `section`, else None.  Raises ConfigError
+    for a setting that is not a string."""
+    if given is not None:
+        return given
+    if args.calibration is not None:
+        path: Path = args.calibration
+        return path
+    if args.no_calibration:
+        return None
+    return Config.load(args.config).optional_path(section, CALIBRATION)
+
+
+def fixture(args: argparse.Namespace, *, section: str) -> str | None:
+    """The fixture's ID: `--fixture`, else the settings' `fixture` of the
+    table `section`, else None.  Raises ConfigError for a setting that is
+    not a string."""
+    if args.fixture is not None:
+        given: str = args.fixture
+        return given
+    return Config.load(args.config).optional_string(section, FIXTURE)
 
 
 def print_identity(instrument: Identified, args: argparse.Namespace) -> None:

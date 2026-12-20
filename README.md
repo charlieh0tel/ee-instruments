@@ -67,10 +67,12 @@ to check is in `docs/testing/<module>.md`.
 - **calibration_file** -- a network analyzer's saved calibration, as a JSON
   file
 - **calibration_kit** -- a calibration kit definition, read from a TOML file
-- **cli** -- what the command lines share: the `--RESOURCE`, `--host` and
-  `--config` options, `setting()`, the `identify` verb, and the `errors` verb, which prints the
+- **cli** -- what the command lines share: the `--RESOURCE`, `--host`,
+  `--config`, `--calibration`, `--no-calibration` and `--fixture` options,
+  `setting()`, the `identify` verb, and the `errors` verb, which prints the
   errors opening cleared, then those since
-- **config** -- the site's settings file, below: each instrument's address
+- **config** -- the site's settings file, below: each instrument's address,
+  default calibration file and fixture
 - **danl** -- a `SpectrumAnalyzer`'s displayed average noise level, its
   input terminated, by its noise marker on a grid of frequencies
 - **danl_file** -- a displayed average noise level measurement as a JSON
@@ -218,6 +220,15 @@ for the canfd-eye-report skill (`canfd_eye_report`), with a string:
 - `port` -- a serial port, where the command takes `--port`
 - `serial` -- a serial number, where the command takes `--serial`: an
   integer where `--serial` takes one
+- `calibration` -- the instrument's default calibration or correction
+  file, where the command takes `--calibration`: a path relative to the
+  settings file's directory (`~` expanded), or absolute.  The command's
+  docstring says which verbs load it.  `--calibration FILE` names another,
+  `--no-calibration` none.  A file named that does not exist, or is not
+  for the instrument or the fixture, is an error.
+- `fixture` -- the ID of the instrument's fixture, as `"0001"`, where the
+  command takes `--fixture`: a calibration taken names it, and one loaded
+  must
 
 [instruments.example.toml](instruments.example.toml) has every key, with
 placeholder values:

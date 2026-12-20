@@ -195,3 +195,82 @@ def test_a_config_error_is_reported_in_a_line(
     assert capsys.readouterr().err == (
         f"hp_8560e: no [hp_8560e] resource: {tmp_path / 'none.toml'} does not exist\n"
     )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("cal/one.json", "{dir}/cal/one.json"),
+        ("/elsewhere/one.json", "/elsewhere/one.json"),
+        ("~/one.json", "{home}/one.json"),
+    ],
+)
+def test_a_path_setting_is_relative_to_the_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, value: str, expected: str
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    path = settings(tmp_path, f'[hp_4263b]\ncalibration = "{value}"\n')
+    found = Config.load(path).optional_path("hp_4263b", config.CALIBRATION)
+    assert found == Path(expected.format(dir=tmp_path, home=tmp_path / "home"))
+
+
+def test_a_path_setting_missing_is_none(tmp_path: Path) -> None:
+    found = Config.load(settings(tmp_path)).optional_path("hp_4263b", "calibration")
+    assert found is None
+
+
+def test_a_path_setting_not_a_string_is_refused(tmp_path: Path) -> None:
+    path = settings(tmp_path, "[hp_4263b]\ncalibration = 1\n")
+    with pytest.raises(ConfigError, match="calibration"):
+        Config.load(path).optional_path("hp_4263b", "calibration")
+
+
+CALIBRATED = '[hp_4263b]\ncalibration = "fixture.json"\nfixture = "0001"\n'
+
+
+def calibration_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    cli.add_config_argument(parser)
+    cli.add_calibration_arguments(parser, section="hp_4263b")
+    return parser.parse_args(argv)
+
+
+@pytest.mark.parametrize(
+    ("argv", "given", "expected"),
+    [
+        ([], None, "{dir}/fixture.json"),
+        (["--calibration", "other.json"], None, "other.json"),
+        (["--no-calibration"], None, None),
+        (["--no-calibration"], "verb.json", "verb.json"),
+        (["--calibration", "other.json"], "verb.json", "verb.json"),
+    ],
+)
+def test_the_calibration_is_the_verb_s_the_option_s_or_the_settings(
+    tmp_path: Path, argv: list[str], given: str | None, expected: str | None
+) -> None:
+    args = calibration_args(["--config", str(settings(tmp_path, CALIBRATED)), *argv])
+    found = cli.calibration(
+        None if given is None else Path(given), args, section="hp_4263b"
+    )
+    assert found == (None if expected is None else Path(expected.format(dir=tmp_path)))
+
+
+def test_without_a_setting_there_is_no_calibration(tmp_path: Path) -> None:
+    args = calibration_args(["--config", str(settings(tmp_path))])
+    assert cli.calibration(None, args, section="hp_4263b") is None
+    assert cli.fixture(args, section="hp_4263b") is None
+
+
+def test_calibration_and_no_calibration_are_refused_together() -> None:
+    with pytest.raises(SystemExit):
+        calibration_args(["--calibration", "one.json", "--no-calibration"])
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"), [([], "0001"), (["--fixture", "0002"], "0002")]
+)
+def test_the_fixture_is_the_option_s_or_the_settings(
+    tmp_path: Path, argv: list[str], expected: str
+) -> None:
+    args = calibration_args(["--config", str(settings(tmp_path, CALIBRATED)), *argv])
+    assert cli.fixture(args, section="hp_4263b") == expected
