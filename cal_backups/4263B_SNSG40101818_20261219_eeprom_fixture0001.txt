@@ -1,0 +1,16 @@
+HP 4263B calibration EEPROM backup, with fixture 0001's correction
+
+Instrument:   HEWLETT-PACKARD,4263B,SG40101818,01.06 (*IDN?), options 001,002
+Interface:    GPIB address 17 through an E5810A LAN/GPIB gateway
+Read:         2026-12-19 with `hp_4263b dump-eeprom`, after the correction
+              of 4263B_SNSG40101818_20261219_fixture0001_correction.json
+              (LOAD 678.496 ohm at 1 kHz), as 4263B_SNSG40101818_20261219_eeprom.txt
+              describes.
+File:         4263B_SNSG40101818_20261219_eeprom_fixture0001.bin, 8192 bytes,
+              SHA-256 deeaabf8e50ff699a65ee696ca6f662e94da88260ef7daf500f393ede805c06a
+Against:      4263B_SNSG40101818_20261219_eeprom.bin (before the corrections
+              of the day): 212 bytes differ, all in 0x1A00-0x1A33,
+              0x1A38-0x1A6B, 0x1AE1-0x1B13, 0x1B18-0x1B4B, 0x1BC0-0x1BCB,
+              0x1BD7 and 0x1EFE-0x1EFF: the correction data and, it seems, a
+              check word.  The model, serial, date, options and the block
+              from 0x80 are unchanged.
