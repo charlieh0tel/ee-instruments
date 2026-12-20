@@ -60,7 +60,10 @@ peak.  An amplitude in volts RMS or dBm is refused.  A square wave's duty
 cycle is its symmetry, 50 percent by default; a ramp is sent 100, a
 sawtooth, and every other function 50.  Noise keeps the frequency set
 before.  `set_waveform()` applies the waveform, leaving the output
-started or stopped; `set_output()` starts or stops it.  A stopped output
+started or stopped; `set_output()` starts or stops it, and `output()` is
+whether that `Wavegen` last started it (an output is stopped when the
+device opens, the last close having stopped it; `start_scan_drive()` is
+not counted).  A stopped output
 sits at its waveform's first value: the offset for a sine, the high
 level for a square wave.  `waveform()` reads what the device has; the
 load is the one last set (the device has none), or high impedance.  The
@@ -835,6 +838,7 @@ class Wavegen(FunctionGenerator):
         self.device = device
         self.channel = channel
         self._load = Load.HIGH_IMPEDANCE
+        self._on = False
 
     def open(self) -> Self:
         return self
@@ -923,6 +927,12 @@ class Wavegen(FunctionGenerator):
 
     def set_output(self, on: bool) -> None:
         self._apply("FDwfAnalogOutConfigure", CONFIGURE_START if on else CONFIGURE_STOP)
+        self._on = on
+
+    def output(self) -> bool:
+        """Whether set_output() last started the output, as the module's
+        docstring says; nothing is read from the device."""
+        return self._on
 
 
 def connect(*, serial: str | None, dwf: Dwf | None = None) -> AnalogDiscovery3:

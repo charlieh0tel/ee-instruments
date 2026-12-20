@@ -552,8 +552,11 @@ def test_set_output() -> None:
     fake = FakeDwf()
     with opened(fake) as device:
         wavegen = device.wavegen(channel=2)
+        assert not wavegen.output()
         wavegen.set_output(True)
+        assert wavegen.output()
         wavegen.set_output(False)
+        assert not wavegen.output()
     assert fake.applied[-2:] == [
         ("FDwfAnalogOutConfigure", (1, 1, 1)),
         ("FDwfAnalogOutConfigure", (1, 1, 0)),

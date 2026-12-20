@@ -4,7 +4,7 @@ A Waveform is one to make: a function, the load it drives, and its
 frequency, amplitude, offset and duty cycle.  It refuses, when made, what its
 function lacks; a model gives its limits as class data, checked before
 anything is sent.  `set_output()` turns the output on or off, as a
-`SignalGenerator`'s does.
+`SignalGenerator`'s does, and `output()` says which it is.
 """
 
 from abc import ABC, abstractmethod
@@ -135,6 +135,10 @@ class FunctionGenerator(ABC):
 
     @abstractmethod
     def set_output(self, on: bool) -> None: ...
+
+    @abstractmethod
+    def output(self) -> bool:
+        """Whether the output is on."""
 
     def check_waveform(self, waveform: Waveform) -> None:
         """Raises ValueError for a waveform outside the model's limits.  An
