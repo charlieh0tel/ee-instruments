@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ee_instruments import cli
-from ee_instruments.cli import add_resource_argument
+from ee_instruments.cli import ON_OFF, add_resource_argument
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -205,11 +205,11 @@ def _measure(supply: HPE3631A, args: argparse.Namespace) -> None:
 
 
 def _outputs(supply: HPE3631A, args: argparse.Namespace) -> None:
-    supply.set_outputs_on(cli.ON_OFF[args.state])
+    supply.set_outputs_on(ON_OFF[args.state])
 
 
 def _track(supply: HPE3631A, args: argparse.Namespace) -> None:
-    supply.set_tracking(cli.ON_OFF[args.state])
+    supply.set_tracking(ON_OFF[args.state])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -246,12 +246,12 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("output", choices=sorted(OUTPUT_CHOICES))
     verb.set_defaults(act=_measure)
     verb = verbs.add_parser("outputs", help="turn all three outputs on or off")
-    verb.add_argument("state", choices=sorted(cli.ON_OFF))
+    verb.add_argument("state", choices=ON_OFF)
     verb.set_defaults(act=_outputs)
     verb = verbs.add_parser(
         "track", help="have the -25 V output follow the +25 V output, or not"
     )
-    verb.add_argument("state", choices=sorted(cli.ON_OFF))
+    verb.add_argument("state", choices=ON_OFF)
     verb.set_defaults(act=_track)
     args = parser.parse_args(arguments(argv))
     resource = cli.resource(args.supply, args, section=CONFIG_SECTION)

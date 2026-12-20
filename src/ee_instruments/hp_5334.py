@@ -102,7 +102,12 @@ from enum import Enum, StrEnum
 from typing import ClassVar, Self, TypeVar
 
 from ee_instruments import cli
-from ee_instruments.cli import add_resource_argument, print_errors, print_identity
+from ee_instruments.cli import (
+    ON_OFF,
+    add_resource_argument,
+    print_errors,
+    print_identity,
+)
 from ee_instruments.scpi import MessageInstrument
 from ee_instruments.tic import (
     FIFTY_OHM,
@@ -918,7 +923,7 @@ def _peaks(counter: HP5334A, args: argparse.Namespace) -> None:
 
 
 def _hold(counter: HP5334A, args: argparse.Namespace) -> None:
-    counter.set_hold(args.state == "on")
+    counter.set_hold(ON_OFF[args.state])
 
 
 def _store(counter: HP5334A, args: argparse.Namespace) -> None:
@@ -1031,7 +1036,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_peaks)
     verb = verbs.add_parser("hold", help="wait for each reading to be read (WA)")
-    verb.add_argument("state", choices=sorted(cli.ON_OFF))
+    verb.add_argument("state", choices=ON_OFF)
     verb.set_defaults(act=_hold)
     for name, act in (("store", _store), ("recall", _recall)):
         verb = verbs.add_parser(name, help=f"{name} the setup (5334A)")
