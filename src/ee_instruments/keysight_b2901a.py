@@ -36,6 +36,15 @@ switch low sense terminal with output on") and the setter raises
 `ScpiError`, the settings sent with it taken.  `output_settings()` reads
 what the SMU has.
 
+`set_source_ranging()` sets a source function's `Ranging`, a held range
+or auto range from a lowest range up; `set_measurement_ranging()` a
+voltage or current measurement's `MeasurementRanging`, which adds auto
+range's mode and threshold.  A range is one of `RANGES`, a B2901A's DC
+ranges: held, it turns auto range off.  `RESET_SOURCE_RANGING` and
+`RESET_MEASUREMENT_RANGING` are `*RST`'s.  A held measurement range is
+taken below the limit's range (the 0.2 V range at a 2 V limit).  The
+getters read what the SMU has.
+
 `INITiate` and `MEASure?` (so `sweep()` and `measure()`) turn the output
 on if it is off while the automatic output on is set, as it is after
 `*RST`.
@@ -52,8 +61,8 @@ Opening sends a device clear and no reset: the output and the source stay
 as they are.
 
 Not here: the pulsed source, list sweeps, logarithmic and double sweeps,
-the trigger and arm layers beyond the sweep's, ranges and integration
-time, and the B2902A, B2911A and B2912A.
+the trigger and arm layers beyond the sweep's, integration time, and the
+B2902A, B2911A and B2912A.
 
 # Testing
 
@@ -120,6 +129,18 @@ class OffMode(StrEnum):
     ZERO = "ZERO"
 
 
+class AutoRangeMode(StrEnum):
+    """How a measurement's auto range moves (reference,
+    `SENSe:<CURRent|VOLTage>:RANGe:AUTO:MODE`): down at once below a
+    thousandth of the threshold times the range (NORMAL, SPEED), and up
+    after a measurement at or above the threshold's percent of it
+    (RESOLUTION, SPEED)."""
+
+    NORMAL = "NORMal"
+    RESOLUTION = "RESolution"
+    SPEED = "SPEed"
+
+
 # The units of each function's level and limit, for messages: a voltage
 # source's limit is a current, a current source's a voltage.
 LEVEL_UNIT = {Function.VOLTAGE: "V", Function.CURRENT: "A"}
@@ -129,6 +150,15 @@ LEVEL_RANGE = {
     Function.VOLTAGE: (-210.0, 210.0),
     Function.CURRENT: (-3.03, 3.03),
 }
+# Each function's DC ranges on a B2901A, source and measurement alike
+# (tables 2-4, 2-6, 2-7 and 2-8), in its unit; the 10 nA range is the
+# B2911A's and B2912A's, the 10 A range the pulsed source's.
+RANGES = {
+    Function.VOLTAGE: (0.2, 2.0, 20.0, 200.0),
+    Function.CURRENT: (1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1.0, 1.5, 3.0),
+}
+# A measurement's auto range threshold, least and most, percent.
+AUTO_RANGE_THRESHOLD_RANGE = (11.0, 100.0)
 # Each function's limit, least and most (data sheet), in its limit's unit;
 # it applies to both polarities.
 LIMIT_RANGE = {
@@ -166,6 +196,47 @@ def _source_parameters(source: str, sense: str) -> SourceParameters:
 PARAMETERS = {
     Function.VOLTAGE: _source_parameters("VOLT", "CURR"),
     Function.CURRENT: _source_parameters("CURR", "VOLT"),
+}
+
+
+@dataclass(frozen=True, kw_only=True)
+class RangingParameters:
+    """A source's or a measurement's range settings."""
+
+    range: Parameter[float]
+    auto: Parameter[bool]
+    auto_lower_limit: Parameter[float]
+
+
+def _ranging_parameters(root: str) -> RangingParameters:
+    """`root` is `:SOUR:VOLT` and so on."""
+    return RangingParameters(
+        range=Parameter(header=f"{root}:RANG", codec=FLOAT),
+        auto=Parameter(header=f"{root}:RANG:AUTO", codec=BOOL),
+        auto_lower_limit=Parameter(header=f"{root}:RANG:AUTO:LLIM", codec=FLOAT),
+    )
+
+
+# Each function's source range settings.
+SOURCE_RANGING = {
+    Function.VOLTAGE: _ranging_parameters(":SOUR:VOLT"),
+    Function.CURRENT: _ranging_parameters(":SOUR:CURR"),
+}
+# Each function's measurement range settings.
+MEASUREMENT_RANGING = {
+    Function.VOLTAGE: _ranging_parameters(":SENS:VOLT"),
+    Function.CURRENT: _ranging_parameters(":SENS:CURR"),
+}
+# Each measurement function's auto range mode and threshold, percent.
+AUTO_RANGE_MODE = {
+    function: Parameter(
+        header=f":SENS:{name}:RANG:AUTO:MODE", codec=keyword(AutoRangeMode)
+    )
+    for function, name in ((Function.VOLTAGE, "VOLT"), (Function.CURRENT, "CURR"))
+}
+AUTO_RANGE_THRESHOLD = {
+    function: Parameter(header=f":SENS:{name}:RANG:AUTO:THR", codec=FLOAT)
+    for function, name in ((Function.VOLTAGE, "VOLT"), (Function.CURRENT, "CURR"))
 }
 FUNCTION = Parameter(header=":SOUR:FUNC:MODE", codec=keyword(Function))
 OUTPUT = Parameter(header=":OUTP", codec=BOOL)
@@ -216,6 +287,39 @@ class Sweep:
     stop: float
     points: int
     limit: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class Ranging:
+    """A function's range: held, or auto from a lowest range up; ranges
+    are `RANGES`', in the function's unit."""
+
+    # The held range; None for auto range.
+    range: float | None
+    # The lowest range auto range takes.
+    auto_lower_limit: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class MeasurementRanging(Ranging):
+    """A voltage or current measurement's range, and how its auto range
+    moves."""
+
+    auto_mode: AutoRangeMode = AutoRangeMode.NORMAL
+    # Percent of the range.
+    auto_threshold_percent: float = 90.0
+
+
+# *RST's ranging of each function's source and measurement: auto range
+# from 0.2 V or 1 uA up.
+RESET_SOURCE_RANGING = {
+    Function.VOLTAGE: Ranging(range=None, auto_lower_limit=0.2),
+    Function.CURRENT: Ranging(range=None, auto_lower_limit=1e-6),
+}
+RESET_MEASUREMENT_RANGING = {
+    Function.VOLTAGE: MeasurementRanging(range=None, auto_lower_limit=0.2),
+    Function.CURRENT: MeasurementRanging(range=None, auto_lower_limit=1e-6),
+}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -299,6 +403,57 @@ def sweep_commands(sweep: Sweep) -> list[str]:
     ]
 
 
+def _check_ranging(what: str, function: Function, ranging: Ranging) -> None:
+    ranges = RANGES[function]
+    unit = LEVEL_UNIT[function]
+    for name, value in (
+        ("range", ranging.range),
+        ("auto range lower limit", ranging.auto_lower_limit),
+    ):
+        if value is not None and value not in ranges:
+            raise ValueError(
+                f"{function.name.lower()} {what} {name} {value} {unit}: one of {ranges}"
+            )
+
+
+def _ranging_commands(parameters: RangingParameters, ranging: Ranging) -> list[str]:
+    """The lower limit, then auto range on or the held range, which turns
+    it off."""
+    return [
+        parameters.auto_lower_limit.command(ranging.auto_lower_limit),
+        parameters.auto.command(True)
+        if ranging.range is None
+        else parameters.range.command(ranging.range),
+    ]
+
+
+def source_ranging_commands(function: Function, ranging: Ranging) -> list[str]:
+    """What sets `function`'s source ranging, in order.  Raises ValueError
+    for a range not one of `RANGES`'."""
+    _check_ranging("source", function, ranging)
+    return _ranging_commands(SOURCE_RANGING[function], ranging)
+
+
+def measurement_ranging_commands(
+    function: Function, ranging: MeasurementRanging
+) -> list[str]:
+    """What sets `function`'s measurement ranging, in order: auto range's
+    mode and threshold first.  Raises ValueError for a range not one of
+    `RANGES`' or a threshold out of its range."""
+    _check_ranging("measurement", function, ranging)
+    check_range(
+        f"{function.name.lower()} auto range threshold",
+        ranging.auto_threshold_percent,
+        AUTO_RANGE_THRESHOLD_RANGE,
+        unit="%",
+    )
+    return [
+        AUTO_RANGE_MODE[function].command(ranging.auto_mode),
+        AUTO_RANGE_THRESHOLD[function].command(ranging.auto_threshold_percent),
+        *_ranging_commands(MEASUREMENT_RANGING[function], ranging),
+    ]
+
+
 def output_settings_commands(settings: OutputSettings) -> list[str]:
     """What sets `settings`, in order."""
     return [
@@ -365,6 +520,38 @@ class KeysightB2901A(ScpiInstrument):
             auto_off=self.get(AUTO_OFF),
             off_mode=self.get(OFF_MODE),
             protection=self.get(PROTECTION),
+        )
+
+    def set_source_ranging(self, *, function: Function, ranging: Ranging) -> None:
+        """Set `function`'s source range.  Raises ValueError, before
+        anything is sent, for a range not one of `RANGES`', and ScpiError
+        if the SMU queues an error."""
+        self.set(*source_ranging_commands(function, ranging))
+
+    def source_ranging(self, *, function: Function) -> Ranging:
+        return self._ranging(SOURCE_RANGING[function])
+
+    def set_measurement_ranging(
+        self, *, function: Function, ranging: MeasurementRanging
+    ) -> None:
+        """Set `function`'s measurement range.  Raises ValueError, before
+        anything is sent, for a range not one of `RANGES`' or a threshold
+        out of its range, and ScpiError if the SMU queues an error."""
+        self.set(*measurement_ranging_commands(function, ranging))
+
+    def measurement_ranging(self, *, function: Function) -> MeasurementRanging:
+        ranging = self._ranging(MEASUREMENT_RANGING[function])
+        return MeasurementRanging(
+            range=ranging.range,
+            auto_lower_limit=ranging.auto_lower_limit,
+            auto_mode=self.get(AUTO_RANGE_MODE[function]),
+            auto_threshold_percent=self.get(AUTO_RANGE_THRESHOLD[function]),
+        )
+
+    def _ranging(self, parameters: RangingParameters) -> Ranging:
+        return Ranging(
+            range=None if self.get(parameters.auto) else self.get(parameters.range),
+            auto_lower_limit=self.get(parameters.auto_lower_limit),
         )
 
     def measure(self) -> Measurement:
