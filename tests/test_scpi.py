@@ -102,6 +102,19 @@ def test_a_resource_option_without_a_setting_is_required(
     assert "--resource" in capsys.readouterr().err
 
 
+def test_an_optional_resource_option_without_a_setting_is_none_left_out(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    parser = argparse.ArgumentParser()
+    add_resource_argument(parser, "--resource", section=None, optional=True)
+    assert parser.parse_args([]).resource is None
+    assert parser.parse_args(["--resource", SOCKET]).resource == SOCKET
+    parser.print_help()
+    help_text = capsys.readouterr().out
+    assert "VISA resource" in help_text
+    assert "default" not in help_text
+
+
 def test_the_host_option_names_its_setting_if_it_has_one(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
