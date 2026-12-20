@@ -36,6 +36,7 @@ from ee_instruments.hp_4263b import (
     check_load_reference,
     check_settings,
     frequencies_hz,
+    max_frequency_hz_at,
     parse_options,
     parse_order,
     parse_pair,
@@ -488,6 +489,21 @@ def test_frequencies_hz(
     options: tuple[str, ...], cable_length_m: int, frequencies: list[float]
 ) -> None:
     assert frequencies_hz(options, cable_length_m) == frequencies
+
+
+@pytest.mark.parametrize(
+    ("cable_length_m", "frequency_hz"), [(0, 100e3), (1, 100e3), (2, 20e3), (4, 1e3)]
+)
+def test_max_frequency_hz_at(cable_length_m: int, frequency_hz: float) -> None:
+    assert max_frequency_hz_at(cable_length_m) == frequency_hz
+
+
+@pytest.mark.parametrize("cable_length_m", [-1, 3, 5])
+def test_max_frequency_hz_at_refuses_a_cable_length_the_meter_lacks(
+    cable_length_m: int,
+) -> None:
+    with pytest.raises(ValueError, match=f"cable length {cable_length_m} m: one of"):
+        max_frequency_hz_at(cable_length_m)
 
 
 @pytest.mark.parametrize(
