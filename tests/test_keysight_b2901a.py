@@ -39,7 +39,11 @@ from ee_instruments.keysight_b2901a import (
     ResistanceMode,
     ResistanceSettings,
     Source,
+    Spacing,
+    Stair,
     Sweep,
+    SweepDirection,
+    SweepRanging,
     Triggering,
     TriggerSource,
     integration_commands,
@@ -241,6 +245,10 @@ def test_sweep_commands_set_start_and_stop_before_points() -> None:
         ":SOUR:FUNC:MODE VOLTage",
         ":SENS:CURR:PROT 0.1",
         ":SOUR:VOLT:MODE SWEep",
+        ":SOUR:SWE:SPAC LINear",
+        ":SOUR:SWE:DIR UP",
+        ":SOUR:SWE:STA SINGle",
+        ":SOUR:SWE:RANG BEST",
         ":SOUR:VOLT:STAR 0.0",
         ":SOUR:VOLT:STOP 2.0",
         ":SOUR:VOLT:POIN 3",
@@ -253,7 +261,8 @@ def test_a_current_sweep_is_limited_by_a_voltage() -> None:
     sweep = Sweep(
         function=Function.CURRENT, start=-1e-3, stop=1e-3, points=5, limit=5.0
     )
-    assert sweep_commands(sweep)[:6] == [
+    commands = sweep_commands(sweep)
+    assert commands[:3] + commands[7:10] == [
         ":SOUR:FUNC:MODE CURRent",
         ":SENS:VOLT:PROT 5.0",
         ":SOUR:CURR:MODE SWEep",
@@ -1254,3 +1263,90 @@ def test_an_acquisition_that_queues_an_error_raises_before_fetching() -> None:
     with pytest.raises(ScpiError, match="acquisition"):
         instrument.acquire()
     assert FETCH not in resource.written[sent:]
+
+
+def test_a_logarithmic_double_sweep_down_triggers_twice_the_points() -> None:
+    sweep = Sweep(
+        function=Function.VOLTAGE,
+        start=0.1,
+        stop=1.0,
+        points=4,
+        limit=1e-3,
+        spacing=Spacing.LOGARITHMIC,
+        direction=SweepDirection.DOWN,
+        stair=Stair.DOUBLE,
+        ranging=SweepRanging.FIXED,
+    )
+    commands = sweep_commands(sweep)
+    assert commands[3:7] == [
+        ":SOUR:SWE:SPAC LOGarithmic",
+        ":SOUR:SWE:DIR DOWN",
+        ":SOUR:SWE:STA DOUBle",
+        ":SOUR:SWE:RANG FIXed",
+    ]
+    assert commands[-3:] == [":SOUR:VOLT:POIN 4", ":TRIG:SOUR AINT", ":TRIG:COUN 8"]
+    assert sweep.count == 8
+
+
+def test_a_double_sweep_fetches_twice_the_points() -> None:
+    instrument, resource = smu()
+    resource.answers[FETCH] = ",".join(["1.0,1e-3,1e3"] * 4)
+    sweep = Sweep(
+        function=Function.VOLTAGE,
+        start=0.0,
+        stop=1.0,
+        points=2,
+        limit=0.1,
+        stair=Stair.DOUBLE,
+    )
+    assert len(instrument.sweep(sweep=sweep)) == 4
+
+
+def test_a_double_sweep_with_a_point_short_raises() -> None:
+    instrument, resource = smu()
+    resource.answers[FETCH] = ",".join(["1.0,1e-3,1e3"] * 2)
+    sweep = Sweep(
+        function=Function.VOLTAGE,
+        start=0.0,
+        stop=1.0,
+        points=2,
+        limit=0.1,
+        stair=Stair.DOUBLE,
+    )
+    with pytest.raises(ValueError, match="FETC"):
+        instrument.sweep(sweep=sweep)
+
+
+@pytest.mark.parametrize(
+    ("start", "stop"), [(-0.1, 1.0), (0.0, 1.0), (1.0, 0.0), (1.0, -1.0)]
+)
+def test_a_logarithmic_sweep_through_or_from_0_raises_before_sending(
+    start: float, stop: float
+) -> None:
+    instrument, resource = smu()
+    sweep = Sweep(
+        function=Function.VOLTAGE,
+        start=start,
+        stop=stop,
+        points=3,
+        limit=1e-3,
+        spacing=Spacing.LOGARITHMIC,
+    )
+    sent = sent_by(resource)
+    with pytest.raises(ValueError, match="logarithmic"):
+        instrument.sweep(sweep=sweep)
+    assert resource.written[sent:] == []
+
+
+def test_a_negative_logarithmic_sweep_is_taken() -> None:
+    commands = sweep_commands(
+        Sweep(
+            function=Function.CURRENT,
+            start=-1e-3,
+            stop=-1e-6,
+            points=4,
+            limit=1.0,
+            spacing=Spacing.LOGARITHMIC,
+        )
+    )
+    assert ":SOUR:SWE:SPAC LOGarithmic" in commands
