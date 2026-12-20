@@ -69,6 +69,11 @@ reference's, B2910-90030, edition 8.
   readings; `abort()` of a measurement waiting for a BUS trigger: no
   error.
 - `SOURce:VOLTage:POINts? MAX` answers 2500.
+- `sweep()`, the output open, a 1 mA limit: a logarithmic double sweep
+  down from 1 V to 0.1 V in 4 points, its range fixed, returned 8
+  readings, 1, 0.464, 0.215, 0.1, 0.1, 0.215, 0.464 and 1 V, no error.
+  The SMU took a logarithmic spacing with a start of -0.1 V and a stop
+  of 1 V without an error, which the driver refuses.
 
 ## To check
 

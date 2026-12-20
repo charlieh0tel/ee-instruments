@@ -30,13 +30,17 @@ held, or auto range between a lower and an upper limit, which are sent
 so that they never cross on the way (the SMU refuses a lower limit above
 the upper, -221).
 
-`sweep()` checks a `Sweep`, a linear staircase from a start to a stop
-level in a number of points, with a limit, then sets it, triggered by the
-SMU's own choice (`TRIGger:SOURce AINT`) once per point, starts it
-(`INITiate`), waits for it and returns the measurement at each point.  The
-source stays in its sweep mode until `set_source()`, and `measure()`
-measures in it.  A sweep sets the resistance's manual mode: in the
-automatic mode the SMU would set the source itself.
+`sweep()` checks a `Sweep`, a staircase from a start to a stop level in
+a number of points, with a limit, then sets it, triggered by the SMU's
+own choice (`TRIGger:SOURce AINT`) once per measurement, starts it
+(`INITiate`), waits for it and returns each measurement.  A `Sweep` is
+linear or logarithmic (its start and stop of one sign, not 0), up from
+the start or down from the stop, single or double (start to stop and
+back: twice the points, the stop measured twice), and its source ranged
+as `SweepRanging` says.  The source stays in its sweep mode until
+`set_source()`, and `measure()` measures in it.  A sweep sets the
+resistance's manual mode: in the automatic mode the SMU would set the
+source itself.
 
 `set_output_settings()` sets an `OutputSettings`: remote sense (the
 4-wire connection, `SENSe:REMote`), the low terminal floating or
@@ -100,9 +104,9 @@ A value the SMU has not, +9.91E+37, is None.
 Opening sends a device clear and no reset: the output and the source stay
 as they are.
 
-Not here: the pulsed source, list sweeps, logarithmic and double sweeps,
-the trigger outputs, bypasses and LXI events, and the B2902A, B2911A and
-B2912A.
+Not here: the pulsed source, list sweeps, the sweep's center, span and
+step, the trigger outputs, bypasses and LXI events, and the B2902A,
+B2911A and B2912A.
 
 # Command
 
@@ -193,6 +197,38 @@ class SourceMode(StrEnum):
 
     FIXED = "FIXed"
     SWEEP = "SWEep"
+
+
+class Spacing(StrEnum):
+    """A staircase sweep's steps: equal, or in equal ratios."""
+
+    LINEAR = "LINear"
+    LOGARITHMIC = "LOGarithmic"
+
+
+class SweepDirection(StrEnum):
+    """From the start to the stop, or from the stop to the start."""
+
+    UP = "UP"
+    DOWN = "DOWN"
+
+
+class Stair(StrEnum):
+    """A sweep once, or there and back."""
+
+    SINGLE = "SINGle"
+    DOUBLE = "DOUBle"
+
+
+class SweepRanging(StrEnum):
+    """A sweep's source range (reference, `SOURce:SWEep:RANGing`): the
+    range that covers every level of a linear sweep and the best for
+    each point of a logarithmic one (BEST), the best for each point
+    (AUTO), or the range at the start (FIXED)."""
+
+    BEST = "BEST"
+    AUTO = "AUTO"
+    FIXED = "FIXed"
 
 
 class LowTerminal(StrEnum):
@@ -406,6 +442,10 @@ OFFSET_COMPENSATION = Parameter(header=":SENS:RES:OCOM", codec=BOOL)
 RESISTANCE_RANGING = _ranging_parameters(":SENS:RES")
 RESISTANCE_AUTO_UPPER_LIMIT = Parameter(header=":SENS:RES:RANG:AUTO:ULIM", codec=FLOAT)
 FUNCTION = Parameter(header=":SOUR:FUNC:MODE", codec=keyword(Function))
+SPACING = Parameter(header=":SOUR:SWE:SPAC", codec=keyword(Spacing))
+DIRECTION = Parameter(header=":SOUR:SWE:DIR", codec=keyword(SweepDirection))
+STAIR = Parameter(header=":SOUR:SWE:STA", codec=keyword(Stair))
+SWEEP_RANGING = Parameter(header=":SOUR:SWE:RANG", codec=keyword(SweepRanging))
 OUTPUT = Parameter(header=":OUTP", codec=BOOL)
 REMOTE_SENSE = Parameter(header=":SENS:REM", codec=BOOL)
 LOW_TERMINAL = Parameter(header=":OUTP:LOW", codec=keyword(LowTerminal))
@@ -476,14 +516,26 @@ class Source:
 
 @dataclass(frozen=True, kw_only=True)
 class Sweep:
-    """A linear staircase sweep of `points` levels, `start` to `stop`
-    (one point: `start`), each limited to `limit`; units as `Source`'s."""
+    """A staircase sweep of `points` levels, `start` to `stop` (one
+    point: `start`), each limited to `limit`; units as `Source`'s.  The
+    defaults are `*RST`'s."""
 
     function: Function
     start: float
     stop: float
     points: int
     limit: float
+    spacing: Spacing = Spacing.LINEAR
+    direction: SweepDirection = SweepDirection.UP
+    # DOUBLE: start to stop and back, a measurement at each of twice the
+    # points.
+    stair: Stair = Stair.SINGLE
+    ranging: SweepRanging = SweepRanging.BEST
+
+    @property
+    def count(self) -> int:
+        """The measurements the sweep takes."""
+        return self.points * (2 if self.stair is Stair.DOUBLE else 1)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -625,21 +677,31 @@ def source_commands(source: Source) -> list[str]:
 def sweep_commands(sweep: Sweep) -> list[str]:
     """What sets `sweep` and its triggers, in order: the start and stop
     before the points, which then keep them.  Raises ValueError for a value
-    outside its range."""
+    outside its range, or a logarithmic sweep's start and stop not of one
+    sign."""
     _check_level(sweep.function, "start", sweep.start)
     _check_level(sweep.function, "stop", sweep.stop)
     _check_limit(sweep.function, sweep.limit)
     check_range("sweep points", sweep.points, (1, MAX_SWEEP_POINTS))
+    if sweep.spacing is Spacing.LOGARITHMIC and sweep.start * sweep.stop <= 0:
+        raise ValueError(
+            f"logarithmic sweep from {sweep.start} to {sweep.stop}:"
+            " not of one sign, or 0"
+        )
     parameters = PARAMETERS[sweep.function]
     return [
         FUNCTION.command(sweep.function),
         parameters.limit.command(sweep.limit),
         parameters.mode.command(SourceMode.SWEEP),
+        SPACING.command(sweep.spacing),
+        DIRECTION.command(sweep.direction),
+        STAIR.command(sweep.stair),
+        SWEEP_RANGING.command(sweep.ranging),
         parameters.start.command(sweep.start),
         parameters.stop.command(sweep.stop),
         parameters.points.command(sweep.points),
         AUTOMATIC_TRIGGER,
-        TRIGGER_COUNT.command(sweep.points),
+        TRIGGER_COUNT.command(sweep.count),
     ]
 
 
@@ -946,7 +1008,7 @@ class KeysightB2901A(ScpiInstrument):
         device clear, if the sweep does not end in time."""
         self.set(*sweep_commands(sweep), MANUAL_RESISTANCE, *MEASUREMENT_SETUP)
         self._run("sweep", timeout_s, action=None)
-        return self._measurements(FETCH, count=sweep.points)
+        return self._measurements(FETCH, count=sweep.count)
 
     def set_triggering(self, *, action: Action, triggering: Triggering) -> None:
         """Set `action`'s arm and trigger layers.  Raises ValueError,
