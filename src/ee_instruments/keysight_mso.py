@@ -34,7 +34,7 @@ import re
 import sys
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import Enum, StrEnum, auto
 from pathlib import Path
 from typing import Self, TypeVar, cast
@@ -1569,6 +1569,20 @@ class KeysightMSO(ScpiInstrument):
         return edge
 
 
+def _fields(state: TimebaseState | ChannelState) -> str:
+    """A state dataclass's fields, `name value`, comma separated."""
+    return ", ".join(f"{name} {value}" for name, value in asdict(state).items())
+
+
+def _status(scope: KeysightMSO, args: argparse.Namespace) -> None:
+    print(f"run state: {scope.run_state()}")
+    print(f"trigger mode: {scope.trigger_mode()}")
+    print(f"acquire: type {scope.acquire_type()}, mode {scope.acquire_mode()}")
+    print(f"timebase: {_fields(scope.timebase())}")
+    for channel in CHANNELS:
+        print(f"channel {channel}: {_fields(scope.channel(channel=channel))}")
+
+
 def _grab(scope: KeysightMSO, args: argparse.Namespace) -> None:
     png = scope.get_png()
     if args.file is None:
@@ -1596,6 +1610,12 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=print_identity)
     verb = verbs.add_parser("errors", help="print and empty the error queue")
     verb.set_defaults(act=print_errors)
+    verb = verbs.add_parser(
+        "status",
+        help="print the run state, trigger mode, acquisition, timebase and each"
+        " channel's settings, read back",
+    )
+    verb.set_defaults(act=_status)
     verb = verbs.add_parser("grab", help="write a screenshot, a PNG")
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.set_defaults(act=_grab)

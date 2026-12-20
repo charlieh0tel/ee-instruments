@@ -1,6 +1,7 @@
 """LabJack T7 and T7-Pro data acquisition device, by its registers.
 
     labjack_t7 [--config FILE] [--host HOST] [--serial N] identify
+    labjack_t7 ... status
     labjack_t7 ... read-register NAME...
     labjack_t7 ... write-register NAME VALUE
     labjack_t7 ... configure-ain CHANNEL [--range V] [--resolution N]
@@ -1030,6 +1031,13 @@ def _parsed_value(target: Register, text: str) -> float:
     return int(text, 0)
 
 
+def _status(device: LabJackT7, args: argparse.Namespace) -> None:
+    running = device.read_register(STREAM_ENABLE.name)
+    print(f"stream: {'running' if running else 'stopped'}")
+    for dac in range(DACS):
+        print(f"DAC{dac}: {device.read_register(member('DAC#', dac).name):g} V")
+
+
 def _read_register(device: LabJackT7, args: argparse.Namespace) -> None:
     for name in args.names:
         target = register(name)
@@ -1164,6 +1172,10 @@ def main(argv: list[str] | None = None) -> int:
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="model, serial number and firmware")
     verb.set_defaults(act=cli.print_identity)
+    verb = verbs.add_parser(
+        "status", help="whether a stream runs, and each DAC's volts as set"
+    )
+    verb.set_defaults(act=_status)
     verb = verbs.add_parser("read-register", help="registers by name")
     verb.add_argument("names", nargs="+", metavar="NAME")
     verb.set_defaults(act=_read_register)

@@ -254,3 +254,5 @@ Not tried on the device; sources as given.
   scan 0, since the first pulse may give no scan.
 - `aligned()` over several devices' streams: there is one T7.
 - FIO0 read by the T7: a read makes it an input.
+- The command's `status`: whether a DAC register reads back the volts
+  last written.

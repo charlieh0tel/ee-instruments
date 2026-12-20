@@ -184,6 +184,21 @@ def test_cli_status(
     ]
 
 
+def test_cli_identify(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource, _ = run(monkeypatch, "identify")
+    assert capsys.readouterr().out == resource.idn + "\n"
+
+
+def test_cli_errors(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource, sent = run(monkeypatch, "errors")
+    assert sent == ["SYST:ERR?"]
+    assert capsys.readouterr().out == ""
+
+
 def test_cli_set_takes_si_prefixes(monkeypatch: pytest.MonkeyPatch) -> None:
     _, sent = run(monkeypatch, "set", "p6v", "--voltage", "3300m", "--current", "250m")
     assert sent == ["APPL P6V,3.3,0.25", *CHECKED]

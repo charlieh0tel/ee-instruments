@@ -1543,3 +1543,45 @@ def test_cli_prints_the_error_queue(
     monkeypatch.setattr(KeysightMSO, "open", open_then_queue)
     assert keysight_mso.main(["errors"]) == 0
     assert capsys.readouterr().out == UNDEFINED_HEADER + "\n"
+
+
+def test_cli_status_prints_the_settings_read_back(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeResource()
+    resource.answers |= {
+        ":RSTate?": "STOP",
+        ":TRIGger:MODE?": "EDGE",
+        ":ACQuire:TYPE?": "NORM",
+        ":ACQuire:MODE?": "RTIM",
+        ":TIMebase:MODE?": "MAIN",
+        ":TIMebase:SCALe?": "+2.00E-07",
+        ":TIMebase:POSition?": "-8.10E-07",
+        ":TIMebase:REFerence?": "CENT",
+    }
+    for channel in keysight_mso.CHANNELS:
+        resource.answers |= {
+            f":CHANnel{channel}:SCALe?": "+5.00E-01",
+            f":CHANnel{channel}:OFFSet?": "+0.0E+00",
+            f":CHANnel{channel}:COUPling?": "DC",
+            f":CHANnel{channel}:IMPedance?": "ONEM",
+            f":CHANnel{channel}:BWLimit?": "0",
+            f":CHANnel{channel}:PROBe?": "+1.00E+01",
+            f":CHANnel{channel}:DISPlay?": str(int(channel == 1)),
+        }
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert keysight_mso.main(["status"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:4] == [
+        "run state: STOP",
+        "trigger mode: EDGE",
+        "acquire: type NORMal, mode RTIMe",
+        "timebase: mode MAIN, scale_s 2e-07, position_s -8.1e-07, reference CENTer",
+    ]
+    assert lines[4:] == [
+        f"channel {channel}: scale_v 0.5, offset_v 0.0, coupling DC, impedance"
+        f" ONEMeg, bandwidth_limit False, probe 10.0, display {channel == 1}"
+        for channel in keysight_mso.CHANNELS
+    ]
