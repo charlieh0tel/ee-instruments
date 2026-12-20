@@ -6,6 +6,7 @@
         [--range V] [--offset V] --rate HZ --samples N
         [--trigger N --level V [--slope SLOPE] [--hysteresis V]
          [--position S] [--auto-timeout S]] [--timeout S]
+    analog_discovery_3 ... set|output ... [--channel 1|2]
 
 Sources: the WaveForms SDK Reference Manual, revised March 4, 2026
 (third_party/digilent/dwfsdk.pdf), and the Analog Discovery 3 Datasheet
@@ -117,6 +118,13 @@ run finds them.  `acquire()` resets the scope; a wavegen channel's first
 waveform resets the channel, and `stop_scan_drive()` both channels and
 the DigitalOut instrument.
 
+The command's `set` and `output` are the function generators' verbs
+(ee_instruments.function_generator_cli), of wavegen W`--channel`, by
+default W1; there is no `status`.  `set` sets the waveform and starts
+the output, which runs on after the command; `output off` stops it;
+`output on` is refused, with nothing sent: the library has no waveform
+from a run before to start, and would start the output at 0 V.
+
 The device's AutoConfigure is turned off when it is opened, so a setting
 is sent when the instrument is configured, not each on its own.  Nothing
 is read back after it is set.
@@ -127,7 +135,8 @@ import csv
 import math
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -135,7 +144,12 @@ from typing import Self, TextIO
 
 import numpy as np
 
-from ee_instruments import cli, csv_comments, function_generator
+from ee_instruments import (
+    cli,
+    csv_comments,
+    function_generator,
+    function_generator_cli,
+)
 from ee_instruments.config import SERIAL, Config
 from ee_instruments.dwf import (
     ACQUISITION_SINGLE,
@@ -1028,6 +1042,33 @@ def _acquire(device: AnalogDiscovery3, args: argparse.Namespace) -> None:
             write_csv(out, records)
 
 
+class _CommandWavegen(Wavegen):
+    """A wavegen channel as the command drives it, as the module's
+    docstring says: setting a waveform starts the output; turning it on
+    is refused."""
+
+    def _set_waveform(self, waveform: function_generator.Waveform) -> None:
+        super()._set_waveform(waveform)
+        super().set_output(True)
+
+    def set_output(self, on: bool) -> None:
+        """Raises ValueError, with nothing sent, for on."""
+        if on:
+            raise ValueError(
+                f"W{self.channel}: the library has no waveform from a run"
+                " before; set starts the output"
+            )
+        super().set_output(False)
+
+
+@contextmanager
+def _wavegen(args: argparse.Namespace) -> Iterator[Wavegen]:
+    """The wavegen channel `--channel` of the device opened, as the command
+    drives it."""
+    with from_settings(settings=Config.load(args.config), serial=args.serial) as device:
+        yield _CommandWavegen(device, channel=args.channel)
+
+
 def _on_device(args: argparse.Namespace) -> None:
     """Open the device and do the verb's `act` with it."""
     with from_settings(settings=Config.load(args.config), serial=args.serial) as device:
@@ -1087,6 +1128,9 @@ def main(argv: list[str] | None = None) -> int:
         "--timeout", type=si_number, default=ACQUIRE_TIMEOUT_S, metavar="S"
     )
     verb.set_defaults(run=_on_device, act=_acquire)
+    function_generator_cli.add_verbs(
+        verbs, _wavegen, channels=WAVEGEN_CHANNELS, status=False
+    )
     args = parser.parse_args(arguments(argv))
     args.run(args)
     return 0

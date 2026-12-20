@@ -403,7 +403,8 @@ firmware, the board numbering and the timeouts.
   `--hysteresis V`, by default 50 mV, `--position S`, the record's middle
   after the trigger, `--auto-timeout S`) waits for an edge, up to
   `--timeout S`:
-  `uv run analog_discovery_3 acquire --rate 1M --samples 1000 --trigger 1 --level 1`
+  `uv run analog_discovery_3 acquire --rate 1M --samples 1000 --trigger 1 --level 1`.
+  `set` and `output` drive the wavegen ([below](#function-generators))
 - **labjack_t7** -- a LabJack T7 or T7-Pro by Modbus TCP, by `--host HOST`,
   `--serial N` (found by UDP broadcast) or both (the serial number
   checked); with neither, the settings' `[labjack_t7] host` and `serial`,
@@ -446,10 +447,18 @@ default the first:
 | `status` | none: the waveform read back, and whether the output is on |
 | `output on\|off` | none |
 
-`set` leaves the output on or off.  What a model lacks (a function, a
+`set` leaves the output on or off, but on analog_discovery_3, below,
+starts it.
+What a model lacks (a function, a
 frequency, an amplitude's unit) is refused by its driver before anything
 is sent.
 
+- **analog_discovery_3** -- the wavegen, `set` and `output` of the verbs
+  above, `--channel 1|2` (W1, W2), no `status`.  `set` starts the
+  output, which runs on after the command; `output off` stops it;
+  `output on` is refused (the library has no waveform from a run before):
+  `uv run analog_discovery_3 set sine --load inf --frequency 1k
+  --amplitude 2`
 - **hp_33120a** -- an HP 33120A: `identify`, `errors` and the verbs
   above.  It has no output switch: `output off` holds the output with a
   burst waiting for a trigger, at the offset (a square wave at one of its

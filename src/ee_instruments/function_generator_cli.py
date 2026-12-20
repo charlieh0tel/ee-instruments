@@ -106,8 +106,8 @@ def add_verbs(
     """The core verbs, each with its `run` default, which opens the output
     by `open_output` and acts on it.  With more than one of `channels`,
     each takes `--channel`, by default the first.  `status` False leaves
-    out the status verb, for a generator whose settings do not outlast a
-    command (analog_discovery_3)."""
+    out the status verb, for a generator whose settings a later command
+    cannot read back (analog_discovery_3)."""
     added = []
     verb = verbs.add_parser(
         "set", help="set a waveform; the output stays on or off", epilog=SI_EPILOG

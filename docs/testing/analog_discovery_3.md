@@ -83,6 +83,10 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
   it.  FDwfParamSet 0 alone: the close stopped it.  FDwfDeviceParamSet
   0 alone: an open by the default, 1, stopped it.  So did an open with
   FDwfParamSet 1.
+- The command, W1 to scope channel 1: `set sine --load inf --frequency
+  1k --amplitude 2` returned, and the sine ran on, 0.706 V rms;
+  `output on` was refused; `acquire` read it, 0.706 V rms, and left it
+  running; `output off` stopped it.
 - Opened without a reset, FDwfAnalogOutNode*Get read 0 for the
   amplitude, frequency and function, not what W1 ran; after
   `set_output(False)`, the frequency was right and the amplitude 0, and
