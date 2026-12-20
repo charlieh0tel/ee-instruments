@@ -4,7 +4,7 @@ Instrument:   HEWLETT-PACKARD,4263B,SG40101818,01.06 (*IDN?), options 001,002
 Interface:    GPIB address 17 through an E5810A LAN/GPIB gateway
 Fixture:      0001, B&K Precision TLKB1 Kelvin clip leads (about 1 m)
 Taken:        2026-12-20T01:43:10+00:00 with `hp_4263b calibrate --order los`
-              (ee-instruments e21a38b), cable length 0 m, level 1 V,
+              (ee-instruments e21a38b), cable length 1 m, level 1 V,
               OPEN/SHORT/LOAD, the LOAD standard first
 Standards:    LOAD a 680 ohm resistor, reference 678.496 + j0 ohm (the
               B2901A, 4-wire with its sense where the clips grip, 1 mA,
