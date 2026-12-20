@@ -900,7 +900,7 @@ def test_cli_state_prints_the_settings(
     resource = Fake8753A()
     resource.answers.update({**PRESET_ANSWERS, "S11": "1", "LOGM": "1", "CONT": "1"})
     resource.answers.update({"AVERFACT": "16", "TESS": "1"})
-    cli(monkeypatch, "state", resource=resource)
+    cli(monkeypatch, "status", resource=resource)
     stimulus = StimulusState(
         sweep=Sweep.LINEAR,
         start=300e3,
