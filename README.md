@@ -708,9 +708,12 @@ trigger window is derived, what was verified on the scope) and
   - `cal TYPE` makes a calibration, asking for each standard in turn.
     Set the stimulus and select the kit first: a calibration holds only
     at the stimulus it was made at
-  - `cal-save FILE` and `cal-restore FILE` keep a calibration as JSON;
-    `cal-save`, `dump-state`, `dump-eeprom` and `dump-ram` refuse a file
-    already there
+  - `cal-save FILE` and `cal-restore [FILE]` keep a calibration as JSON,
+    naming the fixture's ID (`--fixture`, by default the settings'
+    `fixture`); `cal-restore` without FILE restores `--calibration`'s or
+    the settings' `calibration`, and refuses a file of another fixture or
+    analyzer.  No other verb restores one.  `cal-save`, `dump-state`,
+    `dump-eeprom` and `dump-ram` refuse a file already there
 
 ### RF power sensors
 

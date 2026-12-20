@@ -2852,7 +2852,11 @@ def _cal(vna: HP8753A, args: argparse.Namespace) -> None:
 
 def _cal_save(vna: HP8753A, args: argparse.Namespace) -> None:
     try:
-        saved = vna.read_calibration(when=datetime.now(UTC), standard=args.standard)
+        saved = vna.read_calibration(
+            when=datetime.now(UTC),
+            standard=args.standard,
+            fixture=cli.fixture(args, section=CONFIG_SECTION),
+        )
     except NotRestorable as error:
         raise SystemExit(f"cal-save: {error}; nothing written") from error
     with args.file.open("x", encoding="ascii") as file:
@@ -2865,8 +2869,13 @@ def _cal_save(vna: HP8753A, args: argparse.Namespace) -> None:
 
 
 def _cal_restore(vna: HP8753A, args: argparse.Namespace) -> None:
-    saved = SavedCalibration.parse(args.file.read_text(encoding="ascii"))
-    vna.restore_calibration(saved, fixture=None, timeout_s=args.timeout)
+    path = cli.required_calibration(args.file, args, section=CONFIG_SECTION)
+    saved = SavedCalibration.parse(path.read_text(encoding="ascii"))
+    vna.restore_calibration(
+        saved,
+        fixture=cli.fixture(args, section=CONFIG_SECTION),
+        timeout_s=args.timeout,
+    )
     print(f"{saved.type} calibration of {saved.when.isoformat()} restored,")
     print(f"correction on, kit then {saved.kit}; now {vna.stimulus()}")
 
@@ -2879,6 +2888,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     cli.add_config_argument(parser)
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
+    cli.add_calibration_arguments(parser, section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the analyzer's IDN? answer")
     verb.set_defaults(act=print_identity)
@@ -3198,9 +3208,15 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser(
         "cal-restore",
         help="set a cal-save file's stimulus, send its calibration and turn"
-        " correction on",
+        " correction on; a file of another fixture or analyzer is refused",
     )
-    verb.add_argument("file", type=Path)
+    verb.add_argument(
+        "file",
+        type=Path,
+        nargs="?",
+        metavar="FILE",
+        help="the file (default: --calibration's, or the settings')",
+    )
     verb.add_argument(
         "--timeout",
         type=si_number,

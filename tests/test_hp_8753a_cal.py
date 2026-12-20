@@ -20,6 +20,7 @@ from ee_instruments import hp_8753a
 from ee_instruments.calibration import CalibrationMismatch
 from ee_instruments.calibration_file import SavedCalibration
 from ee_instruments.calibration_kit import Kit, Standard, StandardType, parse
+from ee_instruments.config import ConfigError
 from ee_instruments.hp_8753a import (
     ARRAY_TIMEOUT_S,
     HP8753A,
@@ -1201,3 +1202,46 @@ def test_cli_cal_restore_refuses_a_file_that_is_not_a_calibration(
     with pytest.raises(ValueError, match="not a file of the format"):
         cli(monkeypatch, "cal-restore", str(file), resource=resource)
     assert resource.written == ["OUTPERRO;", "ESR?;", "CLES;"]
+
+
+def test_cli_cal_save_names_the_fixture(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "cal.json"
+    cli(monkeypatch, "--fixture", "0002", "cal-save", str(file), resource=holding())
+    assert SavedCalibration.parse(file.read_text(encoding="ascii")).fixture == "0002"
+
+
+def test_cli_cal_restore_takes_the_calibration_option(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "cal.json"
+    file.write_text(dataclasses.replace(SAVED, fixture="0002").json(), encoding="ascii")
+    resource = restoring()
+    resource.answers.update(SAVED_ANSWERS)
+    argv = ["--calibration", str(file), "--fixture", "0002", "cal-restore"]
+    cli(monkeypatch, *argv, resource=resource)
+    assert [m for m in resource.written if m in INPUT] == INPUT
+
+
+def test_cli_cal_restore_refuses_another_fixture(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "cal.json"
+    file.write_text(SAVED.json(), encoding="ascii")
+    resource = restoring()
+    with pytest.raises(CalibrationMismatch, match="fixture is None, not '0002'"):
+        cli(
+            monkeypatch,
+            "--fixture",
+            "0002",
+            "cal-restore",
+            str(file),
+            resource=resource,
+        )
+    assert not [m for m in resource.written if m in INPUT]
+
+
+def test_cli_cal_restore_needs_a_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ConfigError, match="no calibration file"):
+        cli(monkeypatch, "cal-restore", resource=restoring())
