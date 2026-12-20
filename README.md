@@ -127,8 +127,8 @@ to check is in `docs/testing/<module>.md`.
   resistance's manual or automatic mode, offset compensation and range, a
   spot measurement of voltage, current and resistance, the arm and
   trigger layers and an acquisition of a count of measurements, a
-  linear or logarithmic, single or double staircase sweep, and a list
-  sweep; command `keysight_b2901a`
+  linear or logarithmic, single or double staircase sweep, a list
+  sweep, and the pulsed source; command `keysight_b2901a`
 - **keysight_mso** -- Keysight InfiniiVision 4000 X-Series oscilloscope, by
   SCPI; command `keysight_mso`
 - **labjack_t7** -- LabJack T7 and T7-Pro data acquisition device, by its

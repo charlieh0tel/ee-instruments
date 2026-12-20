@@ -77,6 +77,10 @@ reference's, B2910-90030, edition 8.
 - `sweep()` of a list, 0.2, 0.4 and 0.3 V, right after the double sweep:
   3 readings, at the levels in turn; `SOURce:LIST:VOLTage?` answered the
   list.
+- `set_pulse()` (no delay, 1 ms wide) and `set_triggered_level()` read
+  back as set; with the pulse, a sweep from 0.25 V to 1 V in 4 points at
+  0.01 PLC, measured 0.5 ms after each trigger, returned 0.250, 0.500,
+  0.750 and 1.000 V, no error.
 
 ## To check
 
@@ -86,6 +90,10 @@ reference's, B2910-90030, edition 8.
 - A list sweep with the sweep's direction DOWN: whether the list heeds
   it (the reference does not say).
 - `NPLC_RANGE` at 50 Hz.
+- A pulsed fixed source's peak and base, measured, and `status` with a
+  pulse set.
+- A pulse width not in 1 us steps: what the SMU sets.
+- The pulsed source's 10 A range.
 - The automatic resistance mode with the output on (its 2.1 V limit),
   and `measure-resistance --auto`.
 - `measure-resistance` into a known resistor, 4-wire and 2-wire, with
