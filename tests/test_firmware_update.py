@@ -254,7 +254,7 @@ def test_main_prints_the_file_the_identity_and_each_stage(
     monkeypatch.setattr(firmware_update, "POLL_S", 0.0)
     path = tmp_path / "fw.upd"
     path.write_bytes(upd())
-    assert firmware_update.main([RESOURCE, str(path)]) == 0
+    assert firmware_update.main(["--resource", RESOURCE, str(path)]) == 0
     assert capsys.readouterr().out.splitlines() == [
         f"{path}: 05.03B for 33511B, 33512B",
         f"was: {IDENTITY}",

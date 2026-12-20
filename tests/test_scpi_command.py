@@ -21,7 +21,7 @@ def resource(monkeypatch: pytest.MonkeyPatch) -> FakeResource:
 def test_identify_prints_the_identity(
     resource: FakeResource, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert scpi_command.main([RESOURCE, "identify"]) == 0
+    assert scpi_command.main(["--resource", RESOURCE, "identify"]) == 0
     assert capsys.readouterr().out == resource.idn + "\n"
 
 
@@ -29,10 +29,15 @@ def test_errors_prints_those_queued(
     resource: FakeResource, capsys: pytest.CaptureFixture[str]
 ) -> None:
     resource.errors.append(UNDEFINED_HEADER)
-    assert scpi_command.main([RESOURCE, "errors"]) == 0
+    assert scpi_command.main(["--resource", RESOURCE, "errors"]) == 0
     assert capsys.readouterr().out == UNDEFINED_HEADER + "\n"
 
 
 def test_a_verb_is_needed(resource: FakeResource) -> None:
     with pytest.raises(SystemExit):
-        scpi_command.main([RESOURCE])
+        scpi_command.main(["--resource", RESOURCE])
+
+
+def test_the_resource_is_needed(resource: FakeResource) -> None:
+    with pytest.raises(SystemExit):
+        scpi_command.main(["identify"])

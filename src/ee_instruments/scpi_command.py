@@ -18,7 +18,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Any SCPI instrument, by the commands every one takes."
     )
-    parser.add_argument("resource", metavar="RESOURCE", help="VISA resource")
+    cli.add_resource_argument(parser, "--resource", section=None)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the *IDN? answer")
     verb.set_defaults(act=print_identity)
