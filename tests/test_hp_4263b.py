@@ -17,6 +17,7 @@ from ee_instruments.hp_4263b import (
     EEPROM_BYTES,
     HP4263B,
     LOAD_REFERENCE_MAX_OHM,
+    STANDARD_PROMPTS,
     TRIGGER_QUERY,
     TRIGGER_SETUP,
     CorrectionMethod,
@@ -31,6 +32,7 @@ from ee_instruments.hp_4263b import (
     check_settings,
     frequencies_hz,
     parse_options,
+    parse_order,
     parse_pair,
     parse_reading,
     settings_commands,
@@ -506,28 +508,90 @@ def test_calibrate_load_at_each_frequency_ends_at_the_last() -> None:
     assert settings[-2:] == ["SOUR:FREQ 1000.0", "SENS:CORR:COLL:METH REFL3"]
 
 
-def test_calibrate_load_first_prompts_for_the_load_before_open_and_short() -> None:
+@pytest.mark.parametrize("letters", ["los", "sol", "lso"])
+def test_calibrate_takes_the_standards_in_order(letters: str) -> None:
     instrument, resource = calibrating_meter()
     prompts: list[str] = []
     start = len(resource.written)
+    order = parse_order(letters)
     saved = instrument.calibrate(
         method=CorrectionMethod.OPEN_SHORT_LOAD,
         prompt=prompts.append,
         when=WHEN,
         load_reference_ohm=complex(12.5177, 0),
         load_frequencies_hz=[1e3],
-        load_first=True,
+        order=order,
     )
-    assert prompts == [
-        "put the LOAD standard on the fixture",
-        "open the fixture",
-        "short the fixture",
+    assert prompts == [STANDARD_PROMPTS[standard] for standard in order]
+    collected = [
+        command
+        for command in sent(resource, start)
+        if command.startswith(f"{COLLECT} ")
     ]
-    commands = sent(resource, start)
-    assert commands.index("SENS:CORR:COLL STAN3") < commands.index(
-        "SENS:CORR:COLL STAN1"
-    )
+    assert collected == [f"{COLLECT} {standard}" for standard in order]
     assert list(saved.load) == [1e3]
+
+
+@pytest.mark.parametrize(
+    ("method", "letters"),
+    [
+        (CorrectionMethod.OPEN_SHORT_LOAD, "os"),
+        (CorrectionMethod.OPEN_SHORT_LOAD, "osll"),
+        (CorrectionMethod.OPEN_SHORT, "osl"),
+        (CorrectionMethod.OPEN_SHORT, "oo"),
+    ],
+)
+def test_calibrate_refuses_an_order_of_other_standards(
+    method: CorrectionMethod, letters: str
+) -> None:
+    instrument, resource = calibrating_meter()
+    load = method is CorrectionMethod.OPEN_SHORT_LOAD
+    start = len(resource.written)
+    with pytest.raises(ValueError, match="once"):
+        instrument.calibrate(
+            method=method,
+            prompt=lambda message: None,
+            when=WHEN,
+            load_reference_ohm=12.5 + 0j if load else None,
+            load_frequencies_hz=[1e3] if load else (),
+            order=parse_order(letters),
+        )
+    assert resource.written[start:] == []
+
+
+@pytest.mark.parametrize(
+    ("text", "order"),
+    [
+        ("los", (Standard.LOAD, Standard.OPEN, Standard.SHORT)),
+        ("SO", (Standard.SHORT, Standard.OPEN)),
+    ],
+)
+def test_parse_order(text: str, order: tuple[Standard, ...]) -> None:
+    assert parse_order(text) == order
+
+
+def test_parse_order_refuses_another_letter() -> None:
+    with pytest.raises(ValueError, match="letters of osl"):
+        parse_order("oxs")
+
+
+def test_cli_calibrate_in_order(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    out = tmp_path / "correction.json"
+    run(
+        monkeypatch,
+        "calibrate",
+        str(out),
+        "--load",
+        "12.5177",
+        "--order",
+        "los",
+        stdin="\n\n\n",
+    )
+    assert capsys.readouterr().err.startswith(STANDARD_PROMPTS[Standard.LOAD])
 
 
 @pytest.mark.parametrize(
