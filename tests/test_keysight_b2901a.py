@@ -7,17 +7,25 @@ from ee_instruments.keysight_b2901a import (
     MAX_SWEEP_POINTS,
     MEASURE,
     MEASUREMENT_SETUP,
+    RANGES,
+    RESET_MEASUREMENT_RANGING,
+    RESET_SOURCE_RANGING,
+    AutoRangeMode,
     Function,
     KeysightB2901A,
     LowTerminal,
     Measurement,
+    MeasurementRanging,
     OffMode,
     OutputSettings,
+    Ranging,
     Source,
     Sweep,
+    measurement_ranging_commands,
     measurements,
     output_settings_commands,
     source_commands,
+    source_ranging_commands,
     sweep_commands,
 )
 from ee_instruments.scpi import ScpiError
@@ -385,3 +393,135 @@ def test_a_low_terminal_refused_with_the_output_on_raises() -> None:
     resource.refused.add(":OUTP:LOW")
     with pytest.raises(ScpiError):
         instrument.set_output_settings(settings=OutputSettings())
+
+
+def test_auto_source_ranging_is_the_lower_limit_then_auto_on() -> None:
+    assert source_ranging_commands(
+        Function.VOLTAGE, RESET_SOURCE_RANGING[Function.VOLTAGE]
+    ) == [":SOUR:VOLT:RANG:AUTO:LLIM 0.2", ":SOUR:VOLT:RANG:AUTO ON"]
+
+
+def test_a_held_source_range_is_sent_after_the_lower_limit() -> None:
+    instrument, resource = smu()
+    sent = sent_by(resource)
+    ranging = Ranging(range=1e-3, auto_lower_limit=1e-6)
+    instrument.set_source_ranging(function=Function.CURRENT, ranging=ranging)
+    assert resource.written[sent:] == [
+        ":SOUR:CURR:RANG:AUTO:LLIM 1e-06",
+        ":SOUR:CURR:RANG 0.001",
+        *CHECKED,
+    ]
+
+
+def test_measurement_ranging_sends_the_mode_and_threshold_first() -> None:
+    ranging = MeasurementRanging(
+        range=0.2,
+        auto_lower_limit=2.0,
+        auto_mode=AutoRangeMode.SPEED,
+        auto_threshold_percent=60.0,
+    )
+    assert measurement_ranging_commands(Function.VOLTAGE, ranging) == [
+        ":SENS:VOLT:RANG:AUTO:MODE SPEed",
+        ":SENS:VOLT:RANG:AUTO:THR 60.0",
+        ":SENS:VOLT:RANG:AUTO:LLIM 2.0",
+        ":SENS:VOLT:RANG 0.2",
+    ]
+
+
+def test_reset_measurement_ranging_is_auto_normal_at_90_percent() -> None:
+    assert measurement_ranging_commands(
+        Function.CURRENT, RESET_MEASUREMENT_RANGING[Function.CURRENT]
+    ) == [
+        ":SENS:CURR:RANG:AUTO:MODE NORMal",
+        ":SENS:CURR:RANG:AUTO:THR 90.0",
+        ":SENS:CURR:RANG:AUTO:LLIM 1e-06",
+        ":SENS:CURR:RANG:AUTO ON",
+    ]
+
+
+@pytest.mark.parametrize("function", list(Function))
+def test_every_range_is_taken(function: Function) -> None:
+    for value in RANGES[function]:
+        source_ranging_commands(function, Ranging(range=value, auto_lower_limit=value))
+        measurement_ranging_commands(
+            function, MeasurementRanging(range=value, auto_lower_limit=value)
+        )
+
+
+@pytest.mark.parametrize(
+    ("function", "range_", "lower", "name"),
+    [
+        (Function.VOLTAGE, 1.0, 0.2, "range 1.0 V"),
+        (Function.VOLTAGE, None, 210.0, "lower limit 210.0 V"),
+        (Function.CURRENT, 1e-8, 1e-6, "range 1e-08 A"),
+        (Function.CURRENT, 10.0, 1e-6, "range 10.0 A"),
+        (Function.CURRENT, None, 2e-3, "lower limit 0.002 A"),
+    ],
+)
+def test_a_range_not_the_smu_s_raises_before_sending(
+    function: Function, range_: float | None, lower: float, name: str
+) -> None:
+    instrument, resource = smu()
+    sent = sent_by(resource)
+    with pytest.raises(ValueError, match=name):
+        instrument.set_source_ranging(
+            function=function, ranging=Ranging(range=range_, auto_lower_limit=lower)
+        )
+    with pytest.raises(ValueError, match=name):
+        instrument.set_measurement_ranging(
+            function=function,
+            ranging=MeasurementRanging(range=range_, auto_lower_limit=lower),
+        )
+    assert resource.written[sent:] == []
+
+
+@pytest.mark.parametrize("threshold", [10.9, 100.1])
+def test_a_threshold_out_of_range_raises(threshold: float) -> None:
+    ranging = MeasurementRanging(
+        range=None, auto_lower_limit=0.2, auto_threshold_percent=threshold
+    )
+    with pytest.raises(ValueError, match="threshold"):
+        measurement_ranging_commands(Function.VOLTAGE, ranging)
+
+
+@pytest.mark.parametrize("threshold", [11.0, 100.0])
+def test_a_threshold_s_ends_are_taken(threshold: float) -> None:
+    ranging = MeasurementRanging(
+        range=None, auto_lower_limit=0.2, auto_threshold_percent=threshold
+    )
+    measurement_ranging_commands(Function.VOLTAGE, ranging)
+
+
+def test_ranging_reads_back_what_was_set() -> None:
+    instrument, resource = smu()
+    held = MeasurementRanging(
+        range=1e-3,
+        auto_lower_limit=1e-7,
+        auto_mode=AutoRangeMode.RESOLUTION,
+        auto_threshold_percent=50.0,
+    )
+    instrument.set_measurement_ranging(function=Function.CURRENT, ranging=held)
+    # The held range turns auto range off.
+    resource.answers[":SENS:CURR:RANG:AUTO?"] = "0"
+    assert instrument.measurement_ranging(function=Function.CURRENT) == held
+    auto = RESET_SOURCE_RANGING[Function.VOLTAGE]
+    instrument.set_source_ranging(function=Function.VOLTAGE, ranging=auto)
+    assert instrument.source_ranging(function=Function.VOLTAGE) == auto
+
+
+def test_a_held_range_is_read_only_with_auto_range_off() -> None:
+    instrument, resource = smu()
+    resource.answers.update(
+        {
+            ":SOUR:VOLT:RANG:AUTO?": "0",
+            ":SOUR:VOLT:RANG?": "+2.00000000E+001",
+            ":SOUR:VOLT:RANG:AUTO:LLIM?": "+2.00000000E-001",
+        }
+    )
+    assert instrument.source_ranging(function=Function.VOLTAGE) == Ranging(
+        range=20.0, auto_lower_limit=0.2
+    )
+    resource.answers[":SOUR:VOLT:RANG:AUTO?"] = "1"
+    sent = sent_by(resource)
+    assert instrument.source_ranging(function=Function.VOLTAGE).range is None
+    assert ":SOUR:VOLT:RANG?" not in resource.written[sent:]
