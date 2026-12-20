@@ -20,6 +20,7 @@ from fake_labjack_t7 import (
     FakeT7,
     float_words,
     stream_packet,
+    uint32_words,
 )
 from fake_modbus import LOOPBACK
 
@@ -254,6 +255,25 @@ def test_a_dac_is_set_while_a_stream_runs(calibrated: FakeT7, t7: LabJackT7) -> 
 def test_write_dac_verb(on_fake: FakeT7) -> None:
     assert main(["--host", "t7", "write-dac", "1", "3.3"]) == 0
     assert on_fake.writes == [(DAC0 + 2, float_words(3.3))]
+
+
+def test_status_verb(on_fake: FakeT7, capsys: pytest.CaptureFixture[str]) -> None:
+    on_fake.set_words(DAC0 + 2, float_words(3.3))
+    assert main(["--host", "t7", "status"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "stream: stopped",
+        "DAC0: 0 V",
+        "DAC1: 3.3 V",
+    ]
+    assert on_fake.writes == []
+
+
+def test_status_verb_says_a_stream_runs(
+    on_fake: FakeT7, capsys: pytest.CaptureFixture[str]
+) -> None:
+    on_fake.set_words(STREAM_ENABLE, uint32_words(1))
+    assert main(["--host", "t7", "status"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "stream: running"
 
 
 # FIO0's address; FIO1's is 1 more.

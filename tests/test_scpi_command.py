@@ -33,6 +33,26 @@ def test_errors_prints_those_queued(
     assert capsys.readouterr().out == UNDEFINED_HEADER + "\n"
 
 
+@pytest.mark.parametrize(
+    ("answer", "printed"),
+    [
+        ("+0", "status byte: 0 (no bit set)"),
+        ("+16", "status byte: 16 (MAV)"),
+        ("+97", "status byte: 97 (bit 0, ESB, MSS)"),
+        ("+140", "status byte: 140 (EAV, QUES, OPER)"),
+    ],
+)
+def test_status_prints_the_status_byte_and_its_bits(
+    resource: FakeResource,
+    capsys: pytest.CaptureFixture[str],
+    answer: str,
+    printed: str,
+) -> None:
+    resource.answers["*STB?"] = answer
+    assert scpi_command.main(["--resource", RESOURCE, "status"]) == 0
+    assert capsys.readouterr().out == printed + "\n"
+
+
 def test_a_verb_is_needed(resource: FakeResource) -> None:
     with pytest.raises(SystemExit):
         scpi_command.main(["--resource", RESOURCE])

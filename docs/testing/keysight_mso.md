@@ -23,3 +23,4 @@ tools with the waveform generator's frames.
 - The CAN FD eye test against real traffic.
 - `prepare_channel()` with an AutoProbe.
 - The tools over USB, or at other rates.
+- The command's `status`.
