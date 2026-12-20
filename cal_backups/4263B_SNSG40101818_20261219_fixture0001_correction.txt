@@ -3,12 +3,15 @@ HP 4263B correction for fixture 0001
 Instrument:   HEWLETT-PACKARD,4263B,SG40101818,01.06 (*IDN?), options 001,002
 Interface:    GPIB address 17 through an E5810A LAN/GPIB gateway
 Fixture:      0001, B&K Precision TLKB1 Kelvin clip leads (about 1 m)
-Taken:        2026-12-20T00:18:06+00:00 with `hp_4263b calibrate`
-              (ee-instruments 3a4deed plus the calibrate verb), cable length
-              0 m, level 1 V, OPEN/SHORT/LOAD
+Taken:        2026-12-20T00:59:16+00:00 with `hp_4263b calibrate
+              --load-first` (ee-instruments 2fc0746), cable length 0 m,
+              level 1 V, OPEN/SHORT/LOAD, the LOAD standard first
 Standards:    OPEN clips apart; SHORT clips clipped together; LOAD a 12.500
-              ohm four-terminal standard, the clips on its force posts,
-              reference 12.5 + j0 ohm, collected at 100 Hz, 120 Hz, 10 kHz,
+              ohm four-terminal standard (two resistors in parallel), the
+              clips on its force posts, reference 12.5177 + j0 ohm (the
+              B2901A, 4-wire at those posts, 1 mA, 10 readings at 10 PLC,
+              sd 0.00019 ohm; 12.5015 at its sense terminals on a
+              34461A), collected at 100 Hz, 120 Hz, 10 kHz,
               20 kHz, 100 kHz, then 1 kHz (the meter keeps 1 kHz)
 File:         4263B_SNSG40101818_20261219_fixture0001_correction.json, the
               format "ee-instruments 4263B correction", version 1:
