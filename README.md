@@ -113,7 +113,8 @@ to check is in `docs/testing/<module>.md`.
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter,
   by SCPI
 - **keysight_b2901a** -- Keysight B2901A source/measure unit, by SCPI: a
-  voltage or current source with its limit, the output, remote sense, the
+  voltage or current source with its limit and whether it is at that
+  limit, the output, remote sense, the
   low terminal and the output's automatic on and off, source and
   measurement ranges and auto range, the integration time, the
   resistance's manual or automatic mode, offset compensation and range, a
