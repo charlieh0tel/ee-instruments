@@ -23,6 +23,14 @@ reference's, B2910-90030, edition 8.
   output on, a change of the low terminal is refused (+211, "Cannot
   switch low sense terminal with output on") and the other settings sent
   with it are taken; the low terminal sent unchanged is taken.
+- `set_source_ranging()` and `set_measurement_ranging()`, the output
+  off: every one of `RANGES`, held and as auto range's lower limit, and
+  a measurement's auto range mode and threshold, read back as set; a
+  held range turns auto range off.  `*RST`'s values (`RESET_*_RANGING`)
+  are what `RANGe:AUTO:LLIMit? DEF` and `RANGe:AUTO:THReshold? DEF`
+  answer.
+- A held 0.2 V measurement range at a 2 V limit, and a 100 uA current
+  measurement range with a 1 mA current source, are taken with no error.
 
 ## To check
 
