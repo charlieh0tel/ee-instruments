@@ -158,7 +158,9 @@ manual's valid characters (p. 11-11) do not include.
   calibration is of the measurement selected when it is begun (p. 5-9),
   so the file's measurement is selected before the CALI command, and
   such a calibration is refused when neither the file nor the caller
-  says what it was made on.
+  says what it was made on.  A file of another fixture than the one
+  asked for, or another analyzer (its IDN? answer), is refused
+  (`CalibrationMismatch`) before anything is set.
 - `set_transform()` is Option 010's transform to the time domain
   (chapter 8; appendix A, SYSTEM, Transform): the mode (BANDPASS,
   LOWPIMPU or LOWPSTEP), the window (WINDMINI, WINDNORM, WINDMAXI, or
@@ -224,6 +226,7 @@ from typing import Self
 import pyvisa
 
 from ee_instruments import cli, memory_dump
+from ee_instruments.calibration import CalibrationMismatch, check_fixture
 from ee_instruments.calibration_file import SavedCalibration
 from ee_instruments.calibration_kit import Kit, StandardType
 from ee_instruments.calibration_kit import parse as parse_kit
@@ -2258,13 +2261,18 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         return self._selected(CALIBRATIONS)
 
     def read_calibration(
-        self, *, when: datetime, standard: ResponseStandard | None = None
+        self,
+        *,
+        when: datetime,
+        standard: ResponseStandard | None = None,
+        fixture: str | None = None,
     ) -> SavedCalibration:
         """The active channel's calibration of the measurement selected:
         its type, that measurement, the stimulus, the kit selected and
         its error coefficient arrays, read in ASCII (`FORM4;OUTPCALCnn;`,
         table 11-3).  `standard` is what a response calibration measured,
-        which the analyzer does not say.  Raises RuntimeError with
+        which the analyzer does not say; `fixture` the ID of the fixture
+        it was made with.  Raises RuntimeError with
         correction off: the stimulus may then not be the calibration's
         (p. 5-9); ValueError, before an array is read, for a standard
         given for a calibration that is not a response one; NotRestorable,
@@ -2299,6 +2307,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             arrays=tuple(arrays),
             measurement=measurement,
             standard=None if standard is None else standard.value,
+            fixture=fixture,
         )
 
     def _send_arrays(self, messages: Sequence[str]) -> None:
@@ -2324,6 +2333,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         self,
         saved: SavedCalibration,
         *,
+        fixture: str | None,
         timeout_s: float,
     ) -> None:
         """Give the active channel a calibration read earlier (appendix B,
@@ -2342,7 +2352,10 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         a CalibrationType, a number of arrays that
         is not the type's, a
         stimulus the analyzer does not take, arrays not of its number of
-        points, or a number not finite; RuntimeError for a type that takes
+        points, or a number not finite; CalibrationMismatch, before
+        anything is set, for a file of another fixture than `fixture`, if
+        that is given, or of another analyzer (its IDN? answer);
+        RuntimeError for a type that takes
         an S-parameter test set with none; SettingsMismatch if the
         analyzer does not then have the number of points, or correction is
         not on at the end; TimeoutError as _send_arrays() does."""
@@ -2369,6 +2382,12 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         messages = _coefficient_messages(saved.arrays)
         if not timeout_s > 0:
             raise ValueError(f"a timeout of {timeout_s} s: not positive")
+        check_fixture(saved=saved.fixture, asked=fixture)
+        if (identity := self.identity()) != saved.identity:
+            raise CalibrationMismatch(
+                f"{self.resource_name}: identity {identity!r}, the file's"
+                f" {saved.identity!r}"
+            )
         if calibration in NEED_TEST_SET and not self.test_set():
             raise RuntimeError(
                 f"{self.resource_name}: {calibration} takes an S-parameter test set"
@@ -2847,7 +2866,7 @@ def _cal_save(vna: HP8753A, args: argparse.Namespace) -> None:
 
 def _cal_restore(vna: HP8753A, args: argparse.Namespace) -> None:
     saved = SavedCalibration.parse(args.file.read_text(encoding="ascii"))
-    vna.restore_calibration(saved, timeout_s=args.timeout)
+    vna.restore_calibration(saved, fixture=None, timeout_s=args.timeout)
     print(f"{saved.type} calibration of {saved.when.isoformat()} restored,")
     print(f"correction on, kit then {saved.kit}; now {vna.stimulus()}")
 

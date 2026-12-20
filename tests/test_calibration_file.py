@@ -37,7 +37,7 @@ def test_a_file_says_what_it_is_and_holds_each_array_as_pairs() -> None:
     file = json.loads(SAVED.json())
     assert file == {
         "format": FORMAT,
-        "version": 2,
+        "version": 3,
         "revision": provenance.revision(),
         "identity": "HEWLETT PACKARD,8753A,0,1.01",
         "date": "2026-12-03T09:30:00+00:00",
@@ -45,6 +45,7 @@ def test_a_file_says_what_it_is_and_holds_each_array_as_pairs() -> None:
         "kit": "n50",
         "measurement": "S11",
         "standard": None,
+        "fixture": None,
         "stimulus": {
             "sweep": "linear",
             "start": 1e6,
@@ -86,6 +87,11 @@ def test_a_response_calibrations_standard_reads_back() -> None:
     assert SavedCalibration.parse(saved.json()) == saved
 
 
+def test_a_fixture_reads_back() -> None:
+    saved = dataclasses.replace(SAVED, fixture="0001")
+    assert SavedCalibration.parse(saved.json()) == saved
+
+
 def changed(path: tuple[str, ...], value: Any) -> str:
     """SAVED's file with one value changed, or removed if `value` is
     None."""
@@ -105,14 +111,16 @@ def changed(path: tuple[str, ...], value: Any) -> str:
     [
         (("format",), "something else", "not a file of the format"),
         (("format",), None, "not a file of the format"),
-        (("version",), 3, "version 3: not 2"),
-        (("version",), 1, "version 1: not 2"),
-        (("version",), True, "version True: not 2"),
+        (("version",), 2, "version 2: not 3"),
+        (("version",), 4, "version 4: not 3"),
+        (("version",), True, "version True: not 3"),
         (("measurement",), None, "measurement is not a string"),
         (("measurement",), 21, "measurement is not a string"),
         (("measurement",), "S31", "measurement: 'S31' is not a valid Measurement"),
         (("standard",), None, "standard is missing"),
         (("standard",), 1, "standard is not a string or null"),
+        (("fixture",), None, "fixture is missing"),
+        (("fixture",), 1, "fixture is not a string or null"),
         (("identity",), 8753, "identity is not a string"),
         (("date",), "yesterday", "date: "),
         (("date",), None, "date is not a string"),

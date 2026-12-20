@@ -18,6 +18,8 @@ The file is JSON, an object of:
     standard    what a response calibration measured, as the driver names
                 it, or null: no analyzer is asked, so whoever saves the
                 file says
+    fixture     the ID of the fixture it was made with, as "0001", or
+                null: whoever saves the file says
     stimulus    the sweep the calibration was made at: sweep, start, stop,
                 points, power_dbm, if_bandwidth_hz, sweep_time_s
     arrays      the error coefficient arrays by number, "01" first, each a
@@ -36,7 +38,7 @@ from ee_instruments.network_analyzer import Measurement, StimulusState, Sweep
 
 FORMAT = "ee-instruments network analyzer calibration"
 # The version written and read.
-VERSION = 2
+VERSION = 3
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -55,6 +57,8 @@ class SavedCalibration:
     measurement: Measurement
     # What a response calibration measured, as the driver names it.
     standard: str | None = None
+    # The ID of the fixture it was made with.
+    fixture: str | None = None
 
     def json(self) -> str:
         """The file's text, an array a line."""
@@ -66,6 +70,7 @@ class SavedCalibration:
             "kit": self.kit,
             "measurement": self.measurement,
             "standard": self.standard,
+            "fixture": self.fixture,
             "stimulus": {**asdict(self.stimulus), "sweep": str(self.stimulus.sweep)},
         }
         arrays = ",\n".join(
@@ -89,6 +94,9 @@ class SavedCalibration:
         if "standard" not in file:
             raise ValueError("standard is missing")
         standard = json_fields.optional_string(file, "standard")
+        if "fixture" not in file:
+            raise ValueError("fixture is missing")
+        fixture = json_fields.optional_string(file, "fixture")
         name = json_fields.string(file, "measurement")
         try:
             measurement = Measurement(name)
@@ -104,6 +112,7 @@ class SavedCalibration:
             arrays=_arrays(file.get("arrays")),
             measurement=measurement,
             standard=standard,
+            fixture=fixture,
         )
 
 

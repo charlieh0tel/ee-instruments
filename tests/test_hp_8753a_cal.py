@@ -17,6 +17,7 @@ from test_calibration_kit import KIT
 from test_hp_8753a import CHECKED, PRESET_ANSWERS, analyzer, cli, sent
 
 from ee_instruments import hp_8753a
+from ee_instruments.calibration import CalibrationMismatch
 from ee_instruments.calibration_file import SavedCalibration
 from ee_instruments.calibration_kit import Kit, Standard, StandardType, parse
 from ee_instruments.hp_8753a import (
@@ -823,6 +824,7 @@ def restoring() -> Fake8753A:
     correction on."""
     resource = Fake8753A()
     resource.answers["POIN"] = "3"
+    resource.answers["IDN"] = SAVED.identity
     resource.effects["SAVC"] = {"CORR": "1"}
     return resource
 
@@ -906,8 +908,9 @@ def test_restore_calibration_sets_the_stimulus_sends_the_arrays_and_corrects() -
     resource = restoring()
     vna = opened(resource)
     since = len(resource.written)
-    vna.restore_calibration(SAVED, timeout_s=30.0)
+    vna.restore_calibration(SAVED, fixture=None, timeout_s=30.0)
     assert sent(resource, since) == [
+        "IDN?;",
         "LINFREQ;",
         "POIN 3;",
         "IFBW 3000;",
@@ -935,13 +938,41 @@ def test_restore_calibration_sets_the_stimulus_sends_the_arrays_and_corrects() -
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
 
 
+def test_restore_calibration_refuses_another_fixture_before_sending() -> None:
+    resource = restoring()
+    vna = opened(resource)
+    since = len(resource.written)
+    with pytest.raises(CalibrationMismatch, match="fixture is None, not '0001'"):
+        vna.restore_calibration(SAVED, fixture="0001", timeout_s=30.0)
+    assert resource.written[since:] == []
+
+
+def test_restore_calibration_of_the_fixture_asked_for_is_restored() -> None:
+    resource = restoring()
+    saved = dataclasses.replace(SAVED, fixture="0001")
+    opened(resource).restore_calibration(saved, fixture="0001", timeout_s=30.0)
+    assert [m for m in resource.written if m in INPUT] == INPUT
+
+
+def test_restore_calibration_refuses_another_analyzer_before_setting() -> None:
+    resource = restoring()
+    resource.answers["IDN"] = "HEWLETT PACKARD,8753A,0,2.00"
+    vna = opened(resource)
+    since = len(resource.written)
+    with pytest.raises(
+        CalibrationMismatch, match="identity 'HEWLETT PACKARD,8753A,0,2.00'"
+    ):
+        vna.restore_calibration(SAVED, fixture=None, timeout_s=30.0)
+    assert [m for m in resource.written[since:] if "?" not in m] == []
+
+
 def test_an_array_the_analyzer_does_not_take_times_out_and_is_cleared() -> None:
     resource = restoring()
     resource.stalled.add(INPUT[3])
     vna = opened(resource)
     clears = resource.clears
     with pytest.raises(TimeoutError, match="INPUCALC02: array not taken in 60.0 s"):
-        vna.restore_calibration(SAVED, timeout_s=30.0)
+        vna.restore_calibration(SAVED, fixture=None, timeout_s=30.0)
     assert resource.clears == clears + 1
     assert resource.written[-1] == INPUT[3]
     assert resource.timeout == HP8753A.TIMEOUT_S * 1000
@@ -951,7 +982,7 @@ def test_a_read_calibration_restores_as_it_was_read() -> None:
     read = opened(holding()).read_calibration(when=SAVED.when)
     resource = restoring()
     opened(resource).restore_calibration(
-        SavedCalibration.parse(read.json()), timeout_s=30.0
+        SavedCalibration.parse(read.json()), fixture=None, timeout_s=30.0
     )
     assert [m for m in resource.written if m in INPUT] == INPUT
 
@@ -971,14 +1002,14 @@ RESPONSE = restored(
 
 def test_a_response_calibration_is_restored_on_the_measurement_it_was_made_on() -> None:
     resource = restoring()
-    opened(resource).restore_calibration(RESPONSE, timeout_s=30.0)
+    opened(resource).restore_calibration(RESPONSE, fixture=None, timeout_s=30.0)
     assert resource.written.index("S21;") < resource.written.index("CALIRESP;")
     assert resource.measurement == "S21"
 
 
 def test_a_calibration_that_selects_its_own_measurement_has_it_selected_too() -> None:
     resource = restoring()
-    opened(resource).restore_calibration(SAVED, timeout_s=30.0)
+    opened(resource).restore_calibration(SAVED, fixture=None, timeout_s=30.0)
     assert resource.written.index("S11;") < resource.written.index("CALIS111;")
 
 
@@ -1036,7 +1067,7 @@ def test_a_calibration_the_analyzer_cannot_take_raises_before_sending(
     vna = opened(resource)
     since = len(resource.written)
     with pytest.raises(ValueError, match=match):
-        vna.restore_calibration(saved, timeout_s=30.0)
+        vna.restore_calibration(saved, fixture=None, timeout_s=30.0)
     assert sent(resource, since) == []
 
 
@@ -1045,7 +1076,7 @@ def test_restoring_with_a_timeout_that_is_not_positive_raises() -> None:
     vna = opened(resource)
     since = len(resource.written)
     with pytest.raises(ValueError, match="not positive"):
-        vna.restore_calibration(SAVED, timeout_s=0.0)
+        vna.restore_calibration(SAVED, fixture=None, timeout_s=0.0)
     assert sent(resource, since) == []
 
 
@@ -1054,10 +1085,12 @@ def test_a_reverse_calibration_is_not_restored_without_a_test_set() -> None:
     vna = opened(resource)
     since = len(resource.written)
     with pytest.raises(RuntimeError, match="s22-1-port takes an S-parameter test set"):
-        vna.restore_calibration(restored(type="s22-1-port"), timeout_s=30.0)
-    assert sent(resource, since) == ["TESS?;"]
+        vna.restore_calibration(
+            restored(type="s22-1-port"), fixture=None, timeout_s=30.0
+        )
+    assert sent(resource, since) == ["IDN?;", "TESS?;"]
     resource.answers["TESS"] = "1"
-    vna.restore_calibration(restored(type="s22-1-port"), timeout_s=30.0)
+    vna.restore_calibration(restored(type="s22-1-port"), fixture=None, timeout_s=30.0)
     assert "CALIS221;" in resource.written
 
 
@@ -1065,7 +1098,7 @@ def test_an_analyzer_without_the_points_is_sent_no_arrays() -> None:
     resource = restoring()
     resource.answers["POIN"] = "201"
     with pytest.raises(SettingsMismatch, match="POIN: expected 3, read 201"):
-        opened(resource).restore_calibration(SAVED, timeout_s=30.0)
+        opened(resource).restore_calibration(SAVED, fixture=None, timeout_s=30.0)
     assert "CALIS111;" not in resource.written
 
 
@@ -1073,7 +1106,7 @@ def test_coefficients_the_analyzer_refuses_raise() -> None:
     resource = restoring()
     resource.unknown.add("INPUCALC02")
     with pytest.raises(InstrumentError, match="SYNTAX ERROR"):
-        opened(resource).restore_calibration(SAVED, timeout_s=30.0)
+        opened(resource).restore_calibration(SAVED, fixture=None, timeout_s=30.0)
     assert "OPC?;SAVC;" not in resource.written
 
 
@@ -1081,7 +1114,7 @@ def test_a_restore_that_leaves_correction_off_raises() -> None:
     resource = restoring()
     resource.effects.clear()
     with pytest.raises(SettingsMismatch, match="CORR: expected True, read False"):
-        opened(resource).restore_calibration(SAVED, timeout_s=30.0)
+        opened(resource).restore_calibration(SAVED, fixture=None, timeout_s=30.0)
 
 
 def test_a_restore_that_does_not_finish_times_out_and_settles() -> None:
@@ -1090,7 +1123,7 @@ def test_a_restore_that_does_not_finish_times_out_and_settles() -> None:
     vna = opened(resource)
     clears = resource.clears
     with pytest.raises(TimeoutError, match="SAVC"):
-        vna.restore_calibration(SAVED, timeout_s=30.0)
+        vna.restore_calibration(SAVED, fixture=None, timeout_s=30.0)
     assert resource.clears == clears + 1
 
 
