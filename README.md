@@ -105,8 +105,9 @@ to check is in `docs/testing/<module>.md`.
   open/short/load correction, taken with prompts and written to a file
   naming the fixture and its cable length, and checked against the meter
   and turned on from one at that cable length, which it sets, by default
-  the settings' before measuring or turning correction on, and a dump of
-  the calibration EEPROM; command `hp_4263b`
+  the settings' before measuring or turning correction on, another cable
+  length refused while one is named, and a dump of the calibration
+  EEPROM; command `hp_4263b`
 - **hp_5334** -- HP 5334A and 5334B counters, by HP-IB program codes; command
   `hp_5334`
 - **hp_8753a** -- HP 8753A vector network analyzer, by its HP-IB mnemonics;

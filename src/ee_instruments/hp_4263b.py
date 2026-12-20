@@ -91,7 +91,8 @@ The command `hp_4263b [--config FILE] [--resource RESOURCE]
     errors         the errors queued
     status         the settings, the options and the correction's state
     set            set the measurement's settings given; the others are
-                   left as the meter has them
+                   left as the meter has them, and a cable length not the
+                   correction file's, with one named, is refused
     measure        restore the correction file, if one is named, then
                    trigger readings and print them
     correction     turn correction off, or on: with a correction file
@@ -107,7 +108,7 @@ the fixture, `--fixture`'s, else the settings' `[hp_4263b] fixture`.  To
 restore one is `restore_correction()`, which a file of another fixture,
 meter or setup, or whose data the meter lacks, fails.  With one named,
 `measure`, `cal-restore` and `correction on` restore it, setting its
-cable length.
+cable length, and `set --cable` refuses another length.
 
 The EEPROM, an AT28HC64B on the CPU's odd bytes at EEPROM_ADDRESS, holds
 the model, serial number, calibration date, options and calibration
@@ -1005,7 +1006,20 @@ def _changes(args: argparse.Namespace) -> SettingsChange:
 
 
 def _set(meter: HP4263B, args: argparse.Namespace) -> None:
-    meter.change_settings(**_changes(args))
+    """A cable length not the correction file's, with one named, is
+    refused before anything is set: the file's is the fixture's."""
+    changes = _changes(args)
+    if (
+        "cable_length_m" in changes
+        and (path := cli.calibration(None, args, section=CONFIG_SECTION))
+        and (saved := _load(path)).cable_length_m != changes["cable_length_m"]
+    ):
+        raise CalibrationMismatch(
+            f"cable length {changes['cable_length_m']} m: {path}, the correction"
+            f" of fixture {saved.fixture}, is at {saved.cable_length_m} m; give"
+            " --no-calibration to set another"
+        )
+    meter.change_settings(**changes)
     print(meter.settings())
 
 
@@ -1033,12 +1047,17 @@ def _correction(meter: HP4263B, args: argparse.Namespace) -> None:
     meter.set_correction(on=on)
 
 
-def _restore(meter: HP4263B, path: Path, args: argparse.Namespace) -> str:
-    """Restore the correction file `path`; what was restored, a line."""
+def _load(path: Path) -> SavedCorrection:
+    """The correction file `path`.  Raises ValueError for one that is not."""
     try:
-        saved = SavedCorrection.parse(path.read_text(encoding="ascii"))
+        return SavedCorrection.parse(path.read_text(encoding="ascii"))
     except ValueError as error:
         raise ValueError(f"{path}: not a correction file") from error
+
+
+def _restore(meter: HP4263B, path: Path, args: argparse.Namespace) -> str:
+    """Restore the correction file `path`; what was restored, a line."""
+    saved = _load(path)
     try:
         method = meter.restore_correction(
             saved=saved, fixture=cli.fixture(args, section=CONFIG_SECTION)
@@ -1158,7 +1177,8 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         choices=CABLE_LENGTHS_M,
         metavar="M",
-        help=f"cable length, m: one of {CABLE_LENGTHS_M}",
+        help=f"cable length, m: one of {CABLE_LENGTHS_M}; with a correction"
+        " file named, its own",
     )
     verb.set_defaults(act=_set)
     verb = verbs.add_parser(
