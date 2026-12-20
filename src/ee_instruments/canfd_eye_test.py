@@ -1,7 +1,7 @@
 """Run a CAN FD eye-diagram mask test on a Keysight InfiniiVision 3000T/4000X.
 
-Generates the mask for any bit rates and, with --scope, loads it and runs the
-test.
+Generates the mask for any bit rates and, with --resource, loads it on the
+scope and runs the test.
 
 Reproduces the structure of Keysight's published CAN-FD(L-H|H-L) 500k-xMbps.msk
 files (app note 5992-0437EN, "CAN FD Eye-Diagram Mask Testing",
@@ -30,18 +30,19 @@ and copied unchanged.
 Keysight only publishes masks for 500k / 4-10M, but firmware 07.60 on an
 MSO-X 4054A accepts other sequencer rates (2M ok; nonsense values get -222).
 
---scope also loads the mask onto a scope over VISA: mask test off (exiting any
-running eye test), Default Setup (`*RST`; --no-reset to skip), every channel
-but --channel off, then the mask, which `load_mask()` sends without its TSEQ
-line; that is sent on its own, only with --start.
+--resource RESOURCE, the scope's VISA resource, also loads the mask onto
+the scope: mask test off (exiting any running eye test), Default Setup
+(`*RST`; --no-reset to skip), every channel but --channel off, then the
+mask, which `load_mask()` sends without its TSEQ line; that is sent on its
+own, only with --start.
 
 Examples:
   canfd_eye_test.py 1M 2M
   canfd_eye_test.py 500k 5M --polarity L-H -o masks/
   canfd_eye_test.py 1M 2M --polarity L-H \\
-      --scope TCPIP::scope.example::5025::SOCKET --start
+      --resource TCPIP::scope.example::5025::SOCKET --start
   canfd_eye_test.py 1M 2M --polarity H-L \\
-      --scope TCPIP::scope.example::5025::SOCKET --collect   # ^C ends
+      --resource TCPIP::scope.example::5025::SOCKET --collect   # ^C ends
   canfd_eye_test.py --verify .      # regenerate Keysight's files and compare
 """
 
@@ -396,7 +397,7 @@ def main() -> int:
         "--polarity",
         choices=[*POLARITIES, "both"],
         help="L-H = dominant low, H-L = dominant high (default: L-H with "
-        "--scope, else both)",
+        "--resource, else both)",
     )
     ap.add_argument(
         "--sp-min",
@@ -433,22 +434,20 @@ def main() -> int:
         f"(default {GLITCH_LEVEL:g})",
     )
     ap.add_argument("-o", "--outdir", default=".", help="output directory")
-    ap.add_argument(
-        "--scope",
-        metavar="RESOURCE",
-        help="also load the mask onto a scope (VISA resource)",
+    cli.add_resource_argument(
+        ap, "--resource", section=None, whose="the scope", optional=True
     )
     add_input_arguments(ap)
     ap.add_argument(
         "--no-reset",
         dest="reset",
         action="store_false",
-        help="with --scope, skip the Default Setup (*RST) done before loading",
+        help="with --resource, skip the Default Setup (*RST) done before loading",
     )
     ap.add_argument(
         "--start",
         action="store_true",
-        help="with --scope, also start the eye test; needs CAN FD traffic present",
+        help="with --resource, also start the eye test; needs CAN FD traffic present",
     )
     ap.add_argument(
         "--collect",
@@ -456,7 +455,7 @@ def main() -> int:
         type=si_number,
         const=math.inf,
         metavar="SECONDS",
-        help="with --scope: start the eye test, print stats for SECONDS (no "
+        help="with --resource: start the eye test, print stats for SECONDS (no "
         "value: until Ctrl-C), then save stats CSV and screenshot PNG",
     )
     ap.add_argument(
@@ -502,17 +501,17 @@ def main() -> int:
             )
         )
     if args.polarity is None:
-        args.polarity = "L-H" if args.scope else "both"
-    if args.scope and args.polarity == "both":
-        ap.error("--scope needs --polarity L-H or H-L")
+        args.polarity = "L-H" if args.resource else "both"
+    if args.resource and args.polarity == "both":
+        ap.error("--resource needs --polarity L-H or H-L")
     if args.collect is not None:
-        if not args.scope:
-            ap.error("--collect needs --scope")
+        if not args.resource:
+            ap.error("--collect needs --resource")
         if args.collect <= 0 or args.interval <= 0:
             ap.error("--collect and --interval must be positive")
         args.start = True
-    if args.start and not args.scope:
-        ap.error("--start needs --scope")
+    if args.start and not args.resource:
+        ap.error("--start needs --resource")
     if args.probe <= 0:
         ap.error("--probe must be positive")
 
@@ -530,9 +529,9 @@ def main() -> int:
         + (" (--window)" if window else "")
         + ("" if args.level == GLITCH_LEVEL else f", level {args.level:g} V")
     )
-    if args.scope:
+    if args.resource:
         upload(
-            args.scope,
+            args.resource,
             text,
             args.channel,
             args.impedance,

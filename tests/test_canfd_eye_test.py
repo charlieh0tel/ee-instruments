@@ -215,6 +215,33 @@ def test_main_writes_the_masks_for_a_clear_window(
     ]
 
 
+def test_main_loads_one_mask_on_the_scope_given(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    loaded: list[str] = []
+    monkeypatch.setattr(
+        canfd_eye_test, "upload", lambda resource, *args: loaded.append(resource)
+    )
+    arguments = ("1M", "2M", "-o", str(tmp_path))
+    assert (
+        run_main(monkeypatch, *arguments, "--resource", "TCPIP::s::5025::SOCKET") == 0
+    )
+    assert loaded == ["TCPIP::s::5025::SOCKET"]
+    assert [path.name for path in tmp_path.iterdir()] == ["CAN-FD(L-H) 1M-2Mbps.msk"]
+
+
+@pytest.mark.parametrize("option", ["--start", "--collect"])
+def test_main_refuses_a_scope_option_without_the_scope(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    option: str,
+) -> None:
+    with pytest.raises(SystemExit):
+        run_main(monkeypatch, "1M", "2M", option, "-o", str(tmp_path))
+    assert f"{option} needs --resource" in capsys.readouterr().err
+
+
 def test_save_run_writes_the_rows_before_the_screenshot(tmp_path: Path) -> None:
     def unanswered() -> bytes:
         raise TimeoutError(":DISP:DATA?")

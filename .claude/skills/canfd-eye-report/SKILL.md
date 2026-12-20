@@ -85,7 +85,7 @@ running eye test is turned off over SCPI. So:
    safety), but stop at the first timeout.
 
 3. **Run the test.**
-   `uv run canfd_eye_test 1M 2M --sp-min 70 --sp-max 80 --dsp 75 --window LO-HI --level L -o <outdir> --scope RESOURCE --collect <seconds>`
+   `uv run canfd_eye_test 1M 2M --sp-min 70 --sp-max 80 --dsp 75 --window LO-HI --level L -o <outdir> --resource RESOURCE --collect <seconds>`
    Use a Bash timeout of the duration plus 120 s; for runs longer than about
    8 minutes run it in the background and wait for it. The tool prints the
    `.csv` and `.png` paths it saved; use those. If it reports "nothing

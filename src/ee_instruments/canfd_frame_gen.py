@@ -35,15 +35,15 @@ should count them all as spec errors and none as good frames.
 Loopback eye test, in this order: canfd_eye_test's `*RST` would stop the
 wavegen, and `*RST` during a running eye test has wedged the scope.
   R=TCPIP::scope.example::5025::SOCKET
-  canfd_frame_gen.py 1M 2M --sp 75 --dsp 75 --polarity H-L --scope $R
+  canfd_frame_gen.py 1M 2M --sp 75 --dsp 75 --polarity H-L --resource $R
   canfd_eye_test.py 1M 2M --sp-min 70 --sp-max 80 --dsp 75 --polarity H-L \\
-      --scope $R --no-reset --impedance 1M --probe 1 --start
-  canfd_frame_gen.py 1M 2M --off --scope $R
+      --resource $R --no-reset --impedance 1M --probe 1 --start
+  canfd_frame_gen.py 1M 2M --off --resource $R
 
-Other examples: canfd_frame_gen.py 1M 2M --dip 1 --scope
-TCPIP::scope.example::5025::SOCKET canfd_frame_gen.py 1M 2M --off
---scope TCPIP::scope.example::5025::SOCKET canfd_frame_gen.py 1M
-2M          # just print the frame
+Other examples:
+  canfd_frame_gen.py 1M 2M --dip 1 --resource TCPIP::scope.example::5025::SOCKET
+  canfd_frame_gen.py 1M 2M --off --resource TCPIP::scope.example::5025::SOCKET
+  canfd_frame_gen.py 1M 2M          # just print the frame
 """
 
 import argparse
@@ -371,11 +371,13 @@ def main() -> int:
         "keys id, payload, sp, dsp, brs, edge, rise, dominant, esi (0/1); "
         "missing keys come from the options above",
     )
-    ap.add_argument("--scope", metavar="RESOURCE", help="play it on this scope")
+    cli.add_resource_argument(
+        ap, "--resource", section=None, whose="the scope", optional=True
+    )
     ap.add_argument(
         "--off",
         action="store_true",
-        help="with --scope, stop any running eye test, then turn the wavegen off",
+        help="with --resource, stop any running eye test, then turn the wavegen off",
     )
     args = ap.parse_args(arguments())
 
@@ -383,13 +385,13 @@ def main() -> int:
         ap.error("--id must be 11 bits")
     if not (0 < args.sp < 100 and 0 < args.dsp < 100):
         ap.error("sample points must be between 0 and 100 %")
-    if args.off and not args.scope:
-        ap.error("--off needs --scope")
+    if args.off and not args.resource:
+        ap.error("--off needs --resource")
     if len(args.dip_at) != 2 or not 0 <= args.dip_at[0] < args.dip_at[1] <= 100:
         ap.error("--dip-at needs A-B with 0 <= A < B <= 100")
 
     if args.off:
-        with KeysightMSO.at(args.scope) as scope:
+        with KeysightMSO.at(args.resource) as scope:
             # Eye test off first, as canfd_eye_test does before its *RST.
             scope.stop_mask_test()
             scope.wgen_off()
@@ -476,15 +478,15 @@ def main() -> int:
             f"{PS_PER_S / (len(values) * period):.2f} Hz, full scale {full_v:g} V"
         )
 
-    if args.scope:
+    if args.resource:
         sign = dominant_sign(args.polarity)
         if sign < 0:
             values = [-v for v in values]
         low, high = sorted((0.0, sign * full_v))
         frequency = PS_PER_S / (len(values) * period)
-        with KeysightMSO.at(args.scope) as scope:
+        with KeysightMSO.at(args.resource) as scope:
             scope.wgen_arb(values, frequency=frequency, low=low, high=high)
-        print(f"playing on {args.scope} at {frequency:.2f} Hz")
+        print(f"playing on {args.resource} at {frequency:.2f} Hz")
     return 0
 
 
