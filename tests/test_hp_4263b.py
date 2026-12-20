@@ -877,10 +877,10 @@ def test_restore_correction_refuses_a_file_without_a_fixture_asked_one() -> None
 def test_restore_correction_refuses_other_options_before_setting() -> None:
     saved = record()
     instrument, resource = holding(saved)
-    resource.answers["*OPT?"] = "001"
+    resource.answers["*OPT?"] = "001,002"
     start = len(resource.written)
     with pytest.raises(
-        CalibrationMismatch, match=r"options \('001',\), the file's \('001', '002'\)"
+        CalibrationMismatch, match=r"options \('001', '002'\), the file's \('001',\)"
     ):
         instrument.restore_correction(saved=saved, fixture=None)
     assert not [c for c in resource.written[start:] if "?" not in c]
@@ -945,11 +945,11 @@ def test_restore_correction_refuses_other_data_and_sets_the_method_back() -> Non
     saved = record()
     instrument, resource = holding(saved, method="REFL3")
     _, answers = resource.depends["SENS:CORR:DATA? STAN2"]
-    answers[frequency_answer(20e3)] = pair_answer(0j)
+    answers[frequency_answer(10e3)] = pair_answer(0j)
     resource.answers["SENS:CORR:DATA? STAN3"] = pair_answer(12.5 + 0j)
     start = len(resource.written)
     with pytest.raises(
-        CalibrationMismatch, match=r"SHORT differs at 20000.0 Hz; LOAD is \(12.5\+0j\)"
+        CalibrationMismatch, match=r"SHORT differs at 10000.0 Hz; LOAD is \(12.5\+0j\)"
     ) as raised:
         instrument.restore_correction(saved=saved, fixture=None)
     assert "OPEN" not in str(raised.value)
