@@ -74,17 +74,26 @@ and correction on.
 Not here: the comparator, DC bias, the contact check, averaging, the
 trigger delay, the level monitor and the data buffers.
 
-The command `hp_4263b [--config FILE] [--resource RESOURCE] VERB`:
+The command `hp_4263b [--config FILE] [--resource RESOURCE]
+[--calibration FILE | --no-calibration] [--fixture ID] VERB`:
 
     identify       the meter's *IDN? answer
     errors         the errors queued
     status         the settings, the options and the correction's state
     set            set the measurement's settings (each defaults to *RST's)
-    measure        trigger readings and print them
+    measure        restore the correction file, if one is named, then
+                   trigger readings and print them
     correction     turn correction on or off
     calibrate      take OPEN/SHORT (and LOAD) with prompts, write a
-                   correction file
+                   correction file naming the fixture
+    cal-restore    restore a correction file: FILE, else the one named
     dump-eeprom    write the calibration EEPROM, 8 KiB, to a new file
+
+The correction file named is `--calibration`'s, else the settings'
+`[hp_4263b] calibration` unless `--no-calibration` (ee_instruments.cli);
+the fixture, `--fixture`'s, else the settings' `[hp_4263b] fixture`.  To
+restore one is `restore_correction()`, which a file of another fixture,
+meter or setup, or whose data the meter lacks, fails.
 
 The EEPROM, an AT28HC64B on the CPU's odd bytes at EEPROM_ADDRESS, holds
 the model, serial number, calibration date, options and calibration
@@ -112,6 +121,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, Self
 
 from ee_instruments import cli, json_fields, memory_dump
+from ee_instruments.config import CALIBRATION
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -934,6 +944,8 @@ def _set(meter: HP4263B, args: argparse.Namespace) -> None:
 
 
 def _measure(meter: HP4263B, args: argparse.Namespace) -> None:
+    if (path := cli.calibration(None, args, section=CONFIG_SECTION)) is not None:
+        print(_restore(meter, path, args), file=sys.stderr)
     for _ in range(args.count):
         reading = meter.measure()
         print(f"{reading.status.name} {reading.primary:.6g} {reading.secondary:.6g}")
@@ -941,6 +953,34 @@ def _measure(meter: HP4263B, args: argparse.Namespace) -> None:
 
 def _correction(meter: HP4263B, args: argparse.Namespace) -> None:
     meter.set_correction(on=cli.ON_OFF[args.state])
+
+
+def _restore(meter: HP4263B, path: Path, args: argparse.Namespace) -> str:
+    """Restore the correction file `path`; what was restored, a line."""
+    try:
+        saved = SavedCorrection.parse(path.read_text(encoding="ascii"))
+    except ValueError as error:
+        raise ValueError(f"{path}: not a correction file") from error
+    try:
+        method = meter.restore_correction(
+            saved=saved, fixture=cli.fixture(args, section=CONFIG_SECTION)
+        )
+    except CorrectionMismatch as error:
+        raise CorrectionMismatch(f"{path}: not the meter's correction") from error
+    return (
+        f"{path}: correction of {saved.when.isoformat()}, fixture {saved.fixture},"
+        f" checked; {method.name}, correction on"
+    )
+
+
+def _cal_restore(meter: HP4263B, args: argparse.Namespace) -> None:
+    path = cli.calibration(args.file, args, section=CONFIG_SECTION)
+    if path is None:
+        raise ValueError(
+            f"no correction file: give FILE, --calibration, or [{CONFIG_SECTION}]"
+            f" {CALIBRATION} in the settings"
+        )
+    print(_restore(meter, path, args))
 
 
 def _ask(message: str) -> None:
@@ -966,7 +1006,7 @@ def _calibrate(meter: HP4263B, args: argparse.Namespace) -> None:
         method=method,
         prompt=_ask,
         when=datetime.now(UTC),
-        fixture=args.fixture,
+        fixture=cli.fixture(args, section=CONFIG_SECTION),
         load_reference_ohm=reference,
         load_frequencies_hz=load_frequencies,
         order=args.order,
@@ -1007,6 +1047,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
+    cli.add_calibration_arguments(parser, section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the meter's *IDN? answer")
     verb.set_defaults(act=cli.print_identity)
@@ -1050,8 +1091,8 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_set)
     verb = verbs.add_parser(
         "measure",
-        help="trigger readings at the present settings and print each: status,"
-        " primary, secondary",
+        help="restore the correction file named, if any, then trigger readings"
+        " at the present settings and print each: status, primary, secondary",
     )
     verb.add_argument("--count", type=int, default=1, metavar="N")
     verb.set_defaults(act=_measure)
@@ -1065,7 +1106,6 @@ def main(argv: list[str] | None = None) -> int:
         " file",
     )
     verb.add_argument("out", type=Path, metavar="FILE")
-    verb.add_argument("--fixture", metavar="LABEL", help="the fixture's label")
     verb.add_argument(
         "--load",
         type=si_number,
@@ -1103,6 +1143,19 @@ def main(argv: list[str] | None = None) -> int:
         help="how long each standard is waited for",
     )
     verb.set_defaults(act=_calibrate)
+    verb = verbs.add_parser(
+        "cal-restore",
+        help="check that the meter's correction is a calibrate file's, of the"
+        " fixture, and turn it on: its LOAD reference, method and correction on",
+    )
+    verb.add_argument(
+        "file",
+        type=Path,
+        nargs="?",
+        metavar="FILE",
+        help="the file (default: --calibration's, or the settings')",
+    )
+    verb.set_defaults(act=_cal_restore)
     verb = verbs.add_parser(
         "dump-eeprom",
         help="write the calibration EEPROM, 8 KiB, read a word at a time, to a"
