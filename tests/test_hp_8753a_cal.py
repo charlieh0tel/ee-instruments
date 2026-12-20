@@ -3,6 +3,7 @@
 import dataclasses
 import io
 import json
+import logging
 import re
 import sys
 from collections.abc import Callable
@@ -955,14 +956,48 @@ def test_restore_calibration_of_the_fixture_asked_for_is_restored() -> None:
     assert [m for m in resource.written if m in INPUT] == INPUT
 
 
-def test_restore_calibration_refuses_another_analyzer_before_setting() -> None:
+@pytest.mark.parametrize(
+    ("identity", "message"),
+    [
+        (
+            "HEWLETT PACKARD,8753A,1,1.01",
+            "model and serial number 8753A '1', the file's 8753A '0'",
+        ),
+        (
+            "HEWLETT PACKARD,8753B,0,1.01",
+            "model and serial number 8753B '0', the file's 8753A '0'",
+        ),
+    ],
+)
+def test_restore_calibration_refuses_another_analyzer_before_setting(
+    identity: str, message: str
+) -> None:
     resource = restoring()
-    resource.answers["IDN"] = "HEWLETT PACKARD,8753A,0,2.00"
+    resource.answers["IDN"] = identity
     vna = opened(resource)
     since = len(resource.written)
-    with pytest.raises(
-        CalibrationMismatch, match="identity 'HEWLETT PACKARD,8753A,0,2.00'"
-    ):
+    with pytest.raises(CalibrationMismatch, match=message):
+        vna.restore_calibration(SAVED, fixture=None, timeout_s=30.0)
+    assert [m for m in resource.written[since:] if "?" not in m] == []
+
+
+def test_restore_calibration_of_another_firmware_warns_and_restores(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    resource = restoring()
+    resource.answers["IDN"] = "HEWLETT-PACKARD,8753A,0,2.00"
+    with caplog.at_level(logging.WARNING):
+        opened(resource).restore_calibration(SAVED, fixture=None, timeout_s=30.0)
+    assert [m for m in resource.written if m in INPUT] == INPUT
+    assert "firmware 2.00, the file's 1.01; restoring it" in caplog.text
+
+
+def test_restore_calibration_refuses_an_identity_not_of_four_fields() -> None:
+    resource = restoring()
+    resource.answers["IDN"] = "HEWLETT PACKARD,8753A"
+    vna = opened(resource)
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="not an identity"):
         vna.restore_calibration(SAVED, fixture=None, timeout_s=30.0)
     assert [m for m in resource.written[since:] if "?" not in m] == []
 
