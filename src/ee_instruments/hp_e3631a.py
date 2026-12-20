@@ -219,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
         epilog=SI_EPILOG,
     )
     cli.add_config_argument(parser)
-    add_resource_argument(parser, "--supply", section=CONFIG_SECTION)
+    add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser(
         "status",
@@ -254,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("state", choices=ON_OFF)
     verb.set_defaults(act=_track)
     args = parser.parse_args(arguments(argv))
-    resource = cli.resource(args.supply, args, section=CONFIG_SECTION)
+    resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with HPE3631A.at(resource) as supply:
         args.act(supply, args)
     return 0

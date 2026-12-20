@@ -1590,7 +1590,7 @@ def main(argv: list[str] | None = None) -> int:
         description="A Keysight InfiniiVision 4000 X-Series oscilloscope, by SCPI."
     )
     cli.add_config_argument(parser)
-    add_resource_argument(parser, "--scope", section=CONFIG_SECTION)
+    add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the scope's *IDN? answer")
     verb.set_defaults(act=print_identity)
@@ -1608,7 +1608,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_restore)
     args = parser.parse_args(argv)
-    resource = cli.resource(args.scope, args, section=CONFIG_SECTION)
+    resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with KeysightMSO.at(resource) as scope:
         args.act(scope, args)
     return 0

@@ -203,8 +203,8 @@ Each instrument's address is the site's, so none is in the code: it is in
 a TOML file outside the repository,
 `$XDG_CONFIG_HOME/ee-instruments/instruments.toml`, by default
 `~/.config/ee-instruments/instruments.toml`.  A command's `--config FILE`
-reads another, and an option naming the instrument (`--analyzer`,
-`--meter`, ...) is used in place of the file's setting.  A setting a
+reads another, and an option naming the instrument (`--resource`,
+`--host`, ...) is used in place of the file's setting.  A setting a
 command needs that is neither given nor in the file is refused, naming the
 key and the file: `hp_8560e: no [hp_8560e] resource in
 /home/USER/.config/ee-instruments/instruments.toml`.
@@ -213,7 +213,7 @@ The file has a table for each driver module, by the module's name, and
 for the canfd-eye-report skill (`canfd_eye_report`), with a string:
 
 - `resource` -- the VISA resource name of the module's instrument, as its
-  command's resource option takes it
+  command's `--resource` takes it
 - `host` -- a host name or address, where the command takes `--host`
 - `port` -- a serial port, where the command takes `--port`
 - `serial` -- a serial number, where the command takes `--serial`: an
@@ -337,7 +337,7 @@ firmware, the board numbering and the timeouts.
   `uv run hp_5334 configure time-interval --level-a 1 --level-b 1
   --impedance-a 50 --impedance-b 50`, then
   `uv run hp_5334 read --count 10 --timeout 5`
-- **tiny_gtc** -- a tinyGTC in SCPI SERIAL mode (`--counter RESOURCE`, a
+- **tiny_gtc** -- a tinyGTC in SCPI SERIAL mode (`--resource RESOURCE`, a
   serial port's, as `ASRL/dev/ttyACM0::INSTR`): `identify`, `status`, `errors`,
   `read`.  `read` restarts a counter (`--channel 1|2`, input A or B) and
   prints its next `--count` readings, `none` for no reading; `--function`,
@@ -411,7 +411,7 @@ firmware, the board numbering and the timeouts.
   `set OUTPUT --voltage V --current A`, `outputs on|off` (all three) and
   `track on|off`; an output is `p6v`, `p25v` or `n25v`.  Opening it
   changes no output and no limit:
-  `uv run hp_e3631a --supply GPIB1::5::INSTR status`
+  `uv run hp_e3631a --resource GPIB1::5::INSTR status`
 
 ### Source/measure unit
 

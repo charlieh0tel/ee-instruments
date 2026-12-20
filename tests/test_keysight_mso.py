@@ -1460,7 +1460,7 @@ def test_cli_opens_the_scope_given(
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: Manager(FakeResource())
     )
-    keysight_mso.main(["--scope", "USB0::scope", "identify"])
+    keysight_mso.main(["--resource", "USB0::scope", "identify"])
     keysight_mso.main(["identify"])
     assert opened_names == [
         "USB0::scope",

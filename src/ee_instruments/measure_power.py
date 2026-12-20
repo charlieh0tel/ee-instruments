@@ -1,7 +1,7 @@
 """Measure RF power with a 436A, corrected by the sensor's cal factor.
 
     measure_power --sensor rf_sensors/sensors/<model>_SN<serial>.toml --mhz F
-        [--meter RESOURCE] [--readings N] [--zero] [--strict]
+        [--resource RESOURCE] [--readings N] [--zero] [--strict]
 
 Set CAL ADJ first, as the sensor's label says.  The meter reads with its cal
 factor at 100% (its remote interface can set no other), and each reading is
@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--mhz", type=float, required=True, help="the signal's frequency")
     cli.add_config_argument(p)
-    add_resource_argument(p, "--meter", section=hp_436a.CONFIG_SECTION)
+    add_resource_argument(p, "--resource", section=hp_436a.CONFIG_SECTION)
     p.add_argument("--readings", type=int, default=1)
     p.add_argument("--zero", action="store_true", help="zero first, with the RF off")
     p.add_argument(
@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     for problem in problems:
         print(f"warning: {problem}", file=sys.stderr)
 
-    resource = cli.resource(args.meter, args, section=hp_436a.CONFIG_SECTION)
+    resource = cli.resource(args.resource, args, section=hp_436a.CONFIG_SECTION)
     with hp_436a.HP436A.at(resource) as pm:
         pm.set_range(Range.AUTO)
         pm.set_mode(Mode.DBM)

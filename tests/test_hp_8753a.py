@@ -839,10 +839,10 @@ def test_cli_opens_the_analyzer_given_else_the_settings(
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
     other = tmp_path / "other.toml"
     other.write_text('[hp_8753a]\nresource = "GPIB1::16::INSTR"\n')
-    hp_8753a.main(["--analyzer", "GPIB0::16::INSTR", "identify"])
+    hp_8753a.main(["--resource", "GPIB0::16::INSTR", "identify"])
     hp_8753a.main(["identify"])
     hp_8753a.main(["--config", str(other), "identify"])
-    hp_8753a.main(["--config", str(other), "--analyzer", RESOURCE, "identify"])
+    hp_8753a.main(["--config", str(other), "--resource", RESOURCE, "identify"])
     assert [name for name, _ in manager.opened] == [
         "GPIB0::16::INSTR",
         site_settings.resource(hp_8753a.CONFIG_SECTION),

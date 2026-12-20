@@ -741,7 +741,7 @@ def test_cli_opens_the_settings_counter_unless_given_one(
     manager = FakeManager(Fake5334())
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
     assert hp_5334.main(["restart"]) == 0
-    assert hp_5334.main(["--counter", RESOURCE, "restart"]) == 0
+    assert hp_5334.main(["--resource", RESOURCE, "restart"]) == 0
     assert [name for name, _ in manager.opened] == [
         site_settings.resource(hp_5334.CONFIG_SECTION),
         RESOURCE,

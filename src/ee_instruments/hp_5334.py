@@ -1000,7 +1000,7 @@ def main(argv: list[str] | None = None) -> int:
         epilog=SI_EPILOG,
     )
     cli.add_config_argument(parser)
-    add_resource_argument(parser, "--counter", section=CONFIG_SECTION)
+    add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     parser.add_argument("--model", choices=sorted(MODELS), default=HP5334A.MODEL)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print what ID answers")
@@ -1043,7 +1043,7 @@ def main(argv: list[str] | None = None) -> int:
         verb.add_argument("register", type=int)
         verb.set_defaults(act=act)
     args = parser.parse_args(arguments(argv))
-    resource = cli.resource(args.counter, args, section=CONFIG_SECTION)
+    resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with MODELS[args.model].at(resource) as counter:
         args.act(counter, args)
     return 0

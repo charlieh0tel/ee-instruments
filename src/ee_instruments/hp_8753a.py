@@ -2859,7 +2859,7 @@ def main(argv: list[str] | None = None) -> int:
         epilog=SI_EPILOG,
     )
     cli.add_config_argument(parser)
-    add_resource_argument(parser, "--analyzer", section=CONFIG_SECTION)
+    add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the analyzer's IDN? answer")
     verb.set_defaults(act=print_identity)
@@ -3193,7 +3193,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(arguments(argv))
     if (prepare := getattr(args, "prepare", None)) is not None:
         prepare(parser, args)
-    resource = cli.resource(args.analyzer, args, section=CONFIG_SECTION)
+    resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with HP8753A.at(resource) as vna:
         args.act(vna, args)
     return 0
