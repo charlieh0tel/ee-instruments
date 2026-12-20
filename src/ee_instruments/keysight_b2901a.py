@@ -25,10 +25,20 @@ SMU's own choice (`TRIGger:SOURce AINT`) once per point, starts it
 source stays in its sweep mode until `set_source()`, and `measure()`
 measures in it.
 
+`set_output_settings()` sets an `OutputSettings`: remote sense (the
+4-wire connection, `SENSe:REMote`), the low terminal floating or
+grounded (`OUTPut:LOW`), the automatic output on and off
+(`OUTPut:ON:AUTO`, `OUTPut:OFF:AUTO`), what the output is left at when it
+is turned off (`OUTPut:OFF:MODE`) and the over-voltage/current
+protection (`OUTPut:PROTection`).  The SMU changes the low terminal only
+with the output off: a change sent with it on is refused (+211, "Cannot
+switch low sense terminal with output on") and the setter raises
+`ScpiError`, the settings sent with it taken.  `output_settings()` reads
+what the SMU has.
+
 `INITiate` and `MEASure?` (so `sweep()` and `measure()`) turn the output
-on if it is off, as `OUTPut:ON:AUTO`, on after `*RST`, has it; the driver
-leaves that setting as it is, and the output-off settings
-(`OUTPut:OFF:AUTO`, `OUTPut:OFF:MODE`).
+on if it is off while the automatic output on is set, as it is after
+`*RST`.
 
 A limit is checked against the measurement's range only, as the
 reference gives (`SENSe:CURRent:PROTection`); the output's DC envelope,
@@ -43,7 +53,7 @@ as they are.
 
 Not here: the pulsed source, list sweeps, logarithmic and double sweeps,
 the trigger and arm layers beyond the sweep's, ranges and integration
-time, remote sense (4-wire), and the B2902A, B2911A and B2912A.
+time, and the B2902A, B2911A and B2912A.
 
 # Testing
 
@@ -88,6 +98,26 @@ class SourceMode(StrEnum):
 
     FIXED = "FIXed"
     SWEEP = "SWEep"
+
+
+class LowTerminal(StrEnum):
+    """The low terminal: floating, or connected to the chassis ground."""
+
+    FLOATING = "FLOat"
+    GROUND = "GROund"
+
+
+class OffMode(StrEnum):
+    """What turning the output off leaves (reference, `OUTPut:OFF:MODE`)."""
+
+    # A 0 V source limited to 100 uA in the 100 uA range, the output relay
+    # open.
+    NORMAL = "NORMal"
+    # The output relay open, the source as it is if it is at most 40 V or
+    # in the 100 mA range or a lower one.
+    HIGH_IMPEDANCE = "HIZ"
+    # A 0 V source limited to 100 uA in the 100 uA range, the relay closed.
+    ZERO = "ZERO"
 
 
 # The units of each function's level and limit, for messages: a voltage
@@ -139,6 +169,12 @@ PARAMETERS = {
 }
 FUNCTION = Parameter(header=":SOUR:FUNC:MODE", codec=keyword(Function))
 OUTPUT = Parameter(header=":OUTP", codec=BOOL)
+REMOTE_SENSE = Parameter(header=":SENS:REM", codec=BOOL)
+LOW_TERMINAL = Parameter(header=":OUTP:LOW", codec=keyword(LowTerminal))
+AUTO_ON = Parameter(header=":OUTP:ON:AUTO", codec=BOOL)
+AUTO_OFF = Parameter(header=":OUTP:OFF:AUTO", codec=BOOL)
+OFF_MODE = Parameter(header=":OUTP:OFF:MODE", codec=keyword(OffMode))
+PROTECTION = Parameter(header=":OUTP:PROT", codec=BOOL)
 # The trigger count of both the source and the measurement.
 TRIGGER_COUNT = Parameter(header=":TRIG:COUN", codec=INT)
 # Triggers as the SMU chooses: one a point, as soon as it is ready.
@@ -180,6 +216,25 @@ class Sweep:
     stop: float
     points: int
     limit: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class OutputSettings:
+    """How the output is connected, turned on and turned off; the defaults
+    are `*RST`'s."""
+
+    # Remote sense: the 4-wire (Kelvin) connection, the voltage sensed at
+    # Sense High and Sense Low.
+    remote_sense: bool = False
+    low_terminal: LowTerminal = LowTerminal.GROUND
+    # The output turned on by INITiate and MEASure?.
+    auto_on: bool = True
+    # The output turned off when the channel goes from busy to idle.
+    auto_off: bool = False
+    off_mode: OffMode = OffMode.NORMAL
+    # The over-voltage/current protection: at its limit, the output set to
+    # 0 V and turned off.
+    protection: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -244,6 +299,18 @@ def sweep_commands(sweep: Sweep) -> list[str]:
     ]
 
 
+def output_settings_commands(settings: OutputSettings) -> list[str]:
+    """What sets `settings`, in order."""
+    return [
+        REMOTE_SENSE.command(settings.remote_sense),
+        LOW_TERMINAL.command(settings.low_terminal),
+        AUTO_ON.command(settings.auto_on),
+        AUTO_OFF.command(settings.auto_off),
+        OFF_MODE.command(settings.off_mode),
+        PROTECTION.command(settings.protection),
+    ]
+
+
 def measurements(answer: str, *, count: int) -> list[Measurement]:
     """`count` measurements in the order MEASUREMENT_SETUP gives.  Raises
     ValueError for an answer of another count of numbers."""
@@ -283,6 +350,22 @@ class KeysightB2901A(ScpiInstrument):
 
     def output(self) -> bool:
         return self.get(OUTPUT)
+
+    def set_output_settings(self, *, settings: OutputSettings) -> None:
+        """Set how the output is connected, turned on and turned off.
+        Raises ScpiError if the SMU queues an error, as it does for a
+        change of the low terminal with the output on."""
+        self.set(*output_settings_commands(settings))
+
+    def output_settings(self) -> OutputSettings:
+        return OutputSettings(
+            remote_sense=self.get(REMOTE_SENSE),
+            low_terminal=self.get(LOW_TERMINAL),
+            auto_on=self.get(AUTO_ON),
+            auto_off=self.get(AUTO_OFF),
+            off_mode=self.get(OFF_MODE),
+            protection=self.get(PROTECTION),
+        )
 
     def measure(self) -> Measurement:
         """A spot measurement of the voltage, the current and the

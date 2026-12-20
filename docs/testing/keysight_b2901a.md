@@ -18,6 +18,11 @@ reference's, B2910-90030, edition 8.
 - A 1 uA current source at a 2 V limit, open: measures 2.0 V, no error.
 - With the output off, 20 V at a 3 A limit, 200 V at 1 A and 5 V at
   3.03 A are each accepted and read back as set, with no error queued.
+- `set_output_settings()` with every setting off its `*RST` value, the
+  output off: `output_settings()` reads them back as set.  With the
+  output on, a change of the low terminal is refused (+211, "Cannot
+  switch low sense terminal with output on") and the other settings sent
+  with it are taken; the low terminal sent unchanged is taken.
 
 ## To check
 

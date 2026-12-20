@@ -113,7 +113,8 @@ to check is in `docs/testing/<module>.md`.
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter,
   by SCPI
 - **keysight_b2901a** -- Keysight B2901A source/measure unit, by SCPI: a
-  voltage or current source with its limit, the output, a spot measurement
+  voltage or current source with its limit, the output, remote sense, the
+  low terminal and the output's automatic on and off, a spot measurement
   of voltage, current and resistance, and a staircase sweep
 - **keysight_mso** -- Keysight InfiniiVision 4000 X-Series oscilloscope, by
   SCPI; command `keysight_mso`
