@@ -102,7 +102,9 @@ class FakeResource:
     the same, a device clear is not.  read_bytes() takes its bytes from `raw`;
     write_raw() keeps its message in `written_raw`.  read_stb() answers
     `status_byte`.  A command without `?` that has an entry in `answers`
-    or `sequences` answers too, as `*TRG` does.
+    or `sequences` answers too, as `*TRG` does.  A query in `depends`
+    answers by another query's present answer, as a 4263B's correction
+    data does by the frequency set.
     """
 
     def __init__(
@@ -129,6 +131,8 @@ class FakeResource:
         self.answers: dict[str, str] = {}
         # Query -> its answers, in turn; the last one repeats.
         self.sequences: dict[str, deque[str]] = {}
+        # Query -> (another query, that one's answer -> this one's answer).
+        self.depends: dict[str, tuple[str, dict[str, str]]] = {}
         self.errors: deque[str] = deque()
         self.late: list[str] = []
         self.refused: set[str] = set()
@@ -185,6 +189,9 @@ class FakeResource:
             return "1"
         if query == "*IDN?":
             return self.idn
+        if (depend := self.depends.get(query)) is not None:
+            other, answers = depend
+            return answers[self._answer(other)]
         if sequence := self.sequences.get(query):
             return sequence.popleft() if len(sequence) > 1 else sequence[0]
         return self.answers[query]

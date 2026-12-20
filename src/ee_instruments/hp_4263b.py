@@ -56,8 +56,20 @@ and SHORT standards and, for OPEN/SHORT/LOAD, the LOAD standard, collecting
 the LOAD standard at each frequency asked for (the meter keeps the last),
 then reads the OPEN and SHORT data at every frequency the meter has and
 returns all of it as a `SavedCorrection`, which `json()` writes as a file
-of the format CORRECTION_FORMAT.  The file is a record: the meter cannot be
-given it back.
+of the format CORRECTION_FORMAT.
+
+The meter cannot be given a correction back, so `restore_correction()`
+checks that the meter's is a file's and turns it on: the file's fixture,
+if one is asked for, the meter's identity (serial number and firmware),
+options and cable length, then the OPEN and SHORT data at every frequency
+the meter has (each set in turn, the frequency then set back) and the LOAD
+point it keeps (answered at any frequency) against the file's, number for
+number as the meter answers them, and its last LOAD point's.  A difference
+is refused (`CorrectionMismatch`), naming each, the method set back as it
+was found.  Otherwise it sets the file's LOAD reference, the method (the
+file's at the LOAD standard's frequency, the last it was collected at, and
+OPEN/SHORT at any other, as the meter sets it on a change of frequency),
+and correction on.
 
 Not here: the comparator, DC bias, the contact check, averaging, the
 trigger delay, the level monitor and the data buffers.
@@ -497,6 +509,22 @@ class SavedCorrection:
         )
 
 
+class CorrectionMismatch(ValueError):
+    """A correction file not of this fixture or meter, its options or cable
+    length, or whose data is not the meter's."""
+
+
+def _differing(
+    found: Mapping[float, complex], saved: Mapping[float, complex]
+) -> list[float]:
+    """The frequencies at which `found` and `saved` differ, or one lacks."""
+    return sorted(
+        frequency_hz
+        for frequency_hz in found.keys() | saved.keys()
+        if found.get(frequency_hz) != saved.get(frequency_hz)
+    )
+
+
 def _points(points: Mapping[float, complex]) -> dict[str, list[float]]:
     return {repr(frequency_hz): [z.real, z.imag] for frequency_hz, z in points.items()}
 
@@ -700,6 +728,64 @@ class HP4263B(ScpiInstrument):
             short_data[frequency_hz] = self.correction_data(standard=Standard.SHORT)
         self.set(FREQUENCY_HZ.command(found_hz))
         return open_data, short_data
+
+    def restore_correction(
+        self, *, saved: SavedCorrection, fixture: str | None
+    ) -> CorrectionMethod:
+        """Check that the meter's correction is `saved`, of `fixture` if
+        that is given, and turn it on, as the module's docstring says;
+        the method set.  Raises CorrectionMismatch for a fixture not the
+        file's, before anything is sent, or for a difference from the
+        meter, naming each; ScpiError if the meter queues an error; and
+        ValueError as correction_data() does."""
+        if fixture is not None and saved.fixture != fixture:
+            raise CorrectionMismatch(
+                f"the file's fixture is {saved.fixture!r}, not {fixture!r}"
+            )
+        options = self.options()
+        cable_length_m = self.get(CABLE_LENGTH_M)
+        found = {
+            "identity": (self.identity(), saved.identity),
+            "options": (options, saved.options),
+            "cable length, m": (cable_length_m, saved.cable_length_m),
+        }
+        if differences := [
+            f"{name} {mine!r}, the file's {theirs!r}"
+            for name, (mine, theirs) in found.items()
+            if mine != theirs
+        ]:
+            raise CorrectionMismatch(f"{self.resource_name}: {'; '.join(differences)}")
+        method = self.correction_method()
+        open_data, short_data = self.read_open_short(
+            frequencies_hz=frequencies_hz(options, cable_length_m)
+        )
+        differences = [
+            f"{standard.name} differs at {', '.join(map(repr, differing))} Hz"
+            for standard, mine, theirs in (
+                (Standard.OPEN, open_data, saved.open),
+                (Standard.SHORT, short_data, saved.short),
+            )
+            if (differing := _differing(mine, theirs))
+        ]
+        if saved.load:
+            load = self.correction_data(standard=Standard.LOAD)
+            load_hz, saved_load = list(saved.load.items())[-1]
+            if load != saved_load:
+                differences.append(
+                    f"LOAD is {load}, the file's at {load_hz!r} Hz {saved_load}"
+                )
+        if differences:
+            # A change of frequency sets the method to OPEN/SHORT.
+            self.set_correction_method(method=method)
+            raise CorrectionMismatch(f"{self.resource_name}: {'; '.join(differences)}")
+        if saved.load_reference_ohm is not None:
+            self.set_load_reference(impedance_ohm=saved.load_reference_ohm)
+        method = saved.method
+        if saved.load and self.get(FREQUENCY_HZ) != list(saved.load)[-1]:
+            method = CorrectionMethod.OPEN_SHORT
+        self.set_correction_method(method=method)
+        self.set_correction(on=True)
+        return method
 
     def set_correction(self, *, on: bool) -> None:
         """Correct the measurements with the data collected, or not.  Raises
