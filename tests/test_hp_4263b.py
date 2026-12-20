@@ -1210,6 +1210,45 @@ def test_cli_correction_without_restoring(
     assert f"SENS:CORR {state.upper()}" in sent
 
 
+def test_cli_set_refuses_a_cable_length_not_the_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config = settings_naming(tmp_path, RECORD)
+    instrument, resource = holding(record())
+    instrument.set_settings(settings=Settings(cable_length_m=1))
+    instrument.close()
+    before = len(resource.written)
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(
+        CalibrationMismatch, match="cable length 0 m: .* fixture 0001, is at 1 m"
+    ):
+        hp_4263b.main(
+            ["--resource", RESOURCE, "--config", str(config), "set", "--cable", "0"]
+        )
+    assert settings_sent(resource.written[before:]) == []
+
+
+@pytest.mark.parametrize(
+    ("argv", "commands"),
+    [
+        (["set", "--cable", "1"], ["CAL:CABL 1"]),
+        (["set", "--level", "0.5"], ["SOUR:VOLT 0.5"]),
+        (["--no-calibration", "set", "--cable", "0"], ["CAL:CABL 0"]),
+    ],
+)
+def test_cli_set_with_a_correction_file_named(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    argv: list[str],
+    commands: list[str],
+) -> None:
+    config = settings_naming(tmp_path, RECORD)
+    _, sent = run(monkeypatch, "--config", str(config), *argv)
+    assert settings_sent(sent) == commands
+
+
 def test_cli_measure_with_no_calibration_restores_none(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
