@@ -25,7 +25,7 @@ on CAN_H shows them high: `H-L`.
 ```sh
 R=TCPIP::scope.example::5025::SOCKET
 uv run canfd_eye_test 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
-    -o runs/ --scope $R --collect
+    -o runs/ --resource $R --collect
 ```
 
 This writes the `.msk` file, puts the scope in Default Setup with only the
@@ -37,10 +37,11 @@ Over USB, turn it off on the front panel (Analyze > Features: Mask) before the
 next run: exiting it over USB wedges the scope, so the tools refuse to start
 while it is on. Over the network they turn it off themselves.
 
-Other modes: no `--scope` just writes `.msk` files for a USB stick (both
-polarities unless one is given); `--scope` without `--start`/`--collect` loads
-the mask but does not start the test; `--no-reset` skips the Default Setup
-(impedance and attenuation are still set).
+Other modes: no `--resource` just writes `.msk` files for a USB stick
+(both polarities unless one is given); `--resource` without
+`--start`/`--collect` loads the mask but does not start the test;
+`--no-reset` skips the Default Setup (impedance and attenuation are still
+set).
 
 The upload reads the channel's probe ID and attenuation before the reset and
 again after loading, and stops with an error if they changed or the scope
@@ -116,7 +117,7 @@ uv run canfd_trigger_check suggest runs/trig-sof-....npz --auto
 uv run canfd_trigger_check segments 1M 2M --trigger glitch \
     --window LO-HI --level L --scope $R -o runs
 uv run canfd_eye_test 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
-    --window LO-HI --level L --scope $R --collect 60
+    --window LO-HI --level L --resource $R --collect 60
 ```
 
 `suggest` prints each ID's BRS width, dominant level and the nearest other
@@ -153,11 +154,11 @@ cable.
 
 ```sh
 R=TCPIP::scope.example::5025::SOCKET
-uv run canfd_frame_gen 1M 2M --sp 75 --dsp 75 --polarity H-L --scope $R
+uv run canfd_frame_gen 1M 2M --sp 75 --dsp 75 --polarity H-L --resource $R
 uv run canfd_eye_test 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
-    --polarity H-L --scope $R --no-reset --impedance 1M --probe 1 \
+    --polarity H-L --resource $R --no-reset --impedance 1M --probe 1 \
     --collect 10
-uv run canfd_frame_gen 1M 2M --off --scope $R
+uv run canfd_frame_gen 1M 2M --off --resource $R
 ```
 
 Order matters: `canfd_eye_test`'s Default Setup would turn the wavegen off, so

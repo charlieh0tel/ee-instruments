@@ -302,7 +302,8 @@ def test_the_command_plays_the_frame_at_the_polarity(
     sof: str,
 ) -> None:
     assert (
-        run(monkeypatch, "1M", "2M", "--polarity", polarity, "--scope", RESOURCE) == 0
+        run(monkeypatch, "1M", "2M", "--polarity", polarity, "--resource", RESOURCE)
+        == 0
     )
     data = next(c for c in scope.written if c.startswith(":WGEN:ARBitrary:DATA "))
     points = data.split(" ", 1)[1].split(",")
@@ -320,7 +321,7 @@ def test_off_turns_the_mask_test_off_before_the_generator(
     monkeypatch: pytest.MonkeyPatch, scope: FakeScope
 ) -> None:
     scope.answers[":MTESt:ENABle?"] = "1"
-    assert run(monkeypatch, "1M", "2M", "--off", "--scope", RESOURCE) == 0
+    assert run(monkeypatch, "1M", "2M", "--off", "--resource", RESOURCE) == 0
     commands = [c for c in scope.written if not c.endswith("?")]
     assert commands == [":MTESt:ENABle OFF", ":WGEN:OUTPut OFF"]
 

@@ -41,9 +41,6 @@ REPLACED_VERBS = frozenset({"state"})
 # than one, each by its role's option.
 UNCHECKED = {
     "cal_rf_sensor": "a generator and a 436A, both from the settings",
-    "canfd_eye_test": "a CAN FD tool: the scope by its role, --scope",
-    "canfd_frame_gen": "a CAN FD tool: the scope by its role, --scope",
-    "canfd_monitor": "a CAN FD tool: the scope by its role, --scope",
     "canfd_trigger_check": "a CAN FD tool: the scope by its role, --scope",
     "check_sensors": "no instrument: the sensors' files and runs",
     "keysight_mso_serial": "no instrument: a CSV the scope saved",
@@ -58,8 +55,18 @@ ADDRESS_OPTIONS = {
 }
 # Commands with no settings section: --resource is required.
 REQUIRED_RESOURCE = frozenset({"firmware_update", "scpi_command"})
-# Commands that do one thing, with no verbs.
-ONE_ACTION = frozenset({"firmware_update", "measure_power"})
+# Commands that do one thing, with no verbs.  canfd_eye_test and
+# canfd_frame_gen do without the scope when --resource is left out: they
+# write the masks, or print the frame.
+ONE_ACTION = frozenset(
+    {
+        "canfd_eye_test",
+        "canfd_frame_gen",
+        "canfd_monitor",
+        "firmware_update",
+        "measure_power",
+    }
+)
 # The universal verbs a command lacks, each with why.
 LACKING = {
     # No error queue; and no status: the library stops the outputs when

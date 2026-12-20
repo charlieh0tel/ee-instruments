@@ -12,14 +12,14 @@ Runs for --seconds or until Ctrl-C, then saves `<stem>.csv` (totals over time),
 (the decoder's frame list for that acquisition), with stem
 "CAN-FD(H-L) 1M-2Mbps monitor-YYMMDD-HHMMSS".
 
-Like canfd_eye_test --scope it first exits any eye test, does a Default Setup
+Like canfd_eye_test --resource it first exits any eye test, does a Default Setup
 (--no-reset to skip), turns off the other channels, and stops if the probe's
 reported settings changed. See canfd_eye_testing.md.
 
 Examples:
   canfd_monitor.py 1M 2M --sp 75 --dsp 75 --polarity L-H \\
-      --scope TCPIP::scope.example::5025::SOCKET
-  canfd_monitor.py 1M 2M --scope $R --seconds 600 --trigger CRCerror -o runs/
+      --resource TCPIP::scope.example::5025::SOCKET
+  canfd_monitor.py 1M 2M --resource $R --seconds 600 --trigger CRCerror -o runs/
 """
 
 import argparse
@@ -40,7 +40,12 @@ from ee_instruments.canfd import (
     run_stem,
     save_run,
 )
-from ee_instruments.keysight_mso import CanFdBus, CanTrigger, KeysightMSO
+from ee_instruments.keysight_mso import (
+    CONFIG_SECTION,
+    CanFdBus,
+    CanTrigger,
+    KeysightMSO,
+)
 from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 # The faults --trigger takes, as a 4054A (fw 07.60) accepts them.
@@ -83,7 +88,10 @@ def main() -> int:
         help=f"decode threshold, V (default {GLITCH_LEVEL:g} or {-GLITCH_LEVEL:g}:"
         " between the receiver thresholds)",
     )
-    ap.add_argument("--scope", metavar="RESOURCE", required=True, help="VISA resource")
+    cli.add_config_argument(ap)
+    cli.add_resource_argument(
+        ap, "--resource", section=CONFIG_SECTION, whose="the scope"
+    )
     add_input_arguments(ap)
     ap.add_argument(
         "--trigger",
@@ -135,7 +143,8 @@ def main() -> int:
     outdir.mkdir(parents=True, exist_ok=True)
     stem = run_stem(outdir, f"CAN-FD({args.polarity}) {rates} monitor")
 
-    with KeysightMSO.at(args.scope) as scope:
+    resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
+    with KeysightMSO.at(resource) as scope:
         probe = scope.prepare_channel(
             args.channel,
             reset=args.reset,

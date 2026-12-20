@@ -13,6 +13,9 @@ from ee_instruments.keysight_mso import KeysightMSO
 PNG = b"\x89PNG"
 LISTER = "1,CRC\n"
 COUNT = ":SBUS1:CAN:COUNt"
+# The scope's resource: given, and in the settings.
+RESOURCE = "TCPIP::scope::5025::SOCKET"
+SETTINGS_RESOURCE = "TCPIP::settings-scope::5025::SOCKET"
 
 
 @pytest.fixture
@@ -38,12 +41,29 @@ def scope(monkeypatch: pytest.MonkeyPatch) -> FakeScope:
     return resource
 
 
-def monitor(monkeypatch: pytest.MonkeyPatch, outdir: Path, *arguments: str) -> int:
+def monitor(
+    monkeypatch: pytest.MonkeyPatch,
+    outdir: Path,
+    *arguments: str,
+    resource: tuple[str, ...] = ("--resource", RESOURCE),
+) -> int:
     """Run for two readings, saving to outdir."""
-    argv = ["canfd_monitor", "1M", "2M", "--scope", "TCPIP::scope::5025::SOCKET"]
+    argv = ["canfd_monitor", "1M", "2M", *resource]
     argv += ["--seconds", "0.02", "--interval", "0.01", "-o", str(outdir)]
     monkeypatch.setattr("sys.argv", [*argv, *arguments])
     return canfd_monitor.main()
+
+
+def test_monitor_opens_the_settings_scope_left_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scope: FakeScope
+) -> None:
+    manager = FakeManager(scope)
+    monkeypatch.setattr("pyvisa.ResourceManager", lambda _: manager)
+    config = tmp_path / "instruments.toml"
+    config.write_text(f'[keysight_mso]\nresource = "{SETTINGS_RESOURCE}"\n')
+    runs = tmp_path / "runs"
+    assert monitor(monkeypatch, runs, resource=("--config", str(config))) == 0
+    assert manager.opened[0][0] == SETTINGS_RESOURCE
 
 
 def saved(outdir: Path) -> dict[str, Path]:

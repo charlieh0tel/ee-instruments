@@ -270,9 +270,11 @@ default the settings'), labjack_t7, which takes a host, a serial number or
 both (by default the settings'), tiny_pfa, which takes a serial
 port (by default the settings'), and analog_discovery_3, which takes a
 serial number (by default the settings', else the only one connected),
-and scpi and firmware_update, which have no default.  tic_setup and the
-CAN FD tools take an option for each instrument's role (`--scope`,
-`--counter`); cal_rf_sensor takes its instruments from the settings.
+and scpi and firmware_update, which have no default.  canfd_eye_test and
+canfd_frame_gen have no default either: left out, they do without the
+scope.  tic_setup and canfd_trigger_check take an option for each
+instrument's role (`--scope`, `--counter`); cal_rf_sensor takes its
+instruments from the settings.
 
 An instrument's command has the universal verbs: `identify`; `errors`,
 where the instrument has an error queue; `status`, the settings read
@@ -469,7 +471,7 @@ firmware, the board numbering and the timeouts.
   scope's Lister saved as CSV: `uv run keysight_mso_serial scope_0.csv`
 - **canfd_eye_test** -- a CAN FD eye-diagram mask test at any nominal and
   data bit rate (Keysight ships masks for 500k/4-10M only); writes `.msk`
-  files, or with `--scope` loads the mask and runs the test
+  files, or with `--resource` loads the mask and runs the test
 - **canfd_frame_gen** -- plays valid CAN FD frames (optionally with a
   fault, slow edges, or several senders) on the scope's waveform
   generator, for testing without a bus
@@ -485,7 +487,9 @@ firmware, the board numbering and the timeouts.
   and bus utilization with the scope's decoder, until Ctrl-C or for
   `--seconds`, then saves the totals and a screenshot
 
-Pass the scope with `--scope RESOURCE`:
+Pass the scope with `--resource RESOURCE` (canfd_monitor: by default the
+settings' `[keysight_mso] resource`), or to canfd_trigger_check with
+`--scope RESOURCE`:
 
 - network: `TCPIP::<host>::5025::SOCKET` (VXI-11 `::INSTR` is unreliable)
 - USB: `USB0::0x0957::0x17B2::<serial>::0::INSTR`. On Linux this needs a udev
