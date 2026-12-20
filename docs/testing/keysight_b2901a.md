@@ -36,6 +36,14 @@ reference's, B2910-90030, edition 8.
   read back; the SMU set 130 PLC to 120 without an error, which the
   driver refuses.  The SMU answers `NPLCycles? MIN` and `MAX` 0.00048
   and 120 at 60 Hz.
+- A source range held below the level sets the level to the range's
+  most: 1 V in the held 0.2 V range read back as 0.21 V.
+- `set_resistance()`, the output off: the manual and automatic modes,
+  offset compensation, a held range and auto range limits read back as
+  set, the limits raised from 2 to 2 kohm to 20 kohm to 200 Mohm without
+  an error.  The SMU refuses a lower limit above the upper (-221).  With
+  the resistance enabled, the automatic mode set the source to a current
+  at a 2.1 V limit, the output off.
 
 ## To check
 
@@ -45,3 +53,4 @@ reference's, B2910-90030, edition 8.
 - The timeout of a long sweep.
 - `MAX_SWEEP_POINTS` (2500) against the unit's license and firmware.
 - `NPLC_RANGE` at 50 Hz.
+- The automatic resistance mode with the output on (its 2.1 V limit).
