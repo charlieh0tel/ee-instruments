@@ -50,6 +50,7 @@ from ee_instruments.sampled import FloatArray, Waveform
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
+    FLOATS,
     INFINITY,
     INT,
     Codec,
@@ -608,12 +609,8 @@ class GlitchQualifier(StrEnum):
     RANGE = "RANGe"
 
 
-def _format_range(range_s: tuple[float, float]) -> str:
-    return ",".join(FLOAT.format(time_s) for time_s in range_s)
-
-
 def _parse_range(answer: str) -> tuple[float, float]:
-    longest, shortest = (FLOAT.parse(field) for field in answer.split(","))
+    longest, shortest = FLOATS.parse(answer)
     return longest, shortest
 
 
@@ -624,7 +621,7 @@ GLITCH_QUALIFIER = Parameter(
 # (longest, shortest) pulse, s, of GlitchQualifier.RANGE, in the query's
 # order.
 GLITCH_RANGE_S = Parameter(
-    header=f"{_GLITCH}:RANGe", codec=Codec(_format_range, _parse_range)
+    header=f"{_GLITCH}:RANGe", codec=Codec(FLOATS.format, _parse_range)
 )
 GLITCH_SOURCE = Parameter(header=f"{_GLITCH}:SOURce", codec=SOURCE)
 GLITCH_POLARITY = Parameter(header=f"{_GLITCH}:POLarity", codec=keyword(Polarity))
