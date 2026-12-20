@@ -179,7 +179,6 @@ class HPE3631A(ScpiInstrument):
 
 # An output by its name on the command line.
 OUTPUT_CHOICES = {output.lower(): output for output in Output}
-ON_OFF = {"on": True, "off": False}
 
 
 def _status(supply: HPE3631A, args: argparse.Namespace) -> None:
@@ -206,11 +205,11 @@ def _measure(supply: HPE3631A, args: argparse.Namespace) -> None:
 
 
 def _outputs(supply: HPE3631A, args: argparse.Namespace) -> None:
-    supply.set_outputs_on(ON_OFF[args.state])
+    supply.set_outputs_on(cli.ON_OFF[args.state])
 
 
 def _track(supply: HPE3631A, args: argparse.Namespace) -> None:
-    supply.set_tracking(ON_OFF[args.state])
+    supply.set_tracking(cli.ON_OFF[args.state])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -247,12 +246,12 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("output", choices=sorted(OUTPUT_CHOICES))
     verb.set_defaults(act=_measure)
     verb = verbs.add_parser("outputs", help="turn all three outputs on or off")
-    verb.add_argument("state", choices=sorted(ON_OFF))
+    verb.add_argument("state", choices=sorted(cli.ON_OFF))
     verb.set_defaults(act=_outputs)
     verb = verbs.add_parser(
         "track", help="have the -25 V output follow the +25 V output, or not"
     )
-    verb.add_argument("state", choices=sorted(ON_OFF))
+    verb.add_argument("state", choices=sorted(cli.ON_OFF))
     verb.set_defaults(act=_track)
     args = parser.parse_args(arguments(argv))
     resource = cli.resource(args.supply, args, section=CONFIG_SECTION)

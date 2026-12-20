@@ -2901,7 +2901,7 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser(
         "correction", help="error correction by an existing calibration"
     )
-    verb.add_argument("state", choices=["on", "off"])
+    verb.add_argument("state", choices=sorted(cli.ON_OFF))
     verb.set_defaults(act=_correction)
     verb = verbs.add_parser("channel", help="make a channel the active one")
     verb.add_argument("channel", type=int, choices=CHANNELS)
@@ -3061,12 +3061,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_limit_table)
     verb = verbs.add_parser("limit-lines", help="display the limit lines, or not")
-    verb.add_argument("state", choices=["on", "off"])
+    verb.add_argument("state", choices=sorted(cli.ON_OFF))
     verb.set_defaults(act=_limit_lines)
     verb = verbs.add_parser(
         "limit-test", help="test the trace against its limits, or not"
     )
-    verb.add_argument("state", choices=["on", "off"])
+    verb.add_argument("state", choices=sorted(cli.ON_OFF))
     verb.set_defaults(act=_limit_test)
     verb = verbs.add_parser(
         "limit-results",
@@ -3083,7 +3083,7 @@ def main(argv: list[str] | None = None) -> int:
         help="turn the transform (Option 010) on or off with its settings, then"
         " print its mode and window",
     )
-    verb.add_argument("state", nargs="?", choices=["on", "off"])
+    verb.add_argument("state", nargs="?", choices=sorted(cli.ON_OFF))
     verb.add_argument("--mode", type=TransformMode, choices=list(TransformMode))
     verb.add_argument(
         "--window",
@@ -3098,7 +3098,7 @@ def main(argv: list[str] | None = None) -> int:
         help="turn the gate (Option 010) on or off with its settings, then print"
         " it; a negative span removes what is inside",
     )
-    verb.add_argument("state", nargs="?", choices=["on", "off"])
+    verb.add_argument("state", nargs="?", choices=sorted(cli.ON_OFF))
     verb.add_argument("--shape", type=GateShape, choices=list(GateShape))
     verb.set_defaults(act=_gate)
     timed.append(verb)

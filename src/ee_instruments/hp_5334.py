@@ -1031,7 +1031,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_peaks)
     verb = verbs.add_parser("hold", help="wait for each reading to be read (WA)")
-    verb.add_argument("state", choices=["on", "off"])
+    verb.add_argument("state", choices=sorted(cli.ON_OFF))
     verb.set_defaults(act=_hold)
     for name, act in (("store", _store), ("recall", _recall)):
         verb = verbs.add_parser(name, help=f"{name} the setup (5334A)")
