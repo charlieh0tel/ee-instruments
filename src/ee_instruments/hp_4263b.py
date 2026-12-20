@@ -451,13 +451,24 @@ def check_load_reference(impedance_ohm: complex) -> None:
             )
 
 
+def max_frequency_hz_at(cable_length_m: int) -> float:
+    """The highest frequency the meter has at this cable length, Hz.
+    Raises ValueError for a cable length not one of CABLE_LENGTHS_M."""
+    try:
+        return MAX_FREQUENCY_HZ_BY_CABLE_M[cable_length_m]
+    except KeyError as error:
+        raise ValueError(
+            f"cable length {cable_length_m} m: one of {CABLE_LENGTHS_M}"
+        ) from error
+
+
 def frequencies_hz(options: Sequence[str], cable_length_m: int) -> list[float]:
     """The frequencies a meter of these options has at this cable length."""
     return [
         frequency_hz
         for frequency_hz in FREQUENCIES_HZ
         if (frequency_hz != OPTION_20_KHZ_HZ or OPTION_20_KHZ in options)
-        and frequency_hz <= MAX_FREQUENCY_HZ_BY_CABLE_M[cable_length_m]
+        and frequency_hz <= max_frequency_hz_at(cable_length_m)
     ]
 
 
@@ -597,11 +608,7 @@ def check_settings(settings: Settings) -> None:
         raise ValueError(
             f"frequency {settings.frequency_hz} Hz: one of {FREQUENCIES_HZ}"
         )
-    if settings.cable_length_m not in CABLE_LENGTHS_M:
-        raise ValueError(
-            f"cable length {settings.cable_length_m} m: one of {CABLE_LENGTHS_M}"
-        )
-    max_frequency_hz = MAX_FREQUENCY_HZ_BY_CABLE_M[settings.cable_length_m]
+    max_frequency_hz = max_frequency_hz_at(settings.cable_length_m)
     if settings.frequency_hz > max_frequency_hz:
         raise ValueError(
             f"frequency {settings.frequency_hz} Hz: at most {max_frequency_hz} Hz"
@@ -803,10 +810,7 @@ class HP4263B(ScpiInstrument):
         naming each; ScpiError if the meter queues an error; and
         ValueError as correction_data() does."""
         check_fixture(saved=saved.fixture, asked=fixture)
-        if saved.cable_length_m not in CABLE_LENGTHS_M:
-            raise ValueError(
-                f"cable length {saved.cable_length_m} m: one of {CABLE_LENGTHS_M}"
-            )
+        max_frequency_hz_at(saved.cable_length_m)
         options = self.options()
         found = {
             "identity": (self.identity(), saved.identity),
