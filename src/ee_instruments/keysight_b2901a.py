@@ -82,7 +82,33 @@ Opening sends a device clear and no reset: the output and the source stay
 as they are.
 
 Not here: the pulsed source, list sweeps, logarithmic and double sweeps,
-the trigger and arm layers beyond the sweep's, and the B2902A, B2911A and B2912A.
+the trigger and arm layers beyond the sweep's, and the B2902A, B2911A and
+B2912A.
+
+# Command
+
+`keysight_b2901a` (`--resource`, by default the settings'
+`[keysight_b2901a] resource`): `identify`, `errors`, `status` (every
+setting above, read back), `output on|off`, `set-source FUNCTION --level
+--limit` and `measure-resistance`.
+
+`measure-resistance` turns the output off, sets the SMU up, turns the
+output on, prints each reading's voltage, current and resistance, a
+line each, then the count, mean and standard deviation of the
+resistances, and turns the output off however it ends: after `--count`
+readings (by default 10), on Ctrl-C (`--count 0` reads until then), or on
+an error.  A reading at the source's limit is marked `limited` and, like
+one without a resistance, left out of the summary, as stderr says.  By
+default it is a 4-wire measurement (remote sense on; `--two-wire` turns
+it off) with the low terminal floating (`--grounded` grounds it), at
+`--nplc` 1 power line cycle.  It sources a test current, `--current`
+(1 mA), at a voltage limit, `--limit` (2 V), in the manual resistance
+mode, the voltage measured in auto range or the `--voltage-range` held;
+or with `--auto`, the SMU's automatic resistance mode, auto range from
+`--lower` (2 kohm, a 1 mA test current) to `--upper` (200 Mohm), or the
+`--range` held.  `--offset-compensation` turns offset compensation on.
+The other output settings are set to `*RST`'s.  Ctrl-C before `--count`
+readings exits 130 after the summary.
 
 # Testing
 
@@ -90,9 +116,22 @@ the trigger and arm layers beyond the sweep's, and the B2902A, B2911A and B2912A
    :start-line: 2
 """
 
+import argparse
+import dataclasses
+import itertools
+import statistics
+import sys
+import time
 from dataclasses import dataclass
 from enum import StrEnum
 
+from ee_instruments import cli
+from ee_instruments.cli import (
+    ON_OFF,
+    add_resource_argument,
+    print_errors,
+    print_identity,
+)
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -103,10 +142,18 @@ from ee_instruments.scpi import (
     reading,
     readings,
 )
-from ee_instruments.units import check_range
+from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "keysight_b2901a"
+# measure-resistance's defaults: a 1 mA test current at a 2 V limit, 1
+# power line cycle, 10 readings, and in the automatic mode, auto range
+# from the 2 kohm range (a 1 mA test current) up.
+TEST_CURRENT_A = 1e-3
+TEST_LIMIT_V = 2.0
+TEST_NPLC = 1.0
+TEST_READINGS = 10
+TEST_LOWER_LIMIT_OHM = 2e3
 # How long a sweep is waited for by default.
 SWEEP_TIMEOUT_S = 60.0
 # The most points of a staircase sweep: 2500 on a unit without the "SWS"
@@ -750,3 +797,303 @@ class KeysightB2901A(ScpiInstrument):
             raise ValueError(
                 f"{self.resource_name}: {query} answered {answer!r}"
             ) from error
+
+
+# A source function by its name on the command line.
+FUNCTION_CHOICES = {function.name.lower(): function for function in Function}
+# measure-resistance's options of the manual mode and of the automatic
+# mode (--auto): the attribute each sets, by option.
+MANUAL_OPTIONS = {
+    "--current": "current",
+    "--limit": "limit",
+    "--voltage-range": "voltage_range",
+}
+AUTO_OPTIONS = {"--range": "range", "--lower": "lower", "--upper": "upper"}
+
+
+def _print_settings(name: str, settings: object) -> None:
+    """`name: field value, ...` of a dataclass."""
+    values = (f"{field} {value}" for field, value in vars(settings).items())
+    print(f"{name}: " + ", ".join(values))
+
+
+def _status(smu: KeysightB2901A, args: argparse.Namespace) -> None:
+    print(f"output: {'on' if smu.output() else 'off'}")
+    _print_settings("source", smu.source())
+    _print_settings("output settings", smu.output_settings())
+    for function in Function:
+        name = function.name.lower()
+        _print_settings(f"{name} source ranging", smu.source_ranging(function=function))
+        _print_settings(
+            f"{name} measurement ranging", smu.measurement_ranging(function=function)
+        )
+    _print_settings("integration", smu.integration())
+    _print_settings("resistance", smu.resistance())
+    print(f"line frequency: {smu.line_frequency()} Hz")
+
+
+def _output(smu: KeysightB2901A, args: argparse.Namespace) -> None:
+    smu.set_output(on=ON_OFF[args.state])
+
+
+def _set_source(smu: KeysightB2901A, args: argparse.Namespace) -> None:
+    smu.set_source(
+        source=Source(
+            function=FUNCTION_CHOICES[args.function],
+            level=args.level,
+            limit=args.limit,
+        )
+    )
+
+
+def _check_resistance_options(args: argparse.Namespace) -> None:
+    """Raises ValueError for an option of the other mode, a held range
+    with auto range limits, or a negative count or interval."""
+    other, why = (
+        (MANUAL_OPTIONS, "not with --auto")
+        if args.auto
+        else (AUTO_OPTIONS, "only with --auto")
+    )
+    if given := [o for o, name in other.items() if getattr(args, name) is not None]:
+        raise ValueError(f"{', '.join(given)}: {why}")
+    if args.range is not None and (args.lower is not None or args.upper is not None):
+        raise ValueError("--range: not with --lower or --upper")
+    if args.count < 0:
+        raise ValueError(f"--count {args.count}: negative")
+    if args.interval < 0:
+        raise ValueError(f"--interval {args.interval} s: negative")
+
+
+def _set_up_resistance(smu: KeysightB2901A, args: argparse.Namespace) -> None:
+    """Everything but the output, which is off."""
+    smu.set_output_settings(
+        settings=OutputSettings(
+            remote_sense=not args.two_wire,
+            low_terminal=LowTerminal.GROUND if args.grounded else LowTerminal.FLOATING,
+        )
+    )
+    if args.auto:
+        # A held range keeps *RST's limits.
+        reset = ResistanceSettings()
+        if args.range is not None:
+            lower = reset.auto_lower_limit_ohm
+        else:
+            lower = TEST_LOWER_LIMIT_OHM if args.lower is None else args.lower
+        smu.set_resistance(
+            settings=ResistanceSettings(
+                mode=ResistanceMode.AUTO,
+                offset_compensation=args.offset_compensation,
+                range_ohm=args.range,
+                auto_lower_limit_ohm=lower,
+                auto_upper_limit_ohm=reset.auto_upper_limit_ohm
+                if args.upper is None
+                else args.upper,
+            )
+        )
+    else:
+        smu.set_resistance(
+            settings=ResistanceSettings(offset_compensation=args.offset_compensation)
+        )
+        smu.set_source(
+            source=Source(
+                function=Function.CURRENT,
+                level=TEST_CURRENT_A if args.current is None else args.current,
+                limit=TEST_LIMIT_V if args.limit is None else args.limit,
+            )
+        )
+        smu.set_measurement_ranging(
+            function=Function.VOLTAGE,
+            ranging=dataclasses.replace(
+                RESET_MEASUREMENT_RANGING[Function.VOLTAGE], range=args.voltage_range
+            ),
+        )
+    smu.set_integration(integration=Integration(nplc=args.nplc))
+
+
+def _shown(value: float | None) -> str:
+    return "none" if value is None else f"{value:.9g}"
+
+
+def _read_resistances(
+    smu: KeysightB2901A, args: argparse.Namespace, resistances: list[float]
+) -> None:
+    """Print each reading, and add each resistance that counts to
+    `resistances`."""
+    # 1 to the count, or on and on for 0.
+    numbers = range(1, args.count + 1) if args.count else itertools.count(1)
+    for number in numbers:
+        if number > 1:
+            time.sleep(args.interval)
+        measurement = smu.measure()
+        limited = smu.limited(function=Function.CURRENT)
+        print(
+            f"{_shown(measurement.voltage_v)} V {_shown(measurement.current_a)} A"
+            f" {_shown(measurement.resistance_ohm)} ohm"
+            + (" limited" if limited else "")
+        )
+        if limited or measurement.resistance_ohm is None:
+            why = "at the limit" if limited else "no resistance"
+            print(f"reading {number}: {why}, left out", file=sys.stderr)
+        else:
+            resistances.append(measurement.resistance_ohm)
+
+
+def _print_summary(resistances: list[float]) -> None:
+    print(f"n {len(resistances)}")
+    mean = statistics.fmean(resistances) if resistances else None
+    deviation = statistics.stdev(resistances) if len(resistances) > 1 else None
+    print(f"mean {_shown(mean)} ohm")
+    print(f"standard deviation {_shown(deviation)} ohm")
+
+
+def _measure_resistance(smu: KeysightB2901A, args: argparse.Namespace) -> None:
+    _check_resistance_options(args)
+    resistances: list[float] = []
+    interrupted = False
+    smu.set_output(on=False)
+    try:
+        _set_up_resistance(smu, args)
+        smu.set_output(on=True)
+        _read_resistances(smu, args, resistances)
+    except KeyboardInterrupt:
+        # A query cut short leaves its answer unread: a device clear drops
+        # it before the output is turned off.
+        smu.clear()
+        interrupted = True
+    finally:
+        smu.set_output(on=False)
+    _print_summary(resistances)
+    if interrupted and args.count:
+        raise KeyboardInterrupt
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="A Keysight B2901A source/measure unit, by SCPI.  Opening it"
+        " changes no setting and leaves the output as it is.",
+        epilog=SI_EPILOG,
+    )
+    cli.add_config_argument(parser)
+    add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print *IDN?")
+    verb.set_defaults(act=print_identity)
+    verb = verbs.add_parser("errors", help="print and clear the error queue")
+    verb.set_defaults(act=print_errors)
+    verb = verbs.add_parser("status", help="print every setting, read back")
+    verb.set_defaults(act=_status)
+    verb = verbs.add_parser("output", help="turn the output on or off")
+    verb.add_argument("state", choices=ON_OFF)
+    verb.set_defaults(act=_output)
+    verb = verbs.add_parser(
+        "set-source", help="source a fixed voltage or current at a limit"
+    )
+    verb.add_argument("function", choices=FUNCTION_CHOICES)
+    verb.add_argument(
+        "--level", type=si_number, required=True, metavar="V|A", help="V or A"
+    )
+    verb.add_argument(
+        "--limit",
+        type=si_number,
+        required=True,
+        metavar="A|V",
+        help="a voltage source's current limit, A, or a current source's"
+        " voltage limit, V",
+    )
+    verb.set_defaults(act=_set_source)
+    _add_measure_resistance(verbs)
+    args = parser.parse_args(arguments(argv))
+    resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
+    with KeysightB2901A.at(resource) as smu:
+        args.act(smu, args)
+    return 0
+
+
+def _add_measure_resistance(
+    verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> None:
+    verb = verbs.add_parser(
+        "measure-resistance",
+        help="print readings of V, A and ohms, then their count, mean and"
+        " standard deviation; the output is off at the end",
+    )
+    verb.add_argument(
+        "--two-wire", action="store_true", help="remote sense off (default 4-wire)"
+    )
+    verb.add_argument(
+        "--grounded",
+        action="store_true",
+        help="the low terminal grounded (default floating)",
+    )
+    verb.add_argument(
+        "--current",
+        type=si_number,
+        metavar="A",
+        help=f"the test current (default {TEST_CURRENT_A:g})",
+    )
+    verb.add_argument(
+        "--limit",
+        type=si_number,
+        metavar="V",
+        help=f"its voltage limit (default {TEST_LIMIT_V:g})",
+    )
+    verb.add_argument(
+        "--voltage-range",
+        type=si_number,
+        metavar="V",
+        help=f"hold the voltage measurement range, one of"
+        f" {', '.join(f'{r:g}' for r in RANGES[Function.VOLTAGE])}"
+        " (default auto range)",
+    )
+    verb.add_argument(
+        "--auto",
+        action="store_true",
+        help="the automatic resistance mode: the SMU sets the test current"
+        " for the range, at a 2.1 V limit",
+    )
+    resistance_ranges = ", ".join(f"{r:g}" for r in RESISTANCE_RANGES_OHM)
+    verb.add_argument(
+        "--range",
+        type=si_number,
+        metavar="OHM",
+        help=f"with --auto, hold the range, one of {resistance_ranges}",
+    )
+    verb.add_argument(
+        "--lower",
+        type=si_number,
+        metavar="OHM",
+        help="with --auto, auto range's lowest range"
+        f" (default {TEST_LOWER_LIMIT_OHM:g}, a 1 mA test current)",
+    )
+    verb.add_argument(
+        "--upper",
+        type=si_number,
+        metavar="OHM",
+        help="with --auto, auto range's highest range"
+        f" (default {RESISTANCE_RANGES_OHM[-1]:g})",
+    )
+    verb.add_argument("--offset-compensation", action="store_true", help="turn it on")
+    verb.add_argument(
+        "--nplc",
+        type=float,
+        default=TEST_NPLC,
+        help=f"power line cycles a reading (default {TEST_NPLC:g})",
+    )
+    verb.add_argument(
+        "--count",
+        type=int,
+        default=TEST_READINGS,
+        help=f"readings (default {TEST_READINGS}); 0 for until Ctrl-C",
+    )
+    verb.add_argument(
+        "--interval",
+        type=si_number,
+        default=0.0,
+        metavar="S",
+        help="between readings (default 0)",
+    )
+    verb.set_defaults(act=_measure_resistance)
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))

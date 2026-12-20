@@ -120,7 +120,7 @@ to check is in `docs/testing/<module>.md`.
   measurement ranges and auto range, the integration time, the
   resistance's manual or automatic mode, offset compensation and range, a
   spot measurement of voltage, current and resistance, and a staircase
-  sweep
+  sweep; command `keysight_b2901a`
 - **keysight_mso** -- Keysight InfiniiVision 4000 X-Series oscilloscope, by
   SCPI; command `keysight_mso`
 - **labjack_t7** -- LabJack T7 and T7-Pro data acquisition device, by its
@@ -411,6 +411,22 @@ firmware, the board numbering and the timeouts.
   `track on|off`; an output is `p6v`, `p25v` or `n25v`.  Opening it
   changes no output and no limit:
   `uv run hp_e3631a --supply GPIB1::5::INSTR status`
+
+### Source/measure unit
+
+- **keysight_b2901a** -- a Keysight B2901A: `identify`, `errors`,
+  `status` (every setting, read back), `output on|off`,
+  `set-source voltage|current --level --limit` and `measure-resistance`,
+  readings of V, A and ohms, then their count, mean and standard
+  deviation, the output off at the end however it ends (`--count`
+  readings, 10 by default, or Ctrl-C, or an error).  By default 4-wire
+  (`--two-wire`), the low terminal floating (`--grounded`), 1 mA at a 2 V
+  limit (`--current`, `--limit`), the voltage in auto range
+  (`--voltage-range`), 1 PLC (`--nplc`); `--auto` is the SMU's automatic
+  resistance mode, auto range from 2 kohm (`--lower`, `--upper`,
+  `--range`); `--offset-compensation`.  A reading at the limit is marked
+  and left out of the summary:
+  `uv run keysight_b2901a measure-resistance --count 20 --nplc 10`
 
 ### Oscilloscope and CAN FD
 
