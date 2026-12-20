@@ -367,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
         epilog=SI_EPILOG,
     )
     cli.add_config_argument(parser)
-    add_resource_argument(parser, "--counter", section=CONFIG_SECTION)
+    add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print *IDN?")
     verb.set_defaults(act=print_identity)
@@ -404,7 +404,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("--count", type=int, default=1)
     verb.set_defaults(act=_read)
     args = parser.parse_args(arguments(argv))
-    resource = cli.resource(args.counter, args, section=CONFIG_SECTION)
+    resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with TinyGtc.at(resource) as gtc:
         args.act(gtc, args)
     return 0

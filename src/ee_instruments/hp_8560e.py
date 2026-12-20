@@ -2759,7 +2759,7 @@ def main(argv: list[str] | None = None) -> int:
         epilog=SI_EPILOG,
     )
     cli.add_config_argument(parser)
-    add_resource_argument(parser, "--analyzer", section=CONFIG_SECTION)
+    add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the model, serial and firmware")
     verb.set_defaults(act=_identify)
@@ -3201,7 +3201,7 @@ def main(argv: list[str] | None = None) -> int:
     check: Callable[[argparse.Namespace], None] | None = vars(args).get("check")
     if check is not None:
         check(args)
-    resource = cli.resource(args.analyzer, args, section=CONFIG_SECTION)
+    resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with HP8560E.at(resource) as analyzer:
         args.act(analyzer, args)
     return 0
