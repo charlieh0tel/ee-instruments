@@ -115,3 +115,5 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
 
 - `from_settings()` and the command's serial number from the settings
   file: tried against the fake only.
+- The command's `set` and `output`, and `set` holding the output until
+  Ctrl-C: tried against the fake only.

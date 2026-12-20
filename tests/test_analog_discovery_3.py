@@ -1,5 +1,6 @@
 import dataclasses
 import math
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -899,3 +900,47 @@ def test_stop_scan_drive_stops_each_wavegen_channel_then_the_clock() -> None:
         sent = len(fake.applied)
         device.stop_scan_drive()
     assert fake.applied[sent:] == STOP_SCAN_DRIVE
+
+
+def interrupt(seconds: float) -> None:
+    """A sleep that Ctrl-C ends at once."""
+    raise KeyboardInterrupt
+
+
+def test_cli_set_starts_the_output_and_holds_it_until_ctrl_c(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeDwf()
+    monkeypatch.setattr(time, "sleep", interrupt)
+    argv = ["set", "sine", "--channel", "2", "--load", "high-z", "--frequency", "1k"]
+    assert cli(monkeypatch, fake, *argv, "--amplitude", "2") == 0
+    sent = dict(fake.applied)
+    assert sent["FDwfAnalogOutNodeFrequencySet"] == (1, 1, 0, 1e3)
+    assert fake.applied[-1] == ("FDwfAnalogOutConfigure", (1, 1, 1))
+    assert fake.calls[-1] == "FDwfDeviceClose"
+    assert capsys.readouterr().err == "W2 running; Ctrl-C stops it\nW2 stopped\n"
+
+
+def test_cli_set_refused_holds_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeDwf()
+    with pytest.raises(ValueError, match="only VPP"):
+        cli(
+            monkeypatch, fake, "set", "sine", "--load", "50", "--frequency", "1k",
+            "--amplitude", "0", "--unit", "dbm",
+        )  # fmt: skip
+    assert "FDwfAnalogOutConfigure" not in fake.calls
+
+
+def test_cli_output_on_is_refused_with_nothing_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeDwf()
+    with pytest.raises(ValueError, match="W1: the output stops when the command"):
+        cli(monkeypatch, fake, "output", "on")
+    assert "FDwfAnalogOutConfigure" not in fake.calls
+
+
+def test_cli_output_off_stops_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeDwf()
+    assert cli(monkeypatch, fake, "output", "off", "--channel", "2") == 0
+    assert fake.applied[-1] == ("FDwfAnalogOutConfigure", (1, 1, 0))

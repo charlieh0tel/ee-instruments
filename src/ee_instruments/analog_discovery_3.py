@@ -6,6 +6,7 @@
         [--range V] [--offset V] --rate HZ --samples N
         [--trigger N --level V [--slope SLOPE] [--hysteresis V]
          [--position S] [--auto-timeout S]] [--timeout S]
+    analog_discovery_3 ... set|output ... [--channel 1|2]
 
 Sources: the WaveForms SDK Reference Manual, revised March 4, 2026
 (third_party/digilent/dwfsdk.pdf), and the Analog Discovery 3 Datasheet
@@ -110,6 +111,15 @@ the sine's frequency as the device makes them.  `stop_scan_drive()`
 stops and resets W1 and W2, each by its own FDwfAnalogOutConfigure,
 then the clock.  A line driven by `set_dio()` must not be the clock's.
 
+The command's `set` and `output` are the function generators' verbs
+(ee_instruments.function_generator_cli), of wavegen W`--channel`, by
+default W1; there is no `status`.  The library stops the outputs when the
+command closes the device, so a waveform lasts only while the command
+runs: `set` sets the waveform, starts the output and holds the device
+open until Ctrl-C, which ends the command and so stops the output;
+`output on` is refused, with nothing sent; `output off` stops the
+output, which no run holds, so it is stopped already.
+
 The device's AutoConfigure is turned off when it is opened, so a setting
 is sent when the instrument is configured, not each on its own.  Nothing
 is read back after it is set.
@@ -120,7 +130,8 @@ import csv
 import math
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -128,7 +139,12 @@ from typing import Self, TextIO
 
 import numpy as np
 
-from ee_instruments import cli, csv_comments, function_generator
+from ee_instruments import (
+    cli,
+    csv_comments,
+    function_generator,
+    function_generator_cli,
+)
 from ee_instruments.config import SERIAL, Config
 from ee_instruments.dwf import (
     ACQUISITION_SINGLE,
@@ -208,6 +224,9 @@ POLL_S = 0.01
 # A record taken 30 ms after a change from the 5 V to the 50 V range read
 # 11.2 times the level.
 SETTLE_S = 0.3
+# How long a command holding a wavegen output sleeps between checks, s;
+# Ctrl-C ends a sleep at once.
+HOLD_S = 1.0
 # The wavegen's channels, W1 and W2.
 WAVEGEN_CHANNELS = (1, 2)
 # The library's function for each FunctionGenerator function.
@@ -1011,6 +1030,39 @@ def _acquire(device: AnalogDiscovery3, args: argparse.Namespace) -> None:
             write_csv(out, records)
 
 
+class _HeldWavegen(Wavegen):
+    """A wavegen channel as the command drives it, as the module's
+    docstring says: setting a waveform starts the output and holds the
+    device until Ctrl-C; turning the output on is refused."""
+
+    def _set_waveform(self, waveform: function_generator.Waveform) -> None:
+        super()._set_waveform(waveform)
+        super().set_output(True)
+        print(f"W{self.channel} running; Ctrl-C stops it", file=sys.stderr)
+        try:
+            while True:
+                time.sleep(HOLD_S)
+        except KeyboardInterrupt:
+            print(f"W{self.channel} stopped", file=sys.stderr)
+
+    def set_output(self, on: bool) -> None:
+        """Raises ValueError, with nothing sent, for on."""
+        if on:
+            raise ValueError(
+                f"W{self.channel}: the output stops when the command ends;"
+                " set starts it and holds it until Ctrl-C"
+            )
+        super().set_output(False)
+
+
+@contextmanager
+def _wavegen(args: argparse.Namespace) -> Iterator[Wavegen]:
+    """The wavegen channel `--channel` of the device opened, as the command
+    drives it."""
+    with from_settings(settings=Config.load(args.config), serial=args.serial) as device:
+        yield _HeldWavegen(device, channel=args.channel)
+
+
 def _on_device(args: argparse.Namespace) -> None:
     """Open the device and do the verb's `act` with it."""
     with from_settings(settings=Config.load(args.config), serial=args.serial) as device:
@@ -1070,6 +1122,9 @@ def main(argv: list[str] | None = None) -> int:
         "--timeout", type=si_number, default=ACQUIRE_TIMEOUT_S, metavar="S"
     )
     verb.set_defaults(run=_on_device, act=_acquire)
+    function_generator_cli.add_verbs(
+        verbs, _wavegen, channels=WAVEGEN_CHANNELS, status=False
+    )
     args = parser.parse_args(arguments(argv))
     args.run(args)
     return 0
