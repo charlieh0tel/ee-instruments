@@ -98,8 +98,8 @@ to check is in `docs/testing/<module>.md`.
 - **hp_4263b** -- HP/Agilent 4263B LCR meter, by SCPI: measurement
   parameter pair, test frequency and level, range, measurement time and
   cable length, a triggered reading of both parameters and its status, and
-  open/short/load correction, taken with prompts and written to a file;
-  command `hp_4263b`
+  open/short/load correction, taken with prompts and written to a file, and
+  a dump of the calibration EEPROM; command `hp_4263b`
 - **hp_5334** -- HP 5334A and 5334B counters, by HP-IB program codes; command
   `hp_5334`
 - **hp_8753a** -- HP 8753A vector network analyzer, by its HP-IB mnemonics;
