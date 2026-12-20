@@ -1,6 +1,7 @@
 from typing import Any
 
 import pytest
+import pyvisa
 from fake_scpi import (
     HIGH_IMPEDANCE_ANSWER,
     UNDEFINED_HEADER,
@@ -10,6 +11,7 @@ from fake_scpi import (
     short_form,
 )
 
+from ee_instruments import hp_33120a
 from ee_instruments.function_generator import (
     Function,
     Load,
@@ -521,3 +523,86 @@ def test_a_store_the_generator_refuses_raises() -> None:
     resource.errors.append('+781,"Not enough memory"')
     with pytest.raises(ScpiError, match="settings refused"):
         siggen.store_arbitrary("ARB_5")
+
+
+def run(monkeypatch: pytest.MonkeyPatch, *argv: str) -> tuple[Generator, list[str]]:
+    """Run the command on a fake generator, its output not held off; the
+    resource and what it was sent after open."""
+    _, opened = generator()
+    resource = Generator(idn=opened.idn, echo=like_a_function_generator)
+    resource.answers.update(
+        {
+            **NOT_HELD,
+            "FUNC:SHAP?": "SIN",
+            "OUTP:LOAD?": "+5.000000000000E+01",
+            "FREQ?": "+1.000000000000E+03",
+            "VOLT?": "+1.000000E-01",
+            "VOLT:UNIT?": "VPP",
+            "VOLT:OFFS?": "+0.000000E+00",
+            "PULS:DCYC?": "+5.00000E+01",
+        }
+    )
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert hp_33120a.main(["--resource", RESOURCE, *argv]) == 0
+    assert resource.closed
+    return resource, resource.written[len(opened.written) :]
+
+
+def test_cli_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, sent = run(
+        monkeypatch, "set", "square", "--load", "high-z", "--frequency", "10k",
+        "--amplitude", "2", "--duty", "25",
+    )  # fmt: skip
+    assert sent == [
+        *OUTPUT_ASKED,
+        "OUTP:LOAD INFinity",
+        "VOLT:UNIT VPP",
+        "APPL:SQUare 10000.0,2.0,0.0",
+        "PULS:DCYC 25.0",
+        *CHECKED,
+    ]
+
+
+def test_cli_output_off_holds_it_with_a_burst(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, sent = run(monkeypatch, "output", "off")
+    assert sent == [
+        "FUNC:SHAP?",
+        "FREQ?",
+        "BM:SOUR INTernal",
+        "BM:NCYC 1",
+        "TRIG:SOUR BUS",
+        "BM:STAT ON",
+        *CHECKED,
+    ]
+
+
+def test_cli_status(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, "status")
+    assert capsys.readouterr().out.splitlines() == [
+        "function: sine",
+        "frequency: 1000 Hz",
+        "amplitude: 0.1 vpp",
+        "offset: 0 V",
+        "duty cycle: 50 %",
+        "load: 50",
+        "output: on",
+    ]
+
+
+def test_cli_identify(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource, _ = run(monkeypatch, "identify")
+    assert capsys.readouterr().out == resource.idn + "\n"
+
+
+def test_cli_errors(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, sent = run(monkeypatch, "errors")
+    assert sent == ["SYST:ERR?"]
+    assert capsys.readouterr().out == ""

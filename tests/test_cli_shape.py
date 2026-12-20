@@ -89,6 +89,7 @@ LACKING = {
 # The function generators' commands, each with the outputs `--channel`
 # chooses among, none where there is one.
 FUNCTION_GENERATORS: dict[str, Sequence[int]] = {
+    "hp_33120a": (),
     "keysight_33500b": keysight_33500b.CHANNELS,
 }
 

@@ -1,5 +1,9 @@
 """HP/Agilent 33120A 15 MHz function / arbitrary waveform generator, by SCPI.
 
+    hp_33120a [--config FILE] [--resource RESOURCE] identify
+    hp_33120a ... errors
+    hp_33120a ... set|status|output ...
+
 Commands are from the user's guide, 33120-90006, chapter 4
 (third_party/hp/).
 
@@ -47,19 +51,29 @@ more than 8192 points has a lower maximum frequency than
 guide, page 57): it is left to the generator, which queues -221, sets the
 most it takes and so raises `ScpiError`.
 
+The command takes the generator by `--resource`, by default the site's
+settings' (ee_instruments.config, table `hp_33120a`).  `identify` prints
+the `*IDN?` answer and `errors` the error queue; `set`, `status` and
+`output` are the function generators' verbs
+(ee_instruments.function_generator_cli): `output off` holds the output
+off by a burst, as `set_output(False)` does.  Opening sends a device
+clear.
+
 # Testing
 
 .. include:: ../../docs/testing/hp_33120a.md
    :start-line: 2
 """
 
+import argparse
 import math
 import re
 import struct
+import sys
 from collections.abc import Sequence
 from enum import StrEnum
 
-from ee_instruments import scpi_function_generator
+from ee_instruments import cli, function_generator_cli, scpi_function_generator
 from ee_instruments.function_generator import (
     APERIODIC,
     Function,
@@ -78,7 +92,7 @@ from ee_instruments.scpi import (
     definite_block,
     keyword,
 )
-from ee_instruments.units import check_range
+from ee_instruments.units import SI_EPILOG, arguments, check_range
 
 # A generator ships at address 10 (user's guide 33120-90006).
 # Its table in the site's settings (ee_instruments.config).
@@ -386,3 +400,36 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
         if name in BUILT_IN:
             raise ValueError(f"{name}: a built-in waveform")
         self.set(f"DATA:DEL {name}")
+
+
+def _generator(args: argparse.Namespace) -> HP33120A:
+    """The generator the command names, not opened."""
+    return HP33120A.at(cli.resource(args.resource, args, section=CONFIG_SECTION))
+
+
+def _on_generator(args: argparse.Namespace) -> None:
+    """Open the generator and do the verb's `act` with it."""
+    with _generator(args) as generator:
+        args.act(generator, args)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="An HP 33120A function / arbitrary waveform generator, by SCPI.",
+        epilog=SI_EPILOG,
+    )
+    cli.add_config_argument(parser)
+    cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print the generator's *IDN? answer")
+    verb.set_defaults(run=_on_generator, act=cli.print_identity)
+    verb = verbs.add_parser("errors", help="print and empty the error queue")
+    verb.set_defaults(run=_on_generator, act=cli.print_errors)
+    function_generator_cli.add_verbs(verbs, _generator)
+    args = parser.parse_args(arguments(argv))
+    args.run(args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))

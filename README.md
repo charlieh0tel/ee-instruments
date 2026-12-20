@@ -92,7 +92,8 @@ to check is in `docs/testing/<module>.md`.
 - **generators** -- the bench's signal generators by name (`hp8663a`,
   `rssmb100a`), as `--siggen` takes them
 - **hpgl** -- draws an instrument's HP-GL plot as SVG
-- **hp_33120a** -- HP 33120A function / arbitrary waveform generator, by SCPI
+- **hp_33120a** -- HP 33120A function / arbitrary waveform generator, by SCPI;
+  command `hp_33120a`
 - **hp_34401a** -- HP 34401A and Keysight 34461A multimeters, by SCPI
 - **hp_8560e** -- HP 8560E spectrum analyzer, by its own commands; command
   `hp_8560e`
@@ -445,6 +446,12 @@ default the first:
 frequency, an amplitude's unit) is refused by its driver before anything
 is sent.
 
+- **hp_33120a** -- an HP 33120A: `identify`, `errors` and the verbs
+  above.  It has no output switch: `output off` holds the output with a
+  burst waiting for a trigger, at the offset (a square wave at one of its
+  levels); noise, DC and a carrier above 5 MHz cannot be held off:
+  `uv run hp_33120a set square --load high-z --frequency 10k --amplitude 2
+  --duty 25`
 - **keysight_33500b** -- a Keysight 33500B Series generator: `identify`,
   `errors` and the verbs above, `--channel 1|2`:
   `uv run keysight_33500b set sine --channel 2 --load 50 --frequency 1M
