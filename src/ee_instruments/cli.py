@@ -33,6 +33,8 @@ TRACEBACK_VARIABLE = "EE_INSTRUMENTS_TRACEBACK"
 # Exit statuses: a reported failure, and Ctrl-C (128 + SIGINT).
 FAILED = 1
 INTERRUPTED = 130
+# A verb's on or off argument: its choices, and the state each names.
+ON_OFF = {"on": True, "off": False}
 
 
 class Identified(Protocol):
