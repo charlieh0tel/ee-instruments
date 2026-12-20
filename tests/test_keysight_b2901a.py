@@ -36,6 +36,7 @@ from ee_instruments.keysight_b2901a import (
     MeasurementRanging,
     OffMode,
     OutputSettings,
+    Pulse,
     Ranging,
     ResistanceMode,
     ResistanceSettings,
@@ -52,6 +53,7 @@ from ee_instruments.keysight_b2901a import (
     measurement_ranging_commands,
     measurements,
     output_settings_commands,
+    pulse_commands,
     resistance_commands,
     source_commands,
     source_ranging_commands,
@@ -794,11 +796,8 @@ def test_cli_errors_prints_each_once(
     assert capsys.readouterr().out == '-222,"Data out of range"\n'
 
 
-def test_cli_status_prints_every_setting_read_back(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    resource = command_resource()
-    # The SMU after *RST, with a 1 V source at a 1 mA limit.
+def reset_smu(resource: FakeResource) -> KeysightB2901A:
+    """The SMU after *RST, with a 1 V source at a 1 mA limit, open."""
     smu_ = KeysightB2901A(FakeManager(resource), RESOURCE).open()
     smu_.set_source(source=Source(function=Function.VOLTAGE, level=1.0, limit=1e-3))
     smu_.set_output(on=False)
@@ -814,13 +813,24 @@ def test_cli_status_prints_every_setting_read_back(
         smu_.set_triggering(action=action, triggering=Triggering())
     smu_.set_integration(integration=Integration())
     smu_.set_resistance(settings=ResistanceSettings())
-    smu_.close()
+    smu_.set_triggered_level(function=Function.VOLTAGE, level=0.0)
+    smu_.set_pulse(pulse=None)
+    return smu_
+
+
+def test_cli_status_prints_every_setting_read_back(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = command_resource()
+    reset_smu(resource).close()
     resource.closed = False
     run(monkeypatch, "status", resource=resource)
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "output: off"
     assert lines[1] == "source: function VOLTage, level 1.0, limit 0.001"
-    assert lines[2].startswith("output settings: remote_sense False,")
+    assert lines[2] == "triggered level: 0 V"
+    assert lines[3] == "pulse: off"
+    assert lines[4].startswith("output settings: remote_sense False,")
     assert "voltage measurement ranging: range None, auto_lower_limit 0.2," in (
         "\n".join(lines)
     )
@@ -1411,3 +1421,82 @@ def test_a_list_of_the_most_levels_is_taken() -> None:
         function=Function.VOLTAGE, levels=(0.0,) * MAX_SWEEP_POINTS, limit=1e-3
     )
     assert list_sweep_commands(sweep)[-1] == f":TRIG:COUN {MAX_SWEEP_POINTS}"
+
+
+def test_a_pulse_sends_its_delay_and_width_then_the_shape() -> None:
+    instrument, resource = smu()
+    pulse = Pulse(delay_s=1e-3, width_s=2e-3)
+    sent = sent_by(resource)
+    instrument.set_pulse(pulse=pulse)
+    assert resource.written[sent:] == [
+        ":SOUR:PULS:DEL 0.001",
+        ":SOUR:PULS:WIDT 0.002",
+        ":SOUR:FUNC:SHAP PULSe",
+        *CHECKED,
+    ]
+    assert instrument.pulse() == pulse
+
+
+def test_no_pulse_is_the_dc_source() -> None:
+    instrument, resource = smu()
+    sent = sent_by(resource)
+    instrument.set_pulse(pulse=None)
+    assert resource.written[sent:] == [":SOUR:FUNC:SHAP DC", *CHECKED]
+    assert instrument.pulse() is None
+
+
+@pytest.mark.parametrize(
+    ("pulse", "name"),
+    [
+        (Pulse(width_s=4.9e-5), "pulse width"),
+        (Pulse(width_s=1.1e5), "pulse width"),
+        (Pulse(delay_s=-1e-3), "pulse delay"),
+        (Pulse(delay_s=1e5), "pulse delay"),
+    ],
+)
+def test_a_pulse_out_of_range_raises_before_sending(pulse: Pulse, name: str) -> None:
+    instrument, resource = smu()
+    sent = sent_by(resource)
+    with pytest.raises(ValueError, match=name):
+        instrument.set_pulse(pulse=pulse)
+    assert resource.written[sent:] == []
+
+
+@pytest.mark.parametrize(
+    "pulse",
+    [Pulse(), Pulse(delay_s=99999.9, width_s=1e5), Pulse(width_s=1.234e-3)],
+)
+def test_a_pulse_in_range_is_taken(pulse: Pulse) -> None:
+    assert pulse_commands(pulse)[-1] == ":SOUR:FUNC:SHAP PULSe"
+
+
+def test_the_triggered_level_is_checked_then_sent() -> None:
+    instrument, resource = smu()
+    sent = sent_by(resource)
+    instrument.set_triggered_level(function=Function.CURRENT, level=0.5)
+    assert resource.written[sent:] == [":SOUR:CURR:TRIG 0.5", *CHECKED]
+    assert instrument.triggered_level(function=Function.CURRENT) == 0.5
+
+
+def test_a_triggered_level_out_of_range_raises_before_sending() -> None:
+    instrument, resource = smu()
+    sent = sent_by(resource)
+    with pytest.raises(ValueError, match="current triggered level"):
+        instrument.set_triggered_level(function=Function.CURRENT, level=3.1)
+    assert resource.written[sent:] == []
+
+
+def test_cli_status_prints_a_pulse(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = command_resource()
+    smu_ = reset_smu(resource)
+    smu_.set_source(source=Source(function=Function.CURRENT, level=0.0, limit=2.0))
+    smu_.set_triggered_level(function=Function.CURRENT, level=1e-3)
+    smu_.set_pulse(pulse=Pulse(delay_s=1e-4, width_s=1e-3))
+    smu_.close()
+    resource.closed = False
+    run(monkeypatch, "status", resource=resource)
+    out = capsys.readouterr().out.splitlines()
+    assert "triggered level: 0.001 A" in out
+    assert "pulse: delay_s 0.0001, width_s 0.001" in out

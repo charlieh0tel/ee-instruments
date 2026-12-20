@@ -43,6 +43,15 @@ the points, the stop measured twice), and its source ranged as
 resistance's manual mode: in the automatic mode the SMU would set the
 source itself.
 
+`set_pulse()` sets a `Pulse`, the source pulsed (`FUNCtion:SHAPe PULSe`)
+with a delay and a width (in 1 us steps, the reference says), or with
+None the DC source.  Pulsed, each trigger of the source's action outputs
+the peak for the width after the delay, and the base, the level
+`set_source()` sets, otherwise; the peak is a fixed source's triggered
+level, `set_triggered_level()`, or a sweep's level at each point.
+`pulse()` and `triggered_level()` read what the SMU has.  The pulsed
+source's 10 A range, and limits beyond the DC ones, are not here.
+
 `set_output_settings()` sets an `OutputSettings`: remote sense (the
 4-wire connection, `SENSe:REMote`), the low terminal floating or
 grounded (`OUTPut:LOW`), the automatic output on and off
@@ -105,9 +114,9 @@ A value the SMU has not, +9.91E+37, is None.
 Opening sends a device clear and no reset: the output and the source stay
 as they are.
 
-Not here: the pulsed source, the sweep's center, span and step, the
-list's start index and appending, the trigger outputs, bypasses and LXI
-events, and the B2902A, B2911A and B2912A.
+Not here: the sweep's center, span and step, the list's start index and
+appending, the trigger outputs, bypasses and LXI events, and the B2902A,
+B2911A and B2912A.
 
 # Command
 
@@ -234,6 +243,13 @@ class SweepRanging(StrEnum):
     FIXED = "FIXed"
 
 
+class Shape(StrEnum):
+    """The source's output: constant, or pulsed."""
+
+    DC = "DC"
+    PULSE = "PULSe"
+
+
 class LowTerminal(StrEnum):
     """The low terminal: floating, or connected to the chassis ground."""
 
@@ -342,6 +358,10 @@ AUTO_RANGE_THRESHOLD_RANGE = (11.0, 100.0)
 # The power line cycles of a measurement, least and most, at each line
 # frequency, Hz (reference, NPLCycles): 8 us to 2 s.
 NPLC_RANGE = {50: (4e-4, 100.0), 60: (4.8e-4, 120.0)}
+# A pulse's width and delay, least and most, s (reference, PULSe:WIDTh
+# and PULSe:DELay).
+PULSE_WIDTH_RANGE_S = (5e-5, 1e5)
+PULSE_DELAY_RANGE_S = (0.0, 99999.9)
 # A layer's count, least and most (table 2-10); infinity is not here.
 TRIGGER_COUNT_RANGE = (1, 100000)
 # The most arm count times trigger count of an action.
@@ -367,6 +387,9 @@ class SourceParameters:
     limit (compliance), which is the other quantity's."""
 
     level: Parameter[float]
+    # The level a trigger of the source's action outputs: a fixed pulsed
+    # source's peak.
+    triggered_level: Parameter[float]
     mode: Parameter[SourceMode]
     start: Parameter[float]
     stop: Parameter[float]
@@ -382,6 +405,7 @@ def _source_parameters(source: str, sense: str) -> SourceParameters:
     """`source` sourced, `sense` limited: VOLT and CURR, or CURR and VOLT."""
     return SourceParameters(
         level=Parameter(header=f":SOUR:{source}", codec=FLOAT),
+        triggered_level=Parameter(header=f":SOUR:{source}:TRIG", codec=FLOAT),
         mode=Parameter(header=f":SOUR:{source}:MODE", codec=keyword(SourceMode)),
         start=Parameter(header=f":SOUR:{source}:STAR", codec=FLOAT),
         stop=Parameter(header=f":SOUR:{source}:STOP", codec=FLOAT),
@@ -452,6 +476,9 @@ SPACING = Parameter(header=":SOUR:SWE:SPAC", codec=keyword(Spacing))
 DIRECTION = Parameter(header=":SOUR:SWE:DIR", codec=keyword(SweepDirection))
 STAIR = Parameter(header=":SOUR:SWE:STA", codec=keyword(Stair))
 SWEEP_RANGING = Parameter(header=":SOUR:SWE:RANG", codec=keyword(SweepRanging))
+SHAPE = Parameter(header=":SOUR:FUNC:SHAP", codec=keyword(Shape))
+PULSE_DELAY = Parameter(header=":SOUR:PULS:DEL", codec=FLOAT)
+PULSE_WIDTH = Parameter(header=":SOUR:PULS:WIDT", codec=FLOAT)
 OUTPUT = Parameter(header=":OUTP", codec=BOOL)
 REMOTE_SENSE = Parameter(header=":SENS:REM", codec=BOOL)
 LOW_TERMINAL = Parameter(header=":OUTP:LOW", codec=keyword(LowTerminal))
@@ -557,6 +584,15 @@ class ListSweep:
     def count(self) -> int:
         """The measurements the sweep takes."""
         return len(self.levels)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Pulse:
+    """A pulsed source's timing: from each trigger, the base for `delay_s`,
+    then the peak for `width_s`.  The defaults are `*RST`'s."""
+
+    delay_s: float = PULSE_DELAY_RANGE_S[0]
+    width_s: float = PULSE_WIDTH_RANGE_S[0]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -742,6 +778,21 @@ def list_sweep_commands(sweep: ListSweep) -> list[str]:
         parameters.levels.command(sweep.levels),
         AUTOMATIC_TRIGGER,
         TRIGGER_COUNT.command(sweep.count),
+    ]
+
+
+def pulse_commands(pulse: Pulse | None) -> list[str]:
+    """What sets `pulse`, or with None the DC source, in order: the delay
+    and width before the shape.  Raises ValueError for a delay or width
+    outside its range."""
+    if pulse is None:
+        return [SHAPE.command(Shape.DC)]
+    check_range("pulse delay", pulse.delay_s, PULSE_DELAY_RANGE_S, unit="s")
+    check_range("pulse width", pulse.width_s, PULSE_WIDTH_RANGE_S, unit="s")
+    return [
+        PULSE_DELAY.command(pulse.delay_s),
+        PULSE_WIDTH.command(pulse.width_s),
+        SHAPE.command(Shape.PULSE),
     ]
 
 
@@ -1055,6 +1106,30 @@ class KeysightB2901A(ScpiInstrument):
         self._run("sweep", timeout_s, action=None)
         return self._measurements(FETCH, count=sweep.count)
 
+    def set_pulse(self, *, pulse: Pulse | None) -> None:
+        """Pulse the source as `pulse` says, or with None, not.  Raises
+        ValueError, before anything is sent, for a delay or width outside
+        its range, and ScpiError if the SMU queues an error."""
+        self.set(*pulse_commands(pulse))
+
+    def pulse(self) -> Pulse | None:
+        """The source's pulse, or None for the DC source."""
+        if self.get(SHAPE) is Shape.DC:
+            return None
+        return Pulse(delay_s=self.get(PULSE_DELAY), width_s=self.get(PULSE_WIDTH))
+
+    def set_triggered_level(self, *, function: Function, level: float) -> None:
+        """Set the level a trigger of `function`'s source action outputs, a
+        fixed pulsed source's peak.  Raises ValueError, before anything is
+        sent, for a level outside its range, and ScpiError if the SMU
+        queues an error."""
+        _check_level(function, "triggered level", level)
+        self.set(PARAMETERS[function].triggered_level.command(level))
+
+    def triggered_level(self, *, function: Function) -> float:
+        """The level a trigger of `function`'s source action outputs."""
+        return self.get(PARAMETERS[function].triggered_level)
+
     def set_triggering(self, *, action: Action, triggering: Triggering) -> None:
         """Set `action`'s arm and trigger layers.  Raises ValueError,
         before anything is sent, for a value out of its range, and
@@ -1142,7 +1217,15 @@ def _print_settings(name: str, settings: object) -> None:
 
 def _status(smu: KeysightB2901A, args: argparse.Namespace) -> None:
     print(f"output: {'on' if smu.output() else 'off'}")
-    _print_settings("source", smu.source())
+    source = smu.source()
+    _print_settings("source", source)
+    level = smu.triggered_level(function=source.function)
+    print(f"triggered level: {level:g} {LEVEL_UNIT[source.function]}")
+    pulse = smu.pulse()
+    if pulse is None:
+        print("pulse: off")
+    else:
+        _print_settings("pulse", pulse)
     _print_settings("output settings", smu.output_settings())
     for function in Function:
         name = function.name.lower()
