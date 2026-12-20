@@ -120,7 +120,7 @@ to check is in `docs/testing/<module>.md`.
   and a JSON file's format and version
 - **keithley_2015** -- Keithley 2015 THD multimeter, by SCPI
 - **keysight_33500b** -- Keysight 33500B Series 20 MHz waveform generators,
-  by SCPI, each output a `FunctionGenerator`
+  by SCPI, each output a `FunctionGenerator`; command `keysight_33500b`
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter,
   by SCPI
 - **keysight_b2901a** -- Keysight B2901A source/measure unit, by SCPI: a
@@ -285,8 +285,12 @@ An instrument's command has the universal verbs: `identify`; `errors`,
 where the instrument has an error queue; `status`, the settings read
 back.  analog_discovery_3 has no `status` (the outputs stop when a
 command closes the device) and e5810a no `identify` (its pages give no
-model or serial number).  tests/test_cli_shape.py checks each command's
-option and verbs against these rules.
+model or serial number).  The commands of an instrument class have its
+core verbs, each defined once, in the class's builder: the function
+generators' are [below](#function-generators).  tests/test_cli_shape.py
+checks each command's option and verbs against these rules, and that a
+class's commands have exactly its core verbs, options, choices and
+defaults.
 
 A command that fails for its input, the instrument, the connection or a
 file prints one line, `COMMAND: message`, and exits 1; Ctrl-C exits 130.
@@ -424,6 +428,27 @@ firmware, the board numbering and the timeouts.
   external clock's documented behavior and long-stream limits:
   `uv run labjack_t7 --serial 470035215 configure-ain 0 --resolution 12`,
   then `uv run labjack_t7 --serial 470035215 read-ain 0`
+
+### Function generators
+
+A function generator's command has these verbs (function_generator_cli),
+each with `--channel N` where the generator has more than one output, by
+default the first:
+
+| Verb | Options |
+|---|---|
+| `set FUNCTION` | FUNCTION `sine`, `square`, `triangle`, `ramp`, `noise`, `dc` or `user`; `--load 50\|high-z` (required); `--frequency HZ` (none for noise and DC); `--amplitude A` (none for DC); `--unit vpp\|vrms\|dbm` (default `vpp`); `--offset V` (default 0; DC's level); `--duty PCT` (a square wave's; default the model's) |
+| `status` | none: the waveform read back, and whether the output is on |
+| `output on\|off` | none |
+
+`set` leaves the output on or off.  What a model lacks (a function, a
+frequency, an amplitude's unit) is refused by its driver before anything
+is sent.
+
+- **keysight_33500b** -- a Keysight 33500B Series generator: `identify`,
+  `errors` and the verbs above, `--channel 1|2`:
+  `uv run keysight_33500b set sine --channel 2 --load 50 --frequency 1M
+  --amplitude 1`, then `uv run keysight_33500b output on --channel 2`
 
 ### Phase analyzer
 
