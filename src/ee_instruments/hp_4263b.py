@@ -102,6 +102,8 @@ The command `hp_4263b [--config FILE] [--resource RESOURCE]
                    correction file naming the fixture
     cal-restore    restore a correction file: FILE, else the one named
     dump-eeprom    write the calibration EEPROM, 8 KiB, to a new file
+    enable-option  enable Option 001 or 002 in the EEPROM; power-cycle after
+    disable-option disable Option 001 or 002 in the EEPROM; power-cycle after
 
 The correction file named is `--calibration`'s, else the settings'
 `[hp_4263b] calibration` unless `--no-calibration` (ee_instruments.cli);
@@ -119,7 +121,27 @@ constants (firmware 1.06 analysis; the option unlocker of the EEVblog
 thread "I've got a hacking challenge for you guys!").  `read_eeprom()`
 reads it by the firmware's memory test commands, `:TEST:MEM:ADDR` then
 `:TEST:MEM:WORD?`, which answers two EEPROM bytes, high first, and moves
-the address on by EEPROM_STEP_PER_WORD.  Nothing is written.
+the address on by EEPROM_STEP_PER_WORD.  `write_eeprom()` writes words by
+`:TEST:MEM:ADDR` then `:TEST:MEM:WORD`, which the firmware writes to the
+EEPROM and reads back itself; it writes only the words that differ from
+those it reads first, and reads them all again after, refusing a
+difference (`SettingsMismatch`); an EEPROM write is the one thing this
+driver reads back.
+
+Options (firmware 1.06 analysis): the firmware enables Option 001 at
+power-on when EEPROM offset EEPROM_OPTION_001_FLAG holds `001` and a NUL
+and the 8 bytes at EEPROM_OPTION_CODE are `option_code()` of the serial
+number, and Option 002 when EEPROM_OPTION_002_FLAG holds `002` and a NUL.
+Neither is under a check word.  A meter without options holds `000` and a
+NUL, eight zero bytes, and `000` and a NUL there.  `set_option()` writes
+those fields with the serial number of `*IDN?`; it takes effect at the
+next power-on.
+
+Credits: the option code's algorithm is Miek's (EEVblog forum, the thread
+above).  The memory commands and the procedure are those of the
+MIT-licensed "HP / Agilent 4263B Option Unlocker Script" by Jared Cabot
+(Near Far Media), whose README credits nfmax (EEVblog) with the memory
+commands.
 
 # Testing
 
@@ -140,13 +162,16 @@ from typing import Any, NamedTuple, Self, TypedDict, Unpack
 
 from ee_instruments import cli, json_fields, memory_dump
 from ee_instruments.calibration import CalibrationMismatch, check_fixture
+from ee_instruments.idn import parse_idn
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
     INT,
     Codec,
+    Mismatch,
     Parameter,
     ScpiInstrument,
+    SettingsMismatch,
     keyword,
 )
 from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
@@ -214,10 +239,29 @@ EEPROM_WORD_BYTES = 2
 EEPROM_CHUNK_WORDS = 256
 EEPROM_SERIAL = slice(6, 16)
 MEMORY_ADDRESS = Parameter(header=":TEST:MEM:ADDR", codec=INT)
-MEMORY_WORD_QUERY = ":TEST:MEM:WORD?"
+MEMORY_WORD = Parameter(header=":TEST:MEM:WORD", codec=INT)
+MEMORY_WORD_QUERY = MEMORY_WORD.query()
 # What a `:TEST:MEM:WORD?` answer is masked with: the meter answers a
 # signed 16-bit number.
 WORD_MASK = 0xFFFF
+# Option 001, Rdc and the transformer measurements, as `*OPT?` answers it.
+OPTION_TRANSFORMER = "001"
+# The options enable-option and disable-option set in the EEPROM.
+EEPROM_OPTIONS = (OPTION_TRANSFORMER, OPTION_20_KHZ)
+# The EEPROM's option fields, offsets: Option 001's flag, then its code,
+# and Option 002's flag.  A flag is the option's number and a NUL when it
+# is enabled, else OPTION_FLAG_OFF.
+EEPROM_OPTION_001_FLAG = 0x1E
+EEPROM_OPTION_CODE = 0x22
+EEPROM_OPTION_002_FLAG = 0x2A
+OPTION_FLAG_OFF = b"000\0"
+# The option code: its bytes, all zero when Option 001 is disabled; the
+# key it is computed from with the serial number; and its characters,
+# OPTION_CODE_FIRST plus a sum modulo OPTION_CODE_MODULUS.
+OPTION_CODE_BYTES = 8
+OPTION_CODE_KEY = b"YHP Kobe-Instrument-Division HP4263A.   "
+OPTION_CODE_FIRST = 0x20
+OPTION_CODE_MODULUS = 0x5F
 # A correction file (SavedCorrection.json()): its format and version.
 CORRECTION_FORMAT = "ee-instruments 4263B correction"
 CORRECTION_VERSION = 1
@@ -480,6 +524,32 @@ def parse_options(answer: str) -> tuple[str, ...]:
     return tuple(
         option for option in answer.strip().split(",") if option not in ("", NO_OPTIONS)
     )
+
+
+def option_code(serial: str) -> bytes:
+    """The Option 001 code of a meter of this serial number, as the
+    firmware computes it (Miek's algorithm, EEVblog).  Raises
+    UnicodeEncodeError for a serial number not ASCII."""
+    sums = [0] * OPTION_CODE_BYTES
+    for position, character in enumerate(serial.encode("ascii")):
+        for index in range(OPTION_CODE_BYTES):
+            sums[index] += OPTION_CODE_KEY[
+                (character * position + index) % len(OPTION_CODE_KEY)
+            ]
+    return bytes(OPTION_CODE_FIRST + total % OPTION_CODE_MODULUS for total in sums)
+
+
+def option_fields(option: str, *, enabled: bool, serial: str) -> tuple[int, bytes]:
+    """The EEPROM offset and bytes that enable or disable `option`, one of
+    EEPROM_OPTIONS: for Option 001 its flag and code, for Option 002 its
+    flag.  Raises ValueError for another option."""
+    flag = option.encode("ascii") + b"\0" if enabled else OPTION_FLAG_OFF
+    if option == OPTION_TRANSFORMER:
+        code = option_code(serial) if enabled else bytes(OPTION_CODE_BYTES)
+        return EEPROM_OPTION_001_FLAG, flag + code
+    if option == OPTION_20_KHZ:
+        return EEPROM_OPTION_002_FLAG, flag
+    raise ValueError(f"option {option!r}: one of {EEPROM_OPTIONS}")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -895,6 +965,71 @@ class HP4263B(ScpiInstrument):
             data += word.to_bytes(EEPROM_WORD_BYTES, "big")
         return bytes(data)
 
+    def write_eeprom(self, *, offset: int, data: bytes) -> list[int]:
+        """Write `data` to the EEPROM from byte `offset`, both of whole
+        words: the words read first, and each that differs written by
+        `:TEST:MEM:ADDR` then `:TEST:MEM:WORD`, high byte first, as the
+        meter answers it, signed; then all of them read again.  The
+        offsets of the words written.  Raises ValueError for an offset or
+        length not of whole words or outside the EEPROM, before anything
+        is sent; SettingsMismatch, naming each, for words read again
+        otherwise than written; ScpiError if the meter queues an error;
+        and ValueError as read_eeprom() does."""
+        if (
+            offset % EEPROM_WORD_BYTES
+            or len(data) % EEPROM_WORD_BYTES
+            or offset < 0
+            or offset + len(data) > EEPROM_BYTES
+        ):
+            raise ValueError(
+                f"{len(data)} bytes at 0x{offset:04X}: not whole words within"
+                " the EEPROM's"
+            )
+        first = offset // EEPROM_WORD_BYTES
+        words = range(first, first + len(data) // EEPROM_WORD_BYTES)
+        found = self.read_eeprom(words=words)
+        written = []
+        for start in range(0, len(data), EEPROM_WORD_BYTES):
+            value = data[start : start + EEPROM_WORD_BYTES]
+            if value == found[start : start + EEPROM_WORD_BYTES]:
+                continue
+            word = first + start // EEPROM_WORD_BYTES
+            self.set(
+                MEMORY_ADDRESS.command(EEPROM_ADDRESS + word * EEPROM_STEP_PER_WORD),
+                MEMORY_WORD.command(int.from_bytes(value, "big", signed=True)),
+            )
+            written.append(offset + start)
+        # An EEPROM write is read back, as the firmware's own writes are:
+        # the user exempted it from the rule that settings are not.
+        reread = self.read_eeprom(words=words)
+        if mismatches := [
+            str(
+                Mismatch(
+                    name=f"EEPROM word 0x{offset + start:04X}",
+                    expected=data[start : start + EEPROM_WORD_BYTES].hex(),
+                    actual=reread[start : start + EEPROM_WORD_BYTES].hex(),
+                )
+            )
+            for start in range(0, len(data), EEPROM_WORD_BYTES)
+            if data[start : start + EEPROM_WORD_BYTES]
+            != reread[start : start + EEPROM_WORD_BYTES]
+        ]:
+            raise SettingsMismatch(self.resource_name, mismatches)
+        return written
+
+    def set_option(self, *, option: str, enabled: bool) -> list[int]:
+        """Enable or disable `option`, one of EEPROM_OPTIONS, in the
+        EEPROM, by write_eeprom() of option_fields(), the serial number
+        from `*IDN?`; the offsets of the words written.  It takes effect at
+        the next power-on.  Raises ValueError for another option, before
+        anything is sent, or for an `*IDN?` answer not of four fields;
+        and as write_eeprom() does."""
+        if option not in EEPROM_OPTIONS:
+            raise ValueError(f"option {option!r}: one of {EEPROM_OPTIONS}")
+        serial = parse_idn(self.identity()).serial
+        offset, data = option_fields(option, enabled=enabled, serial=serial)
+        return self.write_eeprom(offset=offset, data=data)
+
     def options(self) -> tuple[str, ...]:
         """The meter's options, as `*OPT?` answers them."""
         return parse_options(self.query("*OPT?"))
@@ -1151,6 +1286,16 @@ def _dump_eeprom(meter: HP4263B, args: argparse.Namespace) -> None:
         )
 
 
+def _option(meter: HP4263B, args: argparse.Namespace) -> None:
+    written = meter.set_option(option=args.option, enabled=args.enabled)
+    state = "enabled" if args.enabled else "disabled"
+    print(
+        f"Option {args.option} {state} in the EEPROM: {len(written)} words"
+        " written, all read again as written; power-cycle the meter for it to"
+        " take effect"
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP/Agilent 4263B LCR meter, by SCPI.", epilog=SI_EPILOG
@@ -1283,6 +1428,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_dump_eeprom)
+    for name, enabled in (("enable-option", True), ("disable-option", False)):
+        verb = verbs.add_parser(
+            name,
+            help=f"{name.split('-')[0]} an option in the EEPROM, writing only the"
+            " words that change and reading them again; it takes effect at"
+            " the next power-on",
+        )
+        verb.add_argument("option", choices=EEPROM_OPTIONS)
+        verb.set_defaults(act=_option, enabled=enabled)
     args = parser.parse_args(arguments(argv))
     resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with HP4263B.at(resource) as meter:
