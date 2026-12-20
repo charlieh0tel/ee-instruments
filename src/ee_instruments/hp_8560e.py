@@ -1842,7 +1842,7 @@ def _preset(analyzer: HP8560E, args: argparse.Namespace) -> None:
     analyzer.preset()
 
 
-def _state(analyzer: HP8560E, args: argparse.Namespace) -> None:
+def _status(analyzer: HP8560E, args: argparse.Namespace) -> None:
     for name, value in dataclasses.asdict(analyzer.sweep()).items():
         print(f"{name}: {value}")
 
@@ -2775,8 +2775,8 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_drain)
     verb = verbs.add_parser("preset", help="the preset state")
     verb.set_defaults(act=_preset)
-    verb = verbs.add_parser("state", help="print the sweep's settings read back")
-    verb.set_defaults(act=_state)
+    verb = verbs.add_parser("status", help="print the sweep's settings read back")
+    verb.set_defaults(act=_status)
 
     verb = verbs.add_parser("sweep", help="set a sweep, take it, print its peak")
     for name in ("center", "span", "start", "stop"):

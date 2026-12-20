@@ -194,7 +194,7 @@ analyzer reports it: 1 after `preset()` (table A-1), what `set_channel()` set,
 and None when not known, as on open or after `recall_register()` or
 `restore_learn_string()`.  The front panel can change it unseen.  The
 command opens the analyzer anew each run, so it never knows the channel
-and `state` does not print one.
+and `status` does not print one.
 
 A read with nothing to say queues 31, "CAUTION: ADDRESSED TO TALK WITH
 NOTHING TO SAY", so `open()` makes none.
@@ -2438,7 +2438,7 @@ def _preset(vna: HP8753A, args: argparse.Namespace) -> None:
     vna.preset()
 
 
-def _state(vna: HP8753A, args: argparse.Namespace) -> None:
+def _status(vna: HP8753A, args: argparse.Namespace) -> None:
     print(vna.stimulus())
     print(f"measurement {vna.measurement()}, format {vna.display_format()}")
     print(vna.averaging())
@@ -2870,8 +2870,8 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=print_errors)
     verb = verbs.add_parser("preset", help="the preset state")
     verb.set_defaults(act=_preset)
-    verb = verbs.add_parser("state", help="print the settings read back")
-    verb.set_defaults(act=_state)
+    verb = verbs.add_parser("status", help="print the settings read back")
+    verb.set_defaults(act=_status)
 
     verb = verbs.add_parser(
         "stimulus", help="set a frequency sweep, by its ends or center and span"

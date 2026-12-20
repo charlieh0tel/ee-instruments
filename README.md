@@ -476,7 +476,7 @@ trigger window is derived, what was verified on the scope) and
 
 - **hp_8560e** -- the HP 8560E.  Opening it sends no device clear, so the
   front panel's setup stays.
-  - `identify`, `errors`, `drain`, `preset`, `state`
+  - `identify`, `errors`, `drain`, `preset`, `status`
   - `sweep` sets a sweep, takes it and prints its peak; an
     `--attenuation` below 10 dB is refused if the whole band, swept
     first, has anything above -10 dBm at the mixer through it, and on a
@@ -658,7 +658,7 @@ trigger window is derived, what was verified on the scope) and
 - **hp_8753a** -- the HP 8753A.  Settings are of the active channel
   (`channel 1|2`).  Not tried on an analyzer: `cal`, `cal-save`,
   `cal-restore` and `cal-kit` with a kit file.
-  - State: `identify`, `errors`, `preset`, `state`, `save-register`,
+  - State: `identify`, `errors`, `preset`, `status`, `save-register`,
     `recall-register`, `dump-state`, `restore-state`, `dump-eeprom`,
     `dump-ram`
   - Stimulus: `stimulus`, `list-sweep`, `power-sweep`, `cw-time`,
