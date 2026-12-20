@@ -9,8 +9,10 @@ and the data sheet's, 5990-7009EN.  The user's guide is B2910-90010.
 (compliance) or a current with a voltage limit, against the ranges below,
 then sends the source function, the fixed (not swept) mode, the limit and
 the level; it raises `ScpiError` if the SMU queues an error, and nothing is
-read back.  `source()` reads what the SMU has.  `set_output()` turns the
-output on or off.
+read back.  `source()` reads what the SMU has, and `limited()` whether
+the source is at its limit
+(`SENSe:<CURRent|VOLTage>:PROTection:TRIPped?`).  `set_output()` turns
+the output on or off.
 
 `measure()` is a spot measurement (`MEASure?`) of the voltage, the current
 and the resistance, in one: it enables the three measurement functions,
@@ -210,6 +212,8 @@ class SourceParameters:
     stop: Parameter[float]
     points: Parameter[int]
     limit: Parameter[float]
+    # Whether the source is at its limit (in compliance); a query only.
+    limited: Parameter[bool]
 
 
 def _source_parameters(source: str, sense: str) -> SourceParameters:
@@ -221,6 +225,7 @@ def _source_parameters(source: str, sense: str) -> SourceParameters:
         stop=Parameter(header=f":SOUR:{source}:STOP", codec=FLOAT),
         points=Parameter(header=f":SOUR:{source}:POIN", codec=INT),
         limit=Parameter(header=f":SENS:{sense}:PROT", codec=FLOAT),
+        limited=Parameter(header=f":SENS:{sense}:PROT:TRIP", codec=BOOL),
     )
 
 
@@ -621,6 +626,12 @@ class KeysightB2901A(ScpiInstrument):
             level=self.get(parameters.level),
             limit=self.get(parameters.limit),
         )
+
+    def limited(self, *, function: Function) -> bool:
+        """Whether a source of `function` is at its limit (in compliance):
+        a current source at its voltage limit, or a voltage source at its
+        current limit."""
+        return self.get(PARAMETERS[function].limited)
 
     def set_output(self, *, on: bool) -> None:
         self.set(OUTPUT.command(on))

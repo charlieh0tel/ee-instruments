@@ -44,6 +44,12 @@ reference's, B2910-90030, edition 8.
   an error.  The SMU refuses a lower limit above the upper (-221).  With
   the resistance enabled, the automatic mode set the source to a current
   at a 2.1 V limit, the output off.
+- `limited()`, the output open: a 1 mA current source at a 2 V limit is
+  limited (2.0 V measured), a 0.5 V voltage source at a 1 mA limit is
+  not.  With remote sense on and the sense terminals open, the 1 mA
+  source measured 2.0 V, at its limit, with no error.
+- A 2 mA current source at a 20 mV limit: turning the output on was
+  refused (-222, "Data out of range; Source current level").
 
 ## To check
 

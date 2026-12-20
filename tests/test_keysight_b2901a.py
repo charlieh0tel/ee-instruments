@@ -678,3 +678,20 @@ def test_resistance_reads_a_held_range() -> None:
     assert instrument.resistance() == ResistanceSettings(
         mode=ResistanceMode.AUTO, range_ohm=200.0
     )
+
+
+@pytest.mark.parametrize(
+    ("function", "query"),
+    [
+        (Function.CURRENT, ":SENS:VOLT:PROT:TRIP?"),
+        (Function.VOLTAGE, ":SENS:CURR:PROT:TRIP?"),
+    ],
+)
+def test_limited_asks_whether_the_other_quantity_tripped(
+    function: Function, query: str
+) -> None:
+    instrument, resource = smu()
+    resource.answers[query] = "1"
+    sent = sent_by(resource)
+    assert instrument.limited(function=function) is True
+    assert resource.written[sent:] == [query]
