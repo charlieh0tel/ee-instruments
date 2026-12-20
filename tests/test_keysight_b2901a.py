@@ -7,11 +7,13 @@ from ee_instruments.keysight_b2901a import (
     MAX_SWEEP_POINTS,
     MEASURE,
     MEASUREMENT_SETUP,
+    NPLC_RANGE,
     RANGES,
     RESET_MEASUREMENT_RANGING,
     RESET_SOURCE_RANGING,
     AutoRangeMode,
     Function,
+    Integration,
     KeysightB2901A,
     LowTerminal,
     Measurement,
@@ -21,6 +23,7 @@ from ee_instruments.keysight_b2901a import (
     Ranging,
     Source,
     Sweep,
+    integration_commands,
     measurement_ranging_commands,
     measurements,
     output_settings_commands,
@@ -525,3 +528,61 @@ def test_a_held_range_is_read_only_with_auto_range_off() -> None:
     sent = sent_by(resource)
     assert instrument.source_ranging(function=Function.VOLTAGE).range is None
     assert ":SOUR:VOLT:RANG?" not in resource.written[sent:]
+
+
+def test_auto_aperture_is_the_default() -> None:
+    assert integration_commands(Integration(), line_frequency_hz=60) == [
+        ":SENS:VOLT:NPLC:AUTO ON"
+    ]
+
+
+def test_set_integration_reads_the_line_frequency_then_sends_the_cycles() -> None:
+    instrument, resource = smu()
+    resource.answers[":SYST:LFR?"] = "+50"
+    sent = sent_by(resource)
+    instrument.set_integration(integration=Integration(nplc=10.0))
+    assert resource.written[sent:] == [
+        ":SYST:LFR?",
+        ":SENS:VOLT:NPLC 10.0",
+        *CHECKED,
+    ]
+
+
+@pytest.mark.parametrize("line_frequency_hz", list(NPLC_RANGE))
+def test_the_cycles_ends_are_taken(line_frequency_hz: int) -> None:
+    for nplc in NPLC_RANGE[line_frequency_hz]:
+        integration_commands(
+            Integration(nplc=nplc), line_frequency_hz=line_frequency_hz
+        )
+
+
+@pytest.mark.parametrize(
+    ("line_frequency_hz", "nplc"),
+    [(50, 3.9e-4), (50, 100.1), (60, 4.7e-4), (60, 120.1)],
+)
+def test_cycles_out_of_the_line_s_range_raise_before_sending(
+    line_frequency_hz: int, nplc: float
+) -> None:
+    instrument, resource = smu()
+    resource.answers[":SYST:LFR?"] = f"+{line_frequency_hz}"
+    sent = sent_by(resource)
+    with pytest.raises(ValueError, match=f"integration at {line_frequency_hz} Hz"):
+        instrument.set_integration(integration=Integration(nplc=nplc))
+    assert resource.written[sent:] == [":SYST:LFR?"]
+
+
+def test_a_line_frequency_without_a_range_raises() -> None:
+    with pytest.raises(ValueError, match="line frequency 400 Hz"):
+        integration_commands(Integration(nplc=1.0), line_frequency_hz=400)
+
+
+def test_integration_reads_the_cycles_only_without_auto_aperture() -> None:
+    instrument, resource = smu()
+    resource.answers.update(
+        {":SENS:VOLT:NPLC:AUTO?": "0", ":SENS:VOLT:NPLC?": "+1.00000000E+001"}
+    )
+    assert instrument.integration() == Integration(nplc=10.0)
+    resource.answers[":SENS:VOLT:NPLC:AUTO?"] = "1"
+    sent = sent_by(resource)
+    assert instrument.integration() == Integration()
+    assert resource.written[sent:] == [":SENS:VOLT:NPLC:AUTO?"]
