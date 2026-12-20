@@ -918,10 +918,10 @@ def test_cli_calibrate_writes_the_file(
     out = tmp_path / "correction.json"
     run(
         monkeypatch,
-        "calibrate",
-        str(out),
         "--fixture",
         "0001",
+        "calibrate",
+        str(out),
         "--load",
         "12.5",
         stdin="\n\n\n",
@@ -949,6 +949,132 @@ def test_cli_calibrate_takes_nothing_over_a_file(
     with pytest.raises(FileExistsError):
         run(monkeypatch, "calibrate", str(out), stdin="\n\n")
     assert out.read_text(encoding="ascii") == "kept"
+
+
+def test_cli_calibrate_names_the_settings_fixture(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out = tmp_path / "correction.json"
+    config = tmp_path / "instruments.toml"
+    config.write_text('[hp_4263b]\nfixture = "0007"\n', encoding="ascii")
+    run(monkeypatch, "--config", str(config), "calibrate", str(out), stdin="\n\n")
+    assert SavedCorrection.parse(out.read_text(encoding="ascii")).fixture == "0007"
+
+
+def run_holding(
+    monkeypatch: pytest.MonkeyPatch, saved: SavedCorrection, *argv: str
+) -> list[str]:
+    """Run the command on a meter holding `saved`; what it was sent after
+    open."""
+    instrument, resource = holding(saved)
+    instrument.close()
+    resource.answers[TRIGGER_QUERY] = "+0,+6.78E+02,+1.0E-03"
+    before = len(resource.written)
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert hp_4263b.main(["--resource", RESOURCE, *argv]) == 0
+    return resource.written[before:]
+
+
+def test_cli_cal_restore(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sent = run_holding(
+        monkeypatch, record(), "--fixture", "0001", "cal-restore", str(RECORD)
+    )
+    assert sent[-3:] == ["SENS:CORR ON", "*OPC?", "SYST:ERR?"]
+    assert capsys.readouterr().out == (
+        f"{RECORD}: correction of 2026-12-20T01:43:10+00:00, fixture 0001,"
+        " checked; OPEN_SHORT_LOAD, correction on\n"
+    )
+
+
+def settings_naming(tmp_path: Path, calibration: Path, fixture: str = "0001") -> Path:
+    config = tmp_path / "instruments.toml"
+    config.write_text(
+        f'[hp_4263b]\ncalibration = "{calibration}"\nfixture = "{fixture}"\n',
+        encoding="ascii",
+    )
+    return config
+
+
+def test_cli_cal_restore_takes_the_settings_file_relative_to_them(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "fixture.json").write_text(record().json(), encoding="ascii")
+    config = settings_naming(tmp_path, Path("fixture.json"))
+    sent = run_holding(monkeypatch, record(), "--config", str(config), "cal-restore")
+    assert "SENS:CORR ON" in sent
+
+
+def test_cli_cal_restore_refuses_another_fixture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(
+        CorrectionMismatch, match="not the meter's correction"
+    ) as raised:
+        run_holding(
+            monkeypatch, record(), "--fixture", "0002", "cal-restore", str(RECORD)
+        )
+    assert "fixture is '0001', not '0002'" in str(raised.value.__cause__)
+
+
+@pytest.mark.parametrize("argv", [[], ["--no-calibration"]])
+def test_cli_cal_restore_needs_a_file(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    with pytest.raises(ValueError, match="no correction file"):
+        run_holding(monkeypatch, record(), *argv, "cal-restore")
+
+
+def test_cli_cal_restore_refuses_a_file_not_a_correction(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    other = tmp_path / "other.json"
+    other.write_text("{}", encoding="ascii")
+    with pytest.raises(ValueError, match="not a correction file"):
+        run_holding(monkeypatch, record(), "cal-restore", str(other))
+
+
+def test_cli_measure_restores_the_settings_file_first(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    config = settings_naming(tmp_path, RECORD)
+    sent = run_holding(monkeypatch, record(), "--config", str(config), "measure")
+    assert sent.index("SENS:CORR ON") < sent.index(TRIGGER_QUERY)
+    captured = capsys.readouterr()
+    assert captured.out == "NORMAL 678 0.001\n"
+    assert captured.err.startswith(f"{RECORD}: correction of ")
+
+
+def test_cli_measure_with_no_calibration_restores_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config = settings_naming(tmp_path, tmp_path / "missing.json")
+    sent = run_holding(
+        monkeypatch, record(), "--config", str(config), "--no-calibration", "measure"
+    )
+    assert "SENS:CORR ON" not in sent
+    assert TRIGGER_QUERY in sent
+
+
+def test_cli_measure_refuses_a_missing_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config = settings_naming(tmp_path, tmp_path / "missing.json")
+    with pytest.raises(FileNotFoundError):
+        run_holding(monkeypatch, record(), "--config", str(config), "measure")
+
+
+def test_cli_measure_refuses_another_fixture_in_the_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config = settings_naming(tmp_path, RECORD, fixture="0002")
+    with pytest.raises(CorrectionMismatch):
+        run_holding(monkeypatch, record(), "--config", str(config), "measure")
 
 
 def test_read_eeprom_sets_the_address_and_reads_words_high_first() -> None:
