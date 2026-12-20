@@ -1,4 +1,6 @@
 from collections import deque
+from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -21,6 +23,7 @@ from ee_instruments.hp_4263b import (
     TRIGGER_QUERY,
     TRIGGER_SETUP,
     CorrectionMethod,
+    CorrectionMismatch,
     MeasurementTime,
     Mode,
     Reading,
@@ -684,6 +687,172 @@ def test_a_correction_file_is_checked(change: tuple[str, str], message: str) -> 
     assert change[0] in text
     with pytest.raises(ValueError, match=message):
         SavedCorrection.parse(text.replace(change[0], change[1], 1))
+
+
+# A correction taken on the bench: fixture 0001, OPEN/SHORT/LOAD, LOAD
+# last at 1 kHz, cable length 1 m, Options 001 and 002.
+RECORD = (
+    Path(__file__).parents[1]
+    / "cal_backups"
+    / "4263B_SNSG40101818_20261219_fixture0001_correction.json"
+)
+
+
+def record() -> SavedCorrection:
+    return SavedCorrection.parse(RECORD.read_text(encoding="ascii"))
+
+
+def frequency_answer(frequency_hz: float) -> str:
+    """`SOUR:FREQ?`'s answer, as the fake gives it, once set."""
+    return like_a_function_generator("SOUR:FREQ", repr(frequency_hz))
+
+
+def pair_answer(impedance: complex) -> str:
+    """`CORRection:DATA?`'s answer, as the meter gives it."""
+    return f"{impedance.real:+.5E},{impedance.imag:+.5E}"
+
+
+def data_answers(points: Mapping[float, complex]) -> dict[str, str]:
+    return {frequency_answer(f): pair_answer(z) for f, z in points.items()}
+
+
+def holding(
+    saved: SavedCorrection, *, frequency_hz: float = 1e3, method: str = "REFL3"
+) -> tuple[HP4263B, FakeResource]:
+    """A meter holding `saved`'s correction, at `frequency_hz` and `method`."""
+    resource = FakeResource(idn=saved.identity, echo=like_a_function_generator)
+    instrument = HP4263B(FakeManager(resource), RESOURCE).open()
+    resource.answers.update(
+        {
+            "*OPT?": ",".join(saved.options),
+            "CAL:CABL?": f"+{saved.cable_length_m}",
+            "SOUR:FREQ?": frequency_answer(frequency_hz),
+            "SENS:CORR:COLL:METH?": method,
+        }
+    )
+    resource.depends.update(
+        {
+            "SENS:CORR:DATA? STAN1": ("SOUR:FREQ?", data_answers(saved.open)),
+            "SENS:CORR:DATA? STAN2": ("SOUR:FREQ?", data_answers(saved.short)),
+        }
+    )
+    if saved.load:
+        last = list(saved.load.values())[-1]
+        resource.answers["SENS:CORR:DATA? STAN3"] = pair_answer(last)
+    return instrument, resource
+
+
+def test_restore_correction_checks_the_data_and_turns_it_on() -> None:
+    saved = record()
+    instrument, resource = holding(saved)
+    start = len(resource.written)
+    method = instrument.restore_correction(saved=saved, fixture="0001")
+    assert method is CorrectionMethod.OPEN_SHORT_LOAD
+    commands = [c for c in sent(resource, start) if "?" not in c]
+    assert commands == [
+        *(f"SOUR:FREQ {f!r}" for f in saved.open),
+        "SOUR:FREQ 1000.0",
+        "SENS:CORR:CKIT:STAN3 678.496,0.0",
+        "SENS:CORR:COLL:METH REFL3",
+        "SENS:CORR ON",
+    ]
+
+
+def test_restore_correction_away_from_the_load_frequency_is_open_short() -> None:
+    saved = record()
+    instrument, resource = holding(saved, frequency_hz=100e3, method="REFL2")
+    start = len(resource.written)
+    method = instrument.restore_correction(saved=saved, fixture=None)
+    assert method is CorrectionMethod.OPEN_SHORT
+    commands = sent(resource, start)
+    assert commands[-2:] == ["SENS:CORR:COLL:METH REFL2", "SENS:CORR ON"]
+    assert [c for c in commands if "FREQ " in c][-1] == "SOUR:FREQ 100000.0"
+
+
+def test_restore_correction_of_open_short_reads_no_load() -> None:
+    saved = replace(
+        record(),
+        method=CorrectionMethod.OPEN_SHORT,
+        load_reference_ohm=None,
+        load={},
+    )
+    instrument, resource = holding(saved, method="REFL2")
+    start = len(resource.written)
+    instrument.restore_correction(saved=saved, fixture="0001")
+    commands = sent(resource, start)
+    assert "SENS:CORR:DATA? STAN3" not in commands
+    assert not [c for c in commands if c.startswith("SENS:CORR:CKIT")]
+    assert commands[-2:] == ["SENS:CORR:COLL:METH REFL2", "SENS:CORR ON"]
+
+
+@pytest.mark.parametrize("fixture", ["0002", ""])
+def test_restore_correction_refuses_another_fixture_before_sending(
+    fixture: str,
+) -> None:
+    saved = record()
+    instrument, resource = holding(saved)
+    start = len(resource.written)
+    with pytest.raises(CorrectionMismatch, match="fixture is '0001'"):
+        instrument.restore_correction(saved=saved, fixture=fixture)
+    assert resource.written[start:] == []
+
+
+def test_restore_correction_refuses_a_file_without_a_fixture_asked_one() -> None:
+    saved = replace(record(), fixture=None)
+    instrument, _ = holding(saved)
+    with pytest.raises(CorrectionMismatch, match="fixture is None"):
+        instrument.restore_correction(saved=saved, fixture="0001")
+
+
+@pytest.mark.parametrize(
+    ("answers", "message"),
+    [
+        ({"*OPT?": "001"}, r"options \('001',\), the file's \('001', '002'\)"),
+        ({"CAL:CABL?": "+0"}, "cable length, m 0, the file's 1"),
+    ],
+)
+def test_restore_correction_refuses_another_setup_before_a_frequency(
+    answers: dict[str, str], message: str
+) -> None:
+    saved = record()
+    instrument, resource = holding(saved)
+    resource.answers.update(answers)
+    start = len(resource.written)
+    with pytest.raises(CorrectionMismatch, match=message):
+        instrument.restore_correction(saved=saved, fixture=None)
+    assert not [c for c in resource.written[start:] if "?" not in c]
+
+
+def test_restore_correction_refuses_another_meter() -> None:
+    saved = record()
+    instrument, _ = holding(replace(saved, identity="HEWLETT-PACKARD,4263B,X,01.06"))
+    with pytest.raises(CorrectionMismatch, match="identity"):
+        instrument.restore_correction(saved=saved, fixture=None)
+
+
+def test_restore_correction_refuses_other_data_and_sets_the_method_back() -> None:
+    saved = record()
+    instrument, resource = holding(saved, method="REFL3")
+    _, answers = resource.depends["SENS:CORR:DATA? STAN2"]
+    answers[frequency_answer(20e3)] = pair_answer(0j)
+    resource.answers["SENS:CORR:DATA? STAN3"] = pair_answer(12.5 + 0j)
+    start = len(resource.written)
+    with pytest.raises(
+        CorrectionMismatch, match=r"SHORT differs at 20000.0 Hz; LOAD is \(12.5\+0j\)"
+    ) as raised:
+        instrument.restore_correction(saved=saved, fixture=None)
+    assert "OPEN" not in str(raised.value)
+    commands = sent(resource, start)
+    assert commands[-1] == "SENS:CORR:COLL:METH REFL3"
+    assert "SENS:CORR ON" not in commands
+
+
+def test_restore_correction_refuses_a_frequency_the_file_lacks() -> None:
+    saved = record()
+    instrument, _ = holding(saved)
+    lacking = replace(saved, open={f: z for f, z in saved.open.items() if f != 120.0})
+    with pytest.raises(CorrectionMismatch, match="OPEN differs at 120.0 Hz"):
+        instrument.restore_correction(saved=lacking, fixture=None)
 
 
 def run(
