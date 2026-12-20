@@ -159,8 +159,9 @@ manual's valid characters (p. 11-11) do not include.
   so the file's measurement is selected before the CALI command, and
   such a calibration is refused when neither the file nor the caller
   says what it was made on.  A file of another fixture than the one
-  asked for, or another analyzer (its IDN? answer), is refused
-  (`CalibrationMismatch`) before anything is set.
+  asked for, or another analyzer (the model and serial number of its IDN?
+  answer), is refused (`CalibrationMismatch`) before anything is set;
+  another firmware revision is warned of on standard error, and restored.
 - `set_transform()` is Option 010's transform to the time domain
   (chapter 8; appendix A, SYSTEM, Transform): the mode (BANDPASS,
   LOWPIMPU or LOWPSTEP), the window (WINDMINI, WINDNORM, WINDMAXI, or
@@ -237,6 +238,7 @@ from ee_instruments.cli import (
     print_identity,
 )
 from ee_instruments.hpgl import add_grab_arguments, grab
+from ee_instruments.idn import parse_idn
 from ee_instruments.network_analyzer import (
     REVERSE,
     TWO_PORT,
@@ -2354,7 +2356,10 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         stimulus the analyzer does not take, arrays not of its number of
         points, or a number not finite; CalibrationMismatch, before
         anything is set, for a file of another fixture than `fixture`, if
-        that is given, or of another analyzer (its IDN? answer);
+        that is given, or of another analyzer (the model and serial number
+        of its IDN? answer; another firmware revision is logged as a
+        warning); ValueError, before anything is set, for an IDN? answer,
+        the analyzer's or the file's, not of four fields;
         RuntimeError for a type that takes
         an S-parameter test set with none; SettingsMismatch if the
         analyzer does not then have the number of points, or correction is
@@ -2383,10 +2388,18 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         if not timeout_s > 0:
             raise ValueError(f"a timeout of {timeout_s} s: not positive")
         check_fixture(saved=saved.fixture, asked=fixture)
-        if (identity := self.identity()) != saved.identity:
+        mine, theirs = parse_idn(self.identity()), parse_idn(saved.identity)
+        if (mine.model, mine.serial) != (theirs.model, theirs.serial):
             raise CalibrationMismatch(
-                f"{self.resource_name}: identity {identity!r}, the file's"
-                f" {saved.identity!r}"
+                f"{self.resource_name}: model and serial number {mine.model}"
+                f" {mine.serial!r}, the file's {theirs.model} {theirs.serial!r}"
+            )
+        if mine.firmware != theirs.firmware:
+            logger.warning(
+                "%s: firmware %s, the file's %s; restoring it",
+                self.resource_name,
+                mine.firmware,
+                theirs.firmware,
             )
         if calibration in NEED_TEST_SET and not self.test_set():
             raise RuntimeError(
@@ -3208,7 +3221,8 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser(
         "cal-restore",
         help="set a cal-save file's stimulus, send its calibration and turn"
-        " correction on; a file of another fixture or analyzer is refused",
+        " correction on; a file of another fixture or analyzer (model and"
+        " serial number) is refused, of another firmware revision warned of",
     )
     verb.add_argument(
         "file",
