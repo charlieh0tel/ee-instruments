@@ -87,16 +87,19 @@ def add_resource_argument(
     *,
     section: str | None,
     whose: str = "",
+    optional: bool = False,
 ) -> None:
     """An option naming the VISA resource of an instrument, `whose` if
     given; left out, None, and `resource()` reads it from the settings'
-    table `section`.  With no `section`, the option is required."""
+    table `section`.  With no `section`, the option is required, but where
+    `optional`: then left out, None, the command does without the
+    instrument."""
     owner = f"{whose}'s " if whose else ""
     default = f" (default: [{section}] {RESOURCE} in --config)" if section else ""
     parser.add_argument(
         option,
         metavar="RESOURCE",
-        required=section is None,
+        required=section is None and not optional,
         help=f"{owner}VISA resource{default}",
     )
 
