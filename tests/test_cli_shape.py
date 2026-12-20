@@ -1,0 +1,156 @@
+"""The shape every command's command line shares (issue #301): the
+instrument named by `--resource`, and the universal verbs, `identify`,
+`errors` and `status`.
+
+Each command's parser is the one its `main` builds: `parse_args()` is
+replaced by a stand-in that raises with the parser, so nothing is parsed
+and no instrument is opened.
+"""
+
+import argparse
+import importlib
+import pkgutil
+from typing import Any, NoReturn
+
+import pytest
+
+import ee_instruments
+
+# Every module of the package with a `main`: the commands.
+COMMANDS = sorted(
+    module.name
+    for module in pkgutil.iter_modules(ee_instruments.__path__)
+    if hasattr(
+        importlib.import_module(f"{ee_instruments.__name__}.{module.name}"), "main"
+    )
+)
+
+# The option naming a VISA instrument, and its value's name.
+RESOURCE_OPTION = "--resource"
+RESOURCE_METAVAR = "RESOURCE"
+# The verbs every instrument's command has, but where an exception below
+# says otherwise.
+UNIVERSAL_VERBS = frozenset({"identify", "errors", "status"})
+# Options and verbs the shape replaced.
+REPLACED_OPTIONS = frozenset(
+    {"--analyzer", "--counter", "--meter", "--scope", "--supply"}
+)
+REPLACED_VERBS = frozenset({"state"})
+
+# Commands not checked, each with why: they drive no instrument, or more
+# than one, each by its role's option.
+UNCHECKED = {
+    "cal_rf_sensor": "a generator and a 436A, both from the settings",
+    "canfd_eye_test": "a CAN FD tool: the scope by its role, --scope",
+    "canfd_frame_gen": "a CAN FD tool: the scope by its role, --scope",
+    "canfd_monitor": "a CAN FD tool: the scope by its role, --scope",
+    "canfd_trigger_check": "a CAN FD tool: the scope by its role, --scope",
+    "check_sensors": "no instrument: the sensors' files and runs",
+    "keysight_mso_serial": "no instrument: a CSV the scope saved",
+    "tic_setup": "a scope and a counter, --scope and --counter",
+}
+# Commands whose instrument is not VISA: the option naming it.
+ADDRESS_OPTIONS = {
+    "analog_discovery_3": "--serial",
+    "e5810a": "--host",
+    "labjack_t7": "--host",
+    "tiny_pfa": "--port",
+}
+# Commands with no settings section: --resource is required.
+REQUIRED_RESOURCE = frozenset({"firmware_update", "scpi_command"})
+# Commands that do one thing, with no verbs.
+ONE_ACTION = frozenset({"firmware_update", "measure_power"})
+# The universal verbs a command lacks, each with why.
+LACKING = {
+    # No error queue; and no status: the library stops the outputs when
+    # a command closes the device, so another run has none to read back.
+    "analog_discovery_3": frozenset({"errors", "status"}),
+    # Its web pages: no model or serial number to identify it by, no
+    # error queue.  status prints its firmware revision.
+    "e5810a": frozenset({"identify", "errors"}),
+    # Modbus registers: no error queue.
+    "labjack_t7": frozenset({"errors"}),
+    # A serial console: no error queue.
+    "tiny_pfa": frozenset({"errors"}),
+}
+
+CHECKED = [command for command in COMMANDS if command not in UNCHECKED]
+VERB_COMMANDS = [command for command in CHECKED if command not in ONE_ACTION]
+
+
+class Parsed(Exception):
+    """Raised in place of parsing, with the parser."""
+
+    def __init__(self, parser: argparse.ArgumentParser) -> None:
+        super().__init__()
+        self.parser = parser
+
+
+def parser_of(command: str, monkeypatch: pytest.MonkeyPatch) -> argparse.ArgumentParser:
+    """The parser `command`'s `main` builds."""
+
+    def parse_args(self: argparse.ArgumentParser, *args: Any) -> NoReturn:
+        raise Parsed(self)
+
+    monkeypatch.setattr(argparse.ArgumentParser, "parse_args", parse_args)
+    module = importlib.import_module(f"{ee_instruments.__name__}.{command}")
+    with pytest.raises(Parsed) as raised:
+        module.main()
+    return raised.value.parser
+
+
+def options(parser: argparse.ArgumentParser) -> dict[str, argparse.Action]:
+    """The parser's own options, each by each of its spellings."""
+    return {
+        name: action for action in parser._actions for name in action.option_strings
+    }
+
+
+def verbs(parser: argparse.ArgumentParser) -> set[str]:
+    """The parser's verbs."""
+    return {
+        verb
+        for action in parser._actions
+        if isinstance(action, argparse._SubParsersAction)
+        for verb in action.choices
+    }
+
+
+def test_each_exception_names_a_command() -> None:
+    named = {*UNCHECKED, *ADDRESS_OPTIONS, *REQUIRED_RESOURCE, *ONE_ACTION, *LACKING}
+    assert named <= set(COMMANDS)
+    assert not set(UNCHECKED) & (named - set(UNCHECKED))
+
+
+@pytest.mark.parametrize("command", CHECKED)
+def test_a_command_names_its_instrument_by_its_option(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = options(parser_of(command, monkeypatch))
+    assert not REPLACED_OPTIONS & set(found)
+    option = ADDRESS_OPTIONS.get(command, RESOURCE_OPTION)
+    assert option in found
+    if option == RESOURCE_OPTION:
+        assert found[option].metavar == RESOURCE_METAVAR
+        assert found[option].required == (command in REQUIRED_RESOURCE)
+    else:
+        assert RESOURCE_OPTION not in found
+
+
+@pytest.mark.parametrize("command", VERB_COMMANDS)
+def test_a_command_has_the_universal_verbs(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = verbs(parser_of(command, monkeypatch))
+    lacking = LACKING.get(command, frozenset())
+    assert UNIVERSAL_VERBS - lacking <= found
+    # An exception no longer needed is dropped.
+    assert not lacking & found
+    assert not REPLACED_VERBS & found
+
+
+@pytest.mark.parametrize("command", sorted(ONE_ACTION))
+def test_a_one_action_command_has_no_verbs(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert verbs(parser_of(command, monkeypatch)) == set()
