@@ -13,6 +13,7 @@ from fake_scpi import (
 )
 
 from ee_instruments import hp_4263b
+from ee_instruments.calibration import CalibrationMismatch
 from ee_instruments.hp_4263b import (
     COLLECT,
     EEPROM_ADDRESS,
@@ -23,7 +24,6 @@ from ee_instruments.hp_4263b import (
     TRIGGER_QUERY,
     TRIGGER_SETUP,
     CorrectionMethod,
-    CorrectionMismatch,
     MeasurementTime,
     Mode,
     Reading,
@@ -792,7 +792,7 @@ def test_restore_correction_refuses_another_fixture_before_sending(
     saved = record()
     instrument, resource = holding(saved)
     start = len(resource.written)
-    with pytest.raises(CorrectionMismatch, match="fixture is '0001'"):
+    with pytest.raises(CalibrationMismatch, match="fixture is '0001'"):
         instrument.restore_correction(saved=saved, fixture=fixture)
     assert resource.written[start:] == []
 
@@ -800,7 +800,7 @@ def test_restore_correction_refuses_another_fixture_before_sending(
 def test_restore_correction_refuses_a_file_without_a_fixture_asked_one() -> None:
     saved = replace(record(), fixture=None)
     instrument, _ = holding(saved)
-    with pytest.raises(CorrectionMismatch, match="fixture is None"):
+    with pytest.raises(CalibrationMismatch, match="fixture is None"):
         instrument.restore_correction(saved=saved, fixture="0001")
 
 
@@ -818,7 +818,7 @@ def test_restore_correction_refuses_another_setup_before_a_frequency(
     instrument, resource = holding(saved)
     resource.answers.update(answers)
     start = len(resource.written)
-    with pytest.raises(CorrectionMismatch, match=message):
+    with pytest.raises(CalibrationMismatch, match=message):
         instrument.restore_correction(saved=saved, fixture=None)
     assert not [c for c in resource.written[start:] if "?" not in c]
 
@@ -826,7 +826,7 @@ def test_restore_correction_refuses_another_setup_before_a_frequency(
 def test_restore_correction_refuses_another_meter() -> None:
     saved = record()
     instrument, _ = holding(replace(saved, identity="HEWLETT-PACKARD,4263B,X,01.06"))
-    with pytest.raises(CorrectionMismatch, match="identity"):
+    with pytest.raises(CalibrationMismatch, match="identity"):
         instrument.restore_correction(saved=saved, fixture=None)
 
 
@@ -838,7 +838,7 @@ def test_restore_correction_refuses_other_data_and_sets_the_method_back() -> Non
     resource.answers["SENS:CORR:DATA? STAN3"] = pair_answer(12.5 + 0j)
     start = len(resource.written)
     with pytest.raises(
-        CorrectionMismatch, match=r"SHORT differs at 20000.0 Hz; LOAD is \(12.5\+0j\)"
+        CalibrationMismatch, match=r"SHORT differs at 20000.0 Hz; LOAD is \(12.5\+0j\)"
     ) as raised:
         instrument.restore_correction(saved=saved, fixture=None)
     assert "OPEN" not in str(raised.value)
@@ -851,7 +851,7 @@ def test_restore_correction_refuses_a_frequency_the_file_lacks() -> None:
     saved = record()
     instrument, _ = holding(saved)
     lacking = replace(saved, open={f: z for f, z in saved.open.items() if f != 120.0})
-    with pytest.raises(CorrectionMismatch, match="OPEN differs at 120.0 Hz"):
+    with pytest.raises(CalibrationMismatch, match="OPEN differs at 120.0 Hz"):
         instrument.restore_correction(saved=lacking, fixture=None)
 
 
@@ -1012,7 +1012,7 @@ def test_cli_cal_restore_refuses_another_fixture(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with pytest.raises(
-        CorrectionMismatch, match="not the meter's correction"
+        CalibrationMismatch, match="not the meter's correction"
     ) as raised:
         run_holding(
             monkeypatch, record(), "--fixture", "0002", "cal-restore", str(RECORD)
@@ -1073,7 +1073,7 @@ def test_cli_measure_refuses_another_fixture_in_the_settings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     config = settings_naming(tmp_path, RECORD, fixture="0002")
-    with pytest.raises(CorrectionMismatch):
+    with pytest.raises(CalibrationMismatch):
         run_holding(monkeypatch, record(), "--config", str(config), "measure")
 
 

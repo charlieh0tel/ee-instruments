@@ -65,7 +65,7 @@ options and cable length, then the OPEN and SHORT data at every frequency
 the meter has (each set in turn, the frequency then set back) and the LOAD
 point it keeps (answered at any frequency) against the file's, number for
 number as the meter answers them, and its last LOAD point's.  A difference
-is refused (`CorrectionMismatch`), naming each, the method set back as it
+is refused (`CalibrationMismatch`), naming each, the method set back as it
 was found.  Otherwise it sets the file's LOAD reference, the method (the
 file's at the LOAD standard's frequency, the last it was collected at, and
 OPEN/SHORT at any other, as the meter sets it on a change of frequency),
@@ -121,6 +121,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, Self
 
 from ee_instruments import cli, json_fields, memory_dump
+from ee_instruments.calibration import CalibrationMismatch, check_fixture
 from ee_instruments.config import CALIBRATION
 from ee_instruments.scpi import (
     BOOL,
@@ -519,11 +520,6 @@ class SavedCorrection:
         )
 
 
-class CorrectionMismatch(ValueError):
-    """A correction file not of this fixture or meter, its options or cable
-    length, or whose data is not the meter's."""
-
-
 def _differing(
     found: Mapping[float, complex], saved: Mapping[float, complex]
 ) -> list[float]:
@@ -744,14 +740,11 @@ class HP4263B(ScpiInstrument):
     ) -> CorrectionMethod:
         """Check that the meter's correction is `saved`, of `fixture` if
         that is given, and turn it on, as the module's docstring says;
-        the method set.  Raises CorrectionMismatch for a fixture not the
+        the method set.  Raises CalibrationMismatch for a fixture not the
         file's, before anything is sent, or for a difference from the
         meter, naming each; ScpiError if the meter queues an error; and
         ValueError as correction_data() does."""
-        if fixture is not None and saved.fixture != fixture:
-            raise CorrectionMismatch(
-                f"the file's fixture is {saved.fixture!r}, not {fixture!r}"
-            )
+        check_fixture(saved=saved.fixture, asked=fixture)
         options = self.options()
         cable_length_m = self.get(CABLE_LENGTH_M)
         found = {
@@ -764,7 +757,7 @@ class HP4263B(ScpiInstrument):
             for name, (mine, theirs) in found.items()
             if mine != theirs
         ]:
-            raise CorrectionMismatch(f"{self.resource_name}: {'; '.join(differences)}")
+            raise CalibrationMismatch(f"{self.resource_name}: {'; '.join(differences)}")
         method = self.correction_method()
         open_data, short_data = self.read_open_short(
             frequencies_hz=frequencies_hz(options, cable_length_m)
@@ -787,7 +780,7 @@ class HP4263B(ScpiInstrument):
         if differences:
             # A change of frequency sets the method to OPEN/SHORT.
             self.set_correction_method(method=method)
-            raise CorrectionMismatch(f"{self.resource_name}: {'; '.join(differences)}")
+            raise CalibrationMismatch(f"{self.resource_name}: {'; '.join(differences)}")
         if saved.load_reference_ohm is not None:
             self.set_load_reference(impedance_ohm=saved.load_reference_ohm)
         method = saved.method
@@ -965,8 +958,8 @@ def _restore(meter: HP4263B, path: Path, args: argparse.Namespace) -> str:
         method = meter.restore_correction(
             saved=saved, fixture=cli.fixture(args, section=CONFIG_SECTION)
         )
-    except CorrectionMismatch as error:
-        raise CorrectionMismatch(f"{path}: not the meter's correction") from error
+    except CalibrationMismatch as error:
+        raise CalibrationMismatch(f"{path}: not the meter's correction") from error
     return (
         f"{path}: correction of {saved.when.isoformat()}, fixture {saved.fixture},"
         f" checked; {method.name}, correction on"
