@@ -16,6 +16,7 @@ from ee_instruments.keysight_b2901a import (
     FETCH,
     INITIATE,
     MAX_SWEEP_POINTS,
+    MAX_TRIGGERS,
     MEASURE,
     MEASUREMENT_SETUP,
     NPLC_RANGE,
@@ -23,10 +24,12 @@ from ee_instruments.keysight_b2901a import (
     RESET_MEASUREMENT_RANGING,
     RESET_SOURCE_RANGING,
     RESISTANCE_RANGES_OHM,
+    Action,
     AutoRangeMode,
     Function,
     Integration,
     KeysightB2901A,
+    LayerSettings,
     LowTerminal,
     Measurement,
     MeasurementRanging,
@@ -37,6 +40,8 @@ from ee_instruments.keysight_b2901a import (
     ResistanceSettings,
     Source,
     Sweep,
+    Triggering,
+    TriggerSource,
     integration_commands,
     measurement_ranging_commands,
     measurements,
@@ -45,6 +50,7 @@ from ee_instruments.keysight_b2901a import (
     source_commands,
     source_ranging_commands,
     sweep_commands,
+    triggering_commands,
 )
 from ee_instruments.scpi import ScpiError
 
@@ -793,6 +799,8 @@ def test_cli_status_prints_every_setting_read_back(
         smu_.set_measurement_ranging(
             function=function, ranging=RESET_MEASUREMENT_RANGING[function]
         )
+    for action in Action:
+        smu_.set_triggering(action=action, triggering=Triggering())
     smu_.set_integration(integration=Integration())
     smu_.set_resistance(settings=ResistanceSettings())
     smu_.close()
@@ -805,6 +813,7 @@ def test_cli_status_prints_every_setting_read_back(
     assert "voltage measurement ranging: range None, auto_lower_limit 0.2," in (
         "\n".join(lines)
     )
+    assert "acquire trigger: source AINT, timer_s 2e-05, delay_s 0.0, count 1" in lines
     assert lines[-3] == "integration: nplc None"
     assert lines[-2].startswith("resistance: mode MANual,")
     assert lines[-1] == "line frequency: 60 Hz"
@@ -1092,3 +1101,156 @@ def test_the_command_is_an_entry_point_that_runs_main(
     monkeypatch.setattr(sys, "argv", ["/venv/bin/keysight_b2901a"])
     monkeypatch.setattr(keysight_b2901a, "main", lambda: 7)
     assert cli.run() == 7
+
+
+def test_triggering_defaults_to_rst_s() -> None:
+    assert triggering_commands(Action.ACQUIRE, Triggering()) == [
+        ":ARM:ACQ:SOUR AINT",
+        ":ARM:ACQ:TIM 2e-05",
+        ":ARM:ACQ:DEL 0.0",
+        ":TRIG:ACQ:SOUR AINT",
+        ":TRIG:ACQ:TIM 2e-05",
+        ":TRIG:ACQ:DEL 0.0",
+        ":ARM:ACQ:COUN 1",
+        ":TRIG:ACQ:COUN 1",
+    ]
+
+
+def test_triggering_sends_each_layer_then_the_counts() -> None:
+    instrument, resource = smu()
+    triggering = Triggering(
+        arm=LayerSettings(source=TriggerSource.BUS, count=2),
+        trigger=LayerSettings(
+            source=TriggerSource.TIMER, timer_s=0.01, delay_s=1e-3, count=50000
+        ),
+    )
+    sent = sent_by(resource)
+    instrument.set_triggering(action=Action.TRANSIENT, triggering=triggering)
+    assert resource.written[sent:] == [
+        ":ARM:TRAN:SOUR BUS",
+        ":ARM:TRAN:TIM 2e-05",
+        ":ARM:TRAN:DEL 0.0",
+        ":TRIG:TRAN:SOUR TIMer",
+        ":TRIG:TRAN:TIM 0.01",
+        ":TRIG:TRAN:DEL 0.001",
+        ":ARM:TRAN:COUN 2",
+        ":TRIG:TRAN:COUN 50000",
+        *CHECKED,
+    ]
+    assert instrument.triggering(action=Action.TRANSIENT) == triggering
+
+
+def test_triggering_reads_each_layer() -> None:
+    instrument, resource = smu()
+    resource.answers.update(
+        {
+            ":ARM:ACQ:SOUR?": "EXT3",
+            ":ARM:ACQ:TIM?": "+2.00000000E-005",
+            ":ARM:ACQ:DEL?": "+0.00000000E+000",
+            ":ARM:ACQ:COUN?": "+1",
+            ":TRIG:ACQ:SOUR?": "TIM",
+            ":TRIG:ACQ:TIM?": "+1.00000000E-001",
+            ":TRIG:ACQ:DEL?": "+2.00000000E-003",
+            ":TRIG:ACQ:COUN?": "+10",
+        }
+    )
+    assert instrument.triggering(action=Action.ACQUIRE) == Triggering(
+        arm=LayerSettings(source=TriggerSource.EXTERNAL_3),
+        trigger=LayerSettings(
+            source=TriggerSource.TIMER, timer_s=0.1, delay_s=2e-3, count=10
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("layer", "name"),
+    [
+        (LayerSettings(count=0), "trigger count 0"),
+        (LayerSettings(count=100001), "trigger count 100001"),
+        (LayerSettings(timer_s=1.9e-5), "trigger timer"),
+        (LayerSettings(timer_s=1.1e5), "trigger timer"),
+        (LayerSettings(delay_s=-1e-3), "trigger delay"),
+        (LayerSettings(delay_s=1.1e5), "trigger delay"),
+    ],
+)
+def test_a_layer_out_of_range_raises_before_sending(
+    layer: LayerSettings, name: str
+) -> None:
+    instrument, resource = smu()
+    sent = sent_by(resource)
+    with pytest.raises(ValueError, match=f"acquire {name}"):
+        instrument.set_triggering(
+            action=Action.ACQUIRE, triggering=Triggering(trigger=layer)
+        )
+    assert resource.written[sent:] == []
+
+
+def test_a_layer_s_ends_are_taken() -> None:
+    for count, timer_s, delay_s in ((1, 2e-5, 0.0), (MAX_TRIGGERS, 1e5, 1e5)):
+        layer = LayerSettings(count=count, timer_s=timer_s, delay_s=delay_s)
+        triggering_commands(Action.ACQUIRE, Triggering(trigger=layer))
+
+
+def test_counts_whose_product_passes_the_most_raise() -> None:
+    triggering = Triggering(
+        arm=LayerSettings(count=2), trigger=LayerSettings(count=50001)
+    )
+    with pytest.raises(ValueError, match="arm count times trigger count 100002"):
+        triggering_commands(Action.ACQUIRE, triggering)
+    triggering_commands(
+        Action.ACQUIRE,
+        Triggering(arm=LayerSettings(count=2), trigger=LayerSettings(count=50000)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("action", "initiate", "trigger", "abort"),
+    [
+        (None, ":INIT", ":TRIG", ":ABOR"),
+        (Action.ACQUIRE, ":INIT:ACQ", ":TRIG:ACQ", ":ABOR:ACQ"),
+        (Action.TRANSIENT, ":INIT:TRAN", ":TRIG:TRAN", ":ABOR:TRAN"),
+    ],
+)
+def test_initiate_trigger_and_abort_name_the_action(
+    action: Action | None, initiate: str, trigger: str, abort: str
+) -> None:
+    instrument, resource = smu()
+    sent = sent_by(resource)
+    instrument.initiate(action=action)
+    instrument.trigger(action=action)
+    instrument.abort(action=action)
+    assert resource.written[sent:] == [initiate, trigger, abort, *CHECKED]
+
+
+def test_fetch_returns_every_measurement() -> None:
+    instrument, resource = smu()
+    resource.answers[FETCH] = "1.0,1e-3,1e3,2.0,2e-3,1e3"
+    assert len(instrument.fetch()) == 2
+    resource.answers[FETCH] = "1.0,1e-3"
+    with pytest.raises(ValueError, match=r":FETC:ARR\? answered") as raised:
+        instrument.fetch()
+    assert "2 numbers, not 3 each" in str(raised.value.__cause__)
+
+
+def test_acquire_enables_the_functions_starts_the_measurement_then_fetches() -> None:
+    instrument, resource = smu()
+    resource.answers[FETCH] = "1.0,1e-3,1e3,2.0,2e-3,1e3,3.0,3e-3,1e3"
+    sent = sent_by(resource)
+    points = instrument.acquire()
+    assert [point.voltage_v for point in points] == [1.0, 2.0, 3.0]
+    assert resource.written[sent:] == [
+        *MEASUREMENT_SETUP,
+        *CHECKED,
+        ":INIT:ACQ",
+        *CHECKED,
+        FETCH,
+    ]
+
+
+def test_an_acquisition_that_queues_an_error_raises_before_fetching() -> None:
+    instrument, resource = smu()
+    resource.refused.add(":INIT:ACQ")
+    sent = sent_by(resource)
+    with pytest.raises(ScpiError, match="acquisition"):
+        instrument.acquire()
+    assert FETCH not in resource.written[sent:]

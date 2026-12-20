@@ -66,6 +66,25 @@ checks the count against that frequency's range, `NPLC_RANGE`, since the
 SMU sets a count out of it to its least or most without an error.
 The integration time in seconds (`APERture`) is the same setting.
 
+`set_triggering()` sets a device action's `Triggering`, its arm and
+trigger layers (figure 2-8): each a `LayerSettings`, the event source,
+the TIMer source's period, the delay and the count, and the arm count
+times the trigger count at most `MAX_TRIGGERS`, as the reference gives
+(the SMU takes more without an error).  The action is the measurement
+(ACQuire) or the source's (TRANsient).  `triggering()` reads what the
+SMU has.  `initiate()` starts both actions or one (`INITiate`),
+`trigger()` sends one an immediate trigger (for the BUS source),
+`abort()` stops them (`ABORt`), and `fetch()` returns every measurement
+taken since (`FETCh:ARRay?`).  `acquire()` enables the three measurement
+functions, starts the measurement alone, waits for it and fetches: a
+measurement for each of its triggers, so a count of readings at the
+TIMer's period.  It leaves the source's action idle: started, a fixed
+source's action outputs its triggered level
+(`SOURce:<CURRent|VOLTage>:TRIGgered`), not the level `set_source()`
+set.  `sweep()` sets both
+actions' trigger layers (`TRIGger`) to the automatic source and its
+count, and starts both.
+
 `INITiate` and `MEASure?` (so `sweep()` and `measure()`) turn the output
 on if it is off while the automatic output on is set, as it is after
 `*RST`.
@@ -82,7 +101,7 @@ Opening sends a device clear and no reset: the output and the source stay
 as they are.
 
 Not here: the pulsed source, list sweeps, logarithmic and double sweeps,
-the trigger and arm layers beyond the sweep's, and the B2902A, B2911A and
+the trigger outputs, bypasses and LXI events, and the B2902A, B2911A and
 B2912A.
 
 # Command
@@ -217,6 +236,50 @@ class AutoRangeMode(StrEnum):
     SPEED = "SPEed"
 
 
+class Action(StrEnum):
+    """A device action, as the trigger system names it."""
+
+    # The measurement.
+    ACQUIRE = "ACQ"
+    # The source's output.
+    TRANSIENT = "TRAN"
+
+
+class Layer(StrEnum):
+    """A layer of the trigger system: an action is armed, then triggered."""
+
+    ARM = "ARM"
+    TRIGGER = "TRIG"
+
+
+class TriggerSource(StrEnum):
+    """What a layer waits for (reference, `TRIGger:SOURce`)."""
+
+    # Each event as soon as the action is ready.
+    AUTOMATIC = "AINT"
+    # *TRG, or an immediate trigger (`trigger()`).
+    BUS = "BUS"
+    # A period, the layer's timer_s.
+    TIMER = "TIMer"
+    INTERNAL_1 = "INT1"
+    INTERNAL_2 = "INT2"
+    LAN = "LAN"
+    EXTERNAL_1 = "EXT1"
+    EXTERNAL_2 = "EXT2"
+    EXTERNAL_3 = "EXT3"
+    EXTERNAL_4 = "EXT4"
+    EXTERNAL_5 = "EXT5"
+    EXTERNAL_6 = "EXT6"
+    EXTERNAL_7 = "EXT7"
+    EXTERNAL_8 = "EXT8"
+    EXTERNAL_9 = "EXT9"
+    EXTERNAL_10 = "EXT10"
+    EXTERNAL_11 = "EXT11"
+    EXTERNAL_12 = "EXT12"
+    EXTERNAL_13 = "EXT13"
+    EXTERNAL_14 = "EXT14"
+
+
 # The units of each function's level and limit, for messages: a voltage
 # source's limit is a current, a current source's a voltage.
 LEVEL_UNIT = {Function.VOLTAGE: "V", Function.CURRENT: "A"}
@@ -240,6 +303,17 @@ AUTO_RANGE_THRESHOLD_RANGE = (11.0, 100.0)
 # The power line cycles of a measurement, least and most, at each line
 # frequency, Hz (reference, NPLCycles): 8 us to 2 s.
 NPLC_RANGE = {50: (4e-4, 100.0), 60: (4.8e-4, 120.0)}
+# A layer's count, least and most (table 2-10); infinity is not here.
+TRIGGER_COUNT_RANGE = (1, 100000)
+# The most arm count times trigger count of an action.
+MAX_TRIGGERS = 100000
+# A layer's TIMer period and its delay, least and most, s.  The
+# reference's least period is 10 us; a B2901A answers `TIMer? MIN` and
+# `DEFault` 20 us, and refuses less (-222).
+TIMER_RANGE_S = (2e-5, 1e5)
+DELAY_RANGE_S = (0.0, 1e5)
+# How long acquire() waits by default.
+ACQUIRE_TIMEOUT_S = 60.0
 # Each function's limit, least and most (data sheet), in its limit's unit;
 # it applies to both polarities.
 LIMIT_RANGE = {
@@ -339,6 +413,33 @@ AUTO_ON = Parameter(header=":OUTP:ON:AUTO", codec=BOOL)
 AUTO_OFF = Parameter(header=":OUTP:OFF:AUTO", codec=BOOL)
 OFF_MODE = Parameter(header=":OUTP:OFF:MODE", codec=keyword(OffMode))
 PROTECTION = Parameter(header=":OUTP:PROT", codec=BOOL)
+
+
+@dataclass(frozen=True, kw_only=True)
+class LayerParameters:
+    """A trigger layer's settings, for one action."""
+
+    source: Parameter[TriggerSource]
+    timer_s: Parameter[float]
+    delay_s: Parameter[float]
+    count: Parameter[int]
+
+
+def _layer_parameters(layer: Layer, action: Action) -> LayerParameters:
+    root = f":{layer}:{action}"
+    return LayerParameters(
+        source=Parameter(header=f"{root}:SOUR", codec=keyword(TriggerSource)),
+        timer_s=Parameter(header=f"{root}:TIM", codec=FLOAT),
+        delay_s=Parameter(header=f"{root}:DEL", codec=FLOAT),
+        count=Parameter(header=f"{root}:COUN", codec=INT),
+    )
+
+
+# Each action's layers' settings.
+LAYERS = {
+    action: {layer: _layer_parameters(layer, action) for layer in Layer}
+    for action in Action
+}
 # The trigger count of both the source and the measurement.
 TRIGGER_COUNT = Parameter(header=":TRIG:COUN", codec=INT)
 # Triggers as the SMU chooses: one a point, as soon as it is ready.
@@ -358,6 +459,9 @@ ELEMENTS = 3
 MEASURE = ":MEAS?"
 INITIATE = ":INIT"
 FETCH = ":FETC:ARR?"
+ABORT = ":ABOR"
+# An immediate trigger.
+TRIGGER = ":TRIG"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -436,6 +540,26 @@ class Integration:
     # Power line cycles; None for auto aperture, the SMU's choice for the
     # range.
     nplc: float | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class LayerSettings:
+    """A trigger layer of an action; the defaults are `*RST`'s."""
+
+    source: TriggerSource = TriggerSource.AUTOMATIC
+    # The TIMer source's period.
+    timer_s: float = TIMER_RANGE_S[0]
+    # From each event to the action.
+    delay_s: float = 0.0
+    count: int = 1
+
+
+@dataclass(frozen=True, kw_only=True)
+class Triggering:
+    """An action's arm and trigger layers; the defaults are `*RST`'s."""
+
+    arm: LayerSettings = LayerSettings()
+    trigger: LayerSettings = LayerSettings()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -640,11 +764,49 @@ def output_settings_commands(settings: OutputSettings) -> list[str]:
     ]
 
 
-def measurements(answer: str, *, count: int) -> list[Measurement]:
-    """`count` measurements in the order MEASUREMENT_SETUP gives.  Raises
-    ValueError for an answer of another count of numbers."""
+def triggering_commands(action: Action, triggering: Triggering) -> list[str]:
+    """What sets `action`'s `triggering`, in order: each layer's source,
+    period and delay, then the counts.  Raises ValueError for a value out
+    of its range or counts whose product is more than MAX_TRIGGERS."""
+    layers = {Layer.ARM: triggering.arm, Layer.TRIGGER: triggering.trigger}
+    for layer, settings in layers.items():
+        name = f"{action.name.lower()} {layer.name.lower()}"
+        check_range(f"{name} count", settings.count, TRIGGER_COUNT_RANGE)
+        check_range(f"{name} timer", settings.timer_s, TIMER_RANGE_S, unit="s")
+        check_range(f"{name} delay", settings.delay_s, DELAY_RANGE_S, unit="s")
+    triggers = triggering.arm.count * triggering.trigger.count
+    if triggers > MAX_TRIGGERS:
+        raise ValueError(
+            f"{action.name.lower()} arm count times trigger count {triggers}:"
+            f" at most {MAX_TRIGGERS}"
+        )
+    parameters = LAYERS[action]
+    commands = [
+        command
+        for layer, settings in layers.items()
+        for command in (
+            parameters[layer].source.command(settings.source),
+            parameters[layer].timer_s.command(settings.timer_s),
+            parameters[layer].delay_s.command(settings.delay_s),
+        )
+    ]
+    return [
+        *commands,
+        *(
+            parameters[layer].count.command(settings.count)
+            for layer, settings in layers.items()
+        ),
+    ]
+
+
+def measurements(answer: str, *, count: int | None = None) -> list[Measurement]:
+    """`count` measurements, or with None as many as there are, in the
+    order MEASUREMENT_SETUP gives.  Raises ValueError for an answer of
+    another count of numbers."""
     values = [reading(value) for value in readings(answer)]
-    if len(values) != ELEMENTS * count:
+    if count is None and len(values) % ELEMENTS:
+        raise ValueError(f"{len(values)} numbers, not {ELEMENTS} each: {answer!r}")
+    if count is not None and len(values) != ELEMENTS * count:
         raise ValueError(
             f"{len(values)} numbers, not {ELEMENTS} for each of {count}: {answer!r}"
         )
@@ -783,13 +945,67 @@ class KeysightB2901A(ScpiInstrument):
         range; ScpiError if the SMU queues an error; TimeoutError, after a
         device clear, if the sweep does not end in time."""
         self.set(*sweep_commands(sweep), MANUAL_RESISTANCE, *MEASUREMENT_SETUP)
-        self.write(INITIATE)
-        with self._timeout(timeout_s, settle=True):
-            self.wait()
-        self.check_errors("sweep")
+        self._run("sweep", timeout_s, action=None)
         return self._measurements(FETCH, count=sweep.points)
 
-    def _measurements(self, query: str, *, count: int) -> list[Measurement]:
+    def set_triggering(self, *, action: Action, triggering: Triggering) -> None:
+        """Set `action`'s arm and trigger layers.  Raises ValueError,
+        before anything is sent, for a value out of its range, and
+        ScpiError if the SMU queues an error."""
+        self.set(*triggering_commands(action, triggering))
+
+    def triggering(self, *, action: Action) -> Triggering:
+        arm, trigger = (self._layer(LAYERS[action][layer]) for layer in Layer)
+        return Triggering(arm=arm, trigger=trigger)
+
+    def _layer(self, parameters: LayerParameters) -> LayerSettings:
+        return LayerSettings(
+            source=self.get(parameters.source),
+            timer_s=self.get(parameters.timer_s),
+            delay_s=self.get(parameters.delay_s),
+            count=self.get(parameters.count),
+        )
+
+    def initiate(self, *, action: Action | None = None) -> None:
+        """Start `action`, or with None both; it runs on, and this does
+        not wait for it."""
+        self.write(INITIATE if action is None else f"{INITIATE}:{action}")
+
+    def trigger(self, *, action: Action | None = None) -> None:
+        """An immediate trigger to `action`, or with None both, as the
+        BUS source waits for."""
+        self.write(TRIGGER if action is None else f"{TRIGGER}:{action}")
+
+    def abort(self, *, action: Action | None = None) -> None:
+        """Stop `action`, or with None both; the trigger system idle."""
+        self.set(ABORT if action is None else f"{ABORT}:{action}")
+
+    def fetch(self) -> list[Measurement]:
+        """Every measurement taken since the last start.  Raises
+        ValueError for an answer that is not three numbers each."""
+        return self._measurements(FETCH)
+
+    def acquire(self, *, timeout_s: float = ACQUIRE_TIMEOUT_S) -> list[Measurement]:
+        """Enable the three measurement functions, start the measurement,
+        wait for it as triggering() has it, and return what it measured.
+        `timeout_s` is how long it is waited for: give one that covers
+        it.  Raises ScpiError if the SMU queues an error, and
+        TimeoutError, after a device clear, if it does not end in time."""
+        self.set(*MEASUREMENT_SETUP)
+        self._run("acquisition", timeout_s, action=Action.ACQUIRE)
+        return self.fetch()
+
+    def _run(self, what: str, timeout_s: float, *, action: Action | None) -> None:
+        """Start `action`, or both with None, and wait up to `timeout_s`
+        for it to end."""
+        self.initiate(action=action)
+        with self._timeout(timeout_s, settle=True):
+            self.wait()
+        self.check_errors(what)
+
+    def _measurements(
+        self, query: str, *, count: int | None = None
+    ) -> list[Measurement]:
         answer = self.query(query)
         try:
             return measurements(answer, count=count)
@@ -827,6 +1043,11 @@ def _status(smu: KeysightB2901A, args: argparse.Namespace) -> None:
         _print_settings(
             f"{name} measurement ranging", smu.measurement_ranging(function=function)
         )
+    for action in Action:
+        triggering = smu.triggering(action=action)
+        name = action.name.lower()
+        _print_settings(f"{name} arm", triggering.arm)
+        _print_settings(f"{name} trigger", triggering.trigger)
     _print_settings("integration", smu.integration())
     _print_settings("resistance", smu.resistance())
     print(f"line frequency: {smu.line_frequency()} Hz")
