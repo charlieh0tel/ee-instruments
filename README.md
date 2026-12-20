@@ -87,6 +87,8 @@ to check is in `docs/testing/<module>.md`.
   `firmware_update`
 - **function_generator** -- `FunctionGenerator`, the interface of the function
   generators
+- **function_generator_cli** -- the function generators' core verbs, which
+  each one's command adds by `add_verbs()`
 - **generators** -- the bench's signal generators by name (`hp8663a`,
   `rssmb100a`), as `--siggen` takes them
 - **hpgl** -- draws an instrument's HP-GL plot as SVG
