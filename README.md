@@ -248,8 +248,9 @@ version, and stderr says so.
 Each command is a module with a `main`.  `uv run COMMAND --help` lists its
 verbs and options, and its docstring, in the
 [documentation](https://charlieh0tel.github.io/ee-instruments/), says the
-rest.  A command takes its instrument as a VISA resource, by default the
-settings' ([above](#settings)), except e5810a, which takes a host (by
+rest.  A command takes its instrument as a VISA resource,
+`--resource RESOURCE`, by default the settings' ([above](#settings)),
+except e5810a, which takes a host (by
 default the settings'), labjack_t7, which takes a host, a serial number or
 both (by default the settings'), tiny_pfa, which takes a serial
 port (by default the settings'), and analog_discovery_3, which takes a
@@ -280,21 +281,22 @@ help says.
 
 ### Any SCPI instrument
 
-- **scpi** -- any SCPI instrument (`RESOURCE`, no default): `identify`,
-  `errors`.  Opening clears the device:
-  `uv run scpi TCPIP::generator.example::5025::SOCKET identify`
+- **scpi** -- any SCPI instrument (`--resource RESOURCE`, no default):
+  `identify`, `errors`.  Opening clears the device:
+  `uv run scpi --resource TCPIP::generator.example::5025::SOCKET identify`
 
 ### Firmware
 
 - **firmware_update** -- updates a Keysight instrument's firmware from its
-  `.upd` file (`RESOURCE FILE`, no default), by the SCPI sequence of
+  `.upd` file (`--resource RESOURCE FILE`, no default), by the SCPI sequence of
   Keysight's Firmware Update Utility: the file's description and image
   copied by `MMEM:DOWN`, unpacked by `DIAG:UPD:NKBIN`, progress polled,
   then a restart.  The image's MD5 and the model are checked before
   anything is sent.  `--code CODE` unlocks a locked instrument's
   calibration security first and locks it again before the restart.  An
   instrument that takes the files by FTP is refused:
-  `uv run firmware_update TCPIP::generator.example::5025::SOCKET 33500.upd`
+  `uv run firmware_update --resource TCPIP::generator.example::5025::SOCKET
+  33500.upd`
 
 ### Agilent 82357 USB/GPIB adapter
 

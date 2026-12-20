@@ -266,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Update a Keysight instrument's firmware from its .upd"
         " file, over SCPI, as Keysight's utility does."
     )
-    parser.add_argument("resource", metavar="RESOURCE", help="VISA resource")
+    cli.add_resource_argument(parser, "--resource", section=None)
     parser.add_argument("file", type=Path, help="the firmware, a .upd file")
     parser.add_argument(
         "--code",
