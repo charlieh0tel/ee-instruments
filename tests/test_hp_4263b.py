@@ -1,12 +1,16 @@
 from collections import deque
+from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
+import pyvisa
 from fake_scpi import (
     FakeManager,
     FakeResource,
     like_a_function_generator,
 )
 
+from ee_instruments import hp_4263b
 from ee_instruments.hp_4263b import (
     COLLECT,
     HP4263B,
@@ -17,11 +21,14 @@ from ee_instruments.hp_4263b import (
     MeasurementTime,
     Mode,
     Reading,
+    SavedCorrection,
     Settings,
     Standard,
     Status,
     check_load_reference,
     check_settings,
+    frequencies_hz,
+    parse_options,
     parse_pair,
     parse_reading,
     settings_commands,
@@ -399,3 +406,283 @@ def test_correction_data_refuses_an_answer_that_is_not_two_numbers() -> None:
 def test_parse_pair_refuses(answer: str) -> None:
     with pytest.raises(ValueError):
         parse_pair(answer)
+
+
+WHEN = datetime(2026, 12, 19, 12, 0, tzinfo=UTC)
+# The meter's data for each standard, at whatever frequency.
+DATA = {
+    "SENS:CORR:DATA? STAN1": "+1.00000E-12,+3.50000E-11",
+    "SENS:CORR:DATA? STAN2": "+2.00000E-04,+2.00000E-03",
+    "SENS:CORR:DATA? STAN3": "+1.25150E+01,+2.50000E-03",
+}
+
+
+def calibrating_meter(options: str = "001,002") -> tuple[HP4263B, FakeResource]:
+    instrument, resource = meter()
+    instrument.set_settings(settings=Settings())
+    resource.answers.update({"*OPT?": options, **DATA})
+    return instrument, resource
+
+
+@pytest.mark.parametrize(
+    ("options", "cable_length_m", "frequencies"),
+    [
+        (("001", "002"), 0, [100.0, 120.0, 1e3, 10e3, 20e3, 100e3]),
+        (("001",), 0, [100.0, 120.0, 1e3, 10e3, 100e3]),
+        ((), 2, [100.0, 120.0, 1e3, 10e3]),
+        (("002",), 2, [100.0, 120.0, 1e3, 10e3, 20e3]),
+        (("002",), 4, [100.0, 120.0, 1e3]),
+    ],
+)
+def test_frequencies_hz(
+    options: tuple[str, ...], cable_length_m: int, frequencies: list[float]
+) -> None:
+    assert frequencies_hz(options, cable_length_m) == frequencies
+
+
+@pytest.mark.parametrize(
+    ("answer", "options"), [("001,002", ("001", "002")), ("0", ()), ("002\n", ("002",))]
+)
+def test_parse_options(answer: str, options: tuple[str, ...]) -> None:
+    assert parse_options(answer) == options
+
+
+def test_calibrate_open_short_prompts_collects_and_reads_every_frequency() -> None:
+    instrument, resource = calibrating_meter()
+    prompts: list[str] = []
+    start = len(resource.written)
+    saved = instrument.calibrate(
+        method=CorrectionMethod.OPEN_SHORT,
+        prompt=prompts.append,
+        when=WHEN,
+        fixture="0001",
+    )
+    assert prompts == ["open the fixture", "short the fixture"]
+    commands = sent(resource, start)
+    assert commands.index("SENS:CORR:COLL STAN1") < commands.index(
+        "SENS:CORR:COLL STAN2"
+    )
+    assert "SENS:CORR:COLL STAN3" not in commands
+    assert list(saved.open) == [100.0, 120.0, 1e3, 10e3, 20e3, 100e3]
+    assert saved.open[1e3] == complex(1e-12, 3.5e-11)
+    assert saved.short[100e3] == complex(2e-4, 2e-3)
+    assert saved.load == {}
+    assert saved.load_reference_ohm is None
+    assert saved.fixture == "0001"
+    assert saved.options == ("001", "002")
+    assert saved.when == WHEN
+    settings = [command for command in commands if "?" not in command]
+    assert settings[-1] == "SENS:CORR:COLL:METH REFL2"
+    assert instrument.settings().frequency_hz == 1e3
+
+
+def test_calibrate_load_at_each_frequency_ends_at_the_last() -> None:
+    instrument, resource = calibrating_meter()
+    prompts: list[str] = []
+    start = len(resource.written)
+    saved = instrument.calibrate(
+        method=CorrectionMethod.OPEN_SHORT_LOAD,
+        prompt=prompts.append,
+        when=WHEN,
+        load_reference_ohm=complex(12.5, 0),
+        load_frequencies_hz=[100e3, 1e3],
+    )
+    assert prompts[-1] == "put the LOAD standard on the fixture"
+    commands = sent(resource, start)
+    load = commands.index("SENS:CORR:CKIT:STAN3 12.5,0.0")
+    assert commands[load + 1 : load + 7] == [
+        "SOUR:FREQ 100000.0",
+        "SENS:CORR:COLL STAN3",
+        "SENS:CORR:DATA? STAN3",
+        "SOUR:FREQ 1000.0",
+        "SENS:CORR:COLL STAN3",
+        "SENS:CORR:DATA? STAN3",
+    ]
+    assert list(saved.load) == [100e3, 1e3]
+    assert saved.load_reference_ohm == complex(12.5, 0)
+    settings = [command for command in commands if "?" not in command]
+    assert settings[-2:] == ["SOUR:FREQ 1000.0", "SENS:CORR:COLL:METH REFL3"]
+
+
+@pytest.mark.parametrize(
+    ("method", "reference", "frequencies", "message"),
+    [
+        (CorrectionMethod.OPEN_SHORT, 12.5 + 0j, (), "given for OPEN/SHORT"),
+        (CorrectionMethod.OPEN_SHORT, None, (1e3,), "given for OPEN/SHORT"),
+        (CorrectionMethod.OPEN_SHORT_LOAD, None, (1e3,), "needs a LOAD"),
+        (CorrectionMethod.OPEN_SHORT_LOAD, 12.5 + 0j, (), "needs a LOAD"),
+        (CorrectionMethod.OPEN_SHORT_LOAD, 2e9 + 0j, (1e3,), "magnitude at most"),
+        (CorrectionMethod.OPEN_SHORT_LOAD, 12.5 + 0j, (50.0,), "LOAD frequency 50.0"),
+    ],
+)
+def test_calibrate_refuses_before_sending(
+    method: CorrectionMethod,
+    reference: complex | None,
+    frequencies: tuple[float, ...],
+    message: str,
+) -> None:
+    instrument, resource = calibrating_meter()
+    start = len(resource.written)
+    with pytest.raises(ValueError, match=message):
+        instrument.calibrate(
+            method=method,
+            prompt=lambda message: None,
+            when=WHEN,
+            load_reference_ohm=reference,
+            load_frequencies_hz=frequencies,
+        )
+    assert [w for w in resource.written[start:] if not w.endswith("?")] == []
+
+
+def test_calibrate_refuses_20_khz_without_option_002() -> None:
+    instrument, _ = calibrating_meter(options="001")
+    with pytest.raises(ValueError, match="LOAD frequency 20000.0"):
+        instrument.calibrate(
+            method=CorrectionMethod.OPEN_SHORT_LOAD,
+            prompt=lambda message: None,
+            when=WHEN,
+            load_reference_ohm=12.5 + 0j,
+            load_frequencies_hz=[20e3],
+        )
+
+
+def saved_correction() -> SavedCorrection:
+    return SavedCorrection(
+        identity="HEWLETT-PACKARD,4263B,0000J00000,01.06",
+        options=("001", "002"),
+        when=WHEN,
+        fixture="0001",
+        method=CorrectionMethod.OPEN_SHORT_LOAD,
+        cable_length_m=0,
+        level_v=1.0,
+        open={100.0: complex(-8e-10, 1.9e-9), 1e3: complex(8e-12, 2e-10)},
+        short={100.0: complex(3e-5, 1.6e-4), 1e3: complex(1e-4, 1.3e-3)},
+        load_reference_ohm=complex(12.5, 0),
+        load={1e3: complex(12.515, 2.5e-3)},
+    )
+
+
+def test_a_correction_file_reads_back() -> None:
+    saved = saved_correction()
+    assert SavedCorrection.parse(saved.json()) == saved
+
+
+def test_an_open_short_correction_file_reads_back() -> None:
+    saved = SavedCorrection(
+        **{
+            **saved_correction().__dict__,
+            "method": CorrectionMethod.OPEN_SHORT,
+            "load_reference_ohm": None,
+            "load": {},
+            "fixture": None,
+        }
+    )
+    assert SavedCorrection.parse(saved.json()) == saved
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (('"method": "OPEN_SHORT_LOAD"', '"method": "THRU"'), "method"),
+        (('"1000.0": [', '"1kHz": ['), "not a frequency"),
+        (('"cable_length_m": 0', '"cable_length_m": "0"'), "cable_length_m"),
+        (('"format": "ee-instruments 4263B', '"format": "other'), "format"),
+    ],
+)
+def test_a_correction_file_is_checked(change: tuple[str, str], message: str) -> None:
+    text = saved_correction().json()
+    assert change[0] in text
+    with pytest.raises(ValueError, match=message):
+        SavedCorrection.parse(text.replace(change[0], change[1], 1))
+
+
+def run(
+    monkeypatch: pytest.MonkeyPatch, *argv: str, stdin: str = ""
+) -> tuple[FakeResource, list[str]]:
+    """Run the command on a fake meter; the resource and what it was sent
+    after open."""
+    _, opened = meter()
+    resource = FakeResource(idn=opened.idn, echo=like_a_function_generator)
+    instrument = HP4263B(FakeManager(resource), RESOURCE).open()
+    instrument.set_settings(settings=Settings())
+    instrument.set_correction_method(method=CorrectionMethod.OPEN_SHORT)
+    instrument.set_correction(on=False)
+    instrument.set_load_reference(impedance_ohm=1 + 0j)
+    resource.answers.update(
+        {"*OPT?": "001", TRIGGER_QUERY: "+0,+1.5E-09,+2.0E-03", **DATA}
+    )
+    before = len(resource.written)
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(stdin))
+    assert hp_4263b.main(["--resource", RESOURCE, *argv]) == 0
+    return resource, resource.written[before:]
+
+
+def test_cli_status(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, "status")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1:] == [
+        "options: 001",
+        "correction: off, OPEN_SHORT, LOAD reference (1+0j) ohm",
+    ]
+
+
+def test_cli_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, sent = run(monkeypatch, "set", "--mode", "LS_Q", "--frequency", "100k")
+    assert "CALC1:FORM LS" in sent
+    assert "SOUR:FREQ 100000.0" in sent
+
+
+def test_cli_measure(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, "measure", "--count", "2")
+    assert capsys.readouterr().out.splitlines() == ["NORMAL 1.5e-09 0.002"] * 2
+
+
+def test_cli_correction(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, sent = run(monkeypatch, "correction", "on")
+    assert "SENS:CORR ON" in sent
+
+
+def test_cli_calibrate_writes_the_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out = tmp_path / "correction.json"
+    run(
+        monkeypatch,
+        "calibrate",
+        str(out),
+        "--fixture",
+        "0001",
+        "--load",
+        "12.5",
+        stdin="\n\n\n",
+    )
+    saved = SavedCorrection.parse(out.read_text(encoding="ascii"))
+    assert saved.fixture == "0001"
+    assert list(saved.load) == [1e3]
+    assert list(saved.open) == [100.0, 120.0, 1e3, 10e3, 100e3]
+
+
+def test_cli_calibrate_stops_without_an_operator(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out = tmp_path / "correction.json"
+    with pytest.raises(EOFError):
+        run(monkeypatch, "calibrate", str(out))
+    assert not out.exists()
+
+
+def test_cli_calibrate_takes_nothing_over_a_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out = tmp_path / "correction.json"
+    out.write_text("kept", encoding="ascii")
+    with pytest.raises(FileExistsError):
+        run(monkeypatch, "calibrate", str(out), stdin="\n\n")
+    assert out.read_text(encoding="ascii") == "kept"
