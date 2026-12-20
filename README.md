@@ -255,7 +255,16 @@ default the settings'), labjack_t7, which takes a host, a serial number or
 both (by default the settings'), tiny_pfa, which takes a serial
 port (by default the settings'), and analog_discovery_3, which takes a
 serial number (by default the settings', else the only one connected),
-and scpi and firmware_update, which have no default.
+and scpi and firmware_update, which have no default.  tic_setup and the
+CAN FD tools take an option for each instrument's role (`--scope`,
+`--counter`); cal_rf_sensor takes its instruments from the settings.
+
+An instrument's command has the universal verbs: `identify`; `errors`,
+where the instrument has an error queue; `status`, the settings read
+back.  analog_discovery_3 has no `status` (the outputs stop when a
+command closes the device) and e5810a no `identify` (its pages give no
+model or serial number).  tests/test_cli_shape.py checks each command's
+option and verbs against these rules.
 
 A command that fails for its input, the instrument, the connection or a
 file prints one line, `COMMAND: message`, and exits 1; Ctrl-C exits 130.
