@@ -6,12 +6,17 @@ Reference", and chapter 4, "Remote Operation".
 
 `set_settings()` checks a `Settings` against the meter's limits, then sends
 each setting; it raises `ScpiError` if the meter queues an error, and
-nothing is read back.  `settings()` reads what the meter has.  The order
-is one in which each setting is valid with those before it:
+nothing is read back.  `change_settings()` sends only the settings given
+(a `SettingsChange`), leaving the others as the meter has them: it reads
+the meter's settings first, to check the change against them (a
+frequency against the cable length, a range against the frequency and
+level).  `settings()` reads what the meter has.  The order is one in which
+each setting is valid with those before it:
 
-- auto range first, as the 100 kohm and 1 Mohm ranges are not available
-  at 100 kHz, nor the 100 mohm range below 315 mV, and a level set below
-  315 mV on the 100 mohm range moves the range to 1 ohm;
+- auto range first, when a range is sent, as the 100 kohm and 1 Mohm
+  ranges are not available at 100 kHz, nor the 100 mohm range below
+  315 mV, and a level set below 315 mV on the 100 mohm range moves the
+  range to 1 ohm;
 - the cable length before the frequency, as a cable length moves a
   frequency it does not have to one it has, and a frequency is refused at
   a cable length that lacks it;
@@ -85,7 +90,8 @@ The command `hp_4263b [--config FILE] [--resource RESOURCE]
     identify       the meter's *IDN? answer
     errors         the errors queued
     status         the settings, the options and the correction's state
-    set            set the measurement's settings (each defaults to *RST's)
+    set            set the measurement's settings given; the others are
+                   left as the meter has them
     measure        restore the correction file, if one is named, then
                    trigger readings and print them
     correction     turn correction off, or on: with a correction file
@@ -121,12 +127,12 @@ import argparse
 import json
 import math
 import sys
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime
 from enum import Enum, IntEnum, StrEnum
 from pathlib import Path
-from typing import Any, NamedTuple, Self
+from typing import Any, NamedTuple, Self, TypedDict, Unpack
 
 from ee_instruments import cli, json_fields, memory_dump
 from ee_instruments.calibration import CalibrationMismatch, check_fixture
@@ -155,6 +161,8 @@ LEVEL_STEP_TOLERANCE = 1e-6
 # and the highest frequency each has, Hz.
 CABLE_LENGTHS_M = (0, 1, 2, 4)
 MAX_FREQUENCY_HZ_BY_CABLE_M = {0: 100e3, 1: 100e3, 2: 20e3, 4: 1e3}
+# What set's --range takes for auto range.
+AUTO = "auto"
 # The measurement ranges, ohms.
 RANGES_OHM = (0.1, 1.0, 10.0, 100.0, 1e3, 10e3, 100e3, 1e6)
 # The 100 mohm range needs a level of at least this, V.
@@ -345,6 +353,22 @@ class Settings:
     measurement_time: MeasurementTime = MeasurementTime.MEDIUM
     # The test cable's length, m: one of CABLE_LENGTHS_M.
     cable_length_m: int = 0
+
+
+# The names of Settings' fields.
+SETTINGS_FIELDS = frozenset(field.name for field in fields(Settings))
+
+
+class SettingsChange(TypedDict, total=False):
+    """Settings to change, by `Settings`' field names and types; one left
+    out is left as the meter has it, and `range_ohm` None is auto range."""
+
+    mode: Mode
+    frequency_hz: float
+    level_v: float
+    range_ohm: float | None
+    measurement_time: MeasurementTime
+    cable_length_m: int
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -605,22 +629,36 @@ def check_settings(settings: Settings) -> None:
         )
 
 
-def settings_commands(settings: Settings) -> list[str]:
-    """What sets `settings`, in the order the module's docstring gives.
-    Raises ValueError as check_settings() does."""
+def settings_commands(
+    settings: Settings, *, changed: Collection[str] = SETTINGS_FIELDS
+) -> list[str]:
+    """What sets the settings named in `changed` (by default all) to
+    `settings`', in the order the module's docstring gives.  Raises
+    ValueError as check_settings() does, of all of `settings`, and for a
+    name not a field of Settings."""
+    if unknown := set(changed) - SETTINGS_FIELDS:
+        raise ValueError(f"not settings: {sorted(unknown)}")
     check_settings(settings)
     mode = settings.mode.value
-    commands = [
-        AUTO_RANGE.command(True),
-        CABLE_LENGTH_M.command(settings.cable_length_m),
-        SENSOR_FUNCTION.command(mode.function),
-        PRIMARY.command(mode.primary),
-        SECONDARY.command(mode.secondary),
-        FREQUENCY_HZ.command(settings.frequency_hz),
-        LEVEL_V.command(settings.level_v),
-        MEASUREMENT_TIME.command(settings.measurement_time),
-    ]
-    if settings.range_ohm is not None:
+    ranged = "range_ohm" in changed
+    commands = []
+    if ranged:
+        commands.append(AUTO_RANGE.command(True))
+    if "cable_length_m" in changed:
+        commands.append(CABLE_LENGTH_M.command(settings.cable_length_m))
+    if "mode" in changed:
+        commands += [
+            SENSOR_FUNCTION.command(mode.function),
+            PRIMARY.command(mode.primary),
+            SECONDARY.command(mode.secondary),
+        ]
+    if "frequency_hz" in changed:
+        commands.append(FREQUENCY_HZ.command(settings.frequency_hz))
+    if "level_v" in changed:
+        commands.append(LEVEL_V.command(settings.level_v))
+    if "measurement_time" in changed:
+        commands.append(MEASUREMENT_TIME.command(settings.measurement_time))
+    if ranged and settings.range_ohm is not None:
         commands += [AUTO_RANGE.command(False), RANGE_OHM.command(settings.range_ohm)]
     return commands
 
@@ -646,6 +684,15 @@ class HP4263B(ScpiInstrument):
         anything is sent, for a setting check_settings() refuses, and
         ScpiError if the meter queues an error."""
         self.set(*settings_commands(settings))
+
+    def change_settings(self, **changes: Unpack[SettingsChange]) -> None:
+        """Set the settings given, leaving the others as the meter has
+        them, which are read to check the change against.  Raises
+        ValueError, before anything is set, for settings check_settings()
+        refuses with the change, or for a mode settings() refuses; and
+        ScpiError if the meter queues an error."""
+        settings = replace(self.settings(), **changes)
+        self.set(*settings_commands(settings, changed=changes.keys()))
 
     def settings(self) -> Settings:
         """What the meter has.  Raises ValueError for a sensor function and
@@ -937,20 +984,35 @@ def _status(meter: HP4263B, args: argparse.Namespace) -> None:
     )
 
 
-def _settings(args: argparse.Namespace) -> Settings:
-    return Settings(
-        mode=Mode[args.mode],
-        frequency_hz=args.frequency,
-        level_v=args.level,
-        range_ohm=args.range,
-        measurement_time=MeasurementTime[args.time],
-        cable_length_m=args.cable,
-    )
+def _changes(args: argparse.Namespace) -> SettingsChange:
+    """The settings given to set; each option's dest is its field's name,
+    and absent when it is not given."""
+    given = vars(args)
+    changes = SettingsChange()
+    if "mode" in given:
+        changes["mode"] = Mode[args.mode]
+    if "frequency_hz" in given:
+        changes["frequency_hz"] = args.frequency_hz
+    if "level_v" in given:
+        changes["level_v"] = args.level_v
+    if "range_ohm" in given:
+        changes["range_ohm"] = args.range_ohm
+    if "measurement_time" in given:
+        changes["measurement_time"] = MeasurementTime[args.measurement_time]
+    if "cable_length_m" in given:
+        changes["cable_length_m"] = args.cable_length_m
+    return changes
 
 
 def _set(meter: HP4263B, args: argparse.Namespace) -> None:
-    meter.set_settings(settings=_settings(args))
+    meter.change_settings(**_changes(args))
     print(meter.settings())
+
+
+def parse_range(text: str) -> float | None:
+    """set's --range: `auto`, as None, or ohms, as si_number() takes them.
+    Raises ValueError for anything else."""
+    return None if text.lower() == AUTO else si_number(text)
 
 
 def _measure(meter: HP4263B, args: argparse.Namespace) -> None:
@@ -1070,33 +1132,31 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_status)
     verb = verbs.add_parser(
-        "set", help="set the measurement's settings; each defaults to *RST's"
+        "set",
+        help="set the measurement's settings given; the others are left as the"
+        " meter has them",
+        argument_default=argparse.SUPPRESS,
     )
-    defaults = Settings()
-    verb.add_argument(
-        "--mode", choices=[mode.name for mode in Mode], default=defaults.mode.name
-    )
-    verb.add_argument(
-        "--frequency", type=si_number, default=defaults.frequency_hz, metavar="HZ"
-    )
-    verb.add_argument("--level", type=si_number, default=defaults.level_v, metavar="V")
+    verb.add_argument("--mode", choices=[mode.name for mode in Mode])
+    verb.add_argument("--frequency", dest="frequency_hz", type=si_number, metavar="HZ")
+    verb.add_argument("--level", dest="level_v", type=si_number, metavar="V")
     verb.add_argument(
         "--range",
-        type=si_number,
-        default=defaults.range_ohm,
+        dest="range_ohm",
+        type=parse_range,
         metavar="OHM",
-        help="hold this range (default: auto range)",
+        help=f"hold this range, or {AUTO} for auto range",
     )
     verb.add_argument(
         "--time",
+        dest="measurement_time",
         choices=[time.name for time in MeasurementTime],
-        default=defaults.measurement_time.name,
     )
     verb.add_argument(
         "--cable",
+        dest="cable_length_m",
         type=int,
         choices=CABLE_LENGTHS_M,
-        default=defaults.cable_length_m,
         metavar="M",
         help=f"cable length, m: one of {CABLE_LENGTHS_M}",
     )
