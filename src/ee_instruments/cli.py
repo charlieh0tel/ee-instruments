@@ -24,8 +24,9 @@ import importlib
 import os
 import sys
 from collections.abc import Callable
+from enum import Enum
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 import pyvisa
 
@@ -52,6 +53,14 @@ FAILED = 1
 INTERRUPTED = 130
 # A verb's on or off argument: its choices, and the state each names.
 ON_OFF = {"on": True, "off": False}
+# A member of an enumeration, for choices().
+M = TypeVar("M", bound=Enum)
+
+
+def choices(enum: type[M]) -> dict[str, M]:
+    """An enumeration's members by their names in lower case, for an
+    option's choices."""
+    return {member.name.lower(): member for member in enum}
 
 
 class Identified(Protocol):
