@@ -65,16 +65,22 @@ def setting(
 
 
 def add_resource_argument(
-    parser: argparse.ArgumentParser, option: str, *, section: str, whose: str = ""
+    parser: argparse.ArgumentParser,
+    option: str,
+    *,
+    section: str | None,
+    whose: str = "",
 ) -> None:
     """An option naming the VISA resource of an instrument, `whose` if
     given; left out, None, and `resource()` reads it from the settings'
-    table `section`."""
+    table `section`.  With no `section`, the option is required."""
     owner = f"{whose}'s " if whose else ""
+    default = f" (default: [{section}] {RESOURCE} in --config)" if section else ""
     parser.add_argument(
         option,
         metavar="RESOURCE",
-        help=f"{owner}VISA resource (default: [{section}] {RESOURCE} in --config)",
+        required=section is None,
+        help=f"{owner}VISA resource{default}",
     )
 
 
