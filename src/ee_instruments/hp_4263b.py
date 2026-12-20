@@ -44,10 +44,34 @@ stores a reference part of magnitude below `LOAD_REFERENCE_MIN_OHM`, zero
 included, as that minimum, and queues no error.
 
 Correction data is taken at the cable length set; take it again after
-changing the cable length.
+changing the cable length.  It is kept through a power cycle.  A change of
+frequency sets the method to OPEN/SHORT, keeping the LOAD data, and a
+return to the LOAD standard's frequency does not set it back: set
+OPEN/SHORT/LOAD again there.
+`CORRection:DATA?` answers a standard's data at the present frequency, and
+cannot be written back.
+
+`calibrate()` takes a correction with an operator: it prompts for the OPEN
+and SHORT standards and, for OPEN/SHORT/LOAD, the LOAD standard, collecting
+the LOAD standard at each frequency asked for (the meter keeps the last),
+then reads the OPEN and SHORT data at every frequency the meter has and
+returns all of it as a `SavedCorrection`, which `json()` writes as a file
+of the format CORRECTION_FORMAT.  The file is a record: the meter cannot be
+given it back.
 
 Not here: the comparator, DC bias, the contact check, averaging, the
 trigger delay, the level monitor and the data buffers.
+
+The command `hp_4263b [--config FILE] [--resource RESOURCE] VERB`:
+
+    identify       the meter's *IDN? answer
+    errors         the errors queued
+    status         the settings, the options and the correction's state
+    set            set the measurement's settings (each defaults to *RST's)
+    measure        trigger readings and print them
+    correction     turn correction on or off
+    calibrate      take OPEN/SHORT (and LOAD) with prompts, write a
+                   correction file
 
 # Testing
 
@@ -55,11 +79,18 @@ trigger delay, the level monitor and the data buffers.
    :start-line: 2
 """
 
+import argparse
+import json
 import math
-from dataclasses import dataclass
+import sys
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from enum import Enum, IntEnum, StrEnum
-from typing import NamedTuple
+from pathlib import Path
+from typing import Any, NamedTuple, Self
 
+from ee_instruments import cli, json_fields
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -69,7 +100,7 @@ from ee_instruments.scpi import (
     ScpiInstrument,
     keyword,
 )
-from ee_instruments.units import check_range
+from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
 # A meter ships at GPIB address 17 (manual, "Reading the GPIB Address").
 # Its table in the site's settings (ee_instruments.config).
@@ -115,6 +146,15 @@ LOAD_REFERENCE_MAX_OHM = 1e9
 COLLECT = "SENS:CORR:COLL"
 # A standard's correction data: two numbers.
 CORRECTION_DATA_QUERY = "SENS:CORR:DATA?"
+# The option that adds a frequency, as `*OPT?` answers it, and the
+# frequency, Hz.
+OPTION_20_KHZ = "002"
+OPTION_20_KHZ_HZ = 20e3
+# What `*OPT?` answers for a meter with no options.
+NO_OPTIONS = "0"
+# A correction file (SavedCorrection.json()): its format and version.
+CORRECTION_FORMAT = "ee-instruments 4263B correction"
+CORRECTION_VERSION = 1
 # The fields of *TRG's answer: status and two parameters, and with the
 # comparator on, its two results.
 READING_FIELDS = (3, 5)
@@ -306,6 +346,133 @@ def check_load_reference(impedance_ohm: complex) -> None:
             )
 
 
+def frequencies_hz(options: Sequence[str], cable_length_m: int) -> list[float]:
+    """The frequencies a meter of these options has at this cable length."""
+    return [
+        frequency_hz
+        for frequency_hz in FREQUENCIES_HZ
+        if (frequency_hz != OPTION_20_KHZ_HZ or OPTION_20_KHZ in options)
+        and frequency_hz <= MAX_FREQUENCY_HZ_BY_CABLE_M[cable_length_m]
+    ]
+
+
+def parse_options(answer: str) -> tuple[str, ...]:
+    """What `*OPT?` answers: the options, none for `0`."""
+    return tuple(
+        option for option in answer.strip().split(",") if option not in ("", NO_OPTIONS)
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class SavedCorrection:
+    """A correction taken by calibrate(): the data of each standard at
+    each frequency, Hz, as `CORRection:DATA?` answers it (first + j
+    second), and what it was taken with."""
+
+    identity: str
+    options: tuple[str, ...]
+    when: datetime
+    # The fixture's label, or None.
+    fixture: str | None
+    method: CorrectionMethod
+    cable_length_m: int
+    level_v: float
+    open: Mapping[float, complex]
+    short: Mapping[float, complex]
+    # The LOAD standard's value, R + jX, ohms; None for OPEN/SHORT.
+    load_reference_ohm: complex | None
+    # The LOAD data at each frequency it was collected at, in that order;
+    # the meter keeps the last.  Empty for OPEN/SHORT.
+    load: Mapping[float, complex]
+
+    def json(self) -> str:
+        """The file's text."""
+        reference = self.load_reference_ohm
+        return (
+            json.dumps(
+                {
+                    **json_fields.header(
+                        format=CORRECTION_FORMAT, version=CORRECTION_VERSION
+                    ),
+                    "identity": self.identity,
+                    "options": list(self.options),
+                    "date": self.when.isoformat(timespec="seconds"),
+                    "fixture": self.fixture,
+                    "method": self.method.name,
+                    "cable_length_m": self.cable_length_m,
+                    "level_v": self.level_v,
+                    "open": _points(self.open),
+                    "short": _points(self.short),
+                    "load_reference_ohm": None
+                    if reference is None
+                    else [reference.real, reference.imag],
+                    "load": _points(self.load),
+                },
+                indent=1,
+                allow_nan=False,
+            )
+            + "\n"
+        )
+
+    @classmethod
+    def parse(cls, text: str) -> Self:
+        """A file's text as a correction.  Raises ValueError for text that
+        is not JSON, not this format or version, or a field missing or of
+        the wrong type."""
+        file = json_fields.document(
+            text, format=CORRECTION_FORMAT, version=CORRECTION_VERSION
+        )
+        try:
+            method = CorrectionMethod[json_fields.string(file, "method")]
+        except KeyError as error:
+            raise ValueError(f"method: not a CorrectionMethod: {error}") from error
+        options = json_fields.rows(file.get("options"), "options")
+        if not all(isinstance(option, str) for option in options):
+            raise ValueError(f"options are not all strings: {options!r}")
+        reference = file.get("load_reference_ohm")
+        return cls(
+            identity=json_fields.string(file, "identity"),
+            options=tuple(options),
+            when=json_fields.timestamp(file, "date"),
+            fixture=json_fields.optional_string(file, "fixture"),
+            method=method,
+            cable_length_m=json_fields.whole(file, "cable_length_m"),
+            level_v=json_fields.number(file, "level_v"),
+            open=_parse_points(file.get("open"), "open"),
+            short=_parse_points(file.get("short"), "short"),
+            load_reference_ohm=None
+            if reference is None
+            else _parse_complex(reference, "load_reference_ohm"),
+            load=_parse_points(file.get("load"), "load"),
+        )
+
+
+def _points(points: Mapping[float, complex]) -> dict[str, list[float]]:
+    return {repr(frequency_hz): [z.real, z.imag] for frequency_hz, z in points.items()}
+
+
+def _parse_complex(value: object, what: str) -> complex:
+    pair = json_fields.rows(value, what)
+    if len(pair) != 2:
+        raise ValueError(f"{what} is not two numbers: {pair!r}")
+    return complex(
+        json_fields.finite(pair[0], f"{what}[0]"),
+        json_fields.finite(pair[1], f"{what}[1]"),
+    )
+
+
+def _parse_points(value: object, what: str) -> dict[float, complex]:
+    points: dict[str, Any] = json_fields.table(value, what)
+    parsed: dict[float, complex] = {}
+    for key, pair in points.items():
+        try:
+            frequency_hz = float(key)
+        except ValueError as error:
+            raise ValueError(f"{what}: {key!r} is not a frequency") from error
+        parsed[frequency_hz] = _parse_complex(pair, f"{what}: {key}")
+    return parsed
+
+
 def check_settings(settings: Settings) -> None:
     """Raises ValueError for a frequency, level, range or cable length the
     meter does not have, a frequency not available at the cable length, or
@@ -474,3 +641,259 @@ class HP4263B(ScpiInstrument):
 
     def correction(self) -> bool:
         return self.get(CORRECTION)
+
+    def options(self) -> tuple[str, ...]:
+        """The meter's options, as `*OPT?` answers them."""
+        return parse_options(self.query("*OPT?"))
+
+    def calibrate(
+        self,
+        *,
+        method: CorrectionMethod,
+        prompt: Callable[[str], None],
+        when: datetime,
+        fixture: str | None = None,
+        load_reference_ohm: complex | None = None,
+        load_frequencies_hz: Sequence[float] = (),
+        timeout_s: float = CORRECTION_TIMEOUT_S,
+    ) -> SavedCorrection:
+        """Take a correction with an operator, as the module's docstring
+        says, at the present settings, and return it; the frequency is left
+        at the last LOAD frequency, or as it was, and the method set again,
+        as a change of frequency sets it to OPEN/SHORT.  `prompt` is called with
+        what to put on the fixture and returns once it is there; `when` is
+        the time the correction is dated.  Raises ValueError, before
+        anything is sent, for a LOAD reference or frequencies given with
+        OPEN/SHORT, missing with OPEN/SHORT/LOAD, refused by
+        check_load_reference(), or a LOAD frequency the meter does not have
+        at the present settings; TimeoutError and ScpiError as collect()
+        does."""
+        settings = self.settings()
+        options = self.options()
+        if method is CorrectionMethod.OPEN_SHORT:
+            if load_reference_ohm is not None or load_frequencies_hz:
+                raise ValueError("a LOAD reference or frequency given for OPEN/SHORT")
+        else:
+            if load_reference_ohm is None or not load_frequencies_hz:
+                raise ValueError("OPEN/SHORT/LOAD needs a LOAD reference and frequency")
+            check_load_reference(load_reference_ohm)
+            available = frequencies_hz(options, settings.cable_length_m)
+            for frequency_hz in load_frequencies_hz:
+                if frequency_hz not in available:
+                    raise ValueError(
+                        f"LOAD frequency {frequency_hz} Hz: one of {available}"
+                    )
+                check_settings(replace(settings, frequency_hz=frequency_hz))
+        self.set_correction_method(method=method)
+        prompt("open the fixture")
+        self.collect(standard=Standard.OPEN, timeout_s=timeout_s)
+        prompt("short the fixture")
+        self.collect(standard=Standard.SHORT, timeout_s=timeout_s)
+        load: dict[float, complex] = {}
+        if load_reference_ohm is not None:
+            self.set_load_reference(impedance_ohm=load_reference_ohm)
+            prompt("put the LOAD standard on the fixture")
+            for frequency_hz in load_frequencies_hz:
+                self.set(FREQUENCY_HZ.command(frequency_hz))
+                self.collect(standard=Standard.LOAD, timeout_s=timeout_s)
+                load[frequency_hz] = self.correction_data(standard=Standard.LOAD)
+        last_hz = self.get(FREQUENCY_HZ)
+        open_data: dict[float, complex] = {}
+        short_data: dict[float, complex] = {}
+        for frequency_hz in frequencies_hz(options, settings.cable_length_m):
+            self.set(FREQUENCY_HZ.command(frequency_hz))
+            open_data[frequency_hz] = self.correction_data(standard=Standard.OPEN)
+            short_data[frequency_hz] = self.correction_data(standard=Standard.SHORT)
+        self.set(FREQUENCY_HZ.command(last_hz))
+        # A change of frequency sets the method to OPEN/SHORT.
+        self.set_correction_method(method=method)
+        return SavedCorrection(
+            identity=self.identity(),
+            options=options,
+            when=when,
+            fixture=fixture,
+            method=method,
+            cable_length_m=settings.cable_length_m,
+            level_v=settings.level_v,
+            open=open_data,
+            short=short_data,
+            load_reference_ohm=load_reference_ohm,
+            load=load,
+        )
+
+
+def _status(meter: HP4263B, args: argparse.Namespace) -> None:
+    print(meter.settings())
+    print(f"options: {','.join(meter.options()) or 'none'}")
+    print(
+        f"correction: {'on' if meter.correction() else 'off'},"
+        f" {meter.correction_method().name}, LOAD reference"
+        f" {meter.load_reference()} ohm"
+    )
+
+
+def _settings(args: argparse.Namespace) -> Settings:
+    return Settings(
+        mode=Mode[args.mode],
+        frequency_hz=args.frequency,
+        level_v=args.level,
+        range_ohm=args.range,
+        measurement_time=MeasurementTime[args.time],
+        cable_length_m=args.cable,
+    )
+
+
+def _set(meter: HP4263B, args: argparse.Namespace) -> None:
+    meter.set_settings(settings=_settings(args))
+    print(meter.settings())
+
+
+def _measure(meter: HP4263B, args: argparse.Namespace) -> None:
+    for _ in range(args.count):
+        reading = meter.measure()
+        print(f"{reading.status.name} {reading.primary:.6g} {reading.secondary:.6g}")
+
+
+def _correction(meter: HP4263B, args: argparse.Namespace) -> None:
+    meter.set_correction(on=cli.ON_OFF[args.state])
+
+
+def _ask(message: str) -> None:
+    """Ask the operator on standard error, and wait for Enter.  Raises
+    EOFError if standard input has ended: nobody is there."""
+    print(f"{message}, then press Enter: ", end="", file=sys.stderr, flush=True)
+    if not sys.stdin.readline():
+        raise EOFError("standard input has ended: no operator")
+
+
+def _calibrate(meter: HP4263B, args: argparse.Namespace) -> None:
+    if args.load is None:
+        method = CorrectionMethod.OPEN_SHORT
+        reference = None
+        load_frequencies: list[float] = []
+    else:
+        method = CorrectionMethod.OPEN_SHORT_LOAD
+        reference = complex(args.load, args.load_reactance)
+        load_frequencies = args.load_frequency or [meter.settings().frequency_hz]
+    if args.out.exists():
+        raise FileExistsError(f"{args.out} exists; nothing taken")
+    saved = meter.calibrate(
+        method=method,
+        prompt=_ask,
+        when=datetime.now(UTC),
+        fixture=args.fixture,
+        load_reference_ohm=reference,
+        load_frequencies_hz=load_frequencies,
+        timeout_s=args.timeout,
+    )
+    with args.out.open("x", encoding="ascii") as file:
+        file.write(saved.json())
+    print(
+        f"{method.name} correction taken, correction on; open and short at"
+        f" {len(saved.open)} frequencies, LOAD at {len(saved.load)}; {args.out}"
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="An HP/Agilent 4263B LCR meter, by SCPI.", epilog=SI_EPILOG
+    )
+    cli.add_config_argument(parser)
+    cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print the meter's *IDN? answer")
+    verb.set_defaults(act=cli.print_identity)
+    verb = verbs.add_parser("errors", help="print the errors queued")
+    verb.set_defaults(act=cli.print_errors)
+    verb = verbs.add_parser(
+        "status", help="print the settings, the options and the correction's state"
+    )
+    verb.set_defaults(act=_status)
+    verb = verbs.add_parser(
+        "set", help="set the measurement's settings; each defaults to *RST's"
+    )
+    defaults = Settings()
+    verb.add_argument(
+        "--mode", choices=[mode.name for mode in Mode], default=defaults.mode.name
+    )
+    verb.add_argument(
+        "--frequency", type=si_number, default=defaults.frequency_hz, metavar="HZ"
+    )
+    verb.add_argument("--level", type=si_number, default=defaults.level_v, metavar="V")
+    verb.add_argument(
+        "--range",
+        type=si_number,
+        default=defaults.range_ohm,
+        metavar="OHM",
+        help="hold this range (default: auto range)",
+    )
+    verb.add_argument(
+        "--time",
+        choices=[time.name for time in MeasurementTime],
+        default=defaults.measurement_time.name,
+    )
+    verb.add_argument(
+        "--cable",
+        type=int,
+        choices=CABLE_LENGTHS_M,
+        default=defaults.cable_length_m,
+        metavar="M",
+        help=f"cable length, m: one of {CABLE_LENGTHS_M}",
+    )
+    verb.set_defaults(act=_set)
+    verb = verbs.add_parser(
+        "measure",
+        help="trigger readings at the present settings and print each: status,"
+        " primary, secondary",
+    )
+    verb.add_argument("--count", type=int, default=1, metavar="N")
+    verb.set_defaults(act=_measure)
+    verb = verbs.add_parser("correction", help="turn correction on or off")
+    verb.add_argument("state", choices=sorted(cli.ON_OFF))
+    verb.set_defaults(act=_correction)
+    verb = verbs.add_parser(
+        "calibrate",
+        help="take OPEN and SHORT, and with --load the LOAD standard, at the"
+        " present settings, with prompts, and write the correction to a new"
+        " file",
+    )
+    verb.add_argument("out", type=Path, metavar="FILE")
+    verb.add_argument("--fixture", metavar="LABEL", help="the fixture's label")
+    verb.add_argument(
+        "--load",
+        type=si_number,
+        metavar="OHM",
+        help="the LOAD standard's resistance: take OPEN/SHORT/LOAD",
+    )
+    verb.add_argument(
+        "--load-reactance",
+        type=si_number,
+        default=0.0,
+        metavar="OHM",
+        help="the LOAD standard's reactance (default 0)",
+    )
+    verb.add_argument(
+        "--load-frequency",
+        type=si_number,
+        action="append",
+        metavar="HZ",
+        help="collect the LOAD standard at this frequency; repeat for more,"
+        " the meter keeps the last (default: the present frequency)",
+    )
+    verb.add_argument(
+        "--timeout",
+        type=si_number,
+        default=CORRECTION_TIMEOUT_S,
+        metavar="S",
+        help="how long each standard is waited for",
+    )
+    verb.set_defaults(act=_calibrate)
+    args = parser.parse_args(arguments(argv))
+    resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
+    with HP4263B.at(resource) as meter:
+        args.act(meter, args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))
