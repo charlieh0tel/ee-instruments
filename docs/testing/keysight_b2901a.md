@@ -57,13 +57,24 @@ reference's, B2910-90030, edition 8.
   `limited` and left out, the summary printed, the output off after;
   `--count 100` ended by SIGINT printed `interrupted`.  With offset
   compensation at the limit, a reading answered no resistance.
+- `set_triggering()`: a TIMer source, a BUS source, a delay and counts
+  read back as set.  The SMU answers `TIMer? MIN` and `DEFault` 20 us
+  (the reference: 10 us) and refuses 10 us (-222); it took an arm count
+  of 50000 times a trigger count of 3 without an error.
+- `acquire()` at a 0.5 V source, the output open and off before: 5
+  readings on a 50 ms TIMer in 0.31 s, each 0.499999 V, the output on
+  after.  Started with both actions (`INITiate`), the same returned 0 V
+  readings: the source's action output its triggered level, 0 V.
+- Two BUS triggers (`trigger()`) to the measurement, then `fetch()`: two
+  readings; `abort()` of a measurement waiting for a BUS trigger: no
+  error.
+- `SOURce:VOLTage:POINts? MAX` answers 2500.
 
 ## To check
 
 - What the SMU does with the output on at a level and limit outside its
   DC envelope, such as 20 V at a 3 A limit.
 - The timeout of a long sweep.
-- `MAX_SWEEP_POINTS` (2500) against the unit's license and firmware.
 - `NPLC_RANGE` at 50 Hz.
 - The automatic resistance mode with the output on (its 2.1 V limit),
   and `measure-resistance --auto`.
