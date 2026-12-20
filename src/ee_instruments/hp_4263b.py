@@ -38,10 +38,10 @@ measures a standard on the fixture, which turns correction on, and
 measured at every frequency at the long measurement time and the present
 level, so they hold for any frequency set after; the LOAD standard is
 measured at the present settings, against the reference
-`set_load_reference()` gives.  `*RST` turns correction off but keeps the
-data and the LOAD reference.  The meter stores a reference part of
-magnitude below `LOAD_REFERENCE_MIN_OHM`, zero included, as that minimum,
-and queues no error.
+`set_load_reference()` gives, and corrects at its frequency only.  `*RST`
+turns correction off but keeps the data and the LOAD reference.  The meter
+stores a reference part of magnitude below `LOAD_REFERENCE_MIN_OHM`, zero
+included, as that minimum, and queues no error.
 
 Correction data is taken at the cable length set; take it again after
 changing the cable length.
