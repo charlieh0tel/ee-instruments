@@ -25,6 +25,12 @@ def test_a_plain_register_is_found_by_name() -> None:
     assert register("INTERNAL_FLASH_READ_POINTER").writable
 
 
+def test_the_device_temperature_is_a_read_only_float() -> None:
+    assert register("TEMPERATURE_DEVICE_K") == Register(
+        "TEMPERATURE_DEVICE_K", 60052, DataType.FLOAT32, False
+    )
+
+
 @pytest.mark.parametrize(
     ("name", "address", "type_"),
     [

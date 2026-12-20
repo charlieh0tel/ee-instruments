@@ -91,6 +91,8 @@ REGISTERS = {
         Register("FIRMWARE_VERSION", 60004, DataType.FLOAT32, False),
         Register("HARDWARE_INSTALLED", 60010, DataType.UINT32, False),
         Register("SERIAL_NUMBER", 60028, DataType.UINT32, False),
+        # The device temperature, K (datasheet, "Device Temperature").
+        Register("TEMPERATURE_DEVICE_K", 60052, DataType.FLOAT32, False),
         Register("INTERNAL_FLASH_READ_POINTER", 61810, DataType.UINT32, True),
         Register("INTERNAL_FLASH_READ", 61812, DataType.UINT32, False),
     )
