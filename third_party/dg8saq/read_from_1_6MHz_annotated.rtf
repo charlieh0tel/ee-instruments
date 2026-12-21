@@ -1,0 +1,494 @@
+{\rtf1\ansi\deff0{\fonttbl{\f0\fmodern Courier New;}{\f1\fswiss Arial;}}
+{\colortbl;\red30\green60\blue160;\red0\green110\blue0;\red110\green110\blue110;\red190\green30\blue30;\red0\green0\blue0;}
+\f1\fs26\b Annotated read log: read_from_1_6MHz.rtf\b0\par
+\f1\fs20\cf3 Cal kit 1 of the HP 8510C read back after the write in write85033d_to_1_6MHz.rtf (standards 1 to 21 plus kit-level settings; 6 MHz capture). Blue = command sent, green = instrument reply, grey italic = comment. Where a reply can be checked against what was written, the comment says so.\cf5\par
+\par
+\b Summary\b0\par
+\f1\fs20 \bullet  The log is complete: 459 lines, 299 command lines and 160 replies. All 115 numeric replies have the full 15 decimals and a valid exponent, all 45 text replies are whole, and no lines are fused. Nothing was lost at 6 MHz.\f0\fs18\par
+\f1\fs20 \bullet  All 41 checkable values read back as written. Text parameters (types, media, load type, cal Z0, reference) match exactly; numbers deviate by at most 4.1e-7 relative.\f0\fs18\par
+\f1\fs20 \bullet  The small deviations come from the 8510's internal number format, not from the transfer: for example 50 ohm reads back as 49.99998761, and 49.43 fF as 49.42999008. Values that are exactly representable (offset delays, 2.2 Gohm/s, 2 GHz, zeros) read back identically.\f0\fs18\par
+\f1\fs20 \bullet  Standards 5 to 8 were not written in this session. They are thru copies left over from the earlier kit; their Z0 reads 49.99999599 instead of 49.99998761, which is the older number encoding. Standards 9 to 21 are all zeros except Z0 about 0.001 ohm.\f0\fs18\par
+\f1\fs20 \bullet  Not covered by this read: standard labels (LABS), class assignments (SPECxxx), class labels (LABExxx) and the kit label (LABK). The Manager's read-out never queries them, so they have to be checked on the front panel (CAL, MODIFY CAL KIT).\f0\fs18\par
+\par
+\f0\fs18 \cf1\b MODI1;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MODIfy cal kit 1: open user kit 1 for editing/reading.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 1 (SHORT) - written in this session and verified ====\b0\cf5\par
+\f0\fs18 \cf1\b DEFS1;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 1: make standard 1 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"SHORT"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = SHORT. Written SHORT: matches.\i0\cf5\par
+\f0\fs18 \cf1\b \~L0;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select inductance coefficient L0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Inductance coefficient L0 = 0 pH. Written 0 pH: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~L1;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select inductance coefficient L1 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Inductance coefficient L1 = 0 x1e-24 H/Hz. Written 0 x1e-24 H/Hz: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~L2;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select inductance coefficient L2 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Inductance coefficient L2 = 0 x1e-33 H/Hz^2. Written 0 x1e-33 H/Hz^2: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~L3;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select inductance coefficient L3 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Inductance coefficient L3 = 0 x1e-42 H/Hz^3. Written 0 x1e-42 H/Hz^3: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~3.179800000000000E-11\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 31.798 ps. Written 31.798 ps: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~2.199099904000000E+09\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 2.1991 Gohm/s. Written 2.1991 Gohm/s: OK (deviation 4.4e-08).\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~4.999998760550400E+01\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 50 ohm. Written 50 ohm: OK (deviation 2.5e-07).\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz. Written 0 GHz: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.989999820800000E+11\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 999 GHz. Written 999 GHz: OK (deviation 1.8e-08).\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX. Written COAX: matches.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 2 (OPEN) - written in this session and verified ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS2;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 2: make standard 2 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"OPEN"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = OPEN. Written OPEN: matches.\i0\cf5\par
+\f0\fs18 \cf1\b \~C0;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select capacitance coefficient C0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~4.942999008051200E+01\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Capacitance coefficient C0 = 49.43 fF. Written 49.43 fF: OK (deviation 2.0e-07).\i0\cf5\par
+\f0\fs18 \cf1\b \~C1;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select capacitance coefficient C1 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~-3.101301260943360E+02\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Capacitance coefficient C1 = -310.13 x1e-27 F/Hz. Written -310.13 x1e-27 F/Hz: OK (deviation 4.1e-07).\i0\cf5\par
+\f0\fs18 \cf1\b \~C2;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select capacitance coefficient C2 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~2.316999380172800E+01\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Capacitance coefficient C2 = 23.17 x1e-36 F/Hz^2. Written 23.17 x1e-36 F/Hz^2: OK (deviation 2.7e-07).\i0\cf5\par
+\f0\fs18 \cf1\b \~C3;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select capacitance coefficient C3 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~-1.600000491520000E-01\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Capacitance coefficient C3 = -0.16 x1e-45 F/Hz^3. Written -0.16 x1e-45 F/Hz^3: OK (deviation 3.1e-07).\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~2.924300000000000E-11\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 29.243 ps. Written 29.243 ps: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~2.200000000000000E+09\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 2.2 Gohm/s. Written 2.2 Gohm/s: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~4.999998760550400E+01\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 50 ohm. Written 50 ohm: OK (deviation 2.5e-07).\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz. Written 0 GHz: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.989999820800000E+11\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 999 GHz. Written 999 GHz: OK (deviation 1.8e-08).\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX. Written COAX: matches.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 3 (LOAD) - written in this session and verified ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS3;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 3: make standard 3 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"LOAD"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = LOAD. Written LOAD: matches.\i0\cf5\par
+\f0\fs18 \cf1\b \~LOAT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! LOAd Type query: fixed or sliding load?\i0\cf5\par
+\f0\fs18 \cf2 \~"FIXED"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Load type = FIXED. Written FIXED: matches.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps. Written 0 ps: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~2.200000000000000E+09\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 2.2 Gohm/s. Written 2.2 Gohm/s: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~4.999998760550400E+01\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 50 ohm. Written 50 ohm: OK (deviation 2.5e-07).\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz. Written 0 GHz: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.989999820800000E+11\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 999 GHz. Written 999 GHz: OK (deviation 1.8e-08).\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX. Written COAX: matches.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 4 (DELAY/ THRU) - written in this session and verified ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS4;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 4: make standard 4 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU. Written DELAY/ THRU: matches.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps. Written 0 ps: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~2.200000000000000E+09\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 2.2 Gohm/s. Written 2.2 Gohm/s: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~4.999998760550400E+01\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 50 ohm. Written 50 ohm: OK (deviation 2.5e-07).\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz. Written 0 GHz: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.989999820800000E+11\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 999 GHz. Written 999 GHz: OK (deviation 1.8e-08).\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX. Written COAX: matches.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 5 (DELAY/ THRU) - not written in this session: thru copies left over from the earlier kit ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS5;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 5: make standard 5 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~2.200000000000000E+09\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 2.2 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~4.999999599411200E+01\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 50 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.989999820800000E+11\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 999 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 6 (DELAY/ THRU) - not written in this session: thru copies left over from the earlier kit ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS6;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 6: make standard 6 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~2.200000000000000E+09\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 2.2 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~4.999999599411200E+01\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 50 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.989999820800000E+11\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 999 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 7 (DELAY/ THRU) - not written in this session: thru copies left over from the earlier kit ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS7;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 7: make standard 7 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~2.200000000000000E+09\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 2.2 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~4.999999599411200E+01\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 50 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.989999820800000E+11\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 999 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 8 (DELAY/ THRU) - not written in this session: thru copies left over from the earlier kit ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS8;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 8: make standard 8 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~2.200000000000000E+09\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 2.2 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~4.999999599411200E+01\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 50 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.989999820800000E+11\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 999 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 9 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS9;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 9: make standard 9 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 10 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS10;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 10: make standard 10 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 11 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS11;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 11: make standard 11 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 12 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS12;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 12: make standard 12 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 13 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS13;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 13: make standard 13 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 14 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS14;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 14: make standard 14 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 15 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS15;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 15: make standard 15 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 16 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS16;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 16: make standard 16 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 17 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS17;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 17: make standard 17 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 18 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS18;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 18: make standard 18 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 19 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS19;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 19: make standard 19 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 20 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS20;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 20: make standard 20 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 21 (DELAY/ THRU) - not written in this session: cleared slot ====\b0\cf5\par
+\f0\fs18 \cf1\b \~DEFS21;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 21: make standard 21 the active standard.\i0\cf5\par
+\f0\fs18 \cf1\b STDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Type query: ask for the type of the active standard.\i0\cf5\par
+\f0\fs18 \cf2 \~"DELAY/\~THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard type = DELAY/ THRU.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset delay of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset loss of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 0 Gohm/s.\i0\cf5\par
+\f0\fs18 \cf1\b \~OFFZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select offset Z0 of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~9.999997440000000E-04\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 0.001 ohm.\i0\cf5\par
+\f0\fs18 \cf1\b \~MINF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select minimum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Minimum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MAXF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select maximum frequency of the active standard as the active entry (the next line reads it out).\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~0.000000000000000E+00\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Maximum frequency = 0 GHz.\i0\cf5\par
+\f0\fs18 \cf1\b \~MEDT?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MEDia Type query: coax or waveguide?\i0\cf5\par
+\f0\fs18 \cf2 \~"COAX"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Media type = COAX.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Kit-level settings ====\b0\cf5\par
+\f0\fs18 \cf1\b \~SETZ;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select system Z0 (kit-level setting) as the active entry.\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~4.999998760550400E+01\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! System Z0 = 50 ohm. Written 50 ohm: OK (deviation 2.5e-07).\i0\cf5\par
+\f0\fs18 \cf1\b \~CALZ?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! CAL Z0 query: is the calibration impedance the line Z0 or the system Z0?\i0\cf5\par
+\f0\fs18 \cf2 \~"LINE\~Z0"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Cal Z0 mode = LINE Z0. Written LINE Z0: matches.\i0\cf5\par
+\f0\fs18 \cf1\b \~SETR?;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! SET Reference query: where the reference plane is set (thru or line).\i0\cf5\par
+\f0\fs18 \cf2 \~"THRU"\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Reference setting = THRU. Written THRU: matches.\i0\cf5\par
+\f0\fs18 \cf1\b \~LOWF;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Select lowband frequency (kit-level setting) as the active entry.\i0\cf5\par
+\f0\fs18 \cf1\b OUTPACTI;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OUTPut ACTIve entry: return the value of the parameter selected by the previous line.\i0\cf5\par
+\f0\fs18 \cf2 \~\~\~\~2.000000000000000E+09\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Lowband frequency = 2 GHz. Written 2 GHz: OK (identical).\i0\cf5\par
+\f0\fs18 \cf1\b \~ENTO;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! ENTry Off: clear the active entry area on the display.\i0\cf5\par
+\f0\fs18 \cf1\b MENUCAL;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Return the front-panel menu to the CAL menu (read-out finished; no KITD, so the kit is not modified).\i0\cf5\par
+}

@@ -1,0 +1,103 @@
+{\rtf1\ansi\deff0{\fonttbl{\f0\fmodern Courier New;}{\f1\fswiss Arial;}}
+{\colortbl;\red30\green60\blue160;\red0\green110\blue0;\red110\green110\blue110;\red190\green30\blue30;\red0\green0\blue0;}
+\f1\fs26\b Annotated write log: write85033d_to_1_6MHz.rtf\b0\par
+\f1\fs20\cf3 Cal kit 85033D written to kit 1 of the HP 8510C, captured at 6 MHz. 89 commands, identical command for command to the earlier 2 MHz capture, so nothing was lost. This is the decoded text only: the bus-level lines (device clear, addressing, go to local) are not part of it. Format: COMMAND   ! comment. Everything that can be read back was verified in the annotated read log.\cf5\par
+\par
+\par\f0\fs18\b\cf1 ! ==== Start modifying user cal kit 1 ====\b0\cf5\par
+\f0\fs18\cf1\b MODI1;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MODIfy cal kit 1: opens the user-definable cal kit 1 for editing.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 1: SHORT (coax) ====\b0\cf5\par
+\f0\fs18\cf1\b DEFS1;\~STDTSHOR;\b0 \~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 1; STanDard Type = SHORT. Two commands on one line.\i0\cf5\par
+\f0\fs18\cf1\b L0\~0;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Inductance coefficient L0 = 0 (units 1e-12 H).\i0\cf5\par
+\f0\fs18\cf1\b L1\~0;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! L1 = 0 (units 1e-24 H/Hz).\i0\cf5\par
+\f0\fs18\cf1\b L2\~0;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! L2 = 0 (units 1e-33 H/Hz^2).\i0\cf5\par
+\f0\fs18\cf1\b L3\~0;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! L3 = 0 (units 1e-42 H/Hz^3). The short is modelled with no inductance, only offset.\i0\cf5\par
+\f0\fs18\cf1\b OFFD\~31.798PS;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OFFset Delay = 31.798 ps (one-way electrical length of the short's offset).\i0\cf5\par
+\f0\fs18\cf1\b OFFL\~2199100000;\b0 \~\~\~\~\~\~\~\~\~\~\cf3\i ! OFFset Loss = 2.1991e9 ohm/s (2.1991 Gohm/s) at 1 GHz.\i0\cf5\par
+\f0\fs18\cf1\b OFFZ\~50;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! OFFset Z0 = 50 ohm (characteristic impedance of the offset line).\i0\cf5\par
+\f0\fs18\cf1\b MINF\~0GHz;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MINimum Frequency for which this standard is valid = 0 GHz.\i0\cf5\par
+\f0\fs18\cf1\b MAXF\~999GHz;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! MAXimum Frequency = 999 GHz (effectively no upper limit).\i0\cf5\par
+\f0\fs18\cf1\b COAX;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard is coaxial (the alternative is WAVEGUIDE).\i0\cf5\par
+\f0\fs18\cf1\b LABS"Short";\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! LABel Standard: display name "Short".\i0\cf5\par
+\f0\fs18\cf1\b STDD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! STanDard Done: commits standard 1.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 2: OPEN (coax) ====\b0\cf5\par
+\f0\fs18\cf1\b DEFS2;\~STDTOPEN;\b0 \~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 2; type = OPEN.\i0\cf5\par
+\f0\fs18\cf1\b C0\~49.43;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Fringing capacitance C0 = 49.43 fF (units 1e-15 F).\i0\cf5\par
+\f0\fs18\cf1\b C1\~-310.13;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! C1 = -310.13 (units 1e-27 F/Hz).\i0\cf5\par
+\f0\fs18\cf1\b C2\~23.17;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! C2 = 23.17 (units 1e-36 F/Hz^2).\i0\cf5\par
+\f0\fs18\cf1\b C3\~-0.16;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! C3 = -0.16 (units 1e-45 F/Hz^3). C0..C3 give C(f) = C0 + C1*f + C2*f^2 + C3*f^3.\i0\cf5\par
+\f0\fs18\cf1\b OFFD\~29.243PS;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 29.243 ps.\i0\cf5\par
+\f0\fs18\cf1\b OFFL\~2200000000;\b0 \~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 2.2e9 ohm/s (2.2 Gohm/s).\i0\cf5\par
+\f0\fs18\cf1\b OFFZ\~50;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 50 ohm.\i0\cf5\par
+\f0\fs18\cf1\b MINF\~0GHz;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Valid from 0 GHz.\i0\cf5\par
+\f0\fs18\cf1\b MAXF\~999GHz;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Valid up to 999 GHz.\i0\cf5\par
+\f0\fs18\cf1\b COAX;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Coaxial standard.\i0\cf5\par
+\f0\fs18\cf1\b LABS"Open";\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard label "Open".\i0\cf5\par
+\f0\fs18\cf1\b STDD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard 2 done.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 3: LOAD (fixed, coax) ====\b0\cf5\par
+\f0\fs18\cf1\b DEFS3;\~STDTLOAD;\b0 \~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 3; type = LOAD.\i0\cf5\par
+\f0\fs18\cf1\b FIXE;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Load type = FIXEd (broadband termination, as opposed to a sliding load).\i0\cf5\par
+\f0\fs18\cf1\b OFFD\~0PS;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset delay = 0 ps (no offset).\i0\cf5\par
+\f0\fs18\cf1\b OFFL\~2200000000;\b0 \~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 2.2 Gohm/s (irrelevant with zero delay, but stored).\i0\cf5\par
+\f0\fs18\cf1\b OFFZ\~50;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 50 ohm.\i0\cf5\par
+\f0\fs18\cf1\b MINF\~0GHz;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Valid from 0 GHz.\i0\cf5\par
+\f0\fs18\cf1\b MAXF\~999GHz;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Valid up to 999 GHz.\i0\cf5\par
+\f0\fs18\cf1\b COAX;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Coaxial standard.\i0\cf5\par
+\f0\fs18\cf1\b LABS"Broadband";\b0 \~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard label "Broadband".\i0\cf5\par
+\f0\fs18\cf1\b STDD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard 3 done.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Standard 4: THRU (delay/thru, coax) ====\b0\cf5\par
+\f0\fs18\cf1\b DEFS4;\~STDTDELA;\b0 \~\~\~\~\~\~\~\~\~\~\cf3\i ! DEFine Standard 4; type = DELAy/thru.\i0\cf5\par
+\f0\fs18\cf1\b OFFD\~0PS;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Zero-length thru: delay 0 ps.\i0\cf5\par
+\f0\fs18\cf1\b OFFL\~2200000000;\b0 \~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset loss = 2.2 Gohm/s.\i0\cf5\par
+\f0\fs18\cf1\b OFFZ\~50;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Offset Z0 = 50 ohm.\i0\cf5\par
+\f0\fs18\cf1\b MINF\~0GHz;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Valid from 0 GHz.\i0\cf5\par
+\f0\fs18\cf1\b MAXF\~999GHz;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Valid up to 999 GHz.\i0\cf5\par
+\f0\fs18\cf1\b COAX;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Coaxial standard.\i0\cf5\par
+\f0\fs18\cf1\b LABS"Thru";\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard label "Thru".\i0\cf5\par
+\f0\fs18\cf1\b STDD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Standard 4 done.\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Class assignments: which standards belong to which calibration class ====\b0\cf5\par
+\f0\fs18\i\cf3 ! Each class is: SPECxxxx <standard numbers>; then CLAD (class done); then LABExxxx"name" (class label).\i0\cf5\par
+\f0\fs18\cf1\b SPECS11A\~2;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! SPECify class S11A (port 1 reflection, class A) = standard 2 (Open).\i0\cf5\par
+\f0\fs18\cf1\b CLAD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! CLass Done: commits the class assignment just given.\i0\cf5\par
+\f0\fs18\cf1\b LABES11A"Open";\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! LABEl class S11A: "Open".\i0\cf5\par
+\f0\fs18\cf1\b SPECS11B\~1;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class S11B (port 1, class B) = standard 1 (Short).\i0\cf5\par
+\f0\fs18\cf1\b CLAD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class done.\i0\cf5\par
+\f0\fs18\cf1\b LABES11B"Short";\b0 \~\~\~\~\~\~\~\~\~\~\cf3\i ! Label class S11B: "Short".\i0\cf5\par
+\f0\fs18\cf1\b SPECS11C\~3;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class S11C (port 1, class C) = standard 3 (Load).\i0\cf5\par
+\f0\fs18\cf1\b CLAD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class done.\i0\cf5\par
+\f0\fs18\cf1\b LABES11C"Load";\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Label class S11C: "Load".\i0\cf5\par
+\f0\fs18\cf1\b SPECS22A\~2;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class S22A (port 2) = standard 2 (Open).\i0\cf5\par
+\f0\fs18\cf1\b CLAD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class done.\i0\cf5\par
+\f0\fs18\cf1\b LABES22A"Open";\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Label class S22A: "Open".\i0\cf5\par
+\f0\fs18\cf1\b SPECS22B\~1;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class S22B (port 2) = standard 1 (Short).\i0\cf5\par
+\f0\fs18\cf1\b CLAD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class done.\i0\cf5\par
+\f0\fs18\cf1\b LABES22B"Short";\b0 \~\~\~\~\~\~\~\~\~\~\cf3\i ! Label class S22B: "Short".\i0\cf5\par
+\f0\fs18\cf1\b SPECS22C\~3;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class S22C (port 2) = standard 3 (Load).\i0\cf5\par
+\f0\fs18\cf1\b CLAD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class done.\i0\cf5\par
+\f0\fs18\cf1\b LABES22C"Load";\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Label class S22C: "Load".\i0\cf5\par
+\f0\fs18\cf1\b SPECFWDT\~4;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class FWDT (forward transmission thru) = standard 4 (Thru).\i0\cf5\par
+\f0\fs18\cf1\b CLAD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class done.\i0\cf5\par
+\f0\fs18\cf1\b LABEFWDT"Thru";\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Label class FWDT: "Thru".\i0\cf5\par
+\f0\fs18\cf1\b SPECREVT\~4;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class REVT (reverse transmission thru) = standard 4 (Thru).\i0\cf5\par
+\f0\fs18\cf1\b CLAD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class done.\i0\cf5\par
+\f0\fs18\cf1\b LABEREVT"Thru";\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Label class REVT: "Thru".\i0\cf5\par
+\f0\fs18\cf1\b SPECFWDM\~4;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class FWDM (forward load match, thru connected) = standard 4 (Thru).\i0\cf5\par
+\f0\fs18\cf1\b CLAD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class done.\i0\cf5\par
+\f0\fs18\cf1\b LABEFWDM"Thru";\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Label class FWDM: "Thru".\i0\cf5\par
+\f0\fs18\cf1\b SPECREVM\~4;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class REVM (reverse load match, thru connected) = standard 4 (Thru).\i0\cf5\par
+\f0\fs18\cf1\b CLAD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class done.\i0\cf5\par
+\f0\fs18\cf1\b LABEREVM"Thru";\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Label class REVM: "Thru".\i0\cf5\par
+\f0\fs18\cf1\b SPECFWDI\~1,2,4;\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class FWDI (forward isolation) = standards 1, 2 and 4 (comma-separated list).\i0\cf5\par
+\f0\fs18\cf1\b CLAD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class done.\i0\cf5\par
+\f0\fs18\cf1\b LABEFWDI"Response";\b0 \~\~\~\~\~\~\~\cf3\i ! Label class FWDI: "Response".\i0\cf5\par
+\f0\fs18\cf1\b SPECREVI\~1,2,4;\b0 \~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class REVI (reverse isolation) = standards 1, 2 and 4.\i0\cf5\par
+\f0\fs18\cf1\b CLAD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! Class done.\i0\cf5\par
+\f0\fs18\cf1\b LABEREVI"Response";\b0 \~\~\~\~\~\~\~\cf3\i ! Label class REVI: "Response".\i0\cf5\par
+\par\f0\fs18\b\cf1 ! ==== Kit-level settings and finish ====\b0\cf5\par
+\f0\fs18\cf1\b LABK"85033D";\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! LABel Kit: kit name "85033D" (the name you saw arrive correctly on the instrument).\i0\cf5\par
+\f0\fs18\cf1\b CALZLINE;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! CAL Z0 = LINE: reads back as "LINE Z0" in the CALZ? query.\i0\cf5\par
+\f0\fs18\cf1\b SETRTHRU;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! SET Reference = THRU. The read-back confirms it: SETR? returns "THRU".\i0\cf5\par
+\f0\fs18\cf1\b LOWF\~2GHz;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! LOWband Frequency = 2 GHz: reads back as 2.0E+09 Hz.\i0\cf5\par
+\f0\fs18\cf1\b KITD;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! KIT Done: commits the whole modified kit to the instrument.\i0\cf5\par
+\f0\fs18\cf1\b SETZ\~50;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! SET system Z0 = 50 ohm.\i0\cf5\par
+\f0\fs18\cf1\b ENTO;\b0 \~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\~\cf3\i ! ENTry Off: clears the active entry area on the display (housekeeping after editing).\i0\cf5\par
+}
