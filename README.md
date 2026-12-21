@@ -392,8 +392,8 @@ firmware, the board numbering and the timeouts.
   `--serial SN` (the 12 characters after the library's `SN:`), by default
   the settings' `[analog_discovery_3] serial`, else the only one
   connected (`analog_discovery_3.from_settings()` for a program); one
-  open in another process is refused.  Outputs, supplies and DIO lines
-  left on stay on after the command.
+  open in another process is refused.  Wavegen outputs and DIO lines
+  left on stay on after the command; the supplies turn off.
   `list` prints every device the library finds, `identify` the one
   chosen: `uv run analog_discovery_3 identify`.  `acquire [FILE]` takes
   one record of the scope's channels (`--channel N`, repeated; by default

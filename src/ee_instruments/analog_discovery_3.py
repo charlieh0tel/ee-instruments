@@ -112,9 +112,9 @@ then the clock.  A line driven by `set_dio()` must not be the clock's.
 
 The device opens and closes with DwfParamOnClose 0 (`ON_CLOSE_RUN`),
 set by FDwfParamSet before the open and FDwfDeviceParamSet after: the
-open resets nothing and the close stops nothing, so the outputs,
-supplies and DIO lines a run leaves on stay on after it, and the next
-run finds them.  `acquire()` resets the scope; a wavegen channel's first
+open resets nothing, and the wavegen outputs and DIO lines a run leaves
+on stay on after it; the close turns the supplies off all the same.
+`acquire()` resets the scope; a wavegen channel's first
 waveform resets the channel, and `stop_scan_drive()` both channels and
 the DigitalOut instrument.
 

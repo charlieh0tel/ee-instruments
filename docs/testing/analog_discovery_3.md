@@ -101,13 +101,17 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
   the scope, 3.295 V by `supply_voltage()`; 5 V, 5.003 and 5.001 V; V-
   -2.5 V read -2.501 V.  Set on with the supplies off: nothing at the pin
   until `set_supplies_on(True)`.
+- DwfParamOnClose 0: V+ at 3.3 V, on, read 3.296 V by
+  `supply_voltage()`; after the device closed, the next run read
+  2.783 V, the one after 1.270 V, falling: the close turned it off.
 
 - DigitalIO, from its FDwfDigitalIO*Info functions: output enable,
   output and input masks 0xffff.
 - Pins 0 and 1 jumpered: `set_dio(levels={0: True})` read 0 and 1 high
   by `dio()`, `{0: False}` none; the same from pin 1; `{0: True, 5:
   True}` read 0, 1 and 5; `{}` none.  DIO0 left high, the device closed
-  and opened again (DwfParamOnClose 1): none.
+  and opened again (DwfParamOnClose 1): none.  With DwfParamOnClose 0,
+  `dio()` read DIO0 high after each of two closes, until `set_dio(levels={})`.
 
 ## Not tried
 
@@ -119,7 +123,6 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
   read from an Analog Discovery 3; the fake's (100 MHz, divider 1 to
   2^31 - 1, counts 0 to 32768) are assumed values.
 
-- The supplies and DIO lines after a close with DwfParamOnClose 0.
 
 - A supply under load, and its current or power limit.
 
