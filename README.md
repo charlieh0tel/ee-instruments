@@ -163,6 +163,8 @@ to check is in `docs/testing/<module>.md`.
 - **noise_floor** -- a `SpectrumAnalyzer`'s own noise floor under a phase
   noise run: its sweeps taken again, the input terminated
 - **noise_floor_file** -- a noise floor measurement as a JSON file
+- **oscilloscope_cli** -- the oscilloscopes' core verb, `acquire`, which
+  each one's command adds by `add_acquire()`, and its CSV
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
   `SpectrumAnalyzer`: HP's direct spectrum method
 - **phase_noise_file** -- a phase noise measurement as a JSON file

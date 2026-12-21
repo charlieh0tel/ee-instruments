@@ -46,9 +46,8 @@ offset is not what was last sent since the device opened, the record
 first waits `SETTLE_S` for the input to settle; the WaveForms samples
 wait after an open or a range or offset change.
 
-`acquire` writes the record as CSV, to FILE or standard output: after
-the revision comment (csv_comments), the time in seconds and each
-channel's volts.
+`acquire` is the oscilloscopes' (ee_instruments.oscilloscope_cli): the
+record as CSV, to FILE or standard output.
 
 The wavegen (`wavegen()`, W1 or W2) is a `FunctionGenerator`: sine,
 square, triangle, ramp (up), noise and DC, at 1 uHz to 100 MHz
@@ -131,7 +130,6 @@ is read back after it is set.
 """
 
 import argparse
-import csv
 import math
 import sys
 import time
@@ -139,16 +137,15 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path
-from typing import Self, TextIO
+from typing import Self
 
 import numpy as np
 
 from ee_instruments import (
     cli,
-    csv_comments,
     function_generator,
     function_generator_cli,
+    oscilloscope_cli,
 )
 from ee_instruments.config import SERIAL, Config
 from ee_instruments.dwf import (
@@ -999,18 +996,6 @@ def _list(args: argparse.Namespace) -> None:
         print(device)
 
 
-def write_csv(out: TextIO, records: Mapping[int, Waveform]) -> None:
-    """The records as CSV: the revision comment, then a row a sample, its
-    time, s, and each channel's volts."""
-    out.write(csv_comments.revision())
-    writer = csv.writer(out, lineterminator="\n")
-    writer.writerow(["time_s", *(f"channel{channel}_v" for channel in records)])
-    first = next(iter(records.values()))
-    columns = [record.volts for record in records.values()]
-    for at, moment in enumerate(first.times):
-        writer.writerow([repr(float(moment)), *(repr(float(c[at])) for c in columns)])
-
-
 # A trigger's slope by its name on the command line.
 SLOPE_CHOICES = cli.choices(Slope)
 
@@ -1030,16 +1015,12 @@ def _acquire(device: AnalogDiscovery3, args: argparse.Namespace) -> None:
             auto_timeout_s=args.auto_timeout,
         )
     records = device.acquire(
-        channels=dict.fromkeys(args.channel or [CHANNELS[0]], setup),
+        channels=dict.fromkeys(oscilloscope_cli.selected_channels(args), setup),
         acquisition=Acquisition(rate_hz=args.rate, samples=args.samples),
         trigger=trigger,
         timeout_s=args.timeout,
     )
-    if args.file is None:
-        write_csv(sys.stdout, records)
-    else:
-        with args.file.open("x", newline="") as out:
-            write_csv(out, records)
+    oscilloscope_cli.write_records(args, records)
 
 
 class _CommandWavegen(Wavegen):
@@ -1093,12 +1074,11 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(run=_list)
     verb = verbs.add_parser("identify", help="name, serial number and revision")
     verb.set_defaults(run=_on_device, act=cli.print_identity)
-    verb = verbs.add_parser(
-        "acquire", help="one record of the scope's channels, as CSV", epilog=SI_EPILOG
-    )
-    verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
-    verb.add_argument(
-        "--channel", type=int, action="append", choices=CHANNELS, help="default 1"
+    verb = oscilloscope_cli.add_acquire(
+        verbs,
+        channels=CHANNELS,
+        samples_help=f"{SAMPLES[0]} to {SAMPLES[1]}",
+        epilog=SI_EPILOG,
     )
     verb.add_argument(
         "--range",
@@ -1109,7 +1089,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("--offset", type=si_number, default=0.0, metavar="V")
     verb.add_argument("--rate", type=si_number, required=True, metavar="HZ")
-    verb.add_argument("--samples", type=int, required=True, metavar="N")
     verb.add_argument("--trigger", type=int, choices=CHANNELS, metavar="N")
     verb.add_argument("--level", type=si_number, metavar="V")
     verb.add_argument(
