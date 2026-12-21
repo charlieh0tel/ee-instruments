@@ -540,3 +540,30 @@ In `digilent/`.
                              3.25.1 (/usr/share/digilent/waveforms/
                              manual/).  The library functions dwf calls.
                              SHA-256 ee7ca86ff4d4ab07d24e12558a22a4ee9f9f16b61a4790d0adf62eb28d9da77d.
+
+Tom, DG8SAQ
+-----------
+
+In `dg8saq/`.  Attachments to Tom DG8SAQ's message 160964 of December
+21, 2026 to the HP-Agilent-Keysight-equipment group at groups.io, in the
+topic "VNA Cal Kit Manager and HP8510C"
+(https://groups.io/g/HP-Agilent-Keysight-equipment/message/160964): his
+logic analyzer traces of the GPIB traffic of VNA Cal Kit Manager writing
+the 85033D cal kit to an HP 8510C's user kit 1 and reading it back,
+decoded and annotated, a comment a command.
+
+  write85033d_to_1_6MHz_annotated.rtf
+                             "Annotated write log": the 89 commands that
+                             define the kit's standards, classes,
+                             labels and settings (MODI1, DEFS, STDT,
+                             C0-C3, L0-L3, FIXE, OFFD, OFFL, OFFZ, MINF,
+                             MAXF, COAX, LABS, STDD, SPEC, CLAD, LABE,
+                             LABK, SETZ, CALZLINE, SETRTHRU, LOWF, KITD).
+                             Kept for hp_8753a's calibration kits.
+                             SHA-256 f1981c41944c3fd2b5f552343631de85aabceab218cf3284bcb8a045ccfbf36e.
+  read_from_1_6MHz_annotated.rtf
+                             "Annotated read log": standards 1 to 21 and
+                             the kit's settings read back (STDT?, each
+                             coefficient by OUTPACTI), each reply checked
+                             against what was written.
+                             SHA-256 90c9be8daedf9b1f30caf8d4c930d6c62d228b202c33838e73274921b6b0c26b.
