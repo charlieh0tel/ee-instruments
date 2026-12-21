@@ -13,8 +13,8 @@ def test_the_constants_are_the_manual_s() -> None:
     assert dwf.DEVICE_ID_DISCOVERY3 == DISCOVERY3
     assert (dwf.ANALOG_IO_POSITIVE, dwf.ANALOG_IO_NEGATIVE) == (0, 1)
     assert (dwf.ANALOG_IO_NODE_ENABLE, dwf.ANALOG_IO_NODE_VOLTAGE) == (0, 1)
-    assert dwf.DEVICE_PARAM_ON_CLOSE == fake_dwf.PARAM_ON_CLOSE
-    assert dwf.ON_CLOSE_STOP == fake_dwf.ON_CLOSE_STOP
+    assert dwf.PARAM_ON_CLOSE == fake_dwf.PARAM_ON_CLOSE
+    assert dwf.ON_CLOSE_RUN == fake_dwf.ON_CLOSE_RUN
     assert dwf.TRIGGER_SOURCE_PC == fake_dwf.TRIGGER_SOURCE_PC
     assert dwf.DIGITAL_OUT_TYPE_PULSE == fake_dwf.DIGITAL_OUT_TYPE_PULSE
     assert dwf.DIGITAL_OUT_IDLE_LOW == fake_dwf.DIGITAL_OUT_IDLE_LOW

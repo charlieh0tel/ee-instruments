@@ -74,8 +74,8 @@ ONE_ACTION = frozenset(
 )
 # The universal verbs a command lacks, each with why.
 LACKING = {
-    # No error queue; and no status: the library stops the outputs when
-    # a command closes the device, so another run has none to read back.
+    # No error queue; and no status: the library reads back no waveform
+    # a run before set.
     "analog_discovery_3": frozenset({"errors", "status"}),
     # Its web pages: no model or serial number to identify it by, no
     # error queue.  status prints its firmware revision.

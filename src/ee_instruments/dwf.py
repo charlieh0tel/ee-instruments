@@ -76,10 +76,13 @@ ANALOG_IO_NODE_VOLTAGE = 1
 DIGITAL_OUT_TYPE_PULSE = 0
 # DwfDigitalOutIdle: low while not running.
 DIGITAL_OUT_IDLE_LOW = 1
-# DwfParam: what a device does when it closes; and its value that stops
-# the outputs, keeping the device running.
-DEVICE_PARAM_ON_CLOSE = 4
-ON_CLOSE_STOP = 1
+# DwfParam: what a device does when it closes; and its value that keeps
+# the outputs running.  Tried on an Analog Discovery 3: set by
+# FDwfParamSet before a device opens, ON_CLOSE_RUN keeps the open from
+# resetting the device; set by FDwfDeviceParamSet after, it keeps the
+# close from stopping the outputs.  Each needs the other.
+PARAM_ON_CLOSE = 4
+ON_CLOSE_RUN = 0
 
 
 class DwfError(RuntimeError):

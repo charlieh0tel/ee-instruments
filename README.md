@@ -287,8 +287,8 @@ instruments from the settings.
 
 An instrument's command has the universal verbs: `identify`; `errors`,
 where the instrument has an error queue; `status`, the settings read
-back.  analog_discovery_3 has no `status` (the outputs stop when a
-command closes the device) and e5810a no `identify` (its pages give no
+back.  analog_discovery_3 has no `status` (the library reads back no
+waveform a run before set) and e5810a no `identify` (its pages give no
 model or serial number).  The commands of an instrument class have its
 core verbs, each defined once, in the class's builder: the function
 generators' are [below](#function-generators).  tests/test_cli_shape.py
@@ -392,7 +392,8 @@ firmware, the board numbering and the timeouts.
   `--serial SN` (the 12 characters after the library's `SN:`), by default
   the settings' `[analog_discovery_3] serial`, else the only one
   connected (`analog_discovery_3.from_settings()` for a program); one
-  open in another process is refused.
+  open in another process is refused.  Outputs, supplies and DIO lines
+  left on stay on after the command.
   `list` prints every device the library finds, `identify` the one
   chosen: `uv run analog_discovery_3 identify`.  `acquire [FILE]` takes
   one record of the scope's channels (`--channel N`, repeated; by default

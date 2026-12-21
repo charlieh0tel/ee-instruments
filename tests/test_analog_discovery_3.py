@@ -12,7 +12,7 @@ from fake_dwf import (
     DIGITAL_OUT_TYPE_PULSE,
     DISCOVERY2,
     FUNC_RAMP_DOWN,
-    ON_CLOSE_STOP,
+    ON_CLOSE_RUN,
     PARAM_ON_CLOSE,
     TRIGGER_SOURCE_PC,
     FakeDevice,
@@ -213,13 +213,15 @@ def opened(fake: FakeDwf) -> AnalogDiscovery3:
     return connect(serial=None, dwf=Dwf(fake))
 
 
-def test_open_turns_auto_configure_off_and_stops_the_outputs_on_close() -> None:
+def test_open_keeps_the_outputs_running_and_turns_auto_configure_off() -> None:
     fake = FakeDwf()
     opened(fake).close()
-    assert fake.applied[:2] == [
+    assert fake.applied[:3] == [
+        ("FDwfParamSet", (PARAM_ON_CLOSE, ON_CLOSE_RUN)),
         ("FDwfDeviceAutoConfigureSet", (1, 0)),
-        ("FDwfDeviceParamSet", (1, PARAM_ON_CLOSE, ON_CLOSE_STOP)),
+        ("FDwfDeviceParamSet", (1, PARAM_ON_CLOSE, ON_CLOSE_RUN)),
     ]
+    assert fake.calls.index("FDwfParamSet") < fake.calls.index("FDwfDeviceOpen")
 
 
 @pytest.mark.parametrize(
@@ -277,7 +279,7 @@ def test_an_untriggered_record() -> None:
     assert list(records) == [1, 2]
     np.testing.assert_allclose(records[1].times, np.arange(16) * 1e-6)
     np.testing.assert_allclose(records[2].volts, 1 + np.arange(16) / 1000)
-    assert fake.applied[2:] == [
+    assert fake.applied[3:] == [
         ("FDwfAnalogInReset", (1,)),
         ("FDwfAnalogInChannelEnableSet", (1, 0, 1)),
         ("FDwfAnalogInChannelEnableSet", (1, 1, 1)),
@@ -458,6 +460,7 @@ def test_a_sine_on_w2_is_set_and_applied() -> None:
         sent = len(fake.applied)
         device.wavegen(channel=2).set_waveform(sine(offset_v=0.5))
     assert fake.applied[sent:] == [
+        ("FDwfAnalogOutReset", (1, 1)),
         ("FDwfAnalogOutNodeEnableSet", (1, 1, 0, 1)),
         ("FDwfAnalogOutNodeFunctionSet", (1, 1, 0, 1)),
         ("FDwfAnalogOutNodeFrequencySet", (1, 1, 0, 1e3)),
@@ -466,6 +469,32 @@ def test_a_sine_on_w2_is_set_and_applied() -> None:
         ("FDwfAnalogOutNodeSymmetrySet", (1, 1, 0, 50.0)),
         ("FDwfAnalogOutConfigure", (1, 1, 3)),
     ]
+
+
+def test_only_a_channel_s_first_waveform_since_the_open_resets_it() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        wavegen = device.wavegen(channel=1)
+        wavegen.set_waveform(sine())
+        wavegen.set_output(True)
+        wavegen.set_waveform(sine(offset_v=0.5))
+        assert wavegen.output()
+        device.wavegen(channel=2).set_waveform(sine())
+    with opened(fake) as device:
+        device.wavegen(channel=1).set_waveform(sine())
+    resets = [
+        arguments for name, arguments in fake.applied if name == "FDwfAnalogOutReset"
+    ]
+    assert resets == [(1, 0), (1, 1), (1, 0)]
+
+
+def test_a_waveform_after_a_scan_drive_stopped_is_not_reset_again() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        device.stop_scan_drive()
+        sent = len(fake.applied)
+        device.wavegen(channel=1).set_waveform(sine())
+    assert "FDwfAnalogOutReset" not in [name for name, _ in fake.applied[sent:]]
 
 
 @pytest.mark.parametrize(

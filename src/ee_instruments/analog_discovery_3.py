@@ -60,15 +60,16 @@ peak.  An amplitude in volts RMS or dBm is refused.  A square wave's duty
 cycle is its symmetry, 50 percent by default; a ramp is sent 100, a
 sawtooth, and every other function 50.  Noise keeps the frequency set
 before.  `set_waveform()` applies the waveform, leaving the output
-started or stopped; `set_output()` starts or stops it, and `output()` is
-whether that `Wavegen` last started it (an output is stopped when the
-device opens, the last close having stopped it; `start_scan_drive()` is
-not counted).  A stopped output
-sits at its waveform's first value: the offset for a sine, the high
-level for a square wave.  `waveform()` reads what the device has; the
-load is the one last set (the device has none), or high impedance.  The
-library stops the outputs when the device closes: DwfParamOnClose is set
-to 1 (`ON_CLOSE_STOP`) when it opens.
+started or stopped, but a channel's first waveform since the device
+opened resets the channel first, stopping its output; `set_output()`
+starts or stops it, and `output()` is whether that `Wavegen` last
+started it (an output a run before left running, and
+`start_scan_drive()`'s, are not counted).  A stopped output sits at its
+waveform's first value: the offset for a sine, the high level for a
+square wave.  `waveform()` reads what the library has, which until the
+channel's first waveform since the device opened is not what a run
+before left; the load is the one last set (the device has none), or
+high impedance.
 
 The supplies, V+ and V- (`Supply`), are set from 0.5 to 5 V and -5 to
 -0.5 V (`SUPPLY_RANGES_V`); each is turned on by `set_supply()` and
@@ -77,15 +78,13 @@ enable.  `supply_voltage()` is what the device reads at the pin, from -16
 to 16 V (FDwfAnalogIOChannelNodeStatusInfo; the datasheet's readback
 resolution is 8 mV).  Their power is the library's automatic limit: on
 USB alone, 0.6 W (FDwfAnalogIOChannelNodeStatus, the "Limit" node); the
-datasheet's 800 mA or 2.4 W a supply needs the auxiliary supply.  The
-library stops them when the device closes.
+datasheet's 800 mA or 2.4 W a supply needs the auxiliary supply.
 
 The digital I/O lines, DIO0 to DIO15 (`DIO_LINES`; the pins marked 0 to
 15, not T1 and T2, the trigger pins), are LVCMOS 3.3 V, 5 V tolerant,
 each with a 1 Mohm pull-down (datasheet).  `set_dio()` drives the lines
 it is given high or low and makes every other line an input; `dio()`
-reads every line's level, driven or not.  The library stops the outputs
-when the device closes.
+reads every line's level, driven or not.
 
 A scan drive (`start_scan_drive()`) starts a sine on W1 and a scan clock
 on a DIO line (DIO0 by default, `SCAN_CLOCK_PIN`) together, the sine's
@@ -109,6 +108,14 @@ drive and is refused.  The `ScanDrive` returned is the clock's rate and
 the sine's frequency as the device makes them.  `stop_scan_drive()`
 stops and resets W1 and W2, each by its own FDwfAnalogOutConfigure,
 then the clock.  A line driven by `set_dio()` must not be the clock's.
+
+The device opens and closes with DwfParamOnClose 0 (`ON_CLOSE_RUN`),
+set by FDwfParamSet before the open and FDwfDeviceParamSet after: the
+open resets nothing and the close stops nothing, so the outputs,
+supplies and DIO lines a run leaves on stay on after it, and the next
+run finds them.  `acquire()` resets the scope; a wavegen channel's first
+waveform resets the channel, and `stop_scan_drive()` both channels and
+the DigitalOut instrument.
 
 The device's AutoConfigure is turned off when it is opened, so a setting
 is sent when the instrument is configured, not each on its own.  Nothing
@@ -140,7 +147,6 @@ from ee_instruments.dwf import (
     CONFIGURE_START,
     CONFIGURE_STOP,
     DEVICE_ID_DISCOVERY3,
-    DEVICE_PARAM_ON_CLOSE,
     DIGITAL_OUT_IDLE_LOW,
     DIGITAL_OUT_TYPE_PULSE,
     FUNC_DC,
@@ -150,7 +156,8 @@ from ee_instruments.dwf import (
     FUNC_SQUARE,
     FUNC_TRIANGLE,
     NODE_CARRIER,
-    ON_CLOSE_STOP,
+    ON_CLOSE_RUN,
+    PARAM_ON_CLOSE,
     SLOPE_EITHER,
     SLOPE_FALL,
     SLOPE_RISE,
@@ -521,14 +528,16 @@ class AnalogDiscovery3:
         self._handle: int | None = None
         # Each input's setup as last sent since the device opened.
         self._inputs: dict[int, ChannelSetup] = {}
+        # The wavegen channels reset since the device opened.
+        self._wavegens_reset: set[int] = set()
 
     def open(self) -> Self:
+        self.dwf.apply("FDwfParamSet", PARAM_ON_CLOSE, ON_CLOSE_RUN)
         self._handle = self.dwf.open(self.device.index)
         self._inputs = {}
+        self._wavegens_reset = set()
         self.dwf.apply("FDwfDeviceAutoConfigureSet", self._handle, 0)
-        self.dwf.apply(
-            "FDwfDeviceParamSet", self._handle, DEVICE_PARAM_ON_CLOSE, ON_CLOSE_STOP
-        )
+        self.dwf.apply("FDwfDeviceParamSet", self._handle, PARAM_ON_CLOSE, ON_CLOSE_RUN)
         return self
 
     @property
@@ -720,9 +729,14 @@ class AnalogDiscovery3:
         handle, dwf = self.handle, self.dwf
         for channel in WAVEGEN_CHANNELS:
             dwf.apply("FDwfAnalogOutConfigure", handle, channel - 1, CONFIGURE_STOP)
-            dwf.apply("FDwfAnalogOutReset", handle, channel - 1)
+            self._reset_wavegen(channel=channel)
         dwf.apply("FDwfDigitalOutReset", handle)
         dwf.apply("FDwfDigitalOutConfigure", handle, 0)
+
+    def _reset_wavegen(self, *, channel: int) -> None:
+        """Reset wavegen W`channel`, stopping its output."""
+        self.dwf.apply("FDwfAnalogOutReset", self.handle, channel - 1)
+        self._wavegens_reset.add(channel)
 
     def wavegen(self, *, channel: int) -> "Wavegen":
         """Wavegen channel W`channel`.  Raises ValueError for one the
@@ -876,6 +890,9 @@ class Wavegen(FunctionGenerator):
             )
 
     def _set_waveform(self, waveform: function_generator.Waveform) -> None:
+        if self.channel not in self.device._wavegens_reset:
+            self.device._reset_wavegen(channel=self.channel)
+            self._on = False
         self._apply("FDwfAnalogOutNodeEnableSet", NODE_CARRIER, 1)
         self._apply(
             "FDwfAnalogOutNodeFunctionSet",
