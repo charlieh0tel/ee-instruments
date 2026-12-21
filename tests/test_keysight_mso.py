@@ -1,4 +1,5 @@
 import math
+import time
 from collections import deque
 from pathlib import Path
 from typing import Any
@@ -106,6 +107,8 @@ def queries(resource: FakeResource) -> list[str]:
 
 # What set() asks after its commands: nothing of the settings.
 SET_QUERIES = ["*OPC?", "SYST:ERR?"]
+# A waveform preamble of 3 points, 1 ns apart from -1 ns, 1 mV a count.
+PREAMBLE_OF_3 = "+1,+0,+3,+1,+1.0E-09,-1.0E-09,+0,+1.0E-03,+0.0E+00,+0"
 CONDITION = ":OPERegister:CONDition?"
 # What end_acquisition() writes to a scope stopped with its remote interface
 # enabled.
@@ -1585,3 +1588,88 @@ def test_cli_status_prints_the_settings_read_back(
         f" ONEMeg, bandwidth_limit False, probe 10.0, display {channel == 1}"
         for channel in keysight_mso.CHANNELS
     ]
+
+
+def test_waveform_asks_for_the_points_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    scope, resource = opened()
+    monkeypatch.setattr(scope, "message_based", lambda: FakeBlocks([0, 0, 0]))
+    resource.answers[":TIMebase:MODE?"] = "MAIN"
+    resource.answers[":WAVeform:PREamble?"] = PREAMBLE_OF_3
+    scope.waveform(1, points=1000)
+    assert ":WAVeform:POINts 1000" in resource.written
+    assert ":WAVeform:POINts MAXimum" not in resource.written
+
+
+@pytest.mark.parametrize("points", [99, 10_000_001])
+def test_waveform_refuses_points_before_sending(points: int) -> None:
+    scope, resource = opened()
+    with pytest.raises(ValueError, match=f"{points} points: not 100 to 10000000"):
+        scope.waveform(1, points=points)
+    assert resource.written == []
+
+
+def acquire_cli(
+    monkeypatch: pytest.MonkeyPatch, *argv: str, triggers: bool = True
+) -> FakeResource:
+    """Run the command's acquire against a fake scope, stopped, that
+    triggers at once or never, each channel's record 3 points."""
+    resource = FakeResource(idn="KEYSIGHT,MSO-X 4054A,0,07.60")
+    resource.answers[":TIMebase:MODE?"] = "MAIN"
+    resource.answers[":WAVeform:PREamble?"] = PREAMBLE_OF_3
+    resource.answers[":TER?"] = "+1" if triggers else "+0"
+    resource.answers[CONDITION] = f"+{REMOTE}"
+    blocks = FakeBlocks([-1000, 0, 2000], [1000, 1000, 1000])
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    monkeypatch.setattr(KeysightMSO, "message_based", lambda self: blocks)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    assert keysight_mso.main(["acquire", *argv]) == 0
+    return resource
+
+
+def test_cli_acquire_takes_a_single_and_writes_csv(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out = tmp_path / "record.csv"
+    argv = [str(out), "--channel", "1", "--channel", "4", "--samples", "100"]
+    resource = acquire_cli(monkeypatch, *argv)
+    assert out.read_text().splitlines() == [
+        "# revision: abc1234",
+        "time_s,channel1_v,channel4_v",
+        "-1e-09,-1.0,1.0",
+        "0.0,0.0,1.0",
+        "1e-09,2.0,1.0",
+    ]
+    written = resource.written
+    single = written.index(":SING")
+    assert written.index(":WAVeform:POINts 100") < single
+    assert written.index(":WAVeform:SOURce CHANnel4") > single
+    assert ":WAVeform:POINts MAXimum" not in written
+
+
+def test_cli_acquire_without_samples_takes_every_point(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = acquire_cli(monkeypatch)
+    assert ":WAVeform:POINts MAXimum" in resource.written
+    assert capsys.readouterr().out.splitlines()[1] == "time_s,channel1_v"
+
+
+def test_cli_acquire_untriggered_raises_after_stopping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(TimeoutError, match="no record in 0.01 s"):
+        acquire_cli(monkeypatch, "--timeout", "10m", triggers=False)
+
+
+def test_cli_acquire_refuses_the_samples_before_acquiring(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = FakeResource(idn="KEYSIGHT,MSO-X 4054A,0,07.60")
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match="50 points"):
+        keysight_mso.main(["acquire", "--samples", "50"])
+    assert ":SING" not in resource.written

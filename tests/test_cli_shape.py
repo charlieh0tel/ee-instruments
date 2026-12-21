@@ -22,6 +22,8 @@ from ee_instruments import (
     analog_discovery_3,
     function_generator_cli,
     keysight_33500b,
+    keysight_mso,
+    oscilloscope_cli,
 )
 from ee_instruments.function_generator import FunctionGenerator
 
@@ -97,6 +99,13 @@ FUNCTION_GENERATORS: dict[str, Sequence[int]] = {
     "analog_discovery_3": analog_discovery_3.WAVEGEN_CHANNELS,
     "hp_33120a": (),
     "keysight_33500b": keysight_33500b.CHANNELS,
+}
+
+# The oscilloscopes' commands, each with the channels `--channel` chooses
+# among and whether `--samples` is required.
+OSCILLOSCOPES: dict[str, tuple[Sequence[int], bool]] = {
+    "analog_discovery_3": (analog_discovery_3.CHANNELS, True),
+    "keysight_mso": (keysight_mso.CHANNELS, False),
 }
 
 CHECKED = [command for command in COMMANDS if command not in UNCHECKED]
@@ -226,3 +235,19 @@ def test_a_function_generator_has_exactly_the_core_verbs(
     assert core <= set(found)
     for verb in core:
         assert signature(found[verb]) == signature(expected.choices[verb]), verb
+
+
+@pytest.mark.parametrize("command", sorted(OSCILLOSCOPES))
+def test_an_oscilloscope_has_the_core_acquire(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = verb_parsers(parser_of(command, monkeypatch))[oscilloscope_cli.VERB]
+    channels, samples_required = OSCILLOSCOPES[command]
+    expected = oscilloscope_cli.add_acquire(
+        argparse.ArgumentParser().add_subparsers(),
+        channels=channels,
+        samples_help="",
+        samples_required=samples_required,
+    )
+    core = signature(expected)
+    assert signature(found)[: len(core)] == core

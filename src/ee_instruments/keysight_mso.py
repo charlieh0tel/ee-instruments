@@ -18,6 +18,13 @@ after its block, though a mask's setup section, or a saved setup, can leave
 the scope running with the mask test on.  On a 4054A over the network
 `*OPC?` then answered.
 
+The command's `acquire` is the oscilloscopes'
+(ee_instruments.oscilloscope_cli): a single acquisition with the scope as
+it is set (its channels, timebase and trigger), waiting `--timeout` for
+the trigger, then each `--channel`'s record as CSV, of as near `--samples`
+points as the scope can, by default every point.  A record not taken in
+time is a TimeoutError, the acquisition ended.
+
 Commands are from the Keysight InfiniiVision 4000 X-Series Oscilloscopes
 Programmer's Guide (2025), third_party/agilent/.
 
@@ -44,7 +51,7 @@ import numpy.typing as npt
 import pyvisa
 from pyvisa.resources import MessageBasedResource
 
-from ee_instruments import cli
+from ee_instruments import cli, oscilloscope_cli
 from ee_instruments.cli import add_resource_argument, print_errors, print_identity
 from ee_instruments.sampled import FloatArray, Waveform
 from ee_instruments.scpi import (
@@ -62,6 +69,7 @@ from ee_instruments.scpi import (
     same_keyword,
     same_text,
 )
+from ee_instruments.units import SI_EPILOG, si_number
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +94,11 @@ STOP_SETTLE_S = 0.5
 # Longest end_acquisition() waits for the scope to stop and its remote
 # interface to be enabled.
 END_ACQUISITION_S = 60.0
+# Longest the command's acquire waits for its record, by default.
+ACQUIRE_TIMEOUT_S = 10.0
+# The points a waveform transfer may ask for, least and most
+# (:WAVeform:POINts).
+WAVEFORM_POINTS = (100, 10_000_000)
 # :OPERegister:CONDition? bit 3, set while the scope is acquiring.
 RUN_BIT = 1 << 3
 # Bit 4, set while the remote interface is enabled (programmer's guide,
@@ -1489,16 +1502,21 @@ class KeysightMSO(ScpiInstrument):
                 )
             time.sleep(POLL_S)
 
-    def setup_waveform(self, channel: int) -> None:
+    def setup_waveform(self, channel: int, *, points: int | None = None) -> None:
         """Waveform transfers from an analog channel: signed 16-bit words,
-        least significant byte first, as many points as there are.  The full
-        record needs the scope stopped and no peak detection; otherwise the
-        transfer is the 62,500-point measurement record at most.
+        least significant byte first, as many points as there are, or as
+        near `points` as the scope can.  The full record needs the scope
+        stopped and no peak detection; otherwise the transfer is the
+        62,500-point measurement record at most.
 
-        Raises RuntimeError unless the timebase is the main one: zoomed, the
-        transfer is the zoom window's record.
+        Raises ValueError, before sending, for points not within
+        WAVEFORM_POINTS; RuntimeError unless the timebase is the main one:
+        zoomed, the transfer is the zoom window's record.
         """
         _check_channel(channel)
+        low, high = WAVEFORM_POINTS
+        if points is not None and not low <= points <= high:
+            raise ValueError(f"{points} points: not {low} to {high}")
         if (mode := self.get(TIMEBASE_MODE)) is not TimebaseMode.MAIN:
             raise RuntimeError(f"{self.resource_name}: timebase is {mode}, not MAIN")
         self.set(
@@ -1507,7 +1525,7 @@ class KeysightMSO(ScpiInstrument):
             ":WAVeform:BYTeorder LSBFirst",
             ":WAVeform:UNSigned OFF",
             ":WAVeform:POINts:MODE RAW",
-            ":WAVeform:POINts MAXimum",
+            f":WAVeform:POINts {'MAXimum' if points is None else points}",
         )
 
     def waveform_preamble(self) -> Preamble:
@@ -1524,9 +1542,10 @@ class KeysightMSO(ScpiInstrument):
             ),
         )
 
-    def waveform(self, channel: int) -> Waveform:
-        """The channel's record from the last acquisition, scaled."""
-        self.setup_waveform(channel)
+    def waveform(self, channel: int, *, points: int | None = None) -> Waveform:
+        """The channel's record from the last acquisition, scaled, of as
+        many points as there are or as near `points` as the scope can."""
+        self.setup_waveform(channel, points=points)
         preamble = self.waveform_preamble()
         return Waveform(preamble.times(), preamble.volts(self.waveform_data()))
 
@@ -1588,6 +1607,18 @@ def _grab(scope: KeysightMSO, args: argparse.Namespace) -> None:
         args.file.write_bytes(png)
 
 
+def _acquire(scope: KeysightMSO, args: argparse.Namespace) -> None:
+    channels = oscilloscope_cli.selected_channels(args)
+    # Refuses the points or a zoomed timebase before acquiring.
+    scope.setup_waveform(channels[0], points=args.samples)
+    if not scope.acquire_single(timeout_s=args.timeout):
+        raise TimeoutError(f"no record in {args.timeout:g} s")
+    records = {
+        channel: scope.waveform(channel, points=args.samples) for channel in channels
+    }
+    oscilloscope_cli.write_records(args, records)
+
+
 def _save(scope: KeysightMSO, args: argparse.Namespace) -> None:
     args.file.write_bytes(scope.setup())
 
@@ -1616,6 +1647,18 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser("grab", help="write a screenshot, a PNG")
     verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
     verb.set_defaults(act=_grab)
+    verb = oscilloscope_cli.add_acquire(
+        verbs,
+        channels=CHANNELS,
+        samples_help=f"{WAVEFORM_POINTS[0]} to {WAVEFORM_POINTS[1]}, as near as"
+        " the scope can (default: every point)",
+        samples_required=False,
+        epilog=SI_EPILOG,
+    )
+    verb.add_argument(
+        "--timeout", type=si_number, default=ACQUIRE_TIMEOUT_S, metavar="S"
+    )
+    verb.set_defaults(act=_acquire)
     verb = verbs.add_parser("save", help="write every setting to a file")
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_save)
