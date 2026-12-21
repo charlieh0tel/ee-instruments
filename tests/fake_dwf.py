@@ -27,10 +27,10 @@ FUNC_TRIANGLE = 3
 FUNC_RAMP_UP = 4
 FUNC_RAMP_DOWN = 5
 FUNC_NOISE = 6
-# DwfParam: what a device does on close; its value that stops the
-# outputs.
+# DwfParam: what a device does on close; its value that keeps the
+# outputs running.
 PARAM_ON_CLOSE = 4
-ON_CLOSE_STOP = 1
+ON_CLOSE_RUN = 0
 # The DigitalOut internal clock, Hz, and each line's divider and counter
 # ranges, least and most: assumed, not read from a device.
 DIGITAL_OUT_HZ = 100e6
@@ -44,6 +44,7 @@ DIGITAL_OUT_IDLE_LOW = 1
 # arguments.
 APPLIED = (
     "FDwfDeviceAutoConfigureSet",
+    "FDwfParamSet",
     "FDwfDeviceParamSet",
     "FDwfAnalogInReset",
     "FDwfAnalogInConfigure",

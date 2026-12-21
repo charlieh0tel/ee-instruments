@@ -73,7 +73,21 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
     0.1 mV of 2 x the peak, offset within 0.4 mV, symmetry.
   - Applied while stopped, a sine sat at its offset, 0.500 V; a square
     wave at its high level, +1.498 V; stopped after running, the same.
-    After the device closed and opened again, 0.000 V.
+    After the device closed and opened again (DwfParamOnClose 1),
+    0.000 V.
+- DwfParamOnClose 0, W1 to scope channel 1, a 1 kHz sine of 2 Vpp
+  started by `set_waveform()` and `set_output(True)`, 0.708 V rms: after
+  the device closed and opened again, by FDwfParamSet before the open
+  and FDwfDeviceParamSet after, each 0, it ran on through two records,
+  0.703 and 0.702 V rms; `set_output(False)` from another run stopped
+  it.  FDwfParamSet 0 alone: the close stopped it.  FDwfDeviceParamSet
+  0 alone: an open by the default, 1, stopped it.  So did an open with
+  FDwfParamSet 1.
+- Opened without a reset, FDwfAnalogOutNode*Get read 0 for the
+  amplitude, frequency and function, not what W1 ran; after
+  `set_output(False)`, the frequency was right and the amplitude 0, and
+  FDwfAnalogOutConfigure start from a later run gave 0 V.  An Analog In
+  record not reset first kept a run before's 2048-sample buffer.
 
 - AnalogIO, from its FDwfAnalogIO*Info functions: 4 channels; V+ set
   0.5 to 5 V, V- -5 to -0.5 V, each read -16 to 16 V; master enable
@@ -89,7 +103,7 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
 - Pins 0 and 1 jumpered: `set_dio(levels={0: True})` read 0 and 1 high
   by `dio()`, `{0: False}` none; the same from pin 1; `{0: True, 5:
   True}` read 0, 1 and 5; `{}` none.  DIO0 left high, the device closed
-  and opened again: none.
+  and opened again (DwfParamOnClose 1): none.
 
 ## Not tried
 
@@ -101,8 +115,7 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
   read from an Analog Discovery 3; the fake's (100 MHz, divider 1 to
   2^31 - 1, counts 0 to 32768) are assumed values.
 
-- FDwfDeviceParamSet of DwfParamOnClose 1 when the device opens: the
-  value read before the driver set it was already 1.
+- The supplies and DIO lines after a close with DwfParamOnClose 0.
 
 - A supply under load, and its current or power limit.
 
