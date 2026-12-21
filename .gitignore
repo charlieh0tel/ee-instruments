@@ -8,3 +8,5 @@ incoming
 tmp/
 site/
 logs/
+# The WaveForms library's error log, written into the working directory.
+DebugErc.log
