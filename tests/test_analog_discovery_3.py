@@ -535,6 +535,13 @@ def test_each_function(
         (sine(frequency_hz=1e-7), "frequency"),
         (sine(amplitude=10.5), "amplitude"),
         (sine(amplitude=4.0, offset_v=3.5), "peaks beyond 5.0 V"),
+        (sine(offset_v=float("nan")), "not finite"),
+        (
+            Waveform(
+                function=Function.DC, load=Load.HIGH_IMPEDANCE, offset_v=float("nan")
+            ),
+            "not finite",
+        ),
         (sine(amplitude=0.015, load=Load.FIFTY), "below 0.02 Vpp"),
         (sine(amplitude=2.0, offset_v=0.6, load=Load.FIFTY), "1.6 V into 50 ohm"),
         (

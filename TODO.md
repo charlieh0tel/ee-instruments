@@ -15,10 +15,6 @@ state, as the code reads
 - hp_8560e_flatness `measure()`: the peak is checked against the
   reference level only after RF is on (537).
 - analog_discovery_3:
-  - A NaN offset passes the checks written as `abs(x) + a / 2 > most`
-    (`function_generator.py:159-163`, `analog_discovery_3.py:897-900`,
-    `keysight_33500b.py:176-180`); on the 33500B two commands are sent
-    before the refusal.
   - `start_scan_drive()` (706-747) cleans up only after `drive.check()`
     fails; a `DwfError` or Ctrl-C before the trigger leaves W1, W2 and
     the clock driven.
