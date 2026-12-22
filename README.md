@@ -220,7 +220,7 @@ Each instrument's address is the site's, so none is in the code: it is in
 a TOML file outside the repository,
 `$XDG_CONFIG_HOME/ee-instruments/instruments.toml`, by default
 `~/.config/ee-instruments/instruments.toml`.  A command's `--config FILE`
-reads another, and an option naming the instrument (`--resource`,
+reads another, refused if it is not there, and an option naming the instrument (`--resource`,
 `--host`, ...) is used in place of the file's setting.  A setting a
 command needs that is neither given nor in the file is refused, naming the
 key and the file: `hp_8560e: no [hp_8560e] resource in

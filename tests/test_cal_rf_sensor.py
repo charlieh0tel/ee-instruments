@@ -331,7 +331,7 @@ def test_a_run_of_the_same_day_is_not_written_over_and_nothing_is_opened(
             "hp8663a",
             "direct",
             tmp_path,
-            settings=Config.load(tmp_path / "none.toml"),
+            settings=Config.load(),
         )
     assert there.read_text() == "before"
 

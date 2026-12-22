@@ -51,9 +51,9 @@ def test_the_default_file_is_read(
     assert Config.load().resource("hp_8560e") == RESOURCE
 
 
-def test_a_missing_file_has_no_settings(tmp_path: Path) -> None:
-    path = tmp_path / "none.toml"
-    loaded = Config.load(path)
+def test_no_file_at_the_default_has_no_settings() -> None:
+    path = config.default_path()
+    loaded = Config.load()
     assert not loaded.found
     with pytest.raises(ConfigError) as raised:
         loaded.resource("hp_8560e")
@@ -103,8 +103,15 @@ def test_an_optional_setting_missing_is_none(
     assert loaded.optional_whole(section, key) is None
 
 
-def test_an_optional_setting_without_a_file_is_none(tmp_path: Path) -> None:
-    loaded = Config.load(tmp_path / "none.toml")
+def test_a_file_given_that_is_not_there_is_refused(tmp_path: Path) -> None:
+    none = tmp_path / "none.toml"
+    with pytest.raises(ConfigError) as raised:
+        Config.load(none)
+    assert str(raised.value) == f"{none}: no such file"
+
+
+def test_an_optional_setting_without_a_file_is_none() -> None:
+    loaded = Config.load()
     assert loaded.optional_string("labjack_t7", "host") is None
     assert loaded.optional_whole("labjack_t7", "serial") is None
 
@@ -135,9 +142,8 @@ def test_an_optional_setting_of_a_section_not_a_table_is_refused(
 def test_missing_names_the_settings_and_the_file(tmp_path: Path) -> None:
     path = settings(tmp_path)
     assert str(Config.load(path).missing("[x] a or b")) == f"no [x] a or b in {path}"
-    none = tmp_path / "none.toml"
-    assert str(Config.load(none).missing("[x] a or b")) == (
-        f"no [x] a or b: {none} does not exist"
+    assert str(Config.load().missing("[x] a or b")) == (
+        f"no [x] a or b: {config.default_path()} does not exist"
     )
 
 
@@ -193,7 +199,7 @@ def test_a_config_error_is_reported_in_a_line(
     monkeypatch.setattr("sys.argv", ["hp_8560e"])
     assert cli.run(main) == cli.FAILED
     assert capsys.readouterr().err == (
-        f"hp_8560e: no [hp_8560e] resource: {tmp_path / 'none.toml'} does not exist\n"
+        f"hp_8560e: {tmp_path / 'none.toml'}: no such file\n"
     )
 
 
