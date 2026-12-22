@@ -15,9 +15,6 @@ state, as the code reads
 - hp_8560e_flatness `measure()`: the peak is checked against the
   reference level only after RF is on (537).
 - analog_discovery_3:
-  - `set --help` and function_generator_cli's docstring say the output
-    stays on or off (`function_generator_cli.py:13`, 113); the command's
-    `set` starts it (`analog_discovery_3.py:1050`).
   - A NaN offset passes the checks written as `abs(x) + a / 2 > most`
     (`function_generator.py:159-163`, `analog_discovery_3.py:897-900`,
     `keysight_33500b.py:176-180`); on the 33500B two commands are sent

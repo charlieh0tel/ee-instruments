@@ -152,3 +152,21 @@ def test_without_status() -> None:
     verbs = parser.add_subparsers()
     function_generator_cli.add_verbs(verbs, lambda args: Generator(), status=False)
     assert set(verbs.choices) == set(function_generator_cli.VERBS) - {"status"}
+
+
+@pytest.mark.parametrize(
+    ("set_starts", "said"),
+    [
+        (False, function_generator_cli.SET_HELP),
+        (True, function_generator_cli.SET_STARTS_HELP),
+    ],
+)
+def test_set_s_help_says_whether_it_turns_the_output_on(
+    set_starts: bool, said: str
+) -> None:
+    parser = argparse.ArgumentParser()
+    verbs = parser.add_subparsers()
+    function_generator_cli.add_verbs(
+        verbs, lambda args: Generator(), set_starts=set_starts
+    )
+    assert said in parser.format_help()

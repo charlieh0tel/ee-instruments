@@ -19,7 +19,7 @@ from fake_dwf import (
     FakeDwf,
 )
 
-from ee_instruments import analog_discovery_3, config
+from ee_instruments import analog_discovery_3, config, function_generator_cli
 from ee_instruments.analog_discovery_3 import (
     Acquisition,
     AnalogDiscovery3,
@@ -965,3 +965,11 @@ def test_cli_output_off_stops_it(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = FakeDwf()
     assert cli(monkeypatch, fake, "output", "off", "--channel", "2") == 0
     assert fake.applied[-1] == ("FDwfAnalogOutConfigure", (1, 1, 0))
+
+
+def test_cli_help_says_set_turns_the_output_on(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        analog_discovery_3.main(["--help"])
+    assert function_generator_cli.SET_STARTS_HELP in capsys.readouterr().out
