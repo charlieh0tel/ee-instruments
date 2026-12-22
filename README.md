@@ -614,7 +614,8 @@ trigger window is derived, what was verified on the scope) and
     local time unless told (`2026-12-08T14:30:00`); `date` prints its
     date (the module has no query for the time)
   - `measure-phase-noise FILE --carrier HZ` presets, measures the carrier's
-    single-sideband noise from 100 Hz to 1 MHz of offset and writes the run
+    single-sideband noise from 100 Hz to 1 MHz of offset, presets again
+    (also after a failure or Ctrl-C) and writes the run
     as JSON (`phase_noise_file`); it prints each spur's offset and level in
     dBc; `--integrate LOW_HZ HIGH_HZ` prints the
     noise/carrier ratio, the jitter and the residual FM between two offsets,
