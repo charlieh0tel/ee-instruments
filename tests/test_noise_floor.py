@@ -177,6 +177,21 @@ def test_measure_floor_presets_the_analyzer_after(
     assert preset_last(resource.written)
 
 
+def test_measure_floor_leaves_the_analyzer_as_it_was_for_a_run_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, run_path: Path
+) -> None:
+    def refuse(*args: object) -> None:
+        raise ValueError("no decades")
+
+    monkeypatch.setattr(noise_floor, "check", refuse)
+    resource = floor_source()
+    out = tmp_path / "floor.json"
+    with pytest.raises(ValueError, match="no decades"):
+        measure_floor(monkeypatch, run_path, out, resource)
+    assert "IP;" not in resource.written
+    assert not out.exists()
+
+
 @pytest.mark.parametrize("error", [ValueError("in the trace"), KeyboardInterrupt()])
 def test_measure_floor_presets_the_analyzer_after_a_failure_and_writes_nothing(
     monkeypatch: pytest.MonkeyPatch,

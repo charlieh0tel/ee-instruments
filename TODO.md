@@ -18,8 +18,6 @@ state, as the code reads
   - `measure-phase-noise` (2178-2271) has no `_preset_after()`: the
     analyzer is left at manual attenuation, 0 dB included, also after an
     error.  `take_sweep()` (1272) handles only `TimeoutError`.
-  - A validation failure in `measure-danl` or `measure-floor` presets
-    the analyzer (2458, 2506; `danl.check()` runs inside).
 
 ### 2. Safety: the same, if the instrument does what is feared (needs
 hardware)

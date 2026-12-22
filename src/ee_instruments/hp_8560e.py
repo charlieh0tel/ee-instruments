@@ -90,7 +90,8 @@ each resolution bandwidth (unless told, `danl.decade_bandwidths_hz()`) and
 at each reference level, less the attenuation, printed beside
 `own_noise()`'s and written as a JSON file (`danl_file`), never over a
 file there.  The analyzer is preset after, also after a failure or Ctrl-C
-(`_preset_after()`), not to be left at 0 dB.  `measure-phase-noise` and
+(`_preset_after()`), not to be left at 0 dB; settings `danl.check()`
+refuses leave it as it was.  `measure-phase-noise` and
 `plot-phase-noise` take such a file (`--danl`), of the same serial number,
 for the analyzer's displayed noise (`danl.analyzer_noise()`), and a run's
 file says which it was of (`phase_noise.Run.measured_noise`).
@@ -2455,6 +2456,8 @@ def _measurefloor(analyzer: HP8560E, args: argparse.Namespace) -> None:
     }
     print("offset: floor, the run's reading, dBc/Hz")
     points = []
+    # Before the block that presets: a run refused changes nothing.
+    noise_floor.check(analyzer, run)
     with _preset_after(analyzer):
         for point in noise_floor.measure(analyzer, own_noise(serial_number), run):
             reading = readings.get((point.offset_hz, point.resolution_bandwidth_hz))
@@ -2502,6 +2505,8 @@ def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
         attenuation_dB=args.attenuation,
     )
     levels = " ".join(f"{level:g}" for level in settings.reference_levels_dBm)
+    # Before the block that presets: settings refused change nothing.
+    danl.check(analyzer, settings)
     print(f"dBm/Hz at reference levels {levels} dBm")
     with _preset_after(analyzer):
         points = list(
