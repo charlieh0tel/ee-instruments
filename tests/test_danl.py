@@ -459,6 +459,17 @@ def test_the_analyzer_is_preset_after_a_failure_and_nothing_is_written(
     assert not file.exists()
 
 
+def test_settings_refused_leave_the_analyzer_as_it_was(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = terminated()
+    file = tmp_path / "danl.json"
+    with pytest.raises(ValueError, match="reference level 10 dBm above"):
+        verb(monkeypatch, resource, file, "--reference-levels", "10,-60")
+    assert "IP;" not in resource.written
+    assert not file.exists()
+
+
 def test_a_preset_that_fails_after_a_failure_does_not_hide_it(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
