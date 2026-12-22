@@ -2,7 +2,7 @@ HP 8560E configuration memory backup
 
 Instrument:   HP8560E,002,007,UK6  (ID?); serial number 3517A01898 (SER?);
               firmware 971024 (REV?)
-Interface:    E5810 LAN/GPIB gateway 10.0.1.162, gpib0,11 (VXI-11)
+Interface:    E5810 LAN/GPIB gateway, gpib0,11 (VXI-11)
 Read:         2026-12-02, addresses 0xFF0000 to 0xFF1FFF, with the undocumented
               commands ZSETADDR and ZRDWR?: "ZSETADDR 16711680;" (the address,
               in decimal) once, then "ZRDWR?;" 8192 times, each answering one

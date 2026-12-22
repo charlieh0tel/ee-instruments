@@ -200,8 +200,7 @@ hardware)
 
 ### 5. Documents and the repository
 
-- Site addresses in `cal_backups/` notes: 53132A, both 8560E, T7.
-  A home path in `.claude/skills/canfd-eye-report/SKILL.md:13`.  Serial
+- A home path in `.claude/skills/canfd-eye-report/SKILL.md:13`.  Serial
   numbers in README examples (354, 435).  `tests/test_imports.py:111`
   checks only `src/` and `bench/`.
 - Four `cal_backups` files have no SHA-256 in their notes: the 53132A
