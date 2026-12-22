@@ -81,7 +81,8 @@ def _plan(
 ) -> tuple[list[float], list[CalPoint]]:
     """The levels and label points a run on `siggen` measures: those the
     generator can make, the rest named on stdout.  Nothing is sent.  Raises
-    ValueError as _check_levels() does."""
+    ValueError as _check_levels() does, and if no level or no point is
+    left."""
     _check_levels(sensor_info)
     low_dBm, high_dBm = siggen.POWER_RANGE_DBM
     low_hz, high_hz = siggen.FREQUENCY_RANGE_HZ
@@ -96,6 +97,11 @@ def _plan(
             points.append(point)
         else:
             print(f"{point.hz} Hz is out of the generator's range")
+    if not levels or not points:
+        raise ValueError(
+            f"nothing to measure: {len(levels)} levels and {len(points)} points"
+            " in the generator's range"
+        )
     return levels, points
 
 
@@ -185,13 +191,15 @@ def _measure_levels(
     points: list[CalPoint],
     keep: Callable[[Row], None],
 ) -> None:
-    """At each level, zero the meter with the output off, then read each
+    """At each level, zero the meter with the output off, set the level
+    and the first point's frequency, then turn the output on and read each
     point; `keep` takes each reading's row as it is made."""
     for power_level_dBm in levels_dBm:
         siggen.set_output(False)
         print("zeroing....")
         pm.zero_meter()
         siggen.set_power(power_level_dBm)
+        siggen.set_frequency(points[0].hz)
         siggen.set_output(True)
 
         for point in points:
@@ -238,11 +246,10 @@ def run(
     power_meter_resource = settings.resource(hp_436a.CONFIG_SECTION)
 
     with siggy as siggen:
-        siggen.reset()
-        siggen.system_preset()
-        siggen.set_output(False)
-
         try:
+            siggen.reset()
+            siggen.system_preset()
+            siggen.set_output(False)
             with hp_436a.HP436A.at(power_meter_resource) as pm:
                 pm.set_range(Range.AUTO)
                 pm.set_mode(Mode.DBM)
