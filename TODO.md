@@ -14,9 +14,6 @@ state, as the code reads
   (`firmware_update.py:215`, 232).  Needs the instrument's exact answers.
 - hp_8560e_flatness `measure()`: the peak is checked against the
   reference level only after RF is on (537).
-- cal_rf_sensor: RF is on before the first `set_frequency()`
-  (187-193); the `finally` that turns RF off starts after the reset and
-  preset (233-238); an empty plan exits 0.
 - analog_discovery_3:
   - `set --help` and function_generator_cli's docstring say the output
     stays on or off (`function_generator_cli.py:13`, 113); the command's

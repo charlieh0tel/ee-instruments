@@ -239,6 +239,35 @@ def test_a_plan_leaves_out_what_the_generator_cannot_make_and_sends_nothing(
     assert generator.calls == []
 
 
+@pytest.mark.parametrize(
+    "changes",
+    [{"levels_dBm": [15.0]}, {"cal_points": [CalPoint(18e9, 90.0, 0.1)]}],
+)
+def test_a_plan_with_nothing_the_generator_can_make_is_refused(
+    changes: dict[str, object],
+) -> None:
+    with pytest.raises(ValueError, match="nothing to measure"):
+        _plan(a_sensor(**changes), Generator())
+
+
+class NoReset(Generator):
+    def reset(self) -> None:
+        super().reset()
+        raise TimeoutError("generator")
+
+
+def test_a_generator_whose_reset_fails_has_its_output_turned_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site_settings: Config
+) -> None:
+    generator = NoReset()
+    monkeypatch.setattr(cal_rf_sensor, "generator", lambda name, settings: generator)
+    with pytest.raises(TimeoutError):
+        cal_rf_sensor.run(
+            a_sensor(), "sensor", "rssmb100a", "", tmp_path, settings=site_settings
+        )
+    assert generator.calls == [("open",), ("reset",), ("output", False), ("close",)]
+
+
 def test_a_row_is_in_the_file_as_soon_as_it_is_written(tmp_path: Path) -> None:
     path = tmp_path / "run.csv"
     with path.open("w", newline="") as file:
@@ -260,11 +289,13 @@ def test_each_level_is_zeroed_with_the_output_off_then_read_at_each_point(
     assert generator.calls == [
         ("output", False),
         ("power", -20.0),
+        ("frequency", 50e6),
         ("output", True),
         ("frequency", 50e6),
         ("frequency", 1e9),
         ("output", False),
         ("power", 0.0),
+        ("frequency", 50e6),
         ("output", True),
         ("frequency", 50e6),
         ("frequency", 1e9),
