@@ -1108,7 +1108,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(run=_on_device, act=_acquire)
     function_generator_cli.add_verbs(
-        verbs, _wavegen, channels=WAVEGEN_CHANNELS, status=False
+        verbs,
+        _wavegen,
+        channels=WAVEGEN_CHANNELS,
+        status=False,
+        set_starts=True,
     )
     args = parser.parse_args(arguments(argv))
     args.run(args)

@@ -10,7 +10,9 @@ command has, defined once, here (issue #301).
 generator has more than one output.  Each opens the output by the
 command's opener and acts on it as a `FunctionGenerator`.
 
-`set` makes a `Waveform` and sets it, leaving the output on or off.
+`set` makes a `Waveform` and sets it, leaving the output on or off; on a
+generator added with `set_starts` (analog_discovery_3) it turns the output
+on.
 FUNCTION is one of `FUNCTIONS`.  `--load` (`LOADS`) is required: the
 amplitude and offset are the levels that load sees.  `--frequency` is
 needed for a periodic function and refused for noise and DC;
@@ -84,6 +86,12 @@ def _output(output: FunctionGenerator, args: argparse.Namespace) -> None:
     output.set_output(cli.ON_OFF[args.state])
 
 
+# The set verb's help: of a generator whose set leaves the output as it
+# is, and of one whose set turns it on.
+SET_HELP = "set a waveform; the output stays on or off"
+SET_STARTS_HELP = "set a waveform and turn the output on"
+
+
 def _runner(
     open_output: OutputOpener, act: Act
 ) -> Callable[[argparse.Namespace], None]:
@@ -102,15 +110,18 @@ def add_verbs(
     *,
     channels: Sequence[int] = (),
     status: bool = True,
+    set_starts: bool = False,
 ) -> None:
     """The core verbs, each with its `run` default, which opens the output
     by `open_output` and acts on it.  With more than one of `channels`,
     each takes `--channel`, by default the first.  `status` False leaves
     out the status verb, for a generator whose settings a later command
-    cannot read back (analog_discovery_3)."""
+    cannot read back (analog_discovery_3).  `set_starts` says the
+    generator's set turns the output on, which the set verb's help then
+    says."""
     added = []
     verb = verbs.add_parser(
-        "set", help="set a waveform; the output stays on or off", epilog=SI_EPILOG
+        "set", help=SET_STARTS_HELP if set_starts else SET_HELP, epilog=SI_EPILOG
     )
     verb.add_argument("function", choices=FUNCTIONS)
     verb.add_argument(
