@@ -14,12 +14,6 @@ state, as the code reads
   (`firmware_update.py:215`, 232).  Needs the instrument's exact answers.
 - hp_8560e_flatness `measure()`: the peak is checked against the
   reference level only after RF is on (537).
-- analog_discovery_3:
-  - `start_scan_drive()` (706-747) cleans up only after `drive.check()`
-    fails; a `DwfError` or Ctrl-C before the trigger leaves W1, W2 and
-    the clock driven.
-  - `open()` (548-555): a failure after `dwf.open()` leaves the handle
-    open.
 - hp_8560e:
   - `measure-phase-noise` (2178-2271) has no `_preset_after()`: the
     analyzer is left at manual attenuation, 0 dB included, also after an

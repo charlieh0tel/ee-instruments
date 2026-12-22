@@ -133,7 +133,7 @@ import argparse
 import math
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
@@ -547,8 +547,14 @@ class AnalogDiscovery3:
         self._handle = self.dwf.open(self.device.index)
         self._inputs = {}
         self._wavegens_reset = set()
-        self.dwf.apply("FDwfDeviceAutoConfigureSet", self._handle, 0)
-        self.dwf.apply("FDwfDeviceParamSet", self._handle, PARAM_ON_CLOSE, ON_CLOSE_RUN)
+        try:
+            self.dwf.apply("FDwfDeviceAutoConfigureSet", self._handle, 0)
+            self.dwf.apply(
+                "FDwfDeviceParamSet", self._handle, PARAM_ON_CLOSE, ON_CLOSE_RUN
+            )
+        except BaseException:
+            self.close()
+            raise
         return self
 
     @property
@@ -659,7 +665,8 @@ class AnalogDiscovery3:
         ValueError, before anything is sent, for a line the device lacks,
         no scans or no frequency, a rate the clock cannot make, or a sine
         the wavegen cannot; and, after stopping the drive, for a sine
-        period more than MAX_MISMATCH from its scans."""
+        period more than MAX_MISMATCH from its scans.  Anything raised
+        once an output is armed stops the drive first."""
         if clock_pin not in DIO_LINES:
             raise ValueError(f"DIO{clock_pin}: not DIO0 to DIO{DIO_LINES[-1]}")
         if not scans_per_period >= 1:
@@ -697,6 +704,34 @@ class AnalogDiscovery3:
         for wavegen, sine, _ in sines:
             wavegen.check_waveform(sine)
         self.stop_scan_drive()
+        try:
+            drive = self._arm_scan_drive(
+                sines,
+                clock_pin=clock_pin,
+                division=division,
+                scan_hz=scan_hz,
+                scans_per_period=scans_per_period,
+            )
+            drive.check()
+            dwf.apply("FDwfDeviceTriggerPC", handle)
+        except BaseException:
+            # Armed outputs would stay driven, and run on after the close.
+            self.stop_scan_drive()
+            raise
+        return drive
+
+    def _arm_scan_drive(
+        self,
+        sines: Sequence[tuple["Wavegen", function_generator.Waveform, float]],
+        *,
+        clock_pin: int,
+        division: ClockDivision,
+        scan_hz: float,
+        scans_per_period: int,
+    ) -> ScanDrive:
+        """Set W1, W2 and the clock to start on the PC trigger; the drive,
+        with the sine's frequency as the device has it."""
+        handle, dwf = self.handle, self.dwf
         for wavegen, sine, phase in sines:
             wavegen.set_waveform(sine)
             index = wavegen.channel - 1
@@ -715,7 +750,7 @@ class AnalogDiscovery3:
         dwf.apply("FDwfDigitalOutCounterInitSet", handle, clock_pin, 1, division.high)
         dwf.apply("FDwfDigitalOutTriggerSourceSet", handle, TRIGGER_SOURCE_PC)
         dwf.apply("FDwfDigitalOutConfigure", handle, 1)
-        drive = ScanDrive(
+        return ScanDrive(
             sine_hz=dwf.double(
                 "FDwfAnalogOutNodeFrequencyGet",
                 handle,
@@ -726,13 +761,6 @@ class AnalogDiscovery3:
             division=division,
             scans_per_period=scans_per_period,
         )
-        try:
-            drive.check()
-        except ValueError:
-            self.stop_scan_drive()
-            raise
-        dwf.apply("FDwfDeviceTriggerPC", handle)
-        return drive
 
     def stop_scan_drive(self) -> None:
         """Stop and reset W1 and W2, each by its own configure, then the
