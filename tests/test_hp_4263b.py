@@ -18,6 +18,7 @@ from ee_instruments.hp_4263b import (
     COLLECT,
     EEPROM_ADDRESS,
     EEPROM_BYTES,
+    EEPROM_SERIAL,
     EEPROM_STEP_PER_WORD,
     HP4263B,
     LOAD_REFERENCE_MAX_OHM,
@@ -1507,6 +1508,10 @@ def test_enable_option_002_writes_only_the_word_that_changes() -> None:
     assert instrument.set_option(option="002", enabled=True) == [0x2C]
     assert sent(resource, start) == [
         "*IDN?",
+        f":TEST:MEM:ADDR {word_address(6)}",
+        *[":TEST:MEM:WORD?"] * 5,
+        f":TEST:MEM:ADDR {word_address(0x2A)}",
+        *[":TEST:MEM:WORD?"] * 2,
         f":TEST:MEM:ADDR {word_address(0x2A)}",
         *[":TEST:MEM:WORD?"] * 2,
         f":TEST:MEM:ADDR {word_address(0x2C)}",
@@ -1567,6 +1572,51 @@ def test_set_option_refuses_another_option_before_sending() -> None:
     with pytest.raises(ValueError, match="option '003'"):
         instrument.set_option(option="003", enabled=True)
     assert resource.written[start:] == []
+
+
+def no_word_written(resource: FakeResource, start: int) -> bool:
+    return not [c for c in resource.written[start:] if c.startswith(":TEST:MEM:WORD ")]
+
+
+def test_set_option_refuses_another_firmware_before_reading() -> None:
+    resource = FakeEeprom(
+        without_options(), idn=f"HEWLETT-PACKARD,4263B,{DUMP_SERIAL},01.07"
+    )
+    instrument = HP4263B(FakeManager(resource), RESOURCE).open()
+    start = len(resource.written)
+    with pytest.raises(ValueError, match="firmware 01.07: .* 01.06 only"):
+        instrument.set_option(option="002", enabled=True)
+    assert sent(resource, start) == ["*IDN?"]
+
+
+def test_set_option_refuses_an_eeprom_of_another_serial_number() -> None:
+    image = bytearray(without_options())
+    image[EEPROM_SERIAL] = b"SG00000000"
+    instrument, resource = eeprom_meter(bytes(image))
+    start = len(resource.written)
+    with pytest.raises(ValueError, match=f"holds b'SG00000000', not {DUMP_SERIAL}"):
+        instrument.set_option(option="002", enabled=True)
+    assert no_word_written(resource, start)
+
+
+@pytest.mark.parametrize(("option", "offset"), [("001", 0x1E), ("002", 0x2A)])
+def test_set_option_refuses_a_flag_that_is_not_one(option: str, offset: int) -> None:
+    image = bytearray(without_options())
+    image[offset : offset + 4] = b"\xff" * 4
+    instrument, resource = eeprom_meter(bytes(image))
+    start = len(resource.written)
+    with pytest.raises(ValueError, match=f"Option {option} flag holds"):
+        instrument.set_option(option=option, enabled=True)
+    assert no_word_written(resource, start)
+
+
+def test_write_eeprom_stops_at_an_address_refused() -> None:
+    instrument, resource = eeprom_meter(without_options())
+    resource.refused.add(":TEST:MEM:ADDR")
+    start = len(resource.written)
+    with pytest.raises(ScpiError):
+        instrument.write_eeprom(offset=0x40, data=b"\xff\xfe")
+    assert no_word_written(resource, start)
 
 
 def test_write_eeprom_refuses_a_word_read_again_otherwise() -> None:

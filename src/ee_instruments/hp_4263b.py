@@ -135,7 +135,9 @@ number, and Option 002 when EEPROM_OPTION_002_FLAG holds `002` and a NUL.
 Neither is under a check word.  A meter without options holds `000` and a
 NUL, eight zero bytes, and `000` and a NUL there.  `set_option()` writes
 those fields with the serial number of `*IDN?`; it takes effect at the
-next power-on.
+next power-on.  It writes nothing unless the firmware revision is one of
+EEPROM_LAYOUT_FIRMWARE, the EEPROM's serial number field is `*IDN?`'s and
+the option's flag there is one of the two a flag can be.
 
 Credits: the option code's algorithm is Miek's (EEVblog forum, the thread
 above).  The memory commands and the procedure are those of the
@@ -238,6 +240,9 @@ EEPROM_STEP_PER_WORD = 4
 EEPROM_WORD_BYTES = 2
 EEPROM_CHUNK_WORDS = 256
 EEPROM_SERIAL = slice(6, 16)
+# The firmware revisions, as `*IDN?` answers them, whose EEPROM layout
+# this is: set_option() writes to no other.
+EEPROM_LAYOUT_FIRMWARE = ("01.06",)
 MEMORY_ADDRESS = Parameter(header=":TEST:MEM:ADDR", codec=INT)
 MEMORY_WORD = Parameter(header=":TEST:MEM:WORD", codec=INT)
 MEMORY_WORD_QUERY = MEMORY_WORD.query()
@@ -994,10 +999,11 @@ class HP4263B(ScpiInstrument):
             if value == found[start : start + EEPROM_WORD_BYTES]:
                 continue
             word = first + start // EEPROM_WORD_BYTES
+            # Apart, so that an address refused stops the word.
             self.set(
-                MEMORY_ADDRESS.command(EEPROM_ADDRESS + word * EEPROM_STEP_PER_WORD),
-                MEMORY_WORD.command(int.from_bytes(value, "big", signed=True)),
+                MEMORY_ADDRESS.command(EEPROM_ADDRESS + word * EEPROM_STEP_PER_WORD)
             )
+            self.set(MEMORY_WORD.command(int.from_bytes(value, "big", signed=True)))
             written.append(offset + start)
         # An EEPROM write is read back, as the firmware's own writes are:
         # the user exempted it from the rule that settings are not.
@@ -1022,13 +1028,40 @@ class HP4263B(ScpiInstrument):
         EEPROM, by write_eeprom() of option_fields(), the serial number
         from `*IDN?`; the offsets of the words written.  It takes effect at
         the next power-on.  Raises ValueError for another option, before
-        anything is sent, or for an `*IDN?` answer not of four fields;
-        and as write_eeprom() does."""
+        anything is sent; for an `*IDN?` answer not of four fields; and,
+        before anything is written, for a firmware revision not in
+        EEPROM_LAYOUT_FIRMWARE, an EEPROM whose serial number field is not
+        `*IDN?`'s, or an option flag there that is neither the option's nor
+        OPTION_FLAG_OFF; and as write_eeprom() does."""
         if option not in EEPROM_OPTIONS:
             raise ValueError(f"option {option!r}: one of {EEPROM_OPTIONS}")
-        serial = parse_idn(self.identity()).serial
-        offset, data = option_fields(option, enabled=enabled, serial=serial)
+        idn = parse_idn(self.identity())
+        if idn.firmware not in EEPROM_LAYOUT_FIRMWARE:
+            raise ValueError(
+                f"firmware {idn.firmware}: the EEPROM's layout is known for"
+                f" {', '.join(EEPROM_LAYOUT_FIRMWARE)} only"
+            )
+        stored = self._eeprom_bytes(EEPROM_SERIAL)
+        if stored != idn.serial.encode("ascii"):
+            raise ValueError(
+                f"the EEPROM's serial number field holds {stored!r}, not {idn.serial}"
+            )
+        offset, data = option_fields(option, enabled=enabled, serial=idn.serial)
+        flags = (OPTION_FLAG_OFF, option.encode("ascii") + b"\0")
+        flag = self._eeprom_bytes(slice(offset, offset + len(OPTION_FLAG_OFF)))
+        if flag not in flags:
+            raise ValueError(
+                f"the EEPROM's Option {option} flag holds {flag!r}, not one of {flags}"
+            )
         return self.write_eeprom(offset=offset, data=data)
+
+    def _eeprom_bytes(self, where: slice) -> bytes:
+        """The EEPROM's bytes `where`, of whole words."""
+        return self.read_eeprom(
+            words=range(
+                where.start // EEPROM_WORD_BYTES, where.stop // EEPROM_WORD_BYTES
+            )
+        )
 
     def options(self) -> tuple[str, ...]:
         """The meter's options, as `*OPT?` answers them."""

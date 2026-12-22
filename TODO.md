@@ -12,12 +12,6 @@ state, as the code reads
 
 - firmware_update: ready and verified are substring tests
   (`firmware_update.py:215`, 232).  Needs the instrument's exact answers.
-- hp_4263b `enable-option`, `disable-option` (`hp_4263b.py:1020`,
-  `write_eeprom()` at 968): the EEPROM is written without a check of the
-  firmware revision, of the EEPROM's own serial number field against
-  `*IDN?`, or that the words replaced hold a known option flag.  The
-  layout is firmware 1.06's.  The address and the word go in one `set()`
-  with one error check (997-1000).
 - hp_8560e_flatness `measure()`: the peak is checked against the
   reference level only after RF is on (537).
 - cal_rf_sensor: RF is on before the first `set_frequency()`
