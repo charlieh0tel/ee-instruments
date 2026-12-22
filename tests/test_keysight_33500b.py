@@ -173,6 +173,8 @@ def test_a_duty_cycle_is_limited_by_16_ns_and_the_ends(
         ({"amplitude": 11.0}, "amplitude"),
         ({"amplitude": 0.5e-3}, "amplitude"),
         ({"amplitude": 4.0, "offset_v": 3.5}, "offset"),
+        ({"offset_v": float("nan")}, "not finite"),
+        ({"unit": Unit.VRMS, "offset_v": float("nan")}, "not finite"),
         ({"function": Function.SQUARE, "duty_cycle_pct": 99.99}, "duty cycle"),
         (
             {"function": Function.SQUARE, "frequency_hz": 10e6, "duty_cycle_pct": 15},

@@ -7,6 +7,7 @@ anything is sent.  `set_output()` turns the output on or off, as a
 `SignalGenerator`'s does, and `output()` says which it is.
 """
 
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -141,10 +142,12 @@ class FunctionGenerator(ABC):
         """Whether the output is on."""
 
     def check_waveform(self, waveform: Waveform) -> None:
-        """Raises ValueError for a waveform outside the model's limits.  An
-        amplitude in volts RMS or dBm is left to the generator: its limits
-        depend on the waveform."""
+        """Raises ValueError for a waveform outside the model's limits, or
+        an offset that is not finite.  An amplitude in volts RMS or dBm is
+        left to the generator: its limits depend on the waveform."""
         function = waveform.function
+        if not math.isfinite(waveform.offset_v):
+            raise ValueError(f"offset {waveform.offset_v} V: not finite")
         if function not in APERIODIC and function not in self.MAX_FREQUENCY_HZ:
             raise ValueError(f"{function}: not a function of this model")
         if waveform.frequency_hz is not None:
