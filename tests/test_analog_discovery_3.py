@@ -37,7 +37,7 @@ from ee_instruments.analog_discovery_3 import (
     listed,
 )
 from ee_instruments.config import Config, ConfigError
-from ee_instruments.dwf import Dwf
+from ee_instruments.dwf import Dwf, DwfError
 from ee_instruments.function_generator import Function, Load, Unit, Waveform
 
 
@@ -886,6 +886,25 @@ def test_start_scan_drive_refuses_a_sine_off_its_scans_after_stopping() -> None:
             )
         assert fake.applied[-len(STOP_SCAN_DRIVE) :] == STOP_SCAN_DRIVE
     assert "FDwfDeviceTriggerPC" not in fake.calls
+
+
+def test_start_scan_drive_stops_what_it_armed_when_a_call_fails() -> None:
+    fake = FakeDwf(failing={"FDwfDigitalOutCounterSet"})
+    with opened(fake) as device:
+        with pytest.raises(DwfError, match="FDwfDigitalOutCounterSet"):
+            device.start_scan_drive(
+                frequency_hz=1e3, scans_per_period=100, amplitude_vpp=1.0
+            )
+        assert fake.applied[-len(STOP_SCAN_DRIVE) :] == STOP_SCAN_DRIVE
+    assert "FDwfDeviceTriggerPC" not in fake.calls
+
+
+def test_an_open_that_fails_part_way_closes_the_device() -> None:
+    fake = FakeDwf(failing={"FDwfDeviceAutoConfigureSet"})
+    with pytest.raises(DwfError, match="FDwfDeviceAutoConfigureSet"):
+        opened(fake)
+    assert fake.handles == {}
+    assert not fake.devices[0].opened
 
 
 def test_start_scan_drive_takes_a_sine_within_its_scans() -> None:

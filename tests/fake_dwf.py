@@ -138,6 +138,8 @@ class FakeDwf:
     dio_inputs: int = 0
     # FDwfAnalogOutNodeFrequencyGet answers what was set times this.
     frequency_scale: float = 1.0
+    # The APPLIED calls that fail.
+    failing: set[str] = field(default_factory=set)
 
     def __getattr__(self, name: str) -> Any:
         if name in GOTTEN:
@@ -147,6 +149,8 @@ class FakeDwf:
 
         def apply(*arguments: Any) -> int:
             self.calls.append(name)
+            if name in self.failing:
+                return self._fail(INVALID_PARAMETER0, f"{name} failed\n")
             self.applied.append((name, tuple(map(plain, arguments))))
             return 1
 
