@@ -22,11 +22,8 @@ state, as the code reads
   `*IDN?`, or that the words replaced hold a known option flag.  The
   layout is firmware 1.06's.  The address and the word go in one `set()`
   with one error check (997-1000).
-- hp_8560e_flatness `measure()` (`hp_8560e_flatness.py:455-476`, 521)
-  and cal_rf_sensor (`cal_rf_sensor.py:60-69`, 111-129): the sensor's
-  `max_dBm` is not checked before RF reaches it; measure_power does
-  (`measure_power.py:110`).  The peak is checked against the reference
-  level only after RF is on (537).
+- hp_8560e_flatness `measure()`: the peak is checked against the
+  reference level only after RF is on (537).
 - cal_rf_sensor: RF is on before the first `set_frequency()`
   (187-193); the `finally` that turns RF off starts after the reset and
   preset (233-238); an empty plan exits 0.

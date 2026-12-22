@@ -197,6 +197,13 @@ def test_a_level_outside_the_sensors_range_is_refused(levels: list[float]) -> No
     _check_levels(a_sensor(levels_dBm=[-30.0, 20.0]))
 
 
+def test_power_ref_above_the_sensors_maximum_is_refused() -> None:
+    low = {"min_dBm": -65.0, "max_dBm": -20.0, "levels_dBm": [-25.0]}
+    with pytest.raises(ValueError, match="POWER REF through 0 dB, 0 dBm, is above"):
+        _check_levels(a_sensor(**low))
+    _check_levels(a_sensor(**low, reference_pad_dB=30.0))
+
+
 def test_main_refuses_such_a_level_before_anything_is_opened(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

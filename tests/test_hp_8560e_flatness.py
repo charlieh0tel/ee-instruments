@@ -1,3 +1,4 @@
+import dataclasses
 import logging
 import re
 import time
@@ -595,7 +596,9 @@ def test_measure_sweeps_each_frequency_and_reads_the_meter(
 
     monkeypatch.setattr(generator, "set_output", output)
     reported: list[Reading] = []
-    measured = measure(analyzer, generator, Meter(), report=reported.append)
+    measured = measure(
+        analyzer, generator, Meter(), sensor=FLAT_SENSOR, report=reported.append
+    )
     (sent,) = sent_by_output_on
     assert "AT 10DB;" in sent[sent.index("IP;") :]
     assert measured == reported
@@ -629,7 +632,21 @@ def test_measure_refuses_a_generator_short_of_the_frequencies() -> None:
     sent = len(resource.written)
     generator = ShortGenerator()
     with pytest.raises(ValueError, match="2560 MHz, not 2575, 2610"):
-        measure(analyzer, generator, Meter())
+        measure(analyzer, generator, Meter(), sensor=FLAT_SENSOR)
+    assert len(resource.written) == sent
+    assert generator.calls == []
+
+
+def test_measure_refuses_a_level_above_the_sensor_s_maximum() -> None:
+    resource = Swept8560E()
+    analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
+    sent = len(resource.written)
+    generator = Generator()
+    sensor = dataclasses.replace(FLAT_SENSOR, max_dBm=-20.0)
+    with pytest.raises(ValueError, match="-4 dBm, is above the sensor's maximum, -20"):
+        measure(analyzer, generator, Meter(), sensor=sensor)
+    with pytest.raises(ValueError, match="nan dBm, is above"):
+        measure(analyzer, generator, Meter(), sensor=sensor, power_dBm=float("nan"))
     assert len(resource.written) == sent
     assert generator.calls == []
 
@@ -642,7 +659,13 @@ def test_measure_refuses_a_peak_above_the_reference_level(
     analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
     generator = Generator()
     with pytest.raises(ValueError, match="above the reference level"):
-        measure(analyzer, generator, Meter(), reference_level_dBm=-12.0)
+        measure(
+            analyzer,
+            generator,
+            Meter(),
+            sensor=FLAT_SENSOR,
+            reference_level_dBm=-12.0,
+        )
     assert generator.calls[-1] == ("output", False)
 
 

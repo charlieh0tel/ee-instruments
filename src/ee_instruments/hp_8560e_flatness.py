@@ -23,8 +23,9 @@ clamped to 0 to 4095 (`corrected_dac()`, which logs a clamp).
 
 `measure()`: a signal generator into a power splitter, one arm to a power
 sensor on a 436A, the other to the analyzer's input.  It checks the
-generator, the levels and the sweeps first; presets the analyzer and the
-generator, whose output the preset turns off; zeroes the meter; turns the
+generator, the level against it and the sensor's maximum, and the sweeps
+first; presets the analyzer and the generator, whose output the preset
+turns off; zeroes the meter; turns the
 output on at the generator's level; then at each frequency sets the
 generator, waits `SETTLE_S`, sweeps `SPAN_HZ` about it with 10 dB of
 attenuation, a `RESOLUTION_BANDWIDTH_HZ` resolution bandwidth and the
@@ -71,7 +72,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ee_instruments import csv_comments
-from ee_instruments.rf_sensor import SensorInfo, corrected_dBm
+from ee_instruments.rf_sensor import SensorInfo, check_power, corrected_dBm
 from ee_instruments.signal_generator import SignalGenerator
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
@@ -452,11 +453,14 @@ def check(
     analyzer: SpectrumAnalyzer,
     generator: SignalGenerator,
     *,
+    sensor: SensorInfo,
     power_dBm: float,
     reference_level_dBm: float,
 ) -> None:
     """Raises ValueError for a frequency or a level the generator cannot
-    make, or a sweep the analyzer cannot.  Nothing is sent."""
+    make, a level above the sensor's maximum (the splitter's loss is not
+    counted), or a sweep the analyzer cannot.  Nothing is sent."""
+    check_power(sensor, power_dBm, "the generator's level")
     low_hz, high_hz = generator.FREQUENCY_RANGE_HZ
     if beyond := [f for f in FREQUENCIES_HZ if not low_hz <= f <= high_hz]:
         raise ValueError(
@@ -491,6 +495,7 @@ def measure(
     generator: SignalGenerator,
     meter: PowerMeter,
     *,
+    sensor: SensorInfo,
     power_dBm: float = POWER_DBM,
     reference_level_dBm: float = REFERENCE_LEVEL_DBM,
     report: Callable[[Reading], None] | None = None,
@@ -505,6 +510,7 @@ def measure(
     check(
         analyzer,
         generator,
+        sensor=sensor,
         power_dBm=power_dBm,
         reference_level_dBm=reference_level_dBm,
     )
