@@ -67,6 +67,49 @@ def phase_noise_run(monkeypatch: pytest.MonkeyPatch, path: Path, *options: str) 
     )
 
 
+RUN_OFFSETS = ("--carrier", "300M", "--min-offset", "1k", "--max-offset", "100k")
+
+
+def test_measure_phase_noise_presets_the_analyzer_after(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = phase_noise_cli(monkeypatch, str(tmp_path / "run.json"), *RUN_OFFSETS)
+    assert preset_last(resource.written)
+
+
+def test_measure_phase_noise_presets_the_analyzer_after_a_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def interrupted(*args: object, **kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(phase_noise, "find_carrier", interrupted)
+    resource, file = FakeSource(), tmp_path / "run.json"
+    with pytest.raises(KeyboardInterrupt):
+        phase_noise_cli(monkeypatch, str(file), *RUN_OFFSETS, resource=resource)
+    assert preset_last(resource.written)
+    assert not file.exists()
+
+
+def test_measure_phase_noise_leaves_the_analyzer_as_it_was_for_settings_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = FakeSource()
+    with pytest.raises(ValueError):
+        phase_noise_cli(
+            monkeypatch,
+            str(tmp_path / "run.json"),
+            "--carrier",
+            "300M",
+            "--min-offset",
+            "100k",
+            "--max-offset",
+            "1k",
+            resource=resource,
+        )
+    assert "IP;" not in resource.written
+
+
 def measure_floor(
     monkeypatch: pytest.MonkeyPatch,
     run_path: Path,

@@ -68,7 +68,8 @@ swept with a thirtieth of its first offset, and the specified
 noise sidebands and displayed average noise of the calibration guide,
 08560-90171, chapter 2 (pp. 67 and 74), which depend on the serial number's
 prefix.  The figures are those of an analyzer without Option 103.  With
-`--cross-check` it reads the noise marker in each decade too.  It warns on
+`--cross-check` it reads the noise marker in each decade too.  The
+analyzer is preset after, as after `measure-danl`.  It warns on
 stderr of a run at an attenuation other than 0 dB, which raises the
 analyzer's own noise against the carrier by the attenuation.  The decades
 swept with the digital filters, to 10 kHz of offset, are swept 8 times each
@@ -2195,7 +2196,8 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         cross_check=args.cross_check,
     )
     identity, firmware = analyzer.identity(), analyzer.firmware_revision()
-    measurement = phase_noise.measure(
+    # Before the block that presets: settings refused change nothing.
+    phase_noise.check(
         analyzer,
         noise,
         carrier_hz=settings.carrier_hz,
@@ -2204,8 +2206,19 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         points_per_decade=settings.points_per_decade,
         carrier_offscreen_dB=settings.carrier_offscreen_dB,
         attenuation_dB=settings.attenuation_dB,
-        cross_check_marker=settings.cross_check,
     )
+    with _preset_after(analyzer):
+        measurement = phase_noise.measure(
+            analyzer,
+            noise,
+            carrier_hz=settings.carrier_hz,
+            min_offset_hz=settings.min_offset_hz,
+            max_offset_hz=settings.max_offset_hz,
+            points_per_decade=settings.points_per_decade,
+            carrier_offscreen_dB=settings.carrier_offscreen_dB,
+            attenuation_dB=settings.attenuation_dB,
+            cross_check_marker=settings.cross_check,
+        )
     carrier = measurement.carrier
     print(
         f"carrier {carrier.frequency_hz:.1f} Hz {carrier.level_dBm} dBm,"
