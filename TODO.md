@@ -10,12 +10,8 @@ turns on what the instrument does.
 ### 1. Safety: can leave an instrument or a device under test in a bad
 state, as the code reads
 
-- firmware_update (`firmware_update.py:190-201`): with calibration
-  security unlocked, only `UpdateError` locks it again; Ctrl-C, a timeout
-  or a `ValueError` (line 221) leaves it unlocked, with no
-  `DIAG:UPD:STOP`.  The module docstring says otherwise.  A timeout of
-  `DIAG:UPD:FIRM:PROG?` (237) ends the host side with no `DIAG:UPD:REB`.
-  Ready and verified are substring tests (215, 232).
+- firmware_update: ready and verified are substring tests
+  (`firmware_update.py:215`, 232).  Needs the instrument's exact answers.
 - hp_4263b `enable-option`, `disable-option` (`hp_4263b.py:1020`,
   `write_eeprom()` at 968): the EEPROM is written without a check of the
   firmware revision, of the EEPROM's own serial number field against

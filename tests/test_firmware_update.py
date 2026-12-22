@@ -5,7 +5,9 @@ from collections import deque
 from pathlib import Path
 
 import pytest
+import pyvisa
 from fake_scpi import FakeManager, FakeResource
+from pyvisa.constants import StatusCode
 
 from ee_instruments import firmware_update
 from ee_instruments.firmware_update import (
@@ -166,6 +168,89 @@ def test_an_update_abandoned_before_the_unpack_locks_again() -> None:
     with pytest.raises(UpdateError, match="cannot be updated"):
         instrument.update(parse_update(upd()), progress=print, code="AT33")
     assert resource.written[-2:] == ["CAL:SEC:STAT ON, AT33", "SYST:ERR?"]
+
+
+class Interrupted(FakeResource):
+    """Raises `error` when the image is sent."""
+
+    error: BaseException = KeyboardInterrupt()
+
+    def write_raw(self, message: bytes) -> int:
+        super().write_raw(message)
+        if len(self.written_raw) == 2:
+            raise self.error
+        return len(message)
+
+
+@pytest.mark.parametrize(
+    "error", [KeyboardInterrupt(), TimeoutError("link"), ValueError("bad")]
+)
+def test_anything_raised_before_the_unpack_stops_and_locks_again(
+    error: BaseException,
+) -> None:
+    resource = Interrupted()
+    resource.error = error
+    ready(resource)
+    resource.answers["CAL:SEC:STAT?"] = "1"
+    instrument = opened(resource)
+    with pytest.raises(type(error)):
+        instrument.update(parse_update(upd()), progress=print, code="AT33")
+    assert resource.written[-3:] == [
+        "DIAG:UPD:STOP",
+        "CAL:SEC:STAT ON, AT33",
+        "SYST:ERR?",
+    ]
+
+
+def test_a_space_answer_that_is_no_number_stops_the_update() -> None:
+    resource = ready(FakeResource())
+    resource.answers[SPACE_QUERY] = "lots"
+    instrument = opened(resource)
+    with pytest.raises(ValueError, match="lots"):
+        instrument.update(parse_update(upd()), progress=print)
+    assert resource.written[-1] == "DIAG:UPD:STOP"
+
+
+class Dead(Interrupted):
+    """Takes nothing more once the image's send has failed."""
+
+    def write(self, message: str) -> int:
+        if len(self.written_raw) == 2:
+            raise pyvisa.errors.VisaIOError(StatusCode.error_io)
+        return super().write(message)
+
+
+def test_a_stop_and_a_lock_that_cannot_be_sent_are_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    resource = Dead()
+    resource.error = TimeoutError("link")
+    ready(resource)
+    resource.answers["CAL:SEC:STAT?"] = "1"
+    instrument = opened(resource)
+    with pytest.raises(TimeoutError, match="link"):
+        instrument.update(parse_update(upd()), progress=print, code="AT33")
+    assert "DIAG:UPD:STOP not sent" in caplog.text
+    assert "calibration security on not sent" in caplog.text
+
+
+class Slow(FakeResource):
+    """Does not answer the second progress query."""
+
+    def _write(self, message: str) -> None:
+        super()._write(message)
+        if self.written.count("DIAG:UPD:FIRM:PROG?") == 2 and message.endswith("PROG?"):
+            self.output.clear()
+
+
+def test_a_progress_query_not_answered_is_asked_again() -> None:
+    resource = ready(Slow())
+    instrument = opened(resource)
+    told: list[str] = []
+    instrument.update(parse_update(upd()), progress=told.append, sleep=lambda s: None)
+    assert told[-1] == "Done, 100"
+    assert resource.written.count("DIAG:UPD:FIRM:PROG?") == len(STAGES)
+    assert resource.written[-1] == "DIAG:UPD:REB"
 
 
 def test_an_update_failed_once_unpacked_leaves_the_lock() -> None:

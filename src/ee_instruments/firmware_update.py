@@ -16,7 +16,9 @@ Connect`, Keysight.FirmwareUpdate.dll 1.0.31), read from its code:
    and a percentage, or an error and its code.
 6. `DIAG:UPD:REB`, which restarts the instrument on the new firmware.
 
-A failure before step 4 sends `DIAG:UPD:STOP`.  An instrument whose
+Anything raised before step 4, Ctrl-C included, sends `DIAG:UPD:STOP`.
+A `DIAG:UPD:FIRM:PROG?` not answered in time is asked again, until
+`UPDATE_LIMIT_S`.  An instrument whose
 `DIAG:UPD:DIR?` names a temporary directory takes the files by FTP, which
 is not done here.
 
@@ -27,7 +29,8 @@ then the image, gzipped.
 An instrument whose calibration security is on (`CAL:SEC:STAT?` answers
 1) is unlocked first with its code (`CAL:SEC:STAT OFF, CODE`) and locked
 again (`CAL:SEC:STAT ON, CODE`) once the update is done, before the
-restart, or once it is abandoned before the image is unpacked.
+restart, or once it is abandoned before the image is unpacked, whatever
+abandons it.  A stop or a lock that cannot be sent then is logged.
 
 # Testing
 
@@ -39,6 +42,7 @@ import argparse
 import base64
 import gzip
 import hashlib
+import logging
 import struct
 import sys
 import time
@@ -47,9 +51,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import pyvisa
+
 from ee_instruments import cli
 from ee_instruments.idn import parse_idn
 from ee_instruments.scpi import BOOL, ScpiInstrument, definite_block
+
+logger = logging.getLogger(__name__)
 
 # The length of a .upd file's description.
 DESCRIPTION_LENGTH = struct.Struct("<Q")
@@ -141,10 +149,31 @@ class UnpackedError(UpdateError):
 class Updatable(ScpiInstrument):
     """A Keysight instrument, to update."""
 
-    def _stop(self, reason: str) -> UpdateError:
-        """Abandon the update, before the image is unpacked."""
-        self.write("DIAG:UPD:STOP")
+    def _refused(self, reason: str) -> UpdateError:
         return UpdateError(f"{self.resource_name}: {reason}")
+
+    def _abandon(self, *, code: str | None) -> None:
+        """Stop the update, before the image is unpacked, and turn
+        calibration security on again with `code`, if one is given.  What
+        cannot be sent is logged, so the error that abandons the update is
+        the one raised."""
+        steps: list[tuple[str, Callable[[], object]]] = [
+            ("DIAG:UPD:STOP", lambda: self.write("DIAG:UPD:STOP"))
+        ]
+        if code is not None:
+            steps.append(
+                ("calibration security on", lambda: self._secure(on=True, code=code))
+            )
+        for name, step in steps:
+            try:
+                step()
+            except (
+                pyvisa.errors.VisaIOError,
+                OSError,
+                TimeoutError,
+                UpdateError,
+            ) as error:
+                logger.error("%s: %s not sent: %s", self.resource_name, name, error)
 
     def _download(self, name: str, data: bytes) -> None:
         """A file to INT:\\, checked by the error queue."""
@@ -153,7 +182,7 @@ class Updatable(ScpiInstrument):
             self.write_bytes(b"MMEM:DOWN:DATA " + definite_block(data) + b"\n")
             errors = self.errors()
         if errors:
-            raise self._stop(f"{name} refused: {'; '.join(errors)}")
+            raise self._refused(f"{name} refused: {'; '.join(errors)}")
 
     def _secure(self, *, on: bool, code: str) -> None:
         """Calibration security on or off, with its code.  Raises
@@ -177,53 +206,60 @@ class Updatable(ScpiInstrument):
     ) -> None:
         """Update the instrument from `update`, telling `progress` each
         stage, and restart it; one whose calibration security is on is
-        unlocked with `code` and locked again.  Raises ValueError, with
-        nothing sent, for a model the update is not for and for a locked
-        instrument without a code, and UpdateError for one that refuses or
-        fails it."""
+        unlocked with `code` and locked again.  Anything raised before
+        the image is unpacked, KeyboardInterrupt included, stops the update
+        and locks it again.  Raises ValueError, with nothing sent, for a
+        model the update is not for and for a locked instrument without a
+        code, and UpdateError for one that refuses or fails it."""
         instrument = parse_idn(self.identity()).model
         if instrument not in update.models:
             raise ValueError(f"{instrument}: not one of {', '.join(update.models)}")
         locked = BOOL.parse(self.query(SECURITY_QUERY))
         if locked and code is None:
             raise ValueError(f"{instrument}: calibration security on; give its code")
-        if locked and code is not None:
+        # The code, of an instrument that was locked.
+        lock = code if locked else None
+        if lock is not None:
             progress("unlocking")
-            self._secure(on=False, code=code)
-            try:
-                self._update(update, progress=progress, sleep=sleep, clock=clock)
-            except UnpackedError:
-                raise
-            except UpdateError:
-                self._secure(on=True, code=code)
-                raise
+            self._secure(on=False, code=lock)
+        try:
+            directory = self._copy(update, progress=progress)
+        except BaseException:
+            self._abandon(code=lock)
+            raise
+        self._program(directory, progress=progress, sleep=sleep, clock=clock)
+        if lock is not None:
             progress("locking")
-            self._secure(on=True, code=code)
-        else:
-            self._update(update, progress=progress, sleep=sleep, clock=clock)
+            self._secure(on=True, code=lock)
         self.write("DIAG:UPD:REB")
 
-    def _update(
+    def _copy(self, update: Update, *, progress: Callable[[str], None]) -> str:
+        """Start the update and copy its files; where they went.  Nothing
+        is unpacked."""
+        if READY not in self.query("DIAG:UPD:START?"):
+            raise self._refused("cannot be updated now; power cycle it")
+        directory = self.query("DIAG:UPD:DIR?").strip().strip('"')
+        if FTP_DIRECTORY in directory.lower():
+            raise self._refused(f"takes the files by FTP, to {directory}")
+        needed = len(update.description) + len(update.image)
+        free = int(self.query(f'DIAG:UPD:FSPace? "{directory}"'))
+        if free < needed:
+            raise self._refused(f"{free} bytes free in {directory}; {needed} needed")
+        progress("copying")
+        self._download(DESCRIPTION_FILE, update.description)
+        self._download(IMAGE_FILE, update.image)
+        return directory
+
+    def _program(
         self,
-        update: Update,
+        directory: str,
         *,
         progress: Callable[[str], None],
         sleep: Callable[[float], None],
         clock: Callable[[], float],
     ) -> None:
-        """Everything but the restart."""
-        if READY not in self.query("DIAG:UPD:START?"):
-            raise self._stop("cannot be updated now; power cycle it")
-        directory = self.query("DIAG:UPD:DIR?").strip().strip('"')
-        if FTP_DIRECTORY in directory.lower():
-            raise self._stop(f"takes the files by FTP, to {directory}")
-        needed = len(update.description) + len(update.image)
-        free = int(self.query(f'DIAG:UPD:FSPace? "{directory}"'))
-        if free < needed:
-            raise self._stop(f"{free} bytes free in {directory}; {needed} needed")
-        progress("copying")
-        self._download(DESCRIPTION_FILE, update.description)
-        self._download(IMAGE_FILE, update.image)
+        """Unpack the image in `directory` and program it; everything but
+        the restart."""
         progress("unpacking")
         self.write(f'DIAG:UPD:NKBIN "{directory}{IMAGE_FILE}"')
         sleep(UNPACK_WAIT_S)
@@ -234,7 +270,14 @@ class Updatable(ScpiInstrument):
         progress("verified")
         deadline = clock() + UPDATE_LIMIT_S
         last = ""
-        while (answer := self.query("DIAG:UPD:FIRM:PROG?").strip()) != DONE:
+        while True:
+            try:
+                answer = self.query("DIAG:UPD:FIRM:PROG?").strip()
+            except TimeoutError:
+                # Not answered while it programs: asked again.
+                answer = last
+            if answer == DONE:
+                break
             stage = answer.split(",", 1)[0]
             if FAILED in stage.lower():
                 self.write("DIAG:UPD:STOP")
