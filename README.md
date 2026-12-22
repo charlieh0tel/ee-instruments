@@ -728,8 +728,9 @@ trigger window is derived, what was verified on the scope) and
     `8560E_SN<serial>_<yyyymmdd>_flatness_before_eerom.bin`,
     `_flatness_readings.csv`, `_flatness_table.csv`,
     `_flatness_eerom.bin` and `_flatness_diff.csv`.  It writes nothing to
-    the analyzer and over no file.  The image is not loaded by any
-    command here:
+    the analyzer and over no file.  A generator level (`--power`) above
+    the sensor's `max_dBm` is refused, the splitter's loss not counted.
+    The image is not loaded by any command here:
     `uv run hp_8560e measure-flatness --siggen rssmb100a --sensor rf_sensors/sensors/8482A_SN2652A12432.toml --splitter 0`
   - `reduce-flatness READINGS DUMP --sensor FILE` computes the table,
     image and diff again from saved readings and a dump, without the
@@ -778,8 +779,9 @@ trigger window is derived, what was verified on the scope) and
 - **cal_rf_sensor** -- calibrates a sensor on the 436A against a
   generator, and writes the readings (CSV) and the run's settings (TOML)
   to `rf_sensors/runs/`, named by the sensor, generator and day; it
-  refuses to run if either file is there.  Set CAL ADJ first, as the
-  sensor's label says.
+  refuses to run if either file is there, a level is outside the
+  sensor's range, or POWER REF less the sensor's `reference_pad_dB` is
+  above its `max_dBm`.  Set CAL ADJ first, as the sensor's label says.
   Not run since the 436A and 8662A drivers moved to pyvisa:
   `uv run cal_rf_sensor --sensor rf_sensors/sensors/<file>.toml --siggen NAME`
 - **measure_power** -- measures a signal with the 436A and a sensor,

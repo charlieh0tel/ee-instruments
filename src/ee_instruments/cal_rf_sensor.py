@@ -35,9 +35,11 @@ from ee_instruments.hp_436a import (
     Range,
 )
 from ee_instruments.rf_sensor import (
+    POWER_REF_DBM,
     RF_SENSORS,
     CalPoint,
     SensorInfo,
+    check_power,
     corrected_dBm,
     expected_reference_dBm,
     load_sensor,
@@ -59,7 +61,12 @@ Row = dict[str, float]
 
 def _check_levels(sensor_info: SensorInfo) -> None:
     """Raises ValueError if a level the run would set is outside the
-    sensor's range."""
+    sensor's range, or POWER REF through the sensor's pad is above it."""
+    check_power(
+        sensor_info,
+        POWER_REF_DBM - sensor_info.reference_pad_dB,
+        f"POWER REF through {sensor_info.reference_pad_dB:g} dB",
+    )
     low, high = sensor_info.min_dBm, sensor_info.max_dBm
     if beyond := [
         level for level in sensor_info.levels_dBm if not low <= level <= high

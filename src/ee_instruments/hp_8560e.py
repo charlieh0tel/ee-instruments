@@ -2652,6 +2652,7 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
     hp_8560e_flatness.check(
         analyzer,
         args.generator,
+        sensor=args.sensor_info,
         power_dBm=args.power,
         reference_level_dBm=args.reference_level,
     )
@@ -2674,6 +2675,7 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
             analyzer,
             generator,
             meter,
+            sensor=args.sensor_info,
             power_dBm=args.power,
             reference_level_dBm=args.reference_level,
             report=_print_reading,

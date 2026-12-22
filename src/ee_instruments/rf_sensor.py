@@ -157,6 +157,16 @@ def corrected_dBm(measured_dBm: float, cf_percent: float) -> float:
     return measured_dBm - 10 * math.log10(cf_percent / PERCENT)
 
 
+def check_power(sensor_info: SensorInfo, power_dBm: float, what: str) -> None:
+    """Raises ValueError for a power above the sensor's maximum, or NaN;
+    `what` names it."""
+    if not power_dBm <= sensor_info.max_dBm:
+        raise ValueError(
+            f"{what}, {power_dBm:g} dBm, is above the sensor's maximum,"
+            f" {sensor_info.max_dBm:g} dBm"
+        )
+
+
 def expected_reference_dBm(sensor_info: SensorInfo) -> float | None:
     """What the meter reads on POWER REF, with its cal factor at 100%, after
     CAL ADJ was set with the dial at the label's REF CF; None if the REF CF
