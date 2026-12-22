@@ -335,8 +335,10 @@ help says.
   copied by `MMEM:DOWN`, unpacked by `DIAG:UPD:NKBIN`, progress polled,
   then a restart.  The image's MD5 and the model are checked before
   anything is sent.  `--code CODE` unlocks a locked instrument's
-  calibration security first and locks it again before the restart.  An
-  instrument that takes the files by FTP is refused:
+  calibration security first and locks it again before the restart.
+  Anything that ends the update before the unpack, Ctrl-C included, stops
+  it (`DIAG:UPD:STOP`) and locks the instrument again.  An instrument
+  that takes the files by FTP is refused:
   `uv run firmware_update --resource TCPIP::generator.example::5025::SOCKET
   33500.upd`
 
