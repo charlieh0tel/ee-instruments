@@ -72,13 +72,18 @@ class Config:
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Config":
-        """The file at `path`, by default `default_path()`; none there is a
-        file with no settings.  Raises ConfigError if it is not TOML."""
+        """The file at `path`, by default `default_path()`; no file at the
+        default is a file with no settings.  Raises ConfigError if a `path`
+        given is not there, or the file is not TOML."""
+        given = path is not None
         if path is None:
             path = default_path()
         try:
             text = path.read_text(encoding="utf-8")
         except FileNotFoundError:
+            if given:
+                # The message says it all: no cause for cli.run() to add.
+                raise ConfigError(f"{path}: no such file") from None
             return cls(path, {}, found=False)
         try:
             tables = tomllib.loads(text)

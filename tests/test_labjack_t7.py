@@ -448,10 +448,11 @@ def test_from_settings_without_an_address_is_refused(
     with pytest.raises(ConfigError) as raised:
         from_settings(settings=Config.load(path))
     assert str(raised.value) == f"no [labjack_t7] host or serial in {path}"
-    none = tmp_path / "none.toml"
     with pytest.raises(ConfigError) as raised:
-        from_settings(settings=Config.load(none))
-    assert str(raised.value) == f"no [labjack_t7] host or serial: {none} does not exist"
+        from_settings(settings=Config.load())
+    assert str(raised.value) == (
+        f"no [labjack_t7] host or serial: {config.default_path()} does not exist"
+    )
     assert hosts == []
 
 

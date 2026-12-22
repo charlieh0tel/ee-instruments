@@ -129,9 +129,6 @@ hardware)
   the RBW read back (1775-1813).
 - danl: a frequency moved clear of a harmonic can leave the range asked
   for (304-316); the file does not record a retry's move (515-548).
-- config (`config.py:79-82`): a `--config FILE` that does not exist is
-  a file with no settings, so hp_4263b measures with no fixture check
-  and analog_discovery_3 takes the only device.
 - labjack_t7 `stream` (`labjack_t7.py:1107`): the CSV header has the
   scan rate asked for, not the device's (50001 against 50251 in
   docs/testing), and no negative channel (938).

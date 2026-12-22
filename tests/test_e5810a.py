@@ -266,8 +266,8 @@ def test_the_default_host_is_the_settings(
 
 
 def test_without_a_host_or_its_setting_nothing_is_fetched(
-    gateway: FakeGateway, tmp_path: Path
+    gateway: FakeGateway,
 ) -> None:
     with pytest.raises(ConfigError, match=r"^no \[e5810a\] host: .* does not exist$"):
-        main(["--config", str(tmp_path / "none.toml"), "list"])
+        main(["list"])
     assert gateway.requests == []

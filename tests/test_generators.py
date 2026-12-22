@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 
 from ee_instruments import generators
@@ -24,9 +22,9 @@ def test_each_name_is_its_generator_at_its_settings_resource(
     assert siggen.resource_name == site_settings.resource(section)
 
 
-def test_a_generator_the_settings_lack_is_refused(tmp_path: Path) -> None:
+def test_a_generator_the_settings_lack_is_refused() -> None:
     with pytest.raises(ConfigError, match=r"no \[rs_smb100a\] resource"):
-        generators.generator(generators.RS_SMB100A, Config.load(tmp_path / "x"))
+        generators.generator(generators.RS_SMB100A, Config.load())
 
 
 def test_an_unknown_name_is_refused(site_settings: Config) -> None:

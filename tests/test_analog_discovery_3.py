@@ -134,15 +134,15 @@ def test_a_serial_given_replaces_the_settings(tmp_path: Path) -> None:
 def test_without_a_serial_from_settings_opens_the_only_one(
     tmp_path: Path, table: str | None
 ) -> None:
-    path = tmp_path / "none.toml" if table is None else ad3_settings(tmp_path, table)
+    path = None if table is None else ad3_settings(tmp_path, table)
     fake = FakeDwf()
     with from_settings(settings=Config.load(path), dwf=Dwf(fake)):
         assert fake.devices[0].opened
 
 
-def test_without_a_serial_from_settings_refuses_more_than_one(tmp_path: Path) -> None:
+def test_without_a_serial_from_settings_refuses_more_than_one() -> None:
     with pytest.raises(ValueError, match="A, B: give --serial"):
-        from_settings(settings=Config.load(tmp_path / "none.toml"), dwf=Dwf(two()))
+        from_settings(settings=Config.load(), dwf=Dwf(two()))
 
 
 def test_from_settings_refuses_a_serial_not_a_string(tmp_path: Path) -> None:
