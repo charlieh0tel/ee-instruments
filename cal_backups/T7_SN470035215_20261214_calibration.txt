@@ -2,9 +2,9 @@ LabJack T7-Pro calibration constants backup
 
 Instrument:   LabJack T7-Pro, serial 470035215 (SERIAL_NUMBER), firmware
               1.0299 (FIRMWARE_VERSION), hardware 1.35 (HARDWARE_VERSION)
-Interface:    Ethernet, 10.0.1.8, Modbus TCP port 502
+Interface:    Ethernet, Modbus TCP port 502
 Read:         2026-12-14, internal flash 0x3C4000 to 0x3C40A3, by
-              `labjack_t7 --host 10.0.1.8 --serial 470035215 dump-calibration`:
+              `labjack_t7 --host HOST --serial 470035215 dump-calibration`:
               INTERNAL_FLASH_READ_POINTER set to each 52-byte chunk's address,
               then 26 registers (4 for the last) read from INTERNAL_FLASH_READ.
               Read twice; the two reads are identical.

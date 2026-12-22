@@ -2,7 +2,7 @@ HP 8560E calibration data backup
 
 Instrument:   HP8560E,002,007,UK6  (ID?); serial number 3517A01898 (SER?);
               firmware 971024 (REV?)
-Interface:    E5810 LAN/GPIB gateway 10.0.1.162, gpib0,11 (VXI-11)
+Interface:    E5810 LAN/GPIB gateway, gpib0,11 (VXI-11)
 Read:         2026-12-02T21:16:59-08:00, each value with its query, no device
               clear before (one presets the analyzer)
 Errors:       ERR? = 718 before and after every query: "BATTERY? Nonvolatile
