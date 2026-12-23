@@ -190,21 +190,25 @@ hardware)
   do: hp_436a's sensor cal factors, hp_8560e's flatness correction,
   keysight_mso's setups and masks.
 - HP 34970A.
+- A command that checks the instruments in the settings file are present:
+  each configured resource opened and identified, the ones that do not
+  answer listed.
 - ci: when the `audit-ignores` job fails, pillow has a fixed release:
   `uv lock --upgrade-package pillow`, then drop `--ignore-vuln
   GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.
 
 ## Bench
 
-- hp_8560e: flatness with the ZFRSC-42; the mixer level check at
-  103 MHz; `measure-flatness` has not run on an analyzer.  Before it,
-  the splitter's table with a 10 dB pad on the analyzer's arm:
-  `measure-splitter-arm` on each arm, then `reduce-splitter`.
+- hp_8560e: the mixer level check at 103 MHz.
+- rs_smb100a: read its level limit over frequency and set
+  `POWER_RANGE_DBM` from it; it refused +6 dBm where the driver allows
+  14.
 - labjack_t7: DAC1; the external clock.
 - tiny_gtc: `readings()` with no signal, for the timeout fix.
 - hp_8753a: the "Still to check" list of docs/testing/hp_8753a.md.
 - e5810a: an abort through the gateway.
 - hp_33120a: whether the device clear on opening ends a burst holding
   the output off.
-- firmware_update: `--usb` (PR #298); the calibration unlock.
+- firmware_update: `--usb`, the write from a drive (a 33512B finds and
+  reads the drive); the calibration unlock.
 - keysight_mso: `acquire`.
