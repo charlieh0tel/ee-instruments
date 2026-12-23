@@ -731,6 +731,11 @@ def source_commands(source: Source) -> list[str]:
     ]
 
 
+def _sweep_trigger_commands(count: int) -> list[str]:
+    """What triggers a sweep of `count` measurements, in order."""
+    return [AUTOMATIC_TRIGGER, TRIGGER_COUNT.command(count)]
+
+
 def sweep_commands(sweep: Sweep) -> list[str]:
     """What sets `sweep` and its triggers, in order: the start and stop
     before the points, which then keep them.  Raises ValueError for a value
@@ -757,8 +762,7 @@ def sweep_commands(sweep: Sweep) -> list[str]:
         parameters.start.command(sweep.start),
         parameters.stop.command(sweep.stop),
         parameters.points.command(sweep.points),
-        AUTOMATIC_TRIGGER,
-        TRIGGER_COUNT.command(sweep.count),
+        *_sweep_trigger_commands(sweep.count),
     ]
 
 
@@ -776,8 +780,7 @@ def list_sweep_commands(sweep: ListSweep) -> list[str]:
         parameters.limit.command(sweep.limit),
         parameters.mode.command(SourceMode.LIST),
         parameters.levels.command(sweep.levels),
-        AUTOMATIC_TRIGGER,
-        TRIGGER_COUNT.command(sweep.count),
+        *_sweep_trigger_commands(sweep.count),
     ]
 
 
@@ -1082,11 +1085,17 @@ class KeysightB2901A(ScpiInstrument):
     def integration(self) -> Integration:
         return Integration(nplc=None if self.get(AUTO_APERTURE) else self.get(NPLC))
 
+    def enable_measurements(self) -> None:
+        """Enable the three measurement functions, each measurement
+        answered as MEASUREMENT_SETUP has it.  Raises ScpiError if the SMU
+        queues an error."""
+        self.set(*MEASUREMENT_SETUP)
+
     def measure(self) -> Measurement:
         """A spot measurement of the voltage, the current and the
         resistance.  Raises ValueError for an answer that is not three
         numbers."""
-        self.set(*MEASUREMENT_SETUP)
+        self.enable_measurements()
         return self._measurements(MEASURE, count=1)[0]
 
     def sweep(
@@ -1173,7 +1182,7 @@ class KeysightB2901A(ScpiInstrument):
         `timeout_s` is how long it is waited for: give one that covers
         it.  Raises ScpiError if the SMU queues an error, and
         TimeoutError, after a device clear, if it does not end in time."""
-        self.set(*MEASUREMENT_SETUP)
+        self.enable_measurements()
         self._run("acquisition", timeout_s, action=Action.ACQUIRE)
         return self.fetch()
 
