@@ -364,7 +364,7 @@ firmware, the board numbering and the timeouts.
   address 22 on board `n` of that backend to every command and bench
   script here: `uv run python bench/rs_smb100a.py GPIB0::28::INSTR`
 - `AGILENT_82357_BOARDS` assigns the boards by serial number
-  (`GPIB0=MY64433027,GPIB1=MY51234567`); without it they are numbered in
+  (`GPIB0=<serial>,GPIB1=<serial>`); without it they are numbered in
   the order of their serial numbers, as `uv run agilent_82357 find`
   prints them
 - A timeout bounds a whole read: 1024 readings (about 17 kB) from a
@@ -445,8 +445,8 @@ firmware, the board numbering and the timeouts.
   `Stream.sample_offsets_us()` gives each channel's offset
   in the scan by Table A.1.8; docs/testing/labjack_t7.md has the timing measured, the
   external clock's documented behavior and long-stream limits:
-  `uv run labjack_t7 --serial 470035215 configure-ain 0 --resolution 12`,
-  then `uv run labjack_t7 --serial 470035215 read-ain 0`
+  `uv run labjack_t7 --serial <serial> configure-ain 0 --resolution 12`,
+  then `uv run labjack_t7 --serial <serial> read-ain 0`
 
 ### Function generators
 
