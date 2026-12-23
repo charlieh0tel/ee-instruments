@@ -66,7 +66,7 @@ SWEEP: dict[str, Any] = {
     "detector": Detector.NORMAL,
 }
 # What the commands for SWEEP's other settings are.
-COUPLED = ["RL 0.0DBM;", "AT AUTO;", "RB AUTO;", "VB AUTO;", "ST AUTO;", "DET NRM;"]
+COUPLED = ["AT AUTO;", "RL 0.0DBM;", "RB AUTO;", "VB AUTO;", "ST AUTO;", "DET NRM;"]
 
 
 def test_open_asks_the_model_and_reads_the_errors_without_a_device_clear() -> None:
@@ -146,6 +146,19 @@ def test_a_start_and_stop_go_as_start_and_stop() -> None:
     assert commands(sweep) == ["FA 88000000.0HZ;", "FB 108000000.0HZ;", *COUPLED]
 
 
+@pytest.mark.parametrize(
+    ("attenuation_dB", "attenuation"),
+    [(40, "AT 40DB;"), (0, "AT 0DB;"), (None, "AT AUTO;")],
+)
+def test_the_attenuation_goes_before_the_reference_level(
+    attenuation_dB: int | None, attenuation: str
+) -> None:
+    # Sent after, the attenuation leaves the reference level where the
+    # attenuation before it kept it.
+    sent = commands(Sweep(**{**SWEEP, "attenuation_dB": attenuation_dB}))
+    assert sent.index(attenuation) < sent.index("RL 0.0DBM;")
+
+
 def test_settings_given_go_with_their_units() -> None:
     sweep = Sweep(
         frequency=CenterSpan(center_hz=1e9, span_hz=0.0),
@@ -159,8 +172,8 @@ def test_settings_given_go_with_their_units() -> None:
     assert commands(sweep) == [
         "CF 1000000000.0HZ;",
         "SP 0.0HZ;",
-        "RL -27.5DBM;",
         "AT 0DB;",
+        "RL -27.5DBM;",
         "RB 300000HZ;",
         "VB 3000000HZ;",
         # The exponent's E in upper case.

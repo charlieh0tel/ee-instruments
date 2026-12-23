@@ -1285,8 +1285,8 @@ def search(center: str, span: str, level: str, attenuation: str) -> list[str]:
     return [
         f"CF {center}HZ;",
         f"SP {span}HZ;",
-        f"RL {level}DBM;",
         f"AT {attenuation};",
+        f"RL {level}DBM;",
         "RB AUTO;",
         "VB AUTO;",
         "ST AUTO;",
@@ -1309,8 +1309,8 @@ def noise_sweep(start: str, stop: str, bandwidth: str, video: str) -> list[str]:
     return [
         f"FA {start}HZ;",
         f"FB {stop}HZ;",
-        "RL -30.0DBM;",
         "AT 10DB;",
+        "RL -30.0DBM;",
         f"RB {bandwidth}HZ;",
         f"VB {video}HZ;",
         "ST AUTO;",

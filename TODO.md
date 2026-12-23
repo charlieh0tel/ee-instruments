@@ -32,9 +32,6 @@ hardware)
   - `measure-resistance` leaves remote sense on and the low terminal
     floating (1280-1285).  `measure()` (1085) keeps the default timeout
     whatever `--nplc`, and a timeout skips the device clear.
-- hp_8560e `commands()` sends RL before AT (`hp_8560e.py:1063-1064`): the
-  analyzer clamps the reference level against the old attenuation.
-  Needs hardware.
 - keysight_mso `wgen_arb()` (`keysight_mso.py:1301-1329`): HIGH is sent
   before LOW, with the output on; a level pair that crosses is refused
   part way.  Needs hardware.
