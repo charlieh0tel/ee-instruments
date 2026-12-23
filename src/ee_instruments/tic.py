@@ -13,10 +13,12 @@ and a difference raises SettingsMismatch.
 
 A measurement's timebase, when given, is set explicitly with automatic
 selection off: an external reference that fails would otherwise go unnoticed.
-Without one, the counter's timebase settings are left exactly as they are.
-The 53230A keeps them in non-volatile memory through `*RST`, so each is read
-first and written only when it differs; the 53132A's `*RST` turns automatic
-selection on.
+Without one, the counter's timebase settings are left as they are.  The
+53230A keeps them in non-volatile memory through `*RST`, so each is read
+first and written only when it differs.  The 53132A's `*RST` turns automatic
+selection on: `configure()` reads the timebase before the reset, and a source
+selected with automatic selection off is set again after it, as a
+measurement's own is.
 """
 
 import logging
@@ -339,11 +341,15 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         ]
 
     def configure(self, measurement: Measurement) -> None:
-        """Reset and set, then set the timebase if given; raises WrongModel
-        for another model, ScpiError on a refusal, NoExternalReference if
-        the external reference is not valid.  The resource then waits as
-        long as a measurement can take."""
+        """Reset and set, then set the timebase: the measurement's if
+        given, else the one a reset would change (`_kept_reference()`).
+        Raises WrongModel for another model, ScpiError on a refusal,
+        NoExternalReference if the external reference is not valid.  The
+        resource then waits as long as a measurement can take."""
         self._check_model()
+        reference = measurement.reference
+        if reference is None:
+            reference = self._kept_reference()
         commands = self.commands(measurement)
         for command in self.prepare():
             self.write(command)
@@ -352,8 +358,17 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         self._resource().timeout = (
             self.resource_timeout_s(measurement.timeout_s) * MS_PER_S
         )
-        if measurement.reference is not None:
-            self._set_reference(measurement.reference)
+        if reference is not None:
+            self._set_reference(reference)
+
+    def _kept_reference(self) -> Reference | None:
+        """The timebase source a reset would take from the counter, to set
+        again after it: the source selected with automatic selection off,
+        where the settings are not kept through `*RST`, which turns the
+        selection on.  None where the reset changes nothing."""
+        if self.NONVOLATILE_REFERENCE or self.reference_auto():
+            return None
+        return self.reference()
 
     def set_reference(self, reference: Reference) -> None:
         """Set the timebase alone, with no abort or reset, read it back

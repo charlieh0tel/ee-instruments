@@ -82,8 +82,11 @@ def test_configure_resets_and_sets_and_reads_nothing_back(
     measurement = Measurement(START, STOP)
     sent = len(resource.written)
     instrument.configure(measurement)
+    # A timebase a reset changes is read before it.
+    before = [] if cls.NONVOLATILE_REFERENCE else ["ROSC:SOUR:AUTO?"]
     assert resource.written[sent:] == [
         "*IDN?",
+        *before,
         "ABOR",
         "*RST",
         "*CLS",
@@ -409,8 +412,52 @@ def test_no_reference_leaves_the_timebase_alone(
 ) -> None:
     instrument, resource = counter(cls)
     instrument.configure(dataclasses.replace(MEASUREMENT, reference=None))
-    assert not any(w.startswith("ROSC") for w in resource.written)
+    assert not any(w.startswith("ROSC") and "?" not in w for w in resource.written)
     assert Measurement(START, STOP).reference is None
+
+
+class Volatile(Counter):
+    """A 53132A: `*RST` turns automatic timebase selection on."""
+
+    def _write(self, message: str) -> None:
+        super()._write(message)
+        if message == "*RST":
+            self.answers["ROSC:SOUR:AUTO?"] = "1"
+
+
+def volatile(source: str) -> tuple[HP53132A, Volatile]:
+    """A 53132A on a timebase `source`, automatic selection off."""
+    resource = Volatile(idn=IDN[HP53132A], echo=like_these_counters)
+    resource.answers.update({"ROSC:SOUR:AUTO?": "0", "ROSC:SOUR?": source})
+    return HP53132A(FakeManager(resource), RESOURCE).open(), resource
+
+
+@pytest.mark.parametrize("source", list(Reference))
+def test_no_reference_sets_a_53132a_timebase_again_after_the_reset(
+    source: Reference,
+) -> None:
+    instrument, resource = volatile(source.value)
+    instrument.configure(dataclasses.replace(MEASUREMENT, reference=None))
+    written = resource.written
+    assert written.index("ROSC:SOUR:AUTO?") < written.index("*RST")
+    assert written.index(f"ROSC:SOUR {source.value}") > written.index("*RST")
+    assert instrument.reference_auto() is False
+    assert instrument.reference() is source
+    assert ("ROSC:EXT:CHEC ONCE" in written) is (source is Reference.EXTERNAL)
+
+
+def test_no_reference_leaves_a_53132a_selecting_its_timebase_itself() -> None:
+    instrument, resource = volatile("INT")
+    resource.answers["ROSC:SOUR:AUTO?"] = "1"
+    instrument.configure(dataclasses.replace(MEASUREMENT, reference=None))
+    assert not any(w.startswith("ROSC:SOUR ") for w in resource.written)
+    assert instrument.reference_auto() is True
+
+
+def test_a_53230a_timebase_is_not_read_for_no_reference() -> None:
+    instrument, resource = counter(Keysight53230A)
+    instrument.configure(dataclasses.replace(MEASUREMENT, reference=None))
+    assert not any(w.startswith("ROSC") for w in resource.written)
 
 
 @pytest.mark.parametrize("cls", COUNTERS)
