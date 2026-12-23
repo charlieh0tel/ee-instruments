@@ -735,7 +735,9 @@ class AnalogDiscovery3:
         for wavegen, sine, phase in sines:
             wavegen.set_waveform(sine)
             index = wavegen.channel - 1
-            dwf.apply("FDwfAnalogOutNodePhaseSet", handle, index, NODE_CARRIER, phase)
+            dwf.apply(
+                "FDwfAnalogOutNodePhaseSet", handle, index, NODE_CARRIER, float(phase)
+            )
             dwf.apply("FDwfAnalogOutTriggerSourceSet", handle, index, TRIGGER_SOURCE_PC)
             dwf.apply("FDwfAnalogOutConfigure", handle, index, CONFIGURE_START)
         dwf.apply("FDwfDigitalOutEnableSet", handle, clock_pin, 1)
@@ -812,9 +814,15 @@ class AnalogDiscovery3:
                 int(channel in channels),
             )
         for channel, setup in channels.items():
-            dwf.apply("FDwfAnalogInChannelRangeSet", handle, channel - 1, setup.range_v)
+            # As floats: an int would go as a C int, where each is a double.
             dwf.apply(
-                "FDwfAnalogInChannelOffsetSet", handle, channel - 1, setup.offset_v
+                "FDwfAnalogInChannelRangeSet", handle, channel - 1, float(setup.range_v)
+            )
+            dwf.apply(
+                "FDwfAnalogInChannelOffsetSet",
+                handle,
+                channel - 1,
+                float(setup.offset_v),
             )
         dwf.apply("FDwfAnalogInAcquisitionModeSet", handle, ACQUISITION_SINGLE)
         dwf.apply("FDwfAnalogInFrequencySet", handle, float(acquisition.rate_hz))

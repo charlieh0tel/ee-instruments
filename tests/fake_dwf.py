@@ -1,9 +1,11 @@
 """A fake WaveForms library, for tests: the functions ee_instruments.dwf
 calls, taking the ctypes pointers and buffers it passes, over a list of
 devices.  A failing call sets the error code and message as the library
-does.  Constants are written out here, not taken from dwf, so that its
+does.  A setter's arguments are checked for the C types the library takes
+(`check_types()`).  Constants are written out here, not taken from dwf, so that its
 are checked against another reading of the manual."""
 
+import ctypes
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -91,6 +93,25 @@ APPLIED = (
     "FDwfDigitalOutTriggerSourceSet",
     "FDwfDeviceTriggerPC",
 )
+# The setters whose last argument the library takes as a double (dwf.h);
+# every other argument of an APPLIED call is an int.
+DOUBLE_SETTERS = frozenset(
+    {
+        "FDwfAnalogInChannelRangeSet",
+        "FDwfAnalogInChannelOffsetSet",
+        "FDwfAnalogInFrequencySet",
+        "FDwfAnalogInTriggerLevelSet",
+        "FDwfAnalogInTriggerHysteresisSet",
+        "FDwfAnalogInTriggerPositionSet",
+        "FDwfAnalogInTriggerAutoTimeoutSet",
+        "FDwfAnalogOutNodeFrequencySet",
+        "FDwfAnalogOutNodeAmplitudeSet",
+        "FDwfAnalogOutNodeOffsetSet",
+        "FDwfAnalogOutNodeSymmetrySet",
+        "FDwfAnalogOutNodePhaseSet",
+        "FDwfAnalogIOChannelNodeSet",
+    }
+)
 # The getters the fake takes, each answering what its setter last set for
 # the same channel and node, or else its value here.
 GOTTEN = {
@@ -105,6 +126,20 @@ GOTTEN = {
 def plain(value: Any) -> Any:
     """A ctypes value's Python value; any other as it is."""
     return getattr(value, "value", value)
+
+
+def check_types(name: str, arguments: tuple[Any, ...]) -> None:
+    """Raises TypeError for an argument of an APPLIED call not of the C
+    type the library takes: a double last for one of DOUBLE_SETTERS, an
+    int anywhere else.  The library itself would read the wrong register
+    and say nothing."""
+    doubles = {len(arguments) - 1} if name in DOUBLE_SETTERS else set()
+    for at, argument in enumerate(arguments):
+        wanted = ctypes.c_double if at in doubles else int
+        if type(argument) is not wanted:
+            raise TypeError(
+                f"{name}: argument {at} is {argument!r}, not a {wanted.__name__}"
+            )
 
 
 @dataclass
@@ -149,6 +184,7 @@ class FakeDwf:
 
         def apply(*arguments: Any) -> int:
             self.calls.append(name)
+            check_types(name, arguments)
             if name in self.failing:
                 return self._fail(INVALID_PARAMETER0, f"{name} failed\n")
             self.applied.append((name, tuple(map(plain, arguments))))
