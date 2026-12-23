@@ -53,6 +53,7 @@ REPLACED_VERBS = frozenset({"state"})
 UNCHECKED = {
     "cal_rf_sensor": "a generator and a 436A, both from the settings",
     "canfd_trigger_check": "a CAN FD tool: the scope by its role, --scope",
+    "check_instruments": "every instrument of the settings, each by its table",
     "check_sensors": "no instrument: the sensors' files and runs",
     "keysight_mso_serial": "no instrument: a CSV the scope saved",
     "tic_setup": "a scope and a counter, --scope and --counter",
