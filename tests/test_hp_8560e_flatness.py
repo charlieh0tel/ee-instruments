@@ -621,7 +621,13 @@ def test_measure_sweeps_each_frequency_and_reads_the_meter(
     ]
     assert generator.calls[-1] == ("output", False)
     assert "IP;" in resource.written
-    for command in ("AT 10DB;", "RB 3000HZ;", "SP 100000.0HZ;", "RL -5.0DBM;"):
+    for command in (
+        "AT 10DB;",
+        "RB 3000HZ;",
+        "SP 100000.0HZ;",
+        "RL -5.0DBM;",
+        "LG 1DB;",
+    ):
         assert command in resource.written
     assert "CF 2890000000.0HZ;" in resource.written
     assert not any(w.startswith("RLCAL") for w in resource.written)
@@ -672,6 +678,25 @@ def test_measure_refuses_a_peak_above_the_reference_level(
             Meter(),
             sensor=FLAT_SENSOR,
             reference_level_dBm=-12.0,
+        )
+    assert generator.calls[-1] == ("output", False)
+
+
+@pytest.mark.parametrize("reference_level_dBm", [0.0, -0.05])
+def test_measure_refuses_a_peak_not_above_the_bottom_of_the_display(
+    reference_level_dBm: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    resource = Swept8560E()
+    analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
+    generator = Generator()
+    with pytest.raises(ValueError, match="not above the bottom of the display"):
+        measure(
+            analyzer,
+            generator,
+            Meter(),
+            sensor=FLAT_SENSOR,
+            reference_level_dBm=reference_level_dBm,
         )
     assert generator.calls[-1] == ("output", False)
 

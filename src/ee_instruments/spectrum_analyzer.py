@@ -93,6 +93,8 @@ class Sweep:
     resolution_bandwidth_hz: float | None = None
     video_bandwidth_hz: float | None = None
     sweep_time_s: float | None = None
+    # The log display's dB a division; None leaves it as it is.
+    division_dB: int | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -164,6 +166,8 @@ class SpectrumAnalyzer(ABC):
     # The bandwidths there are, Hz.
     RESOLUTION_BANDWIDTHS_HZ: ClassVar[tuple[float, ...]]
     VIDEO_BANDWIDTHS_HZ: ClassVar[tuple[float, ...]]
+    # The log display's scales, dB a division.
+    DIVISIONS_DB: ClassVar[tuple[int, ...]]
     # Shortest and longest sweep time, seconds: over a span, and in zero
     # span.
     SWEEP_TIME_RANGE_S: ClassVar[tuple[float, float]]
@@ -247,6 +251,7 @@ class SpectrumAnalyzer(ABC):
                 self.RESOLUTION_BANDWIDTHS_HZ,
             ),
             ("video bandwidth", sweep.video_bandwidth_hz, self.VIDEO_BANDWIDTHS_HZ),
+            ("log scale", sweep.division_dB, self.DIVISIONS_DB),
         ):
             if value is not None and value not in allowed:
                 raise ValueError(f"{name} {value}: not one of {allowed}")
