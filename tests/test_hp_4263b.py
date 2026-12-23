@@ -574,6 +574,56 @@ def test_calibrate_load_at_each_frequency_ends_at_the_last() -> None:
     assert settings[-2:] == ["SOUR:FREQ 1000.0", "SENS:CORR:COLL:METH REFL3"]
 
 
+class Gone(Exception):
+    """The operator left."""
+
+
+@pytest.mark.parametrize("error", [Gone, KeyboardInterrupt, EOFError])
+def test_a_calibration_not_finished_leaves_correction_off(
+    error: type[BaseException],
+) -> None:
+    instrument, resource = calibrating_meter()
+    instrument.set_correction(on=True)
+
+    def prompt(message: str) -> None:
+        if message == "short the fixture":
+            raise error
+
+    with pytest.raises(error):
+        instrument.calibrate(
+            method=CorrectionMethod.OPEN_SHORT, prompt=prompt, when=WHEN
+        )
+    commands = [w for w in resource.written if "?" not in w]
+    assert commands[-2:] == ["SENS:CORR:COLL STAN1", "SENS:CORR OFF"]
+    assert instrument.correction() is False
+
+
+def test_a_standard_refused_leaves_correction_off() -> None:
+    instrument, resource = calibrating_meter()
+    instrument.set_correction(on=True)
+    resource.refused.add("SENS:CORR:COLL STAN2")
+    with pytest.raises(ScpiError, match="STAN2 refused"):
+        instrument.calibrate(
+            method=CorrectionMethod.OPEN_SHORT, prompt=lambda message: None, when=WHEN
+        )
+    assert instrument.correction() is False
+
+
+def test_a_calibration_stopped_before_a_standard_leaves_correction_as_it_was() -> None:
+    instrument, resource = calibrating_meter()
+    instrument.set_correction(on=True)
+
+    def prompt(message: str) -> None:
+        raise Gone
+
+    with pytest.raises(Gone):
+        instrument.calibrate(
+            method=CorrectionMethod.OPEN_SHORT, prompt=prompt, when=WHEN
+        )
+    assert "SENS:CORR:COLL STAN1" not in resource.written
+    assert instrument.correction() is True
+
+
 @pytest.mark.parametrize("letters", ["los", "sol", "lso"])
 def test_calibrate_takes_the_standards_in_order(letters: str) -> None:
     instrument, resource = calibrating_meter()

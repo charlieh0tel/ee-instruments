@@ -61,7 +61,9 @@ and SHORT standards and, for OPEN/SHORT/LOAD, the LOAD standard, collecting
 the LOAD standard at each frequency asked for (the meter keeps the last),
 then reads the OPEN and SHORT data at every frequency the meter has and
 returns all of it as a `SavedCorrection`, which `json()` writes as a file
-of the format CORRECTION_FORMAT.
+of the format CORRECTION_FORMAT.  One that does not finish (a timeout, an
+error, an interrupt) leaves correction off: the meter then holds standards
+of two corrections.
 
 A correction is of one fixture at one cable length: the file's cable
 length is the fixture's, and correction is never turned on at another.
@@ -1091,7 +1093,10 @@ class HP4263B(ScpiInstrument):
         OPEN/SHORT, missing with OPEN/SHORT/LOAD, refused by
         check_load_reference(), or a LOAD frequency the meter does not have
         at the present settings; TimeoutError and ScpiError as collect()
-        does."""
+        does.  Whatever is raised once a standard has been sent to be
+        measured, an interrupt at a prompt included, turns correction off
+        first: the meter then has some standards of this correction and
+        some of the one before."""
         standards = METHOD_STANDARDS[method]
         if order is None:
             order = standards
@@ -1118,25 +1123,35 @@ class HP4263B(ScpiInstrument):
                 check_settings(replace(settings, frequency_hz=frequency_hz))
         self.set_correction_method(method=method)
         load: dict[float, complex] = {}
-
-        for standard in order:
-            prompt(STANDARD_PROMPTS[standard])
-            if standard is not Standard.LOAD:
-                self.collect(standard=standard, timeout_s=timeout_s)
-                continue
-            assert load_reference_ohm is not None
-            self.set_load_reference(impedance_ohm=load_reference_ohm)
-            for frequency_hz in load_frequencies_hz:
-                self.set(FREQUENCY_HZ.command(frequency_hz))
-                self.collect(standard=Standard.LOAD, timeout_s=timeout_s)
-                load[frequency_hz] = self.correction_data(standard=Standard.LOAD)
-        open_data, short_data = self.read_open_short(
-            frequencies_hz=frequencies_hz(options, settings.cable_length_m)
-        )
-        # A change of frequency sets the method to OPEN/SHORT.
-        self.set_correction_method(method=method)
+        # Whether a standard has been sent to be measured.
+        collecting = False
+        try:
+            for standard in order:
+                prompt(STANDARD_PROMPTS[standard])
+                collecting = True
+                if standard is not Standard.LOAD:
+                    self.collect(standard=standard, timeout_s=timeout_s)
+                    continue
+                assert load_reference_ohm is not None
+                self.set_load_reference(impedance_ohm=load_reference_ohm)
+                for frequency_hz in load_frequencies_hz:
+                    self.set(FREQUENCY_HZ.command(frequency_hz))
+                    self.collect(standard=Standard.LOAD, timeout_s=timeout_s)
+                    load[frequency_hz] = self.correction_data(standard=Standard.LOAD)
+            open_data, short_data = self.read_open_short(
+                frequencies_hz=frequencies_hz(options, settings.cable_length_m)
+            )
+            # A change of frequency sets the method to OPEN/SHORT.
+            self.set_correction_method(method=method)
+            identity = self.identity()
+        except BaseException:
+            if collecting:
+                # A standard measured turns correction on, with the other
+                # standards' data of the correction before.
+                self.set_correction(on=False)
+            raise
         return SavedCorrection(
-            identity=self.identity(),
+            identity=identity,
             options=options,
             when=when,
             fixture=fixture,
