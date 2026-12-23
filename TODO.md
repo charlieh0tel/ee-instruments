@@ -27,8 +27,7 @@ hardware)
 
 - hp_8753a `cal-restore` (2391): the 8753A answers serial number 0, so
   the model and serial check is the model's only: the serial number is
-  in the EEPROM, which no query reads.  A one-port Touchstone file is
-  written under an S option line for any measurement (2558).
+  in the EEPROM, which no query reads.
 - keysight_mso `Preamble.volts()` (`keysight_mso.py:489-497`): the
   hole and clipped codes of `:WAVeform:DATA` are scaled as volts, with
   nothing to mark them.  The mask counters are three queries of a

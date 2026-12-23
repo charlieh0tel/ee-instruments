@@ -43,6 +43,9 @@ class Measurement(StrEnum):
 TWO_PORT = tuple(Measurement(name) for name in TWO_PORT_ORDER)
 # Those measured with the source on port 2.
 REVERSE = frozenset({Measurement.S12, Measurement.S22})
+# What a one-port Touchstone file may be of: the S-parameters and the
+# ratios to R.  An input alone, and A/B, are not a reflection coefficient.
+ONE_PORT = (*TWO_PORT, Measurement.A_R, Measurement.B_R)
 
 
 class Format(StrEnum):

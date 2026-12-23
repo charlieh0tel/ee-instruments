@@ -58,6 +58,7 @@ from ee_instruments.hp_8753a import (
 )
 from ee_instruments.hpgl import svg
 from ee_instruments.network_analyzer import (
+    ONE_PORT,
     TWO_PORT,
     AveragingState,
     Format,
@@ -1221,6 +1222,58 @@ def test_cli_touchstone_refuses_another_suffix_before_opening(
         cli(monkeypatch, "touchstone", str(tmp_path / "dut.txt"), resource=resource)
     assert "not one of .s1p, .s2p; or give --ports" in capsys.readouterr().err
     assert resource.clears == 0
+
+
+@pytest.mark.parametrize("measurement", ["A", "B", "R", "A/B"])
+def test_cli_touchstone_refuses_one_port_of_an_input_or_a_b_before_opening(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    measurement: str,
+) -> None:
+    file = tmp_path / "dut.s1p"
+    resource = swept()
+    with pytest.raises(SystemExit):
+        cli(
+            monkeypatch,
+            *("touchstone", str(file), "--uncorrected"),
+            *("--measurement", measurement),
+            resource=resource,
+        )
+    assert (
+        f"touchstone: --measurement {measurement}: a one-port file is of one"
+        " of S11, S21, S12, S22, A/R, B/R" in capsys.readouterr().err
+    )
+    assert resource.clears == 0
+    assert resource.written == []
+    assert not file.exists()
+
+
+@pytest.mark.parametrize("measurement", ONE_PORT)
+def test_cli_touchstone_one_port_of_an_s_parameter_or_a_ratio_to_r(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, measurement: Measurement
+) -> None:
+    file = tmp_path / "dut.s1p"
+    resource = cli(
+        monkeypatch,
+        *("touchstone", str(file), "--uncorrected"),
+        *("--measurement", measurement),
+        resource=swept(),
+    )
+    assert f"{hp_8753a.MEASUREMENTS[measurement]};" in resource.written
+    assert f"then {measurement}, each from" in file.read_text()
+
+
+def test_cli_touchstone_two_port_takes_no_account_of_the_measurement(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s2p"
+    cli(
+        monkeypatch,
+        *("touchstone", str(file), "--measurement", "A", "--uncorrected"),
+        resource=swept(),
+    )
+    assert "then S11 S21 S12 S22, each from" in file.read_text()
 
 
 def test_cli_touchstone_refuses_a_frequency_twice_before_sweeping(

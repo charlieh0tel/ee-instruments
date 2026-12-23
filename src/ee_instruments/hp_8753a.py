@@ -122,6 +122,9 @@ manual's valid characters (p. 11-11) do not include.
   correction off, and several measurements under a calibration that is
   not a two-port one, unless told uncorrected data will do; the
   Touchstone file's comments then say which columns were corrected.
+- A one-port Touchstone file is of an S-parameter, A/R or B/R
+  (`ONE_PORT`): the `touchstone` verb refuses A, B, R and A/B, by the
+  measurement it is given, before the analyzer is opened.
 - S11, S21, S12 and S22 switch an HP 85046A/B S-parameter test set, which
   TESS? reports (appendix B).  With another test set S12 and S22 are for
   a device reversed by hand (p. 4-5), so `measure_each()` refuses forward
@@ -254,6 +257,7 @@ from ee_instruments.cli import (
 from ee_instruments.hpgl import add_grab_arguments, grab
 from ee_instruments.idn import parse_idn
 from ee_instruments.network_analyzer import (
+    ONE_PORT,
     REVERSE,
     TWO_PORT,
     AveragingState,
@@ -2593,7 +2597,8 @@ def _grab(vna: HP8753A, args: argparse.Namespace) -> None:
 
 def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
     """One port is the measurement given; two are the four S-parameters,
-    each from its own sweep, in a Touchstone file's order.  Refuses a
+    each from its own sweep, in a Touchstone file's order (a one-port
+    measurement not of ONE_PORT is refused before this).  Refuses a
     measurement no calibration corrects, and a two-port file without a
     two-port calibration, unless told the data may be uncorrected: the
     comments then say which columns were corrected.  Refuses, before any
@@ -2654,13 +2659,19 @@ def _touchstone(vna: HP8753A, args: argparse.Namespace) -> None:
 def _touchstone_ports(
     parser: argparse.ArgumentParser, args: argparse.Namespace
 ) -> None:
-    """The file's number of ports, by its suffix when not given, before
-    the analyzer is opened."""
+    """The file's number of ports, by its suffix when not given, and a
+    one-port file's measurement refused if it is not one of ONE_PORT,
+    before the analyzer is opened."""
     if args.ports is None:
         try:
             args.ports = ports_of(args.file.suffix)
         except ValueError as error:
             parser.error(f"touchstone: {error}; or give --ports")
+    if args.ports == 1 and args.measurement not in ONE_PORT:
+        parser.error(
+            f"touchstone: --measurement {args.measurement}: a one-port file"
+            f" is of one of {', '.join(ONE_PORT)}"
+        )
 
 
 def _list_segment(text: str) -> ListSegment:
@@ -3043,7 +3054,8 @@ def main(argv: list[str] | None = None) -> int:
         type=Measurement,
         choices=list(Measurement),
         default=Measurement.S11,
-        help="what a one-port file is of (default %(default)s)",
+        help="what a one-port file is of: an S-parameter, A/R or B/R"
+        " (default %(default)s)",
     )
     verb.add_argument(
         "--ascii",
