@@ -540,20 +540,45 @@ def hp_cli(monkeypatch: pytest.MonkeyPatch, hp: FakeHp, *argv: str) -> None:
     assert hp_8662a.main(["--resource", RESOURCE, *argv]) == 0
 
 
-def test_hp_8662a_cli_set_turns_the_output_on_at_the_level(
+def test_hp_8662a_cli_set_sends_the_frequency_then_the_level(
     monkeypatch: pytest.MonkeyPatch, hp: FakeHp
 ) -> None:
     hp_cli(monkeypatch, hp, "set", "--frequency", "150M", "--level", "-22")
-    assert hp.codes == ["FR150000000.0HZ\n", *["AP-22.0DM\n"] * 3]
+    # The first AP does not take, so it is sent twice.
+    assert hp.codes == ["FR150000000.0HZ\n", "AP-22.0DM\n", "AP-22.0DM\n"]
     assert hp.events == ["local", "close"]
 
 
-def test_hp_8662a_cli_set_without_a_level_is_refused_before_opening(
+def test_hp_8662a_cli_set_of_a_frequency_alone_sends_no_level_or_output(
     monkeypatch: pytest.MonkeyPatch, hp: FakeHp
 ) -> None:
-    with pytest.raises(ValueError, match="give --level"):
-        hp_cli(monkeypatch, hp, "set", "--frequency", "150M")
+    hp_cli(monkeypatch, hp, "set", "--frequency", "150M")
+    assert hp.codes == ["FR150000000.0HZ\n"]
+    assert hp.events == ["local", "close"]
+
+
+def test_hp_8662a_cli_set_of_a_level_alone_sends_only_the_level(
+    monkeypatch: pytest.MonkeyPatch, hp: FakeHp
+) -> None:
+    hp_cli(monkeypatch, hp, "set", "--level", "-22")
+    assert hp.codes == ["AP-22.0DM\n", "AP-22.0DM\n"]
+
+
+def test_hp_8662a_cli_set_of_nothing_is_refused_before_opening(
+    monkeypatch: pytest.MonkeyPatch, hp: FakeHp
+) -> None:
+    with pytest.raises(ValueError, match="give --frequency, --level or both"):
+        hp_cli(monkeypatch, hp, "set")
+    assert hp.codes == [] and hp.events == []
+
+
+def test_hp_8662a_cli_output_on_is_refused_and_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch, hp: FakeHp
+) -> None:
+    with pytest.raises(ValueError, match="no level set since opening"):
+        hp_cli(monkeypatch, hp, "output", "on")
     assert hp.codes == []
+    assert hp.events == ["local", "close"]
 
 
 @pytest.mark.parametrize("model, dBm", [("8662A", 13.1), ("8663A", 16.1)])

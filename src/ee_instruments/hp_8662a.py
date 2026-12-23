@@ -7,11 +7,14 @@ The command's generator is `--resource`, by default the settings'
 (ee_instruments.config, table `hp_8662a`), and `--model` (`MODELS`, by
 default `DEFAULT_MODEL`, 8663A) says which it is.  `status` prints the
 STATUS key message (`status()`), which reading clears of an entry error;
-the rest are the signal generators' core verbs (signal_generator_cli),
-with `set` turning the output on at `--level`.  It has no identify or
+the rest are the signal generators' core verbs (signal_generator_cli).
+`set --level` turns the output on, as the level's code does;
+`set --frequency` alone retunes and leaves the level and the output as
+they are; `output on` is refused (`ValueError`): a command opens the
+generator anew, with no level set to send again.  It has no identify or
 errors: neither model answers an identity query or keeps an error queue.
-Opening sends nothing, so every verb but `set`, `output` and `preset`
-leaves the output as it is.  `fm --off` is all modulation off on the
+Opening sends nothing, so every verb but `set --level`, `output off` and
+`preset` leaves the output as it is.  `fm --off` is all modulation off on the
 8662A (M0) and FM alone off on the 8663A (FMFO).
 
 Neither reads its settings back, so nothing set here is verified.
@@ -111,7 +114,8 @@ class HP8662A(Connection, SignalGenerator):
             self._write_string("AO\n")
         elif self._power_dBm is None:
             raise ValueError(
-                f"{self.resource_name}: no level set since opening to turn on at"
+                f"{self.resource_name}: no level set since opening to turn on"
+                " at; set a level, which turns the output on"
             )
         else:
             self._set_power(self._power_dBm)
@@ -238,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("status", help="print the STATUS key message")
     verb.set_defaults(run=_status)
-    signal_generator_cli.add_verbs(verbs, _generator, set_starts=True)
+    signal_generator_cli.add_verbs(verbs, _generator)
     args = parser.parse_args(arguments(argv))
     args.run(args)
     return 0

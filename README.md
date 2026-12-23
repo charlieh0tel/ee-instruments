@@ -558,7 +558,7 @@ A signal generator's command has these verbs (signal_generator_cli):
 
 | Verb | Options |
 |---|---|
-| `set` | `--frequency HZ`; `--level DBM`; one or both, each in the model's range; given both, a level above the model's specified maximum at that frequency is refused.  The output stays on or off |
+| `set` | `--frequency HZ`; `--level DBM`; one or both, each in the model's range; given both, a level above the model's specified maximum at that frequency is refused.  The output stays on or off, but for a level on hp_8662a, below |
 | `output on\|off` | none |
 | `fm` | `--rate HZ` and `--deviation HZ`, FM from the internal source; or `--off`, FM off (hp_8662a `--model 8662A`: all modulation off) |
 | `preset` | none: the generator's preset, output off |
@@ -570,11 +570,13 @@ driver before anything is sent.
   8663A): `status` (the STATUS key message, which reading clears of
   an entry error) and the verbs above; no `identify` or `errors` (no
   identity query or error queue).  Its level's code
-  turns the output on, so `set` needs `--level` and turns the output on,
-  and `output on` is refused.  Opening sends nothing, so `fm` leaves the
-  output as it is: `uv run hp_8662a --model 8663A fm --rate 1k
+  turns the output on, so `set --level` does; `set --frequency` alone
+  leaves the level and the output as they are; `output on` is refused,
+  there being no code for on alone.  Opening sends nothing, so `fm`
+  leaves the output as it is: `uv run hp_8662a --model 8663A fm --rate 1k
   --deviation 5k`, then `uv run hp_8662a --model 8663A set --frequency
-  100M --level -10`
+  100M --level -10`, then `uv run hp_8662a --model 8663A set --frequency
+  150M`
 - **rs_smb100a** -- an R&S SMB100A: `identify`, `errors`, `status` (the
   frequency, the level, the output and FM, read back) and the verbs
   above.  A level above the one specified at the frequency queues

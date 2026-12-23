@@ -14,9 +14,7 @@ class LowTopGenerator(FakeGenerator):
         return 0.0 if frequency_hz > 1e9 else super().max_power_dBm(frequency_hz)
 
 
-def run(
-    *argv: str, set_starts: bool = False, generator: FakeGenerator | None = None
-) -> list[tuple[object, ...]]:
+def run(*argv: str, generator: FakeGenerator | None = None) -> list[tuple[object, ...]]:
     """Parse and run a core verb on a fake generator; what it was told."""
     generator = generator or LowTopGenerator()
 
@@ -24,9 +22,7 @@ def run(
         return generator
 
     parser = argparse.ArgumentParser()
-    signal_generator_cli.add_verbs(
-        parser.add_subparsers(required=True), make, set_starts=set_starts
-    )
+    signal_generator_cli.add_verbs(parser.add_subparsers(required=True), make)
     args = parser.parse_args(argv)
     args.run(args)
     return generator.calls
@@ -97,38 +93,9 @@ def test_set_of_a_level_between_the_steps_is_refused_before_opening() -> None:
     assert generator.calls == []
 
 
-def test_set_that_starts_sets_and_turns_the_output_on() -> None:
-    assert run("set", "--frequency", "100M", "--level", "-20", set_starts=True) == [
-        ("open",),
-        ("frequency", 100e6),
-        ("power", -20.0),
-        ("output", True),
-        ("close",),
-    ]
-
-
-def test_set_that_starts_needs_a_level() -> None:
-    generator = LowTopGenerator()
-    with pytest.raises(ValueError, match="give --level"):
-        run("set", "--frequency", "100M", set_starts=True, generator=generator)
-    assert generator.calls == []
-
-
 @pytest.mark.parametrize("state, on", [("on", True), ("off", False)])
 def test_output(state: str, on: bool) -> None:
     assert run("output", state) == [("open",), ("output", on), ("close",)]
-
-
-def test_output_on_is_refused_where_set_starts() -> None:
-    generator = LowTopGenerator()
-    with pytest.raises(ValueError, match="set --level turns the output on"):
-        run("output", "on", set_starts=True, generator=generator)
-    assert generator.calls == []
-    assert run("output", "off", set_starts=True) == [
-        ("open",),
-        ("output", False),
-        ("close",),
-    ]
 
 
 def test_fm() -> None:

@@ -116,9 +116,8 @@ OSCILLOSCOPES: dict[str, tuple[Sequence[int], bool]] = {
 # The multimeters' commands.
 MULTIMETERS = ("hp_34401a", "keithley_2015")
 
-# The signal generators' commands, each with whether its set turns the
-# output on.
-SIGNAL_GENERATORS = {"hp_8662a": True, "rs_smb100a": False}
+# The signal generators' commands.
+SIGNAL_GENERATORS = ("hp_8662a", "rs_smb100a")
 
 CHECKED = [command for command in COMMANDS if command not in UNCHECKED]
 VERB_COMMANDS = [command for command in CHECKED if command not in ONE_ACTION]
@@ -274,14 +273,12 @@ def test_a_multimeter_has_exactly_the_core_verbs(
         assert signature(found[verb]) == signature(expected.choices[verb]), verb
 
 
-@pytest.mark.parametrize("command", sorted(SIGNAL_GENERATORS))
+@pytest.mark.parametrize("command", SIGNAL_GENERATORS)
 def test_a_signal_generator_has_exactly_the_core_verbs(
     command: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     found = verb_parsers(parser_of(command, monkeypatch))
     expected = argparse.ArgumentParser().add_subparsers()
-    signal_generator_cli.add_verbs(
-        expected, never_opened, set_starts=SIGNAL_GENERATORS[command]
-    )
+    signal_generator_cli.add_verbs(expected, never_opened)
     for verb in signal_generator_cli.VERBS:
         assert signature(found[verb]) == signature(expected.choices[verb]), verb
