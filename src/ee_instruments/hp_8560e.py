@@ -126,6 +126,12 @@ today's date, with `_flatness_reduced` before the kind
 `_flatness_reduced_diff.csv`) so that a measurement's files of the same
 day do not stop it, and opens no analyzer; it refuses a dump whose serial
 number is not the readings'.
+`report-flatness TABLE` writes a table's report
+(`hp_8560e_flatness_report`), a PDF beside it named `_report.pdf` in place
+of `_table.csv` unless told (`--out`), never over a file there: the
+relative error by frequency with which way it is marked, the splitter
+ratio and the table.  The day in it is the table's name's.  It needs the
+plot extra and opens no analyzer.
 `measure-splitter-arm FILE` is one pass for the splitter's table
 (`hp_8560e_flatness.measure_arm()`): the generator stepped over the
 flatness frequencies and the level a sensor on one arm reads, written to
@@ -269,6 +275,7 @@ from ee_instruments import (
     generators,
     hp_436a,
     hp_8560e_flatness,
+    hp_8560e_flatness_report,
     memory_dump,
     noise_floor,
     noise_floor_file,
@@ -594,6 +601,12 @@ MEASUREMENT_SUFFIXES = (
     *(MEASURED + suffix for suffix in REDUCTION_SUFFIXES),
 )
 REDUCED_SUFFIXES = tuple(REDUCED + suffix for suffix in REDUCTION_SUFFIXES)
+# report-flatness's file unless told: the table's name, this in place of
+# TABLE_SUFFIX.
+REPORT_SUFFIX = "_report" + hp_8560e_flatness_report.SUFFIX
+# The day in a flatness file's name, as FLATNESS_PREFIX writes it.
+FLATNESS_DAY = re.compile(r"_(\d{8})_")
+FLATNESS_DAY_FORMAT = "%Y%m%d"
 # The model, as ID? starts, whose limits HP8560E has, whose flatness table
 # hp_8560e_flatness knows and whose noise `own_noise()` gives: the band the
 # check below 10 dB sweeps is its band (`phase_noise.band_sweep()`).
@@ -2757,6 +2770,54 @@ def _reduceflatness(args: argparse.Namespace) -> None:
     )
 
 
+def _report_path(table: Path) -> Path:
+    """Where report-flatness writes unless told: beside the table, its name
+    ending REPORT_SUFFIX in place of TABLE_SUFFIX."""
+    name = table.name.removesuffix(TABLE_SUFFIX).removesuffix(table.suffix)
+    return table.with_name(name + REPORT_SUFFIX)
+
+
+def _table_day(table: Path) -> date | None:
+    """The day a table's name gives, as the flatness verbs name their
+    files; None for a name without one."""
+    found = FLATNESS_DAY.search(table.name)
+    if found is None:
+        return None
+    try:
+        return datetime.strptime(found[1], FLATNESS_DAY_FORMAT).date()  # noqa: DTZ007
+    except ValueError:
+        return None
+
+
+def _reportflatness(args: argparse.Namespace) -> None:
+    """A table's report, a PDF beside it unless told, written over no file;
+    no analyzer is opened."""
+    report = args.out or _report_path(args.table)
+    _check_apart([report], [args.table])
+    try:
+        hp_8560e_flatness_report.check(report)
+    except ImportError as error:
+        sys.exit(str(error))
+    if report.exists():
+        raise FileExistsError(f"{report}: there already, not written over")
+    try:
+        serial_number, points = hp_8560e_flatness.parse_table(
+            args.table.read_text(encoding="ascii")
+        )
+    except ValueError as error:
+        raise ValueError(f"{args.table}: {error}") from error
+    hp_8560e_flatness_report.write(
+        points,
+        report,
+        serial_number=serial_number,
+        source=args.table.name,
+        day=_table_day(args.table),
+    )
+    for line in hp_8560e_flatness_report.headlines(points):
+        print(line)
+    print(f"written to {report}")
+
+
 def _print_arm_reading(reading: hp_8560e_flatness.ArmReading) -> None:
     print(
         f"{reading.frequency_hz / HZ_PER_MHZ:g} MHz: meter {reading.meter_dBm:.2f}"
@@ -3307,6 +3368,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     _flatness_arguments(verb)
     verb.set_defaults(offline=_reduceflatness)
+    verb = verbs.add_parser(
+        "report-flatness",
+        help="a report of a table measure-flatness or reduce-flatness wrote, as"
+        " a PDF (needs the plot extra): the errors by frequency, which way each"
+        " is, the splitter ratio and the table; the analyzer is not opened",
+    )
+    verb.add_argument("table", type=Path, help="the table, CSV")
+    verb.add_argument(
+        "--out",
+        type=Path,
+        metavar="FILE",
+        help="the report, not written over (default: beside the table, its"
+        f" name ending {REPORT_SUFFIX} in place of {TABLE_SUFFIX})",
+    )
+    verb.set_defaults(offline=_reportflatness)
     verb = verbs.add_parser(
         "measure-splitter-arm",
         help="one pass for measure-flatness's --splitter-table: step the generator"
