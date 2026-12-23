@@ -727,6 +727,12 @@ def test_cli_calibrate_in_order(
         (CorrectionMethod.OPEN_SHORT_LOAD, 12.5 + 0j, (), "needs a LOAD"),
         (CorrectionMethod.OPEN_SHORT_LOAD, 2e9 + 0j, (1e3,), "magnitude at most"),
         (CorrectionMethod.OPEN_SHORT_LOAD, 12.5 + 0j, (50.0,), "LOAD frequency 50.0"),
+        (
+            CorrectionMethod.OPEN_SHORT_LOAD,
+            12.5 + 0j,
+            (1e3, 10e3, 1e3),
+            "one given twice",
+        ),
     ],
 )
 def test_calibrate_refuses_before_sending(
