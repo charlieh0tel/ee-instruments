@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+  # Weekly, so a fix for an advisory the audit ignores shows without a push.
+  schedule:
+    - cron: "17 9 * * 1"
 
 jobs:
   ci:
@@ -28,7 +31,10 @@ jobs:
       # This is a uv project, so pip-audit runs against the locked project
       # environment and nothing else -- none of the runner image's own
       # packages, which is why the shared workflow leaves it off by default.
-      audit-command: pip-audit
+      # GHSA-rr9w-vmjp-9cg9: pillow 13.0.0, ImageMath, no fixed release.
+      # Pillow is here only through matplotlib; nothing calls ImageMath.
+      # The audit-ignores job fails once the flag is not needed.
+      audit-command: pip-audit --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   # The shared workflow has no type-check slot, so mypy runs here. One
   # interpreter, the declared floor: mypy checks against the version it runs
@@ -44,6 +50,20 @@ jobs:
           python-version: "3.11"
       - run: uv sync --locked
       - run: uv run mypy
+
+  # Fails when an advisory the audit command above ignores has a fixed
+  # release or is no longer reported: update uv.lock, drop its --ignore-vuln.
+  audit-ignores:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.11"
+      - run: uv sync --locked
+      - run: uv run --with pip-audit python .github/audit_ignores.py
 
   # actionlint is not installed locally; CI is where the workflows are linted.
   actionlint:

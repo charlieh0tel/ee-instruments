@@ -87,7 +87,7 @@ testpaths = ["tests"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "bench", ".claude/skills"]
+files = ["src", "tests", "bench", ".claude/skills", ".github"]
 # pyvisa-py and others ship no type hints.
 ignore_missing_imports = true
 
