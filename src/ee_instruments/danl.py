@@ -50,8 +50,9 @@ reference: on the bench's 8560E, -120.3 dBm on 300 MHz, through 10 Hz at
 reading on one is of the line, not the noise.  So a frequency of the grid
 within `HARMONIC_CLEARANCE_SPANS` of the widest bandwidth's sweep's span
 of a harmonic, or half the harmonics' spacing if less, is moved that far
-from it, on its own side unless that leaves the grid's range; a
-frequency moved onto another is measured once.  A line may stand
+from it, on its own side unless that leaves the grid's range, then on
+the other; a range with neither side in it is refused, before anything is
+sent.  A frequency moved onto another is measured once.  A line may stand
 elsewhere still: a reading with one among the trace points it averages,
 as `phase_noise` finds a spur (`phase_noise.find_spurs()` and
 `phase_noise.spur_points()`), is read again `RESIDUAL_RETRY_SPANS` of its
@@ -302,7 +303,8 @@ def clear_of_harmonics(
     `REFERENCE_HZ` (`HARMONIC_CLEARANCE_SPANS` of `span_hz`, or half
     `REFERENCE_HZ` if less) moved that far from it: on its own side, unless
     that leaves the range of the frequencies given, then on the other.  Two
-    moved onto one are one."""
+    moved onto one are one.  Raises ValueError for a frequency with neither
+    side in the range: none measured is outside the range asked for."""
     clearance_hz = min(HARMONIC_CLEARANCE_SPANS * span_hz, REFERENCE_HZ / 2)
     low_hz, high_hz = min(frequencies_hz), max(frequencies_hz)
     moved = set()
@@ -313,7 +315,15 @@ def clear_of_harmonics(
             first, other = (
                 (above, below) if frequency_hz >= harmonic_hz else (below, above)
             )
-            frequency_hz = first if low_hz <= first <= high_hz else other
+            sides = [side for side in (first, other) if low_hz <= side <= high_hz]
+            if not sides:
+                raise ValueError(
+                    f"{frequency_hz:g} Hz is within {clearance_hz:g} Hz of the"
+                    f" frequency reference's harmonic at {harmonic_hz:g} Hz, and"
+                    f" nothing that far from it is from {low_hz:g} to"
+                    f" {high_hz:g} Hz: a wider range or narrower bandwidths"
+                )
+            frequency_hz = sides[0]
         moved.add(frequency_hz)
     return sorted(moved)
 

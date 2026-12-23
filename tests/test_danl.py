@@ -153,6 +153,34 @@ def test_the_grid_is_kept_clear_of_the_references_harmonics(
     ]
 
 
+@pytest.mark.parametrize(
+    ("frequencies_hz", "span_hz", "frequency", "harmonic"),
+    [
+        # 6 to 14 MHz through 30 kHz: 5 MHz from 10 MHz is 5 or 15 MHz.
+        ([6e6, 14e6], 3e6, "6e\\+06", "1e\\+07"),
+        # 9.9 to 10.2 MHz through 1 kHz: 300 kHz from 10 MHz is 9.7 or 10.3.
+        ([9.9e6, 10.2e6], 100e3, "9.9e\\+06", "1e\\+07"),
+    ],
+)
+def test_a_frequency_with_no_clear_side_in_the_range_is_refused(
+    frequencies_hz: list[float], span_hz: float, frequency: str, harmonic: str
+) -> None:
+    with pytest.raises(
+        ValueError, match=f"{frequency} Hz is within .* harmonic at {harmonic} Hz"
+    ):
+        danl.clear_of_harmonics(frequencies_hz, span_hz=span_hz)
+
+
+def test_a_frequency_moved_stays_in_the_range_asked_for() -> None:
+    # The range's ends, each on the side of its harmonic that is in it.
+    frequencies_hz = [6e6, 16e6]
+    assert danl.clear_of_harmonics(frequencies_hz, span_hz=3e6) == [15e6]
+    for span_hz in (100e3, 1e6, 3e6):
+        cleared = danl.clear_of_harmonics([1e6, 12e6, 29e6, 31e6], span_hz=span_hz)
+        assert min(cleared) >= 1e6
+        assert max(cleared) <= 31e6
+
+
 def test_the_grid_is_evenly_spaced_in_the_log_to_the_stop() -> None:
     assert danl.grid(start_hz=1e6, stop_hz=100e6, points_per_decade=2) == [
         pytest.approx(f) for f in (1e6, 1e6 * 10**0.5, 10e6, 10e6 * 10**0.5, 100e6)
