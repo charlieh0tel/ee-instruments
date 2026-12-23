@@ -454,6 +454,30 @@ def test_the_53132a_checks_the_reference_at_each_measurement_again() -> None:
     assert resource.written[-1] == "ROSC:EXT:CHEC?"
 
 
+def test_the_53132a_checks_the_reference_again_after_a_check_that_failed() -> None:
+    instrument, resource = counter(HP53132A)
+    # Stands in for +2009, no valid external timebase.
+    resource.refused.add("ROSC:EXT:CHEC ONCE")
+    with pytest.raises(NoExternalReference, match="no valid external reference"):
+        instrument.check_reference()
+    check = resource.written.index("ROSC:EXT:CHEC ONCE")
+    assert resource.written[check + 1 :] == [
+        *CHECKED,
+        "SYST:ERR?",
+        "ROSC:EXT:CHEC ON",
+        *CHECKED,
+    ]
+    assert instrument.reference_check() is True
+
+
+def test_the_53132a_checks_the_reference_again_after_a_check_not_answered() -> None:
+    instrument, resource = counter(HP53132A)
+    resource.silent.add("*OPC?")
+    with pytest.raises(TimeoutError):
+        instrument.check_reference()
+    assert "ROSC:EXT:CHEC ON" in resource.written
+
+
 def test_the_53132a_sets_the_timebase_and_reads_it_back() -> None:
     instrument, resource = counter(HP53132A)
     first = len(resource.written)

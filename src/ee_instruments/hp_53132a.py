@@ -10,7 +10,8 @@ aborts it.
 It takes a 10 MHz external reference only.  With `ROSC:EXT:CHEC ON` (the `*RST`
 state) it checks the external reference at each measurement's end;
 `ROSC:EXT:CHEC ONCE` checks it then, queues +2009 if it is not valid, and
-turns the setting OFF, so `check_reference()` turns it back on.
+turns the setting OFF, so `check_reference()` turns it back on, whether
+the check passed or not.
 
 Noise rejection is `EVEN:HYST:REL`, a percentage of the hysteresis there is:
 100 is the most.  Firmware revisions 3317, 3335 and 3402 invert it, so 0 is
@@ -89,7 +90,16 @@ class HP53132A(TimeIntervalCounter):
         return self.get(CONTINUOUS)
 
     def check_reference(self) -> None:
-        super().check_reference()
+        """As the counter's, and the check at each measurement's end is
+        on after, also after a check that failed: `CHEC ONCE` turned it
+        off.  What turning it back on then queues is logged, not raised."""
+        try:
+            super().check_reference()
+        except BaseException:
+            self.write(REFERENCE_CHECK.command(True))
+            self.wait()
+            self.clear_errors()
+            raise
         self.set(REFERENCE_CHECK.command(True))
 
     def reference_check(self) -> bool:
