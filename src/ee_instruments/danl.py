@@ -25,9 +25,11 @@ The reference level sets the analyzer's IF gain, and so where the noise is
 on the display and how much of it is the IF's own: the bench's 8560E read
 1.2 dB more at -40 dBm than at -60, and 2.5 dB more at -30
 (docs/testing/hp_8560e.md).  So each frequency is measured at every
-reference level of the grid, and `phase_noise` takes, for a decade, the
-least of them at or above the decade's, each less the attenuation it was
-taken with: the IF gain is against the signal at the mixer.  A reading of
+reference level of the grid, each a level at the mixer, the reference
+level less the attenuation it was taken with: the IF gain is against the
+signal at the mixer.  `phase_noise` takes, for a decade, the noise at the
+decade's level at the mixer, as "The analyzer's own noise" below says.  A
+reading of
 which any trace point the marker averages (`phase_noise.marker_points()`,
 of the sweep's trace, read after the marker) is pinned at the display's
 bottom edge (`AnalyzerNoise.clipped()`), where the analyzer holds a level
