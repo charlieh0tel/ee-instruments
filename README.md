@@ -540,8 +540,8 @@ driver before anything is sent.
   8663A): the verbs above, no `identify`, `errors` or `status` (no
   identity query, error queue or settings read back).  Its level's code
   turns the output on, so `set` needs `--level` and turns the output on,
-  and `output on` is refused.  Opening turns the output off, so every
-  other verb leaves it off: `uv run hp_8662a --model 8663A fm --rate 1k
+  and `output on` is refused.  Opening sends nothing, so `fm` leaves the
+  output as it is: `uv run hp_8662a --model 8663A fm --rate 1k
   --deviation 5k`, then `uv run hp_8662a --model 8663A set --frequency
   100M --level -10`
 - **rs_smb100a** -- an R&S SMB100A: `identify`, `errors`, `status` (the
