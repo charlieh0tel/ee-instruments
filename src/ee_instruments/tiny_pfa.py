@@ -208,14 +208,20 @@ class TinyPfa:
 
     def lines(self) -> Iterator[str | None]:
         """The log's lines without line ends; None for a read that timed
-        out."""
+        out.  A line a read timed out in the middle of is kept until its
+        rest comes, and is then one line: the rest alone can read as a
+        phase and a tag."""
+        # The start of a line whose end has not come.
+        partial = b""
         while True:
-            raw = self._port.readline()
+            raw = partial + self._port.readline()
             if not raw.endswith(b"\n"):
-                if raw:
-                    logger.warning("partial line dropped: %r", raw)
+                if len(raw) > len(partial):
+                    logger.warning("a read timed out within a line: %r so far", raw)
+                partial = raw
                 yield None
                 continue
+            partial = b""
             yield raw.decode("ascii", "replace").rstrip("\r\n")
 
 
