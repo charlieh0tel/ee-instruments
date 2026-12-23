@@ -91,6 +91,9 @@ reference's, B2910-90030, edition 8.
 - What the SMU does with the output on at a level and limit outside its
   DC envelope, such as 20 V at a 3 A limit.
 - The timeout of a long sweep.
+- A sweep stopped part way, by a timeout and by Ctrl-C: that the device
+  clear and `ABORt` end it, `*OPC?` then answers at once, and the output
+  goes off.
 - `sweep()`'s `ARM:SOURce AINT` and `ARM:COUNt 1`, of both actions: that
   the SMU takes them, and a sweep after `set_triggering()` with an arm
   count above 1.

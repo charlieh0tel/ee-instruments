@@ -26,8 +26,6 @@ hardware)
     does as the function is selected.
   - `measure-resistance --auto` (1285-1301): the output goes on before
     the resistance function is enabled.
-  - `sweep()` (1091-1106, `_run()` 1180): no cleanup on Ctrl-C, a
-    timeout or an error; the output stays on.
   - `measure-resistance` leaves remote sense on and the low terminal
     floating (1280-1285).  `measure()` (1085) keeps the default timeout
     whatever `--nplc`, and a timeout skips the device clear.

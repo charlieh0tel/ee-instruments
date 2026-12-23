@@ -65,6 +65,10 @@ from ee_instruments.scpi import ScpiError
 RESOURCE = "TCPIP::smu::hislip0::INSTR"
 # What set() sends after its commands.
 CHECKED = ["*OPC?", "SYST:ERR?"]
+# What a sweep that fails sends last, after a device clear, and an
+# acquisition that fails.
+SWEEP_STOPPED = [":ABOR", *CHECKED, ":OUTP OFF", *CHECKED]
+ACQUISITION_STOPPED = [":ABOR:ACQ", *CHECKED]
 # The SMU's answer for a value it has not.
 NOT_A_NUMBER = "+9.910000E+37"
 
@@ -323,43 +327,129 @@ def test_a_sweep_is_armed_once_whatever_triggering_left() -> None:
     assert armed < written.index(INITIATE)
 
 
-def test_a_sweep_that_answers_too_few_points_raises() -> None:
+def test_a_sweep_that_answers_too_few_points_raises_and_is_stopped() -> None:
     instrument, resource = smu()
     resource.answers[FETCH] = "0.0,0.0,0.0"
     sweep = Sweep(function=Function.VOLTAGE, start=0.0, stop=1.0, points=2, limit=0.1)
     with pytest.raises(ValueError, match=r":FETC:ARR\? answered") as raised:
         instrument.sweep(sweep=sweep)
     assert "not 3 for each of 2" in str(raised.value.__cause__)
+    assert resource.written[-len(SWEEP_STOPPED) :] == SWEEP_STOPPED
 
 
-def test_a_sweep_that_queues_an_error_raises_before_fetching() -> None:
+def test_a_sweep_that_queues_an_error_raises_before_fetching_and_is_stopped() -> None:
     instrument, resource = smu()
     sweep = Sweep(function=Function.VOLTAGE, start=0.0, stop=1.0, points=2, limit=0.1)
     resource.refused.add(INITIATE)
     sent = sent_by(resource)
+    clears = resource.clears
     with pytest.raises(ScpiError, match="sweep"):
         instrument.sweep(sweep=sweep)
     assert FETCH not in resource.written[sent:]
+    assert resource.clears == clears + 1
+    assert resource.written[-len(SWEEP_STOPPED) :] == SWEEP_STOPPED
 
 
-def test_a_sweep_not_done_in_time_raises_after_a_device_clear(
+def test_a_sweep_whose_setting_is_refused_turns_the_output_off() -> None:
+    instrument, resource = smu()
+    sweep = Sweep(function=Function.VOLTAGE, start=0.0, stop=1.0, points=2, limit=0.1)
+    resource.refused.add(":SOUR:VOLT:STOP")
+    sent = sent_by(resource)
+    with pytest.raises(ScpiError, match="settings refused"):
+        instrument.sweep(sweep=sweep)
+    assert INITIATE not in resource.written[sent:]
+    assert resource.written[-len(SWEEP_STOPPED) :] == SWEEP_STOPPED
+
+
+def test_a_sweep_out_of_range_is_not_stopped() -> None:
+    instrument, resource = smu()
+    sweep = Sweep(function=Function.VOLTAGE, start=0.0, stop=1.0, points=0, limit=0.1)
+    sent = sent_by(resource)
+    clears = resource.clears
+    with pytest.raises(ValueError, match="sweep points"):
+        instrument.sweep(sweep=sweep)
+    assert resource.written[sent:] == []
+    assert resource.clears == clears
+
+
+def never_ending(
+    resource: FakeResource, started: str, stopped: str
+) -> Callable[[str], int]:
+    """The resource's write, with nothing answering *OPC? from `started`
+    until `stopped` is sent: what was started runs on until it is
+    stopped."""
+    write = resource.write
+
+    def unanswered(message: str) -> int:
+        if message == started:
+            resource.silent.add("*OPC?")
+        elif message == stopped:
+            resource.silent.discard("*OPC?")
+        return write(message)
+
+    return unanswered
+
+
+def test_a_sweep_not_done_in_time_raises_and_is_stopped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     instrument, resource = smu()
     sweep = Sweep(function=Function.VOLTAGE, start=0.0, stop=1.0, points=2, limit=0.1)
     clears = resource.clears
-    write = resource.write
-
-    def unanswered_after_init(message: str) -> int:
-        """The sweep never ends: nothing answers *OPC? once it starts."""
-        if message == INITIATE:
-            resource.silent.add("*OPC?")
-        return write(message)
-
-    monkeypatch.setattr(resource, "write", unanswered_after_init)
+    monkeypatch.setattr(resource, "write", never_ending(resource, INITIATE, ":ABOR"))
     with pytest.raises(TimeoutError):
         instrument.sweep(sweep=sweep, timeout_s=0.1)
-    assert resource.clears > clears
+    # The timeout's own device clear, then the stop's.
+    assert resource.clears == clears + 2
+    assert resource.written[-len(SWEEP_STOPPED) :] == SWEEP_STOPPED
+
+
+def test_a_sweep_that_cannot_be_stopped_raises_its_own_failure(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    instrument, resource = smu()
+    sweep = Sweep(function=Function.VOLTAGE, start=0.0, stop=1.0, points=2, limit=0.1)
+    resource.answers[FETCH] = "garbage"
+    resource.refused.add(":ABOR")
+    with pytest.raises(ValueError, match="answered"):
+        instrument.sweep(sweep=sweep)
+    assert "not stopped after the failure" in caplog.text
+    assert ":OUTP OFF" not in resource.written
+
+
+def interrupted_after(
+    resource: FakeResource, started: str, clears: list[int]
+) -> Callable[[str], int]:
+    """The resource's write, with Ctrl-C at the *OPC? after `started`;
+    `clears` gets the resource's count of device clears then."""
+    write = resource.write
+    waiting = False
+
+    def interrupting(message: str) -> int:
+        nonlocal waiting
+        if waiting and message == "*OPC?":
+            waiting = False
+            clears.append(resource.clears)
+            raise KeyboardInterrupt
+        waiting = waiting or message == started
+        return write(message)
+
+    return interrupting
+
+
+def test_ctrl_c_stops_a_sweep_and_turns_the_output_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instrument, resource = smu()
+    sweep = Sweep(function=Function.VOLTAGE, start=0.0, stop=1.0, points=2, limit=0.1)
+    clears: list[int] = []
+    monkeypatch.setattr(
+        resource, "write", interrupted_after(resource, INITIATE, clears)
+    )
+    with pytest.raises(KeyboardInterrupt):
+        instrument.sweep(sweep=sweep)
+    assert resource.clears == clears[0] + 1
+    assert resource.written[-len(SWEEP_STOPPED) :] == SWEEP_STOPPED
 
 
 @pytest.mark.parametrize(
@@ -1302,6 +1392,33 @@ def test_an_acquisition_that_queues_an_error_raises_before_fetching() -> None:
     with pytest.raises(ScpiError, match="acquisition"):
         instrument.acquire()
     assert FETCH not in resource.written[sent:]
+    assert resource.written[-len(ACQUISITION_STOPPED) :] == ACQUISITION_STOPPED
+
+
+def test_an_acquisition_not_done_in_time_is_stopped_the_output_as_it_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instrument, resource = smu()
+    monkeypatch.setattr(
+        resource, "write", never_ending(resource, ":INIT:ACQ", ":ABOR:ACQ")
+    )
+    sent = sent_by(resource)
+    with pytest.raises(TimeoutError):
+        instrument.acquire(timeout_s=0.1)
+    assert resource.written[-len(ACQUISITION_STOPPED) :] == ACQUISITION_STOPPED
+    assert ":OUTP OFF" not in resource.written[sent:]
+
+
+def test_ctrl_c_stops_an_acquisition(monkeypatch: pytest.MonkeyPatch) -> None:
+    instrument, resource = smu()
+    clears: list[int] = []
+    monkeypatch.setattr(
+        resource, "write", interrupted_after(resource, ":INIT:ACQ", clears)
+    )
+    with pytest.raises(KeyboardInterrupt):
+        instrument.acquire()
+    assert resource.clears == clears[0] + 1
+    assert resource.written[-len(ACQUISITION_STOPPED) :] == ACQUISITION_STOPPED
 
 
 def test_a_logarithmic_double_sweep_down_triggers_twice_the_points() -> None:

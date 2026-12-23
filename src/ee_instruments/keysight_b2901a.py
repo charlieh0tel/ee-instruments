@@ -44,7 +44,9 @@ the points, the stop measured twice), and its source ranged as
 `SweepRanging` says.  The source stays in its sweep or list mode until
 `set_source()`, and `measure()` measures in it.  A sweep sets the
 resistance's manual mode: in the automatic mode the SMU would set the
-source itself.
+source itself.  A sweep that ends leaves the output on.  One that fails
+once anything is sent, by an error, a timeout or Ctrl-C, is stopped
+(a device clear, then `ABORt`) and the output turned off.
 
 `set_pulse()` sets a `Pulse`, the source pulsed (`FUNCtion:SHAPe PULSe`)
 with a delay and a width (in 1 us steps, the reference says), or with
@@ -98,7 +100,9 @@ measurement for each of its triggers, so a count of readings at the
 TIMer's period.  It leaves the source's action idle: started, a fixed
 source's action outputs its triggered level
 (`SOURce:<CURRent|VOLTage>:TRIGgered`), not the level `set_source()`
-set.  `sweep()` sets both
+set.  An acquisition that fails, by an error, a timeout or Ctrl-C, is
+stopped (a device clear, then `ABORt:ACQuire`), the output as it is.
+`sweep()` sets both
 actions' arm layers (`ARM`) to the automatic source and a count of 1,
 their trigger layers (`TRIGger`) to the automatic source and its count,
 and starts both.
@@ -156,11 +160,16 @@ readings exits 130 after the summary.
 import argparse
 import dataclasses
 import itertools
+import logging
 import statistics
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
+
+import pyvisa
 
 from ee_instruments import cli
 from ee_instruments.cli import (
@@ -174,6 +183,7 @@ from ee_instruments.scpi import (
     FLOAT,
     FLOATS,
     INT,
+    InstrumentError,
     Parameter,
     ScpiInstrument,
     keyword,
@@ -181,6 +191,8 @@ from ee_instruments.scpi import (
     readings,
 )
 from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
+
+logger = logging.getLogger(__name__)
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "keysight_b2901a"
@@ -1122,16 +1134,19 @@ class KeysightB2901A(ScpiInstrument):
         """Run `sweep` and return each point's measurement.  `timeout_s` is
         how long the sweep is waited for: give one that covers it.  Raises
         ValueError, before anything is sent, for a value outside its
-        range; ScpiError if the SMU queues an error; TimeoutError, after a
-        device clear, if the sweep does not end in time."""
+        range; ScpiError if the SMU queues an error; TimeoutError if the
+        sweep does not end in time.  However it fails once anything is
+        sent, Ctrl-C too, the sweep is stopped and the output turned
+        off."""
         commands = (
             list_sweep_commands(sweep)
             if isinstance(sweep, ListSweep)
             else sweep_commands(sweep)
         )
-        self.set(*commands, MANUAL_RESISTANCE, *MEASUREMENT_SETUP)
-        self._run("sweep", timeout_s, action=None)
-        return self._measurements(FETCH, count=sweep.count)
+        with self._stopped_on_failure(action=None, output_off=True):
+            self.set(*commands, MANUAL_RESISTANCE, *MEASUREMENT_SETUP)
+            self._run("sweep", timeout_s, action=None)
+            return self._measurements(FETCH, count=sweep.count)
 
     def set_pulse(self, *, pulse: Pulse | None) -> None:
         """Pulse the source as `pulse` says, or with None, not.  Raises
@@ -1199,10 +1214,36 @@ class KeysightB2901A(ScpiInstrument):
         wait for it as triggering() has it, and return what it measured.
         `timeout_s` is how long it is waited for: give one that covers
         it.  Raises ScpiError if the SMU queues an error, and
-        TimeoutError, after a device clear, if it does not end in time."""
-        self.enable_measurements()
-        self._run("acquisition", timeout_s, action=Action.ACQUIRE)
-        return self.fetch()
+        TimeoutError if it does not end in time.  However it fails,
+        Ctrl-C too, the measurement is stopped; the output stays as it
+        is."""
+        with self._stopped_on_failure(action=Action.ACQUIRE, output_off=False):
+            self.enable_measurements()
+            self._run("acquisition", timeout_s, action=Action.ACQUIRE)
+            return self.fetch()
+
+    @contextmanager
+    def _stopped_on_failure(
+        self, *, action: Action | None, output_off: bool
+    ) -> Iterator[None]:
+        """However what is within fails, Ctrl-C too: a device clear, which
+        ends the actions and drops an answer left unread (reference,
+        "Device Clear"), `action`, or with None both, stopped, and with
+        `output_off` the output turned off.  If that fails too it is
+        logged, and the first failure is the one raised."""
+        try:
+            yield
+        except BaseException:
+            try:
+                self.clear()
+                self.abort(action=action)
+                if output_off:
+                    self.set_output(on=False)
+            except (InstrumentError, pyvisa.errors.Error, OSError) as error:
+                logger.error(
+                    "%s: not stopped after the failure: %s", self.resource_name, error
+                )
+            raise
 
     def _run(self, what: str, timeout_s: float, *, action: Action | None) -> None:
         """Start `action`, or both with None, and wait up to `timeout_s`
