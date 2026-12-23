@@ -445,9 +445,11 @@ command's own.
   `uv run hp_5334 read --count 10 --timeout 5`
 - **tiny_gtc** -- a tinyGTC in SCPI SERIAL mode (`--resource RESOURCE`, a
   serial port's, as `ASRL/dev/ttyACM0::INSTR`): `identify`, `status`, `errors`,
-  `read`.  `read` restarts a counter (`--channel 1|2`, input A or B) and
-  prints its next `--count` readings, `none` for no reading; `--function`,
-  `--frequency` and `--gate` configure it first:
+  `read` above.  `read` sets the sample count, restarts a counter
+  (`--channel 1|2`, input A or B) and prints its next `--count` readings,
+  `none` for no reading; `--timeout` is for all of them, by default their
+  gates and 15 s; `--function`, `--frequency` and `--gate` configure it
+  first:
   `uv run tiny_gtc read --function freq --frequency 10M --gate 1 --count 10`
 
 ### Data acquisition
