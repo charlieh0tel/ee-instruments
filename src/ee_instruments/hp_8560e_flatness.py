@@ -764,21 +764,31 @@ def parse_readings(text: str) -> tuple[str, list[Reading]]:
     readings file: READING_COLUMNS of each row.  Raises ValueError for a
     file without them, or with no row, or with more than one serial
     number."""
+    serial_number, rows = _serial_rows(text, READING_COLUMNS)
+    return serial_number, [_reading(row) for row in rows]
+
+
+def _serial_rows(text: str, columns: Sequence[str]) -> tuple[str, list[dict[str, str]]]:
+    """The one serial number and the rows of a CSV file with `columns`.
+    Raises ValueError for a file without them, with no row, or with more
+    than one serial number."""
     reader = csv.DictReader(csv_comments.uncommented(io.StringIO(text)))
-    if reader.fieldnames is None or not set(READING_COLUMNS) <= set(reader.fieldnames):
-        raise ValueError(f"not a table with {', '.join(READING_COLUMNS)}")
+    if reader.fieldnames is None or not set(columns) <= set(reader.fieldnames):
+        raise ValueError(f"not a table with {', '.join(columns)}")
     rows = list(reader)
     serials = sorted({row["serial_number"] for row in rows})
     if len(serials) != 1:
         raise ValueError(f"not one serial number: {serials}")
-    return serials[0], [
-        Reading(
-            frequency_hz=float(row["frequency_hz"]),
-            meter_dBm=float(row["meter_dBm"]),
-            analyzer_dBm=float(row["analyzer_dBm"]),
-        )
-        for row in rows
-    ]
+    return serials[0], rows
+
+
+def _reading(row: dict[str, str]) -> Reading:
+    """A row's READING_COLUMNS."""
+    return Reading(
+        frequency_hz=float(row["frequency_hz"]),
+        meter_dBm=float(row["meter_dBm"]),
+        analyzer_dBm=float(row["analyzer_dBm"]),
+    )
 
 
 def arm_csv(readings: Sequence[ArmReading]) -> str:
