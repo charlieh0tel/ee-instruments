@@ -126,6 +126,10 @@ WaveForms 3.25.1 on Linux, with nothing connected to it.
 
 - A supply under load, and its current or power limit.
 
+- FDwfAnalogInStatusAutoTriggered, by which `acquire()` warns of a record
+  taken untriggered after `auto_timeout_s`: written from the SDK manual,
+  tried against the fake only.
+
 - A wavegen output into 50 ohm, and its 30 mA limit: no load was
   connected.
 
