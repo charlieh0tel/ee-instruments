@@ -489,7 +489,9 @@ is sent.
 - **keysight_33500b** -- a Keysight 33500B Series generator: `identify`,
   `errors` and the verbs above, `--channel 1|2`:
   `uv run keysight_33500b set sine --channel 2 --load 50 --frequency 1M
-  --amplitude 1`, then `uv run keysight_33500b output on --channel 2`
+  --amplitude 1`, then `uv run keysight_33500b output on --channel 2`.
+  An amplitude in Vpp is sent as the low and high levels, in the order
+  that keeps the levels in between within the old and the new together
 
 ### Multimeters
 

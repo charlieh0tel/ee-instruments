@@ -13,14 +13,20 @@ Commands are from the Trueform Series Operating and Service Guide,
 each setting alone: APPLy, which sets them together, also turns the output
 on.  Set alone, a value valid only with the others queues -221, "Settings
 conflict", and is changed (guide, `FUNCtion`).  So they go in an order in
-which each is valid with the settings before, which takes two queries, the
-frequency and the offset:
+which each is valid with the settings before, which takes three queries,
+the frequency, the offset and the low level:
 
 - the termination and the amplitude's unit first, the unit before a high
   impedance and after 50 ohm, as dBm needs 50 ohm;
-- the amplitude and offset, the smaller of the old and new offsets while
-  the amplitude changes, before the function: DC holds neither to the
-  other, and leaving DC checks them;
+- the levels before the function: DC holds neither to the other, and
+  leaving DC checks them.  An amplitude in Vpp goes as the low and high
+  levels (`VOLT:LOW`, `VOLT:HIGH`), the low first when it is below the
+  low the generator has, else the high first: neither is then sent
+  across the other, and the levels in between are never outside the old
+  and the new together.  The other order queues -221 and changes the
+  other level (docs/testing/keysight_33500b.md).  An amplitude in Vrms
+  or dBm goes as the amplitude and the offset, the smaller of the old
+  and new offsets while the amplitude changes;
 - toward a higher frequency the duty cycle, the function, then the
   frequency; toward a lower one the frequency, the duty cycle, then the
   function.  A square wave's duty cycle is limited by its frequency, and
@@ -110,6 +116,9 @@ class Settings:
     amplitude: Parameter[float]
     unit: Parameter[Unit]
     offset_v: Parameter[float]
+    # The waveform's lowest and highest level, volts.
+    low_v: Parameter[float]
+    high_v: Parameter[float]
     duty_cycle_pct: Parameter[float]
     # A ramp's rising part, percent of the period.
     symmetry_pct: Parameter[float]
@@ -131,6 +140,8 @@ def settings(channel: int) -> Settings:
         amplitude=Parameter(header=f"{source}VOLT", codec=FLOAT),
         unit=Parameter(header=f"{source}VOLT:UNIT", codec=scpi_function_generator.UNIT),
         offset_v=Parameter(header=f"{source}VOLT:OFFS", codec=FLOAT),
+        low_v=Parameter(header=f"{source}VOLT:LOW", codec=FLOAT),
+        high_v=Parameter(header=f"{source}VOLT:HIGH", codec=FLOAT),
         duty_cycle_pct=Parameter(header=f"{source}FUNC:SQU:DCYC", codec=FLOAT),
         symmetry_pct=Parameter(header=f"{source}FUNC:RAMP:SYMM", codec=FLOAT),
         load=Parameter(header=f"{output}:LOAD", codec=scpi_function_generator.LOAD),
@@ -193,25 +204,38 @@ class Channel(FunctionGenerator):
                 waveform,
                 frequency_before_hz=self.generator.get(self.settings.frequency_hz),
                 offset_before_v=self.generator.get(self.settings.offset_v),
+                low_before_v=self.generator.get(self.settings.low_v),
             )
         )
 
     def _commands(
-        self, waveform: Waveform, *, frequency_before_hz: float, offset_before_v: float
+        self,
+        waveform: Waveform,
+        *,
+        frequency_before_hz: float,
+        offset_before_v: float,
+        low_before_v: float,
     ) -> list[str]:
         """What sets `waveform` after its termination and unit, on a
-        channel whose frequency and offset are those given, in the order
-        the module's docstring gives."""
+        channel whose frequency, offset and low level are those given, in
+        the order the module's docstring gives."""
         s = self.settings
         function = s.function.command(waveform.function)
         if waveform.amplitude is None:
             return [function, s.offset_v.command(waveform.offset_v)]
-        level = [
-            s.amplitude.command(waveform.amplitude),
-            s.offset_v.command(waveform.offset_v),
-        ]
-        if abs(waveform.offset_v) <= abs(offset_before_v):
-            level.reverse()
+        if waveform.unit is Unit.VPP:
+            low_v = waveform.offset_v - waveform.amplitude / 2
+            high_v = waveform.offset_v + waveform.amplitude / 2
+            level = [s.low_v.command(low_v), s.high_v.command(high_v)]
+            if low_v >= low_before_v:
+                level.reverse()
+        else:
+            level = [
+                s.amplitude.command(waveform.amplitude),
+                s.offset_v.command(waveform.offset_v),
+            ]
+            if abs(waveform.offset_v) <= abs(offset_before_v):
+                level.reverse()
         shape = []
         if waveform.function is Function.SQUARE:
             duty = waveform.duty_cycle_pct
