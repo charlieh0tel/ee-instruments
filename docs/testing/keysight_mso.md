@@ -32,7 +32,7 @@ tools with the waveform generator's frames.
 
   `wgen_arb()` turns the output off first, reads the low level, and
   sends the low before the high when the new low is below it, else the
-  high before the low (`wgen_level_commands()`).
+  high before the low (`scpi_function_generator.level_commands()`).
 
 ## Not tried
 

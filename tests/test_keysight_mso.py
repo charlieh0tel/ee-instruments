@@ -230,17 +230,6 @@ def test_wgen_arb_sends_the_levels_in_the_order_that_never_crosses(
 
 
 @pytest.mark.parametrize(
-    ("present_low", "first"), [(0.5, "LOW"), (0.0, "HIGH"), (-1.0, "HIGH")]
-)
-def test_wgen_level_commands_order(present_low: float, first: str) -> None:
-    commands = keysight_mso.wgen_level_commands(
-        low=0.0, high=1.0, present_low=present_low
-    )
-    assert sorted(commands) == [":WGEN:VOLTage:HIGH 1.0", ":WGEN:VOLTage:LOW 0.0"]
-    assert commands[0].startswith(f":WGEN:VOLTage:{first} ")
-
-
-@pytest.mark.parametrize(
     "refused", [":WGEN:ARBitrary:DATA", ":WGEN:VOLTage:HIGH", ":WGEN:VOLTage:LOW"]
 )
 def test_wgen_arb_refused_leaves_the_output_off(refused: str) -> None:
