@@ -139,9 +139,29 @@ def test_fm() -> None:
     ]
 
 
-def test_fm_needs_both() -> None:
-    with pytest.raises(SystemExit):
-        run("fm", "--rate", "1k")
+def test_fm_off() -> None:
+    assert run("fm", "--off") == [("open",), ("fm off",), ("close",)]
+
+
+@pytest.mark.parametrize(
+    "argv, match",
+    [
+        ([], "give --rate and --deviation, or --off"),
+        (["--rate", "1k"], "give --rate and --deviation, or --off"),
+        (["--deviation", "5k"], "give --rate and --deviation, or --off"),
+        (["--off", "--rate", "1k"], "--off takes no --rate or --deviation"),
+        (["--off", "--deviation", "0"], "--off takes no --rate or --deviation"),
+        (
+            ["--off", "--rate", "1k", "--deviation", "5k"],
+            "--off takes no --rate or --deviation",
+        ),
+    ],
+)
+def test_fm_needs_both_or_off_alone_before_opening(argv: list[str], match: str) -> None:
+    generator = LowTopGenerator()
+    with pytest.raises(ValueError, match=match):
+        run("fm", *argv, generator=generator)
+    assert generator.calls == []
 
 
 def test_preset() -> None:

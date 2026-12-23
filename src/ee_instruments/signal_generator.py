@@ -60,6 +60,10 @@ class SignalGenerator(ABC):
         rate the model's source cannot make."""
 
     @abstractmethod
+    def set_fm_off(self) -> None:
+        """FM off."""
+
+    @abstractmethod
     def _set_frequency(self, frequency_hz: float) -> None: ...
 
     @abstractmethod

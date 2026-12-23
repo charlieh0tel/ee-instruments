@@ -306,6 +306,23 @@ def test_fm_rate_the_source_cannot_make_is_refused_before_sending(
         assert hp.codes == []
 
 
+@pytest.mark.parametrize("cls, code", [(HP8662A, "M0"), (HP8663A, "FMFO")])
+def test_hp_8662a_fm_off_is_each_models_code_and_reads_nothing(
+    hp: FakeHp, cls: type[HP8662A], code: str
+) -> None:
+    with opened(cls, hp) as siggen:
+        siggen.set_fm_off()
+        assert hp.codes == [f"{code}\n"]
+        assert hp.events == []
+
+
+def test_smb100a_fm_off_sets_the_state_and_reads_nothing_back() -> None:
+    siggen, resource = smb()
+    sent = len(resource.written)
+    siggen.set_fm_off()
+    assert resource.written[sent:] == [":FM:STAT OFF", "*OPC?", "SYST:ERR?"]
+
+
 def test_hp_8663a_status_is_the_ms_message(hp: FakeHp) -> None:
     hp.message = "13,000,0"
     siggen = HP8663A(FakeManager(hp), RESOURCE).open()
@@ -539,6 +556,22 @@ def test_hp_8662a_cli_fm_leaves_the_output_as_it_is(
         monkeypatch, hp, "--model", "8662A", "fm", "--rate", "1k", "--deviation", "5k"
     )
     assert hp.codes == ["FM5KZM2\n"]
+
+
+@pytest.mark.parametrize("model, code", [("8662A", "M0"), ("8663A", "FMFO")])
+def test_hp_8662a_cli_fm_off(
+    monkeypatch: pytest.MonkeyPatch, hp: FakeHp, model: str, code: str
+) -> None:
+    hp_cli(monkeypatch, hp, "--model", model, "fm", "--off")
+    assert hp.codes == [f"{code}\n"]
+
+
+def test_smb100a_cli_fm_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert smb_cli(monkeypatch, "fm", "--off") == [
+        ":FM:STAT OFF",
+        "*OPC?",
+        "SYST:ERR?",
+    ]
 
 
 def test_hp_8662a_cli_output_off(monkeypatch: pytest.MonkeyPatch, hp: FakeHp) -> None:

@@ -530,7 +530,7 @@ A signal generator's command has these verbs (signal_generator_cli):
 |---|---|
 | `set` | `--frequency HZ`; `--level DBM`; one or both, each in the model's range; given both, a level above the model's specified maximum at that frequency is refused.  The output stays on or off |
 | `output on\|off` | none |
-| `fm` | `--rate HZ`, `--deviation HZ` (both required).  FM from the internal source; preset turns it off |
+| `fm` | `--rate HZ` and `--deviation HZ`, FM from the internal source; or `--off`, FM off (hp_8662a `--model 8662A`: all modulation off) |
 | `preset` | none: the generator's preset, output off |
 
 What a model lacks (a frequency, a level, an FM rate) is refused by its
