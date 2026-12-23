@@ -133,6 +133,32 @@ def test_a_partial_value_needs_the_digits_read(tmp_path: Path) -> None:
     assert (loaded.cf_percent, loaded.cf_confidence) == (94.9, "partial")
 
 
+@pytest.mark.parametrize(
+    ("value", "match"),
+    [
+        ("nan", "cf_percent is not finite"),
+        ("inf", "cf_percent is not finite"),
+        ("0", "cf_percent is not above 0"),
+        ("-97.0", "cf_percent is not above 0"),
+        ('"97"', "cf_percent is not a number"),
+        ("true", "cf_percent is not a number"),
+    ],
+)
+def test_a_cal_factor_that_corrects_nothing_is_refused(
+    tmp_path: Path, value: str, match: str
+) -> None:
+    point = f"{{ mhz = 100, cf_percent = {value} }}"
+    with pytest.raises(ValueError, match=f"point 1: {match}"):
+        load_sensor(sensor_file(tmp_path, point))
+
+
+def test_a_whole_cal_factor_is_taken(tmp_path: Path) -> None:
+    [point] = load_sensor(
+        sensor_file(tmp_path, "{ mhz = 100, cf_percent = 97 }")
+    ).cal_points
+    assert point.cf_percent == 97.0
+
+
 def test_an_unknown_confidence_is_refused(tmp_path: Path) -> None:
     point = '{ mhz = 100, cf_percent = 94.9, cf_confidence = "guess" }'
     with pytest.raises(ValueError, match="cf_confidence"):

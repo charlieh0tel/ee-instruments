@@ -13,6 +13,7 @@ import tomllib
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from ee_instruments import json_fields
 from ee_instruments.units import HZ_PER_MHZ
 
 # Sensor and generator files, and the calibration runs.
@@ -110,16 +111,23 @@ def _point(where: str, point: dict[str, Any]) -> CalPoint:
         raise ValueError(f"{where}: cf_confidence {confidence!r} not in {CONFIDENCES}")
     if confidence == "partial" and "cf_legible" not in point:
         raise ValueError(f"{where}: a partial cf_percent needs cf_legible")
+    # A cal factor that is not a number above 0 corrects no reading:
+    # corrected_dBm() of NaN is NaN, which no comparison finds.
+    cf_percent = json_fields.number(point, "cf_percent", where)
+    if cf_percent <= 0:
+        raise ValueError(f"{where}: cf_percent is not above 0: {cf_percent!r}")
     return CalPoint(
         float(point["mhz"]) * HZ_PER_MHZ,
-        float(point["cf_percent"]),
+        cf_percent,
         float(point.get("rho", math.nan)),
         confidence,
     )
 
 
 def load_sensor(path: Path) -> SensorInfo:
-    """A sensor file: identity, range, run levels and the label's data."""
+    """A sensor file: identity, range, run levels and the label's data.
+    Raises ValueError for a key unknown or missing, or a point's
+    cf_percent that is not a finite number above 0."""
     with path.open("rb") as file:
         data = tomllib.load(file)
     try:

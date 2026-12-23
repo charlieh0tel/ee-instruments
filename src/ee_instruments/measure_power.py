@@ -6,9 +6,11 @@
 Set CAL ADJ first, as the sensor's label says.  The meter reads with its cal
 factor at 100% (its remote interface can set no other), and each reading is
 corrected by the cal factor at F, linear between the label's points.  Warns
-when that cal factor comes from a point whose CF% was not fully legible or
-that check_sensors found suspect, or a reading is outside the sensor's range;
-with --strict, refuses such a cal factor.  A reading the meter marks as not
+when that cal factor comes from a point whose CF% was not fully legible,
+that check_sensors found suspect or that it has no verdict on (no check file
+for the sensor, one naming another sensor, or one without the point), or a
+reading is outside the sensor's range; with --strict, refuses such a cal
+factor.  A reading the meter marks as not
 valid (under or over range) is reported on stderr and the exit status is 1.
 """
 
@@ -17,7 +19,7 @@ import sys
 from pathlib import Path
 
 from ee_instruments import cli, hp_436a
-from ee_instruments.check_sensors import SUSPECT, load_checks
+from ee_instruments.check_sensors import SUSPECT, check_path, load_checks
 from ee_instruments.cli import add_resource_argument
 from ee_instruments.hp_436a import (
     CalFactor,
@@ -66,7 +68,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--strict",
         action="store_true",
-        help="refuse a cal factor not fully legible or found suspect",
+        help="refuse a cal factor not fully legible, found suspect or with no"
+        " verdict of check_sensors",
     )
     args = p.parse_args(argv)
 
@@ -77,10 +80,28 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as error:
         p.error(str(error))
     cf = sensor.cf_at(hz)
-    checks = load_checks(args.sensor.parent / "checks" / args.sensor.name)
+    problems = []
+    checks_file = check_path(args.sensor)
+    try:
+        checks = load_checks(checks_file)
+    except ValueError as error:
+        problems.append(f"no verdict on the CF%: {error}")
+        checks = {}
+    else:
+        if checks is None:
+            problems.append(
+                f"no verdict on the CF%: check_sensors has not checked the"
+                f" sensor (no {checks_file})"
+            )
+            checks = {}
+        elif missing := [point for point in points if point.hz not in checks]:
+            at = ", ".join(f"{point.hz / HZ_PER_MHZ:g}" for point in missing)
+            problems.append(
+                f"no verdict on the CF%: {checks_file} has no point at {at} MHz;"
+                " run check_sensors"
+            )
     described = (describe(point, checks.get(point.hz)) for point in points)
     print(f"CF {cf:.2f}% from {' and '.join(described)}")
-    problems = []
     if any(point.cf_confidence != "read" for point in points):
         problems.append("the CF% is not fully legible on the label")
     if any(checks.get(point.hz) == SUSPECT for point in points):

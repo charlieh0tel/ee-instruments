@@ -830,9 +830,10 @@ trigger window is derived, what was verified on the scope) and
   `uv run cal_rf_sensor --sensor rf_sensors/sensors/<file>.toml --siggen NAME`
 - **measure_power** -- measures a signal with the 436A and a sensor,
   corrected by the sensor's cal factor at the signal's frequency.  Set
-  CAL ADJ first.  It warns of a suspect cal factor (`--strict` refuses
-  it) and of a reading outside the sensor's range, and exits 1 if the
-  meter marks a reading not valid:
+  CAL ADJ first.  It warns of a cal factor that is suspect, not fully
+  legible or without a verdict in the sensor's check file (`--strict`
+  refuses it) and of a reading outside the sensor's range, and exits 1
+  if the meter marks a reading not valid:
   `uv run measure_power --sensor rf_sensors/sensors/<file>.toml --mhz 50`
 - **check_sensors** -- checks each sensor's factory cal factors against
   the calibration runs, marks each point trusted, consistent, suspect or
