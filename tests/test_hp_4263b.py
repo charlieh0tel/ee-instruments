@@ -1146,6 +1146,32 @@ def test_cli_calibrate_stops_without_an_operator(
     assert not out.exists()
 
 
+def test_cli_calibrate_asks_for_no_standard_with_a_file_it_cannot_make(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out = tmp_path / "none" / "correction.json"
+    with pytest.raises(FileNotFoundError):
+        run(monkeypatch, "calibrate", str(out), stdin="\n\n")
+    assert "the fixture" not in capsys.readouterr().err
+
+
+def test_cli_calibrate_makes_the_file_before_the_first_standard(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out = tmp_path / "correction.json"
+    seen: list[bool] = []
+
+    def ask(message: str) -> None:
+        seen.append(out.exists())
+
+    monkeypatch.setattr(hp_4263b, "_ask", ask)
+    run(monkeypatch, "calibrate", str(out))
+    assert seen == [True, True]
+    assert SavedCorrection.parse(out.read_text(encoding="ascii")).open
+
+
 def test_cli_calibrate_takes_nothing_over_a_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
