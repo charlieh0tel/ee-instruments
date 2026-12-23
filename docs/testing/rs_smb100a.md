@@ -42,3 +42,4 @@ The same on each:
 ## Not tried
 
 - `system_preset()` and `reset()`.
+- The command, `rs_smb100a`.

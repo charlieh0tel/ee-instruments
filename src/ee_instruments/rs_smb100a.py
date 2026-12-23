@@ -1,5 +1,16 @@
 """Rohde & Schwarz SMB100A signal generator, by SCPI.
 
+    rs_smb100a [--config FILE] [--resource RESOURCE] identify
+    rs_smb100a ... errors
+    rs_smb100a ... status
+    rs_smb100a ... set|output|fm|preset ...
+
+The command's generator is `--resource`, by default the settings'
+(ee_instruments.config, table `rs_smb100a`).  `identify` prints the
+`*IDN?` answer, `errors` the error queue, and `status` the frequency, the
+level, the output and FM, read back; the rest are the signal generators'
+core verbs (signal_generator_cli).
+
 A setter sends its commands and raises `ScpiError` if the generator queues an
 error; nothing is read back.  The getters read what the generator has.
 Commands are from the operating manual, 1407.0806.32.
@@ -21,13 +32,17 @@ USB488 class requests (usb488_link).
    :start-line: 2
 """
 
+import argparse
 import bisect
 import logging
+import sys
 from dataclasses import dataclass
 from enum import StrEnum
 
+from ee_instruments import cli, signal_generator_cli
 from ee_instruments.scpi import BOOL, FLOAT, Parameter, ScpiInstrument, keyword
 from ee_instruments.signal_generator import SignalGenerator
+from ee_instruments.units import SI_EPILOG, arguments
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "rs_smb100a"
@@ -146,3 +161,53 @@ class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
             rate_hz=self.get(LF_FREQUENCY_HZ),
             deviation_hz=self.get(FM_DEVIATION_HZ),
         )
+
+
+def _generator(args: argparse.Namespace) -> RhodeSchwarzSMB100A:
+    """The generator the command names, not opened."""
+    return RhodeSchwarzSMB100A.at(
+        cli.resource(args.resource, args, section=CONFIG_SECTION)
+    )
+
+
+def _on_generator(args: argparse.Namespace) -> None:
+    """Open the generator and do the verb's `act` with it."""
+    with _generator(args) as generator:
+        args.act(generator, args)
+
+
+def _status(generator: RhodeSchwarzSMB100A, args: argparse.Namespace) -> None:
+    print(f"frequency: {generator.frequency_hz():g} Hz")
+    print(f"level: {generator.power_dBm():g} dBm")
+    print(f"output: {'on' if generator.output() else 'off'}")
+    fm = generator.fm()
+    print(f"fm: {'on' if fm.on else 'off'}")
+    print(f"fm source: {fm.source.name.lower()}")
+    print(f"fm rate: {fm.rate_hz:g} Hz")
+    print(f"fm deviation: {fm.deviation_hz:g} Hz")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="A Rohde & Schwarz SMB100A signal generator, by SCPI.",
+        epilog=SI_EPILOG,
+    )
+    cli.add_config_argument(parser)
+    cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print the generator's *IDN? answer")
+    verb.set_defaults(run=_on_generator, act=cli.print_identity)
+    verb = verbs.add_parser("errors", help="print and empty the error queue")
+    verb.set_defaults(run=_on_generator, act=cli.print_errors)
+    verb = verbs.add_parser(
+        "status", help="print the frequency, the level, the output and FM, read back"
+    )
+    verb.set_defaults(run=_on_generator, act=_status)
+    signal_generator_cli.add_verbs(verbs, _generator)
+    args = parser.parse_args(arguments(argv))
+    args.run(args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))

@@ -177,7 +177,8 @@ to check is in `docs/testing/<module>.md`.
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
   `SpectrumAnalyzer`: HP's direct spectrum method
 - **phase_noise_file** -- a phase noise measurement as a JSON file
-- **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI
+- **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI;
+  command `rs_smb100a`
 - **sampled** -- what the sampling instruments share: an array of
   samples, and a channel's record of them (`Waveform`)
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
@@ -531,6 +532,13 @@ A signal generator's command has these verbs (signal_generator_cli):
 
 What a model lacks (a frequency, a level, an FM rate) is refused by its
 driver before anything is sent.
+
+- **rs_smb100a** -- an R&S SMB100A: `identify`, `errors`, `status` (the
+  frequency, the level, the output and FM, read back) and the verbs
+  above.  A level above the one specified at the frequency queues
+  "Level Overrange", which is raised:
+  `uv run rs_smb100a set --frequency 100M --level -10`, then
+  `uv run rs_smb100a output on`
 
 ### Phase analyzer
 
