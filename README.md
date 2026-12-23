@@ -165,8 +165,8 @@ to check is in `docs/testing/<module>.md`.
 - **modbus_tcp** -- a synchronous Modbus TCP client: functions 3 (read
   holding registers, split over requests) and 16 (write multiple
   registers)
-- **multimeter_cli** -- the multimeters' core verbs, `read` and `status`,
-  which each one's command adds by `add_verbs()`
+- **multimeter_cli** -- the multimeters' core verbs, `configure`, `read`
+  and `status`, which each one's command adds by `add_verbs()`
 - **network_analyzer** -- `NetworkAnalyzer`, the interface of the vector
   network analyzers
 - **noise_floor** -- a `SpectrumAnalyzer`'s own noise floor under a phase
@@ -497,14 +497,17 @@ A multimeter's command has these verbs (multimeter_cli):
 
 | Verb | Options |
 |---|---|
+| `configure FUNCTION` | FUNCTION `dc_volts`, `ac_volts`, `dc_current`, `ac_current`, `resistance`, `four_wire_resistance`, `frequency` or `period`; `--range R` (in the function's units; default auto range); `--nplc N` (integration time, power-line cycles); `--aperture S` (frequency's and period's gate time).  NPLC and aperture left out stay as the meter has them |
 | `read` | `--count N` (default 1); `--timeout S` (for all the readings; default the model's).  Sets the triggering, immediate, one trigger of N readings at the meter's automatic delay, then prints each reading on a line, in the function's units |
 | `status` | none: the function, its range and auto range, its NPLC (where it has one) or aperture (frequency, period), autozero, the input terminals and the triggering, read back |
 
-A count past the model's limit is refused by its driver before anything
-is sent.
+A setting the function or the model lacks (an NPLC or aperture it does
+not take, a count past its limit) is refused by its driver before
+anything is sent.
 
 - **hp_34401a** -- an HP 34401A or Keysight 34461A: `identify`, `errors`
   and the verbs above:
+  `uv run hp_34401a configure dc_volts --nplc 10`, then
   `uv run hp_34401a read --count 10`
 - **keithley_2015** -- a Keithley 2015: `identify`, `errors` and the
   verbs above; `status` refuses the distortion function:

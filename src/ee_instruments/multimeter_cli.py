@@ -1,11 +1,19 @@
 """The multimeters' command line: the core verbs every member's command
 has, defined once, here (issue #301).
 
+    COMMAND ... configure FUNCTION [--range R] [--nplc N] [--aperture S]
     COMMAND ... read [--count N] [--timeout S]
     COMMAND ... status
 
 `add_verbs()` adds them to a command's verbs.  Each opens the meter by the
 command's opener and acts on it as a `Dmm`.
+
+`configure` selects FUNCTION (`FUNCTIONS`) and sets its range, in the
+function's units (left out, auto range), its integration time in
+power-line cycles, or for frequency and period its aperture (gate time);
+NPLC and aperture left out stay as the meter has them.  A setting the
+function or the model lacks is refused by the driver before anything is
+sent.
 
 `read` sets the triggering, immediate, one trigger of `--count` readings
 (by default 1) at the meter's automatic delay, then takes them by `READ?`
@@ -23,6 +31,7 @@ import argparse
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 
+from ee_instruments import cli
 from ee_instruments.dmm import COUNTED, Dmm, Function
 from ee_instruments.units import SI_EPILOG, si_number
 
@@ -32,7 +41,9 @@ MeterOpener = Callable[[argparse.Namespace], AbstractContextManager[Dmm]]
 Act = Callable[[Dmm, argparse.Namespace], None]
 
 # The core verbs, as add_verbs() adds them.
-VERBS = ("read", "status")
+VERBS = ("configure", "read", "status")
+# A function by its name on the command line.
+FUNCTIONS = cli.choices(Function)
 # A function's range's unit, as status prints it.
 UNITS = {
     Function.DC_VOLTS: "V",
@@ -42,6 +53,15 @@ UNITS = {
     Function.RESISTANCE: "ohm",
     Function.FOUR_WIRE_RESISTANCE: "ohm",
 }
+
+
+def _configure(meter: Dmm, args: argparse.Namespace) -> None:
+    meter.configure(
+        FUNCTIONS[args.function],
+        range_=args.range,
+        nplc=args.nplc,
+        aperture_s=args.aperture,
+    )
 
 
 def _read(meter: Dmm, args: argparse.Namespace) -> None:
@@ -86,6 +106,25 @@ def add_verbs(
 ) -> None:
     """The core verbs, each with its `run` default, which opens the meter by
     `open_meter` and acts on it."""
+    verb = verbs.add_parser(
+        "configure",
+        help="select a function and set its range, NPLC or aperture",
+        epilog=SI_EPILOG,
+    )
+    verb.add_argument("function", choices=FUNCTIONS)
+    verb.add_argument(
+        "--range",
+        type=si_number,
+        metavar="R",
+        help="in the function's units (default: auto range)",
+    )
+    verb.add_argument(
+        "--nplc", type=float, metavar="N", help="integration time, power-line cycles"
+    )
+    verb.add_argument(
+        "--aperture", type=si_number, metavar="S", help="frequency's or period's"
+    )
+    verb.set_defaults(run=_runner(open_meter, _configure))
     verb = verbs.add_parser(
         "read",
         help="trigger the meter once for --count readings and print them, one a line",
