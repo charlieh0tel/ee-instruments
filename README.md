@@ -541,7 +541,10 @@ anything is sent.
 - **hp_34401a** -- an HP 34401A or Keysight 34461A: `identify`, `errors`
   and the verbs above:
   `uv run hp_34401a configure dc_volts --nplc 10`, then
-  `uv run hp_34401a read --count 10`
+  `uv run hp_34401a read --count 10`.  Its own: `statistics on` starts
+  the minimum, maximum, mean and count of the readings (the min-max math,
+  cleared), `statistics off` stops them, `statistics` prints them, and
+  refuses when they are off; `status` also prints whether they are on
 - **keithley_2015** -- a Keithley 2015: `identify`, `errors` and the
   verbs above; `status` refuses the distortion function:
   `uv run keithley_2015 status`

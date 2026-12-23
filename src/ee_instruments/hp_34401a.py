@@ -16,6 +16,16 @@ guide, "Triggering Commands").  READ? has no such limit.
 A 34461A's reading memory is 10,000 readings; with more configured it queues
 no error and drops the oldest, so `initiate()` refuses them too.
 
+The command has the multimeters' verbs (multimeter_cli) and its own:
+
+    hp_34401a ... statistics [on|off]
+
+`statistics on` turns the min-max math function on, which clears it, and
+`off` turns the math off.  With neither, it prints the minimum, maximum,
+mean and count of the readings since it was turned on, and refuses if it
+is off.  The meter turns it off at a change of function.  `status` also
+prints whether it is on.
+
 # Testing
 
 .. include:: ../../docs/testing/hp_34401a.md
@@ -30,7 +40,7 @@ from typing import ClassVar
 from ee_instruments import cli, multimeter_cli
 from ee_instruments.dmm import SAMPLE_COUNT, TRIGGER_COUNT, Dmm, Function
 from ee_instruments.idn import parse_idn
-from ee_instruments.scpi import BOOL, Parameter
+from ee_instruments.scpi import BOOL, Parameter, same_keyword
 from ee_instruments.units import SI_EPILOG, arguments
 
 # Its table in the site's settings (ee_instruments.config).
@@ -44,6 +54,9 @@ HIGH_IMPEDANCE = Parameter(header=":INP:IMP:AUTO", codec=BOOL)
 STORED_READINGS = {"34401A": 512, "34461A": 10000}
 # The math function, on or off.
 MATH = Parameter(header=":CALC:STAT", codec=BOOL)
+# Which math function, and the min-max one, as it is sent and answered.
+MATH_FUNCTION = ":CALC:FUNC"
+MIN_MAX = "AVERage"
 
 
 @dataclass(frozen=True)
@@ -118,7 +131,15 @@ class HP34401A(Dmm):
     def start_statistics(self) -> None:
         """The min-max math function, on; turning it on clears it.  It is the
         one math function, and a change of function turns it off."""
-        self.set(":CALC:FUNC AVERage", MATH.command(True))
+        self.set(f"{MATH_FUNCTION} {MIN_MAX}", MATH.command(True))
+
+    def stop_statistics(self) -> None:
+        """The math function, off."""
+        self.set(MATH.command(False))
+
+    def statistics_on(self) -> bool:
+        """Whether the math function is on and is min-max."""
+        return self.get(MATH) and same_keyword(MIN_MAX, self.query(f"{MATH_FUNCTION}?"))
 
     def statistics(self) -> Statistics:
         return Statistics(
@@ -141,6 +162,28 @@ def _on_meter(args: argparse.Namespace) -> None:
         args.act(meter, args)
 
 
+def _statistics(meter: HP34401A, args: argparse.Namespace) -> None:
+    if args.state is not None:
+        if cli.ON_OFF[args.state]:
+            meter.start_statistics()
+        else:
+            meter.stop_statistics()
+        return
+    if not meter.statistics_on():
+        raise ValueError("statistics are off: `statistics on` starts them")
+    statistics = meter.statistics()
+    print(f"minimum: {statistics.minimum!r}")
+    print(f"maximum: {statistics.maximum!r}")
+    print(f"mean: {statistics.mean!r}")
+    print(f"count: {statistics.count}")
+
+
+def _status(meter: HP34401A, args: argparse.Namespace) -> None:
+    """The multimeters' status, then the model's own settings."""
+    multimeter_cli.print_status(meter, args)
+    print(f"statistics: {'on' if meter.statistics_on() else 'off'}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 34401A or Keysight 34461A multimeter, by SCPI.",
@@ -153,7 +196,14 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(run=_on_meter, act=cli.print_identity)
     verb = verbs.add_parser("errors", help="print and empty the error queue")
     verb.set_defaults(run=_on_meter, act=cli.print_errors)
-    multimeter_cli.add_verbs(verbs, _meter)
+    multimeter_cli.add_verbs(verbs, _meter, status=_status)
+    verb = verbs.add_parser(
+        "statistics",
+        help="start (on) or stop (off) the minimum, maximum, mean and count of"
+        " the readings, or print them",
+    )
+    verb.add_argument("state", nargs="?", choices=cli.ON_OFF)
+    verb.set_defaults(run=_on_meter, act=_statistics)
     args = parser.parse_args(arguments(argv))
     args.run(args)
     return 0

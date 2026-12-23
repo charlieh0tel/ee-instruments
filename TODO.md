@@ -81,7 +81,7 @@ hardware)
 - Issue #301, a shape per instrument class: function generators,
   oscilloscopes, multimeters (`configure`, `read`, `status`) and signal
   generators (`set`, `output`, `fm`, `preset`) done; counters left.
-  - hp_34401a's own verbs, one PR: statistics, high-impedance input.
+  - hp_34401a's own verbs: high-impedance input.
   - keithley_2015's own verbs, one PR: distortion, fundamental, and
     `status` printing the distortion settings (it now refuses the
     distortion function).
@@ -122,3 +122,6 @@ hardware)
   updates and `*OPC?` answers while it measures.
 - check_instruments: the "Not tried" list of
   docs/testing/check_instruments.md.
+- hp_34401a: `statistics`, not tried on the meter: on, off, printed
+  before and after readings, and `status`, on a 34401A and the 34461A
+  (`CALC:STAT?`, `CALC:FUNC?`).
