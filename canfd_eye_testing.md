@@ -121,7 +121,10 @@ uv run canfd_eye_test 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
 ```
 
 `suggest` prints each ID's BRS width, dominant level and the nearest other
-recessive pulses, and proposes a window, or says none is safe. Raising the
+recessive pulses, and proposes a window, or says none is safe. It proposes
+none that `canfd_eye_test` would refuse at the captures' sample points: one
+that can hold a lone nominal bit, a run of data-phase bits or the CRC
+delimiter, captured or not. Raising the
 level toward the dominant level shortens the pulses less, but too close to
 it and weak nodes' frames are missed: `--auto` tries levels from 0.7 V up
 to 70 % of the weakest dominant level and takes the lowest that works

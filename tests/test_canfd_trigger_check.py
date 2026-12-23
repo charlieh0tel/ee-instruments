@@ -17,7 +17,7 @@ from fake_scope import FakeScope
 from fake_scpi import FakeBlocks, FakeManager, FakeResource, like_a_scope
 
 from ee_instruments import canfd_trigger_check, csv_comments
-from ee_instruments.canfd import interrupt_flag
+from ee_instruments.canfd import interrupt_flag, parse_window, window_conflict
 from ee_instruments.canfd_trigger_check import (
     Header,
     Pulse,
@@ -656,3 +656,90 @@ def test_setup_capture_presets_unless_told_not_to() -> None:
     scope, resource, args = capture_scope()
     _setup_capture(scope, args, -1, _trigger_setup(args, -1, WINDOW))
     assert "*RST" not in sent(resource)
+
+
+def sof_capture(
+    path: Path,
+    can_id: int,
+    payload: bytes,
+    *,
+    nominal: float,
+    data: float,
+    sp: float,
+    dsp: float,
+) -> str:
+    """Save a `--trigger sof` capture of one frame; the file's name."""
+    t, v = trace(
+        can_id, payload, nominal=nominal, data=data, sp=sp, dsp=dsp, trigger="sof"
+    )
+    meta = META | {"trigger": "sof", "nominal": nominal, "data": data}
+    meta |= {"sp": 100 * sp, "dsp": 100 * dsp}
+    _save_capture(path, t, np.array([v]), np.array([0.0]), meta)
+    return str(path)
+
+
+def suggest_arguments(*files: str) -> argparse.Namespace:
+    return argparse.Namespace(npz=list(files), margin=20.0, level=None, auto=False)
+
+
+def test_suggest_proposes_a_window_the_eye_test_takes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = sof_capture(
+        tmp_path / "sof.npz",
+        0x123,
+        bytes(range(1, 9)),
+        nominal=1e6,
+        data=2e6,
+        sp=0.75,
+        dsp=0.75,
+    )
+    assert canfd_trigger_check.suggest(suggest_arguments(file)) == 0
+    out = capsys.readouterr().out
+    # The BRS pulse reads 874.7 ns at the level; the window is in whole ns
+    # outward.
+    assert "margin 20 ns: window 854-895 ns" in out
+    assert out.splitlines()[-1] == "--window 854-895"
+    assert window_conflict(1e6, 2e6, 0.75, 0.75, 0.75, parse_window("854-895")) is None
+
+
+def test_suggest_proposes_no_window_the_eye_test_refuses(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # At 500k/2M, 70 % and 80 %, a BRS pulse is 1500 ns: as long as three
+    # data-phase bits.  This frame has no such run, so nothing captured is
+    # as wide.
+    file = sof_capture(
+        tmp_path / "sof.npz", 0x101, b"", nominal=500e3, data=2e6, sp=0.7, dsp=0.8
+    )
+    t, segs, _, meta = _load_capture(file)
+    widths = [end - start for level, start, end in pulses(t, segs[0], -1) if not level]
+    assert sum(1480e-9 <= width <= 1520e-9 for width in widths) == 1  # the BRS
+    assert canfd_trigger_check.suggest(suggest_arguments(file)) == 1
+    out = capsys.readouterr().out
+    assert "margin 20 ns: window 1479-1520 ns" in out
+    assert (
+        "canfd_eye_test refuses it: BRS window 1479-1520 ns holds a run of 3"
+        " recessive data-phase bits" in out
+    )
+    assert "--window" not in out
+
+
+def test_suggest_proposes_no_window_that_reaches_a_nominal_bit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = sof_capture(
+        tmp_path / "sof.npz",
+        0x123,
+        bytes(range(1, 9)),
+        nominal=1e6,
+        data=2e6,
+        sp=0.75,
+        dsp=0.75,
+    )
+    arguments = suggest_arguments(file)
+    arguments.margin = 125.0
+    assert canfd_trigger_check.suggest(arguments) == 1
+    out = capsys.readouterr().out
+    assert "canfd_eye_test refuses it: BRS window 749-1000 ns reaches a whole" in out
+    assert "--window" not in out
