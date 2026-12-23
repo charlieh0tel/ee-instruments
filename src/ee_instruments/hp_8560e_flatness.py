@@ -41,7 +41,9 @@ the nearest point's, which the table records) and adds the splitter's arm
 ratio (`splitter_dB()`: the analyzer's arm less the meter's, in dB, one
 ratio for every frequency or linear between a table's), which gives the
 level at the analyzer's input.  The error is that less the analyzer's
-reading.  The DAC words correct each error less the error at 300 MHz
+reading: above zero the analyzer reads low, below zero high, which
+`off()` and `reads()` put in words.  The DAC words correct each error less
+the error at 300 MHz
 (entry 13), whose word so stays as it is: the level there is the
 reference level calibration's (RLCAL), adjusted on the 300 MHz
 calibrator.  A relative error beyond `MAX_ERROR_DB` raises, as a cable or
@@ -61,7 +63,8 @@ less the meter's at each frequency, and refuses passes not at the same
 frequencies; `splitter_csv()` writes what `parse_splitter()` reads.
 
 Each CSV file begins with a comment line of the revision that wrote it
-(`csv_comments`), which the parsers skip.  The readings file
+(`csv_comments`), which the parsers skip; the table's second comment line
+is `ERROR_SIGN`, which way its errors are.  The readings file
 (`readings_csv()`) and the table file (`table_csv()`) start each row with
 the analyzer's serial number.  The table has a row for each frequency: the
 meter's reading, the cal factor and where it came from, the splitter ratio,
@@ -179,6 +182,12 @@ TABLE_COLUMNS = (
     "relative_error_dB",
     "old_dac",
     "new_dac",
+)
+# Which way the table's errors are: its second comment line.
+ERROR_SIGN = (
+    "error_dB: the level at the input less the analyzer's reading; above zero"
+    " the analyzer reads low, below zero high; relative_error_dB: error_dB"
+    " less error_dB at 300 MHz"
 )
 DIFF_COLUMNS = ("address", "old", "new")
 # A splitter ratio table's columns.
@@ -380,6 +389,23 @@ def parse_splitter(text: str) -> list[tuple[float, float]]:
     return ratios
 
 
+def off(error_dB: float) -> str:
+    """An error in words, to 0.01 dB: how far the analyzer reads low (an
+    error above zero) or high (below zero)."""
+    size = f"{abs(error_dB):.2f} dB"
+    if float(size.split(maxsplit=1)[0]) == 0:
+        return f"{size} off"
+    return f"{size} {'low' if error_dB > 0 else 'high'}"
+
+
+def reads(*, error_dB: float, relative_error_dB: float) -> str:
+    """A point's two errors in words."""
+    return (
+        f"the analyzer reads {off(error_dB)}, {off(relative_error_dB)} relative"
+        " to 300 MHz"
+    )
+
+
 def reduce(
     readings: Sequence[Reading],
     *,
@@ -415,9 +441,9 @@ def reduce(
     for reading, *_, error_dB in corrected:
         if abs(error_dB - reference_dB) > MAX_ERROR_DB:
             raise ValueError(
-                f"{reading.frequency_hz:g} Hz: error {error_dB:+.2f} dB,"
-                f" {error_dB - reference_dB:+.2f} dB from 300 MHz's, beyond"
-                f" {MAX_ERROR_DB:g} dB; check the setup"
+                f"{reading.frequency_hz:g} Hz: "
+                + reads(error_dB=error_dB, relative_error_dB=error_dB - reference_dB)
+                + f", beyond {MAX_ERROR_DB:g} dB; check the setup"
             )
     slope = rf_gain_slope(image)
     return [
@@ -680,9 +706,14 @@ def arm_ratios(
     ]
 
 
-def _csv(columns: Sequence[str], rows: list[Sequence[object]]) -> str:
+def _csv(
+    columns: Sequence[str], rows: list[Sequence[object]], *, note: str | None = None
+) -> str:
+    """CSV after the revision's comment line and a comment line of `note`."""
     text = io.StringIO()
     text.write(csv_comments.revision())
+    if note is not None:
+        text.write(csv_comments.line(note))
     writer = csv.writer(text, lineterminator="\n")
     writer.writerow(columns)
     writer.writerows(rows)
@@ -702,8 +733,9 @@ def readings_csv(readings: Sequence[Reading], *, serial_number: str) -> str:
 
 
 def table_csv(points: Sequence[Point], *, serial_number: str) -> str:
-    """The table of the analyzer of a serial number as CSV, TABLE_COLUMNS:
-    the readings as read, what is computed to 0.001 dB."""
+    """The table of the analyzer of a serial number as CSV, TABLE_COLUMNS,
+    after a comment line of ERROR_SIGN: the readings as read, what is
+    computed to 0.001 dB."""
     return _csv(
         TABLE_COLUMNS,
         [
@@ -723,6 +755,7 @@ def table_csv(points: Sequence[Point], *, serial_number: str) -> str:
             )
             for p in points
         ],
+        note=ERROR_SIGN,
     )
 
 

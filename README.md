@@ -736,7 +736,11 @@ trigger window is derived, what was verified on the scope) and
     and writes the memory read, the readings, a
     table, a new 8 KiB image with the flatness entries corrected for
     each error less the error at 300 MHz (whose entry stays), and its
-    diff.  They go to cal_backups/ (`--out-dir DIR`), named
+    diff.  An error is the level at the input less the analyzer's
+    reading: above zero the analyzer reads low, below zero high; the
+    table's second comment line says so, and the lines printed give each
+    in words (`reads 0.39 dB high`).  They go to cal_backups/
+    (`--out-dir DIR`), named
     `8560E_SN<serial>_<yyyymmdd>_flatness_before_eerom.bin`,
     `_flatness_readings.csv`, `_flatness_table.csv`,
     `_flatness_eerom.bin` and `_flatness_diff.csv`.  It writes nothing to

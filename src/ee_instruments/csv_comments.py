@@ -1,7 +1,8 @@
 """Comment lines in the CSV files this package writes: lines that begin
 with `COMMENT`, `# name: value`, before the header row.  A file's first
-says the revision that wrote it (`revision()`).  The csv module has no
-comments, so a reader here drops them first (`uncommented()`).
+says the revision that wrote it (`revision()`); `line()` is any other.  The
+csv module has no comments, so a reader here drops them first
+(`uncommented()`).
 """
 
 from collections.abc import Iterable, Iterator
@@ -12,11 +13,16 @@ from ee_instruments import provenance
 COMMENT = "#"
 
 
+def line(text: str) -> str:
+    """A comment line of `text`, with its newline."""
+    return f"{COMMENT} {text}\n"
+
+
 def revision() -> str:
     """The comment line, with its newline, of the running revision."""
-    return f"{COMMENT} {provenance.labeled()}\n"
+    return line(provenance.labeled())
 
 
 def uncommented(lines: Iterable[str]) -> Iterator[str]:
     """`lines` without the comment lines."""
-    return (line for line in lines if not line.startswith(COMMENT))
+    return (each for each in lines if not each.startswith(COMMENT))

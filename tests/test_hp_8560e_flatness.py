@@ -19,6 +19,7 @@ from ee_instruments.hp_8560e_flatness import (
     ARM_COLUMNS,
     CHECKSUM,
     CONFIGURATION_MEMORY,
+    ERROR_SIGN,
     FREQUENCIES_HZ,
     REFERENCE_ENTRY,
     REFERENCE_HZ,
@@ -42,10 +43,12 @@ from ee_instruments.hp_8560e_flatness import (
     flatness_image,
     measure,
     measure_arm,
+    off,
     parse_arm,
     parse_readings,
     parse_splitter,
     readings_csv,
+    reads,
     reduce,
     rf_gain_slope,
     splitter_csv,
@@ -402,7 +405,7 @@ def test_reduce_refuses_readings_at_other_frequencies() -> None:
 def test_reduce_refuses_a_relative_error_beyond_the_limit() -> None:
     with pytest.raises(
         ValueError,
-        match=r"error \+4\.00 dB, \+3\.50 dB from 300 MHz's, beyond 3 dB",
+        match="reads 4.00 dB low, 3.50 dB low relative to 300 MHz, beyond 3 dB",
     ):
         reduce(
             readings(error_dB=4.0, reference_error_dB=0.5),
@@ -446,11 +449,19 @@ def test_the_table_s_readings_read_back() -> None:
         splitter=[(0.0, 0.0)],
     )
     text = table_csv(points, serial_number=SERIAL)
-    assert text.splitlines()[1] == (
+    assert text.splitlines()[:2] == [
+        csv_comments.revision().rstrip(),
+        (
+            "# error_dB: the level at the input less the analyzer's reading;"
+            " above zero the analyzer reads low, below zero high;"
+            " relative_error_dB: error_dB less error_dB at 300 MHz"
+        ),
+    ]
+    assert text.splitlines()[2] == (
         "serial_number,frequency_hz,meter_dBm,cal_factor_percent,cal_factor_source,splitter_dB,"
         "input_dBm,analyzer_dBm,error_dB,relative_error_dB,old_dac,new_dac"
     )
-    assert text.splitlines()[2] == (
+    assert text.splitlines()[3] == (
         "3517A01898,2000000.0,-10.0,100.000,"
         '"nearest, label 100 MHz",0.000,-10.000,-10.1,0.100,0.100,2586,2576'
     )
@@ -459,8 +470,37 @@ def test_the_table_s_readings_read_back() -> None:
         SERIAL,
         readings(),
     )
+    # A table written before the comment line of ERROR_SIGN.
+    without = "".join(
+        line for line in text.splitlines(keepends=True) if ERROR_SIGN not in line
+    )
+    assert without != text
+    assert parse_readings(without) == (SERIAL, readings())
     with pytest.raises(ValueError, match="not a table"):
         parse_readings("frequency_hz,meter_dBm\n1,2\n")
+
+
+@pytest.mark.parametrize(
+    ("error_dB", "words"),
+    [
+        (0.39, "0.39 dB low"),
+        (-0.22, "0.22 dB high"),
+        (0.005, "0.01 dB low"),
+        (0.004, "0.00 dB off"),
+        (-0.004, "0.00 dB off"),
+        (0.0, "0.00 dB off"),
+    ],
+)
+def test_an_error_in_words_says_which_way_the_analyzer_reads(
+    error_dB: float, words: str
+) -> None:
+    assert off(error_dB) == words
+
+
+def test_a_point_s_errors_in_words() -> None:
+    assert reads(error_dB=0.05, relative_error_dB=-0.39) == (
+        "the analyzer reads 0.05 dB low, 0.39 dB high relative to 300 MHz"
+    )
 
 
 @pytest.mark.parametrize(
@@ -754,7 +794,10 @@ def test_cli_measure_flatness_writes_the_dump_readings_table_image_and_diff(
     assert len(rows) - 1 == len(diff(DUMP, new))
     out = capsys.readouterr().out
     assert "2 MHz: meter -10.00 dBm, analyzer -10.10 dBm" in out
-    assert "2 MHz: error +0.10 dB, +0.10 dB from 300 MHz's, DAC 2586 -> 2576" in out
+    assert (
+        "2 MHz: the analyzer reads 0.10 dB low, 0.10 dB low relative to 300 MHz,"
+        " DAC 2586 -> 2576"
+    ) in out
     assert "87 of 88 DAC words changed" in out
     assert "nothing to the analyzer" in out
 

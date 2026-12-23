@@ -2644,9 +2644,11 @@ def _reduce_flatness(
     )
     for point in points:
         print(
-            f"{point.reading.frequency_hz / HZ_PER_MHZ:g} MHz: error"
-            f" {point.error_dB:+.2f} dB, {point.relative_error_dB:+.2f} dB from"
-            f" 300 MHz's, DAC {point.old_dac} -> {point.new_dac}"
+            f"{point.reading.frequency_hz / HZ_PER_MHZ:g} MHz: "
+            + hp_8560e_flatness.reads(
+                error_dB=point.error_dB, relative_error_dB=point.relative_error_dB
+            )
+            + f", DAC {point.old_dac} -> {point.new_dac}"
             f" (cal factor {point.cal_factor.source})"
         )
     changed = sum(p.new_dac != p.old_dac for p in points)
