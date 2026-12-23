@@ -58,7 +58,7 @@ from ee_instruments import cli
 from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keysight_53230a import Keysight53230A
 from ee_instruments.keysight_mso import Edge, KeysightMSO
-from ee_instruments.scpi import InstrumentError, on_off
+from ee_instruments.scpi import InstrumentError
 from ee_instruments.tic import (
     CHANNELS,
     IMPEDANCES_OHM,
@@ -73,6 +73,7 @@ from ee_instruments.tic import (
     Reference,
     Slope,
     TimeIntervalCounter,
+    describe,
 )
 from ee_instruments.units import NS_PER_S, SI_EPILOG, arguments, si_number
 
@@ -209,17 +210,6 @@ def _parse_fraction(text: str) -> float:
 
 def channel(level_v: float, impedance_ohm: float) -> Channel:
     return Channel(level_v, Slope.POSITIVE, Coupling.DC, impedance_ohm)
-
-
-def describe(c: int, channel: ChannelState) -> str:
-    """Counter channel `c`'s settings on a line."""
-    return (
-        f"CH{c} {channel.level_v:.3f} V, {channel.impedance_ohm:g} ohm,"
-        f" {channel.slope.name.lower()} edge, {channel.coupling} coupled,"
-        f" x{channel.attenuation} attenuation,"
-        f" low-pass {on_off(channel.low_pass).lower()},"
-        f" noise rejection {on_off(channel.noise_rejection).lower()}"
-    )
 
 
 def differences(wanted: Channel, actual: ChannelState) -> list[str]:
