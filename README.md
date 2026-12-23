@@ -873,6 +873,8 @@ trigger window is derived, what was verified on the scope) and
     analyzer plots
   - `touchstone FILE` sweeps and writes a `.s1p` or a `.s2p`.  A `.s2p`
     takes a sweep for each S-parameter and needs an 85046A/B test set.
+    A `.s1p` is of `--measurement`: an S-parameter, A/R or B/R; A, B,
+    R and A/B are refused.
     Uncorrected data is refused unless given `--uncorrected`.  With the
     transform to the time domain on, the start and stop the analyzer
     answers are times, so `touchstone`, `trace`, `cal-save` and
