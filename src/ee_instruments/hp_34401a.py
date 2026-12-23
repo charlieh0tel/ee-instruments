@@ -19,12 +19,19 @@ no error and drops the oldest, so `initiate()` refuses them too.
 The command has the multimeters' verbs (multimeter_cli) and its own:
 
     hp_34401a ... statistics [on|off]
+    hp_34401a ... high-impedance on|off
 
 `statistics on` turns the min-max math function on, which clears it, and
 `off` turns the math off.  With neither, it prints the minimum, maximum,
 mean and count of the readings since it was turned on, and refuses if it
 is off.  The meter turns it off at a change of function.  `status` also
 prints whether it is on.
+
+`high-impedance on` makes DC volts' input resistance above 10 Gohm on the
+100 mV, 1 V and 10 V ranges; `off`, 10 Mohm on every range, as after a
+reset.  `on` reads DC volts' range first and is refused, nothing sent, at
+a fixed range above 10 V, where the input is 10 Mohm either way.  `status`
+prints the setting.
 
 # Testing
 
@@ -49,6 +56,8 @@ CONFIG_SECTION = "hp_34401a"
 # DC volts' input resistance: >10 Gohm on the 100 mV, 1 V and 10 V ranges
 # when on, 10 Mohm on every range when off.
 HIGH_IMPEDANCE = Parameter(header=":INP:IMP:AUTO", codec=BOOL)
+# The highest DC volts range with the >10 Gohm input.
+HIGH_IMPEDANCE_MAX_RANGE_V = 10.0
 # The readings each model stores after INITiate, by the model in its
 # identity.
 STORED_READINGS = {"34401A": 512, "34461A": 10000}
@@ -123,6 +132,19 @@ class HP34401A(Dmm):
         super().initiate()
 
     def set_high_impedance(self, on: bool) -> None:
+        """DC volts' input resistance: above 10 Gohm on the ranges up to
+        HIGH_IMPEDANCE_MAX_RANGE_V when on, 10 Mohm on every range when
+        off.  Turning it on reads DC volts' range first, and raises
+        ValueError, nothing sent, at a fixed range above that: the input
+        is 10 Mohm there either way."""
+        if on and not self.auto_range(Function.DC_VOLTS):
+            range_v = self.range_(Function.DC_VOLTS)
+            if range_v > HIGH_IMPEDANCE_MAX_RANGE_V:
+                raise ValueError(
+                    f"DC volts is on its {range_v:g} V range, 10 Mohm either"
+                    f" way: high impedance is for auto range and the ranges"
+                    f" up to {HIGH_IMPEDANCE_MAX_RANGE_V:g} V"
+                )
         self.set(HIGH_IMPEDANCE.command(on))
 
     def high_impedance(self) -> bool:
@@ -178,9 +200,14 @@ def _statistics(meter: HP34401A, args: argparse.Namespace) -> None:
     print(f"count: {statistics.count}")
 
 
+def _high_impedance(meter: HP34401A, args: argparse.Namespace) -> None:
+    meter.set_high_impedance(cli.ON_OFF[args.state])
+
+
 def _status(meter: HP34401A, args: argparse.Namespace) -> None:
     """The multimeters' status, then the model's own settings."""
     multimeter_cli.print_status(meter, args)
+    print(f"high impedance: {'on' if meter.high_impedance() else 'off'}")
     print(f"statistics: {'on' if meter.statistics_on() else 'off'}")
 
 
@@ -204,6 +231,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("state", nargs="?", choices=cli.ON_OFF)
     verb.set_defaults(run=_on_meter, act=_statistics)
+    verb = verbs.add_parser(
+        "high-impedance",
+        help="DC volts' input resistance: above 10 Gohm up to the 10 V range"
+        " (on), or 10 Mohm on every range (off)",
+    )
+    verb.add_argument("state", choices=cli.ON_OFF)
+    verb.set_defaults(run=_on_meter, act=_high_impedance)
     args = parser.parse_args(arguments(argv))
     args.run(args)
     return 0

@@ -544,7 +544,10 @@ anything is sent.
   `uv run hp_34401a read --count 10`.  Its own: `statistics on` starts
   the minimum, maximum, mean and count of the readings (the min-max math,
   cleared), `statistics off` stops them, `statistics` prints them, and
-  refuses when they are off; `status` also prints whether they are on
+  refuses when they are off.  `high-impedance on` makes DC volts' input
+  above 10 Gohm on the 100 mV, 1 V and 10 V ranges (refused, DC volts'
+  range read first, at a fixed range above 10 V), `off` 10 Mohm on every
+  range.  `status` also prints both settings
 - **keithley_2015** -- a Keithley 2015: `identify`, `errors` and the
   verbs above; `status` refuses the distortion function:
   `uv run keithley_2015 status`
