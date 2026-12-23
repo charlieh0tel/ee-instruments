@@ -12,7 +12,7 @@ from fake_vxi11 import (
 )
 from pyvisa.constants import StatusCode
 
-from ee_instruments import rs_smb100a
+from ee_instruments import hp_8662a, rs_smb100a
 from ee_instruments.hp_8662a import HP8662A, HP8663A
 from ee_instruments.rs_smb100a import (
     SPECIFIED_MAX_DBM,
@@ -491,3 +491,40 @@ def test_smb100a_cli_set_refuses_an_overrange_level_before_opening(
             ["--resource", RESOURCE, "set", "--frequency", "10M", "--level", "6"]
         )
     assert resource.written == []
+
+
+def hp_cli(monkeypatch: pytest.MonkeyPatch, hp: FakeHp, *argv: str) -> None:
+    """Run hp_8662a's command on a fake generator."""
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: FakeManager(hp))
+    assert hp_8662a.main(["--resource", RESOURCE, *argv]) == 0
+
+
+def test_hp_8662a_cli_set_turns_the_output_on_at_the_level(
+    monkeypatch: pytest.MonkeyPatch, hp: FakeHp
+) -> None:
+    hp_cli(monkeypatch, hp, "set", "--frequency", "150M", "--level", "-22")
+    assert hp.sent == ["FR150000000.0HZ\n", "AP-22.0DM\n", "AP-22.0DM\n"]
+    assert hp.events == ["local", "close"]
+
+
+def test_hp_8662a_cli_set_without_a_level_is_refused_before_opening(
+    monkeypatch: pytest.MonkeyPatch, hp: FakeHp
+) -> None:
+    with pytest.raises(ValueError, match="give --level"):
+        hp_cli(monkeypatch, hp, "set", "--frequency", "150M")
+    assert hp.codes == []
+
+
+@pytest.mark.parametrize("model, dBm", [("8662A", 13.1), ("8663A", 16.1)])
+def test_hp_8662a_cli_model_sets_the_range(
+    monkeypatch: pytest.MonkeyPatch, hp: FakeHp, model: str, dBm: float
+) -> None:
+    with pytest.raises(ValueError, match="power .* dBm not from"):
+        hp_cli(monkeypatch, hp, "--model", model, "set", "--level", str(dBm))
+    assert hp.codes == []
+    hp_cli(monkeypatch, hp, "--model", model, "set", "--level", str(dBm - 0.1))
+
+
+def test_hp_8662a_cli_output_off(monkeypatch: pytest.MonkeyPatch, hp: FakeHp) -> None:
+    hp_cli(monkeypatch, hp, "output", "off")
+    assert hp.sent == ["AO\n"]

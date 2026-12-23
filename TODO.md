@@ -85,12 +85,14 @@ hardware)
 ## Backlog
 
 - Issue #301, a shape per instrument class: function generators,
-  oscilloscopes and multimeters (`configure`, `read`, `status`) done;
-  counters, signal generators left.
+  oscilloscopes, multimeters (`configure`, `read`, `status`) and signal
+  generators (`set`, `output`, `fm`, `preset`) done; counters left.
   - hp_34401a's own verbs, one PR: statistics, high-impedance input.
   - keithley_2015's own verbs, one PR: distortion, fundamental, and
     `status` printing the distortion settings (it now refuses the
     distortion function).
+  - Signal generators: no FM off in either driver (preset turns it
+    off); the 8663A's status message (MS) has no verb.
 - hp_4263b `verify-standard`: a known resistor across frequencies and
   ranges against its DC value.
 - Calibrations and fixtures saved and loaded as hp_8753a and hp_4263b

@@ -85,6 +85,9 @@ LACKING = {
     # a run before set.
     # Of the function generators' core verbs, it has set and output.
     "analog_discovery_3": frozenset({"errors", "status"}),
+    # HP-IB program codes: no identity query, no error queue, no settings
+    # read back.
+    "hp_8662a": frozenset({"identify", "errors", "status"}),
     # Its web pages: no model or serial number to identify it by, no
     # error queue.  status prints its firmware revision.
     "e5810a": frozenset({"identify", "errors"}),
@@ -114,7 +117,7 @@ MULTIMETERS = ("hp_34401a", "keithley_2015")
 
 # The signal generators' commands, each with whether its set turns the
 # output on.
-SIGNAL_GENERATORS = {"rs_smb100a": False}
+SIGNAL_GENERATORS = {"hp_8662a": True, "rs_smb100a": False}
 
 CHECKED = [command for command in COMMANDS if command not in UNCHECKED]
 VERB_COMMANDS = [command for command in CHECKED if command not in ONE_ACTION]

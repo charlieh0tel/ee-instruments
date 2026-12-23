@@ -105,7 +105,8 @@ to check is in `docs/testing/<module>.md`.
   `hp_8560e`
 - **hp_8560e_flatness** -- the 8560E's flatness table in its configuration
   memory: measured, and a corrected image computed
-- **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program codes
+- **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program
+  codes; command `hp_8662a`
 - **hp_53132a** -- HP 53132A counter as a time-interval counter, by SCPI
 - **hp_436a** -- HP 436A power meter, by HP-IB program codes
 - **hp_4263b** -- HP/Agilent 4263B LCR meter, by SCPI: measurement
@@ -533,6 +534,14 @@ A signal generator's command has these verbs (signal_generator_cli):
 What a model lacks (a frequency, a level, an FM rate) is refused by its
 driver before anything is sent.
 
+- **hp_8662a** -- an HP 8662A or 8663A (`--model 8662A|8663A`, default
+  8662A): the verbs above, no `identify`, `errors` or `status` (no
+  identity query, error queue or settings read back).  Its level's code
+  turns the output on, so `set` needs `--level` and turns the output on,
+  and `output on` is refused.  Opening turns the output off, so every
+  other verb leaves it off: `uv run hp_8662a --model 8663A fm --rate 1k
+  --deviation 5k`, then `uv run hp_8662a --model 8663A set --frequency
+  100M --level -10`
 - **rs_smb100a** -- an R&S SMB100A: `identify`, `errors`, `status` (the
   frequency, the level, the output and FM, read back) and the verbs
   above.  A level above the one specified at the frequency queues

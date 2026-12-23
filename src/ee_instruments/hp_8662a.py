@@ -1,5 +1,16 @@
 """HP 8662A and 8663A synthesized signal generators, by HP-IB program codes.
 
+    hp_8662a [--config FILE] [--resource RESOURCE] [--model MODEL]
+        set|output|fm|preset ...
+
+The command's generator is `--resource`, by default the settings'
+(ee_instruments.config, table `hp_8662a`), and `--model` (`MODELS`, by
+default 8662A) says which it is.  Its verbs are the signal generators'
+core verbs (signal_generator_cli), with `set` turning the output on at
+`--level`; it has no identify, errors or status: neither model answers
+an identity query, keeps an error queue or reads its settings back.
+Opening turns the output off, so every verb but `set` leaves it off.
+
 Neither reads its settings back (the 8663A's status message aside), so
 nothing set here is verified.
 
@@ -23,12 +34,15 @@ sent as another level than the one asked for.
    :start-line: 2
 """
 
+import argparse
+import sys
 import time
 from typing import ClassVar, Self
 
+from ee_instruments import cli, signal_generator_cli
 from ee_instruments.scpi import Connection, ResourceOpener
 from ee_instruments.signal_generator import SignalGenerator
-from ee_instruments.units import check_range
+from ee_instruments.units import SI_EPILOG, arguments, check_range
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "hp_8662a"
@@ -37,6 +51,7 @@ POWER_DECIMALS = 1
 
 
 class HP8662A(Connection, SignalGenerator):
+    MODEL: ClassVar[str] = "8662A"
     FREQUENCY_RANGE_HZ = (10e3, 1280e6)
     # Data sheet (third_party/hp/8662a-8663a-data-sheet.pdf), 8662A "Level
     # Range": +13 to -139.9 dBm.
@@ -123,6 +138,7 @@ class HP8662A(Connection, SignalGenerator):
 
 
 class HP8663A(HP8662A):
+    MODEL = "8663A"
     # Status byte bit set when a program code is rejected (manual 08663-90069,
     # "HP-IB Status Byte").
     STB_ENTRY_ERROR = 0x02
@@ -160,3 +176,34 @@ class HP8663A(HP8662A):
             raise ValueError(
                 f"FM of {deviation_hz} Hz at {rate_hz} Hz rejected; status {status}."
             )
+
+
+# The drivers by model, for --model.
+MODELS: dict[str, type[HP8662A]] = {cls.MODEL: cls for cls in (HP8662A, HP8663A)}
+
+
+def _generator(args: argparse.Namespace) -> HP8662A:
+    """The generator the command names, not opened."""
+    return MODELS[args.model].at(
+        cli.resource(args.resource, args, section=CONFIG_SECTION)
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="An HP 8662A or 8663A signal generator, by HP-IB program"
+        " codes.  Opening it turns the output off.",
+        epilog=SI_EPILOG,
+    )
+    cli.add_config_argument(parser)
+    cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
+    parser.add_argument("--model", choices=sorted(MODELS), default=HP8662A.MODEL)
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    signal_generator_cli.add_verbs(verbs, _generator, set_starts=True)
+    args = parser.parse_args(arguments(argv))
+    args.run(args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))
