@@ -106,5 +106,8 @@ reference's, B2910-90030, edition 8.
 - The pulsed source's 10 A range.
 - The automatic resistance mode with the output on (its 2.1 V limit),
   and `measure-resistance --auto`.
+- The automatic resistance mode set with the resistance enabled
+  already: whether the SMU sets the source then, or only when the
+  resistance is next enabled.
 - `measure-resistance` into a known resistor, 4-wire and 2-wire, with
   and without offset compensation.

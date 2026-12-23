@@ -24,8 +24,10 @@ hardware)
     its limit, mode and level.  Not tried: that the SMU takes those of
     the function not selected with the output on, and what the output
     does as the function is selected.
-  - `measure-resistance --auto` (1285-1301): the output goes on before
-    the resistance function is enabled.
+  - `measure-resistance --auto` enables the resistance before the
+    output goes on.  Not tried: whether the SMU sets its source when the
+    automatic mode is set with the resistance enabled already, as an
+    earlier run leaves it.
   - `measure-resistance` leaves remote sense on and the low terminal
     floating (1280-1285).  `measure()` (1085) keeps the default timeout
     whatever `--nplc`, and a timeout skips the device clear.

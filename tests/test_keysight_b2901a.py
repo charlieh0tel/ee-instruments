@@ -1006,6 +1006,7 @@ def test_measure_resistance_defaults_to_1_ma_at_2_v_4_wire_floating(
         ),
         ":SYST:LFR?",
         ":SENS:VOLT:NPLC 1.0",
+        *MEASUREMENT_SETUP,
         ":OUTP ON",
         *MEASUREMENT_SETUP,
         MEASURE,
@@ -1062,6 +1063,14 @@ def test_measure_resistance_auto_from_2_kohm_by_default(
     start = sent.index(resistance[0])
     assert sent[start : start + len(resistance)] == resistance
     assert not any(c.startswith(":SOUR:") for c in sent)
+
+
+def test_measure_resistance_enables_the_resistance_before_the_output_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, sent = run(monkeypatch, "measure-resistance", "--auto", "--count", "1")
+    enabled = sent.index(MEASUREMENT_SETUP[0])
+    assert sent.index(":SENS:RES:MODE AUTO") < enabled < sent.index(":OUTP ON")
 
 
 def test_measure_resistance_auto_with_limits_or_a_held_range(

@@ -16,8 +16,8 @@ error, and nothing is read back.  `source()` reads what the SMU has, and
 the output on or off.
 
 `measure()` is a spot measurement (`MEASure?`) of the voltage, the current
-and the resistance, in one: it enables the three measurement functions,
-in the resistance mode `set_resistance()` set.
+and the resistance, in one: it enables the three measurement functions
+(`enable_measurements()`), in the resistance mode `set_resistance()` set.
 
 `set_resistance()` sets `ResistanceSettings`: the resistance mode,
 offset compensation (`SENSe:RESistance:OCOMpensated`) and the automatic
@@ -133,8 +133,10 @@ B2911A and B2912A.
 setting above, read back), `output on|off`, `set-source FUNCTION --level
 --limit` and `measure-resistance`.
 
-`measure-resistance` turns the output off, sets the SMU up, turns the
-output on, prints each reading's voltage, current and resistance, a
+`measure-resistance` turns the output off, sets the SMU up, the
+measurement functions enabled last (`enable_measurements()`: with
+`--auto`, the source is then the SMU's test current before the output
+goes on), turns the output on, prints each reading's voltage, current and resistance, a
 line each, then the count, mean and standard deviation of the
 resistances, and turns the output off however it ends: after `--count`
 readings (by default 10), on Ctrl-C (`--count 0` reads until then), or on
@@ -1387,6 +1389,9 @@ def _set_up_resistance(smu: KeysightB2901A, args: argparse.Namespace) -> None:
             ),
         )
     smu.set_integration(integration=Integration(nplc=args.nplc))
+    # Last, and before the output goes on: in the automatic mode, enabling
+    # the resistance is what sets the source to the SMU's test current.
+    smu.enable_measurements()
 
 
 def _shown(value: float | None) -> str:
