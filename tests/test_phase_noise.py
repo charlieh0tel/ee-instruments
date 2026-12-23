@@ -2700,6 +2700,32 @@ def test_cli_does_not_write_over_a_run_and_opens_no_analyzer(
     assert file.read_text() == "before"
 
 
+def test_cli_keeps_a_run_whose_integrals_cannot_be_made(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file, table = tmp_path / "noise.json", tmp_path / "noise.csv"
+
+    def none(*args: object, **keywords: object) -> phase_noise.Integrals:
+        raise ValueError("the points span none of the integration limits")
+
+    monkeypatch.setattr(phase_noise, "integrals", none)
+    resource = FakeSource()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    argv = ["measure-phase-noise", str(file), "--carrier", "300M", "--csv", str(table)]
+    with pytest.raises(
+        ValueError,
+        match="not integrated: the points span none .*noise.json, without integrals",
+    ):
+        hp_8560e.main([*argv, "--integrate", "1k", "100k"])
+    run = phase_noise_file.parse(file.read_text(encoding="ascii"))
+    assert run.integrals is None
+    assert run.measurement.points
+    assert table.read_text(encoding="ascii") == phase_noise.as_csv(run.measurement)
+    assert " to 100000.0 Hz: noise/carrier" not in capsys.readouterr().out
+
+
 def test_cli_takes_si_prefixes_and_its_options(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

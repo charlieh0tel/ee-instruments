@@ -2211,8 +2211,10 @@ def _now() -> datetime:
 def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """Measure; print the carrier, how many points carry each flag, each
     spur, the cross-checks and the integrals asked for; write the run as JSON, and
-    the CSV and the plot asked for.  With --danl, the analyzer's displayed
-    noise is the file's, refused unless of this analyzer."""
+    the CSV and the plot asked for.  Integrals the points measured do not
+    allow raise ValueError after the run is written, without them.  With
+    --danl, the analyzer's displayed noise is the file's, refused unless of
+    this analyzer."""
     _check_model(analyzer, "the band checked below 10 dB and the noise")
     serial_number = analyzer.serial_number()
     when = _now()
@@ -2289,15 +2291,25 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
             f" {check.marker_dBc_Hz:.2f}, difference {check.difference_dB:+.2f} dB"
         )
     integrated = None
+    # Why the integrals asked for were not made, once the run is written.
+    not_integrated: ValueError | None = None
     if args.integrate is not None:
         low_hz, high_hz = args.integrate
-        integrated = phase_noise.integrals(
-            measurement.points,
-            low_hz=low_hz,
-            high_hz=high_hz,
-            spurs=measurement.spurs,
-        )
-        print(phase_noise.integrals_text(integrated, carrier_hz=carrier.frequency_hz))
+        try:
+            integrated = phase_noise.integrals(
+                measurement.points,
+                low_hz=low_hz,
+                high_hz=high_hz,
+                spurs=measurement.spurs,
+            )
+        except ValueError as error:
+            # The points measured with a noise value span none of the
+            # limits: the run is what there is, and is kept.
+            not_integrated = error
+        else:
+            print(
+                phase_noise.integrals_text(integrated, carrier_hz=carrier.frequency_hz)
+            )
     run = phase_noise.Run(
         when=when,
         identity=identity,
@@ -2316,6 +2328,11 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         args.csv.write_text(phase_noise.as_csv(measurement), encoding="ascii")
     if args.plot is not None:
         phase_noise.plot([run], args.plot, noise=noise)
+    if not_integrated is not None:
+        raise ValueError(
+            f"not integrated: {not_integrated}; the run is in {args.file},"
+            " without integrals"
+        )
 
 
 def _noise_text(measured_noise: MeasuredNoise | None) -> str:
