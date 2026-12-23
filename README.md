@@ -213,7 +213,7 @@ Instruments' calibration backups are in [cal_backups/](cal_backups/).
 Analyzers' noise surveys, `hp_8560e measure-danl` files, are in
 [noise_floors/](noise_floors/), named
 `<model>_SN<serial>_<yyyymmdd>_danl.json`, as
-`8560E_SN3517A01898_20261215_danl.json`.
+`8560E_SN3517A01898_20261214_danl.json`.
 
 ## Settings
 
