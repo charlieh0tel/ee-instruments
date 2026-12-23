@@ -133,7 +133,8 @@ def _standard(number: str, table: object) -> Standard:
 def parse(text: str) -> Kit:
     """A kit file's text as a Kit.  Raises ValueError for text that is
     not TOML, a key missing, unknown or of the wrong type, a number not
-    finite, a standard number not a positive integer, no standards, or a
+    finite, a standard number not a positive integer or written with a
+    leading zero (`01` and `1` would be one standard), no standards, or a
     minimum frequency above the maximum."""
     try:
         table = tomllib.loads(text)
@@ -147,6 +148,8 @@ def parse(text: str) -> Kit:
     for number in standards:
         if not (number.isascii() and number.isdecimal() and int(number) > 0):
             raise ValueError(f"standard {number}: not a positive integer")
+        if number != str(int(number)):
+            raise ValueError(f"standard {number}: written with a leading zero")
     return Kit(
         label=json_fields.string(table, LABEL_KEY, "kit"),
         base=json_fields.string(table, BASE_KEY, "kit"),
