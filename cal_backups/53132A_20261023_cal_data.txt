@@ -7,6 +7,7 @@ Cal count:    :CAL:COUN? = +12
 Errors:       :SYST:ERR? = +0,"No error" after each query
 File:         53132A_20261023_cal_data.bin, the reply exactly as received:
               IEEE 488.2 definite-length block "#256" + 56 data bytes + newline (61 bytes)
+sha256:       5860002141eef0e5781b6ccc13f51ec6da38d5e360279582a27afc38cadae036
 
 Restore with :CAL:DATA <block> (the same block, as sent back), only with the
 calibration security disabled; see the 53131A/132A/181A Programming Guide and

@@ -9,6 +9,7 @@ Security:     :CAL:SEC:STAT? = 0
 Errors:       :SYST:ERR? = +0,"No error" after the read
 File:         53230A_SNMY50001726_20261023_cal_data.bin, the reply exactly as received:
               IEEE 488.2 definite-length block "#3482" + 482 data bytes + newline (488 bytes)
+sha256:       d82b6e3cb88811ed1425e0d0603d7c34f9fe0c559d99443e74a91645aef25f89
 
 Restore with :CAL:DATA <block> (the same block, as sent back); see the
 53220A/53230A programming guide before writing anything.
