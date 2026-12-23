@@ -22,6 +22,7 @@ from ee_instruments.canfd_trigger_check import (
     Header,
     Pulse,
     _analyze,
+    _at_data_rate,
     _capture,
     _check_rates,
     _check_sampling,
@@ -32,6 +33,7 @@ from ee_instruments.canfd_trigger_check import (
     _save_capture,
     _setup_capture,
     _trigger_setup,
+    _wrong_bound,
     acquire,
     fetch,
     pulses,
@@ -65,10 +67,73 @@ def test_esi_before_trigger_counts_as_data_rate_bit() -> None:
     assert abs(width - 862e-9) < 1e-12
 
 
-def test_no_data_rate_bit_is_wrong() -> None:
+def test_a_run_only_the_data_rate_makes_counts_as_data_rate_bits() -> None:
+    # ESI and the next bit dominant, 1 us, as wide as a nominal bit; then
+    # five recessive data-phase bits, 2.5 us, which no nominal bits make.
     verdict, _, why = _classify_glitch(frame(1e-6), HDR, WINDOW, T_END, 1e6, 2e6)
-    assert verdict == "wrong", why
-    assert "data-rate bits False" in why
+    assert verdict == "brs", why
+    assert "data-rate bits True" in why
+
+
+def nominal_wide_frame() -> list[Pulse]:
+    """frame() with every pulse after BRS two or four data-phase bits: as
+    wide as one or two nominal ones."""
+    return [
+        *frame(1e-6)[:4],
+        (0, BRS_END + 1e-6, BRS_END + 3e-6),
+        (1, BRS_END + 3e-6, BRS_END + 4e-6),
+        (0, BRS_END + 4e-6, BRS_END + 5e-6),
+        (1, BRS_END + 5e-6, T_END),
+    ]
+
+
+def test_a_brs_with_no_pulse_only_the_data_rate_makes_is_ambiguous() -> None:
+    verdict, width, why = _classify_glitch(
+        nominal_wide_frame(), HDR, WINDOW, T_END, 1e6, 2e6
+    )
+    assert verdict == "ambiguous", why
+    assert "data-rate bits False, fdf 1 brs 1, no pulse only the data rate" in why
+    assert width == pytest.approx(862e-9)
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        HDR | {"brs": 0},
+        HDR | {"fdf": 0},
+        HDR | {"brs_end": None},
+        HDR | {"brs_end": BRS_END - 100e-9},
+    ],
+)
+def test_a_trigger_not_on_the_frames_brs_is_wrong_whatever_follows(
+    header: Header,
+) -> None:
+    for ps in (frame(500e-9), nominal_wide_frame()):
+        verdict, _, why = _classify_glitch(ps, header, WINDOW, T_END, 1e6, 2e6)
+        assert verdict == "wrong", why
+
+
+@pytest.mark.parametrize(
+    ("width_ns", "nominal", "data", "only"),
+    [
+        (500, 1e6, 2e6, True),  # one data-phase bit
+        (590, 1e6, 2e6, True),  # within a fifth of a bit
+        (610, 1e6, 2e6, False),
+        (1000, 1e6, 2e6, False),  # two: a nominal bit
+        (1500, 1e6, 2e6, True),  # three
+        (2000, 1e6, 2e6, False),
+        (2500, 1e6, 2e6, True),  # five
+        (200, 500e3, 5e6, True),
+        (500, 500e3, 5e6, False),  # two and a half
+        (1000, 500e3, 5e6, True),  # five, half a nominal bit
+        (2000, 500e3, 5e6, False),  # ten: a nominal bit
+        (0, 1e6, 2e6, False),
+    ],
+)
+def test_a_pulse_only_the_data_rate_makes(
+    width_ns: float, nominal: float, data: float, only: bool
+) -> None:
+    assert _at_data_rate(width_ns * 1e-9, 1 / nominal, 1 / data) is only
 
 
 def slow_frame(esi_width: float) -> list[Pulse]:
@@ -90,9 +155,13 @@ SLOW_WINDOW = (1550e-9, 1800e-9)
 def test_a_data_rate_bit_is_one_at_the_data_rate() -> None:
     brs = _classify_glitch(slow_frame(200e-9), HDR, SLOW_WINDOW, T_END, 500e3, 5e6)
     assert brs[0] == "brs", brs[2]
-    # A 500 ns pulse is a data-rate bit at 2M, not at 5M.
-    wrong = _classify_glitch(slow_frame(500e-9), HDR, SLOW_WINDOW, T_END, 500e3, 5e6)
-    assert wrong[0] == "wrong", wrong[2]
+    # A 500 ns pulse is a data-rate bit at 2M, not at 5M; the 1 us run
+    # after it, lengthened to 2 us, is a nominal bit.
+    ps = slow_frame(500e-9)
+    ps[4:] = [(0, ps[4][1], ps[4][1] + 2e-6), (1, ps[4][1] + 2e-6, T_END)]
+    none = _classify_glitch(ps, HDR, SLOW_WINDOW, T_END, 500e3, 5e6)
+    assert none[0] == "ambiguous", none[2]
+    assert "data-rate bits False" in none[2]
 
 
 def test_an_undecoded_frame_is_judged_by_nominal_bits() -> None:
@@ -743,3 +812,55 @@ def test_suggest_proposes_no_window_that_reaches_a_nominal_bit(
     out = capsys.readouterr().out
     assert "canfd_eye_test refuses it: BRS window 749-1000 ns reaches a whole" in out
     assert "--window" not in out
+
+
+@pytest.mark.parametrize(
+    ("wrong", "segments", "bound"),
+    [
+        # None wrong: 1 - 0.05 ** (1 / n), about 3 / n.
+        (0, 100, 1 - 0.05 ** (1 / 100)),
+        (0, 500, 1 - 0.05 ** (1 / 500)),
+        (0, 1, 0.95),
+        # Clopper and Pearson's, from tables.
+        (1, 100, 0.04656),
+        (5, 500, 0.02091),
+        (3, 3, 1.0),
+    ],
+)
+def test_the_bound_on_wrong_triggers(wrong: int, segments: int, bound: float) -> None:
+    assert _wrong_bound(wrong, segments) == pytest.approx(bound, rel=2e-3)
+
+
+def test_the_bound_is_found_for_many_segments() -> None:
+    assert _wrong_bound(0, 100_000) == pytest.approx(3e-5, rel=2e-3)
+    assert 0.5 < _wrong_bound(1000, 2000) < 0.52
+
+
+def test_analyze_bounds_wrong_triggers_over_every_segment(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "trig-glitch.npz"
+    _save_capture(path, *glitch_capture(), META)
+    assert _analyze(path) == 0
+    assert f"0 wrong in 2: 95% upper bound {1 - 0.05**0.5:.2%}" in (
+        capsys.readouterr().out
+    )
+
+
+def test_analyze_bounds_wrong_triggers_with_ambiguous_ones_counted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "trig-glitch.npz"
+    t, segs, tags = glitch_capture()
+    # The second segment dominant until after its frame's start: no idle
+    # before a start of frame, so its header is not decoded.
+    segs[1][t <= -8e-6] = -2.0
+    _save_capture(path, t, segs, tags, META)
+    assert _analyze(path) == 0
+    out = capsys.readouterr().out
+    assert "brs 1, wrong 0, ambiguous 1" in out
+    assert (
+        f"0 wrong and 1 ambiguous in 2: 95% upper bound {_wrong_bound(1, 2):.2%}"
+        f" if every ambiguous one is wrong, {_wrong_bound(0, 2):.2%} if none is"
+    ) in out
+    assert _wrong_bound(1, 2) == pytest.approx(0.9747, abs=1e-4)

@@ -114,7 +114,7 @@ running eye test is turned off over SCPI. So:
    - ringing, overshoot, or reflections at the edges;
    - alignment: give the trigger window and level, each ID's measured BRS
      width, and the step-2 check (wrong and ambiguous counts out of N, and
-     the 95 % upper bound 3/N on wrong triggers). Fast, driven
+     the 95 % upper bound, about 3/N, on wrong triggers). Fast, driven
      (recessive-to-dominant) edges crossing mid-bit mean misaligned
      captures, not a slow bus;
    - how many frames per second were tested versus the bus rate, if known.
