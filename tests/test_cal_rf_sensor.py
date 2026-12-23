@@ -40,9 +40,12 @@ MEASUREMENTS = Path(__file__).parent.parent / "rf_sensors" / "runs"
 
 def test_a_run_record_is_toml() -> None:
     sensor = load_sensor(SENSORS / "8484A_SN2237A11252.toml")
-    record = _run_record(sensor, "8484A_SN2237A11252", "rssmb100a", -30.15, 'a "note"')
+    record = _run_record(
+        sensor, "8484A_SN2237A11252", "rssmb100a", [-55.0, -45.0], -30.15, 'a "note"'
+    )
     parsed = tomllib.loads(toml_text(record))
     assert parsed == record
+    assert parsed["levels_dBm"] == [-55.0, -45.0]
     assert parsed["revision"] == "abc1234"
     assert parsed["expected_reference_dBm"] == pytest.approx(-30.132, abs=1e-3)
     assert parsed["reference_pad_dB"] == 30
@@ -334,6 +337,7 @@ def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
         record = tomllib.load(file)
     assert record["reference_dBm"] == 0.01
     assert record["sensor"] == "8482A_SN1"
+    assert record["levels_dBm"] == [-20.0, 0.0]
     with record_path.with_suffix(".csv").open() as file:
         rows = list(csv.DictReader(csv_comments.uncommented(file)))
     assert [(row["power_level_dBm"], row["hz"]) for row in rows] == [
@@ -384,3 +388,25 @@ def test_main_without_a_generator_runs_nothing(
     with pytest.raises(SystemExit):
         cal_rf_sensor.main(["--sensor", str(SENSORS / "8482A_SN2652A12432.toml")])
     assert "--siggen" in capsys.readouterr().err
+
+
+def test_a_run_records_the_levels_it_sets_not_those_left_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site_settings: Config
+) -> None:
+    generator = Generator()
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: object())
+    monkeypatch.setattr(cal_rf_sensor, "generator", lambda name, settings: generator)
+    monkeypatch.setattr(hp_436a, "HP436A", RunMeter)
+    # POWER REF, then two points at the one level the generator makes.
+    RunMeter.readings = [0.01, -20.0, -20.2]
+    sensor = a_sensor(levels_dBm=[-20.0, 15.0])
+    assert sensor.max_dBm >= 15.0 > Generator.POWER_RANGE_DBM[1]
+    cal_rf_sensor.run(
+        sensor, "8482A_SN1", "hp8663a", "direct", tmp_path, settings=site_settings
+    )
+    (record_path,) = tmp_path.glob("*.toml")
+    with record_path.open("rb") as file:
+        assert tomllib.load(file)["levels_dBm"] == [-20.0]
+    assert [call[1] for call in generator.calls if call[0] == "power"] == [-20.0]

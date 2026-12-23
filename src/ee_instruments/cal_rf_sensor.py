@@ -4,8 +4,9 @@
         [--notes TEXT] [--config FILE]
 
 Writes the readings to `sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` in
-rf_sensors/runs (or --out-dir), and the run's settings and the revision
-that took it beside it, in a .toml of the same name.  The settings are
+rf_sensors/runs (or --out-dir), and the run's settings (the levels it sets
+among them, not those left out) and the revision that took it beside it, in
+a .toml of the same name.  The settings are
 written once POWER REF is read and each reading as it is taken, so a run
 that fails keeps what it measured.
 
@@ -162,18 +163,20 @@ def _run_record(
     sensor_info: SensorInfo,
     sensor_name: str,
     siggen_name: str,
+    levels_dBm: list[float],
     reference_dBm: float,
     notes: str,
 ) -> dict[str, object]:
     """A run's settings, for the file beside its readings, and the revision
-    that took it."""
+    that took it.  `levels_dBm` are those the run sets, not every level of
+    the sensor file."""
     record: dict[str, object] = {
         provenance.NAME: provenance.revision(),
         "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "sensor": sensor_name,
         "generator": siggen_name,
         "meter": METER,
-        "levels_dBm": sensor_info.levels_dBm,
+        "levels_dBm": levels_dBm,
         "reference_dBm": reference_dBm,
     }
     if (expected := expected_reference_dBm(sensor_info)) is not None:
@@ -256,7 +259,12 @@ def run(
                 pm.set_cal_factor(CalFactor.DISABLED)
                 reference_dBm = _read_reference(pm, sensor_info)
                 record = _run_record(
-                    sensor_info, sensor_name, siggy_name, reference_dBm, notes
+                    sensor_info,
+                    sensor_name,
+                    siggy_name,
+                    levels_dBm,
+                    reference_dBm,
+                    notes,
                 )
                 with toml_path.open("x") as file:
                     file.write(toml_text(record))
