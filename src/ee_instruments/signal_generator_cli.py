@@ -10,12 +10,13 @@ has, defined once, here (issue #301).
 the command's maker, checks the arguments, then opens it and acts on it as
 a `SignalGenerator`; what is refused here is refused before it is opened.
 
-`set` sets the frequency, the level, or both, frequency first; given both,
-the level is checked against the model's specified maximum at that
-frequency (`check_power_at()`).  The output stays on or off; on a
-generator added with `set_starts` (hp_8662a, whose level's code turns the
-output on) set needs `--level` and turns the output on, and `output on`
-is refused: set turns it on.
+`set` sets the frequency, the level, or both, frequency first; each is
+checked against the model's range, the level against its step as well
+(`check_power()`), and given both, the level against the model's specified
+maximum at that frequency (`check_power_at()`).  The
+output stays on or off; on a generator added with `set_starts` (hp_8662a,
+whose level's code turns the output on) set needs `--level` and turns the
+output on, and `output on` is refused: set turns it on.
 
 `fm` frequency modulates from the internal source at `--rate`, with
 `--deviation`; a rate the model's source cannot make is refused by its
@@ -29,7 +30,7 @@ from collections.abc import Callable
 
 from ee_instruments import cli
 from ee_instruments.signal_generator import SignalGenerator
-from ee_instruments.units import SI_EPILOG, si_number
+from ee_instruments.units import SI_EPILOG, check_range, si_number
 
 # Makes the generator a verb acts on, not opened, given the command's
 # arguments.
@@ -51,6 +52,12 @@ SET_STARTS_HELP = "set the frequency and the level, and turn the output on"
 def _check_set(generator: SignalGenerator, args: argparse.Namespace) -> None:
     if args.frequency is None and args.level is None:
         raise ValueError("set: give --frequency, --level or both")
+    if args.frequency is not None:
+        check_range(
+            "frequency", args.frequency, generator.FREQUENCY_RANGE_HZ, unit="Hz"
+        )
+    if args.level is not None:
+        generator.check_power(args.level)
     if args.frequency is not None and args.level is not None:
         generator.check_power_at(power_dBm=args.level, frequency_hz=args.frequency)
 

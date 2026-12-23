@@ -68,11 +68,33 @@ def test_set_refuses_a_level_above_the_maximum_at_the_frequency_before_opening()
     assert generator.calls == []
 
 
-def test_set_out_of_range_alone_is_the_driver_s_refusal() -> None:
+@pytest.mark.parametrize(
+    "argv, match",
+    [
+        (["--level", "11"], "power 11.0 dBm not from"),
+        (["--frequency", "3G"], "frequency 3000000000.0 Hz not from"),
+    ],
+)
+def test_set_out_of_range_alone_is_refused_before_opening(
+    argv: list[str], match: str
+) -> None:
     generator = LowTopGenerator()
-    with pytest.raises(ValueError, match="power 11.0 dBm not from"):
-        run("set", "--level", "11", generator=generator)
-    assert generator.calls == [("open",), ("close",)]
+    with pytest.raises(ValueError, match=match):
+        run("set", *argv, generator=generator)
+    assert generator.calls == []
+
+
+class SteppedGenerator(FakeGenerator):
+    """A generator whose level command carries tenths of a dB."""
+
+    POWER_STEP_DB = 0.1
+
+
+def test_set_of_a_level_between_the_steps_is_refused_before_opening() -> None:
+    generator = SteppedGenerator()
+    with pytest.raises(ValueError, match="power -0.25 dBm not a multiple of 0.1 dB"):
+        run("set", "--level", "-0.25", generator=generator)
+    assert generator.calls == []
 
 
 def test_set_that_starts_sets_and_turns_the_output_on() -> None:
