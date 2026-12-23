@@ -7,8 +7,8 @@
 # and committer come from `git var`.  `--messages FILE` checks a file
 # of messages, as every commit's of a history, and `--identities FILE`
 # a file of authors and committers, one `Name <address>` a line as
-# `git var` gives them.  Nothing in this repository runs either yet:
-# CI has no job for them and they have no test.
+# `git var` gives them.  CI's commit-msg job runs both on the history,
+# and shellcheck on this file; tests/test_commit_msg_hook.py tests both.
 #
 # In a message, lines starting with # are the editor's comments, not
 # the message.  A trailer line, an address, or the footer, rather than
