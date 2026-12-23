@@ -536,8 +536,9 @@ def check(
 def check_generator(
     generator: SignalGenerator, *, sensor: SensorInfo, power_dBm: float
 ) -> None:
-    """Raises ValueError for a frequency of FREQUENCIES_HZ or a level the
-    generator cannot make, or a level above the sensor's maximum (the
+    """Raises ValueError for a frequency of FREQUENCIES_HZ the generator
+    cannot make, a level it is not specified for at one of them
+    (`check_power_at()`), or a level above the sensor's maximum (the
     splitter's loss is not counted).  Nothing is sent."""
     check_power(sensor, power_dBm, "the generator's level")
     low_hz, high_hz = generator.FREQUENCY_RANGE_HZ
@@ -547,11 +548,8 @@ def check_generator(
             f" {high_hz / HZ_PER_MHZ:g} MHz, not"
             f" {', '.join(f'{f / HZ_PER_MHZ:g}' for f in beyond)} MHz"
         )
-    low_dBm, high_dBm = generator.POWER_RANGE_DBM
-    if not low_dBm <= power_dBm <= high_dBm:
-        raise ValueError(
-            f"the generator makes {low_dBm:g} to {high_dBm:g} dBm, not {power_dBm:g}"
-        )
+    for frequency_hz in FREQUENCIES_HZ:
+        generator.check_power_at(power_dBm=power_dBm, frequency_hz=frequency_hz)
 
 
 def sweep(*, frequency_hz: float, reference_level_dBm: float) -> Sweep:

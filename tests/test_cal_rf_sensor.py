@@ -9,6 +9,7 @@ from typing import ClassVar, Self
 import pytest
 import pyvisa
 from fake_hp_436a import FakeMeter
+from fake_signal_generator import FakeGenerator
 
 from ee_instruments import cal_rf_sensor, csv_comments, hp_436a
 from ee_instruments.cal_rf_sensor import (
@@ -30,7 +31,6 @@ from ee_instruments.hp_436a import (
     Status,
 )
 from ee_instruments.rf_sensor import CalPoint, SensorInfo, load_sensor, toml_text
-from ee_instruments.signal_generator import SignalGenerator
 
 SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
 
@@ -138,42 +138,6 @@ def test_a_point_not_settled_or_not_valid_is_skipped_and_logged(
     assert reason in err
 
 
-class Generator(SignalGenerator):
-    """A SignalGenerator that keeps what it was told, in order."""
-
-    FREQUENCY_RANGE_HZ = (100e3, 2e9)
-    POWER_RANGE_DBM = (-100.0, 10.0)
-
-    def __init__(self) -> None:
-        # ("open",), ("output", on), ("power", dBm), ("frequency", Hz), ...
-        self.calls: list[tuple[object, ...]] = []
-
-    def open(self) -> Self:
-        self.calls.append(("open",))
-        return self
-
-    def close(self) -> None:
-        self.calls.append(("close",))
-
-    def reset(self) -> None:
-        self.calls.append(("reset",))
-
-    def system_preset(self) -> None:
-        self.calls.append(("preset",))
-
-    def set_output(self, on: bool) -> None:
-        self.calls.append(("output", on))
-
-    def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
-        raise NotImplementedError
-
-    def _set_frequency(self, frequency_hz: float) -> None:
-        self.calls.append(("frequency", frequency_hz))
-
-    def _set_power(self, power_dBm: float) -> None:
-        self.calls.append(("power", power_dBm))
-
-
 class RunMeter(FakeMeter):
     readings: ClassVar[list[float | Exception]] = []
     settings: ClassVar[list[Code]] = []
@@ -225,7 +189,7 @@ def test_main_refuses_such_a_level_before_anything_is_opened(
 def test_a_plan_leaves_out_what_the_generator_cannot_make_and_sends_nothing(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    generator = Generator()
+    generator = FakeGenerator()
     sensor = a_sensor(
         levels_dBm=[-20.0, 15.0],
         cal_points=[CalPoint(50e6, 100.0, 0.01), CalPoint(18e9, 90.0, 0.1)],
@@ -245,6 +209,27 @@ def test_a_plan_leaves_out_what_the_generator_cannot_make_and_sends_nothing(
     assert generator.calls == []
 
 
+class LowTopGenerator(FakeGenerator):
+    """Specified to 0 dBm above 500 MHz."""
+
+    @classmethod
+    def max_power_dBm(cls, frequency_hz: float) -> float:
+        return 0.0 if frequency_hz > 500e6 else super().max_power_dBm(frequency_hz)
+
+
+def test_a_plan_leaves_out_a_level_above_the_specified_maximum_at_a_point(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    levels, points = _plan(a_sensor(levels_dBm=[-20.0, 5.0]), LowTopGenerator())
+    assert levels == [-20.0]
+    assert len(points) == 2
+    assert (
+        "5.0 dBm is not a level the generator makes:"
+        " power 5.0 dBm above the 0.0 dBm specified at 1000000000.0 Hz"
+        in capsys.readouterr().out
+    )
+
+
 @pytest.mark.parametrize(
     "changes",
     [{"levels_dBm": [15.0]}, {"cal_points": [CalPoint(18e9, 90.0, 0.1)]}],
@@ -253,10 +238,10 @@ def test_a_plan_with_nothing_the_generator_can_make_is_refused(
     changes: dict[str, object],
 ) -> None:
     with pytest.raises(ValueError, match="nothing to measure"):
-        _plan(a_sensor(**changes), Generator())
+        _plan(a_sensor(**changes), FakeGenerator())
 
 
-class NoReset(Generator):
+class NoReset(FakeGenerator):
     def reset(self) -> None:
         super().reset()
         raise TimeoutError("generator")
@@ -287,7 +272,7 @@ def test_each_level_is_zeroed_with_the_output_off_then_read_at_each_point(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
-    generator, sensor = Generator(), a_sensor()
+    generator, sensor = FakeGenerator(), a_sensor()
     RunMeter.readings = [-20.0, -20.2, 0.0, TimeoutError()]
     rows: list[dict[str, float]] = []
     meter: HP436A = RunMeter(None, "")  # type: ignore[assignment]
@@ -318,7 +303,7 @@ def test_each_level_is_zeroed_with_the_output_off_then_read_at_each_point(
 def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site_settings: Config
 ) -> None:
-    generator = Generator()
+    generator = FakeGenerator()
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
     monkeypatch.setattr("builtins.input", lambda prompt: "")
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: object())
@@ -396,7 +381,7 @@ def test_main_without_a_generator_runs_nothing(
 def test_a_run_records_the_levels_it_sets_not_those_left_out(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site_settings: Config
 ) -> None:
-    generator = Generator()
+    generator = FakeGenerator()
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
     monkeypatch.setattr("builtins.input", lambda prompt: "")
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: object())
@@ -405,7 +390,7 @@ def test_a_run_records_the_levels_it_sets_not_those_left_out(
     # POWER REF, then two points at the one level the generator makes.
     RunMeter.readings = [0.01, -20.0, -20.2]
     sensor = a_sensor(levels_dBm=[-20.0, 15.0])
-    assert sensor.max_dBm >= 15.0 > Generator.POWER_RANGE_DBM[1]
+    assert sensor.max_dBm >= 15.0 > FakeGenerator.POWER_RANGE_DBM[1]
     cal_rf_sensor.run(
         sensor, "8482A_SN1", "hp8663a", "direct", tmp_path, settings=site_settings
     )
@@ -415,7 +400,7 @@ def test_a_run_records_the_levels_it_sets_not_those_left_out(
     assert [call[1] for call in generator.calls if call[0] == "power"] == [-20.0]
 
 
-class Stepped(Generator):
+class Stepped(FakeGenerator):
     """A generator whose level command carries tenths of a dB."""
 
     POWER_STEP_DB = 0.1
@@ -431,4 +416,13 @@ def test_a_plan_leaves_out_a_level_between_the_generators_steps(
         "-0.25 dBm is not a level the generator makes:"
         " power -0.25 dBm not a multiple of 0.1 dB" in capsys.readouterr().out
     )
-    assert _plan(sensor, Generator())[0] == [-20.0, -0.25, 0.3]
+    assert _plan(sensor, FakeGenerator())[0] == [-20.0, -0.25, 0.3]
+
+
+class SteppedLowTop(LowTopGenerator):
+    POWER_STEP_DB = 0.1
+
+
+def test_a_plan_checks_the_steps_and_the_specified_maximum_together() -> None:
+    sensor = a_sensor(levels_dBm=[-20.0, -0.25, 0.3, -0.3])
+    assert _plan(sensor, SteppedLowTop())[0] == [-20.0, -0.3]

@@ -3,7 +3,10 @@
 SCPI models (the SMB100A) build on `ScpiInstrument` as well; the HP 8662A and
 8663A speak HP-IB program codes.  Each model gives its frequency and power
 ranges, and its power step if its driver rounds to one, as class data,
-checked here before anything is sent.
+checked here before anything is sent.  A model whose specified maximum level
+depends on the frequency gives it by `max_power_dBm()`; `check_power_at()`
+checks a level against it as well, for a caller that knows the frequency,
+since a level is set on its own.
 """
 
 import math
@@ -67,16 +70,36 @@ class SignalGenerator(ABC):
         check_range("frequency", frequency_hz, self.FREQUENCY_RANGE_HZ, unit="Hz")
         self._set_frequency(frequency_hz)
 
-    def check_power(self, power_dBm: float) -> None:
+    @classmethod
+    def max_power_dBm(cls, frequency_hz: float) -> float:
+        """The highest level the model is specified for at a frequency in its
+        range, dBm: by default the top of POWER_RANGE_DBM."""
+        return cls.POWER_RANGE_DBM[1]
+
+    @classmethod
+    def check_power(cls, power_dBm: float) -> None:
         """Raises ValueError for a level outside the model's range, or
         between the steps of one that has them (`POWER_STEP_DB`)."""
-        check_range("power", power_dBm, self.POWER_RANGE_DBM, unit="dBm")
-        step = self.POWER_STEP_DB
+        check_range("power", power_dBm, cls.POWER_RANGE_DBM, unit="dBm")
+        step = cls.POWER_STEP_DB
         if step is None:
             return
         steps = power_dBm / step
         if not math.isclose(steps, round(steps), abs_tol=STEP_TOLERANCE):
             raise ValueError(f"power {power_dBm} dBm not a multiple of {step} dB")
+
+    @classmethod
+    def check_power_at(cls, *, power_dBm: float, frequency_hz: float) -> None:
+        """Raises ValueError for a frequency outside the model's range, a
+        level as check_power() does, or a level above `max_power_dBm()` at
+        the frequency.  Nothing is sent."""
+        check_range("frequency", frequency_hz, cls.FREQUENCY_RANGE_HZ, unit="Hz")
+        cls.check_power(power_dBm)
+        if power_dBm > (most := cls.max_power_dBm(frequency_hz)):
+            raise ValueError(
+                f"power {power_dBm} dBm above the {most} dBm specified at"
+                f" {frequency_hz} Hz"
+            )
 
     def set_power(self, power_dBm: float) -> None:
         """Raises ValueError as check_power() does."""

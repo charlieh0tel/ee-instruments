@@ -81,25 +81,27 @@ def _check_levels(sensor_info: SensorInfo) -> None:
 def _plan(
     sensor_info: SensorInfo, siggen: SignalGenerator
 ) -> tuple[list[float], list[CalPoint]]:
-    """The levels and label points a run on `siggen` measures: those the
-    generator can make, the rest named on stdout.  Nothing is sent.  Raises
+    """The levels and label points a run on `siggen` measures: the points in
+    its range, and the levels it makes and is specified for at each of them
+    (`check_power_at()`), the rest named on stdout.  Nothing is sent.  Raises
     ValueError as _check_levels() does, and if no level or no point is
     left."""
     _check_levels(sensor_info)
     low_hz, high_hz = siggen.FREQUENCY_RANGE_HZ
     levels, points = [], []
-    for level in sensor_info.levels_dBm:
-        try:
-            siggen.check_power(level)
-        except ValueError as error:
-            print(f"{level} dBm is not a level the generator makes: {error}")
-        else:
-            levels.append(level)
     for point in sensor_info.cal_points:
         if low_hz <= point.hz <= high_hz:
             points.append(point)
         else:
             print(f"{point.hz} Hz is out of the generator's range")
+    for level in sensor_info.levels_dBm:
+        try:
+            for point in points:
+                siggen.check_power_at(power_dBm=level, frequency_hz=point.hz)
+        except ValueError as error:
+            print(f"{level} dBm is not a level the generator makes: {error}")
+        else:
+            levels.append(level)
     if not levels or not points:
         raise ValueError(
             f"nothing to measure: {len(levels)} levels and {len(points)} points"

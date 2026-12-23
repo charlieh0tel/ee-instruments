@@ -4,13 +4,13 @@ import re
 import time
 from datetime import date
 from pathlib import Path
-from typing import Self
 
 import pytest
 import pyvisa
 from fake_hp_436a import FakeMeter
 from fake_hp_8560e import RESOURCE, Fake8560E
 from fake_scpi import FakeManager
+from fake_signal_generator import FakeGenerator
 
 from ee_instruments import csv_comments, generators, hp_436a, hp_8560e
 from ee_instruments.config import ConfigError
@@ -57,7 +57,6 @@ from ee_instruments.hp_8560e_flatness import (
     verify,
 )
 from ee_instruments.rf_sensor import CalPoint, SensorInfo, corrected_dBm
-from ee_instruments.signal_generator import SignalGenerator
 
 # The commands' instruments are at the example settings' resources.
 pytestmark = pytest.mark.usefixtures("site_settings")
@@ -539,40 +538,10 @@ def test_diff_csv() -> None:
     )
 
 
-class Generator(SignalGenerator):
-    """A SignalGenerator that keeps what it was told, in order."""
+class Generator(FakeGenerator):
+    """Short of nothing the flatness runs tune to."""
 
     FREQUENCY_RANGE_HZ = (100e3, 3.2e9)
-    POWER_RANGE_DBM = (-100.0, 10.0)
-
-    def __init__(self) -> None:
-        # ("open",), ("output", on), ("power", dBm), ("frequency", Hz), ...
-        self.calls: list[tuple[object, ...]] = []
-
-    def open(self) -> Self:
-        self.calls.append(("open",))
-        return self
-
-    def close(self) -> None:
-        self.calls.append(("close",))
-
-    def reset(self) -> None:
-        self.calls.append(("reset",))
-
-    def system_preset(self) -> None:
-        self.calls.append(("preset",))
-
-    def set_output(self, on: bool) -> None:
-        self.calls.append(("output", on))
-
-    def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
-        raise NotImplementedError
-
-    def _set_frequency(self, frequency_hz: float) -> None:
-        self.calls.append(("frequency", frequency_hz))
-
-    def _set_power(self, power_dBm: float) -> None:
-        self.calls.append(("power", power_dBm))
 
 
 class Meter(FakeMeter):
@@ -1101,8 +1070,23 @@ def test_measure_arm_refuses_a_generator_short_of_the_frequencies() -> None:
 
 def test_measure_arm_refuses_a_level_the_generator_cannot_make() -> None:
     generator = Generator()
-    with pytest.raises(ValueError, match="-100 to 10 dBm, not 11"):
+    with pytest.raises(ValueError, match="power 11.0 dBm not from -100.0 to 10.0"):
         measure_arm(generator, Meter(), sensor=FLAT_SENSOR, power_dBm=11.0)
+    assert generator.calls == []
+
+
+class LowTopGenerator(Generator):
+    """Specified to 0 dBm above 1 GHz."""
+
+    @classmethod
+    def max_power_dBm(cls, frequency_hz: float) -> float:
+        return 0.0 if frequency_hz > 1e9 else super().max_power_dBm(frequency_hz)
+
+
+def test_measure_arm_refuses_a_level_above_the_generator_s_specified_maximum() -> None:
+    generator = LowTopGenerator()
+    with pytest.raises(ValueError, match="above the 0.0 dBm specified at"):
+        measure_arm(generator, Meter(), sensor=FLAT_SENSOR, power_dBm=5.0)
     assert generator.calls == []
 
 
@@ -1276,7 +1260,7 @@ def test_cli_measure_splitter_arm_refuses_a_level_before_the_generator_is_opened
     sensor.write_text(SENSOR_TOML)
     generator = Generator()
     monkeypatch.setattr(generators, "generator", lambda name, settings: generator)
-    with pytest.raises(ValueError, match="not 11"):
+    with pytest.raises(ValueError, match="power 11.0 dBm not from"):
         hp_8560e.main(
             [
                 "measure-splitter-arm",
