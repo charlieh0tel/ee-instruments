@@ -78,9 +78,6 @@ hardware)
 
 ## Backlog
 
-- Issue #301, a shape per instrument class: function generators,
-  oscilloscopes, multimeters (`configure`, `read`, `status`) and signal
-  generators (`set`, `output`, `fm`, `preset`) done; counters left.
 - hp_4263b `verify-standard`: a known resistor across frequencies and
   ranges against its DC value.
 - Calibrations and fixtures saved and loaded as hp_8753a and hp_4263b
@@ -111,6 +108,8 @@ hardware)
   "SS,HHH,M" (`status()`).
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
   same level sent again changes nothing.
+- hp_53132a and keysight_53230a commands: `status`, `read --timeout`;
+  tiny_gtc `read --timeout`, which asks neither gate nor count.
 - rs_smb100a: read its level limit over frequency and set
   `POWER_RANGE_DBM` from it; it refused +6 dBm where the driver allows
   14.
