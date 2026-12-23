@@ -23,9 +23,9 @@ from ee_instruments import (
     function_generator_cli,
     keysight_33500b,
     keysight_mso,
+    multimeter_cli,
     oscilloscope_cli,
 )
-from ee_instruments.function_generator import FunctionGenerator
 
 # Every module of the package with a `main`: the commands.
 COMMANDS = sorted(
@@ -109,6 +109,9 @@ OSCILLOSCOPES: dict[str, tuple[Sequence[int], bool]] = {
     "keysight_mso": (keysight_mso.CHANNELS, False),
 }
 
+# The multimeters' commands.
+MULTIMETERS = ("hp_34401a",)
+
 CHECKED = [command for command in COMMANDS if command not in UNCHECKED]
 VERB_COMMANDS = [command for command in CHECKED if command not in ONE_ACTION]
 
@@ -176,9 +179,7 @@ def signature(parser: argparse.ArgumentParser) -> list[tuple[Any, ...]]:
     ]
 
 
-def never_opened(
-    args: argparse.Namespace,
-) -> AbstractContextManager[FunctionGenerator]:
+def never_opened(args: argparse.Namespace) -> AbstractContextManager[Any]:
     """An opener for a parser that is only compared."""
     raise AssertionError("not to be opened")
 
@@ -252,3 +253,14 @@ def test_an_oscilloscope_has_the_core_acquire(
     )
     core = signature(expected)
     assert signature(found)[: len(core)] == core
+
+
+@pytest.mark.parametrize("command", MULTIMETERS)
+def test_a_multimeter_has_exactly_the_core_verbs(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = verb_parsers(parser_of(command, monkeypatch))
+    expected = argparse.ArgumentParser().add_subparsers()
+    multimeter_cli.add_verbs(expected, never_opened)
+    for verb in multimeter_cli.VERBS:
+        assert signature(found[verb]) == signature(expected.choices[verb]), verb
