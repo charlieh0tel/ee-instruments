@@ -51,12 +51,14 @@ MEASURED = Danl(
     points=(
         Point(
             frequency_hz=1e6,
+            measured_hz=((1e6, 975e3),),
             noise_dBm_Hz=((-149.5, -148.25),),
             bounded=((False, False),),
             residual=((False, True),),
         ),
         Point(
             frequency_hz=10e6,
+            measured_hz=((10e6, 10e6),),
             noise_dBm_Hz=((-153.25, -151.0),),
             bounded=((True, False),),
             residual=((False, False),),
@@ -230,6 +232,11 @@ def test_below_10_db_the_band_is_checked_before_the_attenuation_is_set(
     # 10 MHz, a harmonic of the reference, moved 300 kHz off it, into
     # the grid's range.
     assert [p.frequency_hz for p in measured.points] == [1e6, 9.7e6]
+    # Each reading where its point is: none read again.
+    assert [p.measured_hz for p in measured.points] == [
+        ((1e6, 1e6),),
+        ((9.7e6, 9.7e6),),
+    ]
     # At each reference level, sorted, of each frequency.
     # Through the one bandwidth.
     assert [p.noise_dBm_Hz[0] for p in measured.points] == [
@@ -391,6 +398,7 @@ def test_a_reading_with_a_line_by_it_is_read_again_off_it_and_flagged_if_still(
     assert point.residual == ((residual,),)
     assert point.bounded == ((False,),)
     assert point.frequency_hz == 1e6
+    assert point.measured_hz == ((RETRIED_HZ if retried else 1e6,),)
     assert ("CF 975000.0HZ;" in resource.written) is retried
     where = "1e+06 Hz, 1000 Hz RBW, -60 dBm: a line by the noise marker"
     expected = [f"{where}; read again at 975000 Hz"] if retried else []
@@ -399,6 +407,21 @@ def test_a_reading_with_a_line_by_it_is_read_again_off_it_and_flagged_if_still(
     assert [
         r.getMessage() for r in caplog.records if r.name == "ee_instruments.danl"
     ] == expected
+
+
+def test_only_a_reading_read_again_is_measured_off_its_points_frequency() -> None:
+    """A line 7 kHz above 1 MHz: clear of the trace points the marker
+    averages through 1 kHz, about 2.67 kHz about it, and among those
+    through 3 kHz, about 8 kHz, which is read again a quarter of its span
+    of 300 kHz lower."""
+    resource = terminated()
+    resource.tones = [(1e6 + 7e3, -100.0)]
+    analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
+    settings = dataclasses.replace(ONE, resolution_bandwidths_hz=(1e3, 3e3))
+    point = next(danl.measure(analyzer, NOISE, settings))
+    assert point.frequency_hz == 1e6
+    assert point.measured_hz == ((1e6,), (925e3,))
+    assert point.residual == ((False,), (False,))
 
 
 def test_a_reading_of_a_residual_is_a_bound_to_phase_noise() -> None:
@@ -609,6 +632,7 @@ def test_the_file_reads_back_the_same() -> None:
     # A point a line.
     assert (
         '  {"frequency_hz": 1000000.0, "noise_dBm_Hz": [[-149.5, -148.25]],'
+        ' "measured_hz": [[1000000.0, 975000.0]],'
         ' "bounded": [[false, false]], "residual": [[false, true]]},\n'
     ) in text
     assert json.loads(text)["settings"]["reference_levels_dBm"] == [-60.0, -40.0]
@@ -629,6 +653,7 @@ def row(frequency_hz: float, *levels: float) -> dict[str, object]:
     return {
         "frequency_hz": frequency_hz,
         "noise_dBm_Hz": [noise],
+        "measured_hz": [[frequency_hz] * len(noise)],
         "bounded": [[False] * len(noise)],
         "residual": [[False] * len(noise)],
     }
@@ -669,6 +694,26 @@ def row(frequency_hz: float, *levels: float) -> dict[str, object]:
             "point 1: residual 1 2 is not true or false",
         ),
         (edited(points=[row(math.inf)]), "point 1: frequency_hz is not finite"),
+        (
+            edited(points=[{k: v for k, v in row(1e6).items() if k != "measured_hz"}]),
+            "point 1 lacks",
+        ),
+        (
+            edited(points=[{**row(1e6), "measured_hz": 1e6}]),
+            "point 1: measured_hz is not a list",
+        ),
+        (
+            edited(points=[{**row(1e6), "measured_hz": [[1e6, math.nan]]}]),
+            "point 1: measured_hz 1 2 is not finite",
+        ),
+        (
+            edited(points=[{**row(1e6), "measured_hz": [[1e6]]}]),
+            "frequencies measured at 1000000.0 Hz not one for each of 1 resolution",
+        ),
+        (
+            edited(points=[{**row(1e6), "measured_hz": [[1e6, 0.0]]}]),
+            "frequencies measured .* at 1000000.0 Hz not finite and above 0",
+        ),
         (edited(points=[row(2e6), row(1e6)]), "not by rising frequency"),
         (edited(points=[row(1e6), row(1e6)]), "not by rising frequency"),
         (edited(points=[]), "a DANL has a point"),
@@ -698,6 +743,7 @@ def row(frequency_hz: float, *levels: float) -> dict[str, object]:
                     {
                         "frequency_hz": 1e6,
                         "noise_dBm_Hz": [[]],
+                        "measured_hz": [[]],
                         "bounded": [[]],
                         "residual": [[]],
                     }
@@ -769,6 +815,7 @@ def measured_at(
         points=tuple(
             Point(
                 frequency_hz=f,
+                measured_hz=((f,) * len(levels),) * len(bandwidths),
                 noise_dBm_Hz=((n,) * len(levels),) * len(bandwidths),
                 bounded=((bounded,) * len(levels),) * len(bandwidths),
                 residual=((False,) * len(levels),) * len(bandwidths),
@@ -831,6 +878,7 @@ def test_the_measured_noise_is_along_the_line_between_levels(
         points=(
             Point(
                 frequency_hz=1e6,
+                measured_hz=((1e6, 1e6),),
                 noise_dBm_Hz=(noise_dBm_Hz,),
                 bounded=(bounded,),
                 residual=((False, False),),
@@ -861,6 +909,7 @@ def test_the_measured_noise_is_of_the_decades_own_bandwidth() -> None:
         points=(
             Point(
                 frequency_hz=1e6,
+                measured_hz=((1e6, 1e6), (1e6, 1e6)),
                 noise_dBm_Hz=((-142.0, -136.0), (-148.0, -147.0)),
                 bounded=((False, False), (False, False)),
                 residual=((False, False), (False, False)),
@@ -906,6 +955,7 @@ def test_the_measured_noise_is_looked_up_by_the_level_at_the_mixer(
         points=(
             Point(
                 frequency_hz=1e6,
+                measured_hz=((1e6,) * 3,),
                 noise_dBm_Hz=((-150.0, -148.0, -146.0),),
                 bounded=((False,) * 3,),
                 residual=((False,) * 3,),

@@ -58,7 +58,8 @@ as `phase_noise` finds a spur (`phase_noise.find_spurs()` and
 `phase_noise.spur_points()`), is read again `RESIDUAL_RETRY_SPANS` of its
 sweep's span lower, and if one stands there too, it is kept, flagged
 (`Point.residual`): the noise is at or below it, a bound to `phase_noise`
-as a clipped reading is.  Each is logged.
+as a clipped reading is.  Each is logged.  Where each reading was taken
+is kept with it (`Point.measured_hz`).
 
 An attenuation below `phase_noise.MIN_ATTENUATION_DB` is refused, as
 `phase_noise.measure()` refuses one, if anything in the analyzer's band
@@ -195,8 +196,12 @@ class Settings:
 class Point:
     """The noise at one frequency."""
 
-    # Where the analyzer was tuned.
+    # The grid's frequency, clear of the reference's harmonics: where the
+    # noise is taken to be, and each reading is taken unless read again.
     frequency_hz: float
+    # Where the analyzer was tuned for each reading, Hz, in the order of
+    # noise_dBm_Hz: frequency_hz, or off it for one read again off a line.
+    measured_hz: tuple[tuple[float, ...], ...]
     # The noise marker's reading less the attenuation, dBm in 1 Hz with
     # none, through each of the settings' resolution bandwidths, in their
     # order, at each of their reference levels, in theirs.
@@ -215,9 +220,10 @@ class Danl:
     """A measurement with what made it: what `danl_file` saves.  Raises
     ValueError for no points, no resolution bandwidth or no reference
     level, a frequency or a bandwidth not above 0, points, bandwidths or
-    reference levels not rising, a point without a level, a bound's flag
-    and a residual's for each bandwidth and reference level, or a level
-    that is not finite."""
+    reference levels not rising, a point without a level, a frequency
+    measured, a bound's flag and a residual's for each bandwidth and
+    reference level, a level that is not finite, or a frequency measured
+    not finite or not above 0."""
 
     when: datetime
     # The analyzer's model and options as it names them, its serial number
@@ -263,6 +269,7 @@ class Danl:
             at = f"at {point.frequency_hz} Hz"
             for name, table in (
                 ("levels", point.noise_dBm_Hz),
+                ("frequencies measured", point.measured_hz),
                 ("bounds' flags", point.bounded),
                 ("residuals' flags", point.residual),
             ):
@@ -274,6 +281,14 @@ class Danl:
                     )
             if not all(map(math.isfinite, itertools.chain(*point.noise_dBm_Hz))):
                 raise ValueError(f"noise {point.noise_dBm_Hz} {at} not finite")
+            if not all(
+                math.isfinite(measured_hz) and measured_hz > 0
+                for measured_hz in itertools.chain(*point.measured_hz)
+            ):
+                raise ValueError(
+                    f"frequencies measured {point.measured_hz} {at} not finite"
+                    " and above 0"
+                )
 
 
 def grid(*, start_hz: float, stop_hz: float, points_per_decade: int) -> list[float]:
@@ -486,7 +501,7 @@ def measure(
     refuses; while measuring, for a trace point at the reference level by
     the marker.  A reading with a trace point by it pinned at the display's
     bottom edge, clipped, is a bound; one with a line by it, read again off
-    it, is flagged if one is there too."""
+    it, is flagged if one is there too; each has where it was read."""
     check(analyzer, settings)
     analyzer.preset()
     if settings.attenuation_dB < phase_noise.MIN_ATTENUATION_DB:
@@ -501,6 +516,9 @@ def measure(
         ]
         yield Point(
             frequency_hz=frequency_hz,
+            measured_hz=tuple(
+                tuple(reading.frequency_hz for reading in row) for row in readings
+            ),
             noise_dBm_Hz=tuple(
                 tuple(reading.level_dBm - settings.attenuation_dB for reading in row)
                 for row in readings
@@ -518,6 +536,8 @@ def measure(
 class _Reading:
     """The noise marker's reading at a frequency, as `Point` has it."""
 
+    # Where the analyzer was tuned for it.
+    frequency_hz: float
     # dBm in 1 Hz, with the attenuation.
     level_dBm: float
     bounded: bool
@@ -612,6 +632,7 @@ def _read_at(
         noise=noise,
     )
     return _Reading(
+        frequency_hz=frequency_hz,
         level_dBm=marker.amplitude,
         bounded=noise.clipped(averaged, reference_level_dBm),
         residual=not lines.isdisjoint(indexes),
