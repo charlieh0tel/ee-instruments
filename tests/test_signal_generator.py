@@ -86,18 +86,19 @@ def test_hp_8662a_opening_sends_nothing_and_closing_goes_to_local(hp: FakeHp) ->
     assert hp.events == ["clear", "local", "close"]
 
 
-def test_hp_8662a_takes_the_output_as_off_on_each_open(hp: FakeHp) -> None:
+def test_hp_8662a_keeps_no_level_from_before_it_was_opened(hp: FakeHp) -> None:
     siggen = opened(HP8662A, hp).open()
     siggen.set_power(-22.0)
-    siggen.set_output(True)
     siggen.close()
-    # Turned off from the front panel, say: the level is kept, not sent,
-    # which would turn it on.
+    sent = len(hp.codes)
+    # Set from the front panel since, say: the level is not known.
     siggen.open()
+    with pytest.raises(ValueError, match="no level set"):
+        siggen.set_output(True)
+    assert hp.codes[sent:] == []
     siggen.set_power(-30.0)
-    assert hp.codes == ["AP-22.0DM\n", "AP-22.0DM\n"]
     siggen.set_output(True)
-    assert hp.codes[-1] == "AP-30.0DM\n"
+    assert hp.codes[sent:] == ["AP-30.0DM\n", "AP-30.0DM\n"]
 
 
 def test_hp_8662a_will_not_turn_on_without_a_level(hp: FakeHp) -> None:
@@ -107,6 +108,12 @@ def test_hp_8662a_will_not_turn_on_without_a_level(hp: FakeHp) -> None:
     ):
         siggen.set_output(True)
     assert hp.codes == []
+
+
+def test_hp_8662a_off_needs_no_level(hp: FakeHp) -> None:
+    with opened(HP8662A, hp) as siggen:
+        siggen.set_output(False)
+    assert hp.codes == ["AO\n"]
 
 
 def test_hp_8662a_close_closes_when_local_fails(hp: FakeHp) -> None:
@@ -135,29 +142,40 @@ def test_hp_8662a_sends_program_codes(hp: FakeHp) -> None:
         siggen.set_output(True)
         siggen.set_output(False)
         siggen.set_output(True)
-    written = hp.codes
-    assert written[0] == "FR150000000.0HZ\n"
-    # The first AP does not take, so it is sent twice; AO turns RF off.
-    assert written[1:] == ["AP-22.0DM\n", "AP-22.0DM\n", "AO\n", "AP-22.0DM\n"]
+    # The first AP does not take, so it is sent twice; on sends the level
+    # again; AO turns RF off.
+    assert hp.codes == [
+        "FR150000000.0HZ\n",
+        "AP-22.0DM\n",
+        "AP-22.0DM\n",
+        "AP-22.0DM\n",
+        "AO\n",
+        "AP-22.0DM\n",
+    ]
 
 
-def test_hp_8662a_a_level_set_while_the_output_is_on_is_sent_at_once(
-    hp: FakeHp,
-) -> None:
+def test_hp_8662a_a_level_is_sent_at_once_whatever_the_output(hp: FakeHp) -> None:
     with opened(HP8662A, hp) as siggen:
         siggen.set_power(-22.0)
-        assert hp.codes == []
-        siggen.set_output(True)
-        siggen.set_power(-30.0)
-        assert hp.codes[-1] == "AP-30.0DM\n"
+        assert hp.codes == ["AP-22.0DM\n", "AP-22.0DM\n"]
         sent = len(hp.codes)
-        # Off, or preset: kept until the output turns on again.
+        # After off, and after preset: sent all the same, and it is the
+        # one that on sends again.
         siggen.set_output(False)
         siggen.set_power(-40.0)
-        siggen.set_output(True)
         siggen.system_preset()
         siggen.set_power(-50.0)
-        assert hp.codes[sent:] == ["AO\n", "AP-40.0DM\n", "SP00\n", "AO\n"]
+        siggen.set_output(False)
+        siggen.set_output(True)
+        assert hp.codes[sent:] == [
+            "AO\n",
+            "AP-40.0DM\n",
+            "SP00\n",
+            "AO\n",
+            "AP-50.0DM\n",
+            "AO\n",
+            "AP-50.0DM\n",
+        ]
 
 
 @pytest.mark.parametrize(
@@ -526,7 +544,7 @@ def test_hp_8662a_cli_set_turns_the_output_on_at_the_level(
     monkeypatch: pytest.MonkeyPatch, hp: FakeHp
 ) -> None:
     hp_cli(monkeypatch, hp, "set", "--frequency", "150M", "--level", "-22")
-    assert hp.codes == ["FR150000000.0HZ\n", "AP-22.0DM\n", "AP-22.0DM\n"]
+    assert hp.codes == ["FR150000000.0HZ\n", *["AP-22.0DM\n"] * 3]
     assert hp.events == ["local", "close"]
 
 

@@ -98,6 +98,8 @@ hardware)
 
 - hp_8560e: the mixer level check at 103 MHz.
 - fm off on the SMB100A and the 8662A/8663A.
+- hp_8662a: that a level (AP) turns the output on after AO, and that the
+  same level sent again changes nothing.
 - rs_smb100a: read its level limit over frequency and set
   `POWER_RANGE_DBM` from it; it refused +6 dBm where the driver allows
   14.

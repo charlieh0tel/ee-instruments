@@ -601,21 +601,21 @@ def test_measure_sweeps_each_frequency_and_reads_the_meter(
     resource = Swept8560E()
     analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
     generator = Generator()
-    # What the analyzer was sent when the output turned on.
-    sent_by_output_on: list[list[str]] = []
-    set_output = generator.set_output
+    # What the analyzer was sent when the level was set, which is the
+    # output on on a generator whose level turns it on.
+    sent_by_level: list[list[str]] = []
+    set_power = generator.set_power
 
-    def output(on: bool) -> None:
-        if on:
-            sent_by_output_on.append(list(resource.written))
-        set_output(on)
+    def power(power_dBm: float) -> None:
+        sent_by_level.append(list(resource.written))
+        set_power(power_dBm)
 
-    monkeypatch.setattr(generator, "set_output", output)
+    monkeypatch.setattr(generator, "set_power", power)
     reported: list[Reading] = []
     measured = measure(
         analyzer, generator, Meter(), sensor=FLAT_SENSOR, report=reported.append
     )
-    (sent,) = sent_by_output_on
+    (sent,) = sent_by_level
     assert "AT 10DB;" in sent[sent.index("IP;") :]
     assert measured == reported
     assert [r.frequency_hz for r in measured] == list(FREQUENCIES_HZ)
@@ -624,8 +624,8 @@ def test_measure_sweeps_each_frequency_and_reads_the_meter(
     )
     assert generator.calls[:4] == [
         ("preset",),
-        ("power", -4.0),
         ("frequency", 2e6),
+        ("power", -4.0),
         ("output", True),
     ]
     assert generator.calls[-1] == ("output", False)
@@ -1050,8 +1050,8 @@ def test_measure_arm_reads_the_meter_at_each_frequency_and_corrects_it(
     assert last.level_dBm > LEVEL_DBM
     assert generator.calls[:4] == [
         ("preset",),
-        ("power", 6.0),
         ("frequency", 2e6),
+        ("power", 6.0),
         ("output", True),
     ]
     assert generator.calls[-2:] == [("frequency", 2890e6), ("output", False)]
@@ -1223,7 +1223,12 @@ def test_cli_measure_splitter_arm_writes_a_pass_and_opens_no_analyzer(
     assert parse_arm((tmp_path / "arm.csv").read_text()) == [
         (hz, LEVEL_DBM) for hz in FREQUENCIES_HZ
     ]
-    assert generator.calls[:3] == [("open",), ("preset",), ("power", 6.0)]
+    assert generator.calls[:4] == [
+        ("open",),
+        ("preset",),
+        ("frequency", 2e6),
+        ("power", 6.0),
+    ]
     assert generator.calls[-2:] == [("output", False), ("close",)]
     out = capsys.readouterr().out
     assert "2 MHz: meter -10.00 dBm, level -10.00 dBm (cal factor nearest" in out

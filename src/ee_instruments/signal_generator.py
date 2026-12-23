@@ -7,6 +7,11 @@ checked here before anything is sent.  A model whose specified maximum level
 depends on the frequency gives it by `max_power_dBm()`; `check_power_at()`
 checks a level against it as well, for a caller that knows the frequency,
 since a level is set on its own.
+
+`set_power()` turns the output on on a model whose level's code does
+(hp_8662a: it has no other).  A caller that needs the output off until
+all is set sets the level last, just before `set_output(True)`, and one
+that needs it off after a level turns it off (`set_output(False)`).
 """
 
 import math
