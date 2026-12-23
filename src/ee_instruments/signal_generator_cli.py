@@ -4,6 +4,7 @@ has, defined once, here (issue #301).
     COMMAND ... set [--frequency HZ] [--level DBM]
     COMMAND ... output on|off
     COMMAND ... fm --rate HZ --deviation HZ
+    COMMAND ... fm --off
     COMMAND ... preset
 
 `add_verbs()` adds them to a command's verbs.  Each makes the generator by
@@ -20,7 +21,8 @@ output on, and `output on` is refused: set turns it on.
 
 `fm` frequency modulates from the internal source at `--rate`, with
 `--deviation`; a rate the model's source cannot make is refused by its
-driver.  `preset` is the generator's preset, output off.
+driver.  `fm --off` turns FM off, and takes neither.  `preset` is the
+generator's preset, output off.
 
 `status` is no core verb: the HP 8662A and 8663A read no settings back.
 """
@@ -89,8 +91,19 @@ def _output(generator: SignalGenerator, args: argparse.Namespace) -> None:
     generator.set_output(cli.ON_OFF[args.state])
 
 
+def _check_fm(generator: SignalGenerator, args: argparse.Namespace) -> None:
+    given = args.rate is not None or args.deviation is not None
+    if args.off and given:
+        raise ValueError("fm: --off takes no --rate or --deviation")
+    if not args.off and (args.rate is None or args.deviation is None):
+        raise ValueError("fm: give --rate and --deviation, or --off")
+
+
 def _fm(generator: SignalGenerator, args: argparse.Namespace) -> None:
-    generator.set_fm(rate_hz=args.rate, deviation_hz=args.deviation)
+    if args.off:
+        generator.set_fm_off()
+    else:
+        generator.set_fm(rate_hz=args.rate, deviation_hz=args.deviation)
 
 
 def _preset(generator: SignalGenerator, args: argparse.Namespace) -> None:
@@ -144,10 +157,13 @@ def add_verbs(
         )
     )
     verb = verbs.add_parser(
-        "fm", help="frequency modulate from the internal source", epilog=SI_EPILOG
+        "fm",
+        help="frequency modulate from the internal source, or turn FM off",
+        epilog=SI_EPILOG,
     )
-    verb.add_argument("--rate", type=si_number, required=True, metavar="HZ")
-    verb.add_argument("--deviation", type=si_number, required=True, metavar="HZ")
-    verb.set_defaults(run=_runner(make_generator, _unchecked, _fm))
+    verb.add_argument("--rate", type=si_number, metavar="HZ")
+    verb.add_argument("--deviation", type=si_number, metavar="HZ")
+    verb.add_argument("--off", action="store_true", help="turn FM off")
+    verb.set_defaults(run=_runner(make_generator, _check_fm, _fm))
     verb = verbs.add_parser("preset", help="the generator's preset, output off")
     verb.set_defaults(run=_runner(make_generator, _unchecked, _preset))

@@ -11,6 +11,8 @@ core verbs (signal_generator_cli), with `set` turning the output on at
 an identity query, keeps an error queue or reads its settings back.
 Opening sends nothing, so every verb but `set`, `output` and `preset`
 leaves the output as it is.
+`fm --off` is all modulation off on the 8662A (M0) and FM alone off on
+the 8663A (FMFO).
 
 Neither reads its settings back (the 8663A's status message aside), so
 nothing set here is verified.
@@ -140,6 +142,17 @@ class HP8662A(Connection, SignalGenerator):
         # Deviation in kHz, then the source.
         self._write_string(f"FM{deviation_hz / 1e3:g}KZ{source}\n")
 
+    def set_fm_off(self) -> None:
+        """
+        Turns the modulation off (MOD OFF, M0): AM as well as FM.
+
+        Written from the manual (08662-90069, "Modulation, FM" and table
+        3-8, "HP-IB Program Codes", where it sorts with M1 to M4: a zero;
+        the quick reference guide prints "MO"); not yet tried on an
+        instrument.
+        """
+        self._write_string("M0\n")
+
 
 class HP8663A(HP8662A):
     MODEL = "8663A"
@@ -180,6 +193,15 @@ class HP8663A(HP8662A):
             raise ValueError(
                 f"FM of {deviation_hz} Hz at {rate_hz} Hz rejected; status {status}."
             )
+
+    def set_fm_off(self) -> None:
+        """
+        Turns FM off (FM, then FCTN OFF, FO); other modulation stays.
+
+        Written from the manual (08663-90069, "Modulation, Internal FM");
+        not yet tried on an instrument.
+        """
+        self._write_string("FMFO\n")
 
 
 # The drivers by model, for --model.

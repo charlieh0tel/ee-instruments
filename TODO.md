@@ -88,8 +88,7 @@ hardware)
   - keithley_2015's own verbs, one PR: distortion, fundamental, and
     `status` printing the distortion settings (it now refuses the
     distortion function).
-  - Signal generators: no FM off in either driver (preset turns it
-    off); the 8663A's status message (MS) has no verb.
+  - Signal generators: the 8663A's status message (MS) has no verb.
 - hp_4263b `verify-standard`: a known resistor across frequencies and
   ranges against its DC value.
 - Calibrations and fixtures saved and loaded as hp_8753a and hp_4263b
@@ -106,6 +105,7 @@ hardware)
 ## Bench
 
 - hp_8560e: the mixer level check at 103 MHz.
+- fm off on the SMB100A and the 8662A/8663A.
 - rs_smb100a: read its level limit over frequency and set
   `POWER_RANGE_DBM` from it; it refused +6 dBm where the driver allows
   14.

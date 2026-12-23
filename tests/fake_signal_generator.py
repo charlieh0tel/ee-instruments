@@ -13,7 +13,7 @@ class FakeGenerator(SignalGenerator):
 
     def __init__(self) -> None:
         # ("open",), ("output", on), ("power", dBm), ("frequency", Hz),
-        # ("fm", rate Hz, deviation Hz), ...
+        # ("fm", rate Hz, deviation Hz), ("fm off",), ...
         self.calls: list[tuple[object, ...]] = []
 
     def open(self) -> Self:
@@ -34,6 +34,9 @@ class FakeGenerator(SignalGenerator):
 
     def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
         self.calls.append(("fm", rate_hz, deviation_hz))
+
+    def set_fm_off(self) -> None:
+        self.calls.append(("fm off",))
 
     def _set_frequency(self, frequency_hz: float) -> None:
         self.calls.append(("frequency", frequency_hz))

@@ -154,6 +154,9 @@ class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
             FM_ON.command(True),
         )
 
+    def set_fm_off(self) -> None:
+        self.set(FM_ON.command(False))
+
     def fm(self) -> FmState:
         """The rate is the internal LF generator's, whatever the source."""
         return FmState(
