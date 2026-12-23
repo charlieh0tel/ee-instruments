@@ -30,7 +30,11 @@ range, a refused setting, another model, no valid external reference, a
 timebase that reads back otherwise, no answer) is a line on stderr and an
 exit status of 1; a level beyond the range is found before the counter is
 opened.  The impedances have no default: each depends on how the
-line is cabled and terminated, so every run states them.
+line is cabled and terminated, so every run states them.  The scope
+measures each line loaded as the counter's input is before the run: an
+input whose impedance the run changes is a warning on stderr, since its
+level is of the edge at the old load, and a second run measures it at the
+new one.
 --reference sets the timebase too, checks an external reference and prints
 the timebase read back; without it the counter's timebase is left as it is
 (on a 53132A, whose reset turns automatic selection on, a source selected
@@ -251,16 +255,40 @@ def _report_reference(counter: TimeIntervalCounter) -> None:
     print(f"{counter.MODEL} has timebase {counter.reference().name.lower()}")
 
 
+def _warn_of_loads(
+    counter: TimeIntervalCounter, args: argparse.Namespace, loads: dict[int, float]
+) -> None:
+    """Warn of each channel whose impedance, `loads`, was not --impedance's
+    when the scope measured its line."""
+    for c, ohms in loads.items():
+        if ohms != args.impedance[c]:
+            logger.warning(
+                "%s CH%d: its level is of an edge the scope measured with the"
+                " input at %g ohm, set to %g ohm since; run again for the level"
+                " at this load",
+                counter.MODEL,
+                c,
+                ohms,
+                args.impedance[c],
+            )
+
+
 def _set_up(
     counter: TimeIntervalCounter, args: argparse.Namespace, levels: dict[int, float]
 ) -> None:
     """Set the counter, or with --channel one input of it, to `levels`, and
-    print what it has; the whole counter then takes the readings."""
+    print what it has; the whole counter then takes the readings.  Levels
+    from the scope are of lines loaded as the inputs were: each input's
+    impedance is read before anything is set, and one that changes is
+    warned of."""
+    # Counter channel -> its impedance when the scope measured.
+    loads = {c: counter.impedance_ohm(c) for c in levels} if args.levels is None else {}
     if args.channel is not None:
         c = args.channel
         wanted = channel(levels[c], args.impedance[c])
         counter.set_channel(c, wanted)
         _report_channel(counter, c, wanted)
+        _warn_of_loads(counter, args, loads)
         return
     start, stop = (channel(levels[c], args.impedance[c]) for c in CHANNELS)
     reference = None if args.reference is None else REFERENCES[args.reference]
@@ -272,6 +300,7 @@ def _set_up(
         _report_reference(counter)
     for c, wanted in measurement.channels().items():
         _report_channel(counter, c, wanted)
+    _warn_of_loads(counter, args, loads)
     for _ in range(args.readings):
         ti = counter.read_ti()
         print("no measurement" if ti is None else f"TI {ti:.12e} s")
