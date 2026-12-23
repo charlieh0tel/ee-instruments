@@ -34,7 +34,7 @@ import sys
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ee_instruments import cli
+from ee_instruments import cli, counter_cli
 from ee_instruments.cli import add_resource_argument, print_errors, print_identity
 from ee_instruments.scpi import (
     BOOL,
@@ -298,17 +298,20 @@ class TinyGtc(ScpiInstrument):
             usb_log=self.get(_usb_log(c)),
         )
 
-    def readings(self, c: int) -> list[float | None]:
-        """Restart counter c and return its next sample-count readings.
+    def readings(self, c: int, *, timeout_s: float | None = None) -> list[float | None]:
+        """Restart counter c and return its next sample-count readings,
+        waited for `timeout_s`, or if None, the gates and READ_MARGIN_S.
         Raises TimeoutError if they do not come in time, after dropping
         what the counter sends until it is quiet: a serial port has no
         device clear, and a late answer would be taken by the next
         query."""
         _check_counter(c)
-        gate_s = self.get(_gate(c))
-        count = self.get(_sample_count(c))
+        if timeout_s is None:
+            gate_s = self.get(_gate(c))
+            count = self.get(_sample_count(c))
+            timeout_s = gate_s * count + READ_MARGIN_S
         try:
-            with self._timeout(gate_s * count + READ_MARGIN_S):
+            with self._timeout(timeout_s):
                 answer = self.query(f"read{c}?")
         except TimeoutError:
             self.flush()
@@ -356,8 +359,8 @@ def _read(gtc: TinyGtc, args: argparse.Namespace) -> None:
     if args.gate is not None:
         gtc.set_gate(args.channel, args.gate)
     gtc.set_sample_count(args.channel, args.count)
-    for value in gtc.readings(args.channel):
-        print("none" if value is None else repr(value))
+    for value in gtc.readings(args.channel, timeout_s=args.timeout):
+        counter_cli.print_reading(value)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -377,17 +380,13 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_status)
     verb = verbs.add_parser("errors", help="print and clear the error queue")
     verb.set_defaults(act=print_errors)
-    verb = verbs.add_parser(
-        "read",
-        help="restart a counter and print its next readings, one a line;"
-        " none for no reading",
-    )
-    verb.add_argument(
-        "--channel",
-        type=int,
-        choices=COUNTERS,
-        default=1,
-        help="counter 1 (input A) or 2 (input B)",
+    verb = counter_cli.add_read(
+        verbs,
+        summary="restart a counter, 1 (input A) or 2 (input B), and print its"
+        " next readings, one a line; none for no reading",
+        timeout_help="for all the readings (default: their gates and"
+        f" {READ_MARGIN_S:g} s)",
+        channels=COUNTERS,
     )
     verb.add_argument(
         "--function",
@@ -401,7 +400,6 @@ def main(argv: list[str] | None = None) -> int:
         help="with --function: the expected input frequency, or the NCO's for a phase",
     )
     verb.add_argument("--gate", type=si_number, metavar="S")
-    verb.add_argument("--count", type=int, default=1)
     verb.set_defaults(act=_read)
     args = parser.parse_args(arguments(argv))
     if args.act is _read and args.frequency is not None and args.function is None:

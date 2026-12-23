@@ -26,6 +26,7 @@ from ee_instruments import (
     multimeter_cli,
     oscilloscope_cli,
     signal_generator_cli,
+    tiny_gtc,
 )
 
 # Every module of the package with a `main`: the commands.
@@ -119,7 +120,7 @@ MULTIMETERS = ("hp_34401a", "keithley_2015")
 
 # The counters' commands, each with the channels `--channel` chooses
 # among, none where there is one.
-COUNTERS: dict[str, Sequence[int]] = {"hp_5334": ()}
+COUNTERS: dict[str, Sequence[int]] = {"hp_5334": (), "tiny_gtc": tiny_gtc.COUNTERS}
 
 # The signal generators' commands.
 SIGNAL_GENERATORS = ("hp_8662a", "rs_smb100a")

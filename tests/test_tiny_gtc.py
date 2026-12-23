@@ -144,6 +144,23 @@ def test_readings_wait_for_every_gate_then_restore_the_timeout() -> None:
     assert resource.timeout == saved
 
 
+def test_readings_wait_a_timeout_given_without_asking_the_gate() -> None:
+    counter, resource = gtc()
+    resource.answers["read1?"] = "1"
+    timeouts: list[float] = []
+    answer = resource._answer
+
+    def recording(query: str) -> str:
+        timeouts.append(resource.timeout)
+        return answer(query)
+
+    resource._answer = recording  # type: ignore[method-assign]
+    sent = len(resource.written)
+    counter.readings(1, timeout_s=2.5)
+    assert timeouts == [2.5 * MS_PER_S]
+    assert resource.written[sent:] == ["read1?"]
+
+
 def test_readings_not_in_time_drop_the_late_answer() -> None:
     counter, resource = gtc()
     resource.silent.add("read1?")
@@ -209,3 +226,26 @@ def test_read_refuses_a_frequency_without_a_function(
         cli(monkeypatch, resource, "read", "--frequency", "10M")
     assert "read: --frequency needs --function" in capsys.readouterr().err
     assert resource.written == []
+
+
+def test_read_sets_the_count_and_waits_the_timeout_given(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeResource(idn=IDN)
+    resource.answers.update(FOUND)
+    resource.answers["read2?"] = f"1.0e7,{NO_READING}"
+    timeouts: list[float] = []
+    answer = resource._answer
+
+    def recording(query: str) -> str:
+        if query == "read2?":
+            timeouts.append(resource.timeout)
+        return answer(query)
+
+    resource._answer = recording  # type: ignore[method-assign]
+    argv = ("read", "--channel", "2", "--count", "2", "--timeout", "40")
+    assert cli(monkeypatch, resource, *argv) == 0
+    assert resource.written[-1:] == ["read2?"]
+    assert "samp2:coun 2" in resource.written
+    assert timeouts == [40 * MS_PER_S]
+    assert capsys.readouterr().out == "10000000.0\nnone\n"
