@@ -20,7 +20,8 @@ the frequency, the offset and the low level:
   impedance and after 50 ohm, as dBm needs 50 ohm;
 - the levels before the function: DC holds neither to the other, and
   leaving DC checks them.  An amplitude in Vpp goes as the low and high
-  levels (`VOLT:LOW`, `VOLT:HIGH`), the low first when it is below the
+  levels (`VOLT:LOW`, `VOLT:HIGH`), each rounded to `LEVEL_DIGITS`
+  decimal places of a volt, the low first when it is below the
   low the generator has, else the high first: neither is then sent
   across the other, and the levels in between are never outside the old
   and the new together.  The other order queues -221 and changes the
@@ -84,6 +85,10 @@ CHANNELS = (1, 2)
 # digits of percent it is set to.
 DUTY_CYCLE_PCT = (0.01, 99.98)
 DUTY_CYCLE_DIGITS = 2
+# The decimal places of a volt a level is sent to: 0.1 uV, finer than half
+# the 4 digits an amplitude is set to (data sheet 5991-0692EN, Amplitude,
+# Resolution) at the least amplitude, 1 mVpp.
+LEVEL_DIGITS = 7
 # The shortest part of a square wave's period, seconds.
 MIN_PULSE_S = 16e-9
 # The duty cycle and ramp symmetry APPLy sets, percent.
@@ -224,8 +229,10 @@ class Channel(FunctionGenerator):
         if waveform.amplitude is None:
             return [function, s.offset_v.command(waveform.offset_v)]
         if waveform.unit is Unit.VPP:
-            low_v = waveform.offset_v - waveform.amplitude / 2
-            high_v = waveform.offset_v + waveform.amplitude / 2
+            # Rounded: in floats 0.2 + 0.2 / 2 is 0.30000000000000004.
+            half_v = waveform.amplitude / 2
+            low_v = round(waveform.offset_v - half_v, LEVEL_DIGITS)
+            high_v = round(waveform.offset_v + half_v, LEVEL_DIGITS)
             level = scpi_function_generator.level_commands(
                 s.low_v,
                 s.high_v,
