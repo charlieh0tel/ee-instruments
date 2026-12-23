@@ -156,12 +156,27 @@ def test_noise_has_no_frequency_and_dc_only_its_level() -> None:
         (1e6, (1.6, 98.4)),
         (10e6, (16.0, 84.0)),
         (20e6, (32.0, 68.0)),
+        # 1.632%: 1.63% would be 15.98 ns.
+        (1.02e6, (1.64, 98.36)),
     ],
 )
 def test_a_duty_cycle_is_limited_by_16_ns_and_the_ends(
     frequency_hz: float, limits: tuple[float, float]
 ) -> None:
     assert duty_cycle_range_pct(frequency_hz) == limits
+
+
+def test_a_duty_cycle_that_would_round_to_a_pulse_under_16_ns_is_refused() -> None:
+    output, resource = channel()
+    square = {**SINE, "function": Function.SQUARE, "frequency_hz": 1.02e6}
+    start = len(resource.written)
+    for duty_cycle_pct in (1.63, 98.37):
+        with pytest.raises(ValueError, match="duty cycle"):
+            output.set_waveform(
+                Waveform(**{**square, "duty_cycle_pct": duty_cycle_pct})
+            )
+    assert resource.written[start:] == []
+    output.set_waveform(Waveform(**{**square, "duty_cycle_pct": 1.64}))
 
 
 @pytest.mark.parametrize(
