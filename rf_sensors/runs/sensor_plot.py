@@ -1,4 +1,11 @@
 #!/usr/bin/env python
+"""Plot each run's readings and their error against the level set.
+
+    sensor_plot.py RUN.csv...
+
+Writes `<run>_measured.png` and `<run>_error.png` in the working directory,
+and shows each.
+"""
 
 import sys
 from pathlib import Path
@@ -6,11 +13,12 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 
+from ee_instruments import csv_comments
 
-def main(argv):
-    for path in argv[1:]:
-        path = Path(path)
-        df = pd.read_csv(path)
+
+def main(argv: list[str]) -> int:
+    for path in map(Path, argv[1:]):
+        df = pd.read_csv(path, comment=csv_comments.COMMENT)
 
         print(df)
 
