@@ -44,7 +44,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from enum import Enum, StrEnum, auto
 from pathlib import Path
-from typing import Self, TypeVar, cast
+from typing import Any, Literal, Self, TypeVar, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -924,19 +924,34 @@ class KeysightMSO(ScpiInstrument):
         not as the setup leaves the scope.  Raises on any queued error."""
         self.stop_mask_test()
         self.clear_errors()
-        self.message_based().write_binary_values(":SYSTem:SETup ", setup, "B")
+        self._write_block(":SYSTem:SETup ", setup)
         self.wait()
         self.check_errors("setup load failed")
 
+    def _write_block(self, header: str, data: bytes) -> None:
+        """A command and its binary block.  Raises TimeoutError for one
+        the scope does not take in time."""
+        with self._answered():
+            self.message_based().write_binary_values(header, data, "B")
+
     def _query_block(self, message: str) -> bytes:
         """A query answered with a binary block, its data as bytes.  Raises
-        TimeoutError for one left unanswered, the connection then settled
-        (settle()) so that a late answer is not taken for the next query's."""
+        as _query_values() does."""
+        # The container is what comes back; pyvisa's hint says only Sequence.
+        return cast(bytes, self._query_values(message, datatype="B", container=bytes))
+
+    def _query_values(
+        self, message: str, *, datatype: Literal["B", "h"], container: Any
+    ) -> Any:
+        """A query answered with a binary block, its values of pyvisa's
+        `datatype` in `container`.  Raises TimeoutError for one left
+        unanswered, the connection then settled (settle()) so that a late
+        answer is not taken for the next query's."""
         resource = self.message_based()
         try:
             with self._answered():
                 data = resource.query_binary_values(
-                    message, datatype="B", container=bytes
+                    message, datatype=datatype, container=container
                 )
         except TimeoutError as error:
             try:
@@ -949,8 +964,7 @@ class KeysightMSO(ScpiInstrument):
                     failed,
                 )
             raise TimeoutError(f"{self.resource_name}: {message}") from error
-        # The container is what comes back; pyvisa's hint says only Sequence.
-        return cast(bytes, data)
+        return data
 
     def probe_info(self, channel: int) -> ProbeInfo:
         """(probe ID, attenuation, input impedance) as the scope reports them."""
@@ -1261,9 +1275,7 @@ class KeysightMSO(ScpiInstrument):
         body = SEQUENCE_LINE.sub("", mask_text.replace("\r\n", "\n"))
         body = body.replace("%d", str(channel))
         self.clear_errors()
-        self.message_based().write_binary_values(
-            ":MTESt:DATA ", body.encode("ascii"), "B"
-        )
+        self._write_block(":MTESt:DATA ", body.encode("ascii"))
         self.wait()
         self.check_errors("mask load failed")
 
@@ -1532,14 +1544,12 @@ class KeysightMSO(ScpiInstrument):
         return Preamble.parse(self.query(":WAVeform:PREamble?"))
 
     def waveform_data(self) -> WordArray:
-        """The record :WAVeform:DATA? sends, as setup_waveform() asks for it."""
-        # An ndarray container gets numpy's frombuffer; pyvisa's hint says
-        # only Sequence.
+        """The record :WAVeform:DATA? sends, as setup_waveform() asks for
+        it.  Raises as _query_values() does."""
+        # An ndarray container gets numpy's frombuffer.
         return cast(
             WordArray,
-            self.message_based().query_binary_values(
-                ":WAVeform:DATA?", datatype="h", container=np.ndarray
-            ),
+            self._query_values(":WAVeform:DATA?", datatype="h", container=np.ndarray),
         )
 
     def waveform(self, channel: int, *, points: int | None = None) -> Waveform:

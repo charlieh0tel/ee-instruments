@@ -1404,6 +1404,36 @@ def test_an_unanswered_block_query_raises_timeout_and_settles(
     assert resource.timeout == 30000
 
 
+def test_unanswered_waveform_data_raises_timeout_and_settles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope, resource = unanswered_block(monkeypatch, StatusCode.error_timeout)
+    with pytest.raises(TimeoutError, match=":WAVeform:DATA"):
+        scope.waveform_data()
+    assert resource.clears == 1
+
+
+@pytest.mark.parametrize("load", ["setup", "mask"])
+def test_a_block_the_scope_does_not_take_raises_timeout(
+    monkeypatch: pytest.MonkeyPatch, load: str
+) -> None:
+    scope, resource = unanswered_block(monkeypatch, StatusCode.error_timeout)
+    resource.answers[":MTESt:ENABle?"] = "0"
+
+    def not_taken(message: str, values: bytes, datatype: str) -> None:
+        raise pyvisa.errors.VisaIOError(StatusCode.error_timeout)
+
+    monkeypatch.setattr(scope.message_based(), "write_binary_values", not_taken)
+    sent = len(resource.written)
+    with pytest.raises(TimeoutError, match="TCPIP"):
+        if load == "setup":
+            scope.load_setup(b"setup")
+        else:
+            scope.load_mask("mask")
+    # Nothing is waited for after a block not taken.
+    assert "*OPC?" not in resource.written[sent:]
+
+
 def test_a_block_query_failing_otherwise_raises_as_it_is(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
