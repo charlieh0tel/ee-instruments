@@ -279,14 +279,14 @@ def test_each_level_is_zeroed_with_the_output_off_then_read_at_each_point(
     _measure_levels(generator, meter, sensor.levels_dBm, sensor.cal_points, rows.append)
     assert generator.calls == [
         ("output", False),
-        ("power", -20.0),
         ("frequency", 50e6),
+        ("power", -20.0),
         ("output", True),
         ("frequency", 50e6),
         ("frequency", 1e9),
         ("output", False),
-        ("power", 0.0),
         ("frequency", 50e6),
+        ("power", 0.0),
         ("output", True),
         ("frequency", 50e6),
         ("frequency", 1e9),

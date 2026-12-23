@@ -198,15 +198,17 @@ def _measure_levels(
     points: list[CalPoint],
     keep: Callable[[Row], None],
 ) -> None:
-    """At each level, zero the meter with the output off, set the level
-    and the first point's frequency, then turn the output on and read each
-    point; `keep` takes each reading's row as it is made."""
+    """At each level, zero the meter with the output off, set the first
+    point's frequency and then the level, which on a generator whose level
+    turns the output on (hp_8662a) is the output on, then turn the output
+    on and read each point; `keep` takes each reading's row as it is
+    made."""
     for power_level_dBm in levels_dBm:
         siggen.set_output(False)
         print("zeroing....")
         pm.zero_meter()
-        siggen.set_power(power_level_dBm)
         siggen.set_frequency(points[0].hz)
+        siggen.set_power(power_level_dBm)
         siggen.set_output(True)
 
         for point in points:

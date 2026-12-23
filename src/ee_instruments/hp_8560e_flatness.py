@@ -565,20 +565,25 @@ def sweep(*, frequency_hz: float, reference_level_dBm: float) -> Sweep:
 
 
 @contextlib.contextmanager
-def _source(
-    generator: SignalGenerator, meter: PowerMeter, *, power_dBm: float
-) -> Iterator[None]:
+def _source(generator: SignalGenerator, meter: PowerMeter) -> Iterator[None]:
     """The generator preset (output off, no modulation), the meter zeroed,
-    then the level and the first of FREQUENCIES_HZ set, for a block that
-    turns the output on; the output is off after it, whatever happens."""
+    then the first of FREQUENCIES_HZ set, for a block that turns the
+    output on (`_start()`); the output is off after it, whatever happens.
+    No level is set here: on a generator whose level turns the output on
+    (hp_8662a) that would be the output on."""
     generator.system_preset()
     meter.zero_meter()
     try:
-        generator.set_power(power_dBm)
         generator.set_frequency(FREQUENCIES_HZ[0])
         yield
     finally:
         generator.set_output(False)
+
+
+def _start(generator: SignalGenerator, *, power_dBm: float) -> None:
+    """Set the level, then turn the output on."""
+    generator.set_power(power_dBm)
+    generator.set_output(True)
 
 
 def _tune(generator: SignalGenerator, frequency_hz: float) -> None:
@@ -613,14 +618,15 @@ def measure(
     )
     analyzer.preset()
     readings = []
-    with _source(generator, meter, power_dBm=power_dBm):
-        # The attenuation set before the output is on.
+    with _source(generator, meter):
+        # The attenuation set before the level, which is the output on on
+        # a generator whose level turns it on.
         analyzer.set_sweep(
             sweep(
                 frequency_hz=FREQUENCIES_HZ[0], reference_level_dBm=reference_level_dBm
             )
         )
-        generator.set_output(True)
+        _start(generator, power_dBm=power_dBm)
         for frequency_hz in FREQUENCIES_HZ:
             _tune(generator, frequency_hz)
             analyzer.set_sweep(
@@ -670,8 +676,8 @@ def measure_arm(
     `check_generator()` refuses."""
     check_generator(generator, sensor=sensor, power_dBm=power_dBm)
     readings = []
-    with _source(generator, meter, power_dBm=power_dBm):
-        generator.set_output(True)
+    with _source(generator, meter):
+        _start(generator, power_dBm=power_dBm)
         for frequency_hz in FREQUENCIES_HZ:
             _tune(generator, frequency_hz)
             meter_dBm = meter.read_with_settling_dBm()

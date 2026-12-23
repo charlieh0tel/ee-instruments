@@ -18,14 +18,15 @@ Neither reads its settings back, so nothing set here is verified.
 
 A `Connection`: there is no error report to read and nothing to wait for.
 Program codes are sent as bytes, each message ended by a line feed and
-nothing more.  The level's code (AP) also turns the output on, so
-`set_power()` keeps the level for `set_output(True)` while the output is off
-and sends it at once while it is on.  Opening sends nothing, and the
-output's state cannot be read: it is taken as off until `set_output(True)`,
-so a level set before that is kept, whatever the output is.
-`set_output(True)` before a level is set raises `ValueError`.  `reset()` is
-a device clear; closing returns the generator to its front panel
-(`local()`).
+nothing more.  Opening sends nothing, and the output's state cannot be
+read, so none is assumed.  The level's code (AP) is the only one that
+turns the output on: `set_power()` sends it at once, output on with it,
+so a caller that wants the output off after a level turns it off
+(`set_output(False)`, AO: the 8662A at -139.9 dBm, the 8663A below
+-150 dBm; each manual's "Amplitude").  `set_output(True)` sends the last
+level set since opening again, and raises `ValueError`, sending nothing,
+when there is none: there is no code for on alone.  `reset()` is a device
+clear; closing returns the generator to its front panel (`local()`).
 
 The level limits are the data sheet's (8662A +13 to -139.9 dBm, 8663A +16 to
 -129.9 dBm).  AP carries the level to 0.1 dB, the generators' resolution:
@@ -68,18 +69,16 @@ class HP8662A(Connection, SignalGenerator):
 
     def __init__(self, resource_manager: ResourceOpener, resource_name: str) -> None:
         super().__init__(resource_manager, resource_name)
-        # The level AP sends: when the output turns on, and at once while
-        # it is on.
+        # The last level set since opening, which set_output(True) sends
+        # again: None until there is one.
         self._power_dBm: float | None = None
         self._first_ap_quirk = True
-        # AP was sent since the last AO or opening: the output is on.
-        self._on = False
 
     def open(self) -> Self:
-        """Nothing is sent: the output stays as it is, and is taken as
-        off."""
+        """Nothing is sent: the output and the level stay as they are, and
+        neither is known."""
         super().open()
-        self._on = False
+        self._power_dBm = None
         return self
 
     def close(self) -> None:
@@ -104,26 +103,28 @@ class HP8662A(Connection, SignalGenerator):
         self._write_string(f"FR{frequency_hz}HZ\n")
 
     def set_output(self, on: bool) -> None:
-        """On sends the level (AP), which turns the output on; off is AO."""
-        if on:
-            if self._power_dBm is None:
-                raise ValueError(f"{self.resource_name}: no level set to turn on at")
-            ap = f"AP{self._power_dBm:.{POWER_DECIMALS}f}DM\n"
-            self._write_string(ap)
-            if self._first_ap_quirk:
-                # First one doesn't take for some reason.
-                self._write_string(ap)
-                self._first_ap_quirk = False
-        else:
+        """On sends the last level set since opening again (AP), which
+        turns the output on; off is AO.  Raises ValueError, sending
+        nothing, for on with no level set: no code turns the output on
+        alone."""
+        if not on:
             self._write_string("AO\n")
-        self._on = on
+        elif self._power_dBm is None:
+            raise ValueError(
+                f"{self.resource_name}: no level set since opening to turn on at"
+            )
+        else:
+            self._set_power(self._power_dBm)
 
     def _set_power(self, power_dBm: float) -> None:
-        """Kept for when the output turns on, since AP sets the level and
-        turns it on; sent at once while the output is on."""
+        """Sent at once (AP), which turns the output on as well."""
         self._power_dBm = power_dBm
-        if self._on:
-            self.set_output(True)
+        ap = f"AP{power_dBm:.{POWER_DECIMALS}f}DM\n"
+        self._write_string(ap)
+        if self._first_ap_quirk:
+            # First one doesn't take for some reason.
+            self._write_string(ap)
+            self._first_ap_quirk = False
 
     def status(self) -> str:
         """Returns the STATUS key message (program code MS).  The 8662A's
