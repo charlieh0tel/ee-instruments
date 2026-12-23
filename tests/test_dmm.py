@@ -832,3 +832,18 @@ def test_keithley_2015_cli_status_refuses_distortion(
 ) -> None:
     with pytest.raises(ValueError, match="FUNC[?] answered '\"DIST\"'"):
         command(monkeypatch, keithley_2015, "status", answers={":SENS:FUNC?": '"DIST"'})
+
+
+def test_keithley_2015_cli_configure(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = command(
+        monkeypatch, keithley_2015, "configure", "ac_volts", "--nplc", "0.1"
+    )
+    assert ":SENS:FUNC 'VOLTage:AC'" in resource.written
+    assert ":SENS:VOLT:AC:NPLC 0.1" in resource.written
+
+
+def test_keithley_2015_cli_configure_refuses_an_nplc_past_its_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="NPLC"):
+        command(monkeypatch, keithley_2015, "configure", "dc_volts", "--nplc", "20")

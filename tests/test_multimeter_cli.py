@@ -149,3 +149,48 @@ def test_status_leaves_out_an_integration_time_the_model_lacks(
         "autozero: on",
     ]
     assert not any(":NPLC" in w for w in sent)
+
+
+def test_configure_selects_the_function_auto_ranged() -> None:
+    sent = run("configure", "dc_volts", "--nplc", "10")
+    assert sent[-5:] == [
+        ":SENS:FUNC 'VOLTage:DC'",
+        ":SENS:VOLT:DC:RANG:AUTO ON",
+        ":SENS:VOLT:DC:NPLC 10.0",
+        "*OPC?",
+        "SYST:ERR?",
+    ]
+
+
+def test_configure_a_range() -> None:
+    sent = run("configure", "resistance", "--range", "10k")
+    assert ":SENS:RES:RANG 10000.0" in sent
+    assert not any(":RANG:AUTO" in w for w in sent)
+
+
+def test_configure_an_aperture() -> None:
+    sent = run("configure", "period", "--aperture", "100m")
+    assert ":SENS:PER:APER 0.1" in sent
+
+
+@pytest.mark.parametrize(
+    "argv, match",
+    [
+        (["frequency", "--range", "10"], "no range"),
+        (["dc_volts", "--aperture", "0.1"], "no aperture"),
+        (["ac_volts", "--nplc", "10"], "no NPLC"),
+        (["dc_volts", "--nplc", "5"], "NPLC 5.0 not one of"),
+    ],
+)
+def test_configure_refuses_what_the_function_or_model_lacks_before_sending(
+    argv: list[str], match: str
+) -> None:
+    resource = FakeResource()
+    with pytest.raises(ValueError, match=match):
+        run("configure", *argv, cls=HP34401A, resource=resource)
+    assert not any(w.startswith(":SENS") for w in resource.written)
+
+
+def test_configure_refuses_a_function_not_of_the_class() -> None:
+    with pytest.raises(SystemExit):
+        run("configure", "distortion")

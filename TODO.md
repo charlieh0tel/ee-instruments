@@ -107,9 +107,12 @@ hardware)
 ## Backlog
 
 - Issue #301, a shape per instrument class: function generators,
-  oscilloscopes and multimeters (`read`, `status`) done; counters, signal
-  generators left.  Multimeters: a `configure` verb and the models' own
-  verbs (34401A statistics and input impedance, 2015 distortion) open.
+  oscilloscopes and multimeters (`configure`, `read`, `status`) done;
+  counters, signal generators left.
+  - hp_34401a's own verbs, one PR: statistics, high-impedance input.
+  - keithley_2015's own verbs, one PR: distortion, fundamental, and
+    `status` printing the distortion settings (it now refuses the
+    distortion function).
 - hp_4263b `verify-standard`: a known resistor across frequencies and
   ranges against its DC value.
 - Calibrations and fixtures saved and loaded as hp_8753a and hp_4263b
