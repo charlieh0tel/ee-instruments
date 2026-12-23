@@ -33,7 +33,8 @@ back.  A square wave's duty cycle left out is 50%, and a ramp's symmetry is
 generator has.
 
 A square wave's duty cycle is 0.01% to 99.98%, narrowed so neither part
-of the period is shorter than 16 ns (guide, `FUNCtion:SQUare:DCYCle`).
+of the period is shorter than 16 ns (guide, `FUNCtion:SQUare:DCYCle`): the
+least rounded up to 0.01% and the most down.
 The guide gives 99.99%, which the generator sets but queues -222, "Data
 out of range" (docs/testing/keysight_33500b.md).
 
@@ -55,6 +56,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Self
 
 from ee_instruments import cli, function_generator_cli, scpi_function_generator
@@ -84,10 +86,18 @@ RAMP_SYMMETRY_PCT = 100.0
 
 
 def duty_cycle_range_pct(frequency_hz: float) -> tuple[float, float]:
-    """A square wave's least and most duty cycle at a frequency."""
-    pulse_pct = round(100 * MIN_PULSE_S * frequency_hz, DUTY_CYCLE_DIGITS)
+    """A square wave's least and most duty cycle at a frequency, the least
+    rounded up and the most down to the digits a duty cycle is set to, so
+    neither part of the period is shorter than MIN_PULSE_S."""
+    # In decimal: a float's error would round a limit that is exact (0.16%
+    # at 100 kHz) to the next digit.
+    pulse_pct = 100 * Decimal(str(MIN_PULSE_S)) * Decimal(str(frequency_hz))
+    digit = Decimal(1).scaleb(-DUTY_CYCLE_DIGITS)
     least, most = DUTY_CYCLE_PCT
-    return max(least, pulse_pct), min(most, 100 - pulse_pct)
+    return (
+        max(least, float(pulse_pct.quantize(digit, rounding=ROUND_CEILING))),
+        min(most, float((100 - pulse_pct).quantize(digit, rounding=ROUND_FLOOR))),
+    )
 
 
 @dataclass(frozen=True)
