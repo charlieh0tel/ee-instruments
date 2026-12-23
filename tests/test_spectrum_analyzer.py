@@ -31,6 +31,7 @@ class Analyzer(SpectrumAnalyzer):
     ATTENUATIONS_DB = (0, 10, 20)
     RESOLUTION_BANDWIDTHS_HZ = (1e3, 3e3)
     VIDEO_BANDWIDTHS_HZ = (1e3, 3e3, 10e3)
+    DIVISIONS_DB = (1, 10)
     SWEEP_TIME_RANGE_S = (0.05, 100.0)
     ZERO_SPAN_SWEEP_TIME_RANGE_S = (50e-6, 6000.0)
 
@@ -143,6 +144,7 @@ def test_a_trace_of_under_two_points(amplitudes: tuple[float, ...]) -> None:
         ({"resolution_bandwidth_hz": 2e3}, "resolution bandwidth"),
         ({"resolution_bandwidth_hz": 10e3}, "resolution bandwidth"),
         ({"video_bandwidth_hz": 30e3}, "video bandwidth"),
+        ({"division_dB": 2}, "log scale"),
         ({"sweep_time_s": 0.049}, "sweep time"),
         ({"sweep_time_s": 100.1}, "sweep time"),
         (
@@ -173,6 +175,7 @@ def test_a_sweep_outside_the_limits_raises_before_it_is_set(
         {"reference_level_dBm": -100.0},
         {"reference_level_dBm": 30.0},
         {"attenuation_dB": 0},
+        {"division_dB": 1},
         {"resolution_bandwidth_hz": 3e3, "video_bandwidth_hz": 10e3},
         {"sweep_time_s": 0.05},
         {"sweep_time_s": 100.0},

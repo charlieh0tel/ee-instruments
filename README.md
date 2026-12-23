@@ -731,7 +731,9 @@ trigger window is derived, what was verified on the scope) and
     configuration memory, measures the flatness at the 8560E's 88
     frequencies (2 MHz to 2.89 GHz) against a 436A through a power
     splitter (`--splitter DB` or `--splitter-table FILE`, the analyzer
-    arm less the meter arm), and writes the memory read, the readings, a
+    arm less the meter arm) with the display at 1 dB a division, so the
+    level at the input has to be within 10 dB below `--reference-level`,
+    and writes the memory read, the readings, a
     table, a new 8 KiB image with the flatness entries corrected for
     each error less the error at 300 MHz (whose entry stays), and its
     diff.  They go to cal_backups/ (`--out-dir DIR`), named

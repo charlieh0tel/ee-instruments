@@ -428,6 +428,8 @@ ATTENUATION_DB = Setting(header="AT", codec=_in_unit("DB", _format_whole))
 RESOLUTION_BANDWIDTH_HZ = Setting(header="RB", codec=_in_unit("HZ", _format_whole))
 VIDEO_BANDWIDTH_HZ = Setting(header="VB", codec=_in_unit("HZ", _format_whole))
 SWEEP_TIME_S = Setting(header="ST", codec=_in_unit("S"))
+# The log display, dB a division (LG).
+DIVISION_DB_SETTING = Setting(header="LG", codec=_in_unit("DB", _format_whole))
 DETECTOR = Setting(header="DET", codec=mnemonics(DETECTORS))
 # The active marker's frequency, and its amplitude in the amplitude unit,
 # which only reads.
@@ -1076,6 +1078,11 @@ def commands(sweep: Sweep) -> list[str]:
         VIDEO_BANDWIDTH_HZ.set_or_auto(sweep.video_bandwidth_hz),
         SWEEP_TIME_S.set_or_auto(sweep.sweep_time_s),
         DETECTOR.command(sweep.detector),
+        *(
+            []
+            if sweep.division_dB is None
+            else [DIVISION_DB_SETTING.command(sweep.division_dB)]
+        ),
     ]
 
 
@@ -1092,6 +1099,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     # more at 10 dB, the bench's 8560E set 0 dBm (`phase_noise.band_sweep()`).
     MAX_REFERENCE_OVER_ATTENUATION_DB = -10.0
     ATTENUATIONS_DB = (0, 10, 20, 30, 40, 50, 60, 70)
+    DIVISIONS_DB = (1, 2, 5, 10)
     RESOLUTION_BANDWIDTHS_HZ = (
         1.0,
         3.0,
@@ -3271,7 +3279,9 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         default=hp_8560e_flatness.REFERENCE_LEVEL_DBM,
         metavar="DBM",
-        help="a few dB above the level at the input (default %(default)g)",
+        help="above the level at the input, by less than"
+        f" {hp_8560e_flatness.DIVISION_DB * hp_8560e_flatness.DIVISIONS} dB"
+        " (default %(default)g)",
     )
     _flatness_arguments(verb)
     verb.set_defaults(act=_measureflatness, check=_checkflatness)

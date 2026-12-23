@@ -28,9 +28,11 @@ first; presets the analyzer and the generator, whose output the preset
 turns off; zeroes the meter; turns the
 output on at the generator's level; then at each frequency sets the
 generator, waits `SETTLE_S`, sweeps `SPAN_HZ` about it with 10 dB of
-attenuation, a `RESOLUTION_BANDWIDTH_HZ` resolution bandwidth and the
-reference level given, reads the peak marker, then the meter (settled, its
-cal factor at 100%).  It raises if the peak is above the reference level.
+attenuation, a `RESOLUTION_BANDWIDTH_HZ` resolution bandwidth, the log
+display at `DIVISION_DB` dB a division and the reference level given, reads
+the peak marker, then the meter (settled, its cal factor at 100%).  It
+raises if the peak is above the reference level or not above the bottom of
+the display, `DIVISION_DB * DIVISIONS` dB below it.
 REF LVL CAL is not touched.  The generator's output is turned off after.
 
 `reduce()` corrects each meter reading by the sensor's cal factor at the
@@ -145,6 +147,11 @@ DAC_RANGE = range(4096)
 # An error less the error at REFERENCE_HZ larger than this, dB, is taken
 # for a fault of the setup.
 MAX_ERROR_DB = 3.0
+# The log display of a sweep, dB a division: a trace point is a 60th of a
+# division, which at the preset's 10 dB is 0.17 dB.  The peak has to be
+# within the display's DIVISIONS of the reference level.
+DIVISION_DB = 1
+DIVISIONS = 10
 
 # The sweep at each frequency: span, attenuation, resolution bandwidth.
 SPAN_HZ = 100e3
@@ -527,6 +534,7 @@ def sweep(*, frequency_hz: float, reference_level_dBm: float) -> Sweep:
         detector=Detector.NORMAL,
         attenuation_dB=ATTENUATION_DB,
         resolution_bandwidth_hz=RESOLUTION_BANDWIDTH_HZ,
+        division_dB=DIVISION_DB,
     )
 
 
@@ -569,7 +577,7 @@ def measure(
     FREQUENCIES_HZ; `report` takes each reading as it is made.  The
     generator's output is off after.  Raises ValueError, before anything is
     sent, for what `check()` refuses, and for a peak above the reference
-    level or not in dBm."""
+    level, not above the bottom of the display or not in dBm."""
     check(
         analyzer,
         generator,
@@ -602,6 +610,12 @@ def measure(
                 raise ValueError(
                     f"{frequency_hz:g} Hz: the peak, {peak.amplitude:g} dBm, is above"
                     f" the reference level, {reference_level_dBm:g} dBm"
+                )
+            floor_dBm = reference_level_dBm - DIVISION_DB * DIVISIONS
+            if peak.amplitude <= floor_dBm:
+                raise ValueError(
+                    f"{frequency_hz:g} Hz: the peak, {peak.amplitude:g} dBm, is not"
+                    f" above the bottom of the display, {floor_dBm:g} dBm"
                 )
             reading = Reading(
                 frequency_hz=frequency_hz,
