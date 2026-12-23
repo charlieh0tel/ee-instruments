@@ -1192,6 +1192,21 @@ def test_cli_cal_save_refuses_a_calibration_cal_restore_could_not_restore(
     assert not file.exists()
 
 
+def test_cli_cal_save_writes_no_file_for_a_coefficient_that_is_not_finite(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "cal.json"
+    arrays = ((complex("nan"), 0j, 0j), *SAVED.arrays[1:])
+    monkeypatch.setattr(
+        HP8753A,
+        "read_calibration",
+        lambda *_args, **_keywords: dataclasses.replace(SAVED, arrays=arrays),
+    )
+    with pytest.raises(SystemExit, match="not finite .*; nothing written"):
+        cli(monkeypatch, "cal-save", str(file), resource=holding())
+    assert not file.exists()
+
+
 def test_cli_cal_save_does_not_write_over_a_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

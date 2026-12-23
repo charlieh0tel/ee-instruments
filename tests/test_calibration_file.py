@@ -70,6 +70,19 @@ def test_a_file_has_an_array_a_line_and_is_ascii() -> None:
     assert sum(line.startswith('  "0') for line in text.splitlines()) == 3
 
 
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"arrays": ((complex("nan"), 0j, 0j), *SAVED.arrays[1:])},
+        {"arrays": ((complex(0, float("inf")), 0j, 0j), *SAVED.arrays[1:])},
+        {"stimulus": dataclasses.replace(SAVED.stimulus, power_dbm=float("nan"))},
+    ],
+)
+def test_a_number_that_is_not_finite_is_not_written(changed: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="not JSON compliant"):
+        dataclasses.replace(SAVED, **changed).json()
+
+
 def test_a_file_reads_back_as_what_was_written() -> None:
     assert SavedCalibration.parse(SAVED.json()) == SAVED
 

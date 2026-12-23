@@ -2870,8 +2870,15 @@ def _cal_save(vna: HP8753A, args: argparse.Namespace) -> None:
         )
     except NotRestorable as error:
         raise SystemExit(f"cal-save: {error}; nothing written") from error
+    try:
+        text = saved.json()
+    except ValueError as error:
+        raise SystemExit(
+            f"cal-save: an array or the stimulus has a number that is not"
+            f" finite ({error}); nothing written"
+        ) from error
     with args.file.open("x", encoding="ascii") as file:
-        file.write(saved.json())
+        file.write(text)
     print(
         f"{saved.type} calibration of {saved.measurement},"
         f" {saved.stimulus.points} points, {len(saved.arrays)} arrays,"

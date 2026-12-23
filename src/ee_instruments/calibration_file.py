@@ -28,7 +28,6 @@ The file is JSON, an object of:
 What each array is depends on the type, and is the analyzer's to say.
 """
 
-import json
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Self
@@ -61,7 +60,8 @@ class SavedCalibration:
     fixture: str | None = None
 
     def json(self) -> str:
-        """The file's text, an array a line."""
+        """The file's text, an array a line.  Raises ValueError for a
+        number that is not finite, which `parse()` refuses."""
         header = {
             **json_fields.header(format=FORMAT, version=VERSION),
             "identity": self.identity,
@@ -75,11 +75,12 @@ class SavedCalibration:
         }
         arrays = ",\n".join(
             f'  "{number:02d}": '
-            + json.dumps([[value.real, value.imag] for value in array])
+            + json_fields.dumps([[value.real, value.imag] for value in array])
             for number, array in enumerate(self.arrays, start=1)
         )
         lines = [
-            f" {json.dumps(key)}: {json.dumps(value)}," for key, value in header.items()
+            f" {json_fields.dumps(key)}: {json_fields.dumps(value)},"
+            for key, value in header.items()
         ]
         return "\n".join(["{", *lines, ' "arrays": {', arrays, " }", "}"]) + "\n"
 
