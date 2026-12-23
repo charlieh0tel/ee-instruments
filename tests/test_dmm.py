@@ -162,6 +162,14 @@ def test_a_setting_the_function_lacks_raises_before_sending(
     assert len(resource.written) == sent
 
 
+def test_every_function_but_the_counted_takes_an_integration_time() -> None:
+    assert Dmm.NPLC_FUNCTIONS.isdisjoint({Function.FREQUENCY, Function.PERIOD})
+    assert len(Dmm.NPLC_FUNCTIONS) == len(Function) - 2
+    dmm, resource = meter()
+    dmm.configure(Function.AC_VOLTS, nplc=1.0)
+    assert ":SENS:VOLT:AC:NPLC 1.0" in resource.written
+
+
 @pytest.mark.parametrize(
     "expected, answer, matches",
     [
