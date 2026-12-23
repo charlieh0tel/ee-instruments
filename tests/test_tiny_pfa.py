@@ -1,12 +1,15 @@
 """tiny_pfa against a fake console replaying the bench unit's replies."""
 
+import argparse
 import csv
 import datetime
 import io
+import time
 from pathlib import Path
 from typing import ClassVar
 
 import pytest
+import serial
 
 from ee_instruments import tiny_pfa
 from ee_instruments.config import Config, ConfigError
@@ -400,6 +403,109 @@ def test_begin_writes_the_header_with_the_log_running() -> None:
     assert "# version: v1.2.00-234-g8d2dc65\n" in text
     assert "# info: Synthesizer: Si5351? (00 00 00 00)\n" in text
     assert "ChA" not in text
+
+
+def log_arguments(tmp_path: Path) -> argparse.Namespace:
+    return argparse.Namespace(
+        port="/dev/pfa", tau=TAU_S, decimation=10, frequency=10e6, out_dir=tmp_path
+    )
+
+
+@pytest.fixture
+def ports(monkeypatch: pytest.MonkeyPatch) -> list[FakePort]:
+    """The ports serial.Serial opens, in turn; no waiting between tries,
+    and each port's USB serial number its `usb` attribute's."""
+    queue: list[FakePort] = []
+    opened: list[FakePort] = []
+
+    def open_next(*args: object, **keywords: object) -> FakePort:
+        opened.append(queue.pop(0))
+        return opened[-1]
+
+    monkeypatch.setattr(serial, "Serial", open_next)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(
+        tiny_pfa, "usb_serial", lambda path: getattr(opened[-1], "usb", "400")
+    )
+    return queue
+
+
+UNIT = tiny_pfa.Identity(usb_serial="400", version="v1.2.00-234-g8d2dc65")
+
+
+def test_a_port_reopened_on_the_same_unit_is_configured_and_logs(
+    ports: list[FakePort], tmp_path: Path
+) -> None:
+    port = FakePort(REPLIES)
+    ports.append(port)
+    tiny_pfa._reopen(log_arguments(tmp_path), UNIT)
+    assert port.sent == [
+        "version",
+        "decimation 10",
+        "tau 0.1",
+        "sweep 10000000 10000000",
+        "log unwrapped",
+        "log usb",
+    ]
+    assert not port.closed
+
+
+@pytest.mark.parametrize(
+    ("replies", "usb"),
+    [
+        (REPLIES | {"version": "v1.2.00-224-g0000000"}, "400"),
+        (REPLIES, "401"),
+        (REPLIES, None),
+    ],
+)
+def test_a_port_reopened_on_another_unit_ends_the_log_and_sets_nothing(
+    ports: list[FakePort], tmp_path: Path, replies: dict[str, str], usb: str | None
+) -> None:
+    port = FakePort(replies)
+    port.usb = usb  # type: ignore[attr-defined]
+    ports.append(port)
+    with pytest.raises(tiny_pfa.AnotherUnit, match="/dev/pfa: now Identity"):
+        tiny_pfa._reopen(log_arguments(tmp_path), UNIT)
+    assert port.sent == ["version"]
+    assert port.closed
+
+
+def test_a_port_that_does_not_answer_is_tried_again(
+    ports: list[FakePort], tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    class Silent(FakePort):
+        def write(self, data: bytes, /) -> int:
+            return len(data)
+
+    silent, port = Silent(REPLIES), FakePort(REPLIES)
+    ports.extend([silent, port])
+    tiny_pfa._reopen(log_arguments(tmp_path), UNIT)
+    assert silent.closed
+    assert "reopen failed: 'version': no echo" in caplog.text
+    assert port.sent[-1] == "log usb"
+
+
+def test_log_ends_when_the_port_comes_back_as_another_unit(
+    ports: list[FakePort], tmp_path: Path
+) -> None:
+    class Lost(LoggingPort):
+        def readline(self, size: int = -1, /) -> bytes:
+            if not self.buffer:
+                raise serial.SerialException("port lost")
+            return super().readline(size)
+
+    first = Lost(dict(REPLIES))
+    other = FakePort(REPLIES | {"version": "v0"})
+    ports.extend([first, other])
+    with pytest.raises(tiny_pfa.AnotherUnit, match="where the log began with"):
+        tiny_pfa._log(log_arguments(tmp_path))
+    assert first.closed
+    assert other.closed
+    assert other.sent == ["version"]
+    # Nothing is sent to the first port once it is lost.
+    assert first.sent[-1] != "log off"
+    (log,) = tmp_path.glob("tiny_pfa_*.csv")
+    assert "# version: v1.2.00-234-g8d2dc65\n" in log.read_text()
 
 
 class Opened:
