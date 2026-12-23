@@ -72,6 +72,7 @@ from ee_instruments.scpi import (
     same_keyword,
     same_text,
 )
+from ee_instruments.scpi_function_generator import level_commands
 from ee_instruments.units import SI_EPILOG, si_number
 
 logger = logging.getLogger(__name__)
@@ -882,16 +883,6 @@ WGEN_INTERPOLATE = Parameter(header=":WGEN:ARBitrary:INTerpolate", codec=BOOL)
 WGEN_POINTS = Parameter(header=":WGEN:ARBitrary:DATA:ATTRibute:POINts", codec=INT)
 
 
-def wgen_level_commands(*, low: float, high: float, present_low: float) -> list[str]:
-    """The waveform generator's levels in the order that never sends one
-    across the other: the low before the high when it is below the low the
-    generator has, else the high before the low.  The scope refuses a
-    level across the other (-222) and leaves levels that are neither
-    those it had nor those sent."""
-    commands = [WGEN_LOW_V.command(low), WGEN_HIGH_V.command(high)]
-    return commands if low < present_low else commands[::-1]
-
-
 class KeysightMSO(ScpiInstrument):
     # pyvisa's 2 s default is tight for slow replies (a screenshot while a
     # mask test runs), and over USB a timed-out query leaves the scope's USB
@@ -1343,7 +1334,10 @@ class KeysightMSO(ScpiInstrument):
         waveform generator, repeating at frequency, into a high-Z load.
         The output is off while the waveform and the levels are sent, and
         stays off if any is refused.  The levels go in the order
-        wgen_level_commands() gives for the low level read just before.
+        scpi_function_generator.level_commands() gives for the low level
+        read just before: the scope refuses a level across the other
+        (-222) and leaves levels that are neither those it had nor those
+        sent.
         wgen_points() is how many points the scope took.  Raises ValueError,
         before anything is sent, for values out of range, none, or more
         than WGEN_MAX_POINTS."""
@@ -1367,8 +1361,15 @@ class KeysightMSO(ScpiInstrument):
             ":WGEN:OUTPut:LOAD ONEMeg",
         )
         # Read after the function and the load, which may change it.
-        present_low = self.get(WGEN_LOW_V)
-        self.set(*wgen_level_commands(low=low, high=high, present_low=present_low))
+        self.set(
+            *level_commands(
+                WGEN_LOW_V,
+                WGEN_HIGH_V,
+                low_v=low,
+                high_v=high,
+                low_before_v=self.get(WGEN_LOW_V),
+            )
+        )
         self._switch_wgen(True)
 
     def wgen_off(self) -> None:

@@ -226,9 +226,13 @@ class Channel(FunctionGenerator):
         if waveform.unit is Unit.VPP:
             low_v = waveform.offset_v - waveform.amplitude / 2
             high_v = waveform.offset_v + waveform.amplitude / 2
-            level = [s.low_v.command(low_v), s.high_v.command(high_v)]
-            if low_v >= low_before_v:
-                level.reverse()
+            level = scpi_function_generator.level_commands(
+                s.low_v,
+                s.high_v,
+                low_v=low_v,
+                high_v=high_v,
+                low_before_v=low_before_v,
+            )
         else:
             level = [
                 s.amplitude.command(waveform.amplitude),

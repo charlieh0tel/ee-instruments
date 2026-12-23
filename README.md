@@ -189,7 +189,8 @@ to check is in `docs/testing/<module>.md`.
   `output`, `fm` and `preset`, which each one's command adds by
   `add_verbs()`
 - **scpi_function_generator** -- what the SCPI function generators share:
-  the function, load and unit codecs
+  the function, load and unit codecs, and the order a low and a high
+  level are sent in
 - **scpi_command** -- any SCPI instrument, by `*IDN?` and its error queue;
   command `scpi`
 - **scpi** -- `Connection`, `MessageInstrument` and `ScpiInstrument`, the
