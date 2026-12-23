@@ -10,7 +10,7 @@ and the DUT's make, model and serial number. Anything else the user gives
 (rates, sample points, polarity, probe, resource, DUT notes such as board
 revision or firmware) overrides the defaults below.
 
-Everything runs from the repo root (`/home/ch/src/ee-instruments`) with
+Everything runs from the repo root with
 `uv run`. Scripts used by this skill live next to this file:
 `scope_info.py` and `build_report.py`.
 
