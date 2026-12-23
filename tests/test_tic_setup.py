@@ -452,3 +452,30 @@ def test_main_sets_one_channel_at_a_given_level(
     assert run(monkeypatch, {"counter": counter}, argv) == 0
     assert "INP1:LEV 1.25" in counter.written
     assert not any(w.startswith("INP2:") for w in counter.written)
+
+
+@pytest.mark.parametrize(
+    "option", [["--reference", "external"], ["--readings", "5"], ["--readings", "3"]]
+)
+def test_one_channel_takes_no_reference_or_readings(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    option: list[str],
+) -> None:
+    counter = fake_counter()
+    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--channel", "1"]
+    with pytest.raises(SystemExit):
+        run(monkeypatch, {"counter": counter}, [*argv, *IMPEDANCE, *option])
+    assert f"it takes no {option[0]}" in capsys.readouterr().err
+    assert counter.written == []
+
+
+def test_main_takes_three_readings_unless_told(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
+    assert run(monkeypatch, {"counter": fake_counter()}, argv) == 0
+    assert capsys.readouterr().out.count("TI ") == tic_setup.DEFAULT_READINGS
+    argv += ["--readings", "0"]
+    assert run(monkeypatch, {"counter": fake_counter()}, argv) == 0
+    assert capsys.readouterr().out.count("TI ") == 0
