@@ -2,13 +2,19 @@
 
 SCPI models (the SMB100A) build on `ScpiInstrument` as well; the HP 8662A and
 8663A speak HP-IB program codes.  Each model gives its frequency and power
-ranges as class data, checked here before anything is sent.
+ranges, and its power step if its driver rounds to one, as class data,
+checked here before anything is sent.
 """
 
+import math
 from abc import ABC, abstractmethod
 from typing import ClassVar, Self
 
 from ee_instruments.units import check_range
+
+# How far from a whole number of steps a level may be, in steps, and still
+# be on one: float error, as in -139.9 / 0.1.
+STEP_TOLERANCE = 1e-6
 
 
 class SignalGenerator(ABC):
@@ -17,6 +23,10 @@ class SignalGenerator(ABC):
     # Lowest and highest settable frequency, Hz, and power, dBm.
     FREQUENCY_RANGE_HZ: ClassVar[tuple[float, float]]
     POWER_RANGE_DBM: ClassVar[tuple[float, float]]
+    # The step of the level a model's command carries, dB, where the driver
+    # rounds to it: a level between steps is refused, not rounded.  None
+    # where the level is sent as given.
+    POWER_STEP_DB: ClassVar[float | None] = None
 
     def __enter__(self) -> Self:
         return self.open()
@@ -57,7 +67,18 @@ class SignalGenerator(ABC):
         check_range("frequency", frequency_hz, self.FREQUENCY_RANGE_HZ, unit="Hz")
         self._set_frequency(frequency_hz)
 
-    def set_power(self, power_dBm: float) -> None:
-        """Raises ValueError outside the model's range."""
+    def check_power(self, power_dBm: float) -> None:
+        """Raises ValueError for a level outside the model's range, or
+        between the steps of one that has them (`POWER_STEP_DB`)."""
         check_range("power", power_dBm, self.POWER_RANGE_DBM, unit="dBm")
+        step = self.POWER_STEP_DB
+        if step is None:
+            return
+        steps = power_dBm / step
+        if not math.isclose(steps, round(steps), abs_tol=STEP_TOLERANCE):
+            raise ValueError(f"power {power_dBm} dBm not a multiple of {step} dB")
+
+    def set_power(self, power_dBm: float) -> None:
+        """Raises ValueError as check_power() does."""
+        self.check_power(power_dBm)
         self._set_power(power_dBm)

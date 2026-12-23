@@ -12,7 +12,8 @@ that fails keeps what it measured.
 
 Before anything is sent, every level in the sensor file is checked against
 the sensor's range (one outside it is an error), and the levels and
-frequencies the generator cannot make are listed and left out.
+frequencies the generator cannot make (outside its range, or a level
+between its steps) are listed and left out.
 
 The generator and the 436A are at their resources in the site's settings
 (ee_instruments.config, or --config).
@@ -85,14 +86,15 @@ def _plan(
     ValueError as _check_levels() does, and if no level or no point is
     left."""
     _check_levels(sensor_info)
-    low_dBm, high_dBm = siggen.POWER_RANGE_DBM
     low_hz, high_hz = siggen.FREQUENCY_RANGE_HZ
     levels, points = [], []
     for level in sensor_info.levels_dBm:
-        if low_dBm <= level <= high_dBm:
-            levels.append(level)
+        try:
+            siggen.check_power(level)
+        except ValueError as error:
+            print(f"{level} dBm is not a level the generator makes: {error}")
         else:
-            print(f"{level} dBm is out of the generator's range")
+            levels.append(level)
     for point in sensor_info.cal_points:
         if low_hz <= point.hz <= high_hz:
             points.append(point)
