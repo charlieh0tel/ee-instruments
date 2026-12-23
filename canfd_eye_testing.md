@@ -128,8 +128,11 @@ delimiter, captured or not. Raising the
 level toward the dominant level shortens the pulses less, but too close to
 it and weak nodes' frames are missed: `--auto` tries levels from 0.7 V up
 to 70 % of the weakest dominant level and takes the lowest that works
-(`--level V` checks one level). The glitch-triggered check labels every capture BRS or wrong; it
-must report no wrong triggers.
+(`--level V` checks one level). The glitch-triggered check labels every
+capture BRS, wrong or ambiguous (the frame's start not in the record, or
+no pulse after the BRS that only the data rate makes); it must report no
+wrong triggers, and with none prints the 95 % upper bound on their
+fraction over every capture.
 
 On the wavegen, two senders (BRS 800 and 900 ns, 150 and 50 ns ramps): the
 computed window put half the triggers on the wrong bits and the eye test

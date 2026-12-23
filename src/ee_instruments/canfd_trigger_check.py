@@ -7,7 +7,10 @@ save them, and classify each one offline.
   --trigger sof     CAN start of frame, any frame: the BRS width of every
                     frame, whether or not it falls in the window.
 analyze: re-run the classification on a saved .npz. A capture's metadata
-         is JSON text; nothing in a file is unpickled.
+         is JSON text; nothing in a file is unpickled. With no wrong
+         trigger it prints the 95 % upper bound on their fraction, over
+         every segment: with ambiguous ones, the bound if each is wrong
+         and the bound if none is.
 suggest: from sof captures, propose a BRS window (--window LO-HI) that clears
          the other recessive pulses, optionally at another --level.  A
          window canfd_eye_test would refuse (canfd.window_conflict, at the
@@ -109,6 +112,10 @@ END_TOLERANCE = 0.04
 # and after BRS in which dominant levels are measured.
 DATA_BITS_AFTER = 10
 LEVEL_BITS_AFTER = 12
+# analyze's bound on the fraction of wrong triggers: its confidence, and
+# the halvings that find it, to well under the two decimals printed.
+BOUND_CONFIDENCE = 0.95
+BOUND_BISECTIONS = 50
 # suggest lists the other recessive pulses between these fractions of a
 # nominal bit, in bins of NEAR_BIN of one.
 NEAR_BITS = (0.6, 1.2)
@@ -416,6 +423,20 @@ def _decode_header(
     return out
 
 
+def _at_data_rate(width: float, tn: float, td: float) -> bool:
+    """Whether a pulse is one only the data rate makes: a whole number of
+    data-phase bits (`td` each, s) wide and not a whole number of nominal
+    ones (`tn`), each within BIT_TOLERANCE of a data-phase bit.  One
+    data-phase bit is; at twice the nominal rate so are 3 and 5, and 2 and
+    4 are not."""
+
+    def whole(bit: float) -> bool:
+        bits = round(width / bit)
+        return bits >= 1 and abs(width - bits * bit) < BIT_TOLERANCE * td
+
+    return whole(td) and not whole(tn)
+
+
 def _classify_glitch(
     ps: list[Pulse],
     hdr: Header | None,
@@ -427,10 +448,12 @@ def _classify_glitch(
     """A glitch-triggered segment is a BRS trigger when the frame decodes as
     CAN FD with BRS, its BRS pulse ends at the trigger (t = 0, within
     BIT_TOLERANCE of a data-phase bit) with a width near the window, and
-    data-rate bits follow: some pulse of one data-phase bit in the
-    DATA_BITS_AFTER after it. Returns (verdict, trigger width, why);
-    verdict is "brs", "wrong" or "ambiguous" (frame start not captured, but
-    the bits around the trigger look like a BRS)."""
+    data-rate bits follow: some pulse only the data rate makes
+    (`_at_data_rate()`) in the DATA_BITS_AFTER after it. Returns (verdict,
+    trigger width, why); verdict is "brs", "wrong" or "ambiguous": the
+    frame start not captured, but the bits around the trigger look like a
+    BRS; or the frame decoded with its BRS at the trigger, and every pulse
+    after it as wide as nominal bits, which data-phase bits can be too."""
     lo, hi = window
     tn, td = 1 / nominal, 1 / data
     near = BIT_TOLERANCE * td
@@ -450,7 +473,7 @@ def _classify_glitch(
     after = [
         p[2] - p[1] for p in ps if -near <= p[1] < DATA_BITS_AFTER * td and p[2] < t_end
     ]
-    data_bits = any(one_bit[0] * td < w < one_bit[1] * td for w in after)
+    data_bits = any(_at_data_rate(w, tn, td) for w in after)
     why = f"width {width * NS_PER_S:.0f} ns, data-rate bits {data_bits}"
     if not lo - WINDOW_SLACK * td < width < hi + WINDOW_SLACK * td:
         return "wrong", width, why + ", width far outside window"
@@ -466,14 +489,48 @@ def _classify_glitch(
             return "ambiguous", width, why + ", frame start not decoded"
         return "wrong", width, why + ", frame start not decoded"
     why += f", fdf {hdr['fdf']} brs {hdr['brs']}"
-    is_brs = (
+    at_trigger = (
         hdr["fdf"] == 1
         and hdr["brs"] == 1
         and hdr["brs_end"] is not None
         and abs(hdr["brs_end"] - trig[2]) < END_TOLERANCE * td
-        and data_bits
     )
-    return ("brs" if is_brs else "wrong"), width, why
+    if not at_trigger:
+        return "wrong", width, why
+    if not data_bits:
+        return "ambiguous", width, why + ", no pulse only the data rate makes"
+    return "brs", width, why
+
+
+def _wrong_bound(wrong: int, segments: int) -> float:
+    """The upper bound, at BOUND_CONFIDENCE and one-sided (Clopper and
+    Pearson's), on the fraction of triggers that are wrong, with `wrong`
+    found in `segments`: the fraction at which so few would be found one
+    time in 20.  With none wrong, about 3 / segments."""
+    if wrong >= segments:
+        return 1.0
+
+    def at_most(fraction: float) -> float:
+        """The chance of `wrong` or fewer in `segments` at a fraction."""
+        return sum(
+            math.exp(
+                math.lgamma(segments + 1)
+                - math.lgamma(found + 1)
+                - math.lgamma(segments - found + 1)
+                + found * math.log(fraction)
+                + (segments - found) * math.log1p(-fraction)
+            )
+            for found in range(wrong + 1)
+        )
+
+    low, high = wrong / segments, 1.0
+    for _ in range(BOUND_BISECTIONS):
+        middle = (low + high) / 2
+        if at_most(middle) > 1 - BOUND_CONFIDENCE:
+            low = middle
+        else:
+            high = middle
+    return high
 
 
 def _save_capture(
@@ -581,9 +638,19 @@ def _analyze(path: str | Path) -> int:
         }
         print(", ".join(f"{k} {v}" for k, v in counts.items()))
         if counts["wrong"] == 0 and counts["brs"]:
-            print(
-                f"0 wrong in {counts['brs']}: 95 % upper bound {3 / counts['brs']:.2%}"
-            )
+            ambiguous = counts["ambiguous"]
+            if ambiguous:
+                # Neither BRS nor wrong: the bound holds for either.
+                print(
+                    f"0 wrong and {ambiguous} ambiguous in {n}: {BOUND_CONFIDENCE:.0%}"
+                    f" upper bound {_wrong_bound(ambiguous, n):.2%} if every"
+                    f" ambiguous one is wrong, {_wrong_bound(0, n):.2%} if none is"
+                )
+            else:
+                print(
+                    f"0 wrong in {n}: {BOUND_CONFIDENCE:.0%} upper bound"
+                    f" {_wrong_bound(0, n):.2%}"
+                )
         for r in [r for r in rows if r["verdict"] != "brs"][:10]:
             print(f"  segment {r['segment']} {r['verdict']}: {r['why']}")
         key = "trigger_width_ns"
