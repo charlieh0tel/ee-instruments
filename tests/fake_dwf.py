@@ -175,6 +175,9 @@ class FakeDwf:
     frequency_scale: float = 1.0
     # The APPLIED calls that fail.
     failing: set[str] = field(default_factory=set)
+    # Whether the last record was taken untriggered, after the trigger's
+    # auto timeout.
+    auto_triggered: bool = False
 
     def __getattr__(self, name: str) -> Any:
         if name in GOTTEN:
@@ -260,6 +263,11 @@ class FakeDwf:
         self.polls += 1
         done = self.armed_polls is not None and self.polls > self.armed_polls
         state.contents.value = DONE if done else ARMED
+        return 1
+
+    def FDwfAnalogInStatusAutoTriggered(self, handle: int, auto: Any) -> int:
+        self.calls.append("FDwfAnalogInStatusAutoTriggered")
+        auto.contents.value = int(self.auto_triggered)
         return 1
 
     def FDwfAnalogInStatusData(

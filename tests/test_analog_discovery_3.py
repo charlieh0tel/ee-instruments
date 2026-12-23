@@ -19,7 +19,12 @@ from fake_dwf import (
     FakeDwf,
 )
 
-from ee_instruments import analog_discovery_3, config, function_generator_cli
+from ee_instruments import (
+    analog_discovery_3,
+    config,
+    function_generator_cli,
+    sampled,
+)
 from ee_instruments.analog_discovery_3 import (
     Acquisition,
     AnalogDiscovery3,
@@ -355,6 +360,54 @@ def test_a_triggered_record_is_timed_from_the_trigger() -> None:
         ("FDwfAnalogInConfigure", (1, 1, 0)),
         ("FDwfAnalogInConfigure", (1, 0, 1)),
     ]
+
+
+def triggered_record(
+    fake: FakeDwf, *, auto_timeout_s: float
+) -> dict[int, sampled.Waveform]:
+    trigger = EdgeTrigger(channel=2, level_v=1.5, auto_timeout_s=auto_timeout_s)
+    with opened(fake) as device:
+        return device.acquire(
+            channels={2: ChannelSetup()},
+            acquisition=Acquisition(rate_hz=1e6, samples=20),
+            trigger=trigger,
+            sleep=lambda s: None,
+        )
+
+
+def test_a_record_taken_untriggered_after_the_auto_timeout_is_warned_of(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fake = FakeDwf(auto_triggered=True)
+    records = triggered_record(fake, auto_timeout_s=0.5)
+    (warning,) = caplog.records
+    assert warning.getMessage() == (
+        "no edge on channel 2 in 0.5 s: the record is untriggered, and its"
+        " t = 0 is no edge"
+    )
+    # Timed as a triggered record is.
+    np.testing.assert_allclose(
+        records[2].times, (np.arange(20) - 10) * 1e-6, atol=1e-15
+    )
+    done = fake.calls.index("FDwfAnalogInStatusAutoTriggered")
+    assert fake.calls[done - 1] == "FDwfAnalogInStatus"
+    assert fake.calls[done + 1] == "FDwfAnalogInStatusData"
+
+
+def test_a_record_taken_on_its_edge_is_not_warned_of(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    triggered_record(FakeDwf(), auto_timeout_s=0.5)
+    assert not caplog.records
+
+
+def test_without_an_auto_timeout_the_library_is_not_asked(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fake = FakeDwf(auto_triggered=True)
+    triggered_record(fake, auto_timeout_s=0.0)
+    assert "FDwfAnalogInStatusAutoTriggered" not in fake.calls
+    assert not caplog.records
 
 
 def test_a_record_waits_for_an_input_s_new_range_or_offset() -> None:

@@ -36,8 +36,11 @@ channel (with no `auto_timeout_s`, for ever until `timeout_s`), crossing
 the level by at least `hysteresis_v` (by default 50 mV, `HYSTERESIS_V`:
 with none, noise at the level triggers on the other slope), and puts
 the record's middle `position_s` after it: sample i of n is at
-`position_s + (i - n / 2) / rate` from the trigger.  Without one, the
-record starts when the acquisition does, sample i at `i / rate`.  These
+`position_s + (i - n / 2) / rate` from the trigger.  A record taken after
+`auto_timeout_s` with no edge is timed the same, from where the device
+triggered itself: FDwfAnalogInStatusAutoTriggered says so, and `acquire()`
+logs a warning, which the command prints on stderr.  Without a trigger,
+the record starts when the acquisition does, sample i at `i / rate`.  These
 limits are FDwfAnalogIn*Info's, read from an Analog Discovery 3 (see
 docs/testing/analog_discovery_3.md).
 
@@ -130,6 +133,7 @@ is read back after it is set.
 """
 
 import argparse
+import logging
 import math
 import sys
 import time
@@ -189,6 +193,8 @@ from ee_instruments.function_generator import (
 )
 from ee_instruments.sampled import FloatArray, Waveform
 from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
+
+logger = logging.getLogger(__name__)
 
 # What the library's serial numbers begin with.
 SERIAL_PREFIX = "SN:"
@@ -797,7 +803,9 @@ class AnalogDiscovery3:
         """One record of each of `channels`, by channel.  Raises ValueError
         for no channel, one the device lacks, or a trigger on a channel
         not given, before anything is sent; TimeoutError, after stopping
-        the scope, if the record is not taken in `timeout_s`."""
+        the scope, if the record is not taken in `timeout_s`.  A record
+        the device took untriggered, after the trigger's `auto_timeout_s`,
+        is timed as a triggered one, and logged as a warning."""
         if not channels:
             raise ValueError("no channel to acquire")
         for channel in channels:
@@ -859,6 +867,17 @@ class AnalogDiscovery3:
                 dwf.apply("FDwfAnalogInConfigure", handle, 0, 0)
                 raise TimeoutError(f"no record in {timeout_s:g} s")
             sleep(POLL_S)
+        if (
+            trigger is not None
+            and trigger.auto_timeout_s
+            and dwf.integer("FDwfAnalogInStatusAutoTriggered", handle)
+        ):
+            logger.warning(
+                "no edge on channel %d in %g s: the record is untriggered, and"
+                " its t = 0 is no edge",
+                trigger.channel,
+                trigger.auto_timeout_s,
+            )
         times = sample_times(acquisition, trigger)
         return {
             channel: Waveform(
