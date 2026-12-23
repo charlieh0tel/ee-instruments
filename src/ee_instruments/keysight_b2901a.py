@@ -33,9 +33,11 @@ the upper, -221).
 
 `sweep()` checks a `Sweep`, a staircase from a start to a stop level in
 a number of points, with a limit, or a `ListSweep`, levels in turn with
-a limit, then sets it, triggered by the SMU's own choice
-(`TRIGger:SOURce AINT`) once per measurement, starts it (`INITiate`),
-waits for it and returns each measurement.  A `Sweep` is linear or
+a limit, then sets it, armed once (`ARM:COUNt 1`) and triggered once per
+measurement, both by the SMU's own choice (`ARM:SOURce AINT`,
+`TRIGger:SOURce AINT`), starts it (`INITiate`), waits for it and returns
+each measurement.  The layers' delays stay as `set_triggering()` set
+them.  A `Sweep` is linear or
 logarithmic (its start and stop of one sign, not 0), up from the start
 or down from the stop, single or double (start to stop and back: twice
 the points, the stop measured twice), and its source ranged as
@@ -97,8 +99,9 @@ TIMer's period.  It leaves the source's action idle: started, a fixed
 source's action outputs its triggered level
 (`SOURce:<CURRent|VOLTage>:TRIGgered`), not the level `set_source()`
 set.  `sweep()` sets both
-actions' trigger layers (`TRIGger`) to the automatic source and its
-count, and starts both.
+actions' arm layers (`ARM`) to the automatic source and a count of 1,
+their trigger layers (`TRIGger`) to the automatic source and its count,
+and starts both.
 
 `INITiate` and `MEASure?` (so `sweep()` and `measure()`) turn the output
 on if it is off while the automatic output on is set, as it is after
@@ -518,6 +521,10 @@ LAYERS = {
 TRIGGER_COUNT = Parameter(header=":TRIG:COUN", codec=INT)
 # Triggers as the SMU chooses: one a point, as soon as it is ready.
 AUTOMATIC_TRIGGER = ":TRIG:SOUR AINT"
+# The arm source and count of both: a sweep is armed at once, and once.
+AUTOMATIC_ARM = ":ARM:SOUR AINT"
+ARM_COUNT = Parameter(header=":ARM:COUN", codec=INT)
+SWEEP_ARM_COUNT = 1
 # What each measurement answers, in this order: the voltage, the current
 # and the resistance, in ASCII.
 MEASUREMENT_SETUP = (
@@ -734,8 +741,15 @@ def source_commands(source: Source) -> list[str]:
 
 
 def _sweep_trigger_commands(count: int) -> list[str]:
-    """What triggers a sweep of `count` measurements, in order."""
-    return [AUTOMATIC_TRIGGER, TRIGGER_COUNT.command(count)]
+    """What arms and triggers a sweep of `count` measurements, in order:
+    whatever set_triggering() left, armed once, or the sweep would repeat
+    or wait."""
+    return [
+        AUTOMATIC_ARM,
+        ARM_COUNT.command(SWEEP_ARM_COUNT),
+        AUTOMATIC_TRIGGER,
+        TRIGGER_COUNT.command(count),
+    ]
 
 
 def sweep_commands(sweep: Sweep) -> list[str]:

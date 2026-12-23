@@ -20,16 +20,14 @@ state, as the code reads
 hardware)
 
 - keysight_b2901a, needs hardware:
-  - `source_commands()` and the sweeps now select the function after
+  - `source_commands()` and the sweeps select the function after
     its limit, mode and level.  Not tried: that the SMU takes those of
     the function not selected with the output on, and what the output
     does as the function is selected.
   - `measure-resistance --auto` (1285-1301): the output goes on before
     the resistance function is enabled.
   - `sweep()` (1091-1106, `_run()` 1180): no cleanup on Ctrl-C, a
-    timeout or an error; the output stays on.  Only the trigger layer is
-    set (760, 779): an arm count left by `set_triggering()` repeats the
-    sweep.
+    timeout or an error; the output stays on.
   - `measure-resistance` leaves remote sense on and the low terminal
     floating (1280-1285).  `measure()` (1085) keeps the default timeout
     whatever `--nplc`, and a timeout skips the device clear.

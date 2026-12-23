@@ -256,6 +256,8 @@ def test_sweep_commands_set_start_and_stop_before_points() -> None:
         ":SOUR:VOLT:STOP 2.0",
         ":SOUR:VOLT:POIN 3",
         ":SOUR:FUNC:MODE VOLTage",
+        ":ARM:SOUR AINT",
+        ":ARM:COUN 1",
         ":TRIG:SOUR AINT",
         ":TRIG:COUN 3",
     ]
@@ -294,6 +296,31 @@ def test_sweep_sets_initiates_waits_then_fetches_each_point() -> None:
         "SYST:ERR?",
         FETCH,
     ]
+
+
+def test_a_sweep_is_armed_once_whatever_triggering_left() -> None:
+    instrument, resource = smu()
+    resource.answers[FETCH] = "0.0,0.0,0.0,1.0,1e-3,1e3"
+    for action in Action:
+        instrument.set_triggering(
+            action=action,
+            triggering=Triggering(
+                arm=LayerSettings(source=TriggerSource.BUS, count=5),
+                trigger=LayerSettings(source=TriggerSource.TIMER, count=7),
+            ),
+        )
+    sweep = Sweep(function=Function.VOLTAGE, start=0.0, stop=1.0, points=2, limit=0.1)
+    sent = sent_by(resource)
+    instrument.sweep(sweep=sweep)
+    written = resource.written[sent:]
+    armed = written.index(":ARM:SOUR AINT")
+    assert written[armed : armed + 4] == [
+        ":ARM:SOUR AINT",
+        ":ARM:COUN 1",
+        ":TRIG:SOUR AINT",
+        ":TRIG:COUN 2",
+    ]
+    assert armed < written.index(INITIATE)
 
 
 def test_a_sweep_that_answers_too_few_points_raises() -> None:
@@ -1299,6 +1326,8 @@ def test_a_logarithmic_double_sweep_down_triggers_twice_the_points() -> None:
     assert commands[8:] == [
         ":SOUR:VOLT:POIN 4",
         ":SOUR:FUNC:MODE VOLTage",
+        ":ARM:SOUR AINT",
+        ":ARM:COUN 1",
         ":TRIG:SOUR AINT",
         ":TRIG:COUN 8",
     ]
@@ -1376,11 +1405,13 @@ def test_a_list_sweep_sends_its_levels_and_triggers_each() -> None:
     sent = sent_by(resource)
     points = instrument.sweep(sweep=sweep)
     assert [point.voltage_v for point in points] == [0.2, 0.4, 0.3]
-    assert resource.written[sent : sent + 6] == [
+    assert resource.written[sent : sent + 8] == [
         ":SENS:CURR:PROT 0.001",
         ":SOUR:VOLT:MODE LIST",
         ":SOUR:LIST:VOLT 0.2,0.4,0.3",
         ":SOUR:FUNC:MODE VOLTage",
+        ":ARM:SOUR AINT",
+        ":ARM:COUN 1",
         ":TRIG:SOUR AINT",
         ":TRIG:COUN 3",
     ]
