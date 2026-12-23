@@ -20,9 +20,10 @@ state, as the code reads
 hardware)
 
 - keysight_b2901a, needs hardware:
-  - `source_commands()` (`keysight_b2901a.py:719-732`), and the sweeps
-    (749, 774): the function is switched before the new limit and level
-    are sent, on an output that may be on.
+  - `source_commands()` and the sweeps now select the function after
+    its limit, mode and level.  Not tried: that the SMU takes those of
+    the function not selected with the output on, and what the output
+    does as the function is selected.
   - `measure-resistance --auto` (1285-1301): the output goes on before
     the resistance function is enabled.
   - `sweep()` (1091-1106, `_run()` 1180): no cleanup on Ctrl-C, a
