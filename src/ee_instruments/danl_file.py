@@ -14,11 +14,15 @@ The file is JSON, an object of:
                 resolution_bandwidths_hz (a list, by rising bandwidth),
                 reference_levels_dBm (a list, by rising level),
                 attenuation_dB
-    points      by rising frequency, a point a line: frequency_hz (where
-                the analyzer was tuned), noise_dBm_Hz (a list for each of
+    points      by rising frequency, a point a line: frequency_hz (the
+                grid's, clear of the frequency reference's harmonics),
+                noise_dBm_Hz (a list for each of
                 resolution_bandwidths_hz in its order, of the noise
                 marker's reading less the attenuation, dBm in 1 Hz with
                 none, at each of reference_levels_dBm in its order),
+                measured_hz (lists of the same form, where the analyzer
+                was tuned for each: frequency_hz, or off it for one read
+                again off a line),
                 bounded (lists of the same form, whether each is a bound,
                 the noise at or below it: a trace point the marker
                 averaged was pinned at the display's bottom edge,
@@ -53,7 +57,7 @@ SETTINGS_KEYS = (
     "reference_levels_dBm",
     "attenuation_dB",
 )
-POINT_KEYS = ("frequency_hz", "noise_dBm_Hz", "bounded", "residual")
+POINT_KEYS = ("frequency_hz", "noise_dBm_Hz", "measured_hz", "bounded", "residual")
 # A row of a point's table, as read.
 T = TypeVar("T")
 
@@ -88,6 +92,7 @@ def as_json(measured: Danl) -> str:
             {
                 "frequency_hz": point.frequency_hz,
                 "noise_dBm_Hz": [list(row) for row in point.noise_dBm_Hz],
+                "measured_hz": [list(row) for row in point.measured_hz],
                 "bounded": [list(row) for row in point.bounded],
                 "residual": [list(row) for row in point.residual],
             }
@@ -146,6 +151,7 @@ def _parse_point(value: object, where: str) -> Point:
     return Point(
         frequency_hz=json_fields.number(table, "frequency_hz", where),
         noise_dBm_Hz=_rows(table, "noise_dBm_Hz", where, _numbers),
+        measured_hz=_rows(table, "measured_hz", where, _numbers),
         bounded=_rows(table, "bounded", where, _truths),
         residual=_rows(table, "residual", where, _truths),
     )
