@@ -28,7 +28,9 @@ each setting is valid with those before it:
 `measure()` triggers one measurement and returns its status and both
 parameters, by the bus trigger the manual's examples use: ASCII transfer,
 `TRIG:SOUR BUS` and `INIT:CONT ON`, then `*TRG`, which triggers and
-answers the reading.
+answers the reading.  It then sends `TRIG:SOUR INT`, also when it raises,
+so the meter is left measuring continuously and its display updating; the
+trigger source it found is not read.
 
 A mode is one of the measurement parameter pairs of Table 5-2 without
 Option 001 (Rdc, and the transformer's L2, N, M and R2).  On a meter with
@@ -97,7 +99,8 @@ The command `hp_4263b [--config FILE] [--resource RESOURCE]
                    named, a cable length not its own, or a frequency its
                    cable length lacks, is refused
     measure        restore the correction file, if one is named, then
-                   trigger readings and print them
+                   trigger readings and print them; the trigger source
+                   is left internal
     correction     turn correction off, or on: with a correction file
                    named, by restoring it
     calibrate      take OPEN/SHORT (and LOAD) with prompts, write a
@@ -215,6 +218,9 @@ MEASURE_TIMEOUT_S = 20.0
 TRIGGER_SETUP = ("FORM ASC", "TRIG:SOUR BUS", "INIT:CONT ON")
 # Triggers a measurement and answers its reading.
 TRIGGER_QUERY = "*TRG"
+# What measure() sends last: the internal trigger, so the meter measures
+# continuously and its display updates.
+TRIGGER_INTERNAL = "TRIG:SOUR INT"
 # How long collect() waits for a standard's data by default, s: the OPEN
 # and SHORT standards are measured at every frequency at the long
 # measurement time.
@@ -818,13 +824,17 @@ class HP4263B(ScpiInstrument):
         )
 
     def measure(self, *, timeout_s: float = MEASURE_TIMEOUT_S) -> Reading:
-        """Trigger one measurement and return it.  Raises ScpiError if the
-        meter refuses the trigger's setup, TimeoutError if the reading
-        does not come within `timeout_s`, after settle(), and ValueError
-        for an answer that is not a reading."""
-        self.set(*TRIGGER_SETUP)
-        with self._timeout(timeout_s, settle=True):
-            answer = self.query(TRIGGER_QUERY)
+        """Trigger one measurement and return it, the trigger source left
+        internal, also when this raises.  Raises ScpiError if the meter
+        refuses the trigger's setup, TimeoutError if the reading does not
+        come within `timeout_s`, after settle(), and ValueError for an
+        answer that is not a reading."""
+        try:
+            self.set(*TRIGGER_SETUP)
+            with self._timeout(timeout_s, settle=True):
+                answer = self.query(TRIGGER_QUERY)
+        finally:
+            self.set(TRIGGER_INTERNAL)
         try:
             return parse_reading(answer)
         except ValueError as error:

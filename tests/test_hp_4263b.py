@@ -25,6 +25,7 @@ from ee_instruments.hp_4263b import (
     LOAD_REFERENCE_MAX_OHM,
     SETTINGS_FIELDS,
     STANDARD_PROMPTS,
+    TRIGGER_INTERNAL,
     TRIGGER_QUERY,
     TRIGGER_SETUP,
     CorrectionMethod,
@@ -313,14 +314,14 @@ def test_parse_reading_refuses(answer: str) -> None:
         parse_reading(answer)
 
 
-def test_measure_sets_up_the_bus_trigger_and_triggers() -> None:
+def test_measure_sets_up_the_bus_trigger_triggers_and_leaves_it_internal() -> None:
     instrument, resource = meter()
     resource.answers[TRIGGER_QUERY] = "+0,+1.00000E-09,+1.00000E-03"
     start = len(resource.written)
     assert instrument.measure() == Reading(
         status=Status.NORMAL, primary=1e-9, secondary=1e-3
     )
-    assert sent(resource, start) == [*TRIGGER_SETUP, TRIGGER_QUERY]
+    assert sent(resource, start) == [*TRIGGER_SETUP, TRIGGER_QUERY, TRIGGER_INTERNAL]
 
 
 def test_measure_takes_each_reading_in_turn() -> None:
@@ -328,8 +329,14 @@ def test_measure_takes_each_reading_in_turn() -> None:
     resource.sequences[TRIGGER_QUERY] = deque(
         ["+0,+1.0E-09,+1.0E-03", "+1,+9.9E37,+9.9E37"]
     )
+    start = len(resource.written)
     assert instrument.measure().status is Status.NORMAL
     assert instrument.measure().status is Status.OVERLOAD
+    assert sent(resource, start) == 2 * [
+        *TRIGGER_SETUP,
+        TRIGGER_QUERY,
+        TRIGGER_INTERNAL,
+    ]
 
 
 def test_measure_raises_for_an_answer_that_is_not_a_reading() -> None:
@@ -337,22 +344,26 @@ def test_measure_raises_for_an_answer_that_is_not_a_reading() -> None:
     resource.answers[TRIGGER_QUERY] = "+0,+1.0E-09"
     with pytest.raises(ValueError, match=r"\*TRG answered"):
         instrument.measure()
+    assert sent(resource, 0)[-1] == TRIGGER_INTERNAL
 
 
 def test_measure_settles_when_no_reading_comes() -> None:
     instrument, resource = meter()
     clears = resource.clears
+    start = len(resource.written)
     with pytest.raises(TimeoutError):
         instrument.measure(timeout_s=1.0)
     assert resource.clears == clears + 1
+    assert sent(resource, start) == [*TRIGGER_SETUP, TRIGGER_QUERY, TRIGGER_INTERNAL]
 
 
 def test_measure_raises_an_error_the_meter_queues() -> None:
     instrument, resource = meter()
-    resource.refused.add("TRIG:SOUR")
+    resource.refused.add("INIT:CONT")
+    start = len(resource.written)
     with pytest.raises(ScpiError):
         instrument.measure()
-    assert TRIGGER_QUERY not in resource.written
+    assert sent(resource, start) == [*TRIGGER_SETUP, TRIGGER_INTERNAL]
 
 
 @pytest.mark.parametrize("method", list(CorrectionMethod))
@@ -1172,8 +1183,9 @@ def test_cli_set_checks_the_settings_given_together(
 def test_cli_measure(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    run(monkeypatch, "measure", "--count", "2")
+    _, sent = run(monkeypatch, "measure", "--count", "2")
     assert capsys.readouterr().out.splitlines() == ["NORMAL 1.5e-09 0.002"] * 2
+    assert sent[-3:] == [TRIGGER_INTERNAL, *CHECKED]
 
 
 def test_cli_correction(monkeypatch: pytest.MonkeyPatch) -> None:
