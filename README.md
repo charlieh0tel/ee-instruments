@@ -589,8 +589,9 @@ driver before anything is sent.
   (`--two-wire`), the low terminal floating (`--grounded`), 1 mA at a 2 V
   limit (`--current`, `--limit`), the voltage in auto range
   (`--voltage-range`), 1 PLC (`--nplc`); `--auto` is the SMU's automatic
-  resistance mode, auto range from 2 kohm (`--lower`, `--upper`,
-  `--range`); `--offset-compensation`.  A reading at the limit is marked
+  resistance mode, auto range from 2 kohm to 200 Mohm (`--lower`,
+  `--upper`, `--range`), the test current 1 mA at most and 10 nA as the
+  SMU set it with the output off; `--offset-compensation`.  A reading at the limit is marked
   and left out of the summary:
   `uv run keysight_b2901a measure-resistance --count 20 --nplc 10`
 

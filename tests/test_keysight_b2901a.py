@@ -1137,6 +1137,15 @@ def test_measure_resistance_auto_from_2_kohm_by_default(
     assert not any(c.startswith(":SOUR:") for c in sent)
 
 
+def test_measure_resistance_help_says_lower_bounds_the_test_current(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        keysight_b2901a.main(["measure-resistance", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "1 mA at most; with the output off the SMU set 10 nA" in text
+
+
 def test_measure_resistance_enables_the_resistance_before_the_output_goes_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
