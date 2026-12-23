@@ -880,17 +880,20 @@ class HP4263B(ScpiInstrument):
         self, *, frequencies_hz: Sequence[float], end_hz: float | None = None
     ) -> tuple[dict[float, complex], dict[float, complex]]:
         """The OPEN and SHORT data at each of `frequencies_hz`, set in
-        turn, then the frequency set to `end_hz`, by default set back; a
-        change of frequency sets the method to OPEN/SHORT.  Raises
-        ValueError as correction_data() does."""
+        turn, then the frequency set to `end_hz`, by default set back,
+        also when a frequency is refused or its data not read; a change
+        of frequency sets the method to OPEN/SHORT.  Raises ValueError as
+        correction_data() does."""
         found_hz = self.get(FREQUENCY_HZ) if end_hz is None else end_hz
         open_data: dict[float, complex] = {}
         short_data: dict[float, complex] = {}
-        for frequency_hz in frequencies_hz:
-            self.set(FREQUENCY_HZ.command(frequency_hz))
-            open_data[frequency_hz] = self.correction_data(standard=Standard.OPEN)
-            short_data[frequency_hz] = self.correction_data(standard=Standard.SHORT)
-        self.set(FREQUENCY_HZ.command(found_hz))
+        try:
+            for frequency_hz in frequencies_hz:
+                self.set(FREQUENCY_HZ.command(frequency_hz))
+                open_data[frequency_hz] = self.correction_data(standard=Standard.OPEN)
+                short_data[frequency_hz] = self.correction_data(standard=Standard.SHORT)
+        finally:
+            self.set(FREQUENCY_HZ.command(found_hz))
         return open_data, short_data
 
     def restore_correction(
