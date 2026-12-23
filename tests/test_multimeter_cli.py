@@ -194,3 +194,25 @@ def test_configure_refuses_what_the_function_or_model_lacks_before_sending(
 def test_configure_refuses_a_function_not_of_the_class() -> None:
     with pytest.raises(SystemExit):
         run("configure", "distortion")
+
+
+def test_status_is_the_models_own_when_given(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def status(meter: Dmm, args: argparse.Namespace) -> None:
+        multimeter_cli.print_status(meter, args)
+        print("more: 1")
+
+    resource = FakeResource()
+    resource.answers.update(DC_VOLTS)
+    parser = argparse.ArgumentParser()
+    multimeter_cli.add_verbs(
+        parser.add_subparsers(required=True),
+        lambda args: Dmm(FakeManager(resource), RESOURCE),
+        status=status,
+    )
+    args = parser.parse_args(["status"])
+    args.run(args)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "function: dc_volts"
+    assert lines[-2:] == [TRIGGER_LINES[-1], "more: 1"]
