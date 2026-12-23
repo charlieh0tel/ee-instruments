@@ -38,6 +38,7 @@ from ee_instruments.scpi import (
     ScpiError,
     ScpiInstrument,
     keyword,
+    on_off,
 )
 from ee_instruments.units import MS_PER_S
 
@@ -138,6 +139,17 @@ class ChannelState:
     attenuation: Attenuation
     low_pass: bool
     noise_rejection: bool
+
+
+def describe(c: int, channel: ChannelState) -> str:
+    """Input `c`'s settings on a line."""
+    return (
+        f"CH{c} {channel.level_v:.3f} V, {channel.impedance_ohm:g} ohm,"
+        f" {channel.slope.name.lower()} edge, {channel.coupling} coupled,"
+        f" x{channel.attenuation} attenuation,"
+        f" low-pass {on_off(channel.low_pass).lower()},"
+        f" noise rejection {on_off(channel.noise_rejection).lower()}"
+    )
 
 
 class ArmSource(StrEnum):
