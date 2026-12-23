@@ -163,6 +163,8 @@ to check is in `docs/testing/<module>.md`.
 - **modbus_tcp** -- a synchronous Modbus TCP client: functions 3 (read
   holding registers, split over requests) and 16 (write multiple
   registers)
+- **multimeter_cli** -- the multimeters' core verbs, `read` and `status`,
+  which each one's command adds by `add_verbs()`
 - **network_analyzer** -- `NetworkAnalyzer`, the interface of the vector
   network analyzers
 - **noise_floor** -- a `SpectrumAnalyzer`'s own noise floor under a phase
