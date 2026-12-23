@@ -182,6 +182,9 @@ to check is in `docs/testing/<module>.md`.
   samples, and a channel's record of them (`Waveform`)
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators
+- **signal_generator_cli** -- the signal generators' core verbs, `set`,
+  `output`, `fm` and `preset`, which each one's command adds by
+  `add_verbs()`
 - **scpi_function_generator** -- what the SCPI function generators share:
   the function, load and unit codecs
 - **scpi_command** -- any SCPI instrument, by `*IDN?` and its error queue;
@@ -514,6 +517,20 @@ anything is sent.
 - **keithley_2015** -- a Keithley 2015: `identify`, `errors` and the
   verbs above; `status` refuses the distortion function:
   `uv run keithley_2015 status`
+
+### Signal generators
+
+A signal generator's command has these verbs (signal_generator_cli):
+
+| Verb | Options |
+|---|---|
+| `set` | `--frequency HZ`; `--level DBM`; one or both.  Given both, a level above the model's specified maximum at that frequency is refused.  The output stays on or off |
+| `output on\|off` | none |
+| `fm` | `--rate HZ`, `--deviation HZ` (both required).  FM from the internal source; preset turns it off |
+| `preset` | none: the generator's preset, output off |
+
+What a model lacks (a frequency, a level, an FM rate) is refused by its
+driver before anything is sent.
 
 ### Phase analyzer
 
