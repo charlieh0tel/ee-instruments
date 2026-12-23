@@ -88,17 +88,17 @@ def test_identity_is_idn() -> None:
     assert instrument.identity().split(",")[1] == "B2901A"
 
 
-def test_a_voltage_source_is_its_function_fixed_mode_limit_then_level() -> None:
+def test_a_voltage_source_is_its_fixed_mode_limit_and_level_then_the_function() -> None:
     instrument, resource = smu()
     sent = sent_by(resource)
     instrument.set_source(
         source=Source(function=Function.VOLTAGE, level=-5.0, limit=0.01)
     )
     assert resource.written[sent:] == [
-        ":SOUR:FUNC:MODE VOLTage",
         ":SOUR:VOLT:MODE FIXed",
         ":SENS:CURR:PROT 0.01",
         ":SOUR:VOLT -5.0",
+        ":SOUR:FUNC:MODE VOLTage",
         *CHECKED,
     ]
 
@@ -106,10 +106,10 @@ def test_a_voltage_source_is_its_function_fixed_mode_limit_then_level() -> None:
 def test_a_current_source_is_limited_by_a_voltage() -> None:
     source = Source(function=Function.CURRENT, level=1e-3, limit=10.0)
     assert source_commands(source) == [
-        ":SOUR:FUNC:MODE CURRent",
         ":SOUR:CURR:MODE FIXed",
         ":SENS:VOLT:PROT 10.0",
         ":SOUR:CURR 0.001",
+        ":SOUR:FUNC:MODE CURRent",
     ]
 
 
@@ -246,7 +246,6 @@ def test_measurements_are_grouped_by_point() -> None:
 def test_sweep_commands_set_start_and_stop_before_points() -> None:
     sweep = Sweep(function=Function.VOLTAGE, start=0.0, stop=2.0, points=3, limit=0.1)
     assert sweep_commands(sweep) == [
-        ":SOUR:FUNC:MODE VOLTage",
         ":SENS:CURR:PROT 0.1",
         ":SOUR:VOLT:MODE SWEep",
         ":SOUR:SWE:SPAC LINear",
@@ -256,6 +255,7 @@ def test_sweep_commands_set_start_and_stop_before_points() -> None:
         ":SOUR:VOLT:STAR 0.0",
         ":SOUR:VOLT:STOP 2.0",
         ":SOUR:VOLT:POIN 3",
+        ":SOUR:FUNC:MODE VOLTage",
         ":TRIG:SOUR AINT",
         ":TRIG:COUN 3",
     ]
@@ -266,13 +266,13 @@ def test_a_current_sweep_is_limited_by_a_voltage() -> None:
         function=Function.CURRENT, start=-1e-3, stop=1e-3, points=5, limit=5.0
     )
     commands = sweep_commands(sweep)
-    assert commands[:3] + commands[7:10] == [
-        ":SOUR:FUNC:MODE CURRent",
+    assert commands[:2] + commands[6:10] == [
         ":SENS:VOLT:PROT 5.0",
         ":SOUR:CURR:MODE SWEep",
         ":SOUR:CURR:STAR -0.001",
         ":SOUR:CURR:STOP 0.001",
         ":SOUR:CURR:POIN 5",
+        ":SOUR:FUNC:MODE CURRent",
     ]
 
 
@@ -1290,13 +1290,18 @@ def test_a_logarithmic_double_sweep_down_triggers_twice_the_points() -> None:
         ranging=SweepRanging.FIXED,
     )
     commands = sweep_commands(sweep)
-    assert commands[3:7] == [
+    assert commands[2:6] == [
         ":SOUR:SWE:SPAC LOGarithmic",
         ":SOUR:SWE:DIR DOWN",
         ":SOUR:SWE:STA DOUBle",
         ":SOUR:SWE:RANG FIXed",
     ]
-    assert commands[-3:] == [":SOUR:VOLT:POIN 4", ":TRIG:SOUR AINT", ":TRIG:COUN 8"]
+    assert commands[8:] == [
+        ":SOUR:VOLT:POIN 4",
+        ":SOUR:FUNC:MODE VOLTage",
+        ":TRIG:SOUR AINT",
+        ":TRIG:COUN 8",
+    ]
     assert sweep.count == 8
 
 
@@ -1372,10 +1377,10 @@ def test_a_list_sweep_sends_its_levels_and_triggers_each() -> None:
     points = instrument.sweep(sweep=sweep)
     assert [point.voltage_v for point in points] == [0.2, 0.4, 0.3]
     assert resource.written[sent : sent + 6] == [
-        ":SOUR:FUNC:MODE VOLTage",
         ":SENS:CURR:PROT 0.001",
         ":SOUR:VOLT:MODE LIST",
         ":SOUR:LIST:VOLT 0.2,0.4,0.3",
+        ":SOUR:FUNC:MODE VOLTage",
         ":TRIG:SOUR AINT",
         ":TRIG:COUN 3",
     ]
@@ -1389,10 +1394,10 @@ def test_a_current_list_is_limited_by_a_voltage() -> None:
         sweep=ListSweep(function=Function.CURRENT, levels=(1e-3,), limit=2.0)
     )
     assert resource.written[sent : sent + 4] == [
-        ":SOUR:FUNC:MODE CURRent",
         ":SENS:VOLT:PROT 2.0",
         ":SOUR:CURR:MODE LIST",
         ":SOUR:LIST:CURR 0.001",
+        ":SOUR:FUNC:MODE CURRent",
     ]
 
 

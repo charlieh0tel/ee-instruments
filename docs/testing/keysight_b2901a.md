@@ -84,6 +84,10 @@ reference's, B2910-90030, edition 8.
 
 ## To check
 
+- `set_source()` and `sweep()` to the other function with the output
+  on: that the SMU takes the limit, mode and level of the function not
+  selected with no error and the output as it was, and what the output
+  does as the function is then selected (the reference does not say).
 - What the SMU does with the output on at a level and limit outside its
   DC envelope, such as 20 V at a 3 A limit.
 - The timeout of a long sweep.

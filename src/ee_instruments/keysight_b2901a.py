@@ -7,10 +7,11 @@ and the data sheet's, 5990-7009EN.  The user's guide is B2910-90010.
 
 `set_source()` checks a `Source`, a voltage with a current limit
 (compliance) or a current with a voltage limit, against the ranges below,
-then sends the source function, the fixed (not swept) mode, the limit and
-the level; it raises `ScpiError` if the SMU queues an error, and nothing is
-read back.  `source()` reads what the SMU has, and `limited()` whether
-the source is at its limit
+then sends that function's fixed (not swept) mode, limit and level, and
+the source function last: a function selected with the output on has its
+new limit and level already.  It raises `ScpiError` if the SMU queues an
+error, and nothing is read back.  `source()` reads what the SMU has, and
+`limited()` whether the source is at its limit
 (`SENSe:<CURRent|VOLTage>:PROTection:TRIPped?`).  `set_output()` turns
 the output on or off.
 
@@ -718,16 +719,17 @@ def _check_limit(function: Function, limit: float) -> None:
 
 
 def source_commands(source: Source) -> list[str]:
-    """What sets `source`, in order.  Raises ValueError for a value outside
+    """What sets `source`, in order: the function's mode, limit and level
+    before the function is selected.  Raises ValueError for a value outside
     its range."""
     _check_level(source.function, "level", source.level)
     _check_limit(source.function, source.limit)
     parameters = PARAMETERS[source.function]
     return [
-        FUNCTION.command(source.function),
         parameters.mode.command(SourceMode.FIXED),
         parameters.limit.command(source.limit),
         parameters.level.command(source.level),
+        FUNCTION.command(source.function),
     ]
 
 
@@ -738,7 +740,8 @@ def _sweep_trigger_commands(count: int) -> list[str]:
 
 def sweep_commands(sweep: Sweep) -> list[str]:
     """What sets `sweep` and its triggers, in order: the start and stop
-    before the points, which then keep them.  Raises ValueError for a value
+    before the points, which then keep them, and the function's limit and
+    sweep before the function is selected.  Raises ValueError for a value
     outside its range, or a logarithmic sweep's start and stop not of one
     sign."""
     _check_level(sweep.function, "start", sweep.start)
@@ -752,7 +755,6 @@ def sweep_commands(sweep: Sweep) -> list[str]:
         )
     parameters = PARAMETERS[sweep.function]
     return [
-        FUNCTION.command(sweep.function),
         parameters.limit.command(sweep.limit),
         parameters.mode.command(SourceMode.SWEEP),
         SPACING.command(sweep.spacing),
@@ -762,12 +764,14 @@ def sweep_commands(sweep: Sweep) -> list[str]:
         parameters.start.command(sweep.start),
         parameters.stop.command(sweep.stop),
         parameters.points.command(sweep.points),
+        FUNCTION.command(sweep.function),
         *_sweep_trigger_commands(sweep.count),
     ]
 
 
 def list_sweep_commands(sweep: ListSweep) -> list[str]:
-    """What sets `sweep` and its triggers, in order.  Raises ValueError for
+    """What sets `sweep` and its triggers, in order: the function's limit
+    and list before the function is selected.  Raises ValueError for
     a level outside its range, or a count of levels outside 1 to
     MAX_SWEEP_POINTS."""
     check_range("list sweep levels", len(sweep.levels), (1, MAX_SWEEP_POINTS))
@@ -776,10 +780,10 @@ def list_sweep_commands(sweep: ListSweep) -> list[str]:
     _check_limit(sweep.function, sweep.limit)
     parameters = PARAMETERS[sweep.function]
     return [
-        FUNCTION.command(sweep.function),
         parameters.limit.command(sweep.limit),
         parameters.mode.command(SourceMode.LIST),
         parameters.levels.command(sweep.levels),
+        FUNCTION.command(sweep.function),
         *_sweep_trigger_commands(sweep.count),
     ]
 
