@@ -16,6 +16,7 @@ from ee_instruments import csv_comments, generators, hp_436a, hp_8560e
 from ee_instruments.config import ConfigError
 from ee_instruments.hp_8560e import HP8560E
 from ee_instruments.hp_8560e_flatness import (
+    ARM_COLUMNS,
     CHECKSUM,
     CONFIGURATION_MEMORY,
     FREQUENCIES_HZ,
@@ -24,9 +25,12 @@ from ee_instruments.hp_8560e_flatness import (
     SERIAL_NUMBER,
     TABLE_ADDRESS,
     USED,
+    ArmReading,
     CalFactor,
     ImageError,
     Reading,
+    arm_csv,
+    arm_ratios,
     cal_factor,
     check_image,
     checksum,
@@ -37,16 +41,19 @@ from ee_instruments.hp_8560e_flatness import (
     dump_serial,
     flatness_image,
     measure,
+    measure_arm,
+    parse_arm,
     parse_readings,
     parse_splitter,
     readings_csv,
     reduce,
     rf_gain_slope,
+    splitter_csv,
     splitter_dB,
     table_csv,
     verify,
 )
-from ee_instruments.rf_sensor import CalPoint, SensorInfo
+from ee_instruments.rf_sensor import CalPoint, SensorInfo, corrected_dBm
 from ee_instruments.signal_generator import SignalGenerator
 
 # The commands' instruments are at the example settings' resources.
@@ -974,3 +981,366 @@ def test_cli_measure_flatness_refuses_a_memory_of_another_serial_number(
         )
     # Nothing was measured.
     assert not any(w.startswith("IP") for w in resource.written)
+
+
+# A sensor whose cal factor falls from 100% at 100 MHz to 90% at 3 GHz.
+SLOPED_SENSOR = a_sensor((100, 100.0), (3000, 90.0))
+# The pad on the analyzer's arm of the passes below, dB.
+PAD_DB = 10.0
+
+
+def test_measure_arm_reads_the_meter_at_each_frequency_and_corrects_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    generator = Generator()
+    reported: list[ArmReading] = []
+    measured = measure_arm(
+        generator, Meter(), sensor=SLOPED_SENSOR, power_dBm=6.0, report=reported.append
+    )
+    assert measured == reported
+    assert [r.frequency_hz for r in measured] == list(FREQUENCIES_HZ)
+    assert measured[0] == ArmReading(
+        frequency_hz=2e6,
+        meter_dBm=LEVEL_DBM,
+        cal_factor=CalFactor(percent=100.0, source="nearest, label 100 MHz"),
+        level_dBm=LEVEL_DBM,
+    )
+    last = measured[-1]
+    assert last.cal_factor == cal_factor(SLOPED_SENSOR, 2890e6)
+    assert last.cal_factor.percent < 100.0
+    assert last.level_dBm == corrected_dBm(LEVEL_DBM, last.cal_factor.percent)
+    assert last.level_dBm > LEVEL_DBM
+    assert generator.calls[:4] == [
+        ("preset",),
+        ("power", 6.0),
+        ("frequency", 2e6),
+        ("output", True),
+    ]
+    assert generator.calls[-2:] == [("frequency", 2890e6), ("output", False)]
+    assert [c for c in generator.calls if c[0] == "output"] == [
+        ("output", True),
+        ("output", False),
+    ]
+
+
+def test_measure_arm_refuses_a_generator_short_of_the_frequencies() -> None:
+    generator = ShortGenerator()
+    with pytest.raises(ValueError, match="2560 MHz, not 2575, 2610"):
+        measure_arm(generator, Meter(), sensor=FLAT_SENSOR)
+    assert generator.calls == []
+
+
+def test_measure_arm_refuses_a_level_the_generator_cannot_make() -> None:
+    generator = Generator()
+    with pytest.raises(ValueError, match="-100 to 10 dBm, not 11"):
+        measure_arm(generator, Meter(), sensor=FLAT_SENSOR, power_dBm=11.0)
+    assert generator.calls == []
+
+
+def test_measure_arm_refuses_a_level_above_the_sensor_s_maximum() -> None:
+    generator = Generator()
+    sensor = dataclasses.replace(FLAT_SENSOR, max_dBm=-20.0)
+    with pytest.raises(ValueError, match="-4 dBm, is above the sensor's maximum, -20"):
+        measure_arm(generator, Meter(), sensor=sensor)
+    assert generator.calls == []
+
+
+class DeafMeter(FakeMeter):
+    """An HP436A whose third reading raises `error`."""
+
+    def __init__(self, error: type[BaseException]) -> None:
+        self.error = error
+        self.asked = 0
+
+    def read_with_settling_dBm(self) -> float:
+        self.asked += 1
+        if self.asked == 3:
+            raise self.error
+        return LEVEL_DBM
+
+
+@pytest.mark.parametrize("error", [TimeoutError, KeyboardInterrupt])
+def test_measure_arm_turns_the_output_off_when_a_reading_fails(
+    error: type[BaseException], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    generator = Generator()
+    with pytest.raises(error):
+        measure_arm(generator, DeafMeter(error), sensor=FLAT_SENSOR)
+    assert ("output", True) in generator.calls
+    assert generator.calls[-1] == ("output", False)
+
+
+def arm_readings(level_dBm: float) -> list[ArmReading]:
+    """A pass that read `level_dBm` at every frequency, cal factor 100%."""
+    return [
+        ArmReading(
+            frequency_hz=frequency_hz,
+            meter_dBm=level_dBm,
+            cal_factor=cal_factor(FLAT_SENSOR, frequency_hz),
+            level_dBm=level_dBm,
+        )
+        for frequency_hz in FREQUENCIES_HZ
+    ]
+
+
+def test_a_pass_is_written_and_read_back() -> None:
+    text = arm_csv(arm_readings(LEVEL_DBM))
+    rows = text.splitlines()
+    assert rows[0] == csv_comments.revision().rstrip()
+    assert (
+        rows[1]
+        == "frequency_hz,meter_dBm,cal_factor_percent,cal_factor_source,level_dBm"
+    )
+    assert rows[2] == '2000000.0,-10.0,100.000,"nearest, label 100 MHz",-10.000'
+    assert parse_arm(text) == [(hz, LEVEL_DBM) for hz in FREQUENCIES_HZ]
+
+
+def test_parse_arm_refuses_what_is_not_a_pass() -> None:
+    with pytest.raises(ValueError, match="not a pass with frequency_hz"):
+        parse_arm("frequency_hz,ratio_dB\n1,2\n")
+    with pytest.raises(ValueError, match="not a pass"):
+        parse_arm("")
+    with pytest.raises(ValueError, match="no reading"):
+        parse_arm(",".join(ARM_COLUMNS) + "\n")
+
+
+def test_arm_ratios_are_the_analyzer_s_arm_less_the_meter_s() -> None:
+    assert arm_ratios([(1e6, -0.5), (2e6, -0.25)], [(1e6, -10.5), (2e6, -10.0)]) == [
+        (1e6, -10.0),
+        (2e6, -9.75),
+    ]
+
+
+@pytest.mark.parametrize(
+    "analyzer_arm",
+    [[(1e6, -10.0)], [(2e6, -10.0), (1e6, -10.0)], [(1e6, -10.0), (3e6, -10.0)], []],
+    ids=["fewer", "another order", "another frequency", "none"],
+)
+def test_arm_ratios_refuse_passes_not_at_the_same_frequencies(
+    analyzer_arm: list[tuple[float, float]],
+) -> None:
+    with pytest.raises(ValueError, match="not at the same frequencies"):
+        arm_ratios([(1e6, 0.0), (2e6, 0.0)], analyzer_arm)
+
+
+def test_a_splitter_table_written_is_one_parse_splitter_reads() -> None:
+    text = splitter_csv([(2e6, -10.0125), (6e6, -9.98)])
+    assert text == csv_comments.revision() + (
+        "frequency_hz,ratio_dB\n2000000.0,-10.012\n6000000.0,-9.980\n"
+    )
+    assert parse_splitter(text) == [(2e6, -10.012), (6e6, -9.98)]
+    assert splitter_dB(parse_splitter(text), 4e6) == pytest.approx(-9.996)
+
+
+def arm_cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> Generator:
+    """Run the command against a fake generator and meter; a VISA
+    resource opened, as the analyzer's would be, fails."""
+
+    def refuse(backend: str) -> None:
+        raise AssertionError("opened")
+
+    generator = Generator()
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(pyvisa, "ResourceManager", refuse)
+    monkeypatch.setattr(generators, "generator", lambda name, settings: generator)
+    monkeypatch.setattr(hp_436a, "HP436A", Meter)
+    assert hp_8560e.main(list(argv)) == 0
+    return generator
+
+
+def test_cli_measure_splitter_arm_writes_a_pass_and_opens_no_analyzer(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    generator = arm_cli(
+        monkeypatch,
+        "measure-splitter-arm",
+        str(tmp_path / "arm.csv"),
+        "--siggen",
+        "rssmb100a",
+        "--sensor",
+        str(sensor),
+        "--power",
+        "6",
+    )
+    assert parse_arm((tmp_path / "arm.csv").read_text()) == [
+        (hz, LEVEL_DBM) for hz in FREQUENCIES_HZ
+    ]
+    assert generator.calls[:3] == [("open",), ("preset",), ("power", 6.0)]
+    assert generator.calls[-2:] == [("output", False), ("close",)]
+    out = capsys.readouterr().out
+    assert "2 MHz: meter -10.00 dBm, level -10.00 dBm (cal factor nearest" in out
+    assert f"88 readings written to {tmp_path / 'arm.csv'}" in out
+
+
+def test_cli_measure_splitter_arm_writes_over_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    (tmp_path / "arm.csv").write_text("kept")
+    generator = Generator()
+    monkeypatch.setattr(generators, "generator", lambda name, settings: generator)
+    with pytest.raises(FileExistsError, match="arm.csv: there already"):
+        hp_8560e.main(
+            [
+                "measure-splitter-arm",
+                str(tmp_path / "arm.csv"),
+                "--siggen",
+                "rssmb100a",
+                "--sensor",
+                str(sensor),
+            ]
+        )
+    assert (tmp_path / "arm.csv").read_text() == "kept"
+    assert generator.calls == []
+
+
+def test_cli_measure_splitter_arm_refuses_a_level_before_the_generator_is_opened(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    generator = Generator()
+    monkeypatch.setattr(generators, "generator", lambda name, settings: generator)
+    with pytest.raises(ValueError, match="not 11"):
+        hp_8560e.main(
+            [
+                "measure-splitter-arm",
+                str(tmp_path / "arm.csv"),
+                "--siggen",
+                "rssmb100a",
+                "--sensor",
+                str(sensor),
+                "--power",
+                "11",
+            ]
+        )
+    assert generator.calls == []
+    assert not (tmp_path / "arm.csv").exists()
+
+
+def passes(tmp_path: Path) -> tuple[Path, Path]:
+    """A pass on the meter's arm at LEVEL_DBM and one on the analyzer's,
+    PAD_DB below it."""
+    meter_arm, analyzer_arm = tmp_path / "meter_arm.csv", tmp_path / "analyzer_arm.csv"
+    meter_arm.write_text(arm_csv(arm_readings(LEVEL_DBM)))
+    analyzer_arm.write_text(arm_csv(arm_readings(LEVEL_DBM - PAD_DB)))
+    return meter_arm, analyzer_arm
+
+
+def test_cli_reduce_splitter_writes_a_table_measure_flatness_reads(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def refuse(backend: str) -> None:
+        raise AssertionError("opened")
+
+    monkeypatch.setattr(pyvisa, "ResourceManager", refuse)
+    meter_arm, analyzer_arm = passes(tmp_path)
+    table = tmp_path / "splitter.csv"
+    assert (
+        hp_8560e.main(
+            ["reduce-splitter", str(meter_arm), str(analyzer_arm), str(table)]
+        )
+        == 0
+    )
+    assert parse_splitter(table.read_text()) == [(hz, -PAD_DB) for hz in FREQUENCIES_HZ]
+    out = capsys.readouterr().out
+    assert "2 MHz: -10.00 dB" in out
+    assert f"88 ratios, -10.00 to -10.00 dB, written to {table}" in out
+    # The table, with readings the pad's loss higher at the meter, gives the
+    # errors of the readings without either.
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    padded = [
+        Reading(
+            frequency_hz=r.frequency_hz,
+            meter_dBm=r.meter_dBm + PAD_DB,
+            analyzer_dBm=r.analyzer_dBm,
+        )
+        for r in readings()
+    ]
+    (tmp_path / "readings.csv").write_text(readings_csv(padded, serial_number=SERIAL))
+    (tmp_path / "dump.bin").write_bytes(DUMP)
+    assert (
+        hp_8560e.main(
+            [
+                "reduce-flatness",
+                str(tmp_path / "readings.csv"),
+                str(tmp_path / "dump.bin"),
+                "--out-dir",
+                str(tmp_path),
+                "--sensor",
+                str(sensor),
+                "--splitter-table",
+                str(table),
+            ]
+        )
+        == 0
+    )
+    new = (tmp_path / f"{NAME}_flatness_reduced_eerom.bin").read_bytes()
+    assert dac_words(new) == corrected()
+
+
+def test_cli_reduce_splitter_refuses_passes_at_other_frequencies(
+    tmp_path: Path,
+) -> None:
+    meter_arm, analyzer_arm = passes(tmp_path)
+    analyzer_arm.write_text(arm_csv(arm_readings(LEVEL_DBM)[:-1]))
+    with pytest.raises(ValueError, match="not at the same frequencies"):
+        hp_8560e.main(
+            [
+                "reduce-splitter",
+                str(meter_arm),
+                str(analyzer_arm),
+                str(tmp_path / "splitter.csv"),
+            ]
+        )
+    assert not (tmp_path / "splitter.csv").exists()
+
+
+def test_cli_reduce_splitter_names_the_file_that_is_not_a_pass(tmp_path: Path) -> None:
+    meter_arm, analyzer_arm = passes(tmp_path)
+    analyzer_arm.write_text("frequency_hz,ratio_dB\n1,2\n")
+    with pytest.raises(ValueError, match="analyzer_arm.csv: not a pass"):
+        hp_8560e.main(
+            [
+                "reduce-splitter",
+                str(meter_arm),
+                str(analyzer_arm),
+                str(tmp_path / "splitter.csv"),
+            ]
+        )
+
+
+def test_cli_reduce_splitter_refuses_one_pass_given_for_both_arms(
+    tmp_path: Path,
+) -> None:
+    meter_arm, _ = passes(tmp_path)
+    with pytest.raises(ValueError, match="given for both arms"):
+        hp_8560e.main(
+            [
+                "reduce-splitter",
+                str(meter_arm),
+                str(meter_arm),
+                str(tmp_path / "splitter.csv"),
+            ]
+        )
+    assert not (tmp_path / "splitter.csv").exists()
+
+
+def test_cli_reduce_splitter_writes_over_nothing(tmp_path: Path) -> None:
+    meter_arm, analyzer_arm = passes(tmp_path)
+    kept = meter_arm.read_text()
+    with pytest.raises(FileExistsError, match="meter_arm.csv: there already"):
+        hp_8560e.main(
+            ["reduce-splitter", str(meter_arm), str(analyzer_arm), str(meter_arm)]
+        )
+    assert meter_arm.read_text() == kept

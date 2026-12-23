@@ -126,6 +126,14 @@ today's date, with `_flatness_reduced` before the kind
 `_flatness_reduced_diff.csv`) so that a measurement's files of the same
 day do not stop it, and opens no analyzer; it refuses a dump whose serial
 number is not the readings'.
+`measure-splitter-arm FILE` is one pass for the splitter's table
+(`hp_8560e_flatness.measure_arm()`): the generator stepped over the
+flatness frequencies and the level a sensor on one arm reads, written to
+`FILE`, never over a file there; it opens the generator and the 436A,
+and no analyzer.  `reduce-splitter METER_ARM ANALYZER_ARM TABLE` writes
+the table `--splitter-table` reads, the analyzer's arm less the meter's,
+from a pass on each, never over a file there; it refuses passes not at
+the same frequencies, and one file given for both.
 
 # The mass memory module
 
@@ -2739,6 +2747,66 @@ def _reduceflatness(args: argparse.Namespace) -> None:
     )
 
 
+def _print_arm_reading(reading: hp_8560e_flatness.ArmReading) -> None:
+    print(
+        f"{reading.frequency_hz / HZ_PER_MHZ:g} MHz: meter {reading.meter_dBm:.2f}"
+        f" dBm, level {reading.level_dBm:.2f} dBm (cal factor"
+        f" {reading.cal_factor.source})"
+    )
+
+
+def _measuresplitterarm(args: argparse.Namespace) -> None:
+    """One pass of the sensor on a splitter's arm, written to a file not
+    there already; no analyzer is opened."""
+    if args.file.exists():
+        raise FileExistsError(f"{args.file}: there already, not written over")
+    sensor = load_sensor(args.sensor)
+    _find_source(args)
+    hp_8560e_flatness.check_generator(
+        args.generator, sensor=sensor, power_dBm=args.power
+    )
+    with (
+        args.generator as generator,
+        hp_436a.HP436A.at(args.meter) as meter,
+    ):
+        readings = hp_8560e_flatness.measure_arm(
+            generator,
+            meter,
+            sensor=sensor,
+            power_dBm=args.power,
+            report=_print_arm_reading,
+        )
+    args.file.write_text(hp_8560e_flatness.arm_csv(readings), encoding="ascii")
+    print(f"{len(readings)} readings written to {args.file}")
+
+
+def _arm(path: Path) -> list[tuple[float, float]]:
+    """The levels of a pass file.  Raises ValueError, naming the file, for
+    one that is not a pass."""
+    try:
+        return hp_8560e_flatness.parse_arm(path.read_text(encoding="ascii"))
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from None
+
+
+def _reducesplitter(args: argparse.Namespace) -> None:
+    """The splitter table of two passes, the analyzer's arm less the
+    meter's, written to a file not there already; nothing is opened."""
+    if args.table.exists():
+        raise FileExistsError(f"{args.table}: there already, not written over")
+    if args.meter_arm.resolve() == args.analyzer_arm.resolve():
+        raise ValueError(f"{args.meter_arm}: given for both arms")
+    ratios = hp_8560e_flatness.arm_ratios(_arm(args.meter_arm), _arm(args.analyzer_arm))
+    args.table.write_text(hp_8560e_flatness.splitter_csv(ratios), encoding="ascii")
+    for frequency_hz, ratio_dB in ratios:
+        print(f"{frequency_hz / HZ_PER_MHZ:g} MHz: {ratio_dB:+.2f} dB")
+    low_dB, high_dB = min(r for _, r in ratios), max(r for _, r in ratios)
+    print(
+        f"{len(ratios)} ratios, {low_dB:+.2f} to {high_dB:+.2f} dB, written to"
+        f" {args.table}"
+    )
+
+
 def _source_arguments(verb: argparse.ArgumentParser) -> None:
     """The generator, its level and the 436A, of a verb that steps the
     generator over the flatness frequencies."""
@@ -3227,6 +3295,31 @@ def main(argv: list[str] | None = None) -> int:
     )
     _flatness_arguments(verb)
     verb.set_defaults(offline=_reduceflatness)
+    verb = verbs.add_parser(
+        "measure-splitter-arm",
+        help="one pass for measure-flatness's --splitter-table: step the generator"
+        " over the flatness frequencies and write the level a power sensor on"
+        " one arm of the splitter reads; the analyzer is not opened",
+    )
+    verb.add_argument("file", type=Path, help="the pass, CSV, not written over")
+    _source_arguments(verb)
+    _sensor_argument(verb)
+    verb.set_defaults(offline=_measuresplitterarm)
+    verb = verbs.add_parser(
+        "reduce-splitter",
+        help="a --splitter-table from two measure-splitter-arm passes of the same"
+        " sensor: the analyzer's arm less the meter's; nothing is opened",
+    )
+    verb.add_argument(
+        "meter_arm", type=Path, help="the pass on the arm the meter's sensor is on"
+    )
+    verb.add_argument(
+        "analyzer_arm",
+        type=Path,
+        help="the pass on the end of the analyzer's arm, its pad and cable with it",
+    )
+    verb.add_argument("table", type=Path, help="the table, CSV, not written over")
+    verb.set_defaults(offline=_reducesplitter)
     args = parser.parse_args(arguments(argv))
     # A verb that needs no analyzer opens none.
     offline: Callable[[argparse.Namespace], None] | None = vars(args).get("offline")

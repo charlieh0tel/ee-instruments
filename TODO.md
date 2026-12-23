@@ -197,7 +197,9 @@ hardware)
 ## Bench
 
 - hp_8560e: flatness with the ZFRSC-42; the mixer level check at
-  103 MHz; `measure-flatness` has not run on an analyzer.
+  103 MHz; `measure-flatness` has not run on an analyzer.  Before it,
+  the splitter's table with a 10 dB pad on the analyzer's arm:
+  `measure-splitter-arm` on each arm, then `reduce-splitter`.
 - labjack_t7: DAC1; the external clock.
 - tiny_gtc: `readings()` with no signal, for the timeout fix.
 - hp_8753a: the "Still to check" list of docs/testing/hp_8753a.md.
