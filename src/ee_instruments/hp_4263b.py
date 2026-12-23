@@ -101,7 +101,9 @@ The command `hp_4263b [--config FILE] [--resource RESOURCE]
     correction     turn correction off, or on: with a correction file
                    named, by restoring it
     calibrate      take OPEN/SHORT (and LOAD) with prompts, write a
-                   correction file naming the fixture
+                   correction file naming the fixture; the file is made
+                   before the first prompt, and removed if the correction
+                   is not finished
     cal-restore    restore a correction file: FILE, else the one named
     dump-eeprom    write the calibration EEPROM, 8 KiB, to a new file
     enable-option  enable Option 001 or 002 in the EEPROM; power-cycle after
@@ -1293,20 +1295,29 @@ def _calibrate(meter: HP4263B, args: argparse.Namespace) -> None:
         method = CorrectionMethod.OPEN_SHORT_LOAD
         reference = complex(args.load, args.load_reactance)
         load_frequencies = args.load_frequency or [meter.settings().frequency_hz]
-    if args.out.exists():
-        raise FileExistsError(f"{args.out} exists; nothing taken")
-    saved = meter.calibrate(
-        method=method,
-        prompt=_ask,
-        when=datetime.now(UTC),
-        fixture=cli.fixture(args, section=CONFIG_SECTION),
-        load_reference_ohm=reference,
-        load_frequencies_hz=load_frequencies,
-        order=args.order,
-        timeout_s=args.timeout,
-    )
-    with args.out.open("x", encoding="ascii") as file:
-        file.write(saved.json())
+    # Made before a standard is asked for: a file that cannot be written
+    # is found now, not once the standards are done.
+    try:
+        file = args.out.open("x", encoding="ascii")
+    except FileExistsError as error:
+        raise FileExistsError(f"{args.out} exists; nothing taken") from error
+    try:
+        with file:
+            saved = meter.calibrate(
+                method=method,
+                prompt=_ask,
+                when=datetime.now(UTC),
+                fixture=cli.fixture(args, section=CONFIG_SECTION),
+                load_reference_ohm=reference,
+                load_frequencies_hz=load_frequencies,
+                order=args.order,
+                timeout_s=args.timeout,
+            )
+            file.write(saved.json())
+    except BaseException:
+        # This run made the file and no correction is in it.
+        args.out.unlink()
+        raise
     print(
         f"{method.name} correction taken, correction on; open and short at"
         f" {len(saved.open)} frequencies, LOAD at {len(saved.load)}; {args.out}"
