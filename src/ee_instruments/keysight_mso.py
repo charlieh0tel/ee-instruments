@@ -970,7 +970,7 @@ class KeysightMSO(ScpiInstrument):
         Over USB, exiting a running eye test with real traffic never answers
         and wedges the scope too, so there it raises instead: turn the test
         off on the front panel. Over the network it has worked; there it
-        raises RuntimeError if the test is still on afterwards, so that no
+        raises RuntimeError if the test is still on afterward, so that no
         *RST follows.
         """
         if not self.mask_test_on():
@@ -1119,7 +1119,7 @@ class KeysightMSO(ScpiInstrument):
         before anything is sent, for a ratio out of range.
 
         Returns probe_info() from before the reset, with the settings asked
-        for as the scope has them afterwards; pass it to check_probe() once
+        for as the scope has them afterward; pass it to check_probe() once
         set up, so an AutoProbe's own settings can't be silently undone.
         """
         _check_channel(channel)
