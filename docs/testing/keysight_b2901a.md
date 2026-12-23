@@ -81,22 +81,34 @@ reference's, B2910-90030, edition 8.
   back as set; with the pulse, a sweep from 0.25 V to 1 V in 4 points at
   0.01 PLC, measured 0.5 ms after each trigger, returned 0.250, 0.500,
   0.750 and 1.000 V, no error.
+- The function not selected, the output on as a 0.5 V source at a 1 mA
+  limit: its mode (`FIX`, and `SWE`), limit (0.5 V) and level (10 uA)
+  were taken with no error, the function still `VOLT`, the output on
+  and measuring 0.5 V.  `SOURce:FUNCtion:MODE CURR` then: no error, the
+  output still on (the SMU does not turn it off), the level 10 uA, the
+  limit 0.5 V, 0.5 V measured, the new limit, not the 1 V the current
+  source had before.
+- `RESistance:MODE AUTO` sent with the resistance enabled already, a
+  0.5 V source, the lower limit 2 kohm, the output off: the SMU set the
+  source at once, a current of 10 nA at a 2.1 V limit, the output still
+  off, no error; enabling the functions again changed nothing.
+- `ARM:SOURce AINT` and `ARM:COUNt 1`: no error, both actions' arm
+  source `AINT` and count 1 read back.  With an arm count of 3 left,
+  `sweep()` of 0 V to 1 V in 5 points at a 1 mA limit returned 5
+  readings in 1.2 s, no error, the output on after.
+- The same sweep at 100 PLC with `timeout_s` 3: TimeoutError after
+  3.5 s, then the output off, `*OPC?` answered at once, no error
+  queued, nothing logged.
 
 ## To check
 
-- `set_source()` and `sweep()` to the other function with the output
-  on: that the SMU takes the limit, mode and level of the function not
-  selected with no error and the output as it was, and what the output
-  does as the function is then selected (the reference does not say).
+- A transient at the output as the source function is selected with
+  the output on (needs a scope).
 - What the SMU does with the output on at a level and limit outside its
   DC envelope, such as 20 V at a 3 A limit.
 - The timeout of a long sweep.
-- A sweep stopped part way, by a timeout and by Ctrl-C: that the device
-  clear and `ABORt` end it, `*OPC?` then answers at once, and the output
-  goes off.
-- `sweep()`'s `ARM:SOURce AINT` and `ARM:COUNt 1`, of both actions: that
-  the SMU takes them, and a sweep after `set_triggering()` with an arm
-  count above 1.
+- A sweep stopped part way by Ctrl-C, and by `ABORt` or a device clear
+  alone.
 - A list sweep with the sweep's direction DOWN: whether the list heeds
   it (the reference does not say).
 - `NPLC_RANGE` at 50 Hz.
@@ -108,8 +120,5 @@ reference's, B2910-90030, edition 8.
 - The pulsed source's 10 A range.
 - The automatic resistance mode with the output on (its 2.1 V limit),
   and `measure-resistance --auto`.
-- The automatic resistance mode set with the resistance enabled
-  already: whether the SMU sets the source then, or only when the
-  resistance is next enabled.
 - `measure-resistance` into a known resistor, 4-wire and 2-wire, with
   and without offset compensation.
