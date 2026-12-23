@@ -39,9 +39,14 @@ SINE: dict[str, Any] = {
 
 
 def channel(
-    number: int = 1, *, frequency_hz: float = 1e3, offset_v: float = 0.0
+    number: int = 1,
+    *,
+    frequency_hz: float = 1e3,
+    offset_v: float = 0.0,
+    low_v: float = -0.05,
 ) -> tuple[Channel, FakeResource]:
-    """A channel whose generator has the frequency and offset given."""
+    """A channel whose generator has the frequency, offset and low level
+    given."""
     resource = FakeResource(
         idn="Agilent Technologies,33512B,MY0,5.03", echo=like_a_function_generator
     )
@@ -49,6 +54,7 @@ def channel(
         {
             f"SOUR{number}:FREQ?": f"{frequency_hz:+.12E}",
             f"SOUR{number}:VOLT:OFFS?": f"{offset_v:+.12E}",
+            f"SOUR{number}:VOLT:LOW?": f"{low_v:+.12E}",
         }
     )
     generator = Keysight33500B(FakeManager(resource), RESOURCE).open()
@@ -61,10 +67,16 @@ def sent(resource: FakeResource, start: int) -> list[str]:
 
 
 def set_waveform(
-    waveform: Waveform, *, frequency_hz: float = 1e3, offset_v: float = 0.0
+    waveform: Waveform,
+    *,
+    frequency_hz: float = 1e3,
+    offset_v: float = 0.0,
+    low_v: float = -0.05,
 ) -> list[str]:
-    """What setting `waveform` sends on channel 1, after its queries."""
-    output, resource = channel(frequency_hz=frequency_hz, offset_v=offset_v)
+    """What setting `waveform` sends on channel 1, its queries included."""
+    output, resource = channel(
+        frequency_hz=frequency_hz, offset_v=offset_v, low_v=low_v
+    )
     start = len(resource.written)
     output.set_waveform(waveform)
     return sent(resource, start)
@@ -84,8 +96,9 @@ def test_a_waveform_goes_setting_by_setting_with_the_channel_s_headers() -> None
         "SOUR2:VOLT:UNIT VPP",
         "SOUR2:FREQ?",
         "SOUR2:VOLT:OFFS?",
-        "SOUR2:VOLT:OFFS 0.0",
-        "SOUR2:VOLT 1.0",
+        "SOUR2:VOLT:LOW?",
+        "SOUR2:VOLT:LOW -0.5",
+        "SOUR2:VOLT:HIGH 0.5",
         "SOUR2:FREQ 1000.0",
         "SOUR2:FUNC SINusoid",
     ]
@@ -99,6 +112,36 @@ def test_the_unit_goes_before_a_high_impedance_and_after_50_ohm() -> None:
     assert fifty[:2] == ["OUTP1:LOAD 50", "SOUR1:VOLT:UNIT DBM"]
 
 
+LOW, HIGH = "SOUR1:VOLT:LOW", "SOUR1:VOLT:HIGH"
+
+
+@pytest.mark.parametrize(
+    ("low_before_v", "amplitude", "offset_v", "order"),
+    [
+        # 0..1 V to 2..3 V, up: the high first.
+        (0.0, 1.0, 2.5, [f"{HIGH} 3.0", f"{LOW} 2.0"]),
+        # 2..3 V to 0..1 V, down: the low first.
+        (2.0, 1.0, 0.5, [f"{LOW} 0.0", f"{HIGH} 1.0"]),
+        # 0..1 V to -3..-2 V.
+        (0.0, 1.0, -2.5, [f"{LOW} -3.0", f"{HIGH} -2.0"]),
+        # 0..1 V to -4..4 V, wider both ways: the low is lower.
+        (0.0, 8.0, 0.0, [f"{LOW} -4.0", f"{HIGH} 4.0"]),
+        # -4..4 V to 1..2 V, narrower both ways: the low is higher.
+        (-4.0, 1.0, 1.5, [f"{HIGH} 2.0", f"{LOW} 1.0"]),
+        # The same low: the high first.
+        (0.0, 2.0, 1.0, [f"{HIGH} 2.0", f"{LOW} 0.0"]),
+    ],
+)
+def test_an_amplitude_in_vpp_goes_as_levels_that_never_cross(
+    low_before_v: float, amplitude: float, offset_v: float, order: list[str]
+) -> None:
+    waveform = Waveform(**{**SINE, "amplitude": amplitude, "offset_v": offset_v})
+    sent = set_waveform(waveform, low_v=low_before_v)
+    assert sent[5:7] == order
+    assert not any(w.startswith(("SOUR1:VOLT ", "SOUR1:VOLT:OFFS ")) for w in sent)
+
+
+@pytest.mark.parametrize("unit", [Unit.VRMS, Unit.DBM])
 @pytest.mark.parametrize(
     ("offset_before_v", "offset_v", "order"),
     [
@@ -107,16 +150,20 @@ def test_the_unit_goes_before_a_high_impedance_and_after_50_ohm() -> None:
         (0.0, -1.0, ["SOUR1:VOLT 1.0", "SOUR1:VOLT:OFFS -1.0"]),
     ],
 )
-def test_the_smaller_offset_is_held_while_the_amplitude_changes(
-    offset_before_v: float, offset_v: float, order: list[str]
+def test_the_smaller_offset_is_held_while_an_amplitude_not_in_vpp_changes(
+    unit: Unit, offset_before_v: float, offset_v: float, order: list[str]
 ) -> None:
-    waveform = Waveform(**{**SINE, "offset_v": offset_v})
-    assert set_waveform(waveform, offset_v=offset_before_v)[4:6] == order
+    waveform = Waveform(**{**SINE, "unit": unit, "offset_v": offset_v})
+    # Whatever the low level before.
+    for low_v in (-5.0, 5.0):
+        sent = set_waveform(waveform, offset_v=offset_before_v, low_v=low_v)
+        assert sent[5:7] == order
+        assert not any(w.startswith((f"{LOW} ", f"{HIGH} ")) for w in sent)
 
 
 def test_toward_a_higher_frequency_the_function_goes_first() -> None:
     square = Waveform(**{**SINE, "function": Function.SQUARE, "frequency_hz": 10e6})
-    assert set_waveform(square, frequency_hz=1e3)[6:] == [
+    assert set_waveform(square, frequency_hz=1e3)[7:] == [
         "SOUR1:FUNC:SQU:DCYC 50.0",
         "SOUR1:FUNC SQUare",
         "SOUR1:FREQ 10000000.0",
@@ -125,7 +172,7 @@ def test_toward_a_higher_frequency_the_function_goes_first() -> None:
 
 def test_toward_a_lower_frequency_the_frequency_goes_first() -> None:
     ramp = Waveform(**{**SINE, "function": Function.RAMP, "frequency_hz": 100e3})
-    assert set_waveform(ramp, frequency_hz=10e6)[6:] == [
+    assert set_waveform(ramp, frequency_hz=10e6)[7:] == [
         "SOUR1:FREQ 100000.0",
         "SOUR1:FUNC:RAMP:SYMM 100.0",
         "SOUR1:FUNC RAMP",
@@ -139,13 +186,18 @@ def test_a_duty_cycle_given_is_sent() -> None:
 
 def test_noise_has_no_frequency_and_dc_only_its_level() -> None:
     noise = Waveform(function=Function.NOISE, load=Load.FIFTY, amplitude=2.0)
-    assert set_waveform(noise)[4:] == [
-        "SOUR1:VOLT:OFFS 0.0",
-        "SOUR1:VOLT 2.0",
+    assert set_waveform(noise)[5:] == [
+        "SOUR1:VOLT:LOW -1.0",
+        "SOUR1:VOLT:HIGH 1.0",
         "SOUR1:FUNC NOISe",
     ]
     level = Waveform(function=Function.DC, load=Load.FIFTY, offset_v=-2.5)
-    assert set_waveform(level)[4:] == ["SOUR1:FUNC DC", "SOUR1:VOLT:OFFS -2.5"]
+    # No amplitude: the offset alone, whatever the low level before.
+    for low_v in (-5.0, 5.0):
+        assert set_waveform(level, low_v=low_v)[5:] == [
+            "SOUR1:FUNC DC",
+            "SOUR1:VOLT:OFFS -2.5",
+        ]
 
 
 @pytest.mark.parametrize(
@@ -210,7 +262,7 @@ def test_a_waveform_beyond_the_limits_is_refused_with_nothing_sent(
 
 def test_a_high_impedance_takes_twice_the_amplitude() -> None:
     high = Waveform(**{**SINE, "load": Load.HIGH_IMPEDANCE, "amplitude": 20.0})
-    assert "SOUR1:VOLT 20.0" in set_waveform(high)
+    assert "SOUR1:VOLT:HIGH 10.0" in set_waveform(high)
 
 
 def test_an_error_the_generator_queues_raises() -> None:
@@ -268,6 +320,7 @@ def run(monkeypatch: pytest.MonkeyPatch, *argv: str) -> tuple[FakeResource, list
                 f"SOUR{number}:VOLT?": "+1.000000000000E-01",
                 f"SOUR{number}:VOLT:UNIT?": "VPP",
                 f"SOUR{number}:VOLT:OFFS?": "+0.000000000000E+00",
+                f"SOUR{number}:VOLT:LOW?": "-5.000000000000E-02",
                 f"SOUR{number}:FUNC:SQU:DCYC?": "+5.000000000000E+01",
                 f"OUTP{number}?": "0",
             }
@@ -291,8 +344,9 @@ def test_cli_set_on_channel_2(monkeypatch: pytest.MonkeyPatch) -> None:
         "SOUR2:VOLT:UNIT VPP",
         "SOUR2:FREQ?",
         "SOUR2:VOLT:OFFS?",
-        "SOUR2:VOLT:OFFS 0.0",
-        "SOUR2:VOLT 1.0",
+        "SOUR2:VOLT:LOW?",
+        "SOUR2:VOLT:LOW -0.5",
+        "SOUR2:VOLT:HIGH 0.5",
         "SOUR2:FREQ 1000.0",
         "SOUR2:FUNC SINusoid",
     ]

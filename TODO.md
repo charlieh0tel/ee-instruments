@@ -32,10 +32,6 @@ hardware)
   - `measure-resistance` leaves remote sense on and the low terminal
     floating (1280-1285).  `measure()` (1085) keeps the default timeout
     whatever `--nplc`, and a timeout skips the device clear.
-- keysight_33500b (`keysight_33500b.py:199-204`): amplitude before
-  offset on a live output passes through a waveform outside both
-  (documented, to avoid -221).  Rounding admits a pulse under 16 ns
-  (86-90).
 
 ### 3. Measurement validity: wrong or lost data, with no sign
 
