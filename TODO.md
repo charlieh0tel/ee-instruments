@@ -19,15 +19,9 @@ state, as the code reads
 ### 2. Safety: the same, if the instrument does what is feared (needs
 hardware)
 
-- keysight_b2901a, needs hardware:
-  - `source_commands()` and the sweeps select the function after
-    its limit, mode and level.  Not tried: that the SMU takes those of
-    the function not selected with the output on, and what the output
-    does as the function is selected.
-  - `measure-resistance --auto` enables the resistance before the
-    output goes on.  Not tried: whether the SMU sets its source when the
-    automatic mode is set with the resistance enabled already, as an
-    earlier run leaves it.
+- keysight_b2901a, needs a scope: a transient at the output as
+  `set_source()` or a sweep selects the other function with the output
+  on.
 
 ### 3. Measurement validity: wrong or lost data, with no sign
 
