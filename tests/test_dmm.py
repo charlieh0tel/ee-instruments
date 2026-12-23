@@ -6,7 +6,7 @@ import pytest
 import pyvisa
 from fake_scpi import FakeManager, FakeResource
 
-from ee_instruments import hp_34401a
+from ee_instruments import hp_34401a, keithley_2015
 from ee_instruments.dmm import (
     Dmm,
     Function,
@@ -782,3 +782,53 @@ def test_hp_34401a_cli_status(
         "auto delay: off",
         "trigger delay: 0.01 s",
     ]
+
+
+def test_keithley_2015_cli_read_turns_continuous_initiation_off(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = command(
+        monkeypatch, keithley_2015, "read", answers={":READ?": "-1.5E-01"}
+    )
+    assert ":INIT:CONT OFF" in resource.written
+    assert resource.written[-1] == ":READ?"
+    assert capsys.readouterr().out == "-0.15\n"
+
+
+def test_keithley_2015_cli_status(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command(
+        monkeypatch,
+        keithley_2015,
+        "status",
+        answers={
+            ":SENS:FUNC?": '"PER"',
+            ":SENS:PER:APER?": "+1.00000000E+00",
+            ":SYST:AZER:STAT?": "0",
+            ":SYST:FRSW?": "0",
+            ":TRIG:SOUR?": "EXT",
+            ":TRIG:COUN?": "+1",
+            ":SAMP:COUN?": "+1",
+            ":TRIG:DEL:AUTO?": "1",
+            ":TRIG:DEL?": "+1.00000000E-03",
+        },
+    )
+    assert capsys.readouterr().out.splitlines() == [
+        "function: period",
+        "aperture: 1 s",
+        "autozero: off",
+        "terminals: rear",
+        "trigger source: external",
+        "trigger count: 1",
+        "samples: 1",
+        "auto delay: on",
+        "trigger delay: 0.001 s",
+    ]
+
+
+def test_keithley_2015_cli_status_refuses_distortion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="FUNC[?] answered '\"DIST\"'"):
+        command(monkeypatch, keithley_2015, "status", answers={":SENS:FUNC?": '"DIST"'})

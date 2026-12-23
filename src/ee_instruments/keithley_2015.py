@@ -15,12 +15,15 @@ ignored (error -211), and the meter goes on waiting for it.
    :start-line: 2
 """
 
+import argparse
+import sys
 from enum import StrEnum
 from typing import ClassVar
 
+from ee_instruments import cli, multimeter_cli
 from ee_instruments.dmm import Dmm, Function, Terminals, TriggerSource
 from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, keyword, same_boolean
-from ee_instruments.units import check_range
+from ee_instruments.units import SI_EPILOG, arguments, check_range
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "keithley_2015"
@@ -229,3 +232,35 @@ class Keithley2015(Dmm):
     def fundamental_hz(self) -> float:
         """The fundamental's frequency the distortion is measured against."""
         return self.get(FUNDAMENTAL_HZ)
+
+
+def _meter(args: argparse.Namespace) -> Keithley2015:
+    """The meter the command names, not opened."""
+    return Keithley2015.at(cli.resource(args.resource, args, section=CONFIG_SECTION))
+
+
+def _on_meter(args: argparse.Namespace) -> None:
+    """Open the meter and do the verb's `act` with it."""
+    with _meter(args) as meter:
+        args.act(meter, args)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="A Keithley 2015 THD multimeter, by SCPI.", epilog=SI_EPILOG
+    )
+    cli.add_config_argument(parser)
+    cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print the meter's *IDN? answer")
+    verb.set_defaults(run=_on_meter, act=cli.print_identity)
+    verb = verbs.add_parser("errors", help="print and empty the error queue")
+    verb.set_defaults(run=_on_meter, act=cli.print_errors)
+    multimeter_cli.add_verbs(verbs, _meter)
+    args = parser.parse_args(arguments(argv))
+    args.run(args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))

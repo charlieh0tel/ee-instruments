@@ -128,7 +128,8 @@ to check is in `docs/testing/<module>.md`.
   model, serial number and firmware revision
 - **json_fields** -- checks of the values read from a JSON or TOML file,
   and a JSON file's format and version
-- **keithley_2015** -- Keithley 2015 THD multimeter, by SCPI
+- **keithley_2015** -- Keithley 2015 THD multimeter, by SCPI; command
+  `keithley_2015`
 - **keysight_33500b** -- Keysight 33500B Series 20 MHz waveform generators,
   by SCPI, each output a `FunctionGenerator`; command `keysight_33500b`
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter,
@@ -505,6 +506,9 @@ is sent.
 - **hp_34401a** -- an HP 34401A or Keysight 34461A: `identify`, `errors`
   and the verbs above:
   `uv run hp_34401a read --count 10`
+- **keithley_2015** -- a Keithley 2015: `identify`, `errors` and the
+  verbs above; `status` refuses the distortion function:
+  `uv run keithley_2015 status`
 
 ### Phase analyzer
 

@@ -110,7 +110,7 @@ OSCILLOSCOPES: dict[str, tuple[Sequence[int], bool]] = {
 }
 
 # The multimeters' commands.
-MULTIMETERS = ("hp_34401a",)
+MULTIMETERS = ("hp_34401a", "keithley_2015")
 
 CHECKED = [command for command in COMMANDS if command not in UNCHECKED]
 VERB_COMMANDS = [command for command in CHECKED if command not in ONE_ACTION]
