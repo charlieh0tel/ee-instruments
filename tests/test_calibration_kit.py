@@ -85,6 +85,8 @@ def test_the_example_kit_is_a_kit_of_placeholders() -> None:
         ('base = "n50"', 'base = "n50"\nmaker = "x"', "kit: unknown maker"),
         ("[standard.1]", "[standard.one]", "standard one: not a positive integer"),
         ("[standard.1]", "[standard.0]", "standard 0: not a positive integer"),
+        ("[standard.1]", "[standard.01]", "standard 01: written with a leading zero"),
+        ("[standard.2]", "[standard.01]", "standard 01: written with a leading zero"),
         ('type = "short"', 'type = "sliding"', "standard 1: type is not one of"),
         ('type = "short"', "", "standard 1: type is not a string"),
         ("offset_z0_ohm = 50\n", "", "standard 1: offset_z0_ohm is not a number"),
