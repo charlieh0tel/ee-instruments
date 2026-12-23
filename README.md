@@ -111,7 +111,8 @@ to check is in `docs/testing/<module>.md`.
   memory: measured, and a corrected image computed
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program
   codes; command `hp_8662a`
-- **hp_53132a** -- HP 53132A counter as a time-interval counter, by SCPI
+- **hp_53132a** -- HP 53132A counter as a time-interval counter, by SCPI;
+  command `hp_53132a`
 - **hp_436a** -- HP 436A power meter, by HP-IB program codes
 - **hp_4263b** -- HP/Agilent 4263B LCR meter, by SCPI: measurement
   parameter pair, test frequency and level, range, measurement time and
@@ -139,7 +140,7 @@ to check is in `docs/testing/<module>.md`.
 - **keysight_33500b** -- Keysight 33500B Series 20 MHz waveform generators,
   by SCPI, each output a `FunctionGenerator`; command `keysight_33500b`
 - **keysight_53230a** -- Keysight 53230A counter as a time-interval counter,
-  by SCPI
+  by SCPI; command `keysight_53230a`
 - **keysight_b2901a** -- Keysight B2901A source/measure unit, by SCPI: a
   voltage or current source with its limit and whether it is at that
   limit, the output, remote sense, the
@@ -206,7 +207,8 @@ to check is in `docs/testing/<module>.md`.
   and the status byte
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface of the swept
   analyzers
-- **tic** -- `TimeIntervalCounter`, the base of the time-interval counters
+- **tic** -- `TimeIntervalCounter`, the base of the time-interval counters,
+  and their commands' verbs (`command()`)
 - **tiny_gtc** -- tinyGTC counter, by SCPI on its command port; command
   `tiny_gtc`
 - **tiny_pfa** -- tinyPFA phase/frequency analyzer, by its USB serial
@@ -443,6 +445,13 @@ command's own.
   `uv run hp_5334 configure time-interval --level-a 1 --level-b 1
   --impedance-a 50 --impedance-b 50`, then
   `uv run hp_5334 read --count 10 --timeout 5`
+- **hp_53132a**, **keysight_53230a** -- an HP 53132A or a Keysight
+  53230A: `identify`, `errors`, `status` (the function, each input's
+  settings, the arming and the timebase, read back) and `read` above, by
+  `READ?`, `none` for no measurement, `--timeout` for each, by default
+  the model's (5 s; 7 s on the 53230A, which also ends a reading at its
+  own timeout, `SYST:TIM`).  tic_setup configures them:
+  `uv run hp_53132a read --count 10`
 - **tiny_gtc** -- a tinyGTC in SCPI SERIAL mode (`--resource RESOURCE`, a
   serial port's, as `ASRL/dev/ttyACM0::INSTR`): `identify`, `status`, `errors`,
   `read` above.  `read` sets the sample count, restarts a counter

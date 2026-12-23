@@ -120,7 +120,12 @@ MULTIMETERS = ("hp_34401a", "keithley_2015")
 
 # The counters' commands, each with the channels `--channel` chooses
 # among, none where there is one.
-COUNTERS: dict[str, Sequence[int]] = {"hp_5334": (), "tiny_gtc": tiny_gtc.COUNTERS}
+COUNTERS: dict[str, Sequence[int]] = {
+    "hp_5334": (),
+    "hp_53132a": (),
+    "keysight_53230a": (),
+    "tiny_gtc": tiny_gtc.COUNTERS,
+}
 
 # The signal generators' commands.
 SIGNAL_GENERATORS = ("hp_8662a", "rs_smb100a")

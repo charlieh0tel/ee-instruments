@@ -18,14 +18,18 @@ and `ROSC:SOUR:AUTO OFF` goes back to the source last set: with a reference
 connected it answered EXT, went to INT, and the check then queued -221,
 "Settings conflict".
 
+The command, `keysight_53230a`, is `tic.command()`'s; `--help` lists its verbs.
+
 # Testing
 
 .. include:: ../../docs/testing/keysight_53230a.md
    :start-line: 2
 """
 
+import sys
 from typing import Any
 
+from ee_instruments import cli
 from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, keyword
 from ee_instruments.tic import (
     MEASUREMENT_TIMEOUT_S,
@@ -38,6 +42,7 @@ from ee_instruments.tic import (
     Target,
     TimeIntervalCounter,
     attenuation_codec,
+    command,
     input_parameter,
 )
 
@@ -126,3 +131,11 @@ class Keysight53230A(TimeIntervalCounter):
 
     def trigger_count(self) -> int:
         return self.get(TRIGGER_COUNT)
+
+
+def main(argv: list[str] | None = None) -> int:
+    return command(Keysight53230A, section=CONFIG_SECTION, argv=argv)
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))
