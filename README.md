@@ -807,7 +807,10 @@ trigger window is derived, what was verified on the scope) and
     analyzer plots
   - `touchstone FILE` sweeps and writes a `.s1p` or a `.s2p`.  A `.s2p`
     takes a sweep for each S-parameter and needs an 85046A/B test set.
-    Uncorrected data is refused unless given `--uncorrected`:
+    Uncorrected data is refused unless given `--uncorrected`.  With the
+    transform to the time domain on, the start and stop the analyzer
+    answers are times, so `touchstone`, `trace`, `cal-save` and
+    `cal-restore` refuse:
     `uv run hp_8753a touchstone dut.s2p`
   - `cal-kit FILE` defines the user calibration kit from a kit file
     ([cal_kits/example.toml](cal_kits/example.toml), all placeholders);

@@ -1236,6 +1236,53 @@ def test_cli_touchstone_refuses_a_frequency_twice_before_sweeping(
     assert not file.exists()
 
 
+def test_frequencies_are_refused_with_the_transform_on() -> None:
+    # The start and stop then read as times: -20 to 20 ns after a preset.
+    resource = swept()
+    resource.answers.update({"TIMDTRAN": "1", "STAR": "-2E-8", "STOP": "2E-8"})
+    vna = HP8753A(FakeManager(resource), RESOURCE).open()
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="the frequencies: the transform to the time"):
+        vna.frequencies_hz()
+    with pytest.raises(ValueError, match="the stimulus values: the transform"):
+        vna.stimulus_values()
+    assert sent(resource, since) == ["TIMDTRAN?;", "TIMDTRAN?;"]
+
+
+def test_frequencies_are_read_once_the_transform_is_asked_about() -> None:
+    resource = swept()
+    vna = HP8753A(FakeManager(resource), RESOURCE).open()
+    since = len(resource.written)
+    assert vna.frequencies_hz() == [1e6, 1.5e6, 2e6]
+    assert sent(resource, since)[0] == "TIMDTRAN?;"
+    since = len(resource.written)
+    assert vna.stimulus_values() == [1e6, 1.5e6, 2e6]
+    assert sent(resource, since).count("TIMDTRAN?;") == 1
+
+
+def test_cli_touchstone_refuses_the_transform_on_before_sweeping(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "dut.s1p"
+    resource = swept()
+    resource.answers.update({"TIMDTRAN": "1", "STAR": "-2E-8", "STOP": "2E-8"})
+    with pytest.raises(ValueError, match="the start and stop are times"):
+        cli(monkeypatch, "touchstone", str(file), "--uncorrected", resource=resource)
+    assert "OPC?;SING;" not in resource.written
+    assert not file.exists()
+
+
+def test_cli_trace_refuses_the_transform_on(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = swept()
+    resource.answers.update({"TIMDTRAN": "1", "STAR": "-2E-8", "STOP": "2E-8"})
+    with pytest.raises(ValueError, match="the stimulus values: the transform"):
+        cli(monkeypatch, "trace", resource=resource)
+    assert "-2e-08" not in capsys.readouterr().out
+    assert not any("OUTPDATA" in message for message in resource.written)
+
+
 def test_cli_touchstone_leaves_the_analyzer_sweeping_if_it_was(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
