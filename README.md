@@ -820,7 +820,9 @@ trigger window is derived, what was verified on the scope) and
     naming the fixture's ID (`--fixture`, by default the settings'
     `fixture`); `cal-restore` without FILE restores `--calibration`'s or
     the settings' `calibration`, and refuses a file of another fixture or
-    analyzer.  No other verb restores one.  `cal-save`, `dump-state`,
+    model of analyzer (an 8753A's `IDN?` answers 0 for its serial number,
+    so two 8753As are told apart by the fixture's ID only).  No other
+    verb restores one: `--calibration FILE` with another verb is refused.  `cal-save`, `dump-state`,
     `dump-eeprom` and `dump-ram` refuse a file already there
 
 ### RF power sensors
