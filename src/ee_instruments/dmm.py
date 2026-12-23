@@ -154,6 +154,8 @@ class Dmm(ScpiInstrument):
     MAX_TRIGGER_COUNT: ClassVar[float] = math.inf
     MAX_SAMPLE_COUNT: ClassVar[float] = math.inf
     MAX_TRIGGER_DELAY_S: ClassVar[float] = math.inf
+    # The functions that take an integration time; a model narrows them.
+    NPLC_FUNCTIONS: ClassVar[frozenset[Function]] = frozenset(Function) - COUNTED
     # Autozero: a zero reading with every reading, or none.
     AUTOZERO: ClassVar[Parameter[bool]] = Parameter(
         header=":SENS:ZERO:AUTO", codec=BOOL
@@ -170,11 +172,14 @@ class Dmm(ScpiInstrument):
         """The function; then its range (None for auto) and integration time,
         in power-line cycles, or for frequency and period its aperture (gate
         time); None leaves either.  Raises ValueError for a setting the
-        function lacks."""
+        function lacks, an integration time among them for a function not
+        in NPLC_FUNCTIONS."""
+        if nplc is not None and function not in self.NPLC_FUNCTIONS:
+            raise ValueError(f"{function}: no NPLC.")
         commands = [FUNCTION.command(function)]
         if function in COUNTED:
-            if range_ is not None or nplc is not None:
-                raise ValueError(f"{function}: no range or NPLC.")
+            if range_ is not None:
+                raise ValueError(f"{function}: no range.")
             if aperture_s is not None:
                 commands.append(_aperture(function).command(aperture_s))
             return commands

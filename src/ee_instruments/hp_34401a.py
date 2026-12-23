@@ -60,8 +60,7 @@ class HP34401A(Dmm):
     NPLC_CHOICES: ClassVar[tuple[float, ...]] = (0.02, 0.2, 1.0, 10.0, 100.0)
     # The apertures (gate times) it takes, in seconds.
     APERTURE_CHOICES_S: ClassVar[tuple[float, ...]] = (0.01, 0.1, 1.0)
-    # The functions that take an integration time.
-    NPLC_FUNCTIONS: ClassVar[frozenset[Function]] = frozenset(
+    NPLC_FUNCTIONS = frozenset(
         {
             Function.DC_VOLTS,
             Function.DC_CURRENT,
@@ -79,12 +78,9 @@ class HP34401A(Dmm):
         aperture_s: float | None = None,
     ) -> list[str]:
         """As Dmm's; raises ValueError for an integration time or aperture it
-        lacks, or an integration time for a function without one."""
-        if nplc is not None:
-            if function not in self.NPLC_FUNCTIONS:
-                raise ValueError(f"{function}: no NPLC.")
-            if nplc not in self.NPLC_CHOICES:
-                raise ValueError(f"NPLC {nplc} not one of {self.NPLC_CHOICES}.")
+        lacks."""
+        if nplc is not None and nplc not in self.NPLC_CHOICES:
+            raise ValueError(f"NPLC {nplc} not one of {self.NPLC_CHOICES}.")
         if aperture_s is not None and aperture_s not in self.APERTURE_CHOICES_S:
             raise ValueError(
                 f"Aperture {aperture_s} s not one of {self.APERTURE_CHOICES_S}."
