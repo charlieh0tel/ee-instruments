@@ -473,6 +473,28 @@ DATA = {
 }
 
 
+def test_read_open_short_sets_the_frequency_back_when_data_is_not_read() -> None:
+    instrument, resource = meter()
+    instrument.set_settings(settings=Settings())
+    resource.answers["SENS:CORR:DATA? STAN1"] = "+1.0E-12,+3.5E-11"
+    resource.sequences["SENS:CORR:DATA? STAN2"] = deque(["+2.0E-04,+2.0E-03", "none"])
+    with pytest.raises(ValueError, match="STAN2 answered 'none'"):
+        instrument.read_open_short(frequencies_hz=[100.0, 10e3, 100e3])
+    commands = [w for w in resource.written if w.startswith("SOUR:FREQ ")]
+    assert commands[-3:] == ["SOUR:FREQ 100.0", "SOUR:FREQ 10000.0", "SOUR:FREQ 1000.0"]
+    assert instrument.settings().frequency_hz == 1e3
+
+
+def test_read_open_short_ends_at_the_frequency_given_when_one_is_refused() -> None:
+    instrument, resource = meter()
+    instrument.set_settings(settings=Settings())
+    resource.answers.update(DATA)
+    resource.refused.add("SOUR:FREQ 100000.0")
+    with pytest.raises(ScpiError):
+        instrument.read_open_short(frequencies_hz=[100.0, 100e3], end_hz=120.0)
+    assert resource.written[-3:] == ["SOUR:FREQ 120.0", *CHECKED]
+
+
 def calibrating_meter(options: str = "001,002") -> tuple[HP4263B, FakeResource]:
     instrument, resource = meter()
     instrument.set_settings(settings=Settings())
