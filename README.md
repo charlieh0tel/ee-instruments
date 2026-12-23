@@ -841,7 +841,8 @@ trigger window is derived, what was verified on the scope) and
     `cal-restore` refuse:
     `uv run hp_8753a touchstone dut.s2p`
   - `cal-kit FILE` defines the user calibration kit from a kit file
-    ([cal_kits/example.toml](cal_kits/example.toml), all placeholders);
+    ([cal_kits/example.toml](cal_kits/example.toml), all placeholders),
+    saving it only if the definition left no error;
     `cal-kit --select KIT` selects one.  A preset selects the 7 mm kit,
     so select the kit again after one
   - `cal TYPE` makes a calibration, asking for each standard in turn.
