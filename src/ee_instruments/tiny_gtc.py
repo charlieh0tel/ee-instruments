@@ -398,12 +398,15 @@ def main(argv: list[str] | None = None) -> int:
         "--frequency",
         type=si_number,
         metavar="HZ",
-        help="the expected input frequency, or the NCO's for a phase",
+        help="with --function: the expected input frequency, or the NCO's for a phase",
     )
     verb.add_argument("--gate", type=si_number, metavar="S")
     verb.add_argument("--count", type=int, default=1)
     verb.set_defaults(act=_read)
     args = parser.parse_args(arguments(argv))
+    if args.act is _read and args.frequency is not None and args.function is None:
+        # A frequency is an argument of the function's command alone.
+        parser.error("read: --frequency needs --function")
     resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with TinyGtc.at(resource) as gtc:
         args.act(gtc, args)

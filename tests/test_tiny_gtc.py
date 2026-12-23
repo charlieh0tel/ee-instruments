@@ -180,3 +180,32 @@ def test_a_serial_resource_gets_line_feeds() -> None:
     assert manager.opened == [
         (RESOURCE, {"read_termination": "\n", "write_termination": "\n"})
     ]
+
+
+def cli(monkeypatch: pytest.MonkeyPatch, resource: FakeResource, *argv: str) -> int:
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda _: FakeManager(resource))
+    return tiny_gtc.main(["--resource", RESOURCE, *argv])
+
+
+def test_read_with_a_function_sends_its_frequency(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeResource(idn=IDN)
+    resource.answers.update(FOUND)
+    resource.answers["read1?"] = "1.0e7"
+    assert (
+        cli(monkeypatch, resource, "read", "--function", "freq", "--frequency", "10M")
+        == 0
+    )
+    assert "conf1:freq 10000000.0" in resource.written
+    assert capsys.readouterr().out == "10000000.0\n"
+
+
+def test_read_refuses_a_frequency_without_a_function(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeResource(idn=IDN)
+    with pytest.raises(SystemExit):
+        cli(monkeypatch, resource, "read", "--frequency", "10M")
+    assert "read: --frequency needs --function" in capsys.readouterr().err
+    assert resource.written == []
