@@ -12,6 +12,7 @@ from fake_vxi11 import (
 )
 from pyvisa.constants import StatusCode
 
+from ee_instruments import rs_smb100a
 from ee_instruments.hp_8662a import HP8662A, HP8663A
 from ee_instruments.rs_smb100a import (
     SPECIFIED_MAX_DBM,
@@ -420,3 +421,73 @@ def test_smb100a_level_overrange_raises() -> None:
     resource.errors.append('-221,"Settings conflict;Level Overrange"')
     with pytest.raises(ScpiError, match="Level Overrange"):
         siggen.set_power(12.0)
+
+
+def smb_cli(
+    monkeypatch: pytest.MonkeyPatch, *argv: str, resource: FakeResource | None = None
+) -> list[str]:
+    """Run rs_smb100a's command on a fake generator; what it was sent after
+    opening.  The generator is closed after."""
+    resource = resource or FakeResource()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert rs_smb100a.main(["--resource", RESOURCE, *argv]) == 0
+    assert resource.closed
+    opened = resource.written.index("*CLS") + 1
+    return resource.written[opened:]
+
+
+def test_smb100a_cli_status_prints_what_it_has(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeResource()
+    resource.answers.update(
+        {
+            ":FREQ?": "1000000000",
+            ":POW?": "-10.00",
+            ":OUTP?": "1",
+            ":FM:STAT?": "0",
+            ":FM:SOUR?": "INT",
+            ":LFO:FREQ?": "1000",
+            ":FM:DEV?": "5000",
+        }
+    )
+    smb_cli(monkeypatch, "status", resource=resource)
+    assert capsys.readouterr().out.splitlines() == [
+        "frequency: 1e+09 Hz",
+        "level: -10 dBm",
+        "output: on",
+        "fm: off",
+        "fm source: internal",
+        "fm rate: 1000 Hz",
+        "fm deviation: 5000 Hz",
+    ]
+
+
+def test_smb100a_cli_set_sends_the_frequency_then_the_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent = smb_cli(monkeypatch, "set", "--frequency", "1G", "--level", "-10")
+    assert sent == [
+        ":FREQ 1000000000.0",
+        "*OPC?",
+        "SYST:ERR?",
+        ":POW -10.0",
+        "*OPC?",
+        "SYST:ERR?",
+    ]
+
+
+def test_smb100a_cli_set_refuses_an_overrange_level_before_opening(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = FakeResource()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match="above the 5.0 dBm specified"):
+        rs_smb100a.main(
+            ["--resource", RESOURCE, "set", "--frequency", "10M", "--level", "6"]
+        )
+    assert resource.written == []

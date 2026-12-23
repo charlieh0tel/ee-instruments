@@ -12,7 +12,6 @@ import argparse
 import importlib
 import pkgutil
 from collections.abc import Sequence
-from contextlib import AbstractContextManager
 from typing import Any, NoReturn
 
 import pytest
@@ -25,6 +24,7 @@ from ee_instruments import (
     keysight_mso,
     multimeter_cli,
     oscilloscope_cli,
+    signal_generator_cli,
 )
 
 # Every module of the package with a `main`: the commands.
@@ -112,6 +112,10 @@ OSCILLOSCOPES: dict[str, tuple[Sequence[int], bool]] = {
 # The multimeters' commands.
 MULTIMETERS = ("hp_34401a", "keithley_2015")
 
+# The signal generators' commands, each with whether its set turns the
+# output on.
+SIGNAL_GENERATORS = {"rs_smb100a": False}
+
 CHECKED = [command for command in COMMANDS if command not in UNCHECKED]
 VERB_COMMANDS = [command for command in CHECKED if command not in ONE_ACTION]
 
@@ -179,7 +183,7 @@ def signature(parser: argparse.ArgumentParser) -> list[tuple[Any, ...]]:
     ]
 
 
-def never_opened(args: argparse.Namespace) -> AbstractContextManager[Any]:
+def never_opened(args: argparse.Namespace) -> NoReturn:
     """An opener for a parser that is only compared."""
     raise AssertionError("not to be opened")
 
@@ -263,4 +267,17 @@ def test_a_multimeter_has_exactly_the_core_verbs(
     expected = argparse.ArgumentParser().add_subparsers()
     multimeter_cli.add_verbs(expected, never_opened)
     for verb in multimeter_cli.VERBS:
+        assert signature(found[verb]) == signature(expected.choices[verb]), verb
+
+
+@pytest.mark.parametrize("command", sorted(SIGNAL_GENERATORS))
+def test_a_signal_generator_has_exactly_the_core_verbs(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = verb_parsers(parser_of(command, monkeypatch))
+    expected = argparse.ArgumentParser().add_subparsers()
+    signal_generator_cli.add_verbs(
+        expected, never_opened, set_starts=SIGNAL_GENERATORS[command]
+    )
+    for verb in signal_generator_cli.VERBS:
         assert signature(found[verb]) == signature(expected.choices[verb]), verb
