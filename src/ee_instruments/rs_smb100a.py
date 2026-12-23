@@ -58,13 +58,14 @@ LEVEL_UNDERRANGE = "Level Underrange"
 
 # The highest level it is specified for, dBm, from each frequency, Hz, to
 # the next: the last level, in 0.5 dB steps up, an SMB100A took without
-# queuing "Level Overrange", at 100 kHz; 1, 2 and 10 MHz; and 100 MHz, 1,
-# 2.89, 6, 12 and 20 GHz.  Between two frequencies probed it is the lower
-# of theirs; 10 to 100 MHz was not probed.
+# queuing "Level Overrange" (docs/testing/rs_smb100a.md).  Between two
+# frequencies probed it is the lower of theirs: the steps lie somewhere in
+# 100 to 500 kHz, 10 to 15 MHz and 50 to 75 MHz.
 SPECIFIED_MAX_DBM: tuple[tuple[float, float], ...] = (
     (100e3, 4.0),
-    (1e6, 5.0),
-    (100e6, 11.0),
+    (500e3, 5.0),
+    (15e6, 10.0),
+    (75e6, 11.0),
 )
 
 

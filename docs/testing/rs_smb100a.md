@@ -27,9 +27,12 @@ The same on each:
   `SOUR:POW:LIM:AMPL?` 14.
 - A level above the one specified queues -221, "Settings conflict;Level
   Overrange", and is taken.  Stepping up in 0.5 dB, the notice first
-  came at 4.5 dBm at 100 kHz; 5.5 dBm at 1, 2 and 10 MHz; 11.5 dBm at
-  100 MHz, 1, 2.89, 6, 12 and 20 GHz.  10 to 100 MHz was not probed.
-  `SPECIFIED_MAX_DBM` is from these.
+  came at 4.5 dBm at 100 kHz; 5.5 dBm at 500 kHz, 990 kHz, 1, 2 and
+  10 MHz; 10.5 dBm at 15, 20, 22.9, 23, 25, 30, 40 and 50 MHz; 11.5 dBm
+  at 75 and 100 MHz, 1, 2.89, 6, 12 and 20 GHz.  The steps lie somewhere
+  in 100 to 500 kHz, 10 to 15 MHz and 50 to 75 MHz.
+  `SPECIFIED_MAX_DBM` is from these, the lower level between two
+  frequencies probed.
 - -120 dBm queues nothing and -130 dBm queues the underrange notice, at
   every frequency tried; between them was not probed.
 - The first level below -120 dBm after one at or above it queues -221,
