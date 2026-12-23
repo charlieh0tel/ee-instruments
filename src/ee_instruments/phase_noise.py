@@ -1775,6 +1775,9 @@ def measure(
         state = analyzer.sweep()
         if state.unit is not AmplitudeUnit.DBM:
             raise ValueError(f"the analyzer reads in {state.unit}, not dBm")
+        # From here on the bandwidth is the one the analyzer has, which
+        # the decade records and its points are reduced by.
+        bandwidth_hz = state.resolution_bandwidth_hz
         traces = [analyzer.trace()]
         for _ in range(1, noise.sweeps(bandwidth_hz)):
             analyzer.take_sweep()

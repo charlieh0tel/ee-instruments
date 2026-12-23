@@ -1772,6 +1772,44 @@ def test_measure_reads_the_noise_marker_in_each_decade_if_asked() -> None:
     assert written[off + 1 : off + 4] == [*CHECKED, "CF 300000000.0HZ;"]
 
 
+class OneBandwidth(FakeSource):
+    """An 8560E that has a 100 Hz resolution bandwidth whatever is set."""
+
+    def _write(self, message: str) -> None:
+        super()._write(message)
+        if message.startswith("RB "):
+            self.answers["RB?"] = "100"
+
+
+def test_a_decade_is_swept_and_cross_checked_by_the_bandwidth_the_analyzer_has() -> (
+    None
+):
+    spectrum, resource = source(OneBandwidth())
+    measured = phase_noise.measure(
+        spectrum,
+        NOISE,
+        carrier_hz=CARRIER_HZ,
+        max_offset_hz=1e6,
+        cross_check_marker=True,
+    )
+    asked = [BANDWIDTHS_HZ[decade.offset_hz] for decade in measured.decades]
+    assert NOISE.sweeps(asked[-1]) == 1
+    # Each decade's sweeps are the 100 Hz filter's, as its points are.
+    assert {d.resolution_bandwidth_hz for d in measured.decades} == {100.0}
+    assert [len(d.traces) for d in measured.decades] == [NOISE.sweeps(100.0)] * len(
+        asked
+    )
+    assert {p.resolution_bandwidth_hz for p in measured.points} == {100.0}
+    assert [c.resolution_bandwidth_hz for c in measured.cross_checks] == [100.0] * len(
+        asked
+    )
+    for check in measured.cross_checks:
+        assert check.noise_dBc_Hz == pytest.approx(vco(check.offset_hz), abs=0.03)
+    # Each cross-check is on a line of the CSV, by its points' bandwidth.
+    rows = phase_noise.as_csv(measured).splitlines()[2:]
+    assert sum(not row.endswith(",,,,") for row in rows) == len(asked)
+
+
 def measurement(*flags: Flag) -> PhaseNoise:
     """Two decades of the fake source, the second's first point flagged."""
     points = [point(offset, vco(offset)) for offset in (1.2e3, 3e3, 8e3)]
