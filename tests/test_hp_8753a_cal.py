@@ -27,6 +27,7 @@ from ee_instruments.hp_8753a import (
     HP8753A,
     CalibrationType,
     CalKit,
+    NotRestorable,
     ResponseStandard,
     Sex,
     Step,
@@ -906,6 +907,37 @@ def test_read_calibration_with_correction_off_raises_before_reading() -> None:
     assert not any("OUTPCALC" in message for message in resource.written)
 
 
+def test_restore_calibration_sets_nothing_with_the_transform_on() -> None:
+    resource = restoring()
+    resource.answers["TIMDTRAN"] = "1"
+    vna = opened(resource)
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="a calibration's stimulus: the transform"):
+        vna.restore_calibration(SAVED, fixture=None, timeout_s=30.0)
+    assert sent(resource, since) == ["IDN?;", "TIMDTRAN?;"]
+
+
+def test_read_calibration_with_the_transform_on_raises_before_reading() -> None:
+    resource = holding()
+    resource.answers["TIMDTRAN"] = "1"
+    vna = opened(resource)
+    with pytest.raises(NotRestorable, match="the start and stop are times"):
+        vna.read_calibration(when=SAVED.when)
+    assert not any("OUTPCALC" in message for message in resource.written)
+    assert "STAR?;" not in resource.written
+
+
+def test_cli_cal_save_writes_nothing_with_the_transform_on(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "cal.json"
+    resource = holding()
+    resource.answers["TIMDTRAN"] = "1"
+    with pytest.raises(SystemExit, match="the transform to the time domain is on"):
+        cli(monkeypatch, "cal-save", str(file), resource=resource)
+    assert not file.exists()
+
+
 def test_restore_calibration_sets_the_stimulus_sends_the_arrays_and_corrects() -> None:
     resource = restoring()
     vna = opened(resource)
@@ -913,6 +945,7 @@ def test_restore_calibration_sets_the_stimulus_sends_the_arrays_and_corrects() -
     vna.restore_calibration(SAVED, fixture=None, timeout_s=30.0)
     assert sent(resource, since) == [
         "IDN?;",
+        "TIMDTRAN?;",
         "LINFREQ;",
         "POIN 3;",
         "IFBW 3000;",

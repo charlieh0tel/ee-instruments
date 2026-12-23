@@ -34,7 +34,13 @@ manual's valid characters (p. 11-11) do not include.
 - `frequencies_hz()` is worked out from the start, stop, number of points
   and sweep type read back: the 8753A has no command for the list.  In a
   list frequency sweep it is the first of the four numbers a point that
-  OUTPLIML gives (appendix B).
+  OUTPLIML gives (appendix B).  With the transform to the time domain on
+  (TIMDTRAN?, read first) the start and stop read are times (p. 8-4) and
+  the frequencies cannot be read: `frequencies_hz()` and
+  `stimulus_values()` raise `ValueError`, so `trace` and `touchstone`
+  refuse; `read_calibration()` raises `NotRestorable`, and
+  `restore_calibration()` `ValueError` before it sets the stimulus, which
+  would be set as times.
 - `plot()` is OUTPPLOT, the display as HP-GL for a plotter, read to its
   end (p. 11-37, 11-38); there is no bitmap dump.  ee_instruments.hpgl
   draws it.
@@ -1684,10 +1690,26 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             self._numbers(f"{ASCII_FORMAT}{TERMINATOR}{OUTPUT_DATA}", 2 * count)
         )
 
+    def _check_frequency_domain(self, what: str) -> None:
+        """Raises ValueError with the transform to the time domain on:
+        the start and stop read, or set, are then times (p. 8-4), and
+        the sweep's frequencies cannot be read.  `what` is what was
+        asked for."""
+        if self.get(TRANSFORM):
+            raise ValueError(
+                f"{self.resource_name}: {what}: the transform to the time"
+                " domain is on, and the start and stop are times, not"
+                " frequencies; turn it off first"
+            )
+
     def frequencies_hz(self) -> list[float]:
         """Raises ValueError in a power or CW time sweep, which has one
-        frequency."""
-        state = self.stimulus()
+        frequency, and with the transform to the time domain on."""
+        self._check_frequency_domain("the frequencies")
+        return self._frequencies_hz(self.stimulus())
+
+    def _frequencies_hz(self, state: StimulusState) -> list[float]:
+        """The frequencies of a stimulus read with the transform off."""
         if state.sweep is Sweep.LIST:
             found = self._numbers(OUTPUT_LIMITS, LIMIT_FIELDS * state.points)
             return found[::LIMIT_FIELDS]
@@ -2088,11 +2110,14 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         (STIMULUS_UNITS): dBm in a power sweep; seconds in a CW time
         sweep; Hz, as frequencies_hz(), in the others.  In a power or CW
         time sweep they are evenly apart from the start to the stop read
-        back."""
+        back.  Raises ValueError with the transform to the time domain
+        on, as frequencies_hz() does: the data read is not the transformed
+        trace's, and its frequencies cannot be read."""
+        self._check_frequency_domain("the stimulus values")
         state = self.stimulus()
         if state.sweep in ONE_FREQUENCY:
             return spaced(Sweep.LINEAR, state.start, state.stop, state.points)
-        return self.frequencies_hz()
+        return self._frequencies_hz(state)
 
     # The time domain, Option 010.
 
@@ -2285,11 +2310,17 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         (p. 5-9); ValueError, before an array is read, for a standard
         given for a calibration that is not a response one; NotRestorable,
         before an array is read, at a stimulus restore_calibration()
-        would refuse, as a list, power or CW time sweep's."""
+        would refuse, as a list, power or CW time sweep's, or with the
+        transform to the time domain on, when the start and stop read are
+        times."""
         if not self.correction():
             raise RuntimeError(
                 f"{self.resource_name}: correction is off: no calibration in use"
             )
+        try:
+            self._check_frequency_domain("a calibration's stimulus")
+        except ValueError as error:
+            raise NotRestorable(str(error)) from error
         calibration = self.calibration_type()
         if standard is not None and calibration is not CalibrationType.RESPONSE:
             raise ValueError(f"{calibration}: a standard is for a response calibration")
@@ -2368,7 +2399,9 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         logged as a warning); ValueError, before anything is set, for an IDN? answer,
         the analyzer's or the file's, not of four fields;
         RuntimeError for a type that takes
-        an S-parameter test set with none; SettingsMismatch if the
+        an S-parameter test set with none; ValueError, before anything is
+        set, with the transform to the time domain on, when the file's
+        start and stop would be set as times; SettingsMismatch if the
         analyzer does not then have the number of points, or correction is
         not on at the end; TimeoutError as _send_arrays() does."""
         try:
@@ -2412,6 +2445,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
             raise RuntimeError(
                 f"{self.resource_name}: {calibration} takes an S-parameter test set"
             )
+        self._check_frequency_domain("a calibration's stimulus")
         self.set_stimulus(stimulus)
         self.expect(POINT_COUNT, state.points)
         self.set_measurement(saved.measurement)
@@ -2669,9 +2703,11 @@ def _cw_time(vna: HP8753A, args: argparse.Namespace) -> None:
 
 
 def _trace(vna: HP8753A, args: argparse.Namespace) -> None:
+    # Before anything is printed: refused with the transform on.
+    values = vna.stimulus_values()
     unit = STIMULUS_UNITS.get(vna.stimulus().sweep, FREQUENCY_UNIT)
     print(f"# stimulus ({unit}), real, imaginary")
-    for value, point in zip(vna.stimulus_values(), vna.data(), strict=True):
+    for value, point in zip(values, vna.data(), strict=True):
         print(value, point.real, point.imag)
 
 
