@@ -297,23 +297,28 @@ def same(a: Sequence[float | str], b: Sequence[float | str]) -> bool:
 
 
 def verify(directory: str) -> int:
-    """Regenerate every Keysight 500k-xMbps file found and compare numerically."""
+    """Regenerate every Keysight 500k-xMbps file found and compare
+    numerically.  Returns 1 for a difference, or when no file was
+    compared; a file of the pattern whose name gives no edge or whole
+    Mbps rate is skipped, and said so on stderr."""
     files = sorted(Path(directory).glob("CAN-FD(*) 500k-*Mbps.msk"))
-    if not files:
-        print(f"no Keysight mask files found in {directory}", file=sys.stderr)
-        return 1
-    failed = 0
+    compared = failed = 0
     for f in files:
         m = re.fullmatch(r"CAN-FD\((L-H|H-L)\) 500k-(\d+)Mbps\.msk", f.name)
         if not m:
+            print(f"SKIP  {f.name}: not a name --verify knows", file=sys.stderr)
             continue
         # Keysight's windows leave out BRS's data-phase tail, i.e. dsp = 100 %.
         _, text = _build_mask(
             500_000, int(m.group(2)) * 1_000_000, m.group(1), 0.75, 0.875, 1.0
         )
         ok = same(_tokens(f.read_text()), _tokens(text))
+        compared += 1
         failed += not ok
         print(f"{'OK  ' if ok else 'DIFF'}  {f.name}")
+    if not compared:
+        print(f"no Keysight mask files found in {directory}", file=sys.stderr)
+        return 1
     return 1 if failed else 0
 
 

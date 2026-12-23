@@ -382,6 +382,32 @@ def test_verify_compares_with_the_files_of_a_directory(
     assert capsys.readouterr().out == f"DIFF  {name}\n"
 
 
+@pytest.mark.parametrize(
+    "name", ["CAN-FD(X) 500k-2Mbps.msk", "CAN-FD(L-H) 500k-2.5Mbps.msk"]
+)
+def test_verify_fails_when_no_file_of_the_pattern_is_compared(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    (tmp_path / name).write_text("anything")
+    assert verify(str(tmp_path)) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert f"SKIP  {name}: not a name --verify knows" in captured.err
+    assert "no Keysight mask files found" in captured.err
+
+
+def test_verify_skips_an_unknown_name_beside_one_compared(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    name, mask = _build_mask(500_000, 4_000_000, "L-H", 0.75, 0.875, 1.0)
+    (tmp_path / name).write_bytes(mask.encode("ascii"))
+    (tmp_path / "CAN-FD(X) 500k-2Mbps.msk").write_text("anything")
+    assert verify(str(tmp_path)) == 0
+    captured = capsys.readouterr()
+    assert captured.out == f"OK    {name}\n"
+    assert "SKIP  CAN-FD(X) 500k-2Mbps.msk" in captured.err
+
+
 def test_poll_samples_each_interval_until_the_time_is_up(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
