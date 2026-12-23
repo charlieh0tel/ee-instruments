@@ -228,6 +228,9 @@ hardware)
   do: hp_436a's sensor cal factors, hp_8560e's flatness correction,
   keysight_mso's setups and masks.
 - HP 34970A.
+- ci: when the `audit-ignores` job fails, pillow has a fixed release:
+  `uv lock --upgrade-package pillow`, then drop `--ignore-vuln
+  GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.
 
 ## Bench
 
