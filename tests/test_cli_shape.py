@@ -19,6 +19,7 @@ import pytest
 import ee_instruments
 from ee_instruments import (
     analog_discovery_3,
+    counter_cli,
     function_generator_cli,
     keysight_33500b,
     keysight_mso,
@@ -115,6 +116,10 @@ OSCILLOSCOPES: dict[str, tuple[Sequence[int], bool]] = {
 
 # The multimeters' commands.
 MULTIMETERS = ("hp_34401a", "keithley_2015")
+
+# The counters' commands, each with the channels `--channel` chooses
+# among, none where there is one.
+COUNTERS: dict[str, Sequence[int]] = {"hp_5334": ()}
 
 # The signal generators' commands.
 SIGNAL_GENERATORS = ("hp_8662a", "rs_smb100a")
@@ -282,3 +287,18 @@ def test_a_signal_generator_has_exactly_the_core_verbs(
     signal_generator_cli.add_verbs(expected, never_opened)
     for verb in signal_generator_cli.VERBS:
         assert signature(found[verb]) == signature(expected.choices[verb]), verb
+
+
+@pytest.mark.parametrize("command", sorted(COUNTERS))
+def test_a_counter_has_the_core_read(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = verb_parsers(parser_of(command, monkeypatch))[counter_cli.VERB]
+    expected = counter_cli.add_read(
+        argparse.ArgumentParser().add_subparsers(),
+        summary="",
+        timeout_help="",
+        channels=COUNTERS[command],
+    )
+    core = signature(expected)
+    assert signature(found)[: len(core)] == core
