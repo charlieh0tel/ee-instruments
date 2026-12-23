@@ -24,6 +24,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import TypedDict
 
+from ee_instruments import csv_comments
+
 CSS = (Path(__file__).parent / "report.css").read_text()
 
 FONTS = (
@@ -50,7 +52,7 @@ def esc(s: object) -> str:
 
 def load_rows(path: str) -> list[RunRow]:
     with open(path, newline="") as f:
-        rows = list(csv.DictReader(f))
+        rows = list(csv.DictReader(csv_comments.uncommented(f)))
     out: list[RunRow] = [
         {
             "wall_s": float(r["wall_s"]),
