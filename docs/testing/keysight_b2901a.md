@@ -91,6 +91,9 @@ reference's, B2910-90030, edition 8.
 - What the SMU does with the output on at a level and limit outside its
   DC envelope, such as 20 V at a 3 A limit.
 - The timeout of a long sweep.
+- `sweep()`'s `ARM:SOURce AINT` and `ARM:COUNt 1`, of both actions: that
+  the SMU takes them, and a sweep after `set_triggering()` with an arm
+  count above 1.
 - A list sweep with the sweep's direction DOWN: whether the list heeds
   it (the reference does not say).
 - `NPLC_RANGE` at 50 Hz.
