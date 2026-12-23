@@ -15,7 +15,10 @@ before the first line after them.  The phase rises as input 2 gains time on
 input 1 (SIGN; docs/testing/tiny_pfa.md has the evidence).
 
 A power cycle sets decimation back to 2; `log` sets every setting it depends
-on each time it opens the port.
+on each time it opens the port.  When the port is lost `log` opens it again
+and goes on, if the unit there is the one it began with, by the port's USB
+serial number and the firmware's version (`Identity`); another ends the log
+(`AnotherUnit`), with nothing sent to it but `version`.
 """
 
 import argparse
@@ -85,6 +88,10 @@ class BadLine(ValueError):
     """A log line that is not a phase and a channel tag."""
 
 
+class AnotherUnit(RuntimeError):
+    """The unit at the port is not the one a log began with."""
+
+
 class Port(Protocol):
     """What TinyPfa uses of a serial.Serial."""
 
@@ -95,6 +102,15 @@ class Port(Protocol):
     def readline(self, size: int = ..., /) -> bytes: ...
 
     def close(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class Identity:
+    """Which unit is at a port: the port's USB serial number, if it has
+    one, and the firmware's version."""
+
+    usb_serial: str | None
+    version: str
 
 
 @dataclass(frozen=True)
@@ -312,6 +328,11 @@ def usb_serial(path: str) -> str | None:
     return None
 
 
+def identity(pfa: TinyPfa, path: str) -> Identity:
+    """The unit at the port `path`, which `pfa` has open."""
+    return Identity(usb_serial=usb_serial(path), version=pfa.version())
+
+
 def write_header(
     out: TextIO, *, path: str, version: str, info: str, settings: dict[str, str]
 ) -> None:
@@ -437,15 +458,24 @@ def _status(args: argparse.Namespace) -> None:
             print(f"{name}: {value}")
 
 
-def _open_configured(args: argparse.Namespace, *, start: bool) -> TinyPfa:
+def _open_configured(
+    args: argparse.Namespace, *, start: bool, unit: Identity | None = None
+) -> TinyPfa:
+    """Open the port and set what a log depends on.  With `unit`, raises
+    AnotherUnit, before anything is set, unless the unit there is that
+    one."""
     pfa = TinyPfa.open(args.port)
     try:
+        if unit is not None and (found := identity(pfa, args.port)) != unit:
+            raise AnotherUnit(
+                f"{args.port}: now {found}, where the log began with {unit}"
+            )
         pfa.configure(
             tau_s=args.tau, decimation=args.decimation, frequency_hz=args.frequency
         )
         if start:
             pfa.start_log()
-    except (TinyPfaError, serial.SerialException):
+    except BaseException:
         pfa.close()
         raise
     return pfa
@@ -457,7 +487,10 @@ def _log(args: argparse.Namespace) -> None:
     clock = LineClock(args.tau)
     with path.open("x", newline="") as out:
         pfa = _open_configured(args, start=False)
+        # The port is lost, and `pfa` closed.
+        lost = False
         try:
+            unit = identity(pfa, args.port)
             begin(pfa, out, path=args.port)
             writer = csv.DictWriter(out, COLUMNS)
             writer.writeheader()
@@ -468,24 +501,29 @@ def _log(args: argparse.Namespace) -> None:
                 except serial.SerialException as error:
                     logger.warning("port lost: %s; reopening", error)
                     pfa.close()
+                    lost = True
                     clock.resume()
-                    pfa = _reopen(args)
+                    pfa = _reopen(args, unit)
+                    lost = False
         except KeyboardInterrupt:
             logger.info("interrupted")
         finally:
-            try:
-                pfa.stop_log()
-            except (TinyPfaError, serial.SerialException) as error:
-                logger.error("log not turned off: %s; run log-off", error)
-            pfa.close()
+            if not lost:
+                try:
+                    pfa.stop_log()
+                except (TinyPfaError, serial.SerialException) as error:
+                    logger.error("log not turned off: %s; run log-off", error)
+                pfa.close()
 
 
-def _reopen(args: argparse.Namespace) -> TinyPfa:
-    """Open and configure the port, retrying until it comes back."""
+def _reopen(args: argparse.Namespace, unit: Identity) -> TinyPfa:
+    """Open and configure the port, retrying until it comes back.  Raises
+    AnotherUnit, with nothing set, if what comes back is not `unit`: the
+    log is of one unit."""
     while True:
         time.sleep(REOPEN_DELAY_S)
         try:
-            return _open_configured(args, start=True)
+            return _open_configured(args, start=True, unit=unit)
         except (TinyPfaError, serial.SerialException) as error:
             logger.warning("reopen failed: %s", error)
 
