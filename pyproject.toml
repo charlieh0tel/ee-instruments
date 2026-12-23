@@ -30,7 +30,7 @@ dependencies = [
 # rf_sensors/runs/, and phase_noise.plot() (matplotlib alone).
 plot = ["matplotlib", "pandas", "pyarrow"]
 # tiny_pfa analyze: ADEV and MDEV, and its plots.  allantools 2024.6 also
-# installs pytest, numpydoc and Sphinx.
+# installs pytest and, outside uv.lock ([tool.uv]), numpydoc and Sphinx.
 adev = ["allantools>=2024.6", "matplotlib"]
 
 [project.scripts]
@@ -90,3 +90,8 @@ strict = true
 files = ["src", "tests", "bench", ".claude/skills"]
 # pyvisa-py and others ship no type hints.
 ignore_missing_imports = true
+
+[tool.uv]
+# allantools 2024.6 declares numpydoc, which brings Sphinx and docutils;
+# it imports none of them.  Left out of uv.lock.
+exclude-dependencies = ["numpydoc"]
