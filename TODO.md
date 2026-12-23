@@ -25,9 +25,6 @@ hardware)
 
 ### 3. Measurement validity: wrong or lost data, with no sign
 
-- hp_8753a `cal-restore` (2391): the 8753A answers serial number 0, so
-  the model and serial check is the model's only: the serial number is
-  in the EEPROM, which no query reads.
 - keysight_mso `Preamble.volts()` (`keysight_mso.py:489-497`): the
   hole and clipped codes of `:WAVeform:DATA` are scaled as volts, with
   nothing to mark them.  The mask counters are three queries of a
@@ -117,3 +114,12 @@ hardware)
 - firmware_update: `--usb`, the write from a drive (a 33512B finds and
   reads the drive); the calibration unlock.
 - keysight_mso: `acquire`.
+- tic_setup: the counter's input impedances set first, before the scope
+  measures the lines.
+- keysight_b2901a: the transient of section 2 above, with a scope; how
+  long a sweep and `MEASure?` take at 120 PLC.
+- keysight_mso: `wgen_arb()`'s level order, and the waveform generator's
+  range of levels.
+- hp_8560e: `AT AUTO;` then `RL`, from a manual attenuation.
+- hp_4263b: after `measure()`'s `TRIG:SOUR INT`, that the display
+  updates and `*OPC?` answers while it measures.
