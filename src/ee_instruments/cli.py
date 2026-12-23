@@ -26,7 +26,7 @@ import sys
 from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
-from typing import Protocol, TypeVar
+from typing import Protocol, TypeVar, runtime_checkable
 
 import pyvisa
 
@@ -63,7 +63,10 @@ def choices(enum: type[M]) -> dict[str, M]:
     return {member.name.lower(): member for member in enum}
 
 
+@runtime_checkable
 class Identified(Protocol):
+    """An instrument with an identity query."""
+
     def identity(self) -> str: ...
 
 
@@ -208,7 +211,7 @@ def print_errors(instrument: MessageInstrument, args: argparse.Namespace) -> Non
         print(error)
 
 
-def _describe(error: BaseException) -> str:
+def describe(error: BaseException) -> str:
     """The error's message, or its type's name if it has none, and its
     cause's, if that says something more."""
     text = str(error) or type(error).__name__
@@ -234,5 +237,5 @@ def run(main: Callable[[], int] | None = None) -> int:
     except REPORTED as error:
         if isinstance(error, UNREPORTED) or os.environ.get(TRACEBACK_VARIABLE):
             raise
-        print(f"{command}: {_describe(error)}", file=sys.stderr)
+        print(f"{command}: {describe(error)}", file=sys.stderr)
         return FAILED
