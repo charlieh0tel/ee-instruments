@@ -629,7 +629,8 @@ trigger window is derived, what was verified on the scope) and
   - `measure-phase-noise FILE --carrier HZ` presets, measures the carrier's
     single-sideband noise from 100 Hz to 1 MHz of offset, presets again
     (also after a failure or Ctrl-C) and writes the run
-    as JSON (`phase_noise_file`); it prints each spur's offset and level in
+    as JSON (`phase_noise_file`), to a file not there already (refused
+    before the analyzer is opened); it prints each spur's offset and level in
     dBc; `--integrate LOW_HZ HIGH_HZ` prints the
     noise/carrier ratio, the jitter and the residual FM between two offsets,
     with the spurs there and without;
