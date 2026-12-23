@@ -2034,7 +2034,7 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
     def set_limit_table(self, segments: Sequence[LimitSegment]) -> None:
         """Replace the active channel's limit table; no segments empty
         it.  The segments the table has are counted and deleted first;
-        nothing read afterwards shows a segment left behind.  Raises
+        nothing read afterward shows a segment left behind.  Raises
         ValueError outside the analyzer's limits, before anything is
         sent."""
         self.check_limit_table(segments)
