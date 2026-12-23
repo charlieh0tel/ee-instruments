@@ -81,6 +81,8 @@ to check is in `docs/testing/<module>.md`.
   errors opening cleared, then those since
 - **config** -- the site's settings file, below: each instrument's address,
   default calibration file and fixture
+- **counter_cli** -- the counters' core verb, `read`, which each one's
+  command adds by `add_read()`, and a reading printed
 - **danl** -- a `SpectrumAnalyzer`'s displayed average noise level, its
   input terminated, by its noise marker on a grid of frequencies
 - **danl_file** -- a displayed average noise level measurement as a JSON
@@ -413,6 +415,15 @@ firmware, the board numbering and the timeouts.
 
 ### Counters
 
+A counter's command has this verb (counter_cli):
+
+| Verb | Options |
+|---|---|
+| `read` | `--channel N` where the counter has more than one (default the first); `--count N` (default 1); `--timeout S` (for each reading or for all, as the command's help says; default the model's).  Prints each reading on a line, in the function's units |
+
+How a counter is configured, and what its `status` reads, are each
+command's own.
+
 - **tic_setup** -- sets a 53230A or 53132A up for a 1 PPS time interval
   from channel 1 to channel 2, each trigger level at the midpoint of its
   edge as a Keysight scope measures it (or at levels given), then reads
@@ -423,7 +434,9 @@ firmware, the board numbering and the timeouts.
   --model 53132A --impedance 50,1M --reference external`
 - **hp_5334** -- an HP 5334A or 5334B (`--model`, by default the 5334A):
   `identify`, `status`, `errors`, `initialize`, `restart`, `hold`,
-  `configure FUNCTION`, `read`, `levels`, `peaks`, `store`, `recall`.
+  `configure FUNCTION`, `levels`, `peaks`, `store`, `recall` and `read`
+  above, the next readings, `overflow` for an overflow, `--timeout` for
+  each.
   Every run opens the counter with a device clear, which keeps the front
   panel's setup but aborts the measurement in progress and zeroes a
   totalize count.  1 PPS from input A to input B, 50 ohm, 1 V:

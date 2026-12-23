@@ -101,7 +101,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Self
 
-from ee_instruments import cli
+from ee_instruments import cli, counter_cli
 from ee_instruments.cli import (
     ON_OFF,
     add_resource_argument,
@@ -1007,10 +1007,10 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser("initialize", help="the power-on state (IN)")
     verb.set_defaults(act=_initialize)
     _add_configure(verbs)
-    verb = verbs.add_parser("read", help="print readings, one a line")
-    verb.add_argument("--count", type=int, default=1, metavar="N")
-    verb.add_argument(
-        "--timeout", type=si_number, metavar="S", help="for each reading (default 10)"
+    verb = counter_cli.add_read(
+        verbs,
+        summary="print the next readings, one a line; overflow for an overflow",
+        timeout_help=f"for each reading (default {HP5334A.TIMEOUT_S:g})",
     )
     verb.set_defaults(act=_read)
     verb = verbs.add_parser("restart", help="start a new measurement (RE)")
