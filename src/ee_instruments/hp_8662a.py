@@ -9,7 +9,8 @@ default `DEFAULT_MODEL`, 8663A) says which it is.  Its verbs are the signal gene
 core verbs (signal_generator_cli), with `set` turning the output on at
 `--level`; it has no identify, errors or status: neither model answers
 an identity query, keeps an error queue or reads its settings back.
-Opening turns the output off, so every verb but `set` leaves it off.
+Opening sends nothing, so every verb but `set`, `output` and `preset`
+leaves the output as it is.
 
 Neither reads its settings back (the 8663A's status message aside), so
 nothing set here is verified.
@@ -18,10 +19,12 @@ A `Connection`: there is no error report to read and nothing to wait for.
 Program codes are sent as bytes, each message ended by a line feed and
 nothing more.  The level's code (AP) also turns the output on, so
 `set_power()` keeps the level for `set_output(True)` while the output is off
-and sends it at once while it is on.  The output's state cannot be read, so
-opening turns it off (AO); `set_output(True)` before a level is set raises
-`ValueError`.  `reset()` is a device clear; closing returns the generator to
-its front panel (`local()`).
+and sends it at once while it is on.  Opening sends nothing, and the
+output's state cannot be read: it is taken as off until `set_output(True)`,
+so a level set before that is kept, whatever the output is.
+`set_output(True)` before a level is set raises `ValueError`.  `reset()` is
+a device clear; closing returns the generator to its front panel
+(`local()`).
 
 The level limits are the data sheet's (8662A +13 to -139.9 dBm, 8663A +16 to
 -129.9 dBm).  AP carries the level to 0.1 dB, the generators' resolution:
@@ -68,13 +71,14 @@ class HP8662A(Connection, SignalGenerator):
         # it is on.
         self._power_dBm: float | None = None
         self._first_ap_quirk = True
-        # AP was sent since the last AO: the output is on.
+        # AP was sent since the last AO or opening: the output is on.
         self._on = False
 
     def open(self) -> Self:
+        """Nothing is sent: the output stays as it is, and is taken as
+        off."""
         super().open()
-        with self._closed_on_failure():
-            self.set_output(False)
+        self._on = False
         return self
 
     def close(self) -> None:
@@ -193,8 +197,7 @@ def _generator(args: argparse.Namespace) -> HP8662A:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="An HP 8662A or 8663A signal generator, by HP-IB program"
-        " codes.  Opening it turns the output off.",
+        description="An HP 8662A or 8663A signal generator, by HP-IB program codes.",
         epilog=SI_EPILOG,
     )
     cli.add_config_argument(parser)
