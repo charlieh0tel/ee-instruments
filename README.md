@@ -756,6 +756,15 @@ trigger window is derived, what was verified on the scope) and
     day do not stop it; the
     readings carry the analyzer's serial number, and a dump holding
     another is refused
+  - `report-flatness TABLE` writes a report of a table as a PDF beside
+    it, `_report.pdf` in place of `_table.csv` (`--out FILE` for another
+    place), over no file and without the analyzer: the figures in words,
+    the error less the error at 300 MHz by frequency, its half above zero
+    marked as the analyzer reading low and its half below as reading
+    high, the splitter ratio by frequency, and the table.  Everything in
+    it is from the table; the day is the one in the table's name.  It
+    needs the plot extra (`uv sync --extra plot`):
+    `uv run hp_8560e report-flatness cal_backups/8560E_SN3517A01898_20261222_flatness_table.csv`
   - `measure-splitter-arm FILE --siggen NAME --sensor FILE` is one pass
     for a splitter table: it steps the generator over the same 88
     frequencies and writes the level the sensor on a 436A reads,

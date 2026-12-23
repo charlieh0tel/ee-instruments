@@ -72,8 +72,10 @@ the level at the input, the analyzer's reading, the error, the error less
 the error at 300 MHz, the old and the new DAC word.  `parse_readings()`
 reads back the serial number, the frequency, the meter's and the analyzer's
 readings of a table or a readings file, so the reduction can be done again
-from them and a dump.  `reduce()` refuses a dump whose serial number (at
-0xFF1000, ASCII, `dump_serial()`) is not the readings'.  The diff
+from them and a dump; `parse_table()` reads back a table's points, to
+0.001 dB, which `hp_8560e_flatness_report` draws.  `reduce()` refuses a
+dump whose serial number (at 0xFF1000, ASCII, `dump_serial()`) is not the
+readings'.  The diff
 (`diff_csv()`) is a row for each byte that changed: its address, the old
 byte and the new.
 """
@@ -766,6 +768,29 @@ def parse_readings(text: str) -> tuple[str, list[Reading]]:
     number."""
     serial_number, rows = _serial_rows(text, READING_COLUMNS)
     return serial_number, [_reading(row) for row in rows]
+
+
+def parse_table(text: str) -> tuple[str, list[Point]]:
+    """The analyzer's serial number and the points of a table, as
+    table_csv() writes it.  Raises ValueError as parse_readings() does, for
+    a file without TABLE_COLUMNS."""
+    serial_number, rows = _serial_rows(text, TABLE_COLUMNS)
+    return serial_number, [
+        Point(
+            reading=_reading(row),
+            cal_factor=CalFactor(
+                percent=float(row["cal_factor_percent"]),
+                source=row["cal_factor_source"],
+            ),
+            splitter_dB=float(row["splitter_dB"]),
+            input_dBm=float(row["input_dBm"]),
+            error_dB=float(row["error_dB"]),
+            relative_error_dB=float(row["relative_error_dB"]),
+            old_dac=int(row["old_dac"]),
+            new_dac=int(row["new_dac"]),
+        )
+        for row in rows
+    ]
 
 
 def _serial_rows(text: str, columns: Sequence[str]) -> tuple[str, list[dict[str, str]]]:
