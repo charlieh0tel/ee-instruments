@@ -24,6 +24,9 @@ CI also type-checks with mypy (configured in `pyproject.toml`):
 uv run mypy
 ```
 
+CI's `commit-msg` job runs shellcheck on `.githooks/commit-msg`, and the
+hook on the message, author and committer of every commit of the history.
+
 The package's documentation is its docstrings, which CI builds with
 [pdoc](https://pdoc.dev) and publishes from main to
 <https://charlieh0tel.github.io/ee-instruments/>.  To build it here:

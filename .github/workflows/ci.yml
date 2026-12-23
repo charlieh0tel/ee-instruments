@@ -79,3 +79,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: rhysd/actionlint@v1.7.12
+
+  # shellcheck on the commit-msg hook, then the hook on the history: every
+  # commit's message, author and committer.
+  commit-msg:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: shellcheck .githooks/commit-msg
+      - run: |
+          git log --format=%B > "$RUNNER_TEMP/messages"
+          sh .githooks/commit-msg --messages "$RUNNER_TEMP/messages"
+      - run: |
+          git log --format='%an <%ae>%n%cn <%ce>' > "$RUNNER_TEMP/identities"
+          sh .githooks/commit-msg --identities "$RUNNER_TEMP/identities"
