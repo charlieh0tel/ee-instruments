@@ -323,11 +323,22 @@ def test_smb100a_fm_off_sets_the_state_and_reads_nothing_back() -> None:
     assert resource.written[sent:] == [":FM:STAT OFF", "*OPC?", "SYST:ERR?"]
 
 
-def test_hp_8663a_status_is_the_ms_message(hp: FakeHp) -> None:
-    hp.message = "13,000,0"
-    siggen = HP8663A(FakeManager(hp), RESOURCE).open()
-    assert siggen.status() == "13,000,0"
-    assert hp.codes == ["MS\n"]
+@pytest.mark.parametrize(
+    "cls, message",
+    [
+        # Entry error 43, external reference (13), special function 85.
+        (HP8662A, "43,13,85,00,00,00,00,00,00,00,00,00,10"),
+        (HP8663A, "13,000,0"),
+    ],
+)
+def test_hp_8662a_status_is_the_ms_message(
+    hp: FakeHp, cls: type[HP8662A], message: str
+) -> None:
+    hp.message = message + "\r\n"
+    with opened(cls, hp) as siggen:
+        assert siggen.status() == message
+        assert hp.codes == ["MS\n"]
+        assert hp.events == []
 
 
 def test_hp_8663a_fm_clears_a_latched_error_sets_and_checks(hp: FakeHp) -> None:
@@ -572,6 +583,39 @@ def test_smb100a_cli_fm_off(monkeypatch: pytest.MonkeyPatch) -> None:
         "*OPC?",
         "SYST:ERR?",
     ]
+
+
+@pytest.mark.parametrize(
+    "model, message",
+    [
+        (["--model", "8662A"], "00,00,00,00,00,00,00,00,00,00,00,00,00"),
+        ([], "13,000,0"),
+    ],
+)
+def test_hp_8662a_cli_status_prints_the_message_and_sets_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    hp: FakeHp,
+    model: list[str],
+    message: str,
+) -> None:
+    hp.message = message
+    hp_cli(monkeypatch, hp, *model, "status")
+    assert capsys.readouterr().out == f"status message: {message}\n"
+    assert hp.codes == ["MS\n"]
+    assert hp.events == ["local", "close"]
+
+
+def test_hp_8662a_cli_status_with_no_answer_raises_and_closes(
+    monkeypatch: pytest.MonkeyPatch, hp: FakeHp
+) -> None:
+    def write_only(message: bytes) -> int:
+        return FakeResource.write_raw(hp, message)
+
+    hp.write_raw = write_only  # type: ignore[method-assign]
+    with pytest.raises(TimeoutError):
+        hp_cli(monkeypatch, hp, "status")
+    assert hp.events[-2:] == ["local", "close"]
 
 
 def test_hp_8662a_cli_output_off(monkeypatch: pytest.MonkeyPatch, hp: FakeHp) -> None:

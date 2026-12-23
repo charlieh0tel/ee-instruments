@@ -85,9 +85,9 @@ LACKING = {
     # a run before set.
     # Of the function generators' core verbs, it has set and output.
     "analog_discovery_3": frozenset({"errors", "status"}),
-    # HP-IB program codes: no identity query, no error queue, no settings
-    # read back.
-    "hp_8662a": frozenset({"identify", "errors", "status"}),
+    # HP-IB program codes: no identity query, no error queue.  status
+    # prints its status message.
+    "hp_8662a": frozenset({"identify", "errors"}),
     # Its web pages: no model or serial number to identify it by, no
     # error queue.  status prints its firmware revision.
     "e5810a": frozenset({"identify", "errors"}),

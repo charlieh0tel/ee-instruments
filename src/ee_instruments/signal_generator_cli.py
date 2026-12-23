@@ -24,7 +24,8 @@ output on, and `output on` is refused: set turns it on.
 driver.  `fm --off` turns FM off, and takes neither.  `preset` is the
 generator's preset, output off.
 
-`status` is no core verb: the HP 8662A and 8663A read no settings back.
+`status` is no core verb: the HP 8662A and 8663A read no settings back,
+and theirs prints a status message.
 """
 
 import argparse

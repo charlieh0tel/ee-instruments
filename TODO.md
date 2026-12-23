@@ -88,7 +88,6 @@ hardware)
   - keithley_2015's own verbs, one PR: distortion, fundamental, and
     `status` printing the distortion settings (it now refuses the
     distortion function).
-  - Signal generators: the 8663A's status message (MS) has no verb.
 - hp_4263b `verify-standard`: a known resistor across frequencies and
   ranges against its DC value.
 - Calibrations and fixtures saved and loaded as hp_8753a and hp_4263b

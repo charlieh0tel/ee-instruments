@@ -1,21 +1,20 @@
 """HP 8662A and 8663A synthesized signal generators, by HP-IB program codes.
 
-    hp_8662a [--config FILE] [--resource RESOURCE] [--model MODEL]
-        set|output|fm|preset ...
+    hp_8662a [--config FILE] [--resource RESOURCE] [--model MODEL] status
+    hp_8662a ... set|output|fm|preset ...
 
 The command's generator is `--resource`, by default the settings'
 (ee_instruments.config, table `hp_8662a`), and `--model` (`MODELS`, by
-default `DEFAULT_MODEL`, 8663A) says which it is.  Its verbs are the signal generators'
-core verbs (signal_generator_cli), with `set` turning the output on at
-`--level`; it has no identify, errors or status: neither model answers
-an identity query, keeps an error queue or reads its settings back.
+default `DEFAULT_MODEL`, 8663A) says which it is.  `status` prints the
+STATUS key message (`status()`), which reading clears of an entry error;
+the rest are the signal generators' core verbs (signal_generator_cli),
+with `set` turning the output on at `--level`.  It has no identify or
+errors: neither model answers an identity query or keeps an error queue.
 Opening sends nothing, so every verb but `set`, `output` and `preset`
-leaves the output as it is.
-`fm --off` is all modulation off on the 8662A (M0) and FM alone off on
-the 8663A (FMFO).
+leaves the output as it is.  `fm --off` is all modulation off on the
+8662A (M0) and FM alone off on the 8663A (FMFO).
 
-Neither reads its settings back (the 8663A's status message aside), so
-nothing set here is verified.
+Neither reads its settings back, so nothing set here is verified.
 
 A `Connection`: there is no error report to read and nothing to wait for.
 Program codes are sent as bytes, each message ended by a line feed and
@@ -126,6 +125,16 @@ class HP8662A(Connection, SignalGenerator):
         if self._on:
             self.set_output(True)
 
+    def status(self) -> str:
+        """Returns the STATUS key message (program code MS).  The 8662A's
+        is thirteen two-digit codes, comma separated: the entry error, the
+        hardware error, eleven special function codes and the external
+        modulation level, 10 low and 20 high (manual 08662-90069, "Sending
+        Data Messages"; the codes, "Status").  The 8663A's is "SS,HHH,M".
+        Reading it clears an entry error."""
+        self._write_string("MS\n")
+        return self.read()
+
     def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
         """
         Frequency modulates from the internal 400 Hz or 1 kHz source.
@@ -165,11 +174,6 @@ class HP8663A(HP8662A):
     POWER_RANGE_DBM = (-129.9, 16.0)
     # The internal modulation oscillator's rates, Hz (data sheet).
     INTERNAL_FM_RATE_RANGE_HZ = (10.0, 99.9e3)
-
-    def status(self) -> str:
-        """Returns the STATUS key message, "SS,HHH,M" (program code MS)."""
-        self._write_string("MS\n")
-        return self.read()
 
     def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
         """
@@ -217,6 +221,11 @@ def _generator(args: argparse.Namespace) -> HP8662A:
     )
 
 
+def _status(args: argparse.Namespace) -> None:
+    with _generator(args) as generator:
+        print(f"status message: {generator.status()}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="An HP 8662A or 8663A signal generator, by HP-IB program codes.",
@@ -226,6 +235,8 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     parser.add_argument("--model", choices=sorted(MODELS), default=DEFAULT_MODEL)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("status", help="print the STATUS key message")
+    verb.set_defaults(run=_status)
     signal_generator_cli.add_verbs(verbs, _generator, set_starts=True)
     args = parser.parse_args(arguments(argv))
     args.run(args)
