@@ -243,9 +243,75 @@ def test_record_skips_a_bad_line_and_writes_a_gap_row(
     )
     # The bad line counts as missing with the five lost.
     assert [r["missing"] for r in rows if r["missing"]] == ["6"]
+    # The gap row is where the five are missing: after line 19's row,
+    # before line 25's, and at its time.
+    at = next(i for i, r in enumerate(rows) if r["missing"])
+    assert rows[at - 1]["phase_s"] == repr(4.6e-8 + 19 * 1e-12)
+    assert rows[at + 1]["phase_s"] == repr(4.6e-8 + 25 * 1e-12)
+    assert rows[at]["monotonic_s"] == rows[at + 1]["monotonic_s"] == "2.500000"
+    # Every reading is in the file once, in order.
+    phases = [float(r["phase_s"]) for r in rows if r["channel"]]
+    assert phases == sorted(phases)
+    assert len(set(phases)) == len(phases)
     assert len([r for r in rows if r["channel"]]) == len(sent) - 1
     assert "not a log line: 'garbage'" in caplog.text
     assert "gap: 6 lines missing" in caplog.text
+
+
+def _log_lines(sent: list[int]) -> bytes:
+    return "".join(f"{4.6e-8 + i * 1e-12!r} ChA\r\n" for i in sent).encode()
+
+
+def test_record_writes_a_late_batch_in_order_with_no_gap_row() -> None:
+    # Lines 10-14 held up 0.4 s, then delivered together.
+    times = (
+        [i * TAU_S for i in range(10)] + [1.4] * 5 + [i * TAU_S for i in range(15, 40)]
+    )
+    rows = _record(
+        FakePort(REPLIES, pending=_log_lines(list(range(40)))), times, lines=40
+    )
+    assert not any(r["missing"] for r in rows)
+    assert [float(r["phase_s"]) for r in rows] == [
+        4.6e-8 + i * 1e-12 for i in range(40)
+    ]
+
+
+def test_record_writes_the_lines_kept_back_when_it_stops(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Lines 10-14 lost, and the log stopped 0.5 s after, within the hold.
+    sent = [i for i in range(30) if not 10 <= i < 15]
+    rows = _record(
+        FakePort(REPLIES, pending=_log_lines(sent)),
+        [i * TAU_S for i in sent],
+        lines=15,
+    )
+    assert len(rows) == 15
+    assert not any(r["missing"] for r in rows)
+    assert "not yet a gap when the log stopped" in caplog.text
+
+
+def test_record_writes_the_lines_kept_back_when_the_port_is_lost() -> None:
+    sent = [i for i in range(20) if not 10 <= i < 15]
+
+    class Lost(FakePort):
+        def readline(self, size: int = -1, /) -> bytes:
+            if not self.buffer:
+                raise OSError("port lost")
+            return super().readline(size)
+
+    out = io.StringIO()
+    writer = csv.DictWriter(out, tiny_pfa.COLUMNS)
+    ticks = iter([0.0, *(i * TAU_S for i in sent)])
+    with pytest.raises(OSError, match="port lost"):
+        tiny_pfa.record(
+            TinyPfa(Lost(REPLIES, pending=_log_lines(sent))),
+            writer,
+            out,
+            LineClock(TAU_S),
+            now=lambda: next(ticks),
+        )
+    assert len(out.getvalue().splitlines()) == len(sent)
 
 
 def test_write_header_records_firmware_and_settings() -> None:

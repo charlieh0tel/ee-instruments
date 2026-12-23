@@ -10,7 +10,8 @@ argument, `tau`, `decimation`, `log` and `mode` print their usage and a
 `log unwrapped` then `log usb` streams one line per tau, the unwrapped phase
 in seconds and a channel tag: `4.609060585498809e-08 ChA`.  The line carries
 no sequence number and no device time, so `LineClock` finds missing lines
-from the host's monotonic clock.  The phase rises as input 2 gains time on
+from the host's monotonic clock; a log's gap row, which says how many, is
+before the first line after them.  The phase rises as input 2 gains time on
 input 1 (SIGN; docs/testing/tiny_pfa.md has the evidence).
 
 A power cycle sets decimation back to 2; `log` sets every setting it depends
@@ -224,7 +225,9 @@ class LineClock:
     The device sends a line every tau.  The count of lines received is
     compared with the time since a baseline: a deficit over GAP_LINES that
     lasts HOLD_S is a gap of that many lines, and starts a new baseline.  The
-    hold lets the USB link deliver a late batch without a false gap.  An
+    hold lets the USB link deliver a late batch without a false gap; while
+    it lasts the clock is `holding`, and the lines that come are after the
+    gap, if it is one.  An
     excess over GAP_LINES (the host's and the device's clocks drifting apart,
     one line a day or so) only starts a new baseline.
     """
@@ -247,6 +250,12 @@ class LineClock:
         """The port was reopened: the next line's gap is the time since the
         last line."""
         self._resumed = True
+
+    @property
+    def holding(self) -> bool:
+        """Whether a deficit is being held: the lines since it appeared
+        are after a gap, if it lasts."""
+        return self._over_since_s is not None
 
     def line(self, now_s: float) -> int:
         """A line arrived at now_s; the number of lines missing before it."""
@@ -343,43 +352,71 @@ def record(
     max_lines: int | None = None,
 ) -> None:
     """Write pfa's log lines to writer, flushing out after each, until
-    max_lines are written (forever if None).  A line that is not a reading
-    is reported on stderr and skipped; the clock then counts it missing."""
+    max_lines are taken (forever if None).  A line that is not a reading
+    is reported on stderr and skipped; the clock then counts it missing.
+
+    A gap row goes where the lines are missing, before the first line
+    after them, with that line's times: the lines that come while the
+    clock holds a deficit are kept back, at most HOLD_S of them, and
+    written after the gap row if the deficit lasts, or as they are if it
+    does not.  Lines kept back when this ends, however it does, are
+    written with no gap row, and that is logged."""
     written = 0
     quiet_since_s = now()
-    for line in pfa.lines():
-        now_s = now()
-        if line is None:
-            if now_s - quiet_since_s >= LINE_TIMEOUT_S:
-                logger.warning("no log line for %.0f s", now_s - quiet_since_s)
-                quiet_since_s = now_s
-            continue
-        quiet_since_s = now_s
-        try:
-            reading = parse_line(line)
-        except BadLine as error:
-            logger.warning("%s", error)
-            continue
-        utc = _utc(utc_now())
-        monotonic_s = f"{now_s:.6f}"
-        missing = clock.line(now_s)
-        if missing:
-            logger.warning("gap: %d lines missing before %s", missing, utc)
-            writer.writerow(
-                {"utc": utc, "monotonic_s": monotonic_s, "missing": missing}
-            )
-        writer.writerow(
-            {
-                "utc": utc,
-                "monotonic_s": monotonic_s,
+    # The rows of the lines since the clock began to hold a deficit.
+    held: list[dict[str, object]] = []
+
+    def write(rows: list[dict[str, object]]) -> None:
+        writer.writerows(rows)
+        out.flush()
+
+    try:
+        for line in pfa.lines():
+            now_s = now()
+            if line is None:
+                if now_s - quiet_since_s >= LINE_TIMEOUT_S:
+                    logger.warning("no log line for %.0f s", now_s - quiet_since_s)
+                    quiet_since_s = now_s
+                continue
+            quiet_since_s = now_s
+            try:
+                reading = parse_line(line)
+            except BadLine as error:
+                logger.warning("%s", error)
+                continue
+            row: dict[str, object] = {
+                "utc": _utc(utc_now()),
+                "monotonic_s": f"{now_s:.6f}",
                 "channel": reading.channel,
                 "phase_s": repr(reading.phase_s),
             }
-        )
-        out.flush()
-        written += 1
-        if max_lines is not None and written >= max_lines:
-            return
+            missing = clock.line(now_s)
+            if missing:
+                after = held[0] if held else row
+                logger.warning("gap: %d lines missing before %s", missing, after["utc"])
+                gap = {
+                    "utc": after["utc"],
+                    "monotonic_s": after["monotonic_s"],
+                    "missing": missing,
+                }
+                write([gap, *held, row])
+                held.clear()
+            elif clock.holding:
+                held.append(row)
+            else:
+                write([*held, row])
+                held.clear()
+            written += 1
+            if max_lines is not None and written >= max_lines:
+                return
+    finally:
+        if held:
+            logger.warning(
+                "fewer lines than expected before %s, not yet a gap when the"
+                " log stopped: no gap row written",
+                held[0]["utc"],
+            )
+            write(held)
 
 
 def _identify(args: argparse.Namespace) -> None:
