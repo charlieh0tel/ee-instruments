@@ -130,6 +130,15 @@ def test_reading_is_fourteen_bytes_parsed() -> None:
         b"PKD-1234E+02\r\n",
         b"PKD-1234E-02\n\r",
         b"PKD-12x4E-02\r\n",
+        b"PKD1_234E-02\r\n",
+        b"PKD nan E-02\r\n",
+        b"PKD  infE-02\r\n",
+        b"PKD1e+02E-02\r\n",
+        b"PKD-12.4E-02\r\n",
+        b"PKD 123 E-02\r\n",
+        b"PKD01234E-02\r\n",
+        b"PKD-1234E-_2\r\n",
+        b"PKD-1234E- 2\r\n",
         b"PKD-1234E-0x\r\n",
         b"XKD-1234E-02\r\n",
         b"PXD-1234E-02\r\n",
@@ -204,6 +213,31 @@ def test_a_settled_reading_that_is_not_valid_dbm_raises(
         pytest.raises(InvalidReading),
     ):
         pm.read_with_settling_dBm()
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        # The same digits in watts, and in dBm at another power of ten.
+        b"PKA-1235E-02\r\n",
+        b"PKD-1235E-03\r\n",
+    ],
+)
+def test_two_readings_of_other_modes_or_exponents_are_not_settled(
+    first: bytes, sleeps: list[float]
+) -> None:
+    settled = b"PKD-1235E-02\r\n"
+    meter = Meter(first, settled, settled)
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        assert pm.read_with_settling_dBm() == pytest.approx(-12.35)
+    assert meter.written_raw == [b"9D+V"] * 3
+
+
+@pytest.mark.parametrize("sign", [b" ", b"+", b"-"])
+def test_a_mantissa_has_a_sign_or_a_space(sign: bytes) -> None:
+    reading = parse_message(b"PKD" + sign + b"1234E-02\r\n")
+    assert reading.mantissa == (-1234.0 if sign == b"-" else 1234.0)
+    assert reading.exponent == -2.0
 
 
 def test_a_reading_not_valid_on_the_way_to_settling_is_passed_over(
