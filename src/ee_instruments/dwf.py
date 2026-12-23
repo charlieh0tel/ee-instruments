@@ -7,8 +7,9 @@ function returns 1 if it succeeds and 0 if not, and then
 FDwfGetLastError and FDwfGetLastErrorMsg say why.  A string comes back
 in a buffer of 32 characters (512 for the error message).  An `index` is
 of the list FDwfEnum last built, zero based; a `handle` is an open
-device's.  The ctypes types the library takes are given explicitly: a
-float as a C double, a DwfState as an unsigned char.
+device's.  No function's `argtypes` are set: a `float` is passed as a C
+double (`_argument()`) and an `int` as ctypes passes one, a C int; a
+DwfState is read into an unsigned char.
 
 An instrument's functions are called by name with `apply()` (each `int`
 passed as a C int, each `float` as a C double; an unsigned int or a byte
