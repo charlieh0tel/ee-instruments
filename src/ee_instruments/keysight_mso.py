@@ -8,6 +8,9 @@ complaint.  The getters read what the scope has.  A setup (`ChannelSetup`,
 `Timebase`, `EdgeTrigger`, `GlitchTrigger`, `CanFdBus`) raises `ValueError`
 when made with values the scope would not take.
 
+`wgen_arb()` is the one setter that reads first: the waveform generator's
+low level, for the order its levels go in.
+
 What starts or stops an acquisition, starts a mask test or switches the
 waveform generator's output is written without `*OPC?`, which may not answer
 until an acquisition ends: over USB a query left waiting wedges the scope.
@@ -879,6 +882,16 @@ WGEN_INTERPOLATE = Parameter(header=":WGEN:ARBitrary:INTerpolate", codec=BOOL)
 WGEN_POINTS = Parameter(header=":WGEN:ARBitrary:DATA:ATTRibute:POINts", codec=INT)
 
 
+def wgen_level_commands(*, low: float, high: float, present_low: float) -> list[str]:
+    """The waveform generator's levels in the order that never sends one
+    across the other: the low before the high when it is below the low the
+    generator has, else the high before the low.  The scope refuses a
+    level across the other (-222) and leaves levels that are neither
+    those it had nor those sent."""
+    commands = [WGEN_LOW_V.command(low), WGEN_HIGH_V.command(high)]
+    return commands if low < present_low else commands[::-1]
+
+
 class KeysightMSO(ScpiInstrument):
     # pyvisa's 2 s default is tight for slow replies (a screenshot while a
     # mask test runs), and over USB a timed-out query leaves the scope's USB
@@ -1328,6 +1341,9 @@ class KeysightMSO(ScpiInstrument):
     ) -> None:
         """Play values (each -1..1, mapped onto low..high volts) on the built-in
         waveform generator, repeating at frequency, into a high-Z load.
+        The output is off while the waveform and the levels are sent, and
+        stays off if any is refused.  The levels go in the order
+        wgen_level_commands() gives for the low level read just before.
         wgen_points() is how many points the scope took.  Raises ValueError,
         before anything is sent, for values out of range, none, or more
         than WGEN_MAX_POINTS."""
@@ -1340,6 +1356,7 @@ class KeysightMSO(ScpiInstrument):
             )
         if not low < high:
             raise ValueError(f"low {low} V is not below high {high} V")
+        self._switch_wgen(False)
         self.set(
             ":WGEN:FUNCtion ARBitrary",
             # Ramp between points, not a staircase: a held step near a
@@ -1348,9 +1365,10 @@ class KeysightMSO(ScpiInstrument):
             ":WGEN:ARBitrary:DATA " + ",".join(f"{v:g}" for v in values),
             WGEN_FREQUENCY_HZ.command(frequency),
             ":WGEN:OUTPut:LOAD ONEMeg",
-            WGEN_HIGH_V.command(high),
-            WGEN_LOW_V.command(low),
         )
+        # Read after the function and the load, which may change it.
+        present_low = self.get(WGEN_LOW_V)
+        self.set(*wgen_level_commands(low=low, high=high, present_low=present_low))
         self._switch_wgen(True)
 
     def wgen_off(self) -> None:

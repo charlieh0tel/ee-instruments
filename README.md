@@ -570,7 +570,9 @@ anything is sent.
   files, or with `--resource` loads the mask and runs the test
 - **canfd_frame_gen** -- plays valid CAN FD frames (optionally with a
   fault, slow edges, or several senders) on the scope's waveform
-  generator, for testing without a bus
+  generator, for testing without a bus; the generator's output is off
+  while the frame and its levels are sent, and stays off if the scope
+  refuses any
 - **canfd_trigger_check** -- measures the bus's BRS widths, suggests the
   eye test's trigger window and checks that every trigger lands on a BRS
   bit (`segments`, `analyze`, `suggest`).  `segments` does a Default

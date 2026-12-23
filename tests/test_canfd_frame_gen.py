@@ -327,9 +327,11 @@ def test_a_dip_without_a_rate_switch_sits_in_the_same_bit() -> None:
 
 @pytest.fixture
 def scope(monkeypatch: pytest.MonkeyPatch) -> FakeScope:
-    """A scope the command opens, its mask test off."""
+    """A scope the command opens, its mask test off, its generator at the
+    scope's 0.5 Vpp sine."""
     resource = FakeScope()
     resource.answers[":MTESt:ENABle?"] = "0"
+    resource.answers[":WGEN:VOLTage:LOW?"] = "-2.5E-01"
     manager = FakeManager(resource)
     monkeypatch.setattr("pyvisa.ResourceManager", lambda _: manager)
     return resource

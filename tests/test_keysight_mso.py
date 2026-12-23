@@ -190,30 +190,76 @@ def test_wgen_values_out_of_range_raise_before_sending() -> None:
     assert resource.written == []
 
 
-def test_wgen_arb_sets_the_waveform_then_switches_the_output() -> None:
+WGEN_LOW_QUERY = ":WGEN:VOLTage:LOW?"
+
+
+@pytest.mark.parametrize(
+    ("present_low", "low", "high", "levels"),
+    [
+        # Down, the new low below the present one: the low first.
+        ("+0.0E+00", -2.0, -1.0, [":WGEN:VOLTage:LOW -2.0", ":WGEN:VOLTage:HIGH -1.0"]),
+        # Up: the high first.
+        ("+0.0E+00", 2.0, 3.0, [":WGEN:VOLTage:HIGH 3.0", ":WGEN:VOLTage:LOW 2.0"]),
+        # The same low: the high first.
+        ("+0.0E+00", 0.0, 1.0, [":WGEN:VOLTage:HIGH 1.0", ":WGEN:VOLTage:LOW 0.0"]),
+    ],
+)
+def test_wgen_arb_sends_the_levels_in_the_order_that_never_crosses(
+    present_low: str, low: float, high: float, levels: list[str]
+) -> None:
     scope, resource = opened()
-    scope.wgen_arb([0.0, 1.0, -0.5], frequency=2083.3333333, low=-2.0, high=0.0)
+    resource.answers[WGEN_LOW_QUERY] = present_low
+    scope.wgen_arb([0.0, 1.0, -0.5], frequency=2083.3333333, low=low, high=high)
     assert resource.written == [
+        # Off before anything else, not waited for.
+        ":WGEN:OUTPut OFF",
+        "SYST:ERR?",
         ":WGEN:FUNCtion ARBitrary",
         ":WGEN:ARBitrary:INTerpolate ON",
         ":WGEN:ARBitrary:DATA 0,1,-0.5",
         ":WGEN:FREQuency 2083.3333333",
         ":WGEN:OUTPut:LOAD ONEMeg",
-        ":WGEN:VOLTage:HIGH 0.0",
-        ":WGEN:VOLTage:LOW -2.0",
         *SET_QUERIES,
-        # The output is not waited for.
+        # The low the generator has, after the function and the load.
+        WGEN_LOW_QUERY,
+        *levels,
+        *SET_QUERIES,
         ":WGEN:OUTPut ON",
         "SYST:ERR?",
     ]
 
 
-def test_wgen_arb_raises_on_refused_points() -> None:
+@pytest.mark.parametrize(
+    ("present_low", "first"), [(0.5, "LOW"), (0.0, "HIGH"), (-1.0, "HIGH")]
+)
+def test_wgen_level_commands_order(present_low: float, first: str) -> None:
+    commands = keysight_mso.wgen_level_commands(
+        low=0.0, high=1.0, present_low=present_low
+    )
+    assert sorted(commands) == [":WGEN:VOLTage:HIGH 1.0", ":WGEN:VOLTage:LOW 0.0"]
+    assert commands[0].startswith(f":WGEN:VOLTage:{first} ")
+
+
+@pytest.mark.parametrize(
+    "refused", [":WGEN:ARBitrary:DATA", ":WGEN:VOLTage:HIGH", ":WGEN:VOLTage:LOW"]
+)
+def test_wgen_arb_refused_leaves_the_output_off(refused: str) -> None:
+    scope, resource = opened()
+    resource.answers[WGEN_LOW_QUERY] = "+0.0E+00"
+    resource.refused.add(refused)
+    with pytest.raises(ScpiError, match="settings refused"):
+        scope.wgen_arb([0.0, 1.0], frequency=1e3, low=0.0, high=2.0)
+    assert resource.written[0] == ":WGEN:OUTPut OFF"
+    assert ":WGEN:OUTPut ON" not in resource.written
+    assert resource.answers[":WGEN:OUTPut?"] == "0"
+
+
+def test_wgen_arb_sends_no_level_when_the_waveform_is_refused() -> None:
     scope, resource = opened()
     resource.refused.add(":WGEN:ARBitrary:DATA")
     with pytest.raises(ScpiError, match="settings refused"):
         scope.wgen_arb([0.0, 1.0], frequency=1e3, low=0.0, high=2.0)
-    assert ":WGEN:OUTPut ON" not in resource.written
+    assert not any(w.startswith(":WGEN:VOLTage") for w in resource.written)
 
 
 def test_wgen_off_writes_and_checks_the_error_queue() -> None:
