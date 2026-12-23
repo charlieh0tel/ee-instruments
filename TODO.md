@@ -36,8 +36,6 @@ hardware)
   offset on a live output passes through a waveform outside both
   (documented, to avoid -221).  Rounding admits a pulse under 16 ns
   (86-90).
-- hp_8753a `define_kit()` (`hp_8753a.py:1209`, 2194-2199): `SAVEUSEK`
-  goes in the same unchecked batch as the definition.  Needs hardware.
 
 ### 3. Measurement validity: wrong or lost data, with no sign
 

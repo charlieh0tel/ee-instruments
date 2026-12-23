@@ -130,6 +130,8 @@ manual's valid characters (p. 11-11) do not include.
   one, which is first selected (p. 5-28, step 1), then as the example on
   p. 11-25 goes on: MODI1, each standard by DEFS, its type and its
   values, FIXE for a load, COAX, STDD, then LABK, KITD and SAVEUSEK.
+  SAVEUSEK is sent only once the errors are read after KITD and there
+  are none.
   The example itself starts from the user kit (CALKUSED, after a
   preset) and assigns every class (SPECS11A and the rest, LABES11A);
   here the classes stay the built-in kit's.  A kit file's standards are
@@ -1177,9 +1179,10 @@ def _label(mnemonic: str, label: str) -> str:
 
 
 def kit_commands(kit: Kit) -> list[str]:
-    """What defines a kit as the user kit: the built-in kit it modifies
-    selected (p. 5-28), each standard's type and values, the kit's
-    label, then the kit saved (p. 11-25).  Each standard is said to be
+    """What defines a kit: the built-in kit it modifies selected
+    (p. 5-28), each standard's type and values, the kit's label, then
+    KITD (p. 11-25).  SAVE_USER_KIT, which makes it the user kit, is
+    define_kit()'s to send.  Each standard is said to be
     coaxial, and a load fixed, as the example's are; classes are not
     sent, and stay the base kit's.  Raises
     ValueError for a base that is not a CalKit, a standard number, a
@@ -1218,7 +1221,7 @@ def kit_commands(kit: Kit) -> list[str]:
         if standard.label is not None:
             sent.append(_label(LABEL_STANDARD, standard.label))
         sent.append(STANDARD_DONE)
-    return [*sent, _label(LABEL_KIT, kit.label), KIT_DONE, SAVE_USER_KIT]
+    return [*sent, _label(LABEL_KIT, kit.label), KIT_DONE]
 
 
 # Calibrations: p. 5-15 to 5-26, 11-20 to 11-23 and appendix A, "CAL-error
@@ -2223,10 +2226,14 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         return self._selected(KITS)
 
     def define_kit(self, kit: Kit) -> None:
-        """Define the user kit from a built-in one (kit_commands()) and
-        select it.  Raises ValueError, before anything is sent, for what
-        the analyzer does not take."""
+        """Define the user kit from a built-in one (kit_commands()), save
+        it and select it.  The definition's errors are read before
+        SAVE_USER_KIT is sent: a definition that left an error is not
+        saved over the user kit.  Raises ValueError, before anything is
+        sent, for what the analyzer does not take, and InstrumentError
+        for an error the definition or the save left."""
         self.set(*kit_commands(kit))
+        self.set(SAVE_USER_KIT)
         self.select_kit(CalKit.USER)
 
     # Calibrations.

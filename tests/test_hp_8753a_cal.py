@@ -41,7 +41,7 @@ from ee_instruments.scpi import InstrumentError, SettingsMismatch
 # The commands' instruments are at the example settings' resources.
 pytestmark = pytest.mark.usefixtures("site_settings")
 
-# What KIT is sent as.
+# What KIT's definition is sent as.
 KIT_COMMANDS = [
     "CALKN50",
     "MODI1",
@@ -70,7 +70,6 @@ KIT_COMMANDS = [
     "STDD",
     'LABK"MYKIT"',
     "KITD",
-    "SAVEUSEK",
 ]
 # A standard the analyzer takes.
 STANDARD = Standard(
@@ -91,7 +90,7 @@ def kit(
     return Kit(label=name, base=base, standards={number: standard})
 
 
-def test_kit_commands_modify_the_base_kit_and_save_the_user_kit() -> None:
+def test_kit_commands_modify_the_base_kit_and_end_at_kit_done() -> None:
     assert kit_commands(parse(KIT)) == KIT_COMMANDS
 
 
@@ -117,8 +116,8 @@ def test_kit_commands_give_each_standard_its_type(
 
 
 def test_kit_commands_say_a_load_is_fixed_and_each_standard_coaxial() -> None:
-    assert kit_commands(kit(type=StandardType.LOAD))[-6:-3] == ["FIXE", "COAX", "STDD"]
-    assert kit_commands(kit(type=StandardType.SHORT))[-5:-3] == ["COAX", "STDD"]
+    assert kit_commands(kit(type=StandardType.LOAD))[-5:-2] == ["FIXE", "COAX", "STDD"]
+    assert kit_commands(kit(type=StandardType.SHORT))[-4:-2] == ["COAX", "STDD"]
     assert "FIXE" not in kit_commands(kit(type=StandardType.SHORT))
 
 
@@ -180,7 +179,7 @@ def test_a_kit_at_its_limits_is_taken() -> None:
         capacitance=(-10000.0, 0.0, 0.0, 0.0),
         label="TEN CHARS.",
     )
-    assert kit_commands(limits)[4:-3] == [
+    assert kit_commands(limits)[4:-2] == [
         "C0 -10000.0",
         "C1 0.0",
         "C2 0.0",
@@ -230,6 +229,9 @@ def test_define_kit_sends_the_kit_then_selects_the_user_kit() -> None:
     assert sent(resource, since) == [
         *(f"{command};" for command in KIT_COMMANDS),
         *CHECKED,
+        # Only after the definition's errors are read.
+        "SAVEUSEK;",
+        *CHECKED,
         "CALKUSED;",
         *CHECKED,
         "CALKUSED?;",
@@ -244,11 +246,24 @@ def test_a_kit_the_analyzer_would_not_take_is_not_sent() -> None:
     assert sent(resource, since) == []
 
 
-def test_a_kit_the_analyzer_refuses_raises() -> None:
+@pytest.mark.parametrize("refused", ["MODI1", "STDTOPEN", "KITD"])
+def test_a_definition_the_analyzer_refuses_is_not_saved(refused: str) -> None:
     vna, resource = analyzer()
-    resource.unknown.add("SAVEUSEK")
+    resource.unknown.add(refused)
+    since = len(resource.written)
     with pytest.raises(InstrumentError, match="SYNTAX ERROR"):
         vna.define_kit(parse(KIT))
+    assert "SAVEUSEK;" not in sent(resource, since)
+    assert "CALKUSED;" not in sent(resource, since)
+
+
+def test_a_save_the_analyzer_refuses_raises() -> None:
+    vna, resource = analyzer()
+    resource.unknown.add("SAVEUSEK")
+    since = len(resource.written)
+    with pytest.raises(InstrumentError, match="SYNTAX ERROR"):
+        vna.define_kit(parse(KIT))
+    assert "CALKUSED;" not in sent(resource, since)
 
 
 def test_cli_cal_kit_defines_the_kit_of_a_file(
