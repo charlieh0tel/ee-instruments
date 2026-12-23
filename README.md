@@ -99,7 +99,8 @@ to check is in `docs/testing/<module>.md`.
 - **hpgl** -- draws an instrument's HP-GL plot as SVG
 - **hp_33120a** -- HP 33120A function / arbitrary waveform generator, by SCPI;
   command `hp_33120a`
-- **hp_34401a** -- HP 34401A and Keysight 34461A multimeters, by SCPI
+- **hp_34401a** -- HP 34401A and Keysight 34461A multimeters, by SCPI;
+  command `hp_34401a`
 - **hp_8560e** -- HP 8560E spectrum analyzer, by its own commands; command
   `hp_8560e`
 - **hp_8560e_flatness** -- the 8560E's flatness table in its configuration
@@ -488,6 +489,22 @@ is sent.
   `errors` and the verbs above, `--channel 1|2`:
   `uv run keysight_33500b set sine --channel 2 --load 50 --frequency 1M
   --amplitude 1`, then `uv run keysight_33500b output on --channel 2`
+
+### Multimeters
+
+A multimeter's command has these verbs (multimeter_cli):
+
+| Verb | Options |
+|---|---|
+| `read` | `--count N` (default 1); `--timeout S` (for all the readings; default the model's).  Sets the triggering, immediate, one trigger of N readings at the meter's automatic delay, then prints each reading on a line, in the function's units |
+| `status` | none: the function, its range and auto range, its NPLC (where it has one) or aperture (frequency, period), autozero, the input terminals and the triggering, read back |
+
+A count past the model's limit is refused by its driver before anything
+is sent.
+
+- **hp_34401a** -- an HP 34401A or Keysight 34461A: `identify`, `errors`
+  and the verbs above:
+  `uv run hp_34401a read --count 10`
 
 ### Phase analyzer
 

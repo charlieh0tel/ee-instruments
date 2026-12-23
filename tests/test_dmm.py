@@ -1,9 +1,12 @@
 from collections.abc import Callable
+from types import ModuleType
 from typing import Any, TypeVar
 
 import pytest
+import pyvisa
 from fake_scpi import FakeManager, FakeResource
 
+from ee_instruments import hp_34401a
 from ee_instruments.dmm import (
     Dmm,
     Function,
@@ -697,3 +700,85 @@ def test_hp_34401a_refuses_to_initiate_more_readings_than_the_model_stores(
     with pytest.raises(ValueError, match=f"{readings} readings"):
         dmm.initiate()
     assert ":INIT" not in resource.written[sent:]
+
+
+def command(
+    monkeypatch: pytest.MonkeyPatch,
+    module: ModuleType,
+    *argv: str,
+    answers: dict[str, str] | None = None,
+) -> FakeResource:
+    """Run a meter's command on a fake meter; the meter, closed after."""
+    resource = FakeResource(echo=short_forms)
+    resource.answers.update(answers or {})
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert module.main(["--resource", RESOURCE, *argv]) == 0
+    assert resource.closed
+    return resource
+
+
+def test_hp_34401a_cli_identify(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = command(monkeypatch, hp_34401a, "identify")
+    assert capsys.readouterr().out == resource.idn + "\n"
+
+
+def test_hp_34401a_cli_errors(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command(monkeypatch, hp_34401a, "errors")
+    assert capsys.readouterr().out == ""
+
+
+def test_hp_34401a_cli_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = command(
+        monkeypatch,
+        hp_34401a,
+        "read",
+        "--count",
+        "2",
+        answers={":READ?": "+1.0E+00,+2.0E+00"},
+    )
+    assert ":SAMP:COUN 2" in resource.written
+    assert capsys.readouterr().out.splitlines() == ["1.0", "2.0"]
+
+
+def test_hp_34401a_cli_status(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command(
+        monkeypatch,
+        hp_34401a,
+        "status",
+        answers={
+            ":SENS:FUNC?": '"RES"',
+            ":SENS:RES:RANG?": "+1.00000000E+03",
+            ":SENS:RES:RANG:AUTO?": "0",
+            ":SENS:RES:NPLC?": "+1.00000000E+01",
+            ":SENS:ZERO:AUTO?": "1",
+            ":ROUT:TERM?": "FRON",
+            ":TRIG:SOUR?": "BUS",
+            ":TRIG:COUN?": "+2.00000000E+00",
+            ":SAMP:COUN?": "+5",
+            ":TRIG:DEL:AUTO?": "0",
+            ":TRIG:DEL?": "+1.00000000E-02",
+        },
+    )
+    assert capsys.readouterr().out.splitlines() == [
+        "function: resistance",
+        "range: 1000 ohm",
+        "auto range: off",
+        "nplc: 10",
+        "autozero: on",
+        "terminals: front",
+        "trigger source: bus",
+        "trigger count: 2",
+        "samples: 5",
+        "auto delay: off",
+        "trigger delay: 0.01 s",
+    ]

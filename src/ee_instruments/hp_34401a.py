@@ -22,12 +22,16 @@ no error and drops the oldest, so `initiate()` refuses them too.
    :start-line: 2
 """
 
+import argparse
+import sys
 from dataclasses import dataclass
 from typing import ClassVar
 
+from ee_instruments import cli, multimeter_cli
 from ee_instruments.dmm import SAMPLE_COUNT, TRIGGER_COUNT, Dmm, Function
 from ee_instruments.idn import parse_idn
 from ee_instruments.scpi import BOOL, Parameter
+from ee_instruments.units import SI_EPILOG, arguments
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "hp_34401a"
@@ -124,3 +128,36 @@ class HP34401A(Dmm):
             # In scientific form on a 34461A: +1.09846000E+05.
             count=int(float(self.query(":CALC:AVER:COUN?"))),
         )
+
+
+def _meter(args: argparse.Namespace) -> HP34401A:
+    """The meter the command names, not opened."""
+    return HP34401A.at(cli.resource(args.resource, args, section=CONFIG_SECTION))
+
+
+def _on_meter(args: argparse.Namespace) -> None:
+    """Open the meter and do the verb's `act` with it."""
+    with _meter(args) as meter:
+        args.act(meter, args)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="An HP 34401A or Keysight 34461A multimeter, by SCPI.",
+        epilog=SI_EPILOG,
+    )
+    cli.add_config_argument(parser)
+    cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print the meter's *IDN? answer")
+    verb.set_defaults(run=_on_meter, act=cli.print_identity)
+    verb = verbs.add_parser("errors", help="print and empty the error queue")
+    verb.set_defaults(run=_on_meter, act=cli.print_errors)
+    multimeter_cli.add_verbs(verbs, _meter)
+    args = parser.parse_args(arguments(argv))
+    args.run(args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))
