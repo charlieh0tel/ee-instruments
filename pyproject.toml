@@ -35,6 +35,7 @@ adev = ["allantools>=2024.6", "matplotlib"]
 
 [project.scripts]
 cal_rf_sensor = "ee_instruments.cli:run"
+check_instruments = "ee_instruments.cli:run"
 check_sensors = "ee_instruments.cli:run"
 e5810a = "ee_instruments.cli:run"
 canfd_eye_test = "ee_instruments.cli:run"

@@ -1,0 +1,530 @@
+"""check_instruments: every instrument is a fake, by its address."""
+
+import errno
+import io
+import tomllib
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, NoReturn
+
+import pytest
+import pyvisa
+import serial
+from conftest import EXAMPLE_SETTINGS
+from fake_dwf import FakeDevice, FakeDwf
+from fake_hp_8560e import Fake8560E
+from fake_labjack_t7 import SERIAL as T7_SERIAL
+from fake_labjack_t7 import FakeT7
+from fake_modbus import LOOPBACK
+from fake_scpi import FakeResource
+from pyvisa.constants import StatusCode
+
+from ee_instruments import (
+    analog_discovery_3,
+    check_instruments,
+    cli,
+    e5810a,
+    hp_436a,
+    hp_8560e,
+    hp_8662a,
+    hp_34401a,
+    keysight_mso,
+    labjack_t7,
+    scpi,
+    tiny_pfa,
+)
+from ee_instruments.check_instruments import (
+    CANFD_EYE_REPORT,
+    KINDS,
+    NO_ADDRESS,
+    NO_IDENTITY,
+    TIMEOUT_S,
+    failure,
+)
+from ee_instruments.config import ConfigError
+from ee_instruments.dwf import Dwf
+from ee_instruments.labjack_t7_modbus import ModbusBackend
+from ee_instruments.units import MS_PER_S
+
+METER = "TCPIP::meter.example::INSTR"
+ANALYZER = "TCPIP::gateway.example::gpib0,18::INSTR"
+SCOPE = "TCPIP::scope.example::5025::SOCKET"
+POWER_METER = "TCPIP::gateway.example::gpib0,13::INSTR"
+GENERATOR = "TCPIP::gateway.example::gpib0,25::INSTR"
+GATEWAY = "gateway.example"
+METER_IDN = "HEWLETT-PACKARD,34401A,0,10-5-2"
+SCOPE_IDN = "KEYSIGHT TECHNOLOGIES,MSO-X 4054A,MY00000000,07.50"
+
+
+class Bench:
+    """The resource manager of every VISA name: each of `resources` by its
+    name; any other name is no resource."""
+
+    def __init__(self) -> None:
+        self.resources: dict[str, object] = {}
+        # What open_resource raises for a name, in place of opening it.
+        self.raises: dict[str, Exception] = {}
+        # Each name opened, in order.
+        self.opened: list[str] = []
+
+    def open_resource(self, resource_name: str, **kwargs: Any) -> object:
+        self.opened.append(resource_name)
+        if resource_name in self.raises:
+            raise self.raises[resource_name]
+        if resource_name not in self.resources:
+            raise pyvisa.errors.VisaIOError(StatusCode.error_resource_not_found)
+        return self.resources[resource_name]
+
+
+@pytest.fixture
+def bench(monkeypatch: pytest.MonkeyPatch) -> Bench:
+    found = Bench()
+    monkeypatch.setattr(scpi, "resource_manager", lambda resource_name: found)
+    monkeypatch.setattr(keysight_mso, "OPEN_RETRY_S", 0)
+    return found
+
+
+def settings(tmp_path: Path, text: str) -> list[str]:
+    """The options naming a settings file of `text`."""
+    path = tmp_path / "instruments.toml"
+    path.write_text(text, encoding="utf-8")
+    return ["--config", str(path)]
+
+
+def table(name: str, key: str, value: str) -> str:
+    return f'[{name}]\n{key} = "{value}"\n'
+
+
+def lines(capsys: pytest.CaptureFixture[str]) -> list[list[str]]:
+    """Each line printed, as its columns: the table, the address, the
+    text."""
+    return [line.split(maxsplit=2) for line in capsys.readouterr().out.splitlines()]
+
+
+def test_every_table_of_the_example_settings_has_a_driver() -> None:
+    assert set(tomllib.loads(EXAMPLE_SETTINGS.read_text(encoding="utf-8"))) == set(
+        KINDS
+    )
+
+
+def test_every_instrument_answers(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    meter, analyzer, scope = FakeResource(METER_IDN), Fake8560E(), FakeResource()
+    scope.idn = SCOPE_IDN
+    bench.resources = {METER: meter, ANALYZER: analyzer, SCOPE: scope}
+    text = (
+        table(hp_34401a.CONFIG_SECTION, "resource", METER)
+        + table(hp_8560e.CONFIG_SECTION, "resource", ANALYZER)
+        + table(keysight_mso.CONFIG_SECTION, "resource", SCOPE)
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    out, err = capsys.readouterr()
+    assert out.splitlines() == [
+        f"hp_34401a     {METER}              {METER_IDN}",
+        f"hp_8560e      {ANALYZER}  {analyzer.idn}",
+        f"keysight_mso  {SCOPE}       {SCOPE_IDN}",
+    ]
+    assert err == ""
+    assert bench.opened == [METER, ANALYZER, SCOPE]
+    assert meter.closed and analyzer.closed and scope.closed
+
+
+def test_a_driver_has_the_checks_timeout_and_the_scope_its_own(
+    bench: Bench, tmp_path: Path
+) -> None:
+    meter, scope = FakeResource(), FakeResource()
+    bench.resources = {METER: meter, SCOPE: scope}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", METER) + table(
+        CANFD_EYE_REPORT, "resource", SCOPE
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert meter.timeout == TIMEOUT_S * MS_PER_S
+    assert scope.timeout == keysight_mso.KeysightMSO.TIMEOUT_S * MS_PER_S
+    assert hp_34401a.HP34401A.TIMEOUT_S != TIMEOUT_S
+
+
+def test_the_scope_is_sent_its_identity_query_alone(
+    bench: Bench, tmp_path: Path
+) -> None:
+    scope = FakeResource()
+    bench.resources = {SCOPE: scope}
+    text = table(keysight_mso.CONFIG_SECTION, "resource", SCOPE)
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert scope.written == ["*IDN?"]
+    assert scope.clears == 0
+
+
+def test_one_that_times_out_fails_and_the_rest_are_checked(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    meter, scope = FakeResource(), FakeResource()
+    meter.silent = {"*IDN?"}
+    bench.resources = {METER: meter, SCOPE: scope}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", METER) + table(
+        keysight_mso.CONFIG_SECTION, "resource", SCOPE
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    out, err = capsys.readouterr()
+    first, second = (line.split(maxsplit=2) for line in out.splitlines())
+    assert first == ["hp_34401a", METER, f"timeout: {METER}: *IDN?: {METER}"]
+    assert second == ["keysight_mso", SCOPE, scope.idn]
+    assert err == "1 of 2 did not answer\n"
+    assert meter.closed
+
+
+def test_one_that_does_not_answer_its_opening_times_out(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    meter = FakeResource()
+    meter.silent = {"SYST:ERR?"}
+    bench.resources = {METER: meter}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", METER)
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    assert lines(capsys) == [
+        ["hp_34401a", METER, f"timeout: {METER}: SYST:ERR?: {METER}"]
+    ]
+    assert "*IDN?" not in meter.written
+    assert meter.closed
+
+
+def test_a_driver_with_no_identity_query_is_opened_and_does_not_fail(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    power_meter, generator = FakeResource(), FakeResource()
+    bench.resources = {POWER_METER: power_meter, GENERATOR: generator}
+    text = table(hp_436a.CONFIG_SECTION, "resource", POWER_METER) + table(
+        hp_8662a.CONFIG_SECTION, "resource", GENERATOR
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert lines(capsys) == [
+        ["hp_436a", POWER_METER, NO_IDENTITY],
+        ["hp_8662a", GENERATOR, NO_IDENTITY],
+    ]
+    # Nothing is asked of either, and the generator is sent nothing.
+    assert power_meter.written == generator.written == []
+    assert power_meter.written_raw == generator.written_raw == []
+    assert (power_meter.clears, generator.clears) == (1, 0)
+    assert power_meter.closed and generator.closed
+
+
+def test_only_the_tables_named_are_contacted(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench.resources = {METER: FakeResource(), SCOPE: FakeResource()}
+    text = (
+        table(hp_34401a.CONFIG_SECTION, "resource", METER)
+        + table(hp_8560e.CONFIG_SECTION, "resource", ANALYZER)
+        + table(keysight_mso.CONFIG_SECTION, "resource", SCOPE)
+    )
+    options = settings(tmp_path, text)
+    named = [keysight_mso.CONFIG_SECTION, hp_34401a.CONFIG_SECTION]
+    assert check_instruments.main([*options, *named, named[0]]) == 0
+    assert [line[0] for line in lines(capsys)] == named
+    assert bench.opened == [SCOPE, METER]
+
+
+def test_a_table_named_that_the_file_lacks_is_refused_before_any_is_opened(
+    bench: Bench, tmp_path: Path
+) -> None:
+    bench.resources = {METER: FakeResource()}
+    options = settings(tmp_path, table(hp_34401a.CONFIG_SECTION, "resource", METER))
+    named = [hp_34401a.CONFIG_SECTION, hp_8560e.CONFIG_SECTION]
+    with pytest.raises(ConfigError, match=r"no \[hp_8560e\] in "):
+        check_instruments.main([*options, *named])
+    assert bench.opened == []
+
+
+def test_a_settings_file_named_that_is_not_there_is_refused(
+    bench: Bench, tmp_path: Path
+) -> None:
+    missing = tmp_path / "missing.toml"
+    with pytest.raises(ConfigError, match="no such file"):
+        check_instruments.main(["--config", str(missing)])
+    assert bench.opened == []
+
+
+@pytest.mark.parametrize("text", ["", None])
+def test_settings_with_no_table_check_nothing(
+    text: str | None,
+    bench: Bench,
+    tmp_path: Path,
+    xdg_config_home: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An empty file, and no file at the default path."""
+    options = [] if text is None else settings(tmp_path, text)
+    assert check_instruments.main(options) == 0
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err.startswith("no instrument in ")
+    assert bench.opened == []
+
+
+def test_a_name_that_is_no_resource_fails_as_one(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = table(hp_34401a.CONFIG_SECTION, "resource", METER)
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    ((name, shown, said),) = lines(capsys)
+    assert (name, shown) == ("hp_34401a", METER)
+    assert said.startswith("no such resource: ")
+
+
+def test_a_connection_refused_fails_as_refused(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """As pyvisa-py raises it for a socket: a bare Exception, while
+    handling the socket's error."""
+
+    refused = Exception("could not connect: [Errno 111] Connection refused")
+    refused.__context__ = ConnectionRefusedError(
+        errno.ECONNREFUSED, "Connection refused"
+    )
+    bench.raises = {SCOPE: refused}
+    text = table(keysight_mso.CONFIG_SECTION, "resource", SCOPE)
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    assert lines(capsys) == [
+        [
+            "keysight_mso",
+            SCOPE,
+            "refused: could not connect: [Errno 111] Connection refused",
+        ]
+    ]
+
+
+def test_a_fault_of_the_program_is_not_a_failure_of_the_instrument(
+    bench: Bench, tmp_path: Path
+) -> None:
+    bench.raises = {METER: KeyError("a bug")}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", METER)
+    with pytest.raises(KeyError):
+        check_instruments.main(settings(tmp_path, text))
+
+
+def test_failure_names_the_kind_by_the_first_error_that_is_one() -> None:
+    assert failure(TimeoutError("late")) == "timeout: late"
+    visa_timeout = pyvisa.errors.VisaIOError(StatusCode.error_timeout)
+    assert failure(visa_timeout).startswith("timeout: ")
+    assert failure(FileNotFoundError(errno.ENOENT, "No such file")).startswith(
+        "no such resource: "
+    )
+    assert failure(ValueError("odd")) == "failed: odd"
+    # An error that is its own cause's cause ends the chain.
+    first, second = ValueError("first"), ValueError("second")
+    first.__cause__, second.__cause__ = second, first
+    assert failure(first) == "failed: first: second"
+
+
+def test_a_table_no_driver_is_named_for_fails(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = table("hp_8650e", "resource", ANALYZER)
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    assert lines(capsys) == [
+        ["hp_8650e", NO_ADDRESS, "failed: no driver is named hp_8650e"]
+    ]
+    assert bench.opened == []
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ('[hp_34401a]\nfixture = "0001"\n', "failed: no [hp_34401a] resource in "),
+        ("[hp_34401a]\nresource = 22\n", "failed: "),
+        ("hp_34401a = 22\n", "failed: "),
+    ],
+)
+def test_a_table_without_its_address_fails(
+    text: str,
+    said: str,
+    bench: Bench,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    ((name, shown, found),) = lines(capsys)
+    assert (name, shown) == ("hp_34401a", NO_ADDRESS)
+    assert found.startswith(said)
+    assert bench.opened == []
+
+
+class Pages:
+    """urlopen() for a gateway: `page`, or the error it raises; keeps each
+    (URL, timeout) asked."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.page: str | Exception = "<html></html>"
+        self.requests: list[tuple[str, float]] = []
+        monkeypatch.setattr(urllib.request, "urlopen", self.urlopen)
+
+    def urlopen(self, url: str, timeout: float) -> io.BytesIO:
+        self.requests.append((url, timeout))
+        if isinstance(self.page, Exception):
+            raise self.page
+        return io.BytesIO(self.page.encode(e5810a.ENCODING))
+
+
+def test_a_gateway_is_asked_for_its_status_page_alone(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pages = Pages(monkeypatch)
+    text = table(e5810a.CONFIG_SECTION, "host", GATEWAY)
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert lines(capsys) == [["e5810a", GATEWAY, NO_IDENTITY]]
+    assert pages.requests == [(f"http://{GATEWAY}{e5810a.STATUS_PAGE}", TIMEOUT_S)]
+
+
+def test_a_gateway_that_refuses_fails_as_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pages = Pages(monkeypatch)
+    # urllib keeps the socket's error as the reason.
+    pages.page = urllib.error.URLError("refused")
+    pages.page.__context__ = ConnectionRefusedError(
+        errno.ECONNREFUSED, "Connection refused"
+    )
+    text = table(e5810a.CONFIG_SECTION, "host", GATEWAY)
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    ((_, _, said),) = lines(capsys)
+    assert said.startswith("refused: ")
+
+
+def test_a_serial_port_that_is_not_there_is_no_such_resource(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def absent(path: str, *args: object, **kwargs: object) -> NoReturn:
+        raise serial.SerialException(errno.ENOENT, f"could not open port {path}")
+
+    monkeypatch.setattr(serial, "Serial", absent)
+    text = table(tiny_pfa.CONFIG_SECTION, "port", "/dev/ttyACM9")
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    ((name, shown, said),) = lines(capsys)
+    assert (name, shown) == ("tiny_pfa", "/dev/ttyACM9")
+    assert said.startswith("no such resource: ")
+
+
+def test_a_phase_analyzer_answers_its_version(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class Console:
+        """A tinyPFA's console that answers `version`."""
+
+        def __init__(self) -> None:
+            self.written: list[bytes] = []
+            self.closed = False
+
+        def write(self, data: bytes) -> int:
+            self.written.append(data)
+            return len(data)
+
+        def read_until(self, expected: bytes) -> bytes:
+            if expected == tiny_pfa.PROMPT:
+                return b"tinyPFA_v0.5\r\n" + tiny_pfa.PROMPT
+            return expected
+
+        def close(self) -> None:
+            self.closed = True
+
+    console = Console()
+    monkeypatch.setattr(serial, "Serial", lambda *args, **kwargs: console)
+    text = table(tiny_pfa.CONFIG_SECTION, "port", "/dev/ttyACM1")
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert lines(capsys) == [["tiny_pfa", "/dev/ttyACM1", "tinyPFA_v0.5"]]
+    assert console.written == [b"version\r"]
+    assert console.closed
+
+
+@pytest.fixture
+def t7(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeT7]:
+    """A T7 the driver's backend opens, whatever the host; a broadcast
+    for one fails the test."""
+
+    def never(serial_number: int) -> NoReturn:
+        raise AssertionError("a broadcast")
+
+    with FakeT7() as fake:
+
+        def backend(host: str, *, timeout_s: float) -> ModbusBackend:
+            return ModbusBackend(
+                LOOPBACK,
+                port=fake.port,
+                stream_port=fake.stream_port,
+                timeout_s=timeout_s,
+            )
+
+        monkeypatch.setattr(labjack_t7, "ModbusBackend", backend)
+        monkeypatch.setattr(labjack_t7, "discover", never)
+        yield fake
+
+
+def test_a_t7_at_a_host_answers(
+    t7: FakeT7, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = f'[labjack_t7]\nhost = "t7.example"\nserial = {T7_SERIAL}\n'
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    ((name, shown, said),) = lines(capsys)
+    assert (name, shown) == ("labjack_t7", "t7.example")
+    assert said.startswith(f"LabJack T7-Pro, serial {T7_SERIAL}, ")
+
+
+def test_a_t7_of_another_serial_number_fails(
+    t7: FakeT7, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = f'[labjack_t7]\nhost = "t7.example"\nserial = {T7_SERIAL + 1}\n'
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    ((_, _, said),) = lines(capsys)
+    assert said.startswith("failed: ")
+
+
+def test_a_t7_by_its_serial_number_alone_is_skipped_with_no_broadcast(
+    t7: FakeT7, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = f"[labjack_t7]\nserial = {T7_SERIAL}\n"
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    ((name, shown, said),) = lines(capsys)
+    assert (name, shown) == ("labjack_t7", NO_ADDRESS)
+    assert said.startswith("skipped: no host")
+
+
+def test_an_analog_discovery_is_skipped_and_its_library_not_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def never(cls: type[Dwf]) -> NoReturn:
+        raise AssertionError("libdwf loaded")
+
+    monkeypatch.setattr(Dwf, "load", classmethod(never))
+    text = table(analog_discovery_3.CONFIG_SECTION, "serial", "210415BFB128")
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    ((name, shown, said),) = lines(capsys)
+    assert (name, shown) == ("analog_discovery_3", "210415BFB128")
+    assert said.startswith("skipped: libdwf probes every FTDI device")
+
+
+def test_an_analog_discovery_named_is_opened(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake = FakeDwf()
+    monkeypatch.setattr(Dwf, "load", classmethod(lambda cls: cls(fake)))
+    serial_number = FakeDevice.serial.removeprefix("SN:")
+    name = analog_discovery_3.CONFIG_SECTION
+    options = settings(tmp_path, table(name, "serial", serial_number))
+    assert check_instruments.main([*options, name]) == 0
+    ((_, shown, said),) = lines(capsys)
+    assert shown == serial_number
+    assert said.startswith(f"Analog Discovery 3, serial {serial_number}, ")
+    assert fake.handles == {}

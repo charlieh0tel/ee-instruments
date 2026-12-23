@@ -73,6 +73,8 @@ to check is in `docs/testing/<module>.md`.
 - **calibration_file** -- a network analyzer's saved calibration, as a JSON
   file
 - **calibration_kit** -- a calibration kit definition, read from a TOML file
+- **check_instruments** -- each instrument of the settings opened by its
+  driver and asked for its identity; command `check_instruments`
 - **cli** -- what the command lines share: the `--RESOURCE`, `--host`,
   `--config`, `--calibration`, `--no-calibration` and `--fixture` options,
   `setting()`, the `identify` verb, and the `errors` verb, which prints the
@@ -302,7 +304,8 @@ and scpi and firmware_update, which have no default.  canfd_eye_test and
 canfd_frame_gen have no default either: left out, they do without the
 scope.  tic_setup and canfd_trigger_check take an option for each
 instrument's role (`--scope`, `--counter`); cal_rf_sensor takes its
-instruments from the settings.
+instruments from the settings, and check_instruments every instrument
+there.
 
 An instrument's command has the universal verbs: `identify`; `errors`,
 where the instrument has an error queue; `status`, the settings read
@@ -336,6 +339,27 @@ help says.
   its VISA resource name; `find` submits the page's Find, which may scan
   the bus and so disturb whatever is using it:
   `uv run e5810a list`
+
+### The settings' instruments
+
+- **check_instruments** -- checks that the instruments of the settings
+  are there (`--config FILE`, by default the settings; `TABLE ...`, the
+  tables to check, by default every one).  Each is opened by its driver
+  at the table's address and asked for its identity, as its own
+  `identify` does, with 3 s to answer (`TIMEOUT_S`; the scope keeps its
+  driver's 30 s).  A line each: the table, the address, and the identity
+  or `opened: no identity query` (hp_436a, hp_8662a, e5810a: the driver
+  has none), `skipped: WHY`, or a failure, `timeout:`, `refused:`,
+  `no such resource:` or `failed:` with the error.  It exits 1 if any
+  failed.  Only the addresses in the file are contacted, nothing is
+  scanned or broadcast: `[labjack_t7]` with a serial number and no host
+  is skipped, and `[analog_discovery_3]` is skipped unless named
+  (libdwf probes every FTDI device of the machine).  Nothing is sent
+  but what each driver's opening sends, which for most is a device clear
+  and the error queue read and so emptied, and the identity query; the
+  module's docstring lists it for each table.  A GPIB instrument is left
+  in remote:
+  `uv run check_instruments`, `uv run check_instruments hp_8560e hp_8753a`
 
 ### Any SCPI instrument
 

@@ -91,9 +91,6 @@ hardware)
   do: hp_436a's sensor cal factors, hp_8560e's flatness correction,
   keysight_mso's setups and masks.
 - HP 34970A.
-- A command that checks the instruments in the settings file are present:
-  each configured resource opened and identified, the ones that do not
-  answer listed.
 - ci: when the `audit-ignores` job fails, pillow has a fixed release:
   `uv lock --upgrade-package pillow`, then drop `--ignore-vuln
   GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.
@@ -123,3 +120,5 @@ hardware)
 - hp_8560e: `AT AUTO;` then `RL`, from a manual attenuation.
 - hp_4263b: after `measure()`'s `TRIG:SOUR INT`, that the display
   updates and `*OPC?` answers while it measures.
+- check_instruments: the "Not tried" list of
+  docs/testing/check_instruments.md.

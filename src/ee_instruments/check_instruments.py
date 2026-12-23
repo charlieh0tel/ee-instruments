@@ -1,0 +1,379 @@
+"""Check that the instruments of the site's settings are there.
+
+    check_instruments [--config FILE] [TABLE ...]
+
+Each table of the settings file (ee_instruments.config), or each TABLE
+named, is an instrument: its driver opens it at the table's address and
+asks for its identity, as the instrument's own command does.  A line is
+printed for each: the table, the address, and the identity answered or
+one of
+
+    opened: no identity query    the driver has none; nothing was asked
+    skipped: WHY                 not contacted
+    timeout: ...                 opened, or not, and no answer in time
+    refused: ...                 the connection was refused
+    no such resource: ...        no such host, port or device
+    failed: ...                  anything else, as the driver reports it
+
+The exit status is 1 if any line is one of the last four, else 0.
+`opened: no identity query` on a GPIB instrument behind a gateway says
+only that the gateway took the address.
+
+Only the addresses in the file are contacted: nothing is scanned or
+broadcast.  A table no driver is named for, and a table without its
+address, fail.  A TABLE named that the file lacks is refused before
+anything is opened.
+
+Nothing is sent but what the driver's opening sends, and the identity
+query:
+
+    hp_33120a, hp_34401a, hp_4263b,      a device clear; reads until one
+    hp_53132a, hp_e3631a,                times out, then an abort where the
+    keithley_2015, keysight_33500b,      resource has one and a device clear;
+    keysight_53230a, keysight_b2901a,    `SYST:ERR?` until empty; `*CLS`;
+    rs_smb100a, tiny_gtc                 then `*IDN?`
+    keysight_mso, canfd_eye_report       `*IDN?` alone, at the driver's own
+                                         timeout (below)
+    hp_8753a                             a device clear; `OUTPERRO` until
+                                         empty; `ESR?`; `CLES`; then `IDN?`
+    hp_8560e                             `ID?`; `ERR?`; then `ID?`
+    hp_5334                              a serial poll; `TE` if it shows an
+                                         error; a device clear; a serial
+                                         poll; then `ID`
+    hp_436a                              a device clear; go to local on
+                                         closing; no identity query
+    hp_8662a                             go to local on closing; no
+                                         identity query
+    e5810a                               an HTTP GET of its status page; no
+                                         identity query
+    tiny_pfa                             the port opened; `version`
+    labjack_t7                           Modbus reads of its identity
+                                         registers, and only with a `host`:
+                                         a serial number alone is found by
+                                         a broadcast, so it is skipped
+    analog_discovery_3                   skipped unless named as a TABLE:
+                                         libdwf probes every FTDI device of
+                                         the machine to list its own
+
+A device clear ends a measurement in progress and empties the output
+queue: on a 5334 it zeroes a totalize count, as its `ID` does.  The error
+queue read on opening is emptied.  A GPIB instrument is left in remote,
+as after its own command, but the 436A and the 8662A, which go to local.
+
+Each driver's timeout is TIMEOUT_S, in place of its own, on opening too.
+The scope keeps its driver's: over USB a query of it that times out
+leaves its USB interface dead until the scope is restarted.
+"""
+
+import argparse
+import errno
+import sys
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from enum import Enum
+from typing import cast
+
+import pyvisa
+from pyvisa.constants import StatusCode
+
+from ee_instruments import (
+    analog_discovery_3,
+    cli,
+    e5810a,
+    hp_436a,
+    hp_4263b,
+    hp_5334,
+    hp_8560e,
+    hp_8662a,
+    hp_8753a,
+    hp_33120a,
+    hp_34401a,
+    hp_53132a,
+    hp_e3631a,
+    keithley_2015,
+    keysight_33500b,
+    keysight_53230a,
+    keysight_b2901a,
+    keysight_mso,
+    labjack_t7,
+    rs_smb100a,
+    tiny_gtc,
+    tiny_pfa,
+)
+from ee_instruments.config import HOST, PORT, RESOURCE, SERIAL, Config
+from ee_instruments.scpi import Connection
+
+# How long an instrument has to answer, in place of its driver's timeout.
+TIMEOUT_S = 3.0
+# The table of the canfd-eye-report skill: the scope on USB.
+CANFD_EYE_REPORT = "canfd_eye_report"
+# Shown for a table with no address.
+NO_ADDRESS = "-"
+# What a line says of an instrument whose driver has no identity query.
+NO_IDENTITY = "opened: no identity query"
+# What begins a line's text for an instrument not contacted.
+SKIPPED = "skipped"
+# What begins a line's text for a failure, by its kind.
+TIMEOUT = "timeout"
+REFUSED = "refused"
+NO_RESOURCE = "no such resource"
+FAILED = "failed"
+# Between a line's columns.
+COLUMN_GAP = "  "
+
+
+class Outcome(Enum):
+    """What came of checking an instrument."""
+
+    # Its identity query was answered.
+    ANSWERED = "answered"
+    # Its driver opened it and has no identity query.
+    OPENED = "opened"
+    # Not contacted.
+    SKIPPED = "skipped"
+    # Not opened, or no answer.
+    FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class Result:
+    """A table's line."""
+
+    table: str
+    # The table's address, or NO_ADDRESS.
+    address: str
+    outcome: Outcome
+    # The identity answered, or why there is none.
+    text: str
+
+
+class NotContacted(Exception):
+    """An instrument that is checked only by what is not to be done; the
+    message says why."""
+
+
+# The identity of a table's instrument: the settings, the table and its
+# address, None if the table has none, to the answer, None if the driver
+# has no identity query.  Raises NotContacted for one skipped.
+Identify = Callable[[Config, str, str | None], str | None]
+
+
+@dataclass(frozen=True)
+class Kind:
+    """How a table's instrument is addressed and identified."""
+
+    # The table's key with the address.
+    key: str
+    identify: Identify
+    # Why it is contacted only when its table is named; empty if always.
+    named_only: str = ""
+
+
+def _required(settings: Config, table: str, key: str, address: str | None) -> str:
+    """`address`.  Raises ConfigError if the table has none."""
+    if address is None:
+        raise settings.missing(f"[{table}] {key}")
+    return address
+
+
+def _visa(driver: type[Connection], *, timeout_s: float | None = TIMEOUT_S) -> Kind:
+    """A VISA instrument of `driver`, with `timeout_s` for the driver's
+    timeout; None, the driver's own."""
+    if timeout_s is not None:
+        # A subclass, so that all of the driver that reads its TIMEOUT_S,
+        # its open() too, has the check's.
+        driver = cast(
+            type[Connection],
+            type(driver.__name__, (driver,), {"TIMEOUT_S": timeout_s}),
+        )
+
+    def identify(settings: Config, table: str, address: str | None) -> str | None:
+        with driver.at(_required(settings, table, RESOURCE, address)) as instrument:
+            if isinstance(instrument, cli.Identified):
+                return instrument.identity()
+            return None
+
+    return Kind(RESOURCE, identify)
+
+
+def _gateway(settings: Config, table: str, address: str | None) -> None:
+    host = _required(settings, table, HOST, address)
+    e5810a.fetch(host, e5810a.STATUS_PAGE, timeout_s=TIMEOUT_S)
+
+
+def _phase_analyzer(settings: Config, table: str, address: str | None) -> str:
+    with tiny_pfa.TinyPfa.open(_required(settings, table, PORT, address)) as pfa:
+        return pfa.version()
+
+
+def _labjack(settings: Config, table: str, address: str | None) -> str:
+    if address is None:
+        raise NotContacted(f"no {HOST}: a serial number alone is found by a broadcast")
+    serial = settings.optional_whole(table, SERIAL)
+    with labjack_t7.connect(host=address, serial=serial, timeout_s=TIMEOUT_S) as t7:
+        return t7.identity()
+
+
+def _discovery(settings: Config, table: str, address: str | None) -> str:
+    with analog_discovery_3.connect(serial=address) as device:
+        return device.identity()
+
+
+# Each table's instrument.
+KINDS: dict[str, Kind] = {
+    analog_discovery_3.CONFIG_SECTION: Kind(
+        SERIAL,
+        _discovery,
+        named_only="libdwf probes every FTDI device; name the table to check it",
+    ),
+    CANFD_EYE_REPORT: _visa(keysight_mso.KeysightMSO, timeout_s=None),
+    e5810a.CONFIG_SECTION: Kind(HOST, _gateway),
+    hp_33120a.CONFIG_SECTION: _visa(hp_33120a.HP33120A),
+    hp_34401a.CONFIG_SECTION: _visa(hp_34401a.HP34401A),
+    hp_4263b.CONFIG_SECTION: _visa(hp_4263b.HP4263B),
+    hp_436a.CONFIG_SECTION: _visa(hp_436a.HP436A),
+    hp_53132a.CONFIG_SECTION: _visa(hp_53132a.HP53132A),
+    # The 5334B's opening and identity are the 5334A's.
+    hp_5334.CONFIG_SECTION: _visa(hp_5334.HP5334A),
+    hp_8560e.CONFIG_SECTION: _visa(hp_8560e.HP8560E),
+    hp_8662a.CONFIG_SECTION: _visa(hp_8662a.MODELS[hp_8662a.DEFAULT_MODEL]),
+    hp_8753a.CONFIG_SECTION: _visa(hp_8753a.HP8753A),
+    hp_e3631a.CONFIG_SECTION: _visa(hp_e3631a.HPE3631A),
+    keithley_2015.CONFIG_SECTION: _visa(keithley_2015.Keithley2015),
+    keysight_33500b.CONFIG_SECTION: _visa(keysight_33500b.Keysight33500B),
+    keysight_53230a.CONFIG_SECTION: _visa(keysight_53230a.Keysight53230A),
+    keysight_b2901a.CONFIG_SECTION: _visa(keysight_b2901a.KeysightB2901A),
+    keysight_mso.CONFIG_SECTION: _visa(keysight_mso.KeysightMSO, timeout_s=None),
+    labjack_t7.CONFIG_SECTION: Kind(HOST, _labjack),
+    rs_smb100a.CONFIG_SECTION: _visa(rs_smb100a.RhodeSchwarzSMB100A),
+    tiny_gtc.CONFIG_SECTION: _visa(tiny_gtc.TinyGtc),
+    tiny_pfa.CONFIG_SECTION: Kind(PORT, _phase_analyzer),
+}
+
+
+def _chain(error: BaseException) -> Iterator[BaseException]:
+    """The error, then what it was raised from or while handling, in turn."""
+    seen: set[int] = set()
+    link: BaseException | None = error
+    while link is not None and id(link) not in seen:
+        seen.add(id(link))
+        yield link
+        link = link.__cause__ or link.__context__
+
+
+def _failure_kind(error: BaseException) -> str:
+    """TIMEOUT, REFUSED or NO_RESOURCE, by the first error of the chain
+    that is one; else FAILED."""
+    for link in _chain(error):
+        code = link.error_code if isinstance(link, pyvisa.errors.VisaIOError) else None
+        number = link.errno if isinstance(link, OSError) else None
+        if isinstance(link, TimeoutError) or code == StatusCode.error_timeout:
+            return TIMEOUT
+        if number == errno.ECONNREFUSED:
+            return REFUSED
+        if number == errno.ENOENT or code == StatusCode.error_resource_not_found:
+            return NO_RESOURCE
+    return FAILED
+
+
+def failure(error: BaseException) -> str:
+    """A failure's text: its kind, then the error as a command reports it."""
+    return f"{_failure_kind(error)}: {cli.describe(error)}"
+
+
+def _reported(error: Exception) -> bool:
+    """Whether the error is an instrument's failure, not the program's:
+    one a command reports (cli.REPORTED), or the bare Exception pyvisa-py
+    raises for a socket or a VXI-11 link it cannot open (pyvisa_py/
+    tcpip.py)."""
+    if isinstance(error, cli.UNREPORTED):
+        return False
+    return isinstance(error, cli.REPORTED) or type(error) is Exception
+
+
+def one_line(text: str) -> str:
+    """`text` on a line, each run of blanks a space."""
+    return " ".join(text.split())
+
+
+def address(settings: Config, table: str) -> str:
+    """The address of `table` as its line shows it; NO_ADDRESS if it has
+    none, no driver is named for it, or it is not a string."""
+    kind = KINDS.get(table)
+    if kind is None:
+        return NO_ADDRESS
+    try:
+        return settings.optional_string(table, kind.key) or NO_ADDRESS
+    except ValueError:
+        return NO_ADDRESS
+
+
+def check(settings: Config, table: str, *, named: bool) -> Result:
+    """Check the instrument of `table`; `named` if the command names the
+    table."""
+    shown = address(settings, table)
+    kind = KINDS.get(table)
+    if kind is None:
+        text = f"{FAILED}: no driver is named {table}"
+        return Result(table, shown, Outcome.FAILED, text)
+    if kind.named_only and not named:
+        text = f"{SKIPPED}: {kind.named_only}"
+        return Result(table, shown, Outcome.SKIPPED, text)
+    try:
+        identity = kind.identify(
+            settings, table, settings.optional_string(table, kind.key)
+        )
+    except NotContacted as skipped:
+        return Result(table, shown, Outcome.SKIPPED, f"{SKIPPED}: {skipped}")
+    # Narrowed by _reported(): pyvisa-py's bare Exception is among them.
+    except Exception as error:
+        if not _reported(error):
+            raise
+        return Result(table, shown, Outcome.FAILED, one_line(failure(error)))
+    if identity is None:
+        return Result(table, shown, Outcome.OPENED, NO_IDENTITY)
+    return Result(table, shown, Outcome.ANSWERED, one_line(identity))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Check that the instruments of the site's settings are there:"
+        " each is opened by its driver and asked for its identity.  Only the"
+        " addresses in the settings are contacted."
+    )
+    cli.add_config_argument(parser)
+    parser.add_argument(
+        "tables",
+        nargs="*",
+        metavar="TABLE",
+        help="a table of the settings to check (default: every table, but"
+        f" [{analog_discovery_3.CONFIG_SECTION}], which is checked only when"
+        " named: libdwf probes every FTDI device of the machine)",
+    )
+    args = parser.parse_args(argv)
+    settings = Config.load(args.config)
+    for table in args.tables:
+        if table not in settings.tables:
+            raise settings.missing(f"[{table}]")
+    tables = list(dict.fromkeys(args.tables)) or list(settings.tables)
+    if not tables:
+        print(f"no instrument in {settings.path}", file=sys.stderr)
+        return 0
+    addresses = [address(settings, table) for table in tables]
+    table_width = max(map(len, tables))
+    address_width = max(map(len, addresses))
+    failed = 0
+    for table in tables:
+        result = check(settings, table, named=table in args.tables)
+        print(
+            result.table.ljust(table_width),
+            result.address.ljust(address_width),
+            result.text,
+            sep=COLUMN_GAP,
+            flush=True,
+        )
+        failed += result.outcome is Outcome.FAILED
+    if failed:
+        print(f"{failed} of {len(tables)} did not answer", file=sys.stderr)
+        return cli.FAILED
+    return 0
