@@ -2644,6 +2644,12 @@ def _checkflatness(args: argparse.Namespace) -> None:
     """Refuse, before the analyzer is opened, corrections that cannot be
     read, and a generator or meter the settings lack; make the generator."""
     _flatness_corrections(args)
+    _find_source(args)
+
+
+def _find_source(args: argparse.Namespace) -> None:
+    """Make the generator `--siggen` names and find the 436A's resource,
+    into `args`; a generator or meter the settings lack is refused."""
     args.generator = generators.generator(args.siggen, Config.load(args.config))
     args.meter = cli.resource(args.meter, args, section=hp_436a.CONFIG_SECTION)
 
@@ -2733,9 +2739,25 @@ def _reduceflatness(args: argparse.Namespace) -> None:
     )
 
 
-def _flatness_arguments(verb: argparse.ArgumentParser) -> None:
-    """The sensor and the splitter, which measure-flatness and
-    reduce-flatness both take."""
+def _source_arguments(verb: argparse.ArgumentParser) -> None:
+    """The generator, its level and the 436A, of a verb that steps the
+    generator over the flatness frequencies."""
+    verb.add_argument(
+        "--siggen", choices=generators.GENERATORS, required=True, help="the source"
+    )
+    add_resource_argument(
+        verb, "--meter", section=hp_436a.CONFIG_SECTION, whose="the 436A"
+    )
+    verb.add_argument(
+        "--power",
+        type=float,
+        default=hp_8560e_flatness.POWER_DBM,
+        metavar="DBM",
+        help="the generator's level (default %(default)g)",
+    )
+
+
+def _sensor_argument(verb: argparse.ArgumentParser) -> None:
     verb.add_argument(
         "--sensor",
         type=Path,
@@ -2744,6 +2766,12 @@ def _flatness_arguments(verb: argparse.ArgumentParser) -> None:
         help="the power sensor's file, in rf_sensors/sensors/: its label's cal"
         " factors, linear between points, the nearest point's outside them",
     )
+
+
+def _flatness_arguments(verb: argparse.ArgumentParser) -> None:
+    """The sensor and the splitter, which measure-flatness and
+    reduce-flatness both take."""
+    _sensor_argument(verb)
     splitter = verb.add_mutually_exclusive_group()
     splitter.add_argument(
         "--splitter",
@@ -3169,19 +3197,7 @@ def main(argv: list[str] | None = None) -> int:
         f" {', '.join(MEASUREMENT_SUFFIXES)}, none over a file there (default:"
         " cal_backups/)",
     )
-    verb.add_argument(
-        "--siggen", choices=generators.GENERATORS, required=True, help="the source"
-    )
-    add_resource_argument(
-        verb, "--meter", section=hp_436a.CONFIG_SECTION, whose="the 436A"
-    )
-    verb.add_argument(
-        "--power",
-        type=float,
-        default=hp_8560e_flatness.POWER_DBM,
-        metavar="DBM",
-        help="the generator's level (default %(default)g)",
-    )
+    _source_arguments(verb)
     verb.add_argument(
         "--reference-level",
         type=float,

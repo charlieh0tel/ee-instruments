@@ -63,11 +63,12 @@ from them and a dump.  `reduce()` refuses a dump whose serial number (at
 byte and the new.
 """
 
+import contextlib
 import csv
 import io
 import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -460,6 +461,19 @@ def check(
     """Raises ValueError for a frequency or a level the generator cannot
     make, a level above the sensor's maximum (the splitter's loss is not
     counted), or a sweep the analyzer cannot.  Nothing is sent."""
+    check_generator(generator, sensor=sensor, power_dBm=power_dBm)
+    for frequency_hz in FREQUENCIES_HZ:
+        analyzer.check_sweep(
+            sweep(frequency_hz=frequency_hz, reference_level_dBm=reference_level_dBm)
+        )
+
+
+def check_generator(
+    generator: SignalGenerator, *, sensor: SensorInfo, power_dBm: float
+) -> None:
+    """Raises ValueError for a frequency of FREQUENCIES_HZ or a level the
+    generator cannot make, or a level above the sensor's maximum (the
+    splitter's loss is not counted).  Nothing is sent."""
     check_power(sensor, power_dBm, "the generator's level")
     low_hz, high_hz = generator.FREQUENCY_RANGE_HZ
     if beyond := [f for f in FREQUENCIES_HZ if not low_hz <= f <= high_hz]:
@@ -473,10 +487,6 @@ def check(
         raise ValueError(
             f"the generator makes {low_dBm:g} to {high_dBm:g} dBm, not {power_dBm:g}"
         )
-    for frequency_hz in FREQUENCIES_HZ:
-        analyzer.check_sweep(
-            sweep(frequency_hz=frequency_hz, reference_level_dBm=reference_level_dBm)
-        )
 
 
 def sweep(*, frequency_hz: float, reference_level_dBm: float) -> Sweep:
@@ -488,6 +498,29 @@ def sweep(*, frequency_hz: float, reference_level_dBm: float) -> Sweep:
         attenuation_dB=ATTENUATION_DB,
         resolution_bandwidth_hz=RESOLUTION_BANDWIDTH_HZ,
     )
+
+
+@contextlib.contextmanager
+def _source(
+    generator: SignalGenerator, meter: PowerMeter, *, power_dBm: float
+) -> Iterator[None]:
+    """The generator preset (output off, no modulation), the meter zeroed,
+    then the level and the first of FREQUENCIES_HZ set, for a block that
+    turns the output on; the output is off after it, whatever happens."""
+    generator.system_preset()
+    meter.zero_meter()
+    try:
+        generator.set_power(power_dBm)
+        generator.set_frequency(FREQUENCIES_HZ[0])
+        yield
+    finally:
+        generator.set_output(False)
+
+
+def _tune(generator: SignalGenerator, frequency_hz: float) -> None:
+    """Set the generator's frequency and give it SETTLE_S."""
+    generator.set_frequency(frequency_hz)
+    time.sleep(SETTLE_S)
 
 
 def measure(
@@ -515,12 +548,8 @@ def measure(
         reference_level_dBm=reference_level_dBm,
     )
     analyzer.preset()
-    generator.system_preset()
-    meter.zero_meter()
     readings = []
-    try:
-        generator.set_power(power_dBm)
-        generator.set_frequency(FREQUENCIES_HZ[0])
+    with _source(generator, meter, power_dBm=power_dBm):
         # The attenuation set before the output is on.
         analyzer.set_sweep(
             sweep(
@@ -529,8 +558,7 @@ def measure(
         )
         generator.set_output(True)
         for frequency_hz in FREQUENCIES_HZ:
-            generator.set_frequency(frequency_hz)
-            time.sleep(SETTLE_S)
+            _tune(generator, frequency_hz)
             analyzer.set_sweep(
                 sweep(
                     frequency_hz=frequency_hz, reference_level_dBm=reference_level_dBm
@@ -553,8 +581,6 @@ def measure(
             readings.append(reading)
             if report is not None:
                 report(reading)
-    finally:
-        generator.set_output(False)
     return readings
 
 
