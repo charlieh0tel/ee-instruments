@@ -609,14 +609,49 @@ def test_keithley_2015_refuses_a_setting_outside_its_limits(
     assert len(resource.written) == sent
 
 
-@pytest.mark.parametrize("on, state", [(True, "ON"), (False, "OFF")])
-def test_hp_34401a_input_impedance(on: bool, state: str) -> None:
+# How a meter answers DC volts' range: auto ranged, and fixed at 10 V and
+# at 100 V.
+AUTO_RANGED = {":SENS:VOLT:DC:RANG:AUTO?": "1"}
+FIXED_10_V = {":SENS:VOLT:DC:RANG:AUTO?": "0", ":SENS:VOLT:DC:RANG?": "+1.00000000E+01"}
+FIXED_100_V = {
+    ":SENS:VOLT:DC:RANG:AUTO?": "0",
+    ":SENS:VOLT:DC:RANG?": "+1.00000000E+02",
+}
+
+
+@pytest.mark.parametrize(
+    "on, state, answers",
+    [
+        (True, "ON", AUTO_RANGED),
+        (True, "ON", FIXED_10_V),
+        (False, "OFF", FIXED_100_V),
+    ],
+)
+def test_hp_34401a_input_impedance(
+    on: bool, state: str, answers: dict[str, str]
+) -> None:
     dmm, resource = opened(
         HP34401A, echo=lambda header, value: "1" if value == "ON" else "0"
     )
+    resource.answers.update(answers)
     dmm.set_high_impedance(on)
     assert f":INP:IMP:AUTO {state}" in resource.written
     assert dmm.high_impedance() is on
+
+
+def test_hp_34401a_high_impedance_off_reads_nothing_first() -> None:
+    dmm, resource = opened(HP34401A)
+    sent = len(resource.written)
+    dmm.set_high_impedance(False)
+    assert resource.written[sent] == ":INP:IMP:AUTO OFF"
+
+
+def test_hp_34401a_refuses_high_impedance_at_a_fixed_range_without_it() -> None:
+    dmm, resource = opened(HP34401A)
+    resource.answers.update(FIXED_100_V)
+    with pytest.raises(ValueError, match="100 V range, 10 Mohm either way"):
+        dmm.set_high_impedance(True)
+    assert not any(w.startswith(":INP") for w in resource.written)
 
 
 def test_hp_34401a_starts_statistics() -> None:
@@ -788,6 +823,7 @@ def test_hp_34401a_cli_status(
             ":SAMP:COUN?": "+5",
             ":TRIG:DEL:AUTO?": "0",
             ":TRIG:DEL?": "+1.00000000E-02",
+            ":INP:IMP:AUTO?": "0",
             **STATISTICS_ON,
         },
     )
@@ -803,8 +839,25 @@ def test_hp_34401a_cli_status(
         "samples: 5",
         "auto delay: off",
         "trigger delay: 0.01 s",
+        "high impedance: off",
         "statistics: on",
     ]
+
+
+def test_hp_34401a_cli_high_impedance(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = command(
+        monkeypatch, hp_34401a, "high-impedance", "on", answers=AUTO_RANGED
+    )
+    assert ":INP:IMP:AUTO ON" in resource.written
+    resource = command(monkeypatch, hp_34401a, "high-impedance", "off")
+    assert ":INP:IMP:AUTO OFF" in resource.written
+
+
+def test_hp_34401a_cli_high_impedance_refuses_a_fixed_range_without_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValueError, match="100 V range"):
+        command(monkeypatch, hp_34401a, "high-impedance", "on", answers=FIXED_100_V)
 
 
 @pytest.mark.parametrize(
