@@ -156,6 +156,52 @@ def test_start_log_refuses_another_reply() -> None:
         TinyPfa(FakePort(replies)).start_log()
 
 
+class Slow(FakePort):
+    """A port whose reads return what `chunks` give, one a read: a read
+    that timed out returns what had come, without a line end."""
+
+    def __init__(self, chunks: list[bytes]) -> None:
+        super().__init__(REPLIES)
+        self.chunks = chunks
+
+    def readline(self, size: int = -1, /) -> bytes:
+        return self.chunks.pop(0)
+
+
+def test_a_line_a_read_timed_out_within_is_one_line(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The rest alone reads as a phase of 0.055 s.
+    assert parse_line("5498809e-08 ChA").phase_s == pytest.approx(0.05498809)
+    port = Slow(
+        [
+            b"4.6e-08 ChA\r\n",
+            b"4.60906058",
+            b"",
+            b"5498809e-08 ChA\r\n",
+            b"4.7e-08 ChA\r\n",
+        ]
+    )
+    lines = TinyPfa(port).lines()
+    assert [next(lines) for _ in range(5)] == [
+        "4.6e-08 ChA",
+        None,
+        None,
+        "4.609060585498809e-08 ChA",
+        "4.7e-08 ChA",
+    ]
+    assert caplog.text.count("a read timed out within a line") == 1
+
+
+def test_a_line_whose_start_is_not_its_own_is_a_bad_line() -> None:
+    port = Slow([b"ch> garb", b"4.6e-08 ChA\r\n", b"4.7e-08 ChA\r\n"])
+    lines = TinyPfa(port).lines()
+    assert next(lines) is None
+    with pytest.raises(BadLine):
+        parse_line(next(lines) or "")
+    assert next(lines) == "4.7e-08 ChA"
+
+
 def _clock_results(times: list[float]) -> list[int]:
     clock = LineClock(TAU_S)
     return [clock.line(t) for t in times]
