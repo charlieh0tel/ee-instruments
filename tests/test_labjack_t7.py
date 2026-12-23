@@ -27,6 +27,7 @@ from fake_modbus import LOOPBACK
 from ee_instruments import config, labjack_t7, labjack_t7_modbus
 from ee_instruments.config import Config, ConfigError
 from ee_instruments.labjack_t7 import (
+    SINGLE_ENDED,
     AinCalibration,
     AinConfig,
     AinRange,
@@ -657,7 +658,12 @@ def test_a_stream_reads_nothing_back(calibrated: FakeT7, t7: LabJackT7) -> None:
             for request in calibrated.requests
             if request[7] == 3
         ]
-    assert set(reads) == {STREAM_ENABLE, AIN_RANGE, INTERNAL_FLASH_READ}
+    assert set(reads) == {
+        STREAM_ENABLE,
+        AIN_RANGE,
+        AIN_NEGATIVE_CH,
+        INTERNAL_FLASH_READ,
+    }
 
 
 def test_a_stream_left_running_is_stopped_and_logged(
@@ -1005,13 +1011,60 @@ def test_stream_writes_a_header_and_a_row_a_scan(
         "# resolution index: 0",
         "# settling: 0 us",
         "# samples per packet: 200",
-        f"# AIN0: +-10 V, high speed calibration {TEN_VOLT_CALIBRATION}",
-        f"# AIN15: +-10 V, high speed calibration {TEN_VOLT_CALIBRATION}",
+        f"# AIN0: +-10 V, single-ended, high speed calibration {TEN_VOLT_CALIBRATION}",
+        f"# AIN15: +-10 V, single-ended, high speed calibration {TEN_VOLT_CALIBRATION}",
         "scan,AIN0,AIN15",
         f"0,{up!r},{down!r}",
         f"1,{up!r},{down!r}",
     ]
     assert stream_writes(on_fake)[-1] == (STREAM_ENABLE, (0, 0))
+
+
+def test_stream_writes_the_devices_scan_rate_and_the_one_asked(
+    on_fake: FakeT7, capsys: pytest.CaptureFixture[str]
+) -> None:
+    on_fake.calibrate()
+    on_fake.scan_rate_hz = 50251.0
+    on_fake.stream_packets = [stream_packet(0, [1, 2], status=BURST_COMPLETE)]
+    assert main(["--host", "t7", "stream", "0", "1", "--rate", "50001"]) == 0
+    assert "# scan rate: 50251 Hz (50001 asked)\n" in capsys.readouterr().out
+
+
+def test_stream_writes_a_rate_a_float32_does_not_hold_once(
+    on_fake: FakeT7, capsys: pytest.CaptureFixture[str]
+) -> None:
+    on_fake.calibrate()
+    on_fake.stream_packets = [stream_packet(0, [1], status=BURST_COMPLETE)]
+    assert main(["--host", "t7", "stream", "0", "--rate", "0.1"]) == 0
+    assert "# scan rate: 0.1 Hz\n" in capsys.readouterr().out
+
+
+def test_stream_names_a_differential_channels_negative(
+    on_fake: FakeT7, capsys: pytest.CaptureFixture[str]
+) -> None:
+    on_fake.calibrate()
+    on_fake.set_words(AIN_NEGATIVE_CH + 2, (3,))
+    on_fake.stream_packets = [stream_packet(0, [1, 2], status=BURST_COMPLETE)]
+    assert main(["--host", "t7", "stream", "0", "2", "--rate", "100"]) == 0
+    out = capsys.readouterr().out
+    assert "# AIN0: +-10 V, single-ended, high speed" in out
+    assert "# AIN2: +-10 V, differential to AIN3, high speed" in out
+
+
+def test_a_stream_has_each_channels_negative_channel(
+    calibrated: FakeT7, t7: LabJackT7
+) -> None:
+    calibrated.set_words(AIN_NEGATIVE_CH + 2, (3,))
+    with t7.start_stream(StreamConfig(channels=(2, 0), scan_rate_hz=100)) as stream:
+        assert stream.negative_channels == (3, SINGLE_ENDED)
+
+
+def test_the_scan_rate_is_read_as_the_device_has_it(
+    calibrated: FakeT7, t7: LabJackT7
+) -> None:
+    calibrated.scan_rate_hz = 50251.0
+    with t7.start_stream(StreamConfig(channels=(0, 1), scan_rate_hz=50001)):
+        assert t7.stream_scan_rate_hz() == 50251.0
 
 
 def test_stream_names_an_external_clock(
@@ -1021,7 +1074,16 @@ def test_stream_names_an_external_clock(
     on_fake.stream_packets = [stream_packet(0, [1], status=BURST_COMPLETE)]
     arguments = ["stream", "0", "--rate", "10", "--external-clock", "4"]
     assert main(["--host", "t7", *arguments]) == 0
-    assert "# clock: external on CIO3, divisor 4" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "# clock: external on CIO3, divisor 4" in out
+    # The rate is the config's: none is read from the device.
+    assert "# scan rate: 10 Hz\n" in out
+    reads = [
+        struct.unpack_from(">H", request, 8)[0]
+        for request in on_fake.requests
+        if request[7] == 3
+    ]
+    assert STREAM_SCANRATE_HZ not in reads
 
 
 def test_stream_takes_a_read_timeout(on_fake: FakeT7) -> None:

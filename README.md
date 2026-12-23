@@ -439,7 +439,8 @@ firmware, the board numbering and the timeouts.
   `dump-calibration FILE` writes their 164 bytes to a new file;
   `stream CHANNEL... --rate HZ` writes a stream to standard output as CSV,
   scan number and volts per channel, after `#` lines with the settings
-  and calibration, and stops it at `--scans N`, Ctrl-C or an error
+  (the scan rate the device's, read from it), each channel's negative
+  channel and calibration, and stops it at `--scans N`, Ctrl-C or an error
   (`--read-timeout S` makes S s without a packet one);
   `stream-stop` stops a stream left running.  A stream settles every
   channel for its highest gain; its rate is left to the device, which
