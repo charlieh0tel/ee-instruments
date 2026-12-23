@@ -297,6 +297,36 @@ def test_an_untriggered_record() -> None:
     assert fake.polls == 3
 
 
+def test_a_whole_range_and_offset_go_to_the_library_as_doubles() -> None:
+    fake = FakeDwf()
+    with opened(fake) as device:
+        device.acquire(
+            channels={1: ChannelSetup(range_v=50, offset_v=-1)},
+            acquisition=Acquisition(rate_hz=1e6, samples=16),
+            sleep=lambda s: None,
+        )
+    sent = dict(fake.applied)
+    for name in ("FDwfAnalogInChannelRangeSet", "FDwfAnalogInChannelOffsetSet"):
+        assert type(sent[name][-1]) is float
+    assert sent["FDwfAnalogInChannelRangeSet"] == (1, 0, 50.0)
+    assert sent["FDwfAnalogInChannelOffsetSet"] == (1, 0, -1.0)
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "refused"),
+    [
+        ("FDwfAnalogInChannelRangeSet", (1, 0, 50), "argument 2 is 50, not a c_double"),
+        ("FDwfAnalogInBufferSizeSet", (1, 16.0), r"argument 1 is c_double\(16.0\)"),
+        ("FDwfAnalogIOEnableSet", (1, True), "argument 1 is True, not a int"),
+    ],
+)
+def test_the_fake_library_refuses_an_argument_of_another_c_type(
+    name: str, arguments: tuple[int | float, ...], refused: str
+) -> None:
+    with pytest.raises(TypeError, match=refused):
+        Dwf(FakeDwf()).apply(name, *arguments)
+
+
 def test_a_triggered_record_is_timed_from_the_trigger() -> None:
     fake = FakeDwf()
     trigger = EdgeTrigger(
