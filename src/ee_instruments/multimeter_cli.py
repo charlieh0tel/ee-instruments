@@ -6,7 +6,9 @@ has, defined once, here (issue #301).
     COMMAND ... status
 
 `add_verbs()` adds them to a command's verbs.  Each opens the meter by the
-command's opener and acts on it as a `Dmm`.
+command's opener and acts on it as a `Dmm`.  A model with settings of its
+own gives `add_verbs()` its `status`, which prints them after
+`print_status()`'s.
 
 `configure` selects FUNCTION (`FUNCTIONS`) and sets its range, in the
 function's units (left out, auto range), its integration time in
@@ -30,15 +32,18 @@ terminals and the triggering.
 import argparse
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from typing import TypeVar
 
 from ee_instruments import cli
 from ee_instruments.dmm import COUNTED, Dmm, Function
 from ee_instruments.units import SI_EPILOG, si_number
 
+# A command's model.
+D = TypeVar("D", bound=Dmm)
 # Opens the meter a verb acts on, given the command's arguments.
-MeterOpener = Callable[[argparse.Namespace], AbstractContextManager[Dmm]]
+MeterOpener = Callable[[argparse.Namespace], AbstractContextManager[D]]
 # What a verb does with the meter.
-Act = Callable[[Dmm, argparse.Namespace], None]
+Act = Callable[[D, argparse.Namespace], None]
 
 # The core verbs, as add_verbs() adds them.
 VERBS = ("configure", "read", "status")
@@ -70,7 +75,8 @@ def _read(meter: Dmm, args: argparse.Namespace) -> None:
         print(repr(value))
 
 
-def _status(meter: Dmm, args: argparse.Namespace) -> None:
+def print_status(meter: Dmm, args: argparse.Namespace) -> None:
+    """What `status` prints of any meter."""
     function = meter.function()
     print(f"function: {function.name.lower()}")
     if function in COUNTED:
@@ -90,7 +96,9 @@ def _status(meter: Dmm, args: argparse.Namespace) -> None:
     print(f"trigger delay: {trigger.delay_s:g} s")
 
 
-def _runner(open_meter: MeterOpener, act: Act) -> Callable[[argparse.Namespace], None]:
+def _runner(
+    open_meter: MeterOpener[D], act: Act[D]
+) -> Callable[[argparse.Namespace], None]:
     """A verb's `run`: open the meter, then do `act` with it."""
 
     def run(args: argparse.Namespace) -> None:
@@ -102,10 +110,13 @@ def _runner(open_meter: MeterOpener, act: Act) -> Callable[[argparse.Namespace],
 
 def add_verbs(
     verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
-    open_meter: MeterOpener,
+    open_meter: MeterOpener[D],
+    *,
+    status: Act[D] | None = None,
 ) -> None:
     """The core verbs, each with its `run` default, which opens the meter by
-    `open_meter` and acts on it."""
+    `open_meter` and acts on it; `status` is what the status verb does, None
+    for print_status()."""
     verb = verbs.add_parser(
         "configure",
         help="select a function and set its range, NPLC or aperture",
@@ -141,4 +152,4 @@ def add_verbs(
     verb = verbs.add_parser(
         "status", help="print the function, its settings and the triggering"
     )
-    verb.set_defaults(run=_runner(open_meter, _status))
+    verb.set_defaults(run=_runner(open_meter, status or print_status))
