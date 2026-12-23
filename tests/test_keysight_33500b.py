@@ -130,6 +130,12 @@ LOW, HIGH = "SOUR1:VOLT:LOW", "SOUR1:VOLT:HIGH"
         (-4.0, 1.0, 1.5, [f"{HIGH} 2.0", f"{LOW} 1.0"]),
         # The same low: the high first.
         (0.0, 2.0, 1.0, [f"{HIGH} 2.0", f"{LOW} 0.0"]),
+        # 0.2 + 0.1 is 0.30000000000000004 in floats: sent rounded.
+        (0.0, 0.2, 0.2, [f"{HIGH} 0.3", f"{LOW} 0.1"]),
+        # 0.3 - 0.2 is 0.09999999999999998, the same low once rounded.
+        (0.1, 0.4, 0.3, [f"{HIGH} 0.5", f"{LOW} 0.1"]),
+        # The least amplitude keeps its 4 digits.
+        (0.0, 1.001e-3, 0.0, [f"{LOW} -0.0005005", f"{HIGH} 0.0005005"]),
     ],
 )
 def test_an_amplitude_in_vpp_goes_as_levels_that_never_cross(
