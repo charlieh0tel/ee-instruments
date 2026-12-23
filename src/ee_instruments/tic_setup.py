@@ -30,7 +30,9 @@ exit status of 1; a level beyond the range is found before the counter is
 opened.  The impedances have no default: each depends on how the
 line is cabled and terminated, so every run states them.
 --reference sets the timebase too, checks an external reference and prints
-the timebase read back; without it the counter's timebase is left as it is.
+the timebase read back; without it the counter's timebase is left as it is
+(on a 53132A, whose reset turns automatic selection on, a source selected
+with it off is set again and, if external, checked).
 --levels gives the levels instead, for lines the scope does not see.
 
 --channel C measures and sets counter channel C alone: its settings only, no
