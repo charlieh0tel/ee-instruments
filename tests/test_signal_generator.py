@@ -527,6 +527,18 @@ def test_hp_8662a_cli_model_sets_the_range(
     hp_cli(monkeypatch, hp, "--model", model, "set", "--level", str(dBm - 0.1))
 
 
+def test_hp_8662a_cli_model_is_by_default_the_8663a(
+    monkeypatch: pytest.MonkeyPatch, hp: FakeHp
+) -> None:
+    assert hp_8662a.DEFAULT_MODEL == HP8663A.MODEL
+    # Above the 8662A's 13 dBm, within the 8663A's 16.
+    hp_cli(monkeypatch, hp, "set", "--level", "16")
+    assert hp.sent[-1] == "AP16.0DM\n"
+    # Below the 8663A's 100 kHz, within the 8662A's range.
+    with pytest.raises(ValueError, match="frequency .* Hz not from"):
+        hp_cli(monkeypatch, hp, "set", "--frequency", "50k", "--level", "0")
+
+
 def test_hp_8662a_cli_output_off(monkeypatch: pytest.MonkeyPatch, hp: FakeHp) -> None:
     hp_cli(monkeypatch, hp, "output", "off")
     assert hp.sent == ["AO\n"]

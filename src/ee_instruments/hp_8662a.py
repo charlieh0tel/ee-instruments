@@ -5,7 +5,7 @@
 
 The command's generator is `--resource`, by default the settings'
 (ee_instruments.config, table `hp_8662a`), and `--model` (`MODELS`, by
-default 8662A) says which it is.  Its verbs are the signal generators'
+default `DEFAULT_MODEL`, 8663A) says which it is.  Its verbs are the signal generators'
 core verbs (signal_generator_cli), with `set` turning the output on at
 `--level`; it has no identify, errors or status: neither model answers
 an identity query, keeps an error queue or reads its settings back.
@@ -180,6 +180,8 @@ class HP8663A(HP8662A):
 
 # The drivers by model, for --model.
 MODELS: dict[str, type[HP8662A]] = {cls.MODEL: cls for cls in (HP8662A, HP8663A)}
+# The model the command takes its generator for, left unsaid.
+DEFAULT_MODEL = HP8663A.MODEL
 
 
 def _generator(args: argparse.Namespace) -> HP8662A:
@@ -197,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
-    parser.add_argument("--model", choices=sorted(MODELS), default=HP8662A.MODEL)
+    parser.add_argument("--model", choices=sorted(MODELS), default=DEFAULT_MODEL)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     signal_generator_cli.add_verbs(verbs, _generator, set_starts=True)
     args = parser.parse_args(arguments(argv))
