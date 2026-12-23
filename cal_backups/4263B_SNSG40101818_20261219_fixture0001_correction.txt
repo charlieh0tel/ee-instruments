@@ -14,7 +14,8 @@ Standards:    LOAD a 680 ohm resistor, reference 678.496 + j0 ohm (the
               OPEN clips apart; SHORT clips clipped together
 File:         4263B_SNSG40101818_20261219_fixture0001_correction.json, the
               format "ee-instruments 4263B correction", version 1:
-              CORRection:DATA? of each standard at each frequency
+              CORRection:DATA? of each standard at each frequency,
+              SHA-256 cfb11580f019908bc259d7a637c5bd6dc51c513cf9bd4728e4f42e8d573e4cba
 Since:        2026-12-20, Option 002 disabled (`hp_4263b disable-option
               002`): the file's options are 001 and its 20 kHz entries are
               removed; the meter's data at the other frequencies are as

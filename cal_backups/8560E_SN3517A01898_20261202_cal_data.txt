@@ -11,6 +11,7 @@ Errors:       ERR? = 718 before and after every query: "BATTERY? Nonvolatile
 File:         8560E_SN3517A01898_20261202_cal_data.json, each query and its
               answer exactly as received; null for the two the analyzer did
               not answer (FDIAG OROLL and XROLL, errors 111 and 112)
+sha256:       289adcf4870e05f5599ed2b5ef0009eec57fd09fffff9186c4f127062509290a
 
 What it holds of calibration:
   RLCAL?      -25       reference level calibration (-528 to 528)
