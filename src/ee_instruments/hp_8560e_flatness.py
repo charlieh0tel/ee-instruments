@@ -48,6 +48,16 @@ copy of the image and stores its checksum; `verify()` raises
 `ImageError` unless the checksum recomputes and only the 8560E's entries
 and the checksum differ.
 
+The splitter's table is made from two passes of `measure_arm()`, the
+same sensor on the meter's arm and then on the end of the analyzer's arm
+(its pad and cable with it), the other arm terminated: the generator
+checked (`check_generator()`), preset, the meter zeroed, the output on at
+the level, then at each of `FREQUENCIES_HZ` the meter read and corrected
+by the sensor's cal factor.  No analyzer is used.  `arm_csv()` writes a
+pass and `parse_arm()` reads it; `arm_ratios()` is the analyzer's arm
+less the meter's at each frequency, and refuses passes not at the same
+frequencies; `splitter_csv()` writes what `parse_splitter()` reads.
+
 Each CSV file begins with a comment line of the revision that wrote it
 (`csv_comments`), which the parsers skip.  The readings file
 (`readings_csv()`) and the table file (`table_csv()`) start each row with
@@ -166,6 +176,14 @@ TABLE_COLUMNS = (
 DIFF_COLUMNS = ("address", "old", "new")
 # A splitter ratio table's columns.
 SPLITTER_COLUMNS = ("frequency_hz", "ratio_dB")
+# The columns of one pass of a sensor on a splitter's arm.
+ARM_COLUMNS = (
+    "frequency_hz",
+    "meter_dBm",
+    "cal_factor_percent",
+    "cal_factor_source",
+    "level_dBm",
+)
 
 
 class ImageError(RuntimeError):
@@ -199,6 +217,18 @@ class CalFactor:
 
     percent: float
     source: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class ArmReading:
+    """What a sensor on a splitter's arm read at one frequency."""
+
+    frequency_hz: float
+    # The meter's reading, its cal factor at 100%.
+    meter_dBm: float
+    cal_factor: CalFactor
+    # The reading corrected by the cal factor: the level at the sensor.
+    level_dBm: float
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -584,6 +614,58 @@ def measure(
     return readings
 
 
+def measure_arm(
+    generator: SignalGenerator,
+    meter: PowerMeter,
+    *,
+    sensor: SensorInfo,
+    power_dBm: float = POWER_DBM,
+    report: Callable[[ArmReading], None] | None = None,
+) -> list[ArmReading]:
+    """One pass of a sensor on a splitter's arm: preset the generator
+    (output off, no modulation), zero the meter, then read it at each of
+    FREQUENCIES_HZ, corrected by the sensor's cal factor; `report` takes
+    each reading as it is made.  The generator's output is off after.
+    Raises ValueError, before anything is sent, for what
+    `check_generator()` refuses."""
+    check_generator(generator, sensor=sensor, power_dBm=power_dBm)
+    readings = []
+    with _source(generator, meter, power_dBm=power_dBm):
+        generator.set_output(True)
+        for frequency_hz in FREQUENCIES_HZ:
+            _tune(generator, frequency_hz)
+            meter_dBm = meter.read_with_settling_dBm()
+            factor = cal_factor(sensor, frequency_hz)
+            reading = ArmReading(
+                frequency_hz=frequency_hz,
+                meter_dBm=meter_dBm,
+                cal_factor=factor,
+                level_dBm=corrected_dBm(meter_dBm, factor.percent),
+            )
+            readings.append(reading)
+            if report is not None:
+                report(reading)
+    return readings
+
+
+def arm_ratios(
+    meter_arm: Sequence[tuple[float, float]],
+    analyzer_arm: Sequence[tuple[float, float]],
+) -> list[tuple[float, float]]:
+    """The splitter's arm ratio at each frequency, the analyzer's arm less
+    the meter's, from the (frequency in Hz, level in dBm) of a pass on
+    each.  Raises ValueError for passes not at the same frequencies, in
+    order."""
+    if [hz for hz, _ in meter_arm] != [hz for hz, _ in analyzer_arm]:
+        raise ValueError("the two passes are not at the same frequencies, in order")
+    return [
+        (hz, analyzer_dBm - meter_dBm)
+        for (hz, meter_dBm), (_, analyzer_dBm) in zip(
+            meter_arm, analyzer_arm, strict=True
+        )
+    ]
+
+
 def _csv(columns: Sequence[str], rows: list[Sequence[object]]) -> str:
     text = io.StringIO()
     text.write(csv_comments.revision())
@@ -650,6 +732,43 @@ def parse_readings(text: str) -> tuple[str, list[Reading]]:
         )
         for row in rows
     ]
+
+
+def arm_csv(readings: Sequence[ArmReading]) -> str:
+    """A pass on a splitter's arm as CSV, ARM_COLUMNS: the readings as
+    read, what is computed to 0.001 dB."""
+    return _csv(
+        ARM_COLUMNS,
+        [
+            (
+                r.frequency_hz,
+                r.meter_dBm,
+                f"{r.cal_factor.percent:.3f}",
+                r.cal_factor.source,
+                f"{r.level_dBm:.3f}",
+            )
+            for r in readings
+        ],
+    )
+
+
+def parse_arm(text: str) -> list[tuple[float, float]]:
+    """The (frequency in Hz, level in dBm) of a pass on a splitter's arm,
+    as arm_csv() writes it.  Raises ValueError for a file without
+    ARM_COLUMNS, or with no row."""
+    reader = csv.DictReader(csv_comments.uncommented(io.StringIO(text)))
+    if reader.fieldnames is None or not set(ARM_COLUMNS) <= set(reader.fieldnames):
+        raise ValueError(f"not a pass with {', '.join(ARM_COLUMNS)}")
+    levels = [(float(row["frequency_hz"]), float(row["level_dBm"])) for row in reader]
+    if not levels:
+        raise ValueError("no reading")
+    return levels
+
+
+def splitter_csv(ratios: Sequence[tuple[float, float]]) -> str:
+    """A splitter ratio table as CSV, SPLITTER_COLUMNS, the ratios to
+    0.001 dB: what parse_splitter() reads."""
+    return _csv(SPLITTER_COLUMNS, [(hz, f"{ratio_dB:.3f}") for hz, ratio_dB in ratios])
 
 
 def diff_csv(changes: Sequence[tuple[int, int, int]]) -> str:

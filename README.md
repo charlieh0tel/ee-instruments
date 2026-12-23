@@ -750,6 +750,20 @@ trigger window is derived, what was verified on the scope) and
     day do not stop it; the
     readings carry the analyzer's serial number, and a dump holding
     another is refused
+  - `measure-splitter-arm FILE --siggen NAME --sensor FILE` is one pass
+    for a splitter table: it steps the generator over the same 88
+    frequencies and writes the level the sensor on a 436A reads,
+    corrected by its cal factor, to `FILE`, over no file.  The analyzer
+    is not opened.  A level above the sensor's maximum is refused.  Two
+    passes with the same sensor make a table: on the
+    meter's arm, then on the end of the analyzer's arm, its pad and
+    cable with it, the other arm terminated each time:
+    `uv run hp_8560e measure-splitter-arm meter_arm.csv --siggen rssmb100a --sensor rf_sensors/sensors/8482A_SN2652A12432.toml`
+  - `reduce-splitter METER_ARM ANALYZER_ARM TABLE` writes the
+    `--splitter-table` file from the two passes, the analyzer arm less
+    the meter arm at each frequency, over no file, and opens nothing;
+    passes not at the same frequencies are refused:
+    `uv run hp_8560e reduce-splitter meter_arm.csv analyzer_arm.csv splitter.csv`
 
 ### Network analyzer
 
