@@ -108,6 +108,8 @@ def fake_counter(echo: Callable[[str, str], str] = like_a_counter) -> FakeResour
     resource = FakeResource(idn="Agilent Technologies,53230A,0,1", echo=echo)
     resource.answers["CONF?"] = '"TINT (@1),(@2)"'
     resource.answers["READ?"] = "+1.0E-006"
+    # The inputs as a reset leaves them.
+    resource.answers.update({"INP1:IMP?": "+1.00000000E+006", "INP2:IMP?": "1E6"})
     resource.answers.update(FACTORY_TIMEBASE)
     return resource
 
@@ -479,3 +481,50 @@ def test_main_takes_three_readings_unless_told(
     argv += ["--readings", "0"]
     assert run(monkeypatch, {"counter": fake_counter()}, argv) == 0
     assert capsys.readouterr().out.count("TI ") == 0
+
+
+# The warning of counter channel `c`, 1 Mohm when the scope measured and
+# set to 50 ohm.
+LOAD_WARNING = (
+    "53230A CH{c}: its level is of an edge the scope measured with the input"
+    " at 1e+06 ohm, set to 50 ohm since; run again for the level at this load"
+)
+
+
+def test_main_warns_of_an_input_whose_load_changes_after_the_scope_measured(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    counter = fake_counter()
+    counter.answers["INP2:IMP?"] = "50"
+    argv = ["--scope", "scope", "--counter", "counter", "--impedance", "50,50"]
+    resources = {"scope": fake_scope(), "counter": counter}
+    assert run(monkeypatch, resources, argv) == 0
+    # Read before anything is sent that sets or resets.
+    assert counter.written.index("INP1:IMP?") < counter.written.index("ABOR")
+    assert [r.getMessage() for r in caplog.records if "ohm" in r.getMessage()] == [
+        LOAD_WARNING.format(c=1)
+    ]
+    caplog.clear()
+    # The second run: the inputs are as asked.
+    assert run(monkeypatch, resources, argv) == 0
+    assert not caplog.records
+
+
+def test_main_warns_of_one_channels_load_alone(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    counter = fake_counter()
+    argv = ["--scope", "scope", "--counter", "counter", "--channel", "2"]
+    argv += ["--scope-channels", "1,3", "--impedance", "50,50"]
+    resources = {"scope": fake_scope((4, 3)), "counter": counter}
+    assert run(monkeypatch, resources, argv) == 0
+    assert "INP1:IMP?" not in counter.written
+    assert [r.getMessage() for r in caplog.records] == [LOAD_WARNING.format(c=2)]
+
+
+def test_given_levels_read_no_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    counter = fake_counter()
+    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--impedance", "50,50"]
+    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    first = min(i for i, w in enumerate(counter.written) if w.startswith("INP"))
+    assert counter.written.index("*RST") < first

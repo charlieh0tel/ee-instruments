@@ -6,10 +6,10 @@ channel, one reading per pulse pair, for a 1 PPS logger.
 and nothing else, leaving the rest as it is.  A setter sends its commands and
 raises `ScpiError` if the counter queues an error; nothing is read back, so a
 value the counter rounds (a level, to its step) is taken without complaint.
-The getters read what the counter has: `channel_state()`, `arm()`,
-`function()`, `reference()`, `reference_auto()`.  The timebase is the
-exception: it is set once and every reading depends on it, so it is read back
-and a difference raises SettingsMismatch.
+The getters read what the counter has: `channel_state()`, `impedance_ohm()`,
+`arm()`, `function()`, `reference()`, `reference_auto()`.  The timebase is
+the exception: it is set once and every reading depends on it, so it is read
+back and a difference raises SettingsMismatch.
 
 A measurement's timebase, when given, is set explicitly with automatic
 selection off: an external reference that fails would otherwise go unnoticed.
@@ -438,6 +438,13 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         self._check_channel(c)
         self._check_model()
         self.set(*self.channel_commands(c, channel))
+
+    def impedance_ohm(self, c: int) -> float:
+        """Input `c`'s impedance as the counter has it.  Raises WrongModel
+        for another model."""
+        self._check_channel(c)
+        self._check_model()
+        return self.get(_impedance(c))
 
     def channel_state(self, c: int) -> ChannelState:
         """Input `c` as the counter has it.  Raises WrongModel for another
