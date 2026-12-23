@@ -34,7 +34,10 @@ SMU sets the source itself once the resistance is enabled, as
 2.1 V limit in the 2 V voltage range.  The automatic mode's range is
 held, or auto range between a lower and an upper limit, which are sent
 so that they never cross on the way (the SMU refuses a lower limit above
-the upper, -221).
+the upper, -221).  The lower limit bounds the test current, it does not
+set it: in auto range from 2 kohm, the output off, the SMU set 10 nA, the
+200 Mohm range's, not the 2 kohm range's 1 mA
+(docs/testing/keysight_b2901a.md).
 
 `sweep()` checks a `Sweep`, a staircase from a start to a stop level in
 a number of points, with a limit, or a `ListSweep`, levels in turn with
@@ -154,8 +157,9 @@ it off) with the low terminal floating (`--grounded` grounds it), at
 (1 mA), at a voltage limit, `--limit` (2 V), in the manual resistance
 mode, the voltage measured in auto range or the `--voltage-range` held;
 or with `--auto`, the SMU's automatic resistance mode, auto range from
-`--lower` (2 kohm, a 1 mA test current) to `--upper` (200 Mohm), or the
-`--range` held.  `--offset-compensation` turns offset compensation on.
+`--lower` (2 kohm, whose 1 mA is the most the test current gets) to
+`--upper` (200 Mohm, whose 10 nA is what the SMU set before the output
+went on), or the `--range` held.  `--offset-compensation` turns offset compensation on.
 The other output settings are set to `*RST`'s.  The output settings,
 remote sense and the low terminal among them, are read once the output
 is off at the start and put back as they were once it is off at the
@@ -209,7 +213,7 @@ logger = logging.getLogger(__name__)
 CONFIG_SECTION = "keysight_b2901a"
 # measure-resistance's defaults: a 1 mA test current at a 2 V limit, 1
 # power line cycle, 10 readings, and in the automatic mode, auto range
-# from the 2 kohm range (a 1 mA test current) up.
+# from the 2 kohm range up: a test current of 1 mA at most.
 TEST_CURRENT_A = 1e-3
 TEST_LIMIT_V = 2.0
 TEST_NPLC = 1.0
@@ -1581,8 +1585,9 @@ def _add_measure_resistance(
         "--lower",
         type=si_number,
         metavar="OHM",
-        help="with --auto, auto range's lowest range"
-        f" (default {TEST_LOWER_LIMIT_OHM:g}, a 1 mA test current)",
+        help="with --auto, auto range's lowest range, which bounds the test"
+        f" current (default {TEST_LOWER_LIMIT_OHM:g}: 1 mA at most; with the"
+        " output off the SMU set 10 nA, the 200M range's)",
     )
     verb.add_argument(
         "--upper",
