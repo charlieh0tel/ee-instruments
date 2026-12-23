@@ -6,6 +6,7 @@ import pyvisa
 from fake_hp_436a import FakeMeter
 
 from ee_instruments import hp_436a, measure_power
+from ee_instruments.check_sensors import check_path
 from ee_instruments.hp_436a import (
     CalFactor,
     Code,
@@ -113,3 +114,71 @@ def test_a_reading_that_is_not_valid_is_reported_and_fails(
     assert captured.out.count("1000 MHz:") == 1
     assert "not a valid measurement" in captured.err
     assert "DB_UNDER_RANGE" in captured.err
+
+
+@pytest.fixture
+def copied(tmp_path: Path) -> Path:
+    """A copy of a sensor's file, with no check file."""
+    path = tmp_path / "8481H_SN2703A13236.toml"
+    path.write_text((SENSORS / path.name).read_text())
+    return path
+
+
+def checked(copied: Path, text: str) -> None:
+    """Write the copied sensor's check file."""
+    file = check_path(copied)
+    file.parent.mkdir()
+    file.write_text(text)
+
+
+def test_no_check_file_is_warned_about(
+    meter: type[FakeMeter], capsys: pytest.CaptureFixture[str], copied: Path
+) -> None:
+    meter.readings = [0.0]
+    assert measure_power.main(["--sensor", str(copied), "--mhz", "1000"]) == 0
+    err = capsys.readouterr().err
+    assert "warning: no verdict on the CF%: check_sensors has not checked" in err
+    assert str(check_path(copied)) in err
+
+
+def test_strict_refuses_a_sensor_with_no_check_file(
+    meter: type[FakeMeter], capsys: pytest.CaptureFixture[str], copied: Path
+) -> None:
+    with pytest.raises(SystemExit):
+        measure_power.main(["--sensor", str(copied), "--mhz", "1000", "--strict"])
+    assert "check_sensors has not checked the sensor" in capsys.readouterr().err
+
+
+def test_another_sensors_check_file_is_warned_about_and_refused_by_strict(
+    meter: type[FakeMeter], capsys: pytest.CaptureFixture[str], copied: Path
+) -> None:
+    other = SENSORS / "checks" / "8482A_SN2652A12432.toml"
+    checked(copied, other.read_text())
+    meter.readings = [0.0]
+    arguments = ["--sensor", str(copied), "--mhz", "2000"]
+    assert measure_power.main(arguments) == 0
+    captured = capsys.readouterr()
+    assert "the checks of 8482A_SN2652A12432, not 8481H_SN2703A13236" in captured.err
+    assert "CF 97.30% from 2000 MHz 97.3%\n" in captured.out
+    with pytest.raises(SystemExit):
+        measure_power.main([*arguments, "--strict"])
+
+
+def test_a_point_the_check_file_lacks_is_warned_about_and_refused_by_strict(
+    meter: type[FakeMeter], capsys: pytest.CaptureFixture[str], copied: Path
+) -> None:
+    own = (SENSORS / "checks" / copied.name).read_text()
+    kept = [line for line in own.splitlines() if "mhz = 2000.0" not in line]
+    assert len(kept) == len(own.splitlines()) - 1
+    checked(copied, "\n".join(kept) + "\n")
+    meter.readings = [0.0, 0.0]
+    # Between 2000 MHz, not in the file, and 3000 MHz, in it.
+    arguments = ["--sensor", str(copied), "--mhz", "2500"]
+    assert measure_power.main(arguments) == 0
+    assert "has no point at 2000 MHz; run check_sensors" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        measure_power.main([*arguments, "--strict"])
+    # A frequency whose points the file has is as before.
+    assert (
+        measure_power.main(["--sensor", str(copied), "--mhz", "3000", "--strict"]) == 0
+    )

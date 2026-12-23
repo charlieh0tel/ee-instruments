@@ -112,8 +112,31 @@ def test_a_check_file_round_trips(tmp_path: Path) -> None:
     }
 
 
-def test_no_check_file_is_no_verdicts(tmp_path: Path) -> None:
-    assert load_checks(tmp_path / "none.toml") == {}
+def test_no_check_file_is_not_no_verdicts(tmp_path: Path) -> None:
+    assert load_checks(tmp_path / "none.toml") is None
+
+
+def test_another_sensors_check_file_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "b.toml"
+    path.write_text(_check_text("a", []))
+    with pytest.raises(ValueError, match="b.toml: the checks of a, not b"):
+        load_checks(path)
+
+
+def test_the_check_file_is_beside_the_sensor_files() -> None:
+    assert check_sensors.check_path(Path("sensors/a.toml")) == Path(
+        "sensors/checks/a.toml"
+    )
+
+
+@pytest.mark.parametrize("dB", [math.nan, math.inf])
+def test_a_residual_that_is_not_a_number_is_suspect(dB: float) -> None:
+    sensors = {name: sensor(name) for name in "abc"}
+    found = check(sensors, {"source": SOURCE}, residuals({"a": dB, "b": 0.0, "c": 0.0}))
+    point = found["a"][1]
+    assert point["verdict"] == SUSPECT
+    assert f"residual {dB} dB is not a number" in str(point["why"])
+    assert found["a"][0]["verdict"] == TRUSTED
 
 
 @pytest.mark.parametrize(

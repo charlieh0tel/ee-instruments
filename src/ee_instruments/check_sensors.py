@@ -20,6 +20,9 @@ A factory point is:
                value, but are too coarse to prove it;
     unchecked  if no run measured it.
 
+A residual that is not a number (a reading or a level in the run's CSV that
+is not one) makes its point suspect.
+
 A sensor file's suspect_above_mhz marks every point above it suspect, with
 its suspect_why, whatever the runs say.
 
@@ -58,6 +61,8 @@ REPEATABILITY_DB = 0.1
 # Assumed where a label gives no Rho: worse than any on these labels (up to
 # 0.123).
 UNKNOWN_RHO = 0.2
+# Where the check files are, in the sensor files' directory.
+CHECKS_DIRECTORY = "checks"
 SUSPECT, TRUSTED, CONSISTENT, UNCHECKED = (
     "suspect",
     "trusted",
@@ -156,6 +161,10 @@ def check(
         own = _mismatch_dB(generator, rhos[residual.sensor].get(residual.hz, math.nan))
         limit = generator.level_error_dB(residual.hz) + own
         reasons = []
+        if not math.isfinite(residual.dB):
+            # Of a reading or a level in the run that is not a number,
+            # which no comparison below finds.
+            reasons.append(f"residual {residual.dB} dB is not a number")
         if abs(residual.dB) > limit:
             reasons.append(
                 f"{residual.dB:+.2f} dB beyond {generator.name}'s {limit:.2f}"
@@ -229,13 +238,23 @@ def _check_text(sensor: str, points: list[dict[str, object]]) -> str:
     return "\n".join(lines) + "\n]\n"
 
 
-def load_checks(path: Path) -> dict[float, str]:
-    """A sensor's check file: each factory point's verdict, by Hz; empty if
-    it has not been checked."""
-    if not path.exists():
-        return {}
-    with path.open("rb") as file:
-        data = tomllib.load(file)
+def check_path(sensor_path: Path) -> Path:
+    """The check file of the sensor whose file is `sensor_path`."""
+    return sensor_path.parent / CHECKS_DIRECTORY / sensor_path.name
+
+
+def load_checks(path: Path) -> dict[float, str] | None:
+    """A sensor's check file (`check_path()`): each factory point's
+    verdict, by Hz; None if there is no file, the sensor not checked.
+    Raises ValueError for a file that names another sensor than its own
+    name does."""
+    try:
+        with path.open("rb") as file:
+            data = tomllib.load(file)
+    except FileNotFoundError:
+        return None
+    if data["sensor"] != path.stem:
+        raise ValueError(f"{path}: the checks of {data['sensor']}, not {path.stem}")
     return {point["mhz"] * HZ_PER_MHZ: point["verdict"] for point in data["points"]}
 
 
@@ -258,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
         for path in sorted(args.runs.glob("*.toml"))
         for r in _run_residuals(path, sensors)
     ]
-    checks_dir = args.sensors / "checks"
+    checks_dir = args.sensors / CHECKS_DIRECTORY
     checks_dir.mkdir(exist_ok=True)
     for name, points in check(sensors, generators, residuals).items():
         (checks_dir / f"{name}.toml").write_text(_check_text(name, points))
