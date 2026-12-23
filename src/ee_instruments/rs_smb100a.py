@@ -7,10 +7,13 @@ Commands are from the operating manual, 1407.0806.32.
 A deviation beyond the carrier's limit is not always refused: `fm()` shows what
 the generator has.  The first level below -120 dBm after one at or above it
 queues -221, "Settings conflict;Level Underrange", and is taken all the same:
-`set_power()` logs that and does not raise.  Over USB pyvisa-py has no device
-clear, serial poll or go to local: `open()` and `settle()` log that there is no
-clear, and `serial_poll()` and `local()` are USB488 class requests
-(usb488_link).
+`set_power()` logs that and does not raise.  A level above the one
+specified at the frequency (`SPECIFIED_MAX_DBM`) queues -221, "Settings
+conflict;Level Overrange", and is taken too, but `set_power()` raises it;
+`check_power_at()` refuses such a level before anything is sent.  Over USB
+pyvisa-py has no device clear, serial poll or go to local: `open()` and
+`settle()` log that there is no clear, and `serial_poll()` and `local()` are
+USB488 class requests (usb488_link).
 
 # Testing
 
@@ -18,6 +21,7 @@ clear, and `serial_poll()` and `local()` are USB488 class requests
    :start-line: 2
 """
 
+import bisect
 import logging
 from dataclasses import dataclass
 from enum import StrEnum
@@ -36,6 +40,17 @@ logger = logging.getLogger(__name__)
 # no refusal.  An SMB100A queued it for the first level below -120 dBm
 # after one at or above it, and `:POW?` then answered the level sent.
 LEVEL_UNDERRANGE = "Level Underrange"
+
+# The highest level it is specified for, dBm, from each frequency, Hz, to
+# the next: the last level, in 0.5 dB steps up, an SMB100A took without
+# queuing "Level Overrange", at 100 kHz; 1, 2 and 10 MHz; and 100 MHz, 1,
+# 2.89, 6, 12 and 20 GHz.  Between two frequencies probed it is the lower
+# of theirs; 10 to 100 MHz was not probed.
+SPECIFIED_MAX_DBM: tuple[tuple[float, float], ...] = (
+    (100e3, 4.0),
+    (1e6, 5.0),
+    (100e6, 11.0),
+)
 
 
 class FmSource(StrEnum):
@@ -68,7 +83,14 @@ class FmState:
 class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
     # With the 20 GHz option, SMB-B120 (data sheet 3609.4761.22).
     FREQUENCY_RANGE_HZ = (100e3, 20e9)
+    # What it accepts (POW? MIN and MAX, at any frequency).
     POWER_RANGE_DBM = (-145.0, 14.0)
+
+    @classmethod
+    def max_power_dBm(cls, frequency_hz: float) -> float:
+        """SPECIFIED_MAX_DBM's at the frequency."""
+        index = bisect.bisect_right([hz for hz, _ in SPECIFIED_MAX_DBM], frequency_hz)
+        return SPECIFIED_MAX_DBM[max(index - 1, 0)][1]
 
     def errors(self) -> list[str]:
         """The error queue's entries, but for a level underrange notice,

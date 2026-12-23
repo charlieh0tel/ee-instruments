@@ -22,6 +22,16 @@ The same on each:
   100 MHz carrier an LF rate of 5 MHz was refused (-222) and a deviation
   of 1 MHz was refused (-221), but a deviation of 50 MHz sent next was
   taken and read back.
+- Levels, read 2026-12-23 with the output off: `POW? MIN` and `POW? MAX`
+  answer -145 and 14 dBm at every frequency from 100 kHz to 20 GHz, and
+  `SOUR:POW:LIM:AMPL?` 14.
+- A level above the one specified queues -221, "Settings conflict;Level
+  Overrange", and is taken.  Stepping up in 0.5 dB, the notice first
+  came at 4.5 dBm at 100 kHz; 5.5 dBm at 1, 2 and 10 MHz; 11.5 dBm at
+  100 MHz, 1, 2.89, 6, 12 and 20 GHz.  10 to 100 MHz was not probed.
+  `SPECIFIED_MAX_DBM` is from these.
+- -120 dBm queues nothing and -130 dBm queues the underrange notice, at
+  every frequency tried; between them was not probed.
 - The first level below -120 dBm after one at or above it queues -221,
   "Settings conflict;Level Underrange", and is taken all the same.  The
   lowest level is -145 dBm.

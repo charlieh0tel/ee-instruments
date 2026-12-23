@@ -13,7 +13,12 @@ from fake_vxi11 import (
 from pyvisa.constants import StatusCode
 
 from ee_instruments.hp_8662a import HP8662A, HP8663A
-from ee_instruments.rs_smb100a import FmSource, FmState, RhodeSchwarzSMB100A
+from ee_instruments.rs_smb100a import (
+    SPECIFIED_MAX_DBM,
+    FmSource,
+    FmState,
+    RhodeSchwarzSMB100A,
+)
 from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::gateway::gpib0,25::INSTR"
@@ -384,3 +389,34 @@ def test_check_power_at_refuses_a_level_between_the_steps() -> None:
     with pytest.raises(ValueError, match="power -0.25 dBm not a multiple of 0.1 dB"):
         SteppedGenerator.check_power_at(power_dBm=-0.25, frequency_hz=1e9)
     FakeGenerator.check_power_at(power_dBm=-0.25, frequency_hz=1e9)
+
+
+@pytest.mark.parametrize(
+    "hz, dBm",
+    [
+        (100e3, 4.0),
+        (999e3, 4.0),
+        (1e6, 5.0),
+        (50e6, 5.0),
+        (100e6, 11.0),
+        (20e9, 11.0),
+    ],
+)
+def test_smb100a_specified_maximum_by_frequency(hz: float, dBm: float) -> None:
+    assert RhodeSchwarzSMB100A.max_power_dBm(hz) == dBm
+    RhodeSchwarzSMB100A.check_power_at(power_dBm=dBm, frequency_hz=hz)
+    with pytest.raises(ValueError, match=f"above the {dBm} dBm specified"):
+        RhodeSchwarzSMB100A.check_power_at(power_dBm=dBm + 0.5, frequency_hz=hz)
+
+
+def test_smb100a_specified_maximum_starts_at_the_lowest_frequency() -> None:
+    assert SPECIFIED_MAX_DBM[0][0] == RhodeSchwarzSMB100A.FREQUENCY_RANGE_HZ[0]
+
+
+def test_smb100a_level_overrange_raises() -> None:
+    resource = FakeResource()
+    siggen, _ = smb(resource)
+    # As an SMB100A queued it for 12 dBm at 1 GHz, and took the level.
+    resource.errors.append('-221,"Settings conflict;Level Overrange"')
+    with pytest.raises(ScpiError, match="Level Overrange"):
+        siggen.set_power(12.0)
