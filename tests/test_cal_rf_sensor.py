@@ -235,7 +235,10 @@ def test_a_plan_leaves_out_what_the_generator_cannot_make_and_sends_nothing(
     assert [point.hz for point in points] == [50e6]
     assert generator.calls == []
     out = capsys.readouterr().out
-    assert "15.0 dBm is out of the generator's range" in out
+    assert (
+        "15.0 dBm is not a level the generator makes:"
+        " power 15.0 dBm not from -100.0 to 10.0" in out
+    )
     assert "18000000000.0 Hz is out of the generator's range" in out
     with pytest.raises(ValueError, match="outside the sensor's"):
         _plan(a_sensor(levels_dBm=[21.0]), generator)
@@ -410,3 +413,22 @@ def test_a_run_records_the_levels_it_sets_not_those_left_out(
     with record_path.open("rb") as file:
         assert tomllib.load(file)["levels_dBm"] == [-20.0]
     assert [call[1] for call in generator.calls if call[0] == "power"] == [-20.0]
+
+
+class Stepped(Generator):
+    """A generator whose level command carries tenths of a dB."""
+
+    POWER_STEP_DB = 0.1
+
+
+def test_a_plan_leaves_out_a_level_between_the_generators_steps(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    sensor = a_sensor(levels_dBm=[-20.0, -0.25, 0.3])
+    levels, _ = _plan(sensor, Stepped())
+    assert levels == [-20.0, 0.3]
+    assert (
+        "-0.25 dBm is not a level the generator makes:"
+        " power -0.25 dBm not a multiple of 0.1 dB" in capsys.readouterr().out
+    )
+    assert _plan(sensor, Generator())[0] == [-20.0, -0.25, 0.3]

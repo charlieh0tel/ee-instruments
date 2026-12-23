@@ -13,7 +13,9 @@ opening turns it off (AO); `set_output(True)` before a level is set raises
 its front panel (`local()`).
 
 The level limits are the data sheet's (8662A +13 to -139.9 dBm, 8663A +16 to
--129.9 dBm).
+-129.9 dBm).  AP carries the level to 0.1 dB, the generators' resolution:
+`set_power()` raises `ValueError` for a level between steps, which would be
+sent as another level than the one asked for.
 
 # Testing
 
@@ -30,6 +32,8 @@ from ee_instruments.units import check_range
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "hp_8662a"
+# The decimals of a level in AP: tenths of a dB, POWER_STEP_DB.
+POWER_DECIMALS = 1
 
 
 class HP8662A(Connection, SignalGenerator):
@@ -37,6 +41,8 @@ class HP8662A(Connection, SignalGenerator):
     # Data sheet (third_party/hp/8662a-8663a-data-sheet.pdf), 8662A "Level
     # Range": +13 to -139.9 dBm.
     POWER_RANGE_DBM = (-139.9, 13.0)
+    # Data sheet, output level, "Resolution: 0.1 dB": the tenth AP carries.
+    POWER_STEP_DB = 0.1
     # Internal FM rate, Hz -> its program code: the only two the 8662A has
     # (quick reference guide, "HP-IB Program Codes").
     INTERNAL_FM_RATES_HZ: ClassVar[dict[float, str]] = {400.0: "M1", 1000.0: "M2"}
@@ -82,7 +88,7 @@ class HP8662A(Connection, SignalGenerator):
         if on:
             if self._power_dBm is None:
                 raise ValueError(f"{self.resource_name}: no level set to turn on at")
-            ap = f"AP{self._power_dBm:.1f}DM\n"
+            ap = f"AP{self._power_dBm:.{POWER_DECIMALS}f}DM\n"
             self._write_string(ap)
             if self._first_ap_quirk:
                 # First one doesn't take for some reason.

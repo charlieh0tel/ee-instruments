@@ -196,6 +196,34 @@ def test_out_of_range_is_refused_before_sending(
         assert hp.sent == []
 
 
+@pytest.mark.parametrize("cls", [HP8662A, HP8663A])
+@pytest.mark.parametrize("dBm", [-22.05, 5.26, 12.99, -0.001])
+def test_a_level_between_tenths_is_refused_not_rounded(
+    hp: FakeHp, cls: type[HP8662A], dBm: float
+) -> None:
+    with opened(cls, hp) as siggen:
+        with pytest.raises(ValueError, match="dBm not a multiple of 0.1 dB"):
+            siggen.set_power(dBm)
+        with pytest.raises(ValueError, match="no level set"):
+            siggen.set_output(True)
+        assert hp.sent == []
+
+
+@pytest.mark.parametrize("dBm", [-22.3, 0.0, 0.1, 0.3, -129.9, 12.7, -0.7])
+def test_a_level_on_a_tenth_is_sent_as_it_is(hp: FakeHp, dBm: float) -> None:
+    with opened(HP8662A, hp) as siggen:
+        siggen.set_power(dBm)
+        siggen.set_output(True)
+        assert hp.sent[-1] == f"AP{dBm:.1f}DM\n"
+
+
+def test_a_model_with_no_step_takes_any_level_in_range() -> None:
+    assert RhodeSchwarzSMB100A.POWER_STEP_DB is None
+    siggen, resource = smb()
+    siggen.set_power(-22.05)
+    assert ":POW -22.05" in resource.written
+
+
 def smb(
     resource: FakeResource | None = None,
 ) -> tuple[RhodeSchwarzSMB100A, FakeResource]:
