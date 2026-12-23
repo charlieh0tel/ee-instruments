@@ -2690,7 +2690,7 @@ def _restore_state(vna: HP8753A, args: argparse.Namespace) -> None:
 
 
 def _dump_memory(vna: HP8753A, file: Path, memory: Memory) -> bytes:
-    """Write a memory to a file, replacing it (memory_dump.dump())."""
+    """Write a memory to a file, refused if it is there (memory_dump.dump())."""
     return memory_dump.dump(
         file,
         lambda words: vna.read_memory(memory, words=words),
