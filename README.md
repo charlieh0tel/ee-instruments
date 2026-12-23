@@ -546,7 +546,8 @@ anything is sent.
   `status` (every setting, read back), `output on|off`,
   `set-source voltage|current --level --limit` and `measure-resistance`,
   readings of V, A and ohms, then their count, mean and standard
-  deviation, the output off at the end however it ends (`--count`
+  deviation, the output off and its settings (remote sense, the low
+  terminal) as they were at the end however it ends (`--count`
   readings, 10 by default, or Ctrl-C, or an error).  By default 4-wire
   (`--two-wire`), the low terminal floating (`--grounded`), 1 mA at a 2 V
   limit (`--current`, `--limit`), the voltage in auto range
