@@ -1069,9 +1069,12 @@ def card_files(names: Collection[str]) -> list[str]:
 
 def commands(sweep: Sweep) -> list[str]:
     """The center before the span: the analyzer narrows a span the center
-    leaves no room for, and the span sent after sets it right.  Each
-    coupled setting after those it is coupled to, and the detector after
-    the video bandwidth, which can select one."""
+    leaves no room for, and the span sent after sets it right.  The
+    attenuation, or its coupling, before the reference level: the analyzer
+    keeps a reference level within what the attenuation it has allows,
+    without an error, and the attenuation sent after does not set it
+    right.  Each other coupled setting after those it is coupled to, and
+    the detector after the video bandwidth, which can select one."""
     frequency = sweep.frequency
     if isinstance(frequency, CenterSpan):
         sent = [
@@ -1085,8 +1088,8 @@ def commands(sweep: Sweep) -> list[str]:
         ]
     return [
         *sent,
-        REFERENCE_LEVEL.command(sweep.reference_level_dBm),
         ATTENUATION_DB.set_or_auto(sweep.attenuation_dB),
+        REFERENCE_LEVEL.command(sweep.reference_level_dBm),
         RESOLUTION_BANDWIDTH_HZ.set_or_auto(sweep.resolution_bandwidth_hz),
         VIDEO_BANDWIDTH_HZ.set_or_auto(sweep.video_bandwidth_hz),
         SWEEP_TIME_S.set_or_auto(sweep.sweep_time_s),
