@@ -8,16 +8,18 @@ which the command adds its model's own options (a rate or a timebase, a
 trigger).  `--channel` is repeated for each channel recorded, by default
 the first; `--samples` is the record's length.
 
-`write_records()` writes the records as CSV (`write_csv()`), to FILE,
-which must not exist, or standard output: after the revision comment
-(csv_comments), a row a sample, its time in seconds and each channel's
-volts.
+`output()` makes FILE, which must not exist, before the record is taken,
+or gives standard output, and `write_csv()` writes the records there as
+CSV: after the revision comment (csv_comments), a row a sample, its time
+in seconds and each channel's volts.  A record that is not taken leaves no
+FILE.
 """
 
 import argparse
 import csv
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TextIO
 
@@ -78,12 +80,20 @@ def write_csv(out: TextIO, records: Mapping[int, Waveform]) -> None:
         writer.writerow([repr(float(moment)), *(repr(float(c[at])) for c in columns)])
 
 
-def write_records(args: argparse.Namespace, records: Mapping[int, Waveform]) -> None:
-    """The records as CSV, to FILE, which must not exist, or standard
-    output."""
+@contextmanager
+def output(args: argparse.Namespace) -> Iterator[TextIO]:
+    """Where the records are written: FILE, made now, which must not
+    exist, or standard output.  For the record to be taken within, so that
+    a FILE that cannot be made is found before it.  A FILE made is removed
+    if anything is raised within: it holds no record."""
     file: Path | None = args.file
     if file is None:
-        write_csv(sys.stdout, records)
-    else:
-        with file.open("x", newline="") as out:
-            write_csv(out, records)
+        yield sys.stdout
+        return
+    out = file.open("x", newline="")
+    try:
+        with out:
+            yield out
+    except BaseException:
+        file.unlink()
+        raise

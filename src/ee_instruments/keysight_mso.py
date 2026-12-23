@@ -1611,12 +1611,14 @@ def _acquire(scope: KeysightMSO, args: argparse.Namespace) -> None:
     channels = oscilloscope_cli.selected_channels(args)
     # Refuses the points or a zoomed timebase before acquiring.
     scope.setup_waveform(channels[0], points=args.samples)
-    if not scope.acquire_single(timeout_s=args.timeout):
-        raise TimeoutError(f"no record in {args.timeout:g} s")
-    records = {
-        channel: scope.waveform(channel, points=args.samples) for channel in channels
-    }
-    oscilloscope_cli.write_records(args, records)
+    with oscilloscope_cli.output(args) as out:
+        if not scope.acquire_single(timeout_s=args.timeout):
+            raise TimeoutError(f"no record in {args.timeout:g} s")
+        records = {
+            channel: scope.waveform(channel, points=args.samples)
+            for channel in channels
+        }
+        oscilloscope_cli.write_csv(out, records)
 
 
 def _save(scope: KeysightMSO, args: argparse.Namespace) -> None:

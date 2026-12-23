@@ -1050,13 +1050,16 @@ def _acquire(device: AnalogDiscovery3, args: argparse.Namespace) -> None:
             position_s=args.position,
             auto_timeout_s=args.auto_timeout,
         )
-    records = device.acquire(
-        channels=dict.fromkeys(oscilloscope_cli.selected_channels(args), setup),
-        acquisition=Acquisition(rate_hz=args.rate, samples=args.samples),
-        trigger=trigger,
-        timeout_s=args.timeout,
-    )
-    oscilloscope_cli.write_records(args, records)
+    channels = dict.fromkeys(oscilloscope_cli.selected_channels(args), setup)
+    acquisition = Acquisition(rate_hz=args.rate, samples=args.samples)
+    with oscilloscope_cli.output(args) as out:
+        records = device.acquire(
+            channels=channels,
+            acquisition=acquisition,
+            trigger=trigger,
+            timeout_s=args.timeout,
+        )
+        oscilloscope_cli.write_csv(out, records)
 
 
 class _CommandWavegen(Wavegen):
