@@ -641,6 +641,25 @@ def test_hp_34401a_statistics() -> None:
     )
 
 
+def test_hp_34401a_stops_statistics() -> None:
+    dmm, resource = opened(HP34401A)
+    sent = len(resource.written)
+    dmm.stop_statistics()
+    assert resource.written[sent] == ":CALC:STAT OFF"
+
+
+@pytest.mark.parametrize(
+    "state, function, on",
+    [("1", "AVER", True), ("1", "NULL", False), ("0", "AVER", False)],
+)
+def test_hp_34401a_statistics_are_on_with_the_math_on_and_min_max(
+    state: str, function: str, on: bool
+) -> None:
+    dmm, resource = opened(HP34401A)
+    resource.answers.update({":CALC:STAT?": state, ":CALC:FUNC?": function})
+    assert dmm.statistics_on() is on
+
+
 def test_keithley_2015_distortion_reads_nothing_back() -> None:
     k, resource = opened(Keithley2015)
     k.configure_distortion(Distortion.SINAD, fundamental=1000.0)
@@ -664,6 +683,8 @@ def initiated(idn: str, count: str, samples: str) -> tuple[HP34401A, FakeResourc
 
 
 HP_34401A_IDN = "HEWLETT-PACKARD,34401A,0,10-5-2"
+# How a meter with the min-max math on answers.
+STATISTICS_ON = {":CALC:STAT?": "1", ":CALC:FUNC?": "AVER"}
 KEYSIGHT_34461A_IDN = "Keysight Technologies,34461A,MY00000000,A.03.03-03.15"
 
 
@@ -767,6 +788,7 @@ def test_hp_34401a_cli_status(
             ":SAMP:COUN?": "+5",
             ":TRIG:DEL:AUTO?": "0",
             ":TRIG:DEL?": "+1.00000000E-02",
+            **STATISTICS_ON,
         },
     )
     assert capsys.readouterr().out.splitlines() == [
@@ -781,7 +803,63 @@ def test_hp_34401a_cli_status(
         "samples: 5",
         "auto delay: off",
         "trigger delay: 0.01 s",
+        "statistics: on",
     ]
+
+
+@pytest.mark.parametrize(
+    "state, sent",
+    [("on", [":CALC:FUNC AVERage", ":CALC:STAT ON"]), ("off", [":CALC:STAT OFF"])],
+)
+def test_hp_34401a_cli_statistics_on_and_off(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+    sent: list[str],
+) -> None:
+    resource = command(monkeypatch, hp_34401a, "statistics", state)
+    assert [w for w in resource.written if w.startswith(":CALC")] == sent
+    assert capsys.readouterr().out == ""
+
+
+def test_hp_34401a_cli_statistics_prints_them(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command(
+        monkeypatch,
+        hp_34401a,
+        "statistics",
+        answers={
+            **STATISTICS_ON,
+            ":CALC:AVER:MIN?": "-1.00000000E-03",
+            ":CALC:AVER:MAX?": "+2.00000000E-03",
+            ":CALC:AVER:AVER?": "+5.00000000E-04",
+            ":CALC:AVER:COUN?": "+3.00000000E+00",
+        },
+    )
+    assert capsys.readouterr().out.splitlines() == [
+        "minimum: -0.001",
+        "maximum: 0.002",
+        "mean: 0.0005",
+        "count: 3",
+    ]
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [{":CALC:STAT?": "0"}, {":CALC:STAT?": "1", ":CALC:FUNC?": "NULL"}],
+)
+def test_hp_34401a_cli_statistics_refuses_to_print_them_when_off(
+    monkeypatch: pytest.MonkeyPatch, answers: dict[str, str]
+) -> None:
+    resource = FakeResource(echo=short_forms)
+    resource.answers.update(answers)
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match="statistics are off"):
+        hp_34401a.main(["--resource", RESOURCE, "statistics"])
+    assert not any(w.startswith(":CALC:AVER") for w in resource.written)
 
 
 def test_keithley_2015_cli_read_turns_continuous_initiation_off(
