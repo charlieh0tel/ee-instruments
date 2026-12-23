@@ -272,7 +272,7 @@ def main() -> None:
     <figure>
       <img src="data:image/png;base64,{png64}"
         alt="Oscilloscope screen: CAN FD eye diagram, mask and test statistics">
-      <figcaption>Captured over SCPI when the run ended. Grey shapes are the
+      <figcaption>Captured over SCPI when the run ended. Gray shapes are the
       mask keep-out zones; red marks are samples that violated them.</figcaption>
     </figure>
   </section>
