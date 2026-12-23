@@ -2539,8 +2539,6 @@ def _marker(vna: HP8753A, args: argparse.Namespace) -> None:
     print(vna.marker())
 
 
-# Where grab keeps a plot it cannot draw, when not told where: beside the
-# picture's file, with this suffix, or this file in the working directory.
 def _grab(vna: HP8753A, args: argparse.Namespace) -> None:
     grab(vna.plot(softkeys=args.softkeys), file=args.file, raw=args.hpgl)
 
