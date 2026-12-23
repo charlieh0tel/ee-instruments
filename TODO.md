@@ -106,8 +106,10 @@ hardware)
 
 ## Backlog
 
-- Issue #301, a shape per instrument class: function generators and
-  oscilloscopes done; multimeters, counters, signal generators left.
+- Issue #301, a shape per instrument class: function generators,
+  oscilloscopes and multimeters (`read`, `status`) done; counters, signal
+  generators left.  Multimeters: a `configure` verb and the models' own
+  verbs (34401A statistics and input impedance, 2015 distortion) open.
 - hp_4263b `verify-standard`: a known resistor across frequencies and
   ranges against its DC value.
 - Calibrations and fixtures saved and loaded as hp_8753a and hp_4263b
