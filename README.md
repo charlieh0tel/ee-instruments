@@ -33,8 +33,9 @@ uv run pdoc ee_instruments --output-directory site
 ```
 
 The modules are the `ee_instruments` package (`src/ee_instruments/`); each
-module with a `main` is also a command of the same name. Run commands through
-uv, which creates/updates `.venv` as needed:
+module with a `main` is also a command of the same name, but for
+`scpi_command`, whose command is `scpi`. Run commands through uv, which
+creates/updates `.venv` as needed:
 
 ```sh
 uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml --siggen hp8663a
@@ -272,7 +273,8 @@ version, and stderr says so.
 
 ## Commands
 
-Each command is a module with a `main`.  `uv run COMMAND --help` lists its
+Each command is a module with a `main`, of the command's name (`scpi` is
+`scpi_command`).  `uv run COMMAND --help` lists its
 verbs and options, and its docstring, in the
 [documentation](https://charlieh0tel.github.io/ee-instruments/), says the
 rest.  A command takes its instrument as a VISA resource,
