@@ -1274,6 +1274,34 @@ def test_cli_cal_restore_takes_the_calibration_option(
     assert [m for m in resource.written if m in INPUT] == INPUT
 
 
+@pytest.mark.parametrize(
+    "verb", [["touchstone", "dut.s1p"], ["trace"], ["status"], ["cal-save", "new.json"]]
+)
+def test_cli_refuses_a_calibration_file_no_verb_but_cal_restore_loads(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    verb: list[str],
+) -> None:
+    file = tmp_path / "cal.json"
+    file.write_text(SAVED.json(), encoding="ascii")
+    resource = holding()
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit):
+        cli(monkeypatch, "--calibration", str(file), *verb, resource=resource)
+    assert "only cal-restore loads a calibration file" in capsys.readouterr().err
+    # Before the analyzer is opened.
+    assert resource.written == []
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["cal.json"]
+
+
+def test_cli_no_calibration_is_taken_with_any_verb(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = cli(monkeypatch, "--no-calibration", "identify")
+    assert resource.written == ["IDN?;"]
+
+
 def test_cli_cal_restore_refuses_another_fixture(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

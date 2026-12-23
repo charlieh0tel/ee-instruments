@@ -162,6 +162,12 @@ manual's valid characters (p. 11-11) do not include.
   asked for, or another analyzer (the model and serial number of its IDN?
   answer), is refused (`CalibrationMismatch`) before anything is set;
   another firmware revision is warned of on standard error, and restored.
+  An 8753A answers 0 for the serial number (no query reads it: it is in
+  the EEPROM, `EEPROM_SERIAL`), so two 8753As are not told apart: the
+  fixture's ID is what says whose calibration a file is.  Only
+  `cal-restore` loads a calibration file: `--calibration FILE` with
+  another verb is refused, and the settings' `calibration` is not loaded
+  by any other.
 - `set_transform()` is Option 010's transform to the time domain
   (chapter 8; appendix A, SYSTEM, Transform): the mode (BANDPASS,
   LOWPIMPU or LOWPSTEP), the window (WINDMINI, WINDNORM, WINDMAXI, or
@@ -2357,8 +2363,9 @@ class HP8753A(MessageInstrument, NetworkAnalyzer):
         points, or a number not finite; CalibrationMismatch, before
         anything is set, for a file of another fixture than `fixture`, if
         that is given, or of another analyzer (the model and serial number
-        of its IDN? answer; another firmware revision is logged as a
-        warning); ValueError, before anything is set, for an IDN? answer,
+        of its IDN? answer, of which an 8753A's serial number is 0, so
+        that the model alone is checked; another firmware revision is
+        logged as a warning); ValueError, before anything is set, for an IDN? answer,
         the analyzer's or the file's, not of four fields;
         RuntimeError for a type that takes
         an S-parameter test set with none; SettingsMismatch if the
@@ -3226,8 +3233,9 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser(
         "cal-restore",
         help="set a cal-save file's stimulus, send its calibration and turn"
-        " correction on; a file of another fixture or analyzer (model and"
-        " serial number) is refused, of another firmware revision warned of",
+        " correction on; a file of another fixture or model of analyzer is"
+        " refused (an 8753A's IDN? has no serial number), of another firmware"
+        " revision warned of",
     )
     verb.add_argument(
         "file",
@@ -3245,6 +3253,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_cal_restore)
     args = parser.parse_args(arguments(argv))
+    if args.calibration is not None and args.act is not _cal_restore:
+        # Said, not dropped: the verb would go on with whatever correction
+        # the analyzer has, the file not opened.
+        parser.error(
+            f"--calibration {args.calibration}: only cal-restore loads a"
+            " calibration file; restore it first"
+        )
     if (prepare := getattr(args, "prepare", None)) is not None:
         prepare(parser, args)
     resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
