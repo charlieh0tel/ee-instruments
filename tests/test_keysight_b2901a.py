@@ -15,6 +15,7 @@ from ee_instruments.config import Config
 from ee_instruments.keysight_b2901a import (
     FETCH,
     INITIATE,
+    INTEGRATIONS_ALLOWED,
     MAX_SWEEP_POINTS,
     MAX_TRIGGERS,
     MEASURE,
@@ -51,6 +52,7 @@ from ee_instruments.keysight_b2901a import (
     integration_commands,
     list_sweep_commands,
     measurement_ranging_commands,
+    measurement_timeout_s,
     measurements,
     output_settings_commands,
     pulse_commands,
@@ -212,6 +214,59 @@ def test_measure_enables_the_three_functions_then_measures_once() -> None:
         voltage_v=1.0, current_a=1e-3, resistance_ohm=1e3
     )
     assert resource.written[sent:] == [*MEASUREMENT_SETUP, *CHECKED, MEASURE]
+
+
+def timeouts_at(
+    resource: FakeResource, sent: str, timeouts: list[float]
+) -> Callable[[str], int]:
+    """The resource's write; `timeouts` gets the resource's timeout, ms,
+    each time `sent` is written."""
+    write = resource.write
+
+    def noting(message: str) -> int:
+        if message == sent:
+            timeouts.append(resource.timeout)
+        return write(message)
+
+    return noting
+
+
+def test_measure_waits_the_timeout_given_then_puts_the_connection_s_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instrument, resource = smu()
+    resource.answers[MEASURE] = "1.0,1e-3,1e3"
+    before = resource.timeout
+    timeouts: list[float] = []
+    monkeypatch.setattr(resource, "write", timeouts_at(resource, MEASURE, timeouts))
+    instrument.measure(timeout_s=46.0)
+    instrument.measure()
+    assert timeouts == [46000.0, before]
+    assert resource.timeout == before
+
+
+def test_a_measurement_not_answered_in_time_raises_after_a_device_clear() -> None:
+    instrument, resource = smu()
+    resource.silent.add(MEASURE)
+    clears = resource.clears
+    before = resource.timeout
+    with pytest.raises(TimeoutError, match=MEASURE.replace("?", r"\?")):
+        instrument.measure(timeout_s=0.1)
+    assert resource.clears == clears + 1
+    assert resource.timeout == before
+
+
+@pytest.mark.parametrize(
+    ("nplc", "line_frequency_hz", "integration_s"),
+    [(1.0, 60, 1 / 60), (120.0, 60, 2.0), (100.0, 50, 2.0), (4e-4, 50, 8e-6)],
+)
+def test_the_measurement_timeout_adds_the_integrations_allowed(
+    nplc: float, line_frequency_hz: int, integration_s: float
+) -> None:
+    timeout_s = measurement_timeout_s(nplc=nplc, line_frequency_hz=line_frequency_hz)
+    assert timeout_s == pytest.approx(
+        KeysightB2901A.TIMEOUT_S + INTEGRATIONS_ALLOWED * integration_s
+    )
 
 
 def test_measure_s_setup_is_v_i_and_r_in_the_mode_set() -> None:
@@ -1007,6 +1062,7 @@ def test_measure_resistance_defaults_to_1_ma_at_2_v_4_wire_floating(
         ":SYST:LFR?",
         ":SENS:VOLT:NPLC 1.0",
         *MEASUREMENT_SETUP,
+        ":SYST:LFR?",
         ":OUTP ON",
         *MEASUREMENT_SETUP,
         MEASURE,
@@ -1225,6 +1281,48 @@ def test_an_error_turns_the_output_off(monkeypatch: pytest.MonkeyPatch) -> None:
         run(monkeypatch, "measure-resistance", resource=resource)
     sent = settings_sent(after_open(resource))
     assert sent[-2:] == [MEASURE, ":OUTP OFF"]
+
+
+def test_measure_resistance_waits_each_reading_as_long_as_nplc_needs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = command_resource()
+    timeouts: list[float] = []
+    monkeypatch.setattr(resource, "write", timeouts_at(resource, MEASURE, timeouts))
+    run(
+        monkeypatch,
+        "measure-resistance",
+        "--nplc",
+        "120",
+        "--count",
+        "2",
+        resource=resource,
+    )
+    expected_s = measurement_timeout_s(nplc=120.0, line_frequency_hz=60)
+    assert timeouts == [pytest.approx(expected_s * 1000)] * 2
+    assert expected_s > KeysightB2901A.TIMEOUT_S + 2.0
+
+
+def test_a_reading_not_answered_in_time_clears_then_turns_the_output_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = command_resource()
+    resource.silent.add(MEASURE)
+    clears: list[int] = []
+    write = resource.write
+
+    def counting(message: str) -> int:
+        """`clears` gets the count of device clears at each MEASure?."""
+        if message == MEASURE:
+            clears.append(resource.clears)
+        return write(message)
+
+    monkeypatch.setattr(resource, "write", counting)
+    with pytest.raises(TimeoutError):
+        run(monkeypatch, "measure-resistance", resource=resource)
+    sent = settings_sent(after_open(resource))
+    assert sent[-2:] == [MEASURE, ":OUTP OFF"]
+    assert resource.clears == clears[0] + 1
 
 
 def test_a_refused_setting_turns_the_output_off(

@@ -100,6 +100,8 @@ reference's, B2910-90030, edition 8.
 - A list sweep with the sweep's direction DOWN: whether the list heeds
   it (the reference does not say).
 - `NPLC_RANGE` at 50 Hz.
+- How long `MEASure?` takes at 120 PLC, with the resistance's auto range
+  and offset compensation, against `measurement_timeout_s()`.
 - A pulsed fixed source's peak and base, measured, and `status` with a
   pulse set.
 - A pulse width not in 1 us steps: what the SMU sets.

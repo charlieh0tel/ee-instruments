@@ -29,8 +29,7 @@ hardware)
     automatic mode is set with the resistance enabled already, as an
     earlier run leaves it.
   - `measure-resistance` leaves remote sense on and the low terminal
-    floating (1280-1285).  `measure()` (1085) keeps the default timeout
-    whatever `--nplc`, and a timeout skips the device clear.
+    floating.
 
 ### 3. Measurement validity: wrong or lost data, with no sign
 

@@ -18,6 +18,11 @@ the output on or off.
 `measure()` is a spot measurement (`MEASure?`) of the voltage, the current
 and the resistance, in one: it enables the three measurement functions
 (`enable_measurements()`), in the resistance mode `set_resistance()` set.
+The answer is waited for the connection's timeout, `TIMEOUT_S`, or the
+one given, such as `measurement_timeout_s()`, which adds
+`INTEGRATIONS_ALLOWED` integration times; a measurement that times out
+is followed by a device clear, so that a late answer is not the next
+query's.
 
 `set_resistance()` sets `ResistanceSettings`: the resistance mode,
 offset compensation (`SENSe:RESistance:OCOMpensated`) and the automatic
@@ -144,7 +149,8 @@ an error.  A reading at the source's limit is marked `limited` and, like
 one without a resistance, left out of the summary, as stderr says.  By
 default it is a 4-wire measurement (remote sense on; `--two-wire` turns
 it off) with the low terminal floating (`--grounded` grounds it), at
-`--nplc` 1 power line cycle.  It sources a test current, `--current`
+`--nplc` 1 power line cycle, each reading waited for
+`measurement_timeout_s()`.  It sources a test current, `--current`
 (1 mA), at a voltage limit, `--limit` (2 V), in the manual resistance
 mode, the voltage measured in auto range or the `--voltage-range` held;
 or with `--auto`, the SMU's automatic resistance mode, auto range from
@@ -389,6 +395,10 @@ MAX_TRIGGERS = 100000
 # `DEFault` 20 us, and refuses less (-222).
 TIMER_RANGE_S = (2e-5, 1e5)
 DELAY_RANGE_S = (0.0, 1e5)
+# The integration times measurement_timeout_s() adds: a measurement in
+# each range the resistance's auto range may pass through, twice with
+# offset compensation.  The SMU's own count is not in the reference.
+INTEGRATIONS_ALLOWED = 2 * len(RESISTANCE_RANGES_OHM)
 # How long acquire() waits by default.
 ACQUIRE_TIMEOUT_S = 60.0
 # Each function's limit, least and most (data sheet), in its limit's unit;
@@ -1123,12 +1133,16 @@ class KeysightB2901A(ScpiInstrument):
         queues an error."""
         self.set(*MEASUREMENT_SETUP)
 
-    def measure(self) -> Measurement:
+    def measure(self, *, timeout_s: float | None = None) -> Measurement:
         """A spot measurement of the voltage, the current and the
-        resistance.  Raises ValueError for an answer that is not three
-        numbers."""
+        resistance.  `timeout_s` is how long the answer is waited for,
+        None for the connection's: give one that covers the integration
+        time (`measurement_timeout_s()`).  Raises ValueError for an answer
+        that is not three numbers, and TimeoutError, after a device
+        clear, if none comes in time."""
         self.enable_measurements()
-        return self._measurements(MEASURE, count=1)[0]
+        with self._timeout(timeout_s, settle=True):
+            return self._measurements(MEASURE, count=1)[0]
 
     def sweep(
         self, *, sweep: Sweep | ListSweep, timeout_s: float = SWEEP_TIMEOUT_S
@@ -1267,6 +1281,13 @@ class KeysightB2901A(ScpiInstrument):
             ) from error
 
 
+def measurement_timeout_s(*, nplc: float, line_frequency_hz: int) -> float:
+    """How long measure() is given at `nplc` power line cycles a
+    measurement: the connection's timeout and INTEGRATIONS_ALLOWED
+    integration times."""
+    return KeysightB2901A.TIMEOUT_S + INTEGRATIONS_ALLOWED * nplc / line_frequency_hz
+
+
 # A source function by its name on the command line.
 FUNCTION_CHOICES = cli.choices(Function)
 # measure-resistance's options of the manual mode and of the automatic
@@ -1399,16 +1420,20 @@ def _shown(value: float | None) -> str:
 
 
 def _read_resistances(
-    smu: KeysightB2901A, args: argparse.Namespace, resistances: list[float]
+    smu: KeysightB2901A,
+    args: argparse.Namespace,
+    resistances: list[float],
+    *,
+    timeout_s: float,
 ) -> None:
-    """Print each reading, and add each resistance that counts to
-    `resistances`."""
+    """Print each reading, waited for `timeout_s`, and add each resistance
+    that counts to `resistances`."""
     # 1 to the count, or on and on for 0.
     numbers = range(1, args.count + 1) if args.count else itertools.count(1)
     for number in numbers:
         if number > 1:
             time.sleep(args.interval)
-        measurement = smu.measure()
+        measurement = smu.measure(timeout_s=timeout_s)
         limited = smu.limited(function=Function.CURRENT)
         print(
             f"{_shown(measurement.voltage_v)} V {_shown(measurement.current_a)} A"
@@ -1437,8 +1462,11 @@ def _measure_resistance(smu: KeysightB2901A, args: argparse.Namespace) -> None:
     smu.set_output(on=False)
     try:
         _set_up_resistance(smu, args)
+        timeout_s = measurement_timeout_s(
+            nplc=args.nplc, line_frequency_hz=smu.line_frequency()
+        )
         smu.set_output(on=True)
-        _read_resistances(smu, args, resistances)
+        _read_resistances(smu, args, resistances, timeout_s=timeout_s)
     except KeyboardInterrupt:
         # A query cut short leaves its answer unread: a device clear drops
         # it before the output is turned off.
