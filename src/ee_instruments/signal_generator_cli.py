@@ -14,10 +14,9 @@ a `SignalGenerator`; what is refused here is refused before it is opened.
 `set` sets the frequency, the level, or both, frequency first; each is
 checked against the model's range, the level against its step as well
 (`check_power()`), and given both, the level against the model's specified
-maximum at that frequency (`check_power_at()`).  The
-output stays on or off; on a generator added with `set_starts` (hp_8662a,
-whose level's code turns the output on) set needs `--level` and turns the
-output on, and `output on` is refused: set turns it on.
+maximum at that frequency (`check_power_at()`).  The output is left to
+the generator: it stays on or off, but for a level on one whose level's
+command turns it on (hp_8662a).
 
 `fm` frequency modulates from the internal source at `--rate`, with
 `--deviation`; a rate the model's source cannot make is refused by its
@@ -46,11 +45,6 @@ Act = Callable[[SignalGenerator, argparse.Namespace], None]
 # The core verbs, as add_verbs() adds them.
 VERBS = ("set", "output", "fm", "preset")
 
-# The set verb's help: of a generator whose set leaves the output as it
-# is, and of one whose set turns it on.
-SET_HELP = "set the frequency, the level or both; the output stays on or off"
-SET_STARTS_HELP = "set the frequency and the level, and turn the output on"
-
 
 def _check_set(generator: SignalGenerator, args: argparse.Namespace) -> None:
     if args.frequency is None and args.level is None:
@@ -65,27 +59,11 @@ def _check_set(generator: SignalGenerator, args: argparse.Namespace) -> None:
         generator.check_power_at(power_dBm=args.level, frequency_hz=args.frequency)
 
 
-def _check_set_starts(generator: SignalGenerator, args: argparse.Namespace) -> None:
-    if args.level is None:
-        raise ValueError("set: give --level, which the output turns on at")
-    _check_set(generator, args)
-
-
 def _set(generator: SignalGenerator, args: argparse.Namespace) -> None:
     if args.frequency is not None:
         generator.set_frequency(args.frequency)
     if args.level is not None:
         generator.set_power(args.level)
-
-
-def _set_and_start(generator: SignalGenerator, args: argparse.Namespace) -> None:
-    _set(generator, args)
-    generator.set_output(True)
-
-
-def _check_output_starts(generator: SignalGenerator, args: argparse.Namespace) -> None:
-    if cli.ON_OFF[args.state]:
-        raise ValueError("output on: set --level turns the output on")
 
 
 def _output(generator: SignalGenerator, args: argparse.Namespace) -> None:
@@ -133,30 +111,18 @@ def _runner(
 def add_verbs(
     verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
     make_generator: GeneratorMaker,
-    *,
-    set_starts: bool = False,
 ) -> None:
     """The core verbs, each with its `run` default, which makes the
-    generator by `make_generator`, checks, opens it and acts on it.
-    `set_starts` says the generator's level turns the output on: set needs
-    `--level` and turns the output on, and `output on` is refused."""
+    generator by `make_generator`, checks, opens it and acts on it."""
     verb = verbs.add_parser(
-        "set", help=SET_STARTS_HELP if set_starts else SET_HELP, epilog=SI_EPILOG
+        "set", help="set the frequency, the level or both", epilog=SI_EPILOG
     )
     verb.add_argument("--frequency", type=si_number, metavar="HZ")
     verb.add_argument("--level", type=float, metavar="DBM")
-    verb.set_defaults(
-        run=_runner(make_generator, _check_set_starts, _set_and_start)
-        if set_starts
-        else _runner(make_generator, _check_set, _set)
-    )
+    verb.set_defaults(run=_runner(make_generator, _check_set, _set))
     verb = verbs.add_parser("output", help="turn the output on or off")
     verb.add_argument("state", choices=cli.ON_OFF)
-    verb.set_defaults(
-        run=_runner(
-            make_generator, _check_output_starts if set_starts else _unchecked, _output
-        )
-    )
+    verb.set_defaults(run=_runner(make_generator, _unchecked, _output))
     verb = verbs.add_parser(
         "fm",
         help="frequency modulate from the internal source, or turn FM off",
