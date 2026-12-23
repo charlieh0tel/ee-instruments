@@ -47,19 +47,14 @@ hardware)
 
 ### 3. Measurement validity: wrong or lost data, with no sign
 
-- hp_8753a with the time-domain transform on: `frequencies_hz()`
-  (`hp_8753a.py:1681-1688`), `trace` (2666) and `touchstone` (2548-2606)
-  write seconds as Hz; `cal-restore` (2408) sends the start and stop as
-  times.  None reads `TIMDTRAN?`.
 - hp_8753a `cal-restore` (2391): the 8753A answers serial number 0, so
-  the model and serial check is the model's only.  A one-port Touchstone
-  file is written under an S option line for any measurement (2558).
-  `--calibration FILE touchstone` never opens the file (2904).
+  the model and serial check is the model's only: the serial number is
+  in the EEPROM, which no query reads.  A one-port Touchstone file is
+  written under an S option line for any measurement (2558).
 - keysight_mso `Preamble.volts()` (`keysight_mso.py:489-497`): the
   hole and clipped codes of `:WAVeform:DATA` are scaled as volts, with
-  nothing to mark them.  `waveform_data()` (1516), `load_setup()` (914)
-  and `load_mask()` (1251) query outside `_answered()`.  The mask
-  counters are three queries of a running test (1269).
+  nothing to mark them.  The mask counters are three queries of a
+  running test (1269).
 - hp_8560e_flatness:
   - `reduce()` (358-362, 383-399) binds readings to an image by serial
     number only: reduced twice, the correction is applied twice.
@@ -72,77 +67,19 @@ hardware)
     blocks its rerun.  `reduce-flatness` (2581-2622) writes the table
     before `verify()`.  Outputs are checked with `exists()`, not opened
     with "x" (2560-2566).
-- tiny_pfa `LineClock` (`tiny_pfa.py:232-277`, `record()` 364-373): a
-  gap row is written about `HOLD_S` after the gap, where
-  tiny_pfa_analysis (94-109) fills the samples; one lost line is never
-  reported; a device slow against the host gives a false gap.  After a
-  read timeout mid-line the tail can match `LOG_LINE` (208-218).  A log
-  resumed after a port loss has no identity check (420-447).
-- analog_discovery_3 `acquire()` (`analog_discovery_3.py:790-793`,
-  `dwf.py:212-214`): an int range or offset is passed as a C int where
-  the library takes a double.  The fake hides it
-  (`tests/fake_dwf.py:105`).  An auto-timeout record gets a trigger's
-  time axis (813-829); `acquire FILE` opens the file after the record
-  (1041).
-- hp_8560e `measure-phase-noise` (`hp_8560e.py:2267`): the run is
-  written with `write_text`, over a file there.  `integrals()` is called
-  after the run (2246-2267, `phase_noise.py:1864-1870`): limits between
-  two points raise and the run is lost.
+- tiny_pfa `LineClock` (`tiny_pfa.py:232-277`): one lost line is never
+  reported; a device slow against the host gives a false gap.
 - phase_noise: `AnalyzerNoise.clipped()` (664-671) misses a level held
   a few trace steps above the bottom edge; six such readings are in
   `noise_floors/8560E_SN3517A01898_20261214_danl.json` as unbounded.
-  The sweep count and cross-check use the RBW asked for, the reduction
-  the RBW read back (1775-1813).
-- danl: a frequency moved clear of a harmonic can leave the range asked
-  for (304-316); the file does not record a retry's move (515-548).
-- labjack_t7 `stream` (`labjack_t7.py:1107`): the CSV header has the
-  scan rate asked for, not the device's (50001 against 50251 in
-  docs/testing), and no negative channel (938).
-- hp_4263b:
-  - An interrupted `calibrate` leaves correction on with old and new
-    standards (1086-1099); the file is opened after the standards are
-    done (1248-1261).
-  - A file with OPEN_SHORT_LOAD and no LOAD data restores REFL3
-    unchecked (606-636, 915).  A LOAD frequency given twice keeps its
-    first place (1096-1099).
-  - `read_open_short()` has no `finally` (863-871).  `measure()` leaves
-    `TRIG:SOUR BUS`.
-- canfd_trigger_check: a BRS trigger with no one-bit pulse in the next
-  10 data bits is classed wrong (446-449, 464-470); the 95 percent bound
-  leaves out ambiguous segments (578-582); `suggest` can print a window
-  the eye test refuses (685-800).
-- canfd_frame_gen: `--no-brs --bad-crc` fails with "'crcdel' is not in
-  list" (433); `--no-brs --dip` injects nothing (263-267).
-- canfd_eye_test: `--verify` returns 0 having compared nothing when no
-  file matches the pattern (302-317).
-- tic, tic_setup: `configure()` with no reference sends `*RST`, which
-  on a 53132A turns automatic timebase selection on (`tic.py:265`,
-  341-356); `tic_setup --channel` drops `--reference` and `--readings`
-  unsaid (254-259), and the open's device clear can end a measurement
-  (337); levels are measured before the impedance is set (322-326).
-- hp_53132a `check_reference()` (91-93): a failed `CHEC ONCE` leaves
-  the reference check off.
+- danl: the file does not record a retry's move (515-548).
+- hp_4263b: `measure()` leaves `TRIG:SOUR BUS`.
+- tic_setup: the open's device clear can end a measurement (337).
 - dmm (`dmm.py:305-323`): an overload reading, 9.9e37, is returned as
   a number.
-- measure_power, check_sensors: a missing check file, or another
-  sensor's, passes with no warning, `--strict` too
-  (`measure_power.py:80-89`, `check_sensors.py:232-239`); a NaN cal
-  factor is trusted (`check_sensors.py:159-203`).
-- hp_436a: `zero_meter()` (233-242) and the settle (252-262) test the
-  mantissa only; `parse_message()` takes malformed numbers (194).  Needs
+- hp_436a: `zero_meter()` (233-242) tests the mantissa only.  Needs
   hardware.
-- calibration_kit (148-157): `[standard.1]` and `[standard.01]` are
-  one standard, the other dropped.
-- calibration_file (76-82): written by `json.dumps`, which writes NaN
-  its reader refuses; the other formats use `json_fields.dumps`.
-- tiny_gtc: `read --frequency` without `--function` is ignored
-  (352-356); the flush stops at 0.5 s of quiet (310-315).
-- cal_rf_sensor: the run's `.toml` records every level, not those
-  measured (163).  hp_8662a rounds the level after the checks (85).
-- `rf_sensors/runs/sensor_plot.py:13`, `rs_vs_hp.py:32`: `read_csv`
-  without `comment="#"` cannot read a CSV cal_rf_sensor writes now.
-  Both are unannotated and outside mypy; `rs_vs_hp.py:11` has
-  `[a-zA-Z9-9]`.
+- tiny_gtc: the flush stops at 0.5 s of quiet (310-315).
 
 ### 4. Command line
 
