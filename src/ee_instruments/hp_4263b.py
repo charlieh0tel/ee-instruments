@@ -1107,12 +1107,12 @@ class HP4263B(ScpiInstrument):
         anything is sent, for an order that is not each of the method's
         standards once, a LOAD reference or frequencies given with
         OPEN/SHORT, missing with OPEN/SHORT/LOAD, refused by
-        check_load_reference(), or a LOAD frequency the meter does not have
-        at the present settings; TimeoutError and ScpiError as collect()
-        does.  Whatever is raised once a standard has been sent to be
-        measured, an interrupt at a prompt included, turns correction off
-        first: the meter then has some standards of this correction and
-        some of the one before."""
+        check_load_reference(), a LOAD frequency given twice, or one the
+        meter does not have at the present settings; TimeoutError and
+        ScpiError as collect() does.  Whatever is raised once a standard
+        has been sent to be measured, an interrupt at a prompt included,
+        turns correction off first: the meter then has some standards of
+        this correction and some of the one before."""
         standards = METHOD_STANDARDS[method]
         if order is None:
             order = standards
@@ -1130,6 +1130,12 @@ class HP4263B(ScpiInstrument):
             if load_reference_ohm is None or not load_frequencies_hz:
                 raise ValueError("OPEN/SHORT/LOAD needs a LOAD reference and frequency")
             check_load_reference(load_reference_ohm)
+            if len(set(load_frequencies_hz)) != len(load_frequencies_hz):
+                # The file's last LOAD point is the one the meter keeps: a
+                # frequency collected twice would keep its first place.
+                raise ValueError(
+                    f"LOAD frequencies {list(load_frequencies_hz)} Hz: one given twice"
+                )
             available = frequencies_hz(options, settings.cable_length_m)
             for frequency_hz in load_frequencies_hz:
                 if frequency_hz not in available:
