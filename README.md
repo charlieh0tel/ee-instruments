@@ -111,8 +111,9 @@ to check is in `docs/testing/<module>.md`.
 - **hp_436a** -- HP 436A power meter, by HP-IB program codes
 - **hp_4263b** -- HP/Agilent 4263B LCR meter, by SCPI: measurement
   parameter pair, test frequency and level, range, measurement time and
-  cable length, a triggered reading of both parameters and its status, and
-  open/short/load correction, taken with prompts and written to a file
+  cable length, a triggered reading of both parameters and its status,
+  the trigger source left internal, and open/short/load correction,
+  taken with prompts and written to a file
   naming the fixture and its cable length, and checked against the meter
   and turned on from one at that cable length, which it sets, by default
   the settings' before measuring or turning correction on, another cable

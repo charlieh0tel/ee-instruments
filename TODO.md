@@ -51,7 +51,6 @@ hardware)
   a few trace steps above the bottom edge; six such readings are in
   `noise_floors/8560E_SN3517A01898_20261214_danl.json` as unbounded.
 - danl: the file does not record a retry's move (515-548).
-- hp_4263b: `measure()` leaves `TRIG:SOUR BUS`.
 - tic_setup: the open's device clear can end a measurement (337).
 - dmm (`dmm.py:305-323`): an overload reading, 9.9e37, is returned as
   a number.
