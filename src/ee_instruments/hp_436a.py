@@ -20,6 +20,7 @@ output message raise `BadMessage`, which carries them.
    :start-line: 2
 """
 
+import re
 import time
 from dataclasses import dataclass
 from enum import IntEnum
@@ -39,6 +40,10 @@ TERMINATOR_AT = 12
 # The "E" and the exponent's sign: only a minus is taken.
 EXPONENT_MARK = b"E-"
 TERMINATOR = b"\r\n"
+# The mantissa: a sign, or a space for plus, and the four digits displayed.
+MANTISSA = re.compile(rb"[ +-][0-9]{4}")
+# The exponent: its minus and two digits.
+EXPONENT = re.compile(rb"-[0-9]{2}")
 # Time a zero, and a settled reading, may take by default.
 ZERO_TIMEOUT_S = 20.0
 SETTLE_TIMEOUT_S = 100.0
@@ -179,22 +184,26 @@ class InvalidReading(RuntimeError):
 
 def parse_message(b: bytes) -> Reading:
     """An output message's fields: a status, range and mode character, a
-    signed four-digit mantissa, "E", a signed two-digit exponent, CR LF.
-    Raises BadMessage for anything else."""
+    four-digit mantissa after its sign or a space, "E", a two-digit
+    exponent after its minus, CR LF.  Raises BadMessage for anything
+    else."""
     if (
         len(b) != MESSAGE_LENGTH
         or b[EXPONENT_AT - 1 : EXPONENT_AT + 1] != EXPONENT_MARK
         or b[TERMINATOR_AT:] != TERMINATOR
     ):
         raise BadMessage(b)
+    digits, power = b[MANTISSA_AT : EXPONENT_AT - 1], b[EXPONENT_AT:TERMINATOR_AT]
+    # Not float() alone, which also takes "1_234", " nan " and "1e+02".
+    if not (MANTISSA.fullmatch(digits) and EXPONENT.fullmatch(power)):
+        raise BadMessage(b)
     try:
         status = Status(b[0])
         range_ = RangeOutput(b[1])
         mode = ModeOutput(b[2])
-        mantissa = float(b[MANTISSA_AT : EXPONENT_AT - 1])
-        exponent = float(b[EXPONENT_AT:TERMINATOR_AT])
     except ValueError as error:
         raise BadMessage(b) from error
+    mantissa, exponent = float(digits), float(power)
     return Reading(
         value=mantissa * (10**exponent),
         status=status,
@@ -242,11 +251,11 @@ class HP436A(Connection):
                 break
 
     def read_with_settling_dBm(self, *, timeout_s: float = SETTLE_TIMEOUT_S) -> float:
-        """A reading in dBm, once two in a row are within one count, as
-        Figure 3-8 of the manual reads.  Raises TimeoutError if none are in
-        time, InvalidReading if the settled one is not a valid measurement
-        in dBm.  A reading on the way that is not valid (the meter changing
-        range) is not an error."""
+        """A reading in dBm, once two in a row, in one mode and at one
+        exponent, are within one count, as Figure 3-8 of the manual reads.
+        Raises TimeoutError if none are in time, InvalidReading if the
+        settled one is not a valid measurement in dBm.  A reading on the
+        way that is not valid (the meter changing range) is not an error."""
         deadline = time.monotonic() + timeout_s
         self._send(*SETTLED_DBM)
         last = self._reading()
@@ -256,7 +265,9 @@ class HP436A(Connection):
             if last.range == RangeOutput.RANGE_1:
                 time.sleep(RANGE_1_SETTLING_S)
             settled = self._reading()
-            if abs(last.mantissa - settled.mantissa) <= SETTLED_COUNTS:
+            # Counts compare only at one power of ten and in one mode.
+            same = (last.mode, last.exponent) == (settled.mode, settled.exponent)
+            if same and abs(last.mantissa - settled.mantissa) <= SETTLED_COUNTS:
                 self._check(settled, ModeOutput.DBM)
                 return settled.value
             last = settled
