@@ -2085,11 +2085,13 @@ def _check_apart(outputs: Iterable[Path | None], inputs: Iterable[Path | None]) 
 
 
 def _checkphasenoise(args: argparse.Namespace) -> None:
-    """Refuse, before the analyzer is opened, offsets and integration
-    limits that are none, an output that is the DANL file or another
-    output, and a plot that could not be written; without matplotlib that
-    ends the command with its message."""
+    """Refuse, before the analyzer is opened, a run's file there already,
+    offsets and integration limits that are none, an output that is the
+    DANL file or another output, and a plot that could not be written;
+    without matplotlib that ends the command with its message."""
     _check_apart([args.file, args.csv, args.plot], [args.danl])
+    if args.file.exists():
+        raise FileExistsError(f"{args.file}: there already, not written over")
     phase_noise.decades(min_offset_hz=args.min_offset, max_offset_hz=args.max_offset)
     if args.label is not None:
         phase_noise.check_label(args.label)
@@ -2307,7 +2309,9 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         label=args.label,
         measured_noise=measured_noise,
     )
-    args.file.write_text(phase_noise_file.as_json(run), encoding="ascii")
+    text = phase_noise_file.as_json(run)
+    with args.file.open("x", encoding="ascii") as file:
+        file.write(text)
     if args.csv is not None:
         args.csv.write_text(phase_noise.as_csv(measurement), encoding="ascii")
     if args.plot is not None:
@@ -3122,7 +3126,7 @@ def main(argv: list[str] | None = None) -> int:
         help="preset, measure a carrier's single-sideband noise against offset"
         " and write the run as JSON",
     )
-    verb.add_argument("file", type=Path, help="the run, JSON")
+    verb.add_argument("file", type=Path, help="the run, JSON; not written over")
     verb.add_argument("--csv", type=Path, metavar="FILE", help="the points as CSV too")
     verb.add_argument(
         "--label",

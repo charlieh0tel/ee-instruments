@@ -2684,16 +2684,38 @@ def test_cli_writes_no_csv_unless_asked(
     assert [path.name for path in tmp_path.iterdir()] == ["noise.json"]
 
 
+def test_cli_does_not_write_over_a_run_and_opens_no_analyzer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "noise.json"
+    file.write_text("before")
+    resource = FakeSource()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    argv = ["measure-phase-noise", str(file), "--carrier", "300M"]
+    with pytest.raises(FileExistsError, match="noise.json: there already"):
+        hp_8560e.main(argv)
+    assert not resource.written
+    assert file.read_text() == "before"
+
+
 def test_cli_takes_si_prefixes_and_its_options(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     file = tmp_path / "noise.json"
     prefixed, plain = (
-        cli(monkeypatch, str(file), *arguments).written
-        for arguments in (
-            ("--carrier", "300M", "--min-offset", "1k", "--max-offset", "100k"),
-            ("--carrier", "300e6", "--min-offset", "1e3", "--max-offset", "1e5"),
+        cli(monkeypatch, str(tmp_path / name), *arguments).written
+        for name, arguments in (
+            (
+                "m.json",
+                ("--carrier", "300M", "--min-offset", "1k", "--max-offset", "100k"),
+            ),
+            (
+                "e.json",
+                ("--carrier", "300e6", "--min-offset", "1e3", "--max-offset", "1e5"),
+            ),
         )
     )
     assert prefixed == plain
@@ -2874,6 +2896,7 @@ def test_cli_saves_a_label_and_refuses_one_that_is_no_line(
     arguments = [str(file), "--carrier", "300M", "--max-offset", "10k"]
     cli(monkeypatch, *arguments)
     assert phase_noise_file.parse(file.read_text(encoding="ascii")).label is None
+    file.unlink()
     label = "VCO board 3, 5 V \u00b1 1%"
     cli(monkeypatch, *arguments, "--label", label, "--plot", str(picture))
     assert phase_noise_file.parse(file.read_text(encoding="ascii")).label == label
