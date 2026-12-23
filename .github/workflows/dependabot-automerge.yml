@@ -1,6 +1,8 @@
-# Dependabot's github-actions PRs are a SHA and a version comment each;
-# once the required checks pass there is nothing left to review.  This
-# turns on auto-merge for them, so the ruleset's checks decide.
+# Dependabot's github-actions PRs change the version an action is used
+# at: a tag, or for this workflow's own action a SHA and a version
+# comment.  Once the required checks pass there is nothing left to
+# review.  This turns on auto-merge for them, so the ruleset's checks
+# decide.
 #
 # Left for a human: a new major of any action, which can change inputs
 # that only a release or a tag exercises, and every other ecosystem --
