@@ -62,6 +62,10 @@ DRIVERS = [
 
 # A VISA resource name, or a serial port: an address, which is the site's.
 ADDRESS = re.compile(r"(TCPIP\d*::|GPIB\d*::|USB\d*::|ASRL)\S|/dev/tty")
+# Where the repository's code is, from its root: the package, the scripts
+# and the skills' and the workflows' scripts.  The tests are not: their
+# fakes have addresses.
+CODE_DIRS = ("src", "bench", "rf_sensors/runs", ".claude/skills", ".github")
 
 
 @pytest.mark.parametrize("driver", DRIVERS)
@@ -103,10 +107,23 @@ def _strings(tree: ast.Module) -> list[str]:
     ]
 
 
+def _code_files(root: pathlib.Path) -> list[pathlib.Path]:
+    """The Python files under a checkout's `CODE_DIRS`."""
+    return sorted(path for d in CODE_DIRS for path in (root / d).rglob("*.py"))
+
+
+def test_code_files_are_those_under_the_code_directories(
+    tmp_path: pathlib.Path,
+) -> None:
+    kept = [tmp_path / d / "below" / "code.py" for d in CODE_DIRS]
+    for path in [*kept, tmp_path / "tests" / "code.py", tmp_path / "code.py"]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    assert _code_files(tmp_path) == sorted(kept)
+
+
 @pytest.mark.parametrize(
-    "path",
-    sorted([*(ROOT / "src").rglob("*.py"), *(ROOT / "bench").glob("*.py")]),
-    ids=lambda p: str(p.relative_to(ROOT)),
+    "path", _code_files(ROOT), ids=lambda p: str(p.relative_to(ROOT))
 )
 def test_no_code_holds_an_address(path: pathlib.Path) -> None:
     tree = ast.parse(path.read_text())
