@@ -9,7 +9,9 @@ save them, and classify each one offline.
 analyze: re-run the classification on a saved .npz. A capture's metadata
          is JSON text; nothing in a file is unpickled.
 suggest: from sof captures, propose a BRS window (--window LO-HI) that clears
-         the other recessive pulses, optionally at another --level.
+         the other recessive pulses, optionally at another --level.  A
+         window canfd_eye_test would refuse (canfd.window_conflict, at the
+         captures' sample points) is not proposed.
 
 Over USB the scope wedges until power-cycled if a query times out or a
 running eye test is turned off over SCPI. segments refuses to start while the
@@ -51,10 +53,12 @@ from ee_instruments.canfd import (
     Window,
     add_input_arguments,
     brs_window,
+    crc_delimiter,
     dominant_sign,
     interrupt_flag,
     parse_rate,
     parse_window,
+    window_conflict,
 )
 from ee_instruments.keysight_mso import (
     CanFdBus,
@@ -766,7 +770,7 @@ def _suggest_at(args: argparse.Namespace) -> int:
     tn, td = 1 / nominal, 1 / timing[1]
     sp, dsp = timing[2], timing[3]
     shrink = sp * tn + (1 - dsp) * td - np.median(brs)
-    crc_del = dsp * td + (1 - sp) * tn - shrink
+    crc_del = crc_delimiter(nominal, timing[1], sp, dsp) - shrink
     print(
         f"CRC delimiter, estimated from sp {sp:.0%} dsp {dsp:.0%} and the BRS "
         f"shrinking {shrink * NS_PER_S:.0f} ns: {crc_del * NS_PER_S:.0f} ns"
@@ -785,18 +789,28 @@ def _suggest_at(args: argparse.Namespace) -> int:
             f"2-bit data runs, ...), {gap * NS_PER_S:.1f} ns above the longest BRS"
         )
         ok &= gap >= 2 * m
-    if hi >= 1 / nominal:
-        print(f"window would reach {hi * NS_PER_S:.0f} ns, a whole nominal bit")
-        ok = False
+    # The window as printed, in whole ns outward, which is what the eye
+    # test is given.
+    lo_ns, hi_ns = math.floor(lo * NS_PER_S), math.ceil(hi * NS_PER_S)
     print(
         f"BRS {b_lo * NS_PER_S:.1f}-{b_hi * NS_PER_S:.1f} ns, "
-        f"margin {args.margin:g} ns: "
-        f"window {lo * NS_PER_S:.0f}-{hi * NS_PER_S:.0f} ns"
+        f"margin {args.margin:g} ns: window {lo_ns}-{hi_ns} ns"
     )
+    # What canfd_eye_test refuses whatever was captured: a window from 0
+    # or below, or one that can hold another recessive pulse of a bus at
+    # these rates and sample points.
+    if lo_ns <= 0:
+        print("canfd_eye_test refuses it: the window does not start above 0 ns")
+        ok = False
+    elif conflict := window_conflict(
+        nominal, timing[1], sp, sp, dsp, (lo_ns / NS_PER_S, hi_ns / NS_PER_S)
+    ):
+        print(f"canfd_eye_test refuses it: {conflict}")
+        ok = False
     if not ok:
         print(f"no safe window at this level (needs {2 * args.margin:g} ns gaps)")
         return 1
-    opt = f"--window {math.floor(lo * NS_PER_S)}-{math.ceil(hi * NS_PER_S)}"
+    opt = f"--window {lo_ns}-{hi_ns}"
     if args.level:
         opt += f" --level {args.level:g}"
     print(opt)
