@@ -12,7 +12,8 @@ Levels are the differential voltage as a differential probe shows it: dominant
 --dip N[,N...] sets the level to 0.6 V (or -0.6 V) for the middle fifth of
 data-phase bit N (1 = ESI), dominant or recessive, inside the 0.5-0.9 V
 keep-out zone; --dip-at moves it within the bit. Use it to check that the mask
-catches faults, and in which bits.
+catches faults, and in which bits. With --no-brs the bits are the same ones,
+at the nominal rate.
 
 For checking the eye test's trigger: --brs sets the BRS pulse width, --edge
 gives every dominant-to-recessive edge a linear ramp (a slow bus), and
@@ -105,8 +106,10 @@ def _crc17(stream: Iterable[int]) -> int:
 def _frame_bits(
     can_id: int, data: bytes, esi: int = 0, brs: int = 1
 ) -> tuple[list[int], list[str]]:
-    """Transmitted bits (1 = recessive) of a base-format CAN FD frame with BRS,
-    each tagged with its timing: 'n' nominal, 'd' data, 'brs', 'crcdel'."""
+    """Transmitted bits (1 = recessive) of a base-format CAN FD frame,
+    each tagged with its timing: 'n' nominal, 'd' data, 'brs', 'crcdel'.
+    The tags are the same with BRS dominant (`brs=0`), where no rate
+    switches: `_durations_ps(switch=False)` gives each the nominal time."""
     if len(data) not in DLC_LEN or len(data) > 16:
         raise ValueError("data length must be a CAN FD DLC size up to 16 (CRC-17)")
     raw = [0] + bits(can_id, 11) + [0, 0, 1, 0, brs, esi]  # ..RRS IDE FDF res BRS ESI
@@ -150,16 +153,24 @@ def _frame_bits(
     # CRC delimiter, ACK slot (driven dominant by a receiver), ACK delim, EOF.
     out += [1, 0, 1] + [1] * 7
     out_tags += ["crcdel"] + ["n"] * 9
-    if not brs:  # no rate switch: the whole frame at the nominal rate
-        out_tags = ["n"] * len(out_tags)
     return out, out_tags
 
 
 def _durations_ps(
-    nominal: float, data: float, sp: float, dsp: float, brs_ns: float | None = None
+    nominal: float,
+    data: float,
+    sp: float,
+    dsp: float,
+    brs_ns: float | None = None,
+    *,
+    switch: bool = True,
 ) -> dict[str, int]:
-    """Bit durations per timing tag, in integer picoseconds."""
+    """Bit durations per timing tag, in integer picoseconds.  Without
+    `switch` (BRS dominant) every tag has the nominal bit time."""
     t_n, t_d = PS_PER_S / nominal, PS_PER_S / data
+    if not switch:
+        t_d = t_n
+        brs_ns = None
     dur = {
         "n": t_n,
         "d": t_d,
@@ -170,6 +181,12 @@ def _durations_ps(
     if any(abs(out[k] - v) > 0.01 for k, v in dur.items()):
         raise ValueError("bit times are not whole picoseconds")
     return out
+
+
+def _timing(tags: Sequence[str], *, switch: bool) -> str:
+    """A letter a bit, its timing tag's first; all `n` without a rate
+    switch."""
+    return "".join(tag[0] for tag in tags) if switch else "n" * len(tags)
 
 
 # --sender key -> parser of its value.
@@ -432,7 +449,12 @@ def main() -> int:
                 # The last data-phase bit, just before the CRC delimiter.
                 fb[tags.index("crcdel") - 1] ^= 1
             dur = _durations_ps(
-                args.nominal, args.data, s["sp"] / 100, s["dsp"] / 100, s["brs"]
+                args.nominal,
+                args.data,
+                s["sp"] / 100,
+                s["dsp"] / 100,
+                s["brs"],
+                switch=not args.no_brs,
             )
             frames.append(
                 {
@@ -452,7 +474,7 @@ def main() -> int:
     full_v = max(f["dominant_v"] for f in frames)
     if not args.sender:
         print("".join(str(b) for b in fb))
-        print("".join(t[0] for t in tags))
+        print(_timing(tags, switch=not args.no_brs))
         print(
             f"{len(fb)} bits, BRS {dur['brs'] / PS_PER_NS:g} ns, "
             f"CRC delimiter {dur['crcdel'] / PS_PER_NS:g} ns, "
@@ -462,7 +484,7 @@ def main() -> int:
         for i, f in enumerate(frames, 1):
             print(f"sender {i}: ID 0x{f['id']:03X}")
             print("  " + "".join(str(b) for b in f["fb"]))
-            print("  " + "".join(t[0] for t in f["tags"]))
+            print("  " + _timing(f["tags"], switch=not args.no_brs))
         for i, f in enumerate(frames, 1):
             print(
                 f"sender {i}: ID 0x{f['id']:03X}, {len(f['fb'])} bits, "

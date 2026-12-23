@@ -141,7 +141,18 @@ def test_esi_recessive_and_no_rate_switch() -> None:
     assert levels[ARBITRATION_BITS + 1] == 1
     levels, tags = _frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD, brs=0)
     assert levels[ARBITRATION_BITS] == 0
-    assert set(tags) == {"n"}
+    assert tags == _frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD)[1]
+
+
+def test_without_a_rate_switch_every_bit_has_the_nominal_time() -> None:
+    assert _durations_ps(1e6, 2e6, 0.75, 0.75, switch=False) == dict.fromkeys(
+        ("n", "d", "brs", "crcdel"), 1_000_000
+    )
+    assert _durations_ps(1e6, 2e6, 0.75, 0.75, brs_ns=800, switch=False)["brs"] == (
+        1_000_000
+    )
+    # A data rate that gives no whole picoseconds is not used.
+    assert _durations_ps(1e6, 3e6, 0.75, 0.75, switch=False)["d"] == 1_000_000
 
 
 def test_bit_times_switch_at_the_sample_points() -> None:
@@ -274,6 +285,44 @@ def test_bad_crc_flips_the_last_crc_bit_alone(
         i for i, (a, b) in enumerate(zip(bits, levels, strict=True)) if int(a) != b
     ]
     assert differing == [tags.index("crcdel") - 1]
+
+
+def test_no_brs_prints_every_bit_at_the_nominal_rate(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(monkeypatch, "1M", "2M", "--no-brs") == 0
+    bits, tags, summary = capsys.readouterr().out.splitlines()
+    levels, _ = _frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD, brs=0)
+    assert bits == "".join(map(str, levels))
+    assert tags == "n" * len(levels)
+    assert summary.startswith(f"{len(levels)} bits, BRS 1000 ns, CRC delimiter 1000 ns")
+
+
+def test_bad_crc_without_a_rate_switch_flips_the_last_crc_bit_alone(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(monkeypatch, "1M", "2M", "--no-brs", "--bad-crc") == 0
+    bits = capsys.readouterr().out.splitlines()[0]
+    levels, tags = _frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD, brs=0)
+    differing = [
+        i for i, (a, b) in enumerate(zip(bits, levels, strict=True)) if int(a) != b
+    ]
+    assert differing == [tags.index("crcdel") - 1]
+
+
+def test_a_dip_without_a_rate_switch_sits_in_the_same_bit() -> None:
+    levels, tags = _frame_bits(DEFAULT_ID, DEFAULT_PAYLOAD, brs=0)
+    one = frame()
+    one["fb"], one["tags"] = levels, tags
+    one["dur"] = _durations_ps(1e6, 2e6, 0.75, 0.75, switch=False)
+    period = _sample_period([one], (40, 60))
+    clean = _frame_values(one, period, (), (40, 60), 2.0)
+    dipped = _frame_values(one, period, {1}, (40, 60), 2.0)
+    changed = [i for i, (a, b) in enumerate(zip(clean, dipped, strict=True)) if a != b]
+    # ESI follows 16 nominal bits and BRS, each a nominal bit long.
+    esi = 17 * 1_000_000 // period
+    per_bit = 1_000_000 // period
+    assert changed == list(range(esi + 2 * per_bit // 5, esi + 3 * per_bit // 5))
 
 
 @pytest.fixture
