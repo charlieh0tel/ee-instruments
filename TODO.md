@@ -163,22 +163,9 @@ hardware)
 
 ### 5. Documents and the repository
 
-- A home path in `.claude/skills/canfd-eye-report/SKILL.md:13`.  Serial
-  numbers in README examples (354, 435).  `tests/test_imports.py:111`
-  checks only `src/` and `bench/`.
-- Four `cal_backups` files have no SHA-256 in their notes: the 53132A
-  and 53230A `.bin`, the 4263B fixture JSON, the 8560E cal data JSON.
-- README: line 213 names a DANL file of 20261215, the file is 20261214;
-  35 and 260 say a command has its module's name, scpi_command's is
-  `scpi`; 242 says this package's readers skip the revision comment.
-- `dwf.py:10` says the ctypes types are given explicitly.
-  `danl.py:28-30` contradicts 78-81.  `hp_8753a.py:2542`, 2695.
-  `dependabot-automerge.yml:1` says actions are pinned by SHA.
-- `ci.yml` has no `permissions:` and calls a reusable workflow at a
-  tag.  The commit hook and shellcheck run nowhere in CI.
+- `ci.yml` calls a reusable workflow at a tag.
 - `rf_sensor.RF_SENSORS` and `hp_8560e.CAL_BACKUPS` are relative to the
   checkout: wrong from a wheel.
-- "Grey" in the eye report; "afterwards" in hp_8753a and keysight_mso.
 
 ## Backlog
 
