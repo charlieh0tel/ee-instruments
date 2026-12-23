@@ -1,6 +1,7 @@
 import pytest
 import pyvisa
 from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
+from fake_signal_generator import FakeGenerator
 from fake_vxi11 import (
     CREATE_LINK,
     DESTROY_LINK,
@@ -362,3 +363,24 @@ def test_smb100a_level_underrange_is_logged_and_no_refusal(
     resource.errors.append('-222,"Data out of range"')
     with pytest.raises(ScpiError, match="Data out of range"):
         siggen.set_power(-126.0)
+
+
+def test_check_power_at_is_the_ranges_and_by_default_their_top() -> None:
+    FakeGenerator.check_power_at(power_dBm=10.0, frequency_hz=2e9)
+    with pytest.raises(ValueError, match="frequency"):
+        FakeGenerator.check_power_at(power_dBm=0.0, frequency_hz=3e9)
+    with pytest.raises(ValueError, match="power 10.1 dBm not from"):
+        FakeGenerator.check_power_at(power_dBm=10.1, frequency_hz=1e9)
+
+
+class SteppedGenerator(FakeGenerator):
+    """A generator whose level command carries tenths of a dB."""
+
+    POWER_STEP_DB = 0.1
+
+
+def test_check_power_at_refuses_a_level_between_the_steps() -> None:
+    SteppedGenerator.check_power_at(power_dBm=-0.3, frequency_hz=1e9)
+    with pytest.raises(ValueError, match="power -0.25 dBm not a multiple of 0.1 dB"):
+        SteppedGenerator.check_power_at(power_dBm=-0.25, frequency_hz=1e9)
+    FakeGenerator.check_power_at(power_dBm=-0.25, frequency_hz=1e9)
