@@ -19,12 +19,17 @@ the most there; the revision is the last field of `*IDN?`.  It reads back as
 on at the most hysteresis and off at the least; the front panel's medium
 sensitivity, 50, is neither, and `channel_state()` raises `ValueError` for it.
 
+The command, `hp_53132a`, is `tic.command()`'s; `--help` lists its verbs.
+
 # Testing
 
 .. include:: ../../docs/testing/hp_53132a.md
    :start-line: 2
 """
 
+import sys
+
+from ee_instruments import cli
 from ee_instruments.scpi import BOOL, Codec, Parameter, keyword
 from ee_instruments.tic import (
     Arm,
@@ -34,6 +39,7 @@ from ee_instruments.tic import (
     Slope,
     TimeIntervalCounter,
     attenuation_codec,
+    command,
 )
 
 # A counter ships at address 3 (third_party/hp/53131-90055.pdf, "To Set the
@@ -125,3 +131,11 @@ class HP53132A(TimeIntervalCounter):
             self.ARM_SLOPE.command(arm.slope),
             "TINT:ARM:STOP:SOUR IMM",
         ]
+
+
+def main(argv: list[str] | None = None) -> int:
+    return command(HP53132A, section=CONFIG_SECTION, argv=argv)
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))

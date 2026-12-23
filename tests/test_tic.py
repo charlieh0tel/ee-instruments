@@ -1,8 +1,10 @@
 import dataclasses
+import importlib
 from collections.abc import Callable
 from typing import TypeVar
 
 import pytest
+import pyvisa
 from fake_scpi import FACTORY_TIMEBASE, FakeManager, FakeResource, like_a_counter
 
 from ee_instruments.hp_53132a import HP53132A
@@ -27,6 +29,7 @@ from ee_instruments.tic import (
     TimeIntervalCounter,
     WrongModel,
 )
+from ee_instruments.units import MS_PER_S
 
 RESOURCE = "TCPIP::gateway::gpib0,3::INSTR"
 START = Channel(1.285, Slope.POSITIVE, Coupling.DC, HIGH_IMPEDANCE_OHM)
@@ -196,6 +199,26 @@ def test_read_ti(cls: type[TimeIntervalCounter]) -> None:
     instrument, resource = counter(cls)
     resource.answers["READ?"] = TI_S
     assert instrument.read_ti() == pytest.approx(1.23456789012e-6)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_read_ti_waits_the_timeout_given_then_restores_it(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    instrument, resource = counter(cls)
+    resource.answers["READ?"] = TI_S
+    timeouts: list[float] = []
+    answer = resource._answer
+
+    def recording(query: str) -> str:
+        timeouts.append(resource.timeout)
+        return answer(query)
+
+    resource._answer = recording  # type: ignore[method-assign]
+    saved = resource.timeout
+    assert instrument.read_ti(timeout_s=12.5) == pytest.approx(1.23456789012e-6)
+    assert timeouts == [12.5 * MS_PER_S]
+    assert resource.timeout == saved
 
 
 @pytest.mark.parametrize("cls", COUNTERS)
@@ -861,3 +884,85 @@ def test_the_53132a_writes_every_timebase_setting() -> None:
     instrument.configure(MEASUREMENT)
     assert "ROSC:SOUR:AUTO OFF" in resource.written
     assert "ROSC:SOUR EXT" in resource.written
+
+
+def run(
+    cls: type[TimeIntervalCounter],
+    resource: FakeResource,
+    monkeypatch: pytest.MonkeyPatch,
+    *argv: str,
+) -> None:
+    """The model's command, at `resource`."""
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda _: FakeManager(resource))
+    main = importlib.import_module(cls.__module__).main
+    assert main(["--resource", RESOURCE, *argv]) == 0
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_the_command_s_status_prints_the_settings_read_back(
+    cls: type[TimeIntervalCounter],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    instrument, resource = counter(cls)
+    instrument.configure(INTERNAL)
+    sent = len(resource.written)
+    run(cls, resource, monkeypatch, "status")
+    # Opening clears the status; status itself only asks.
+    assert [w for w in resource.written[sent:] if not w.endswith("?")] == ["*CLS"]
+    function = "TINT" if cls is HP53132A else "TINT (@1),(@2)"
+    assert capsys.readouterr().out.splitlines() == [
+        f"function: {function}",
+        (
+            "CH1 1.285 V, 1e+06 ohm, positive edge, DC coupled, x1 attenuation,"
+            " low-pass off, noise rejection off, auto level off"
+        ),
+        (
+            "CH2 1.435 V, 50 ohm, negative edge, AC coupled, x1 attenuation,"
+            " low-pass off, noise rejection off, auto level off"
+        ),
+        "arm: immediate, positive edge",
+        "timebase: internal, automatic selection off",
+    ]
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_the_command_s_read_prints_each_reading_and_none_for_none(
+    cls: type[TimeIntervalCounter],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, resource = counter(cls)
+    answers = iter([TI_S, "+9.91000000000E+037"])
+    answer = resource._answer
+    timeouts: list[float] = []
+
+    def reading(query: str) -> str:
+        if query == "READ?":
+            timeouts.append(resource.timeout)
+            return next(answers)
+        return answer(query)
+
+    resource._answer = reading  # type: ignore[method-assign]
+    run(cls, resource, monkeypatch, "read", "--count", "2", "--timeout", "3")
+    assert capsys.readouterr().out == "1.23456789012e-06\nnone\n"
+    assert timeouts == [3 * MS_PER_S] * 2
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_the_command_s_read_waits_the_model_s_timeout_by_default(
+    cls: type[TimeIntervalCounter], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, resource = counter(cls)
+    resource.answers["READ?"] = TI_S
+    answer = resource._answer
+    timeouts: list[float] = []
+
+    def reading(query: str) -> str:
+        if query == "READ?":
+            timeouts.append(resource.timeout)
+        return answer(query)
+
+    resource._answer = reading  # type: ignore[method-assign]
+    run(cls, resource, monkeypatch, "read")
+    assert timeouts == [cls.TIMEOUT_S * MS_PER_S]

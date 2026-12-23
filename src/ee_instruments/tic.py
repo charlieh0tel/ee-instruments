@@ -19,8 +19,16 @@ first and written only when it differs.  The 53132A's `*RST` turns automatic
 selection on: `configure()` reads the timebase before the reset, and a source
 selected with automatic selection off is set again after it, as a
 measurement's own is.
+
+`command()` is each model's command (`hp_53132a`, `keysight_53230a`):
+`identify`, `errors`, `status`, which prints the function, each input's
+settings, the arming and the timebase as the counter has them, and
+counter_cli's `read`, `--count` readings by `read_ti()`, each waited for
+`--timeout`, by default the model's TIMEOUT_S.  tic_setup configures the
+counter.
 """
 
+import argparse
 import logging
 import time
 from abc import ABC, abstractmethod
@@ -28,6 +36,7 @@ from dataclasses import dataclass
 from enum import IntEnum, StrEnum
 from typing import Any, ClassVar, Generic, TypeVar
 
+from ee_instruments import cli, counter_cli
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -40,7 +49,7 @@ from ee_instruments.scpi import (
     keyword,
     on_off,
 )
-from ee_instruments.units import MS_PER_S
+from ee_instruments.units import MS_PER_S, SI_EPILOG, arguments
 
 logger = logging.getLogger(__name__)
 
@@ -499,13 +508,16 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         """What the model takes from its *IDN? answer, before any command
         is built or answer parsed."""
 
-    def read_ti(self) -> float | None:
-        """One time interval in seconds; None for no measurement in time.
+    def read_ti(self, *, timeout_s: float | None = None) -> float | None:
+        """One time interval in seconds, by READ?; None for no measurement
+        in time.  `timeout_s` is the resource's for it, None as it is
+        (TIMEOUT_S, or the one configure() set).
 
         It does not check for a lost external reference."""
         started = time.monotonic()
         try:
-            value = float(self.query("READ?"))
+            with self._timeout(timeout_s):
+                value = float(self.query("READ?"))
         except TimeoutError:
             self.recover()
             # A gateway can stay busy well past the timeout; the time
@@ -535,3 +547,55 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         self.stop()
         # A timed-out query leaves an error (e.g. -410 query interrupted).
         self.clear_errors()
+
+
+def _status(counter: TimeIntervalCounter, args: argparse.Namespace) -> None:
+    print(f"function: {counter.function()}")
+    for c in CHANNELS:
+        state = counter.channel_state(c)
+        print(f"{describe(c, state)}, auto level {on_off(state.auto_level).lower()}")
+    arm = counter.arm()
+    print(f"arm: {arm.source.name.lower()}, {arm.slope.name.lower()} edge")
+    auto = on_off(counter.reference_auto()).lower()
+    print(f"timebase: {counter.reference().name.lower()}, automatic selection {auto}")
+
+
+def _read(counter: TimeIntervalCounter, args: argparse.Namespace) -> None:
+    for _ in range(args.count):
+        counter_cli.print_reading(counter.read_ti(timeout_s=args.timeout))
+
+
+def command(
+    model: type[TimeIntervalCounter], *, section: str, argv: list[str] | None
+) -> int:
+    """A time-interval counter's command, for its model's `main`: the
+    counter at `--resource`, by default the settings' table `section`."""
+    parser = argparse.ArgumentParser(
+        description=f"A {model.MODEL} counter, by SCPI.  tic_setup sets it up"
+        " for a time interval.",
+        epilog=SI_EPILOG,
+    )
+    cli.add_config_argument(parser)
+    cli.add_resource_argument(parser, "--resource", section=section)
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print the counter's *IDN? answer")
+    verb.set_defaults(act=cli.print_identity)
+    verb = verbs.add_parser("errors", help="print and empty the error queue")
+    verb.set_defaults(act=cli.print_errors)
+    verb = verbs.add_parser(
+        "status",
+        help="print the function, each input's settings, the arming and the"
+        " timebase, read back",
+    )
+    verb.set_defaults(act=_status)
+    verb = counter_cli.add_read(
+        verbs,
+        summary="take readings by READ?, one a line; none for no measurement",
+        timeout_help=f"for each reading (default {model.TIMEOUT_S:g})",
+    )
+    verb.set_defaults(act=_read)
+    args = parser.parse_args(arguments(argv))
+    resource = cli.resource(args.resource, args, section=section)
+    with model.at(resource) as counter:
+        args.act(counter, args)
+    return 0

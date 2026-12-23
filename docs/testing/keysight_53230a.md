@@ -19,3 +19,8 @@ an 82357A.
   external timebase", where the programmer's reference gives +2009.
 - An impedance of 75 ohm becomes 50 ohm, and a level of 0.333 V on the
   50 V range becomes 0.325 V, with no error.
+
+## Not tried
+
+- The command, `keysight_53230a`: `status`, and `read` by `READ?` with
+  `--timeout`.
