@@ -10,18 +10,18 @@ from ee_instruments import canfd_eye_test, csv_comments
 from ee_instruments.canfd import (
     Window,
     brs_window,
+    crc_delimiter,
     parse_rate,
     parse_window,
     poll,
     rate_label,
     save_run,
+    window_conflict,
 )
 from ee_instruments.canfd_eye_test import (
     _build_mask,
-    _crc_delimiter,
     _region_lines,
     _tokens,
-    _window_conflict,
     same,
     upload,
     us,
@@ -130,7 +130,7 @@ def test_a_window_that_holds_another_pulse_is_refused(
     nominal, data, _, _, dsp = bus
     window = brs_window(*bus)
     assert pulse_ps in caught(window, other_pulses(nominal, data, sender_sp, dsp))
-    conflict = _window_conflict(*bus, window)
+    conflict = window_conflict(*bus, window)
     assert conflict is not None
     assert why in conflict
 
@@ -143,7 +143,7 @@ def test_a_window_clear_of_every_other_pulse_is_accepted(
     window = brs_window(*bus)
     for sender_sp in sender_sps:
         assert not caught(window, other_pulses(nominal, data, sender_sp, dsp))
-    assert _window_conflict(*bus, window) is None
+    assert window_conflict(*bus, window) is None
 
 
 @pytest.mark.parametrize(
@@ -156,8 +156,8 @@ def test_a_window_clear_of_every_other_pulse_is_accepted(
         ((700e-9, 897e-9), None),
     ],
 )
-def test_window_conflict_names_the_pulse(window: Window, why: str | None) -> None:
-    conflict = _window_conflict(1e6, 2e6, 0.7, 0.8, 0.75, window)
+def testwindow_conflict_names_the_pulse(window: Window, why: str | None) -> None:
+    conflict = window_conflict(1e6, 2e6, 0.7, 0.8, 0.75, window)
     if why is None:
         assert conflict is None
     else:
@@ -270,11 +270,11 @@ def test_brs_window_is_the_brs_bit_over_the_sample_points() -> None:
     assert brs_window(500e3, 5e6, 0.75, 0.875, 1.0) == pytest.approx((1.5e-6, 1.75e-6))
 
 
-def test_crc_delimiter_is_longest_at_the_lowest_sample_point() -> None:
+def testcrc_delimiter_is_longest_at_the_lowest_sample_point() -> None:
     # 75 % of a 500 ns bit, and the rest of a 1 us one.
-    assert _crc_delimiter(1e6, 2e6, 0.75, 0.75) == pytest.approx(625e-9)
-    assert _crc_delimiter(1e6, 2e6, 0.7, 0.75) == pytest.approx(675e-9)
-    assert _crc_delimiter(1e6, 2e6, 0.8, 0.75) == pytest.approx(575e-9)
+    assert crc_delimiter(1e6, 2e6, 0.75, 0.75) == pytest.approx(625e-9)
+    assert crc_delimiter(1e6, 2e6, 0.7, 0.75) == pytest.approx(675e-9)
+    assert crc_delimiter(1e6, 2e6, 0.8, 0.75) == pytest.approx(575e-9)
 
 
 @pytest.mark.parametrize(

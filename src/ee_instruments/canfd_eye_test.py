@@ -18,9 +18,9 @@ Only three things in those files depend on bit rate:
                          data-phase tail (25 ns at 10M, but 125 ns at 2M).
 
 A window, computed or given with --window, that can contain another
-recessive pulse is refused (window_conflict): a lone nominal bit, a run of 1
-to 5 data-phase bits, or the CRC delimiter alone or after 1 or 2 recessive
-data-phase bits, over --sp-min to --sp-max.
+recessive pulse is refused (canfd.window_conflict): a lone nominal bit, a
+run of 1 to 5 data-phase bits, or the CRC delimiter alone or after 1 or 2
+recessive data-phase bits, over --sp-min to --sp-max.
 The default 70 to 80 % has a window at 1M/2M; Keysight's 75 to 87.5 % does
 not.
 
@@ -69,20 +69,12 @@ from ee_instruments.canfd import (
     rate_label,
     run_stem,
     save_run,
+    window_conflict,
 )
 from ee_instruments.keysight_mso import KeysightMSO
 from ee_instruments.units import NS_PER_S, SI_EPILOG, US_PER_S, arguments, si_number
 
 NUM_BITS = 10  # sequencer tests the first 10 data-phase bits
-# Longest run of equal bits the stuff rule allows.
-MAX_RUN_BITS = 5
-# Most recessive data-phase bits that run into the CRC delimiter: the last
-# CRC bit and the fixed stuff bit before it, which is the complement of the
-# bit before that.
-MAX_CRC_TAIL_BITS = 2
-# Two pulse widths this close are the same, s: a pulse on the window's edge
-# is in it.
-WIDTH_TOLERANCE_S = 1e-12
 
 
 class PolaritySetup(TypedDict):
@@ -152,64 +144,6 @@ def us(seconds: float) -> str:
     s = f"{seconds * US_PER_S:.4f}".rstrip("0")
     whole, frac = s.split(".")
     return f"{whole}.{frac.ljust(2, '0')}E-06"
-
-
-def _crc_delimiter(nominal: float, data: float, sp: float, dsp: float) -> float:
-    """The recessive CRC delimiter, s, at a nominal sample point (the rate
-    switches back at its sample point): longest at the lowest."""
-    return dsp / data + (1 - sp) / nominal
-
-
-def _ns(*seconds: float) -> str:
-    """A width, or a range of widths, in whole nanoseconds."""
-    return "-".join(f"{s * NS_PER_S:.0f}" for s in seconds) + " ns"
-
-
-def _window_conflict(
-    nominal: float,
-    data: float,
-    sp_min: float,
-    sp_max: float,
-    dsp: float,
-    window: Window,
-) -> str | None:
-    """What is wrong with a BRS trigger window, (shortest, longest) pulse in
-    s: the first recessive pulse other than BRS that it can contain, on a
-    bus whose nominal sample points are sp_min to sp_max.  None for a window
-    clear of them all:
-
-    - a lone recessive nominal bit;
-    - a run of 1 to MAX_RUN_BITS recessive data-phase bits;
-    - the CRC delimiter, alone or run into by up to MAX_CRC_TAIL_BITS
-      recessive data-phase bits.
-    """
-    low, high = window
-    low, high = low - WIDTH_TOLERANCE_S, high + WIDTH_TOLERANCE_S
-    span = f"BRS window {_ns(*window)}"
-    if high >= 1 / nominal:
-        return (
-            f"{span} reaches a whole nominal bit, {_ns(1 / nominal)}: it would "
-            "trigger on any lone recessive bit"
-        )
-    for bits in range(1, MAX_RUN_BITS + 1):
-        if low <= (width := bits / data) <= high:
-            return (
-                f"{span} holds a run of {bits} recessive data-phase bits, "
-                f"{_ns(width)}: it would trigger inside the data phase"
-            )
-    for bits in range(MAX_CRC_TAIL_BITS + 1):
-        shortest = _crc_delimiter(nominal, data, sp_max, dsp) + bits / data
-        longest = _crc_delimiter(nominal, data, sp_min, dsp) + bits / data
-        # The bare delimiter is the shortest of these pulses: the window
-        # starts above it.
-        if (bits == 0 and low <= longest) or (shortest <= high and low <= longest):
-            after = f" after {bits} recessive data-phase bits" if bits else ""
-            return (
-                f"{span} holds the CRC delimiter{after}, "
-                f"{_ns(shortest, longest)}: it would trigger at the "
-                "end of a frame"
-            )
-    return None
 
 
 def _build_mask(
@@ -493,7 +427,7 @@ def main() -> int:
     brs_min, brs_max = window or brs_window(
         args.nominal, args.data, sp_min, sp_max, dsp
     )
-    conflict = _window_conflict(
+    conflict = window_conflict(
         args.nominal, args.data, sp_min, sp_max, dsp, (brs_min, brs_max)
     )
     if conflict:

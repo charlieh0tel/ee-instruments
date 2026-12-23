@@ -1,5 +1,6 @@
 """What the CAN FD tools share: bit rates and their labels, the BRS
-trigger window, probing polarity and its options, Ctrl-C between queries,
+trigger window and what it must not hold (`window_conflict()`), probing
+polarity and its options, Ctrl-C between queries,
 and a timed run's polling and files.
 
 A polarity is how the differential probe sees the bus: `L-H`, dominant
@@ -32,6 +33,16 @@ POLARITIES = ("L-H", "H-L")
 IMPEDANCES = {"50": Input.DC_FIFTY, "1M": Input.DC_ONE_MEG}
 # The scope's inputs.
 CHANNELS = range(1, 5)
+
+# Longest run of equal bits the stuff rule allows.
+MAX_RUN_BITS = 5
+# Most recessive data-phase bits that run into the CRC delimiter: the last
+# CRC bit and the fixed stuff bit before it, which is the complement of the
+# bit before that.
+MAX_CRC_TAIL_BITS = 2
+# Two pulse widths this close are the same, s: a pulse on the window's edge
+# is in it.
+WIDTH_TOLERANCE_S = 1e-12
 
 # (shortest, longest) recessive BRS pulse the glitch trigger accepts, s.
 Window = tuple[float, float]
@@ -75,6 +86,64 @@ def brs_window(
     """(shortest, longest) recessive BRS pulse, in seconds."""
     tail = (1 - dsp) / data
     return sp_min / nominal + tail, sp_max / nominal + tail
+
+
+def crc_delimiter(nominal: float, data: float, sp: float, dsp: float) -> float:
+    """The recessive CRC delimiter, s, at a nominal sample point (the rate
+    switches back at its sample point): longest at the lowest."""
+    return dsp / data + (1 - sp) / nominal
+
+
+def _ns(*seconds: float) -> str:
+    """A width, or a range of widths, in whole nanoseconds."""
+    return "-".join(f"{s * NS_PER_S:.0f}" for s in seconds) + " ns"
+
+
+def window_conflict(
+    nominal: float,
+    data: float,
+    sp_min: float,
+    sp_max: float,
+    dsp: float,
+    window: Window,
+) -> str | None:
+    """What is wrong with a BRS trigger window, (shortest, longest) pulse in
+    s: the first recessive pulse other than BRS that it can contain, on a
+    bus whose nominal sample points are sp_min to sp_max.  None for a window
+    clear of them all:
+
+    - a lone recessive nominal bit;
+    - a run of 1 to MAX_RUN_BITS recessive data-phase bits;
+    - the CRC delimiter, alone or run into by up to MAX_CRC_TAIL_BITS
+      recessive data-phase bits.
+    """
+    low, high = window
+    low, high = low - WIDTH_TOLERANCE_S, high + WIDTH_TOLERANCE_S
+    span = f"BRS window {_ns(*window)}"
+    if high >= 1 / nominal:
+        return (
+            f"{span} reaches a whole nominal bit, {_ns(1 / nominal)}: it would "
+            "trigger on any lone recessive bit"
+        )
+    for bits in range(1, MAX_RUN_BITS + 1):
+        if low <= (width := bits / data) <= high:
+            return (
+                f"{span} holds a run of {bits} recessive data-phase bits, "
+                f"{_ns(width)}: it would trigger inside the data phase"
+            )
+    for bits in range(MAX_CRC_TAIL_BITS + 1):
+        shortest = crc_delimiter(nominal, data, sp_max, dsp) + bits / data
+        longest = crc_delimiter(nominal, data, sp_min, dsp) + bits / data
+        # The bare delimiter is the shortest of these pulses: the window
+        # starts above it.
+        if (bits == 0 and low <= longest) or (shortest <= high and low <= longest):
+            after = f" after {bits} recessive data-phase bits" if bits else ""
+            return (
+                f"{span} holds the CRC delimiter{after}, "
+                f"{_ns(shortest, longest)}: it would trigger at the "
+                "end of a frame"
+            )
+    return None
 
 
 def dominant_sign(polarity: str) -> int:
