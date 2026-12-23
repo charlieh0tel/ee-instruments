@@ -32,8 +32,11 @@ FIRMWARE_VERSION = 60004
 HARDWARE_INSTALLED = 60010
 SERIAL_NUMBER = 60028
 INTERNAL_FLASH_READ_POINTER = 61810
+STREAM_SCANRATE_HZ = 4002
 STREAM_ENABLE = 4990
 INTERNAL_FLASH_READ = 61812
+# AIN#_NEGATIVE_CH for a single-ended input.
+SINGLE_ENDED = 199
 # What erased flash reads.
 ERASED = 0xFF
 # What a T7-Pro's HARDWARE_INSTALLED holds: the high-resolution ADC, WiFi,
@@ -117,9 +120,13 @@ class FakeT7(FakeModbusServer):
             (TEST, uint32_words(0x00112233)),
         ):
             self.set_words(address, words)
-        # Every channel at +-10 V, as the device starts.
+        # Every channel at +-10 V and single-ended, as the device starts.
         for channel in range(AIN_CHANNELS):
             self.set_words(AIN_RANGE + 2 * channel, float_words(10.0))
+            self.set_words(AIN_NEGATIVE_CH + channel, (SINGLE_ENDED,))
+        # The rate STREAM_SCANRATE_HZ holds once a stream is enabled; None:
+        # the rate written.
+        self.scan_rate_hz: float | None = None
 
     def __enter__(self) -> Self:
         self._start(self._accept_stream)
@@ -177,6 +184,8 @@ class FakeT7(FakeModbusServer):
                 return HEADER.pack(transaction, 0, 1 + len(answer), unit) + answer
             reply = super().reply(request)
             if enable:
+                if self.scan_rate_hz is not None:
+                    self.set_words(STREAM_SCANRATE_HZ, float_words(self.scan_rate_hz))
                 self._send_stream()
             return reply
         return super().reply(request)

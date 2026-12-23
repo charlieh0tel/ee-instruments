@@ -89,7 +89,8 @@ other registers can).  `LabJackT7.scan_rate_limit_hz()` gives LabJack's
 Table A.1.7 rate for a scan list, as data.  It:
 
 - stops a stream left running, and logs it;
-- reads each channel's range (AIN#_RANGE), and the calibration;
+- reads each channel's range (AIN#_RANGE) and negative channel
+  (AIN#_NEGATIVE_CH), and the calibration;
 - leaves the scan rate to the device: one too fast for the scan list
   is reported in the stream's first packet as ScanOverlap (status
   2942); LabJack's Table A.1.7 is lower than what a T7-Pro ran (see
@@ -120,9 +121,12 @@ channel for the scan list's highest gain (docs/testing/labjack_t7.md).
 number one stream skipped is dropped from the others.
 
 `stream` writes a stream to standard output as CSV: `#` lines with the
-device, the settings and each channel's range and high speed
-calibration, then a row of column names, then a row a scan, its number
-and each channel's volts.  It stops the stream however it ends: after
+device, the settings and each channel's range, negative channel and high
+speed calibration, then a row of column names, then a row a scan, its
+number and each channel's volts.  On the internal clock the scan rate in
+them is the device's, STREAM_SCANRATE_HZ read once the stream runs
+(`stream_scan_rate_hz()`), followed by the rate asked for where the device
+runs at another.  It stops the stream however it ends: after
 `--scans`, at Ctrl-C, or at an error.  SkippedScans is logged and the
 stream read on, so the scan numbers in the rows jump.
 
@@ -547,13 +551,16 @@ class Stream:
         config: StreamConfig,
         *,
         ranges: tuple[AinRange, ...],
+        negative_channels: tuple[int, ...],
         calibrations: tuple[AinCalibration, ...],
     ) -> None:
         self.device = device
         self.config = config
-        # Each channel's range, and the calibration its samples convert
-        # by, in scan order.
+        # Each channel's range, its negative channel (SINGLE_ENDED, or
+        # the channel a differential input is taken against) and the
+        # calibration its samples convert by, in scan order.
         self.ranges = ranges
+        self.negative_channels = negative_channels
         self.calibrations = calibrations
         self._decoder = ScanDecoder(len(config.channels))
         # An external clock may not have started: unless told, its packets
@@ -940,6 +947,9 @@ class LabJackT7:
             strict=True,
         ):
             ranges.append(AinRange.read(value, channel=channel))
+        negatives = self.backend.read(
+            [member("AIN#_NEGATIVE_CH", channel) for channel in channels]
+        )
         calibration = self.calibration()
         by_range = dict(zip(AinRange, calibration.high_speed, strict=True))
         writes: list[tuple[Register, float]] = [
@@ -977,8 +987,16 @@ class LabJackT7:
             self,
             config,
             ranges=tuple(ranges),
+            negative_channels=tuple(int(each) for each in negatives),
             calibrations=tuple(by_range[each] for each in ranges),
         )
+
+    def stream_scan_rate_hz(self) -> float:
+        """STREAM_SCANRATE_HZ as the device has it: once a stream on the
+        internal clock runs, the rate the device scans at, which is not
+        always the one written (50251 for 50001, docs/testing/labjack_t7.md)."""
+        (rate,) = self.backend.read([register("STREAM_SCANRATE_HZ")])
+        return rate
 
 
 def connect(
@@ -1091,30 +1109,47 @@ def _dump_calibration(device: LabJackT7, args: argparse.Namespace) -> None:
 
 def _stream_header(stream: Stream) -> list[str]:
     """The comment lines a `stream` CSV starts with: the device, the
-    stream's settings and each channel's range and calibration."""
+    stream's settings and each channel's range, negative channel and
+    calibration.  On the internal clock the scan rate is the device's,
+    read from it now, with the rate asked for where that is another; on
+    an external clock it is the config's, which sets no rate."""
     config = stream.config
 
     def shown(value: float) -> str:
         return formatted(DataType.FLOAT32, value)
 
-    clock = (
-        "internal"
-        if config.clock_divisor is None
-        else f"external on CIO3, divisor {config.clock_divisor}"
-    )
+    rate = asked = shown(config.scan_rate_hz)
+    if config.clock_divisor is None:
+        clock = "internal"
+        rate = shown(stream.device.stream_scan_rate_hz())
+    else:
+        clock = f"external on CIO3, divisor {config.clock_divisor}"
+    if rate != asked:
+        rate += f" Hz ({asked} asked)"
+    else:
+        rate += " Hz"
     lines = [
         f"device: {stream.device.identity()}",
-        f"scan rate: {shown(config.scan_rate_hz)} Hz",
+        f"scan rate: {rate}",
         f"clock: {clock}",
         f"resolution index: {config.resolution_index}",
         f"settling: {shown(config.settling_us)} us",
         f"samples per packet: {config.packet_samples}",
     ]
-    for channel, span, calibration in zip(
-        config.channels, stream.ranges, stream.calibrations, strict=True
+    for channel, span, negative, calibration in zip(
+        config.channels,
+        stream.ranges,
+        stream.negative_channels,
+        stream.calibrations,
+        strict=True,
     ):
+        against = (
+            "single-ended"
+            if negative == SINGLE_ENDED
+            else f"differential to AIN{negative}"
+        )
         lines.append(
-            f"AIN{channel}: +-{span.value:g} V, high speed calibration"
+            f"AIN{channel}: +-{span.value:g} V, {against}, high speed calibration"
             f" PSlope {shown(calibration.p_slope)}"
             f" NSlope {shown(calibration.n_slope)}"
             f" Center {shown(calibration.center)}"
