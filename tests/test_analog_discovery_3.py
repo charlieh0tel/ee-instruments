@@ -459,6 +459,28 @@ def test_cli_acquire_writes_csv(
     assert len(lines) == 2 + 16
 
 
+def test_cli_acquire_takes_no_record_for_a_file_it_cannot_make(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeDwf()
+    out = tmp_path / "none" / "record.csv"
+    argv = ["acquire", str(out), "--rate", "1M", "--samples", "16"]
+    with pytest.raises(FileNotFoundError):
+        cli(monkeypatch, fake, *argv)
+    assert "FDwfAnalogInReset" not in fake.calls
+
+
+def test_cli_acquire_leaves_no_file_of_a_record_not_taken(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeDwf(armed_polls=None)
+    out = tmp_path / "record.csv"
+    argv = ["acquire", str(out), "--rate", "1M", "--samples", "16"]
+    with pytest.raises(TimeoutError, match="no record in 0.01 s"):
+        cli(monkeypatch, fake, *argv, "--timeout", "0.01")
+    assert not out.exists()
+
+
 def test_cli_acquire_sets_the_hysteresis(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = FakeDwf()
     argv = ["acquire", "--rate", "1M", "--samples", "16", "--trigger", "1"]
