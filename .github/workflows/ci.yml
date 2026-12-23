@@ -10,6 +10,9 @@ on:
   schedule:
     - cron: "17 9 * * 1"
 
+# Each job names what it needs.
+permissions: {}
+
 jobs:
   ci:
     strategy:
@@ -22,6 +25,9 @@ jobs:
     # pinned to @v1 too, so this pins the whole tree rather than just the entry
     # point.
     uses: charlieh0tel/deb-workflows/.github/workflows/python-ci.yml@v1
+    # What the called workflow asks for; its jobs get no more than this.
+    permissions:
+      contents: read
     with:
       python-version: ${{ matrix.python-version }}
     # Defaults cover the rest: the workflow detects uv from uv.lock, then
