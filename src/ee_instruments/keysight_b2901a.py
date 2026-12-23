@@ -156,7 +156,10 @@ mode, the voltage measured in auto range or the `--voltage-range` held;
 or with `--auto`, the SMU's automatic resistance mode, auto range from
 `--lower` (2 kohm, a 1 mA test current) to `--upper` (200 Mohm), or the
 `--range` held.  `--offset-compensation` turns offset compensation on.
-The other output settings are set to `*RST`'s.  Ctrl-C before `--count`
+The other output settings are set to `*RST`'s.  The output settings,
+remote sense and the low terminal among them, are read once the output
+is off at the start and put back as they were once it is off at the
+end.  Ctrl-C before `--count`
 readings exits 130 after the summary.
 
 # Testing
@@ -1460,6 +1463,7 @@ def _measure_resistance(smu: KeysightB2901A, args: argparse.Namespace) -> None:
     resistances: list[float] = []
     interrupted = False
     smu.set_output(on=False)
+    output_settings = smu.output_settings()
     try:
         _set_up_resistance(smu, args)
         timeout_s = measurement_timeout_s(
@@ -1474,6 +1478,8 @@ def _measure_resistance(smu: KeysightB2901A, args: argparse.Namespace) -> None:
         interrupted = True
     finally:
         smu.set_output(on=False)
+        # With the output off, as the low terminal needs.
+        smu.set_output_settings(settings=output_settings)
     _print_summary(resistances)
     if interrupted and args.count:
         raise KeyboardInterrupt
@@ -1527,7 +1533,8 @@ def _add_measure_resistance(
     verb = verbs.add_parser(
         "measure-resistance",
         help="print readings of V, A and ohms, then their count, mean and"
-        " standard deviation; the output is off at the end",
+        " standard deviation; at the end the output is off and its settings"
+        " as they were",
     )
     verb.add_argument(
         "--two-wire", action="store_true", help="remote sense off (default 4-wire)"

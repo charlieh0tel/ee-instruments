@@ -28,8 +28,6 @@ hardware)
     output goes on.  Not tried: whether the SMU sets its source when the
     automatic mode is set with the resistance enabled already, as an
     earlier run leaves it.
-  - `measure-resistance` leaves remote sense on and the low terminal
-    floating.
 
 ### 3. Measurement validity: wrong or lost data, with no sign
 

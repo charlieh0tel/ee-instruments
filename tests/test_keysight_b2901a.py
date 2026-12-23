@@ -904,15 +904,30 @@ READING = "+1.250000E-02,+1.000000E-03,+1.250000E+01"
 SECOND_READING = "+1.250100E-02,+1.000000E-03,+1.250100E+01"
 
 
+# The output settings the CLI tests' SMU has, *RST's, as it answers them.
+OUTPUT_SETTINGS = {
+    ":SENS:REM?": "0",
+    ":OUTP:LOW?": "GRO",
+    ":OUTP:ON:AUTO?": "1",
+    ":OUTP:OFF:AUTO?": "0",
+    ":OUTP:OFF:MODE?": "NORM",
+    ":OUTP:PROT?": "0",
+}
+# What measure-resistance sends last: the output off, then its settings
+# as they were.
+ENDED = [":OUTP OFF", *output_settings_commands(OutputSettings())]
+
+
 def command_resource() -> FakeResource:
-    """A fake SMU for the command, at 60 Hz, measuring the resistor, not
-    at its limit."""
+    """A fake SMU for the command, at 60 Hz, its output settings *RST's,
+    measuring the resistor, not at its limit."""
     resource = FakeResource(
         idn="Agilent Technologies,B2901A,MY00000000,3.4.2011.5100",
         echo=like_a_function_generator,
     )
     resource.answers.update(
         {":SYST:LFR?": "+60", ":SENS:VOLT:PROT:TRIP?": "0", MEASURE: READING}
+        | OUTPUT_SETTINGS
     )
     return resource
 
@@ -1051,6 +1066,7 @@ def test_measure_resistance_defaults_to_1_ma_at_2_v_4_wire_floating(
     _, sent = run(monkeypatch, "measure-resistance", "--count", "1")
     setup = [
         ":OUTP OFF",
+        *OUTPUT_SETTINGS,
         *output_settings_commands(
             OutputSettings(remote_sense=True, low_terminal=LowTerminal.FLOATING)
         ),
@@ -1067,7 +1083,7 @@ def test_measure_resistance_defaults_to_1_ma_at_2_v_4_wire_floating(
         *MEASUREMENT_SETUP,
         MEASURE,
         ":SENS:VOLT:PROT:TRIP?",
-        ":OUTP OFF",
+        *ENDED,
     ]
     assert settings_sent(sent) == setup
     assert capsys.readouterr().out.splitlines() == [
@@ -1260,7 +1276,7 @@ def test_ctrl_c_clears_turns_the_output_off_then_summarizes(
     with pytest.raises(KeyboardInterrupt):
         run(monkeypatch, "measure-resistance", "--count", "5", resource=resource)
     assert resource.clears == clears[0] + 1
-    assert settings_sent(after_open(resource))[-1] == ":OUTP OFF"
+    assert settings_sent(after_open(resource))[-len(ENDED) :] == ENDED
     assert capsys.readouterr().out.splitlines()[-3] == "n 2"
 
 
@@ -1270,7 +1286,7 @@ def test_ctrl_c_ends_count_0_s_readings_normally(
     resource = command_resource()
     monkeypatch.setattr(resource, "write", interrupted_at(resource, 4, []))
     _, sent = run(monkeypatch, "measure-resistance", "--count", "0", resource=resource)
-    assert settings_sent(sent)[-1] == ":OUTP OFF"
+    assert settings_sent(sent)[-len(ENDED) :] == ENDED
     assert capsys.readouterr().out.splitlines()[-3] == "n 3"
 
 
@@ -1280,7 +1296,7 @@ def test_an_error_turns_the_output_off(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match="answered"):
         run(monkeypatch, "measure-resistance", resource=resource)
     sent = settings_sent(after_open(resource))
-    assert sent[-2:] == [MEASURE, ":OUTP OFF"]
+    assert sent[-len(ENDED) - 1 :] == [MEASURE, *ENDED]
 
 
 def test_measure_resistance_waits_each_reading_as_long_as_nplc_needs(
@@ -1321,7 +1337,7 @@ def test_a_reading_not_answered_in_time_clears_then_turns_the_output_off(
     with pytest.raises(TimeoutError):
         run(monkeypatch, "measure-resistance", resource=resource)
     sent = settings_sent(after_open(resource))
-    assert sent[-2:] == [MEASURE, ":OUTP OFF"]
+    assert sent[-len(ENDED) - 1 :] == [MEASURE, *ENDED]
     assert resource.clears == clears[0] + 1
 
 
@@ -1333,8 +1349,39 @@ def test_a_refused_setting_turns_the_output_off(
     with pytest.raises(ScpiError):
         run(monkeypatch, "measure-resistance", resource=resource)
     sent = settings_sent(after_open(resource))
-    assert sent[-1] == ":OUTP OFF"
+    assert sent[-len(ENDED) :] == ENDED
     assert ":OUTP ON" not in sent
+
+
+def test_measure_resistance_puts_the_output_settings_back_as_they_were(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = command_resource()
+    before = {
+        ":SENS:REM?": "0",
+        ":OUTP:LOW?": "GRO",
+        ":OUTP:ON:AUTO?": "0",
+        ":OUTP:OFF:AUTO?": "1",
+        ":OUTP:OFF:MODE?": "HIZ",
+        ":OUTP:PROT?": "1",
+    }
+    resource.answers.update(before)
+    _, sent = run(monkeypatch, "measure-resistance", "--count", "1", resource=resource)
+    sent = settings_sent(sent)
+    assert ":SENS:REM ON" in sent
+    assert ":OUTP:LOW FLOat" in sent
+    was = output_settings_commands(
+        OutputSettings(
+            remote_sense=False,
+            low_terminal=LowTerminal.GROUND,
+            auto_on=False,
+            auto_off=True,
+            off_mode=OffMode.HIGH_IMPEDANCE,
+            protection=True,
+        )
+    )
+    assert sent[-len(was) - 1 :] == [":OUTP OFF", *was]
+    assert {query: resource.answers[query] for query in before} == before
 
 
 def test_the_command_is_an_entry_point_that_runs_main(
