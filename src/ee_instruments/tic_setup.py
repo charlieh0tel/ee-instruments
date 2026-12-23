@@ -5,7 +5,9 @@
         [--reference internal|external] [--readings 3]
     tic_setup --levels V1,V2 --counter RESOURCE [--model ...] --impedance Z1,Z2
         [--reference internal|external]
-    tic_setup --channel 1|2 --scope RESOURCE --counter RESOURCE [...]
+    tic_setup --channel 1|2 --scope RESOURCE --counter RESOURCE
+        [--scope-channels 1,2] [--fraction 0.5] --impedance Z1,Z2
+    tic_setup --channel 1|2 --levels V1,V2 --counter RESOURCE --impedance Z1,Z2
 
 An option with a value per counter channel takes channel 1's, then 2's.
 
@@ -38,7 +40,8 @@ with it off is set again and, if external, checked).
 --channel C measures and sets counter channel C alone: its settings only, no
 abort or reset, so the other channel and a running measurement stay as they
 are; it prints that channel as read back, warns likewise, and takes no
-readings.
+readings.  It sets no timebase: --reference or --readings with it is
+refused.
 """
 
 import argparse
@@ -316,8 +319,18 @@ def main(argv: list[str] | None = None) -> int:
         choices=CHANNELS,
         help="set this counter channel alone: no abort, reset or readings",
     )
-    p.add_argument("--readings", type=int, default=DEFAULT_READINGS)
+    p.add_argument(
+        "--readings",
+        type=int,
+        help=f"how many readings to take after (default {DEFAULT_READINGS})",
+    )
     args = p.parse_args(arguments(argv))
+    if args.channel is not None:
+        for option in ("reference", "readings"):
+            if getattr(args, option) is not None:
+                p.error(f"--channel sets one input alone: it takes no --{option}")
+    elif args.readings is None:
+        args.readings = DEFAULT_READINGS
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     selected = CHANNELS if args.channel is None else (args.channel,)
