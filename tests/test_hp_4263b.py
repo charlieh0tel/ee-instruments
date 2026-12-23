@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 import pyvisa
@@ -807,6 +808,41 @@ def test_a_correction_file_is_checked(change: tuple[str, str], message: str) -> 
     assert change[0] in text
     with pytest.raises(ValueError, match=message):
         SavedCorrection.parse(text.replace(change[0], change[1], 1))
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"load": {}}, "OPEN_SHORT_LOAD without LOAD data"),
+        ({"load_reference_ohm": None}, "OPEN_SHORT_LOAD without a LOAD reference"),
+        ({"method": CorrectionMethod.OPEN_SHORT}, "OPEN_SHORT with a LOAD reference"),
+        (
+            {"method": CorrectionMethod.OPEN_SHORT, "load_reference_ohm": None},
+            "OPEN_SHORT with LOAD data",
+        ),
+    ],
+)
+def test_a_correction_whose_method_and_load_do_not_agree_is_refused(
+    changes: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        replace(saved_correction(), **changes)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        ('"load": {\n  "1000.0": [\n   12.515,\n   0.0025\n  ]\n }', '"load": {}'),
+        ('"load_reference_ohm": [\n  12.5,\n  0.0\n ]', '"load_reference_ohm": null'),
+    ],
+)
+def test_a_file_of_open_short_load_without_its_load_is_no_correction_file(
+    change: tuple[str, str],
+) -> None:
+    text = saved_correction().json()
+    assert change[0] in text
+    with pytest.raises(ValueError, match="OPEN_SHORT_LOAD without"):
+        SavedCorrection.parse(text.replace(*change))
 
 
 # A correction taken on the bench: fixture 0001, OPEN/SHORT/LOAD, LOAD

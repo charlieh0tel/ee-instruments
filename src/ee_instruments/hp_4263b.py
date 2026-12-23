@@ -565,7 +565,10 @@ def option_fields(option: str, *, enabled: bool, serial: str) -> tuple[int, byte
 class SavedCorrection:
     """A correction taken by calibrate(): the data of each standard at
     each frequency, Hz, as `CORRection:DATA?` answers it (first + j
-    second), and what it was taken with."""
+    second), and what it was taken with.  Raises ValueError for
+    OPEN/SHORT/LOAD without a LOAD reference or LOAD data, which
+    restore_correction() checks the meter's against, or OPEN/SHORT with
+    either."""
 
     identity: str
     options: tuple[str, ...]
@@ -582,6 +585,17 @@ class SavedCorrection:
     # The LOAD data at each frequency it was collected at, in that order;
     # the meter keeps the last.  Empty for OPEN/SHORT.
     load: Mapping[float, complex]
+
+    def __post_init__(self) -> None:
+        has_load = Standard.LOAD in METHOD_STANDARDS[self.method]
+        for name, given in (
+            ("a LOAD reference", self.load_reference_ohm is not None),
+            ("LOAD data", bool(self.load)),
+        ):
+            if given != has_load:
+                raise ValueError(
+                    f"{self.method.name} {'without' if has_load else 'with'} {name}"
+                )
 
     def json(self) -> str:
         """The file's text."""
@@ -615,8 +629,8 @@ class SavedCorrection:
     @classmethod
     def parse(cls, text: str) -> Self:
         """A file's text as a correction.  Raises ValueError for text that
-        is not JSON, not this format or version, or a field missing or of
-        the wrong type."""
+        is not JSON, not this format or version, a field missing or of
+        the wrong type, or a method and LOAD fields that do not agree."""
         file = json_fields.document(
             text, format=CORRECTION_FORMAT, version=CORRECTION_VERSION
         )
