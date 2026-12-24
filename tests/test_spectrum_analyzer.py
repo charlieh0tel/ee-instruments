@@ -30,6 +30,7 @@ class Analyzer(SpectrumAnalyzer):
     FREQUENCY_RANGE_HZ = (0.0, 1e9)
     MIN_SPAN_HZ = 100.0
     REFERENCE_LEVEL_RANGE_DBM = (-100.0, 30.0)
+    DETECTORS = (Detector.NORMAL, Detector.SAMPLE)
     ATTENUATIONS_DB = (0, 10, 20)
     RESOLUTION_BANDWIDTHS_HZ = (1e3, 3e3)
     VIDEO_BANDWIDTHS_HZ = (1e3, 3e3, 10e3)
@@ -141,6 +142,7 @@ def test_a_trace_of_under_two_points(amplitudes: tuple[float, ...]) -> None:
         ({"frequency": CenterSpan(center_hz=100e6, span_hz=99.0)}, "span"),
         ({"reference_level_dBm": -100.1}, "reference level"),
         ({"reference_level_dBm": 30.1}, "reference level"),
+        ({"detector": Detector.POSITIVE_PEAK}, "detector positive-peak"),
         ({"attenuation_dB": 5}, "attenuation"),
         ({"attenuation_dB": 30}, "attenuation"),
         ({"resolution_bandwidth_hz": 2e3}, "resolution bandwidth"),
@@ -176,6 +178,7 @@ def test_a_sweep_outside_the_limits_raises_before_it_is_set(
         {"frequency": CenterSpan(center_hz=1e9, span_hz=0.0)},
         {"reference_level_dBm": -100.0},
         {"reference_level_dBm": 30.0},
+        {"detector": Detector.SAMPLE},
         {"attenuation_dB": 0},
         {"division_dB": 1},
         {"resolution_bandwidth_hz": 3e3, "video_bandwidth_hz": 10e3},
@@ -271,3 +274,20 @@ def test_a_tracking_generator_level_out_of_range_is_refused(level_dBm: float) ->
     with pytest.raises(ValueError, match="tracking generator level"):
         analyzer.set_tracking_generator_level(level_dBm=level_dBm)
     assert analyzer.sent == []
+
+
+@pytest.mark.parametrize("frequency_hz", [-1.0, 1.1e9, float("nan")])
+def test_a_marker_outside_the_frequencies_is_refused(frequency_hz: float) -> None:
+    with pytest.raises(ValueError, match="marker"):
+        Analyzer().check_marker(frequency_hz)
+
+
+def test_an_instance_may_have_narrower_limits_than_its_model() -> None:
+    analyzer = Analyzer()
+    analyzer.FREQUENCY_RANGE_HZ = (0.0, 500e6)
+    with pytest.raises(ValueError, match="not within"):
+        analyzer.check_sweep(
+            Sweep(**{**SWEEP, "frequency": CenterSpan(center_hz=600e6, span_hz=1e6)})
+        )
+    assert Analyzer.FREQUENCY_RANGE_HZ == (0.0, 1e9)
+    Analyzer().check_marker(600e6)
