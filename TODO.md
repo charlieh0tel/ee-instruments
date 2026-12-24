@@ -158,6 +158,10 @@ hardware)
   under "Not tried" in docs/testing/hp_8560e.md.  First: whether
   `SRCPSWP` with a range turns the power sweep on, how long `SRCTKPK`
   takes, and what `AUNITS?` answers with normalization on.
+- scpi: behind a gateway, stale output is read only if a serial poll shows
+  MAV: that each instrument sets it with output waiting, and an old reading
+  left unread by a 53132A is dropped.  Not known of any; opening the E3631A
+  and the 2015 so is not tried.
 - hp_4263b: after `measure()`'s `TRIG:SOUR INT`, that the display
   updates and `*OPC?` answers while it measures.
 - check_instruments: the "Not tried" list of

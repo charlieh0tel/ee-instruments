@@ -24,6 +24,10 @@ an instrument that speaks only when asked: it gives up, raising
 `EndlessOutput`, on one that answers every read, which a driver must not
 flush.  A 53132A behind an E5810A has handed an old
 reading to the first query, and later queries then failed with I/O errors.
+Behind a gateway flush() reads only what a serial poll says is there, by the
+status byte's MAV, asked for FLUSH_TIMEOUT_S: a read with nothing to say
+costs 10 s there (below), and queues -420 on some instruments.  On other
+transports it reads until a read times out.
 
 A write the instrument does not take, or a query it does not answer, in
 time raises `TimeoutError`, whatever the transport: through a GPIB gateway
@@ -107,8 +111,12 @@ INFINITY = 9.9e37
 # VISA errors meaning the instrument gave no answer; the I/O error is also
 # what pyvisa-py makes of every other error of a VXI-11 read.
 NO_ANSWER = (StatusCode.error_timeout, StatusCode.error_io)
-# How long a read on open waits for stale output.
+# How long flush() waits for stale output, by a read or, behind a gateway, by
+# serial polls, and the time between those.
 FLUSH_TIMEOUT_S = 0.5
+FLUSH_POLL_S = 0.05
+# The status byte's MAV, IEEE 488.2's bit for output waiting to be read.
+MESSAGE_AVAILABLE = 1 << 4
 # Bounds flush(), against an instrument that answers every read: the most
 # messages it drops, and how long it reads for.
 MAX_STALE = 100
@@ -686,11 +694,25 @@ class Connection:
             )
             self.clear()
 
+    def _output_waits(self) -> bool:
+        """Whether a serial poll shows MAV within FLUSH_TIMEOUT_S."""
+        deadline = time.monotonic() + FLUSH_TIMEOUT_S
+        while True:
+            with self._answered():
+                status = self.serial_poll()
+            if status & MESSAGE_AVAILABLE:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(FLUSH_POLL_S)
+
     def flush(self) -> list[str]:
-        """Read, log and return output nobody asked for, until none comes;
-        the last read times out, so then settle().  Raises EndlessOutput, with
-        no settle(), after MAX_STALE messages or FLUSH_LIMIT_S: not for an
+        """Read, log and return output nobody asked for, until none comes:
+        until a read times out, and then settle(), or, behind a gateway,
+        until a serial poll shows none.  Raises EndlessOutput, with no
+        settle(), after MAX_STALE messages or FLUSH_LIMIT_S: not for an
         instrument that answers every read."""
+        polled = gateway_host(self.resource_name) is not None
         stale: list[str] = []
         deadline = time.monotonic() + FLUSH_LIMIT_S
         with self._timeout(FLUSH_TIMEOUT_S):
@@ -700,6 +722,8 @@ class Connection:
                         f"{self.resource_name}: still output after"
                         f" {len(stale)} messages dropped; the last {stale[-1:]}"
                     )
+                if polled and not self._output_waits():
+                    return stale
                 try:
                     stale.append(self.read())
                 except TimeoutError:
@@ -732,8 +756,9 @@ class MessageInstrument(Connection, ABC):
                 self.clear()
                 if self.FLUSH_ON_OPEN:
                     self.flush()
-                # Info, not warning: on GPIB the flush's own read queues a
-                # query error (-420) when there was nothing to read.
+                # Info, not warning: on an 82357 adapter's GPIB the flush's own
+                # read queues a query error (-420) when there was nothing to
+                # read.
                 self.errors_at_open = self.clear_errors()
                 self._cleared()
         return self

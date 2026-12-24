@@ -25,10 +25,13 @@ from ee_instruments.scpi import (
     FLOAT,
     FLOATS,
     FLUSH_LIMIT_S,
+    FLUSH_POLL_S,
+    FLUSH_TIMEOUT_S,
     INFINITY,
     INT,
     MAX_ERRORS,
     MAX_STALE,
+    MESSAGE_AVAILABLE,
     Codec,
     Connection,
     EndlessOutput,
@@ -52,6 +55,7 @@ from ee_instruments.scpi import (
 
 RESOURCE = "TCPIP::instrument::inst0::INSTR"
 SOCKET = "TCPIP::instrument::5025::SOCKET"
+GATEWAY_RESOURCE = "TCPIP::gateway.example::gpib0,3::INSTR"
 SCIENTIFIC = "+1.00000E+006"
 
 
@@ -208,6 +212,97 @@ def test_open_clears_flushes_and_clears_errors(
     assert resource.written[-1] == "*CLS"
     assert instrument.query("*IDN?") == resource.idn
     assert resource.timeout == ScpiInstrument.TIMEOUT_S * 1000
+
+
+@pytest.fixture
+def polls(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """scpi's time, which only a sleep advances, and its own wait for stale
+    output; keeps each sleep."""
+    slept: list[float] = []
+    monkeypatch.setattr("ee_instruments.scpi.FLUSH_TIMEOUT_S", FLUSH_TIMEOUT_S)
+    monkeypatch.setattr("ee_instruments.scpi.time.monotonic", lambda: sum(slept))
+    monkeypatch.setattr("ee_instruments.scpi.time.sleep", slept.append)
+    return slept
+
+
+class CountedReads(FakeResource):
+    """Counts the reads, and has `delayed` output after so many polls."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stalls = True
+        self.reads = 0
+        self.polls = 0
+        # Poll count -> the output that arrives by it.
+        self.delayed: dict[int, str] = {}
+
+    def read(self) -> str:
+        self.reads += 1
+        return super().read()
+
+    def read_stb(self) -> int:
+        self.polls += 1
+        if (output := self.delayed.pop(self.polls, None)) is not None:
+            self.output.append(output)
+        return super().read_stb()
+
+
+def test_open_behind_a_gateway_reads_nothing_unasked(polls: list[float]) -> None:
+    resource = CountedReads()
+    # Bits other than MAV are not output.
+    resource.status_byte = 0xEF
+    instrument = opened(resource, GATEWAY_RESOURCE)
+    # The answer to SYST:ERR? alone; no read timed out, so no second clear.
+    assert (resource.reads, resource.clears) == (1, 1)
+    assert sum(polls) == pytest.approx(FLUSH_TIMEOUT_S, abs=FLUSH_POLL_S)
+    assert instrument.query("*IDN?") == resource.idn
+    assert resource.timeout == ScpiInstrument.TIMEOUT_S * 1000
+
+
+def test_open_behind_a_gateway_drops_output_there_and_output_that_comes_late(
+    polls: list[float], caplog: pytest.LogCaptureFixture
+) -> None:
+    resource = CountedReads()
+    resource.late = ["+1.0E-03"]
+    resource.delayed = {5: "+2.0E-03"}
+    instrument = opened(resource, GATEWAY_RESOURCE)
+    assert "+1.0E-03" in caplog.text and "+2.0E-03" in caplog.text
+    # The two, and the answer to SYST:ERR?.
+    assert (resource.reads, resource.clears) == (3, 1)
+    assert instrument.query("*IDN?") == resource.idn
+
+
+def test_a_flush_behind_a_gateway_of_endless_output_raises(
+    polls: list[float],
+) -> None:
+    resource = FakeResource()
+    instrument = opened(resource, GATEWAY_RESOURCE)
+    resource.output.extend(["1"] * (MAX_STALE + 1))
+    with pytest.raises(EndlessOutput):
+        instrument.flush()
+
+
+def test_a_message_said_to_wait_that_does_not_come_is_settled(
+    polls: list[float],
+) -> None:
+    resource = FakeResource()
+    instrument = opened(resource, GATEWAY_RESOURCE)
+    resource.status_byte = MESSAGE_AVAILABLE
+    assert instrument.flush() == []
+    assert resource.clears == 2
+
+
+def test_a_serial_poll_not_answered_on_opening_is_a_timeout(
+    polls: list[float],
+) -> None:
+    class Unpolled(FakeResource):
+        def read_stb(self) -> int:
+            raise pyvisa.errors.VisaIOError(StatusCode.error_io)
+
+    resource = Unpolled()
+    with pytest.raises(TimeoutError):
+        opened(resource, GATEWAY_RESOURCE)
+    assert resource.closed
 
 
 def test_reset_waits_for_rst_to_finish() -> None:
