@@ -31,7 +31,7 @@ VERSION = 1
 
 
 @dataclass(frozen=True, kw_only=True)
-class SensorTable:
+class CorrectionTable:
     """A sensor calibration table."""
 
     name: str
@@ -45,7 +45,7 @@ class SensorTable:
 class SavedTable:
     """A table read from a meter."""
 
-    table: SensorTable
+    table: CorrectionTable
     model: str
     firmware: str
     when: datetime
@@ -83,7 +83,7 @@ class SavedTable:
                 (json_fields.finite(pair[0], where), json_fields.finite(pair[1], where))
             )
         return cls(
-            table=SensorTable(
+            table=CorrectionTable(
                 name=json_fields.string(file, "name"),
                 reference_cal_factor_percent=json_fields.number(
                     file, "reference_cal_factor_percent"
@@ -96,13 +96,13 @@ class SavedTable:
         )
 
 
-def from_sensor(sensor: SensorInfo, *, name: str) -> SensorTable:
+def from_sensor(sensor: SensorInfo, *, name: str) -> CorrectionTable:
     """The label's REF CF and points as a table called `name`.  Raises
     ValueError for a sensor whose REF CF is not known.  Frequencies are
     rounded to 1 Hz: the file has them in MHz."""
     if sensor.ref_cf_percent is None:
         raise ValueError(f"{sensor.model} {sensor.serial}: its REF CF is not known")
-    return SensorTable(
+    return CorrectionTable(
         name=name,
         reference_cal_factor_percent=float(sensor.ref_cf_percent),
         points=tuple(

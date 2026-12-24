@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
+from ee_instruments.correction_table import CorrectionTable, SavedTable, from_sensor
 from ee_instruments.rf_sensor import RF_SENSORS, load_sensor
-from ee_instruments.sensor_table import SavedTable, SensorTable, from_sensor
 
-TABLE = SensorTable(
+TABLE = CorrectionTable(
     name="HP8482A",
     reference_cal_factor_percent=98.0,
     points=((1e5, 97.6), (4.2e9, 87.0)),

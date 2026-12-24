@@ -9,15 +9,15 @@ from fake_hp_e4418b import FakeE4418B
 from fake_scpi import FakeManager
 
 from ee_instruments import hp_e4418b
+from ee_instruments.correction_table import CorrectionTable, SavedTable, from_sensor
 from ee_instruments.hp_e4418b import (
     HPE4418B,
     MAX_TABLE_POINTS,
-    check_sensor_table,
+    check_table,
 )
 from ee_instruments.power_meter import CorrectionOn
 from ee_instruments.rf_sensor import RF_SENSORS, load_sensor
 from ee_instruments.scpi import ScpiError
-from ee_instruments.sensor_table import SavedTable, SensorTable, from_sensor
 
 # The command's instrument is at the example settings' resource.
 pytestmark = pytest.mark.usefixtures("site_settings")
@@ -26,12 +26,12 @@ RESOURCE = "TCPIP::gateway::gpib0,13::INSTR"
 ERRORS = "SYST:ERR?"
 SENSOR = RF_SENSORS / "sensors" / "8482A_SN2652A12432.toml"
 # What the fake holds.
-HELD = SensorTable(
+HELD = CorrectionTable(
     name="HP8482A",
     reference_cal_factor_percent=98.0,
     points=((1e5, 97.6), (4.2e9, 87.0)),
 )
-NEW = SensorTable(
+NEW = CorrectionTable(
     name="CUSTOM_0",
     reference_cal_factor_percent=97.0,
     points=((2e5, 99.5), (6e5, 97.4)),
@@ -71,7 +71,7 @@ def test_a_catalog_not_of_the_form_raises(
 
 def test_a_sensor_table_is_read() -> None:
     resource = FakeE4418B()
-    assert opened(resource).read_sensor_table("HP8482A") == HELD
+    assert opened(resource).read_table("HP8482A") == HELD
     assert commands(resource) == ['MEM:TABL:SEL "HP8482A"']
 
 
@@ -79,12 +79,12 @@ def test_a_table_with_no_cal_factors_is_none() -> None:
     resource = FakeE4418B()
     resource.tables["CUT_SHORT"] = (["1000"], [])
     meter = opened(resource)
-    assert meter.read_sensor_table("CUSTOM_0") is None
-    assert meter.read_sensor_table("CUT_SHORT") is None
+    assert meter.read_table("CUSTOM_0") is None
+    assert meter.read_table("CUT_SHORT") is None
 
 
 def test_a_table_of_a_reference_cal_factor_alone_has_no_points() -> None:
-    table = opened(FakeE4418B()).read_sensor_table("DEFAULT")
+    table = opened(FakeE4418B()).read_table("DEFAULT")
     assert table is not None
     assert (table.reference_cal_factor_percent, table.points) == (100.0, ())
 
@@ -93,24 +93,24 @@ def test_a_table_that_is_not_a_sensor_s_or_not_there_is_not_read() -> None:
     resource = FakeE4418B()
     meter = opened(resource)
     with pytest.raises(ValueError, match="OFFSETS is not a sensor table"):
-        meter.read_sensor_table("OFFSETS")
+        meter.read_table("OFFSETS")
     resource.written.clear()
     with pytest.raises(ValueError, match="no table 'NONE'; it has DEFAULT, HP8482A"):
-        meter.read_sensor_table("NONE")
+        meter.read_table("NONE")
     assert commands(resource) == []
 
 
 def test_a_sensor_table_is_cleared_then_written() -> None:
     resource = FakeE4418B()
     meter = opened(resource)
-    meter.write_sensor_table(NEW)
+    meter.write_table(NEW)
     assert commands(resource) == [
         'MEM:TABL:SEL "CUSTOM_0"',
         "MEM:CLE:TABL",
         "MEM:TABL:FREQ 200000.0,600000.0",
         "MEM:TABL:GAIN 97.0,99.5,97.4",
     ]
-    assert meter.read_sensor_table("CUSTOM_0") == NEW
+    assert meter.read_table("CUSTOM_0") == NEW
 
 
 def test_a_write_stops_at_the_first_command_refused() -> None:
@@ -118,15 +118,15 @@ def test_a_write_stops_at_the_first_command_refused() -> None:
     resource.refused.add("MEM:TABL:FREQ")
     meter = opened(resource)
     with pytest.raises(ScpiError):
-        meter.write_sensor_table(NEW)
+        meter.write_table(NEW)
     assert commands(resource)[-1].startswith("MEM:TABL:FREQ")
-    assert meter.read_sensor_table("CUSTOM_0") is None
+    assert meter.read_table("CUSTOM_0") is None
 
 
 def test_a_table_not_there_is_not_written() -> None:
     resource = FakeE4418B()
     with pytest.raises(ValueError, match="no table 'NONE'"):
-        opened(resource).write_sensor_table(replace(NEW, name="NONE"))
+        opened(resource).write_table(replace(NEW, name="NONE"))
     assert commands(resource) == []
 
 
@@ -155,17 +155,17 @@ def ramp(count: int) -> tuple[tuple[float, float], ...]:
     ],
 )
 def test_a_table_the_meter_would_not_hold_is_refused_before_sending(
-    table: SensorTable, said: str
+    table: CorrectionTable, said: str
 ) -> None:
     resource = FakeE4418B()
     meter = opened(resource)
     with pytest.raises(ValueError, match=said):
-        meter.write_sensor_table(table)
+        meter.write_table(table)
     assert resource.written == []
 
 
 def test_the_longest_name_and_most_points_are_taken() -> None:
-    check_sensor_table(replace(NEW, name="Abc_56789012", points=ramp(MAX_TABLE_POINTS)))
+    check_table(replace(NEW, name="Abc_56789012", points=ramp(MAX_TABLE_POINTS)))
 
 
 @pytest.mark.parametrize(
@@ -175,7 +175,7 @@ def test_every_sensor_file_makes_a_table_the_meter_holds(path: Path) -> None:
     sensor = load_sensor(path)
     if sensor.ref_cf_percent is None:
         pytest.skip("no REF CF")
-    check_sensor_table(from_sensor(sensor, name="CUSTOM_0"))
+    check_table(from_sensor(sensor, name="CUSTOM_0"))
 
 
 def test_a_table_is_renamed() -> None:
@@ -280,12 +280,10 @@ def test_cli_saves_a_table_and_restores_it(
         run(monkeypatch, resource, "table-save", "HP8482A", str(file))
     to_another = [*out_dir, "--name", "CUSTOM_0"]
     run(monkeypatch, resource, "table-restore", str(file), *to_another)
-    assert opened(resource).read_sensor_table("CUSTOM_0") == replace(
-        HELD, name="CUSTOM_0"
-    )
+    assert opened(resource).read_table("CUSTOM_0") == replace(HELD, name="CUSTOM_0")
     resource.tables["HP8482A"] = (["1000"], ["90", "91"])
     run(monkeypatch, resource, "table-restore", str(file), *out_dir)
-    assert opened(resource).read_sensor_table("HP8482A") == HELD
+    assert opened(resource).read_table("HP8482A") == HELD
 
 
 def test_cli_saves_no_empty_table_and_restores_no_other_file(

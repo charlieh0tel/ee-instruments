@@ -57,14 +57,14 @@ Between points it is linear, as `rf_sensor.SensorInfo.cf_at()` is; outside
 them the meter holds the end point's (1-39), where `cf_at()` raises.
 
 Ten frequency dependent offset tables are in the same memory, and the
-catalog does not say which kind a table is.  `read_sensor_table()` knows a
+catalog does not say which kind a table is.  `read_table()` knows a
 sensor table by its one factor more than its frequencies, the reference cal
-factor; an empty table is known only by its name, so `write_sensor_table()`
+factor; an empty table is known only by its name, so `write_table()`
 refuses the offset tables' (`OFFSET_TABLES`).  It clears a table before it
 writes one, so that one cut short holds no cal factors, not a mixture.
 
 The command's `table-load` and `table-restore` first save what the table
-holds to a file (`sensor_table`), in cal_backups/ unless told
+holds to a file (`correction_table`), in cal_backups/ unless told
 (`--out-dir`), named `E4418B_<yyyymmdd>T<hhmmss>_table_<name>.json`, and
 write nothing if that fails.
 
@@ -105,6 +105,7 @@ import pyvisa
 from ee_instruments import cli, power_meter
 from ee_instruments.cal_backups import CAL_BACKUPS
 from ee_instruments.cli import ON_OFF, add_resource_argument
+from ee_instruments.correction_table import CorrectionTable, SavedTable, from_sensor
 from ee_instruments.idn import parse_idn
 from ee_instruments.power_meter import CorrectionOn, NoReading
 from ee_instruments.rf_sensor import PERCENT, load_sensor
@@ -120,7 +121,6 @@ from ee_instruments.scpi import (
     ScpiInstrument,
     keyword,
 )
-from ee_instruments.sensor_table import SavedTable, SensorTable, from_sensor
 from ee_instruments.units import (
     HZ_PER_MHZ,
     SI_EPILOG,
@@ -274,7 +274,7 @@ def check_table_name(name: str) -> None:
         )
 
 
-def check_sensor_table(table: SensorTable) -> None:
+def check_table(table: CorrectionTable) -> None:
     """Raises ValueError for a table the meter would refuse or would not
     hold as given, or under an offset table's name."""
     check_table_name(table.name)
@@ -527,7 +527,7 @@ class HPE4418B(ScpiInstrument):
                 f"{self.resource_name}: no table {name!r}; it has {', '.join(names)}"
             )
 
-    def read_sensor_table(self, name: str) -> SensorTable | None:
+    def read_table(self, name: str) -> CorrectionTable | None:
         """A sensor table; None if it holds no cal factors.  Raises
         ValueError for a table not in memory, or not a sensor's."""
         self._check_there(name)
@@ -550,18 +550,18 @@ class HPE4418B(ScpiInstrument):
                 f" {len(factors)} factors read, not {frequency_count} and"
                 f" {factor_count}"
             )
-        return SensorTable(
+        return CorrectionTable(
             name=name,
             reference_cal_factor_percent=factors[0],
             points=tuple(zip(frequencies_hz, factors[1:], strict=True)),
         )
 
-    def write_sensor_table(self, table: SensorTable) -> None:
+    def write_table(self, table: CorrectionTable) -> None:
         """Replace the contents of the table of `table`'s name.  What it held
         is lost: read it first to keep it.  Raises ValueError, before
-        anything is sent, for what `check_sensor_table()` refuses, and
+        anything is sent, for what `check_table()` refuses, and
         before anything is changed, for a table not in memory."""
-        check_sensor_table(table)
+        check_table(table)
         self._check_there(table.name)
         self.set(EDITED_TABLE.command(table.name))
         self.set(CLEAR_TABLE_COMMAND)
@@ -730,7 +730,7 @@ def _tables(meter: HPE4418B, args: argparse.Namespace) -> None:
         print(f"{entry.name}: {entry.size_bytes} bytes")
 
 
-def _summary(table: SensorTable) -> str:
+def _summary(table: CorrectionTable) -> str:
     return (
         f"reference cal factor {table.reference_cal_factor_percent:g}%,"
         f" {len(table.points)} points"
@@ -738,7 +738,7 @@ def _summary(table: SensorTable) -> str:
 
 
 def _table_print(meter: HPE4418B, args: argparse.Namespace) -> None:
-    table = meter.read_sensor_table(args.name)
+    table = meter.read_table(args.name)
     if table is None:
         print(f"{args.name}: empty")
         return
@@ -747,7 +747,7 @@ def _table_print(meter: HPE4418B, args: argparse.Namespace) -> None:
         print(f"{frequency_hz / HZ_PER_MHZ:g} MHz: {percent:g}%")
 
 
-def _save_table(meter: HPE4418B, table: SensorTable, path: Path) -> None:
+def _save_table(meter: HPE4418B, table: CorrectionTable, path: Path) -> None:
     """Write a table read from the meter to a file, never over one."""
     identity = parse_idn(meter.identity())
     saved = SavedTable(
@@ -766,25 +766,25 @@ def _now() -> datetime:
 
 
 def _table_save(meter: HPE4418B, args: argparse.Namespace) -> None:
-    table = meter.read_sensor_table(args.name)
+    table = meter.read_table(args.name)
     if table is None:
         raise ValueError(f"{args.name} is empty; nothing written")
     _save_table(meter, table, args.file)
     print(f"{args.name}: {_summary(table)}; saved to {args.file}")
 
 
-def _replace_table(meter: HPE4418B, table: SensorTable, out_dir: Path) -> None:
+def _replace_table(meter: HPE4418B, table: CorrectionTable, out_dir: Path) -> None:
     """Write a table, what the meter's held saved to a file first."""
     # Refused before the save too, which else leaves a file for nothing.
-    check_sensor_table(table)
-    held = meter.read_sensor_table(table.name)
+    check_table(table)
+    held = meter.read_table(table.name)
     if held is None:
         print(f"{table.name} was empty")
     else:
         path = out_dir / f"E4418B_{_now():%Y%m%dT%H%M%S}_table_{table.name}.json"
         _save_table(meter, held, path)
         print(f"{table.name} held {_summary(held)}; saved to {path}")
-    meter.write_sensor_table(table)
+    meter.write_table(table)
     print(f"{table.name} written: {_summary(table)}")
 
 
