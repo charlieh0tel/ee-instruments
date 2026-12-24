@@ -346,6 +346,7 @@ from ee_instruments import (
     provenance,
     spectrum_analyzer_cli,
 )
+from ee_instruments.cal_backups import CAL_BACKUPS
 from ee_instruments.cli import add_resource_argument, print_errors
 from ee_instruments.config import Config
 from ee_instruments.hp_8560e_flatness import CONFIGURATION_MEMORY
@@ -682,12 +683,9 @@ READABLE_MEMORY = (PROGRAM_ROM, CONFIGURATION_MEMORY)
 # Bytes dump-cal and dump-rom read at a time; dump-rom writes each, so that
 # a dump cut short resumes near where it stopped.
 ROM_CHUNK = 4096
-# Where measure-flatness and reduce-flatness write unless told: the
-# repository's cal_backups/.
-CAL_BACKUPS = Path(__file__).resolve().parents[2] / "cal_backups"
-# What their files are named, as cal_backups/ names a backup: the model, the
-# serial number and the date, then the kind of file.  "flatness" keeps the
-# names off dump-cal's.
+# What the files of measure-flatness and reduce-flatness are named, as
+# cal_backups/ names a backup: the model, the serial number and the date,
+# then the kind of file.  "flatness" keeps the names off dump-cal's.
 FLATNESS_PREFIX = "8560E_SN{serial_number}_{day:%Y%m%d}"
 # The kinds: the configuration memory read and the readings; then the
 # table, the new image and its diff, after MEASURED from measure-flatness
