@@ -39,9 +39,21 @@ level if one is given; `on` sets the level if one is given, then turns the
 output on, so the output is never on at a level not asked for.  An analyzer
 without a tracking generator refuses the verb (`NoTrackingGenerator`).
 
-`print_tracking_generator()` is for a command's `status`: it prints the
-generator's state, a line for each value, on an analyzer that has one, and
-nothing on one that has not.
+    COMMAND ... power-offset DB
+    COMMAND ... store-thru
+    COMMAND ... normalize on|off [--reference-level DB]
+                                 [--reference-position POSITION]
+
+`add_power_offset()` adds the verb that offsets the generator's displayed
+level, and `add_normalization()` those of the normalization: `store-thru`
+stores the trace as the thru, and `normalize` shows the trace less it, the
+reference set after off and before on, its position in the model's measure.
+What is outside the model's ranges is refused before the analyzer is opened.
+
+`print_tracking_generator()` and `print_normalization()` are for a command's
+`status`: the generator's state and its offset, a line for each value, on an
+analyzer that has one, and the normalization on a model that normalizes;
+nothing otherwise.
 """
 
 import argparse
@@ -76,6 +88,13 @@ DEFAULT_REFERENCE_LEVEL_DBM = 0.0
 TRACKING_GENERATOR_VERB = "tracking-generator"
 # Before each name print_tracking_generator() prints.
 TRACKING_GENERATOR_PREFIX = "tracking_generator_"
+# The verb that offsets the tracking generator's displayed level, and the
+# normalization's verbs, as add_power_offset() and add_normalization() add
+# them.
+POWER_OFFSET_VERB = "power-offset"
+NORMALIZATION_VERBS = ("store-thru", "normalize")
+# Before each name print_normalization() prints.
+NORMALIZATION_PREFIX = "normalization_"
 # What print_tracking_generator() prints for a value the analyzer has no
 # query for.
 NO_QUERY = "no query"
@@ -254,11 +273,100 @@ def set_tracking_generator(
 def print_tracking_generator(analyzer: SpectrumAnalyzer) -> None:
     """The tracking generator's state, each value on a line named with
     TRACKING_GENERATOR_PREFIX, NO_QUERY for one the analyzer cannot be
-    asked; nothing for an analyzer without one."""
+    asked, then its offset where the model has one; nothing for an
+    analyzer without a tracking generator."""
     if not analyzer.has_tracking_generator():
         return
     state = dataclasses.asdict(analyzer.tracking_generator())
+    if analyzer.TRACKING_GENERATOR_OFFSET_RANGE_DB is not None:
+        state["offset_dB"] = analyzer.tracking_generator_offset()
     for name, value in state.items():
         print(
             f"{TRACKING_GENERATOR_PREFIX}{name}: {NO_QUERY if value is None else value}"
         )
+
+
+def check_power_offset(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    analyzer.check_tracking_generator_offset(args.offset)
+
+
+def set_power_offset(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    analyzer.set_tracking_generator_offset(offset_dB=args.offset)
+
+
+def add_power_offset(
+    verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> argparse.ArgumentParser:
+    """The power-offset verb, with its `act` and its `check_analyzer`; its
+    parser."""
+    verb = verbs.add_parser(
+        POWER_OFFSET_VERB,
+        help="offset the tracking generator's displayed level, for a loss or"
+        " a gain after it",
+    )
+    verb.add_argument("offset", type=float, metavar="DB")
+    verb.set_defaults(act=set_power_offset, check_analyzer=check_power_offset)
+    return verb
+
+
+def store_thru(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    analyzer.store_thru()
+
+
+def check_normalize(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    analyzer.check_normalized_reference(
+        level_dB=args.reference_level, position=args.reference_position
+    )
+
+
+def normalize(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    """Off before the reference, the reference before on."""
+    on = cli.ON_OFF[args.state]
+    if not on:
+        analyzer.set_normalization(on=False)
+    analyzer.set_normalized_reference(
+        level_dB=args.reference_level, position=args.reference_position
+    )
+    if on:
+        analyzer.set_normalization(on=True)
+
+
+def add_normalization(
+    verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
+    model: type[SpectrumAnalyzer],
+    *,
+    store_thru_help: str = "store the trace as the thru normalization subtracts,"
+    " over the one stored",
+) -> dict[str, argparse.ArgumentParser]:
+    """The store-thru and normalize verbs, each with its `act`, normalize
+    with its `check_analyzer`; `--reference-position` is in the measure of
+    `model`.  Their parsers by verb."""
+    added = {}
+    store, toggle = NORMALIZATION_VERBS
+    verb = verbs.add_parser(store, help=store_thru_help)
+    verb.set_defaults(act=store_thru)
+    added[store] = verb
+    verb = verbs.add_parser(
+        toggle,
+        help="turn normalization on or off: the trace less the stored thru",
+    )
+    verb.add_argument("state", choices=cli.ON_OFF)
+    verb.add_argument("--reference-level", type=float, metavar="DB")
+    verb.add_argument(
+        "--reference-position",
+        type=float,
+        metavar=model.NORMALIZED_REFERENCE_POSITION_UNIT.upper(),
+        help="from the bottom of the display",
+    )
+    verb.set_defaults(act=normalize, check_analyzer=check_normalize)
+    added[toggle] = verb
+    return added
+
+
+def print_normalization(analyzer: SpectrumAnalyzer) -> None:
+    """The normalization, each value on a line named with
+    NORMALIZATION_PREFIX; nothing for a model that does not normalize."""
+    if analyzer.NORMALIZED_REFERENCE_LEVEL_RANGE_DB is None:
+        return
+    for name, value in dataclasses.asdict(analyzer.normalization()).items():
+        print(f"{NORMALIZATION_PREFIX}{name}: {value}")

@@ -335,6 +335,15 @@ def test_a_spectrum_analyzer_has_exactly_the_tracking_generator_verb(
         argparse.ArgumentParser().add_subparsers()
     )
     assert signature(found) == signature(expected)
+    parsers = verb_parsers(parser_of(command, monkeypatch))
+    more = argparse.ArgumentParser().add_subparsers()
+    spectrum_analyzer_cli.add_power_offset(more)
+    spectrum_analyzer_cli.add_normalization(more, SPECTRUM_ANALYZERS[command])
+    for verb in (
+        spectrum_analyzer_cli.POWER_OFFSET_VERB,
+        *spectrum_analyzer_cli.NORMALIZATION_VERBS,
+    ):
+        assert signature(parsers[verb]) == signature(more.choices[verb]), verb
 
 
 @pytest.mark.parametrize("command", sorted(SPECTRUM_ANALYZERS))

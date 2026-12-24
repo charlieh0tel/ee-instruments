@@ -31,7 +31,6 @@ from ee_instruments.hp_8560e import (
     InsufficientMemory,
     Leveling,
     NoModule,
-    Normalization,
     _calibration_commands,
     card_files,
     check_function,
@@ -49,6 +48,7 @@ from ee_instruments.spectrum_analyzer import (
     CenterSpan,
     Detector,
     MarkerState,
+    Normalization,
     NoTrackingGenerator,
     StartStop,
     Sweep,
@@ -2566,6 +2566,7 @@ def test_cli_tracking_generator_s_other_verbs(
     "argv",
     [
         ("power-sweep", "on", "--range", "13"),
+        ("power-offset", "101"),
         ("normalize", "off", "--reference-level", "101"),
         ("normalize", "on", "--reference-position", "11"),
     ],
@@ -2573,12 +2574,11 @@ def test_cli_tracking_generator_s_other_verbs(
 def test_cli_refuses_a_range_or_a_reference_before_opening(
     monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...]
 ) -> None:
-    def never(backend: str) -> FakeManager:
-        raise AssertionError("not to be opened")
-
-    monkeypatch.setattr(pyvisa, "ResourceManager", never)
+    manager = FakeManager(Fake8560E())
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
     with pytest.raises(ValueError, match="not from"):
         hp_8560e.main(list(argv))
+    assert manager.opened == []
 
 
 def test_cli_status_prints_the_tracking_generator_and_the_normalization(

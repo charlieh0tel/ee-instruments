@@ -209,12 +209,12 @@ to check is in `docs/testing/<module>.md`.
 - **usb488_link** -- what pyvisa-py's USB instrument leaves out: go to local
   and the status byte
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface of the swept
-  analyzers, and of the tracking generator one may have
+  analyzers, of the tracking generator one may have and of normalization
 - **spectrum_analyzer_cli** -- the spectrum analyzers' core verbs, `sweep`,
   `peak`, `marker` and `trace`, which each one's command adds by
-  `add_verbs()`, and their tracking generator verb, `tracking-generator`,
-  added by `add_tracking_generator()`, with the generator's state printed
-  for `status`
+  `add_verbs()`, and those of a tracking generator and of normalization
+  (`add_tracking_generator()`, `add_power_offset()`,
+  `add_normalization()`), with their state printed for `status`
 - **tic** -- `TimeIntervalCounter`, the base of the time-interval counters,
   and their commands' verbs (`command()`)
 - **tiny_gtc** -- tinyGTC counter, by SCPI on its command port; command
@@ -739,35 +739,36 @@ A sweep or a marker outside the model's limits is refused before the
 analyzer is opened.
 
 The command of a spectrum analyzer that can have a tracking generator has
-this verb (spectrum_analyzer_cli):
+these verbs (spectrum_analyzer_cli):
 
 | Verb | Options |
 |---|---|
 | `tracking-generator on\|off` | `--level DBM`, in the model's range: set before the output is turned on, or after it is turned off.  Refused on an analyzer without a tracking generator |
+| `power-offset DB` | none: offsets the generator's displayed level, for a loss or a gain after it |
+| `store-thru` | none: stores the trace as the thru normalization subtracts, over the one stored |
+| `normalize on\|off` | `--reference-level DB`; `--reference-position`, from the bottom of the display, in the model's measure: set before normalization is turned on, or after it is turned off.  On, the trace shown is the trace less the thru |
 
-Its `status` prints the generator's state after the sweep's, on an
-analyzer that has one.
+Its `status` prints the generator's state and offset, then the
+normalization, after the sweep's, on an analyzer that has a generator.
 
 - **hp_8560e** -- the HP 8560E.  Opening it sends no device clear, so the
   front panel's setup stays.
   - `identify`, `errors`, `drain`, `preset`, `status`
   - With Option 002, the tracking generator (300 kHz to 2.9 GHz), the
-    `tracking-generator` verb above, its level -10 to +2.8 dBm:
+    verbs above, its level -10 to +2.8 dBm:
     `uv run hp_8560e tracking-generator on --level -10`.
     `status` prints its level, the offset added, not whether it is
     on, which has no query, then its offset, the power sweep's range and
     the normalization; a preset turns the output off.  `tracking-peak`
     runs the tracking peak routine, with the output on and a thru
     connected; `power-sweep on|off [--range DB]`
-    sweeps the level up from the one set, by 0 to 12.75 dB;
-    `power-offset DB` offsets the displayed level; `leveling
+    sweeps the level up from the one set, by 0 to 12.75 dB; `leveling
     internal|external` levels it from the ALC input instead, which with
     nothing there leaves the output unleveled, above the level set.
     Without the option each is refused
-  - `store-thru` stores the trace as the thru, over the one stored and
-    state register 9, and `normalize on|off [--reference-level DB]
-    [--reference-position DIVISIONS]` shows the trace less the thru; a
-    preset turns it off
+  - `store-thru` also writes over state register 9; `normalize`'s
+    `--reference-position` is in divisions; a preset turns normalization
+    off
   - the core verbs above; `sweep` with an
     `--attenuation` below 10 dB is refused if the whole band, swept
     first, has anything above -10 dBm at the mixer through it, and on a
