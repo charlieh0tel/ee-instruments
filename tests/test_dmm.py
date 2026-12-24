@@ -18,6 +18,7 @@ from ee_instruments.dmm import (
 from ee_instruments.hp_34401a import HP34401A, Statistics
 from ee_instruments.keithley_2015 import (
     Distortion,
+    DistortionState,
     DistortionUnit,
     Fundamental,
     Keithley2015,
@@ -999,11 +1000,117 @@ def test_keithley_2015_cli_status(
     ]
 
 
-def test_keithley_2015_cli_status_refuses_distortion(
-    monkeypatch: pytest.MonkeyPatch,
+# How a 2015 answers status's queries in the distortion function: THD in
+# percent on the 10 V range, the low cutoff on.
+DISTORTION_ANSWERS = {
+    ":SENS:FUNC?": '"DIST"',
+    ":SENS:DIST:TYPE?": "THD",
+    ":UNIT:DIST?": "PERC",
+    ":SENS:DIST:RANG?": "+1.00000000E+01",
+    ":SENS:DIST:RANG:AUTO?": "1",
+    ":SENS:DIST:FREQ?": "+1.00012300E+03",
+    ":SENS:DIST:FREQ:AUTO?": "0",
+    ":SENS:DIST:HARM?": "5",
+    ":SENS:DIST:SFIL?": "CCIRARM",
+    ":SENS:DIST:LCO?": "+1.00000000E+02",
+    ":SENS:DIST:LCO:STAT?": "1",
+    ":SENS:DIST:HCO?": "+5.00000000E+04",
+    ":SENS:DIST:HCO:STAT?": "0",
+    ":SYST:AZER:STAT?": "1",
+    ":SYST:FRSW?": "1",
+    ":TRIG:SOUR?": "IMM",
+    ":TRIG:COUN?": "+1",
+    ":SAMP:COUN?": "+1",
+    ":TRIG:DEL:AUTO?": "1",
+    ":TRIG:DEL?": "+1.00000000E-03",
+}
+
+
+def test_keithley_2015_distortion_is_selected() -> None:
+    k, resource = opened(Keithley2015)
+    resource.answers[":SENS:FUNC?"] = '"DIST"'
+    assert k.distortion_selected()
+    resource.answers[":SENS:FUNC?"] = '"VOLT:AC"'
+    assert not k.distortion_selected()
+
+
+def test_keithley_2015_distortion_state() -> None:
+    k, resource = opened(Keithley2015)
+    resource.answers.update(DISTORTION_ANSWERS)
+    assert k.distortion_state() == DistortionState(
+        kind=Distortion.THD,
+        unit=DistortionUnit.PERCENT,
+        range_v=10.0,
+        auto_range=True,
+        fundamental_hz=1000.123,
+        fundamental_auto=False,
+        highest_harmonic=5,
+        shaping=Shaping.CCIR_ARM,
+        low_cutoff_hz=100.0,
+        high_cutoff_hz=None,
+    )
+    assert ":SENS:DIST:HCO?" not in resource.written
+
+
+def test_keithley_2015_cli_status_of_distortion(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with pytest.raises(ValueError, match="FUNC[?] answered '\"DIST\"'"):
-        command(monkeypatch, keithley_2015, "status", answers={":SENS:FUNC?": '"DIST"'})
+    resource = command(monkeypatch, keithley_2015, "status", answers=DISTORTION_ANSWERS)
+    assert capsys.readouterr().out.splitlines() == [
+        "function: distortion",
+        "kind: thd",
+        "unit: percent",
+        "range: 10 V",
+        "auto range: on",
+        "fundamental: 1000.123 Hz",
+        "fundamental auto: off",
+        "highest harmonic: 5",
+        "shaping: ccir_arm",
+        "low cutoff: 100 Hz",
+        "high cutoff: off",
+        "autozero: on",
+        "terminals: front",
+        "trigger source: immediate",
+        "trigger count: 1",
+        "samples: 1",
+        "auto delay: on",
+        "trigger delay: 0.001 s",
+    ]
+    # status sets nothing.
+    assert not any(" " in w for w in resource.written)
+
+
+def test_keithley_2015_cli_status_of_sinad_with_the_fundamental_found_every_reading(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command(
+        monkeypatch,
+        keithley_2015,
+        "status",
+        answers={
+            **DISTORTION_ANSWERS,
+            ":SENS:DIST:TYPE?": "SINAD",
+            ":UNIT:DIST?": "DB",
+            ":SENS:DIST:RANG:AUTO?": "0",
+            ":SENS:DIST:FREQ:AUTO?": "1",
+            ":SENS:DIST:SFIL?": "NONE",
+            ":SENS:DIST:LCO:STAT?": "0",
+            ":SENS:DIST:HCO:STAT?": "1",
+        },
+    )
+    assert capsys.readouterr().out.splitlines()[:11] == [
+        "function: distortion",
+        "kind: sinad",
+        "unit: db",
+        "range: 10 V",
+        "auto range: off",
+        "fundamental: 1000.123 Hz",
+        "fundamental auto: on",
+        "highest harmonic: 5",
+        "shaping: none",
+        "low cutoff: off",
+        "high cutoff: 50000 Hz",
+    ]
 
 
 def test_keithley_2015_cli_configure(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -30,6 +30,13 @@ the readings.
 frequency checked before the meter is opened.  With nothing, it prints
 the frequency in use, in Hz: the one set, or the last acquired.
 
+`status`, in the distortion function, prints its settings as the meter
+has them: the kind, the unit, the range and whether it is auto ranged,
+the fundamental's frequency and whether it is acquired before every
+reading, the highest harmonic, the shaping filter and each cutoff, or
+off; then autozero, the input terminals and the triggering, as in any
+function.
+
 # Testing
 
 .. include:: ../../docs/testing/keithley_2015.md
@@ -39,12 +46,21 @@ the frequency in use, in Hz: the one set, or the last acquired.
 import argparse
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar
 
 from ee_instruments import cli, multimeter_cli
-from ee_instruments.dmm import Dmm, Function, Terminals, TriggerSource
-from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, keyword, same_boolean
+from ee_instruments.dmm import FUNCTION, Dmm, Function, Terminals, TriggerSource
+from ee_instruments.scpi import (
+    BOOL,
+    FLOAT,
+    INT,
+    Parameter,
+    keyword,
+    same_boolean,
+    same_keyword,
+)
 from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
 # Its table in the site's settings (ee_instruments.config).
@@ -100,11 +116,15 @@ UNITS = cli.choices(DistortionUnit)
 SHAPINGS = cli.choices(Shaping)
 FUNDAMENTALS = cli.choices(Fundamental)
 
+# The distortion function, as FUNCTION's header takes and answers it; it
+# is not a Function.
+DISTORTION_FUNCTION = "DISTortion"
 DISTORTION_TYPE = Parameter(header=":SENS:DIST:TYPE", codec=keyword(Distortion))
 DISTORTION_UNIT = Parameter(header=":UNIT:DIST", codec=keyword(DistortionUnit))
 SHAPING = Parameter(header=":SENS:DIST:SFIL", codec=keyword(Shaping))
 # The highest harmonic a THD takes in.
 HIGHEST_HARMONIC = Parameter(header=":SENS:DIST:HARM", codec=INT)
+DISTORTION_RANGE_V = Parameter(header=":SENS:DIST:RANG", codec=FLOAT)
 DISTORTION_AUTO_RANGE = Parameter(header=":SENS:DIST:RANG:AUTO", codec=BOOL)
 # The fundamental's frequency, and whether it is acquired before every
 # reading.
@@ -117,6 +137,24 @@ LOW_CUTOFF_HZ = Parameter(header=":SENS:DIST:LCO", codec=FLOAT)
 LOW_CUTOFF_ON = Parameter(header=":SENS:DIST:LCO:STAT", codec=BOOL)
 HIGH_CUTOFF_HZ = Parameter(header=":SENS:DIST:HCO", codec=FLOAT)
 HIGH_CUTOFF_ON = Parameter(header=":SENS:DIST:HCO:STAT", codec=BOOL)
+
+
+@dataclass(frozen=True, kw_only=True)
+class DistortionState:
+    """The distortion function's settings as the meter has them.  The
+    fundamental is the one in use, the last acquired unless set; a cutoff
+    is None when it is off."""
+
+    kind: Distortion
+    unit: DistortionUnit
+    range_v: float
+    auto_range: bool
+    fundamental_hz: float
+    fundamental_auto: bool
+    highest_harmonic: int
+    shaping: Shaping
+    low_cutoff_hz: float | None
+    high_cutoff_hz: float | None
 
 
 class Keithley2015(Dmm):
@@ -244,7 +282,7 @@ class Keithley2015(Dmm):
                 check_range(name, value, limits)
         fundamental_commands = self.fundamental_commands(fundamental)
         commands = [
-            ":SENS:FUNC 'DISTortion'",
+            f"{FUNCTION.header} '{DISTORTION_FUNCTION}'",
             DISTORTION_TYPE.command(kind),
             DISTORTION_UNIT.command(unit),
             SHAPING.command(shaping),
@@ -292,6 +330,29 @@ class Keithley2015(Dmm):
     def fundamental_hz(self) -> float:
         """The fundamental's frequency the distortion is measured against."""
         return self.get(FUNDAMENTAL_HZ)
+
+    def distortion_selected(self) -> bool:
+        """Whether the function is distortion, which function() raises
+        for."""
+        return same_keyword(DISTORTION_FUNCTION, self.query(FUNCTION.query()))
+
+    def distortion_state(self) -> DistortionState:
+        return DistortionState(
+            kind=self.get(DISTORTION_TYPE),
+            unit=self.get(DISTORTION_UNIT),
+            range_v=self.get(DISTORTION_RANGE_V),
+            auto_range=self.get(DISTORTION_AUTO_RANGE),
+            fundamental_hz=self.fundamental_hz(),
+            fundamental_auto=self.get(FUNDAMENTAL_AUTO),
+            highest_harmonic=self.get(HIGHEST_HARMONIC),
+            shaping=self.get(SHAPING),
+            low_cutoff_hz=(
+                self.get(LOW_CUTOFF_HZ) if self.get(LOW_CUTOFF_ON) else None
+            ),
+            high_cutoff_hz=(
+                self.get(HIGH_CUTOFF_HZ) if self.get(HIGH_CUTOFF_ON) else None
+            ),
+        )
 
 
 def _meter(args: argparse.Namespace) -> Keithley2015:
@@ -346,6 +407,31 @@ def _fundamental(args: argparse.Namespace) -> None:
             meter.set_fundamental(args.fundamental)
 
 
+def _cutoff(cutoff_hz: float | None) -> str:
+    return "off" if cutoff_hz is None else f"{cutoff_hz:g} Hz"
+
+
+def _status(meter: Keithley2015, args: argparse.Namespace) -> None:
+    """The multimeters' status; in the distortion function, its settings
+    in place of a Function's."""
+    if not meter.distortion_selected():
+        multimeter_cli.print_status(meter, args)
+        return
+    state = meter.distortion_state()
+    print("function: distortion")
+    print(f"kind: {state.kind.name.lower()}")
+    print(f"unit: {state.unit.name.lower()}")
+    print(f"range: {state.range_v:g} V")
+    print(f"auto range: {'on' if state.auto_range else 'off'}")
+    print(f"fundamental: {state.fundamental_hz!r} Hz")
+    print(f"fundamental auto: {'on' if state.fundamental_auto else 'off'}")
+    print(f"highest harmonic: {state.highest_harmonic}")
+    print(f"shaping: {state.shaping.name.lower()}")
+    print(f"low cutoff: {_cutoff(state.low_cutoff_hz)}")
+    print(f"high cutoff: {_cutoff(state.high_cutoff_hz)}")
+    multimeter_cli.print_common(meter)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="A Keithley 2015 THD multimeter, by SCPI.", epilog=SI_EPILOG
@@ -357,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(run=_on_meter, act=cli.print_identity)
     verb = verbs.add_parser("errors", help="print and empty the error queue")
     verb.set_defaults(run=_on_meter, act=cli.print_errors)
-    multimeter_cli.add_verbs(verbs, _meter)
+    multimeter_cli.add_verbs(verbs, _meter, status=_status)
     verb = verbs.add_parser(
         "distortion",
         help="select the distortion function, auto ranged, and set it up",
