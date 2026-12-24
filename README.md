@@ -350,10 +350,10 @@ help says.
   are there (`--config FILE`, by default the settings; `TABLE ...`, the
   tables to check, by default every one).  Each is opened by its driver
   at the table's address and asked for its identity, as its own
-  `identify` does, with 3 s to answer (`TIMEOUT_S`; the scope keeps its
-  driver's 30 s).  A line each: the table, the address, and the identity
-  or `opened: no identity query` (hp_436a, hp_8662a, e5810a: the driver
-  has none), `skipped: WHY`, or a failure, `timeout:`, `refused:`,
+  `identify` does, at the driver's own timeout.  A line each: the
+  table, the address, and the identity or `opened: no identity query`
+  (hp_436a, hp_8662a, e5810a: the driver has none), `skipped: WHY`, or
+  a failure, `timeout:`, `refused:`,
   `no such resource:` or `failed:` with the error, one line of 120
   characters at most (`MAX_FAILURE_LENGTH`).  It exits 1 if any failed.
   `[tiny_pfa]` fails while the unit streams its log.  Tables that
