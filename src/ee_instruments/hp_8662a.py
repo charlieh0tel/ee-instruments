@@ -135,8 +135,12 @@ class HP8662A(Connection, SignalGenerator):
         is thirteen two-digit codes, comma separated: the entry error, the
         hardware error, eleven special function codes and the external
         modulation level, 10 low and 20 high (manual 08662-90069, "Sending
-        Data Messages"; the codes, "Status").  The 8663A's is "SS,HHH,M".
-        Reading it clears an entry error."""
+        Data Messages"; the codes, "Status").  The 8663A's is "SS,HHH,M",
+        eight characters: the status code, the lowest of those active, the
+        hardware error and the external modulation level, 0 within
+        limits, 1 high and 2 low (manual 08663-90069, "HP-IB STATUS Key
+        Message").  Reading it clears an entry error; a code whose
+        condition lasts stays."""
         self._write_string("MS\n")
         return self.read()
 
