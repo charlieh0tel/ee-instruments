@@ -34,6 +34,7 @@ A model that normalizes gives `NORMALIZED_REFERENCE_LEVEL_RANGE_DB`,
 `NORMALIZED_REFERENCE_POSITION_RANGE`, the position's measure
 (`NORMALIZED_REFERENCE_POSITION_UNIT`: divisions on one, percent on
 another) and the hooks; on any other each raises `NoNormalization`.
+With normalization on, a trace and a marker are a ratio, `AmplitudeUnit.DB`.
 """
 
 from abc import ABC, abstractmethod
@@ -66,6 +67,8 @@ class AmplitudeUnit(StrEnum):
     DBMV = "dBmV"
     DBUV = "dBuV"
     DBUA = "dBuA"
+    # A ratio: a normalized trace, the trace less the stored thru.
+    DB = "dB"
     VOLT = "V"
     WATT = "W"
 

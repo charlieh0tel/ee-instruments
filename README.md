@@ -750,6 +750,7 @@ these verbs (spectrum_analyzer_cli):
 
 Its `status` prints the generator's state and offset, then the
 normalization, after the sweep's, on an analyzer that has a generator.
+With normalization on, `peak`, `marker` and `trace` give dB.
 
 - **hp_8560e** -- the HP 8560E.  Opening it sends no device clear, so the
   front panel's setup stays.

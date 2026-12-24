@@ -27,6 +27,8 @@ class Fake8560E(FakeResource):
         self.address = 0
         # The HP-GL a PLOT command makes it talk.
         self.plot = "SP1;PU;PA250,279;PD;PA10250,7479;SP0;"
+        # Normalization is off, as after a preset.
+        self.answers["NORMLIZE?"] = "0"
 
     def _write(self, message: str) -> None:
         self.written.append(message)

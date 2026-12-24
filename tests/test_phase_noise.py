@@ -1301,6 +1301,7 @@ def search(center: str, span: str, level: str, attenuation: str) -> list[str]:
         "MKF?;",
         "MKA?;",
         "AUNITS?;",
+        "NORMLIZE?;",
     ]
 
 
@@ -1336,6 +1337,7 @@ def noise_sweep(start: str, stop: str, bandwidth: str, video: str) -> list[str]:
         "FB?;",
         "TRA?;",
         "AUNITS?;",
+        "NORMLIZE?;",
     ]
 
 
@@ -1356,8 +1358,12 @@ def test_measure_presets_finds_the_carrier_and_sweeps_each_decade() -> None:
         "FB?;",
         "TRA?;",
         "AUNITS?;",
+        "NORMLIZE?;",
     ]
-    assert resource.written[sent:] == [
+    # Whether Option 002 is listed, asked once, for the first trace's unit.
+    written = resource.written[sent:]
+    written.remove("ID?;")
+    assert written == [
         "IP;",
         "DONE?;",
         *search("300000000.0", "1000000.0", "30.0", "AUTO"),
@@ -1767,7 +1773,7 @@ def test_measure_reads_the_noise_marker_in_each_decade_if_asked() -> None:
     assert written.count("MKNOISE ON;") == written.count("MKNOISE OFF;") == 5
     first = written.index("MKNOISE ON;")
     assert written[first - 1] == "MKN 300000316.22776604HZ;"
-    assert written[first - 3 : first - 1] == ["TRA?;", "AUNITS?;"]
+    assert written[first - 4 : first - 1] == ["TRA?;", "AUNITS?;", "NORMLIZE?;"]
     off = written.index("MKNOISE OFF;")
     assert written[off + 1 : off + 4] == [*CHECKED, "CF 300000000.0HZ;"]
 

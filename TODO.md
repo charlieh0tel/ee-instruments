@@ -100,19 +100,10 @@ hardware)
   each gateway or host, so that a run with several timeouts does not
   take their sum.  Undecided.  Instruments behind one E5810A share its
   bus, and a read that times out leaves the gateway busy about 10 s.
-- hp_8560e: with normalization on, `marker`, `peak` and `trace` give
-  the amplitude unit (`marker` printed `0.0 dBm` on the bench), where
-  the trace is a ratio in dB (user's guide, 08560-90158, pp. 91 and
-  217).  `NORMLIZE?` says when.  `MarkerState.unit`, `Trace.unit` and
-  `SweepState.unit` are `spectrum_analyzer.AmplitudeUnit`, which has no
-  dB: it needs a member there first, then `_marker()` and `trace()`
-  reading `NORMLIZE?`.  The checks that a unit is dBm (phase_noise,
-  danl, noise_floor, hp_8560e_flatness) would then refuse a normalized
-  trace.
 
 ## Bench
 
-- siglent_ssa3000x: everything but the identity; the "To check" list of
+- siglent_ssa3000x: the "Not tried" and "To check" lists of
   docs/testing/siglent_ssa3000x.md.
 - hp_8560e: the mixer level check at 103 MHz.
 - fm off on the SMB100A and the 8662A/8663A.

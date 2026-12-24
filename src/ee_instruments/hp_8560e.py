@@ -179,8 +179,10 @@ bottom, then `NRL`, -100 to +100 dB); `normalization()` reads the three.
 The manual's examples take a sweep before `STORETHRU` and after it, and
 again after `NORMLIZE ON`; on the 8560E tried on, a sweep, `STORETHRU`
 and `NORMLIZE ON` were enough for a marker to read 0.0.  A normalized
-trace is in dB (pp. 91 and 217), though `trace()` and the markers give
-the amplitude unit (`AUNITS?`) with it.  The analyzer lists error 902 if
+trace is in dB (pp. 91 and 217), so with Option 002 listed `trace()` and
+the markers ask `NORMLIZE?` and give dB when it is on, the amplitude unit
+(`AUNITS?`) otherwise; without the option it is not asked, and they give
+the amplitude unit.  The analyzer lists error 902 if
 the state is not the one the thru was stored in, 903 for a measured trace
 off screen and 904 for a stored one.  The open and short calibration
 (`STOREOPEN`, `STORESHORT`) and the recalls (`RCLTHRU`, `RCLOSCAL`) have
@@ -1256,6 +1258,10 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     NORMALIZED_REFERENCE_POSITION_RANGE = (0.0, 10.0)
     NORMALIZED_REFERENCE_POSITION_UNIT = "divisions"
 
+    # Whether `NORMLIZE?` is asked for a trace's unit: with Option 002
+    # listed.  None until a trace or a marker is first read.
+    _asks_normalization: bool | None = None
+
     def check_sweep(self, sweep: Sweep) -> None:
         """As `SpectrumAnalyzer.check_sweep()`, and raises ValueError for a
         reference level above what the attenuation given allows, which the
@@ -1441,11 +1447,23 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         self.set(PEAK_SEARCH)
         return self._marker()
 
+    def _trace_unit(self) -> AmplitudeUnit:
+        """What a trace point and a marker are in: the amplitude unit, or
+        with normalization on, dB.  `NORMLIZE?` is asked only with Option
+        002 listed: every example of it in the manual is for that
+        option, which `ID?` is asked for once."""
+        unit = self.get(AMPLITUDE_UNIT)
+        if self._asks_normalization is None:
+            self._asks_normalization = self.has_tracking_generator()
+        if self._asks_normalization and self.get(NORMALIZE):
+            return AmplitudeUnit.DB
+        return unit
+
     def _marker(self) -> MarkerState:
         return MarkerState(
             frequency_hz=self.get(MARKER_HZ),
             amplitude=self.get(MARKER_AMPLITUDE),
-            unit=self.get(AMPLITUDE_UNIT),
+            unit=self._trace_unit(),
         )
 
     def read_marker(self, *, frequency_hz: float) -> MarkerState:
@@ -1693,7 +1711,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             start_hz=self.get(START_HZ),
             stop_hz=self.get(STOP_HZ),
             amplitudes=self.get(TRACE_A),
-            unit=self.get(AMPLITUDE_UNIT),
+            unit=self._trace_unit(),
         )
 
     def _check_module_errors(self) -> None:
