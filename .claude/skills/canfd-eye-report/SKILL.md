@@ -18,11 +18,10 @@ Everything runs from the repo root with
 
 - Resource: from the site's settings file
   (`$XDG_CONFIG_HOME/ee-instruments/instruments.toml`, by default
-  `~/.config/ee-instruments/instruments.toml`): `[canfd_eye_report]
-  resource`, the scope on USB. If step 1 fails with "No device found" (the
-  PC doesn't see it on USB), use the network, `[keysight_mso] resource`. If
-  the file has neither, ask the user for the resource; if neither answers,
-  stop and ask the user to check the scope.
+  `~/.config/ee-instruments/instruments.toml`): `[keysight_mso]
+  resource`. A resource the user gives, USB included, is used in its place.
+  If there is neither, ask the user for it; if the scope does not answer,
+  stop and ask the user to check it.
 - Test: `1M 2M --sp-min 70 --sp-max 80 --dsp 75`, polarity and probe from the
   tool defaults (L-H, `--impedance 50`, `--probe 10`)
 - Probe: Keysight N2792A differential probe, the one normally used. 10:1,
@@ -33,9 +32,9 @@ Everything runs from the repo root with
   it and describe that probe in the report instead.
 - Output directory: `runs-YYYYMMDD` (today's date)
 
-## Scope safety (over USB) - read first
+## Scope safety (a USB resource) - read first
 
-Over USB the 4054A wedges until power-cycled if a query times out or if a
+These are for a `USB0::...` resource given by the user. Over USB the 4054A wedges until power-cycled if a query times out or if a
 running eye test is turned off over SCPI. So:
 
 - Never send `:MTESt:ENABle 0` yourself, and never send measurement or

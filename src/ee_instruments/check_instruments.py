@@ -50,7 +50,7 @@ query:
     siglent_ssa3000x                     as those, but `*ESR?` once for
                                          `SYST:ERR?`, and `*IDN?` twice,
                                          the first for the model's limits
-    keysight_mso, canfd_eye_report       `*IDN?` alone
+    keysight_mso                         `*IDN?` alone
     hp_8753a                             a device clear; `OUTPERRO` until
                                          empty; `ESR?`; `CLES`; then `IDN?`
     hp_8560e                             `ID?`; `ERR?`; then `ID?`
@@ -129,8 +129,6 @@ from ee_instruments import (
 from ee_instruments.config import HOST, PORT, RESOURCE, SERIAL, Config
 from ee_instruments.scpi import GATEWAY_BUSY_S, Connection, gateway_host
 
-# The table of the canfd-eye-report skill: the scope on USB.
-CANFD_EYE_REPORT = "canfd_eye_report"
 # Shown for a table with no address.
 NO_ADDRESS = "-"
 # What a line says of an instrument whose driver has no identity query.
@@ -260,7 +258,6 @@ KINDS: dict[str, Kind] = {
         _discovery,
         named_only="libdwf probes every FTDI device; name the table to check it",
     ),
-    CANFD_EYE_REPORT: _visa(keysight_mso.KeysightMSO),
     e5810a.CONFIG_SECTION: Kind(HOST, _gateway),
     hp_33120a.CONFIG_SECTION: _visa(hp_33120a.HP33120A),
     hp_34401a.CONFIG_SECTION: _visa(hp_34401a.HP34401A),
