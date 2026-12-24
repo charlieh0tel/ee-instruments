@@ -85,6 +85,8 @@ to check is in `docs/testing/<module>.md`.
   default calibration file and fixture
 - **counter_cli** -- the counters' core verb, `read`, which each one's
   command adds by `add_read()`, and a reading printed
+- **correction_table** -- a power sensor's cal factors as a power meter's
+  memory holds them, from a sensor file and as a JSON file
 - **danl** -- a `SpectrumAnalyzer`'s displayed average noise level, its
   input terminated, by its noise marker on a grid of frequencies
 - **danl_file** -- a displayed average noise level measurement as a JSON
@@ -199,8 +201,6 @@ to check is in `docs/testing/<module>.md`.
   command `rs_smb100a`
 - **sampled** -- what the sampling instruments share: an array of
   samples, and a channel's record of them (`Waveform`)
-- **sensor_table** -- a power sensor's cal factors as a power meter's
-  memory holds them, from a sensor file and as a JSON file
 - **siglent_ssa3000x** -- Siglent SSA3000X Plus spectrum analyzers
   (SSA3015X Plus, 3021X Plus, 3032X Plus, 3075X Plus), by SCPI; command
   `siglent_ssa3000x`
