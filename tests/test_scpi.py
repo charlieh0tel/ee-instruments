@@ -36,6 +36,7 @@ from ee_instruments.scpi import (
     ScpiInstrument,
     SettingsMismatch,
     definite_block,
+    gateway_host,
     keyword,
     on_off,
     reading,
@@ -924,3 +925,24 @@ def test_a_reading_of_infinity_or_more_is_none(
     value: float, expected: float | None
 ) -> None:
     assert reading(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("resource_name", "host"),
+    [
+        ("TCPIP::gateway.example::gpib0,18::INSTR", "gateway.example"),
+        ("tcpip0::gateway.example::GPIB1,3", "gateway.example"),
+        ("TCPIP::meter.example::INSTR", None),
+        ("TCPIP::meter.example::inst0::INSTR", None),
+        ("TCPIP::meter.example::hislip0::INSTR", None),
+        ("TCPIP::scope.example::5025::SOCKET", None),
+        ("GPIB0::22::INSTR", None),
+        ("ASRL/dev/ttyACM0::INSTR", None),
+        ("gateway.example", None),
+        ("", None),
+    ],
+)
+def test_gateway_host_is_the_host_of_a_gateways_gpib_device(
+    resource_name: str, host: str | None
+) -> None:
+    assert gateway_host(resource_name) == host

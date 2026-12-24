@@ -39,7 +39,8 @@ sends its device clear.
 
 Through an E5810A gateway (VXI-11), a timed-out read leaves the gateway busy
 until about 10 s after the read began; until then the next operation fails,
-even a write it delivers.  So after a timed-out read (`settle()`) the pending
+even a write it delivers (GATEWAY_BUSY_S; `gateway_host()` is the gateway of
+a resource name).  So after a timed-out read (`settle()`) the pending
 operation is aborted, where the resource can, and the next operation is a
 device clear, tried a second time if it fails.
 
@@ -120,6 +121,11 @@ NO_ERROR = 0
 PYVISA_PY_BACKEND = "@py"
 # A serial port's resource names start with this: `ASRL/dev/ttyACM0::INSTR`.
 SERIAL_PREFIX = "ASRL"
+# A gateway's GPIB device, in a resource name, starts with this: `gpib0,18`.
+GATEWAY_DEVICE = "gpib"
+# How long an E5810A gateway stays busy after a read through it timed out:
+# until about 10 s after the read began (the note above).
+GATEWAY_BUSY_S = 10.0
 # A resource name on a GPIB board: `GPIB0::22::INSTR`, `GPIB::22`.
 _GPIB_RESOURCE = re.compile(r"GPIB\d*::", re.IGNORECASE)
 
@@ -187,6 +193,21 @@ def resource_manager(resource_name: str) -> pyvisa.ResourceManager:
     if _GPIB_RESOURCE.match(resource_name):
         return pyvisa.ResourceManager(AGILENT_82357_BACKEND)
     return pyvisa.ResourceManager(PYVISA_PY_BACKEND)
+
+
+def gateway_host(resource_name: str) -> str | None:
+    """The host of a LAN gateway's GPIB device
+    (`TCPIP::<gateway>::gpib0,<address>::INSTR`); None for any other
+    resource name, and for what is not one."""
+    try:
+        parsed = pyvisa.rname.ResourceName.from_string(resource_name)
+    except pyvisa.rname.InvalidResourceName:
+        return None
+    if not isinstance(parsed, pyvisa.rname.TCPIPInstr):
+        return None
+    if not parsed.lan_device_name.lower().startswith(GATEWAY_DEVICE):
+        return None
+    return str(parsed.host_address)
 
 
 def _internals(module: str) -> ModuleType | None:
