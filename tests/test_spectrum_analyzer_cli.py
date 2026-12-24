@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Self
 
 import pytest
+from test_noise_marker import NOISE_READINGS, Noisy
 from test_spectrum_analyzer import Analyzer as Plain
 from test_spectrum_analyzer import Normalizing, Tracking
 
@@ -99,6 +100,12 @@ def run(*argv: str, analyzer: Analyzer | None = None) -> list[tuple[object, ...]
     with analyzer:
         args.act(analyzer, args)
     return analyzer.calls
+
+
+def marker_arguments(*argv: str) -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    spectrum_analyzer_cli.add_verbs(parser.add_subparsers(required=True), Analyzer)
+    return parser.parse_args(["marker", *argv])
 
 
 def test_add_verbs_adds_the_core_verbs_and_returns_their_parsers() -> None:
@@ -203,6 +210,48 @@ def test_marker_prints_the_trace_or_the_noise_at_a_frequency(
     assert capsys.readouterr().out == "100000000.0 Hz -10.5 dBm\n"
     assert run("marker", "100M", "--noise")[1] == ("noise marker", 100e6)
     assert capsys.readouterr().out == "100000000.0 Hz -10.5 dBm/Hz\n"
+
+
+def test_marker_noise_count_prints_the_mean_the_count_and_the_spread(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with Noisy(*NOISE_READINGS) as analyzer:
+        args = marker_arguments("100M", "--noise", "--count", "10")
+        args.check_analyzer(analyzer, args)
+        args.act(analyzer, args)
+    assert capsys.readouterr().out.splitlines() == [
+        "100000000.0 Hz -145.82 dBm/Hz",
+        "count 10",
+        "standard deviation 5.57 dB",
+    ]
+
+
+def test_marker_noise_count_of_one_has_no_spread(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls = run("marker", "100M", "--noise", "--count", "1")
+    assert calls[1:-1] == [("take", None), ("noise marker", 100e6)]
+    assert capsys.readouterr().out.splitlines() == [
+        "100000000.0 Hz -10.5 dBm/Hz",
+        "count 1",
+        "standard deviation none",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "match"),
+    [
+        (["--count", "3"], "give --noise"),
+        (["--noise", "--count", "0"], "fewer than 1"),
+    ],
+)
+def test_a_count_without_noise_or_below_one_is_refused_before_opening(
+    arguments: list[str], match: str
+) -> None:
+    analyzer = Analyzer()
+    with pytest.raises(ValueError, match=match):
+        run("marker", "100M", *arguments, analyzer=analyzer)
+    assert analyzer.calls == []
 
 
 def test_a_marker_outside_the_models_frequencies_is_refused_before_opening() -> None:

@@ -104,6 +104,9 @@ the input.
 
 ## Not tried
 
+- `marker HZ --noise --count N`: the mean and standard deviation against
+  N runs of `marker HZ --noise`, and against a reading with a video
+  bandwidth of 1 kHz; with an average type other than log power.
 - That `--reference-position` moves the reference; `trace` after
   `normalize off`.
 - `sweep` with `--attenuation`, `--rbw`, `--vbw` or `--sweep-time`;

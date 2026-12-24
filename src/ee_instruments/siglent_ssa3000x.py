@@ -113,9 +113,14 @@ trace the last sweep left, and the analyzer is left in single sweep.
 One reading is of one sweep, and scatters as one trace point of noise
 does: ten in a row at 100 MHz, the bandwidths coupled, lay from -140.7 to
 -158.3 dBm/Hz with the preamplifier off and from -161.2 to -170.9 with it
-on.  Nothing here averages them.  A narrow video bandwidth steadies it:
-eight in a row, the preamplifier off and the resolution bandwidth 100 kHz,
-lay within 1.1 dB at a video bandwidth of 1 kHz, `sweep --vbw 1000`.
+on.  A narrow video bandwidth steadies it: eight in a row, the
+preamplifier off and the resolution bandwidth 100 kHz, lay within 1.1 dB
+at a video bandwidth of 1 kHz, `sweep --vbw 1000`.
+
+`noise_marker.average()` averages several in dB, which is right for the
+average type log power, the preset's, for which the analyzer adds 2.5 dB;
+for power it adds 0 and for voltage 1.05 dB (user manual, 2.3.3.2, p. 45),
+and a mean in dB is then low.
 
 Amplitudes are taken to be in the unit `:UNIT:POWer?` answers, though the
 guide gives dBm for each answer; with normalization on
@@ -590,6 +595,8 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
     NORMALIZED_REFERENCE_LEVEL_RANGE_DB = (-200.0, 200.0)
     NORMALIZED_REFERENCE_POSITION_RANGE = (0.0, 100.0)
     NORMALIZED_REFERENCE_POSITION_UNIT = "percent"
+    # The marker reads the old trace until a sweep with the function on.
+    NOISE_MARKER_SWEEPS = True
 
     # The highest reference level over the attenuation, dB, with the
     # preamplifier off, and the preamplifier's gain, which lowers it

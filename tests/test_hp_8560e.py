@@ -10,7 +10,7 @@ import pyvisa
 from fake_hp_8560e import RESOURCE, UNRECOGNIZED, Fake8560E, analyzer
 from fake_scpi import FakeManager
 
-from ee_instruments import hp_8560e, phase_noise
+from ee_instruments import hp_8560e, noise_marker, phase_noise
 from ee_instruments.hp_8560e import (
     ATTENUATION_DB,
     CALIBRATION_QUERIES,
@@ -460,6 +460,37 @@ def test_the_noise_marker_is_turned_off_though_its_reading_fails() -> None:
     assert resource.written[-3:] == ["MKNOISE OFF;", *CHECKED]
 
 
+def test_the_noise_marker_averaged_sweeps_before_each_reading() -> None:
+    spectrum, resource = analyzer()
+    resource.answers.update({"MKF?": "300001500", "AUNITS?": "DBM", "ST?": "0.05"})
+    resource.marker_readings.extend(["-98", "-100", "-105"])
+    sent = len(resource.written)
+    average = noise_marker.average(spectrum, frequency_hz=300.0015e6, count=3)
+    assert average.mean.amplitude == pytest.approx(-101.0)
+    assert average.standard_deviation_dB == pytest.approx(13**0.5)
+    # What each reading sends; the first also asks for the options, once.
+    placed = [*SWEPT, "MKN 300001500.0HZ;", "MKNOISE ON;", *CHECKED]
+    read = ["MKF?;", "MKA?;", "AUNITS?;"]
+    done = ["NORMLIZE?;", "MKNOISE OFF;", *CHECKED]
+    assert resource.written[sent:] == [
+        *placed,
+        *read,
+        "ID?;",
+        *done,
+        *[*placed, *read, *done] * 2,
+    ]
+
+
+def test_an_average_failing_midway_leaves_the_noise_marker_off() -> None:
+    spectrum, resource = analyzer()
+    resource.answers.update({"MKF?": "300001500", "AUNITS?": "DBM", "ST?": "0.05"})
+    resource.marker_readings.extend(["-98", "#A", "-105"])
+    with pytest.raises(ValueError, match="MKA.; answered"):
+        noise_marker.average(spectrum, frequency_hz=300.0015e6, count=3)
+    assert resource.written[-3:] == ["MKNOISE OFF;", *CHECKED]
+    assert resource.written.count("TS;") == 2
+
+
 @pytest.mark.parametrize("frequency_hz", [-1.0, 2.9e9 + 1])
 def test_a_marker_outside_the_analyzers_frequencies_raises_before_sending(
     frequency_hz: float,
@@ -662,6 +693,7 @@ def cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> Fake8560E:
             "MKF?": "3.00000000E8",
             "MKA?": "-10.67",
             "AUNITS?": "DBM",
+            "ST?": "0.05",
             "FA?": "2.995E8",
             "FB?": "3.005E8",
             "TRA?": ",".join(["-50.00"] * 601),
@@ -723,7 +755,15 @@ def test_cli_marker_prints_the_trace_or_the_noise_at_a_frequency(
     at = resource.written.index("MKN 300000000.0HZ;")
     assert resource.written[at + 1] == "MKNOISE ON;"
     assert "MKNOISE OFF;" in resource.written
+    assert "TS;" not in resource.written
     assert capsys.readouterr().out == "300000000.0 Hz -10.67 dBm/Hz\n"
+    resource = cli(monkeypatch, "marker", "300e6", "--noise", "--count", "2")
+    assert resource.written.count("TS;") == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "300000000.0 Hz -10.67 dBm/Hz",
+        "count 2",
+        "standard deviation 0.00 dB",
+    ]
 
 
 def test_cli_sweep_takes_si_prefixes(monkeypatch: pytest.MonkeyPatch) -> None:

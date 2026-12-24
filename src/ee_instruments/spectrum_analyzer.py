@@ -241,6 +241,9 @@ class SpectrumAnalyzer(ABC):
     # span.
     SWEEP_TIME_RANGE_S: tuple[float, float]
     ZERO_SPAN_SWEEP_TIME_RANGE_S: tuple[float, float]
+    # Whether read_noise_marker() takes a sweep itself; if not, it reads the
+    # trace the last sweep left.
+    NOISE_MARKER_SWEEPS: bool = False
     # Lowest and highest level of the tracking generator, dBm; None for a
     # model that never has one.
     TRACKING_GENERATOR_LEVEL_RANGE_DBM: tuple[float, float] | None = None
@@ -298,7 +301,7 @@ class SpectrumAnalyzer(ABC):
         1 Hz bandwidth as the analyzer's own noise marker works it out,
         for a trace taken with the sample detector.  A model whose noise
         marker reads only a sweep taken with it on takes that sweep
-        itself, and says so."""
+        itself, and says so (`NOISE_MARKER_SWEEPS`)."""
 
     @abstractmethod
     def trace(self) -> Trace:
