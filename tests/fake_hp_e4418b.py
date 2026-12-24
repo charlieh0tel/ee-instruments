@@ -1,5 +1,5 @@
-"""A fake HP E4418B behind a fake pyvisa resource: its settings, and
-readings in turn."""
+"""A fake HP E4418B behind a fake pyvisa resource: its settings, readings
+in turn, and its tables."""
 
 from fake_scpi import FakeResource, like_a_counter
 
@@ -16,6 +16,7 @@ PRESET = {
     "SENS1:AVER:COUN:AUTO?": "1",
     "DISP:WIND1:RES?": "3",
     "INIT1:CONT?": "1",
+    "SENS1:CORR:CSET1:SEL?": '""',
     "SENS1:CORR:CSET1:STAT?": "0",
     "SENS1:CORR:CSET2:STAT?": "0",
     "SENS1:CORR:GAIN2:STAT?": "0",
@@ -25,6 +26,18 @@ PRESET = {
     "STAT:QUES:POW:COND?": "+0",
     "STAT:QUES:CAL:COND?": "+0",
 }
+
+# The commands to its tables.
+TABLE_COMMANDS = {
+    "MEM:TABL:SEL",
+    "MEM:TABL:FREQ",
+    "MEM:TABL:GAIN",
+    "MEM:TABL:MOVE",
+    "MEM:CLE:TABL",
+    "SENS1:CORR:CSET1:SEL",
+    "SENS1:CORR:CSET1:STAT",
+}
+NOT_FOUND = '-256,"File name not found"'
 
 
 def like_an_e4418b(header: str, value: str) -> str:
@@ -46,9 +59,73 @@ class FakeE4418B(FakeResource):
         # The front panel returned to, and what the zero and the
         # calibration queue.
         self.locals = 0
+        # Each table's frequencies and factors, as text; the one chosen to
+        # be read and written.
+        self.tables: dict[str, tuple[list[str], list[str]]] = {
+            "DEFAULT": ([], ["100"]),
+            "HP8482A": (["100000", "4200000000"], ["98", "97.6", "87"]),
+            "CUSTOM_0": ([], []),
+            "OFFSETS": (["1000000"], ["99"]),
+        }
+        self.edited = ""
         self.fails: dict[str, str] = {}
 
+    def _table_command(self, header: str, value: str) -> str | None:
+        """Do a command to the tables; the error it queues, if any."""
+        names = [name.strip('"') for name in value.split(",")]
+        if header == "MEM:TABL:SEL":
+            if names[0] not in self.tables:
+                return NOT_FOUND
+            self.edited = names[0]
+        elif header == "MEM:TABL:MOVE":
+            old, new = names
+            if old not in self.tables:
+                return NOT_FOUND
+            if new in self.tables:
+                return '-257,"File name error"'
+            self.tables[new] = self.tables.pop(old)
+        elif header == "SENS1:CORR:CSET1:SEL":
+            if names[0] not in self.tables:
+                return NOT_FOUND
+            frequencies, factors = self.tables[names[0]]
+            if len(factors) != len(frequencies) + 1:
+                return '-226,"Lists not the same length"'
+            self.answers[f"{header}?"] = value
+        elif header == "SENS1:CORR:CSET1:STAT":
+            if value == "ON" and self.answers["SENS1:CORR:CSET1:SEL?"] == '""':
+                return '-221,"Settings conflict"'
+            self.answers[f"{header}?"] = str(int(value == "ON"))
+        else:
+            frequencies, factors = self.tables[self.edited]
+            if header == "MEM:TABL:FREQ":
+                frequencies = value.split(",")
+            elif header == "MEM:TABL:GAIN":
+                factors = value.split(",")
+            else:
+                frequencies, factors = [], []
+            self.tables[self.edited] = frequencies, factors
+        return None
+
+    def _table_answer(self, query: str) -> str:
+        if query == "MEM:CAT:TABL?":
+            entries = (
+                f'"{name},TABL,{8 + 6 * len(frequencies)}"'
+                for name, (frequencies, _) in self.tables.items()
+            )
+            return ",".join(["1178", "10040", *entries])
+        frequencies, factors = self.tables[self.edited]
+        values = frequencies if query.startswith("MEM:TABL:FREQ") else factors
+        if query.endswith(":POIN?"):
+            return f"+{len(values)}"
+        return ",".join(f"{float(value):+.8E}" for value in values)
+
     def _write(self, message: str) -> None:
+        header, _, value = message.partition(" ")
+        if header in TABLE_COMMANDS and header not in self.refused:
+            self.written.append(message)
+            if error := self._table_command(header, value):
+                self.errors.append(error)
+            return
         free_running = self.answers["INIT1:CONT?"] == "1"
         if message in ("READ1?", "*OPC?") and free_running:
             self.written.append(message)
@@ -60,6 +137,8 @@ class FakeE4418B(FakeResource):
             self.errors.append(self.fails[message])
 
     def _answer(self, query: str) -> str:
+        if query.startswith("MEM:"):
+            return self._table_answer(query)
         if query in ("READ1?", "FETC1?"):
             reading = self.readings.pop(0)
             if isinstance(reading, tuple):

@@ -48,6 +48,26 @@ With a sensor table on, the meter takes a cal factor and a reference cal
 factor, though the guide has it refuse one (-221, 9-28).  Turning the table
 off sets both to 100%: set the reference cal factor after, then calibrate.
 
+The meter holds 20 sensor calibration tables of up to 80 points, under names
+that `rename_table()` changes, and none can be added (1-33).  With one
+selected and on, it takes the reference cal factor from it at a
+calibration, and the cal factor from it at the frequency set
+(`set_frequency()`): `cal_factor()` and `reference_cal_factor()` say which.
+Between points it is linear, as `rf_sensor.SensorInfo.cf_at()` is; outside
+them the meter holds the end point's (1-39), where `cf_at()` raises.
+
+Ten frequency dependent offset tables are in the same memory, and the
+catalog does not say which kind a table is.  `read_sensor_table()` knows a
+sensor table by its one factor more than its frequencies, the reference cal
+factor; an empty table is known only by its name, so `write_sensor_table()`
+refuses the offset tables' (`OFFSET_TABLES`).  It clears a table before it
+writes one, so that one cut short holds no cal factors, not a mixture.
+
+The command's `table-load` and `table-restore` first save what the table
+holds to a file (`sensor_table`), in cal_backups/ unless told
+(`--out-dir`), named `E4418B_<yyyymmdd>T<hhmmss>_table_<name>.json`, and
+write nothing if that fails.
+
 Opening sends a device clear, which ends a measurement and changes no
 setting (1-92), and reads nothing unasked: the meter queues -420 for such a
 read, and it leaves an E5810A busy for 8.5 s.
@@ -55,7 +75,7 @@ read, and it leaves an E5810A busy for 8.5 s.
 The command, `hp_e4418b`, does each of these from the shell; `--help`
 lists its verbs.
 
-Not here: the sensor tables' contents, relative readings, limits, the
+Not here: the offset tables, relative readings, limits, the
 recorder and TTL outputs, saved states, and the E-series sensors' ranges
 and 200 readings a second.
 
@@ -66,32 +86,48 @@ and 200 readings a second.
 """
 
 import argparse
+import csv
 import logging
+import re
 import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from enum import IntFlag, StrEnum
+from itertools import pairwise
+from pathlib import Path
 from typing import ClassVar
 
 import pyvisa
 
 from ee_instruments import cli, power_meter
+from ee_instruments.cal_backups import CAL_BACKUPS
 from ee_instruments.cli import ON_OFF, add_resource_argument
+from ee_instruments.idn import parse_idn
 from ee_instruments.power_meter import CorrectionOn, NoReading
-from ee_instruments.rf_sensor import PERCENT
+from ee_instruments.rf_sensor import PERCENT, load_sensor
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
+    FLOATS,
     INFINITY,
     INT,
+    Codec,
     Parameter,
     ScpiError,
     ScpiInstrument,
     keyword,
 )
-from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
+from ee_instruments.sensor_table import SavedTable, SensorTable, from_sensor
+from ee_instruments.units import (
+    HZ_PER_MHZ,
+    SI_EPILOG,
+    arguments,
+    check_range,
+    si_number,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +139,17 @@ FREQUENCY_RANGE_HZ = (1e3, 999.999e9)
 CAL_FACTOR_RANGE_PERCENT = (1.0, 150.0)
 AVERAGING_RANGE = (1, 1024)
 RESOLUTION_RANGE = (1, 4)
+
+# A sensor table's points (7-22): how many, the frequencies' range, and the
+# step the meter truncates them to (7-23).  Its cal factors are in
+# CAL_FACTOR_RANGE_PERCENT (7-27).
+MAX_TABLE_POINTS = 80
+TABLE_FREQUENCY_RANGE_HZ = (1e3, 999.9e9)
+TABLE_FREQUENCY_STEP_HZ = 1e3
+# A table's name (1-36).
+TABLE_NAME = re.compile(r"[A-Za-z0-9_]{1,12}", re.ASCII)
+# The names the offset tables are shipped with (7-8).
+OFFSET_TABLES = frozenset(f"CUSTOM_{letter}" for letter in "ABCDEFGHIJ")
 
 # How long a reading may take: the longest filter, 1024 readings at 20 a
 # second (9-54), is 51 s.
@@ -123,6 +170,13 @@ class Unit(StrEnum):
     W = "W"
 
 
+def _unquoted(answer: str) -> str:
+    return answer.strip().strip('"')
+
+
+# A quoted string.
+QUOTED = Codec(lambda text: f'"{text}"', _unquoted)
+
 UNIT = Parameter(header="UNIT1:POW", codec=keyword(Unit))
 FREQUENCY = Parameter(header="SENS1:FREQ", codec=FLOAT)
 CAL_FACTOR = Parameter(header="SENS1:CORR:CFAC", codec=FLOAT)
@@ -134,6 +188,19 @@ AVERAGING_AUTO = Parameter(header="SENS1:AVER:COUN:AUTO", codec=BOOL)
 RESOLUTION = Parameter(header="DISP:WIND1:RES", codec=INT)
 FREE_RUN = Parameter(header="INIT1:CONT", codec=BOOL)
 
+# The sensor table used and whether it is (9-15, 9-17).
+SENSOR_TABLE = Parameter(header="SENS1:CORR:CSET1:SEL", codec=QUOTED)
+SENSOR_TABLE_ON = Parameter(header="SENS1:CORR:CSET1:STAT", codec=BOOL)
+# The table read and written, its lists and their lengths (chapter 7).
+EDITED_TABLE = Parameter(header="MEM:TABL:SEL", codec=QUOTED)
+TABLE_FREQUENCIES = Parameter(header="MEM:TABL:FREQ", codec=FLOATS)
+TABLE_FACTORS = Parameter(header="MEM:TABL:GAIN", codec=FLOATS)
+FREQUENCY_COUNT = Parameter(header="MEM:TABL:FREQ:POIN", codec=INT)
+FACTOR_COUNT = Parameter(header="MEM:TABL:GAIN:POIN", codec=INT)
+CATALOG_QUERY = "MEM:CAT:TABL?"
+CLEAR_TABLE_COMMAND = "MEM:CLE:TABL"
+RENAME_TABLE_COMMAND = "MEM:TABL:MOVE"
+
 ZERO_COMMAND = "CAL1:ZERO:AUTO ONCE"
 CALIBRATE_COMMAND = "CAL1:AUTO ONCE"
 PRESET_COMMAND = "SYST:PRES"
@@ -142,7 +209,7 @@ LATEST_QUERY = "FETC1?"
 
 # What corrects a reading besides the cal factor, by what each is called.
 CORRECTIONS = {
-    "a sensor calibration table": Parameter(header="SENS1:CORR:CSET1:STAT", codec=BOOL),
+    "a sensor calibration table": SENSOR_TABLE_ON,
     "a frequency dependent offset table": Parameter(
         header="SENS1:CORR:CSET2:STAT", codec=BOOL
     ),
@@ -190,6 +257,47 @@ class Status:
     please_zero: bool
     # The last zero or calibration failed.
     calibration_failed: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class CatalogEntry:
+    """A table in the meter's memory, a sensor's or an offset table."""
+
+    name: str
+    size_bytes: int
+
+
+def check_table_name(name: str) -> None:
+    if not TABLE_NAME.fullmatch(name):
+        raise ValueError(
+            f"table name {name!r}: not 1 to 12 letters, digits and underscores"
+        )
+
+
+def check_sensor_table(table: SensorTable) -> None:
+    """Raises ValueError for a table the meter would refuse or would not
+    hold as given, or under an offset table's name."""
+    check_table_name(table.name)
+    if table.name in OFFSET_TABLES:
+        raise ValueError(f"{table.name} is an offset table's name, not a sensor's")
+    if not 1 <= len(table.points) <= MAX_TABLE_POINTS:
+        raise ValueError(f"{len(table.points)} points, not 1 to {MAX_TABLE_POINTS}")
+    check_range(
+        "reference cal factor",
+        table.reference_cal_factor_percent,
+        CAL_FACTOR_RANGE_PERCENT,
+        unit="%",
+    )
+    for frequency_hz, percent in table.points:
+        check_range("frequency", frequency_hz, TABLE_FREQUENCY_RANGE_HZ, unit="Hz")
+        if frequency_hz % TABLE_FREQUENCY_STEP_HZ:
+            raise ValueError(f"frequency {frequency_hz:.12g} Hz: not a whole kHz")
+        check_range("cal factor", percent, CAL_FACTOR_RANGE_PERCENT, unit="%")
+    for (low_hz, _), (high_hz, _) in pairwise(table.points):
+        if low_hz >= high_hz:
+            raise ValueError(
+                f"frequencies not ascending: {low_hz:.12g} Hz, then {high_hz:.12g} Hz"
+            )
 
 
 class InvalidReading(ScpiError, power_meter.InvalidReading):
@@ -391,6 +499,103 @@ class HPE4418B(ScpiInstrument):
         """The preset settings, in free run (SYST:PRES)."""
         self.set(PRESET_COMMAND)
 
+    # The sensor calibration tables.
+
+    def tables(self) -> list[CatalogEntry]:
+        """Every table in memory, the offset tables too."""
+        answer = self.query(CATALOG_QUERY)
+        try:
+            # The bytes used and free, then "name,TABL,size" for each.
+            _, _, *entries = next(csv.reader([answer], skipinitialspace=True))
+            found = []
+            for entry in entries:
+                name, _, size = entry.split(",")
+                found.append(CatalogEntry(name=name, size_bytes=int(size)))
+        except (ValueError, StopIteration) as error:
+            raise ValueError(
+                f"{self.resource_name}: {CATALOG_QUERY} answered {answer!r}"
+            ) from error
+        return found
+
+    def _check_there(self, name: str) -> None:
+        """Raises ValueError for a table not in memory: commands to the
+        table chosen would otherwise go to the one chosen before."""
+        check_table_name(name)
+        names = [entry.name for entry in self.tables()]
+        if name not in names:
+            raise ValueError(
+                f"{self.resource_name}: no table {name!r}; it has {', '.join(names)}"
+            )
+
+    def read_sensor_table(self, name: str) -> SensorTable | None:
+        """A sensor table; None if it holds no cal factors.  Raises
+        ValueError for a table not in memory, or not a sensor's."""
+        self._check_there(name)
+        self.set(EDITED_TABLE.command(name))
+        frequency_count = self.get(FREQUENCY_COUNT)
+        factor_count = self.get(FACTOR_COUNT)
+        if factor_count == 0:
+            return None
+        if factor_count != frequency_count + 1:
+            raise ValueError(
+                f"{self.resource_name}: {name} is not a sensor table: it has"
+                f" {frequency_count} frequencies and {factor_count} factors, not one"
+                " more"
+            )
+        frequencies_hz = self.get(TABLE_FREQUENCIES) if frequency_count else ()
+        factors = self.get(TABLE_FACTORS)
+        if (len(frequencies_hz), len(factors)) != (frequency_count, factor_count):
+            raise ValueError(
+                f"{self.resource_name}: {name}: {len(frequencies_hz)} frequencies and"
+                f" {len(factors)} factors read, not {frequency_count} and"
+                f" {factor_count}"
+            )
+        return SensorTable(
+            name=name,
+            reference_cal_factor_percent=factors[0],
+            points=tuple(zip(frequencies_hz, factors[1:], strict=True)),
+        )
+
+    def write_sensor_table(self, table: SensorTable) -> None:
+        """Replace the contents of the table of `table`'s name.  What it held
+        is lost: read it first to keep it.  Raises ValueError, before
+        anything is sent, for what `check_sensor_table()` refuses, and
+        before anything is changed, for a table not in memory."""
+        check_sensor_table(table)
+        self._check_there(table.name)
+        self.set(EDITED_TABLE.command(table.name))
+        self.set(CLEAR_TABLE_COMMAND)
+        self.set(TABLE_FREQUENCIES.command(tuple(hz for hz, _ in table.points)))
+        factors = (percent for _, percent in table.points)
+        self.set(TABLE_FACTORS.command((table.reference_cal_factor_percent, *factors)))
+
+    def rename_table(self, name: str, new_name: str) -> None:
+        """Raises ScpiError if there is no table `name`, or `new_name` is
+        another table's or a saved state's."""
+        for each in (name, new_name):
+            check_table_name(each)
+        self.set(f'{RENAME_TABLE_COMMAND} "{name}","{new_name}"')
+
+    def select_sensor_table(self, name: str) -> None:
+        """The table used when set_sensor_table_on(True), at once if one is
+        on already.  Raises ScpiError if there is none of that name, or it
+        is empty or not a sensor's."""
+        check_table_name(name)
+        self.set(SENSOR_TABLE.command(name))
+
+    def selected_sensor_table(self) -> str | None:
+        return self.get(SENSOR_TABLE) or None
+
+    def set_sensor_table_on(self, on: bool) -> None:
+        """Whether the meter corrects readings, and calibrates, by the
+        selected table.  Turning it off sets the cal factor and the
+        reference cal factor to 100%.  Raises ScpiError if none is
+        selected."""
+        self.set(SENSOR_TABLE_ON.command(on))
+
+    def sensor_table_on(self) -> bool:
+        return self.get(SENSOR_TABLE_ON)
+
     # What the meter says of itself.
 
     def corrections(self) -> list[str]:
@@ -453,6 +658,10 @@ def _yes(state: bool) -> str:
     return "yes" if state else "no"
 
 
+def _on(state: bool) -> str:
+    return "on" if state else "off"
+
+
 def _status(meter: HPE4418B, args: argparse.Namespace) -> None:
     status = meter.status()
     print(f"sensor connected: {_yes(status.sensor_connected)}")
@@ -463,11 +672,16 @@ def _status(meter: HPE4418B, args: argparse.Namespace) -> None:
     print(f"frequency: {meter.frequency():g} Hz")
     print(f"cal factor: {meter.cal_factor():g}%")
     print(f"reference cal factor: {meter.reference_cal_factor():g}%")
+    table = meter.selected_sensor_table()
+    print(
+        "sensor table:"
+        + (f" {table}, {_on(meter.sensor_table_on())}" if table else " none selected")
+    )
     print(f"corrects its readings: {'; '.join(meter.corrections()) or 'no'}")
     print(f"averaging: {meter.averaging() or AUTO}")
     print(f"resolution: {meter.resolution()}")
-    print(f"POWER REF: {'on' if meter.reference_output() else 'off'}")
-    print(f"free run: {'on' if meter.free_run() else 'off'}")
+    print(f"POWER REF: {_on(meter.reference_output())}")
+    print(f"free run: {_on(meter.free_run())}")
 
 
 def _read(meter: HPE4418B, args: argparse.Namespace) -> None:
@@ -509,6 +723,113 @@ def _resolution(meter: HPE4418B, args: argparse.Namespace) -> None:
 
 def _preset(meter: HPE4418B, args: argparse.Namespace) -> None:
     meter.preset()
+
+
+def _tables(meter: HPE4418B, args: argparse.Namespace) -> None:
+    for entry in meter.tables():
+        print(f"{entry.name}: {entry.size_bytes} bytes")
+
+
+def _summary(table: SensorTable) -> str:
+    return (
+        f"reference cal factor {table.reference_cal_factor_percent:g}%,"
+        f" {len(table.points)} points"
+    )
+
+
+def _table_print(meter: HPE4418B, args: argparse.Namespace) -> None:
+    table = meter.read_sensor_table(args.name)
+    if table is None:
+        print(f"{args.name}: empty")
+        return
+    print(f"{args.name}: {_summary(table)}")
+    for frequency_hz, percent in table.points:
+        print(f"{frequency_hz / HZ_PER_MHZ:g} MHz: {percent:g}%")
+
+
+def _save_table(meter: HPE4418B, table: SensorTable, path: Path) -> None:
+    """Write a table read from the meter to a file, never over one."""
+    identity = parse_idn(meter.identity())
+    saved = SavedTable(
+        table=table,
+        model=identity.model,
+        firmware=identity.firmware,
+        when=_now(),
+    )
+    text = saved.json()
+    with path.open("x", encoding="ascii") as file:
+        file.write(text)
+
+
+def _now() -> datetime:
+    return datetime.now().astimezone()
+
+
+def _table_save(meter: HPE4418B, args: argparse.Namespace) -> None:
+    table = meter.read_sensor_table(args.name)
+    if table is None:
+        raise ValueError(f"{args.name} is empty; nothing written")
+    _save_table(meter, table, args.file)
+    print(f"{args.name}: {_summary(table)}; saved to {args.file}")
+
+
+def _replace_table(meter: HPE4418B, table: SensorTable, out_dir: Path) -> None:
+    """Write a table, what the meter's held saved to a file first."""
+    # Refused before the save too, which else leaves a file for nothing.
+    check_sensor_table(table)
+    held = meter.read_sensor_table(table.name)
+    if held is None:
+        print(f"{table.name} was empty")
+    else:
+        path = out_dir / f"E4418B_{_now():%Y%m%dT%H%M%S}_table_{table.name}.json"
+        _save_table(meter, held, path)
+        print(f"{table.name} held {_summary(held)}; saved to {path}")
+    meter.write_sensor_table(table)
+    print(f"{table.name} written: {_summary(table)}")
+
+
+def _table_load(meter: HPE4418B, args: argparse.Namespace) -> None:
+    sensor = load_sensor(args.sensor)
+    for point in sensor.cal_points:
+        if point.cf_confidence != "read":
+            print(
+                f"warning: the CF% at {point.hz / HZ_PER_MHZ:g} MHz is not fully"
+                " legible on the label",
+                file=sys.stderr,
+            )
+    _replace_table(meter, from_sensor(sensor, name=args.name), args.out_dir)
+
+
+def _table_restore(meter: HPE4418B, args: argparse.Namespace) -> None:
+    try:
+        table = SavedTable.parse(args.file.read_text(encoding="ascii")).table
+    except ValueError as error:
+        raise ValueError(f"{args.file}: not a sensor table's file: {error}") from error
+    if args.name is not None:
+        table = replace(table, name=args.name)
+    _replace_table(meter, table, args.out_dir)
+
+
+def _table_rename(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.rename_table(args.name, args.new_name)
+
+
+def _table_select(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.select_sensor_table(args.name)
+
+
+def _table_use(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.set_sensor_table_on(ON_OFF[args.state])
+
+
+def _add_out_dir_argument(verb: argparse.ArgumentParser) -> None:
+    verb.add_argument(
+        "--out-dir",
+        type=Path,
+        default=CAL_BACKUPS,
+        metavar="DIR",
+        help="where what the table held is saved first (default: cal_backups/)",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -600,6 +921,59 @@ def main(argv: list[str] | None = None) -> int:
         " tables stay as they are",
     )
     verb.set_defaults(act=_preset)
+    verb = verbs.add_parser(
+        "tables", help="list the tables in memory, sensor and offset tables"
+    )
+    verb.set_defaults(act=_tables)
+    verb = verbs.add_parser("table-print", help="print a sensor table")
+    verb.add_argument("name", metavar="NAME")
+    verb.set_defaults(act=_table_print)
+    verb = verbs.add_parser("table-save", help="save a sensor table to a file")
+    verb.add_argument("name", metavar="NAME")
+    verb.add_argument("file", type=Path, metavar="FILE", help="a new file, JSON")
+    verb.set_defaults(act=_table_save)
+    verb = verbs.add_parser(
+        "table-load",
+        help="write a sensor file's label to a table, what it held saved first",
+    )
+    verb.add_argument(
+        "sensor",
+        type=Path,
+        metavar="SENSOR",
+        help="the sensor's file, in rf_sensors/sensors/",
+    )
+    verb.add_argument(
+        "name",
+        metavar="NAME",
+        help="a table there already; CUSTOM_0 to CUSTOM_9 are shipped empty",
+    )
+    _add_out_dir_argument(verb)
+    verb.set_defaults(act=_table_load)
+    verb = verbs.add_parser(
+        "table-restore",
+        help="write a table table-save saved, what it held saved first",
+    )
+    verb.add_argument("file", type=Path, metavar="FILE")
+    verb.add_argument(
+        "--name", help="the table written (default: of the name in the file)"
+    )
+    _add_out_dir_argument(verb)
+    verb.set_defaults(act=_table_restore)
+    verb = verbs.add_parser("table-rename", help="rename a table")
+    verb.add_argument("name", metavar="NAME")
+    verb.add_argument("new_name", metavar="NEW", help="up to 12 of A-Z a-z 0-9 _")
+    verb.set_defaults(act=_table_rename)
+    verb = verbs.add_parser("table-select", help="select the sensor table to use")
+    verb.add_argument("name", metavar="NAME")
+    verb.set_defaults(act=_table_select)
+    verb = verbs.add_parser(
+        "table-use",
+        help="have the meter correct by the selected table, or not, which sets both"
+        " cal factors to 100%%; measure_power, cal_rf_sensor and the flatness"
+        " measurement refuse it on",
+    )
+    verb.add_argument("state", choices=ON_OFF)
+    verb.set_defaults(act=_table_use)
     args = parser.parse_args(arguments(argv))
     resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with HPE4418B.at(resource) as meter:
