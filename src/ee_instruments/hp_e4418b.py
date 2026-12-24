@@ -44,9 +44,12 @@ dependent offset table on, a channel or display offset or a duty cycle on.
 They change none of these.  A preset sets both factors to 100% and turns the
 offsets and the duty cycle off, and leaves the tables as they are (11-28).
 
-With a sensor table on, the meter takes a cal factor and a reference cal
-factor, though the guide has it refuse one (-221, 9-28).  Turning the table
-off sets both to 100%: set the reference cal factor after, then calibrate.
+Turning a sensor table on sets the cal factor and the reference cal factor
+to the table's, over any set before.  With one on the meter takes either
+from `set_cal_factor()` and `set_reference_cal_factor()` too, in place of
+the table's, though the guide has it refuse (-221, 9-28).  Turning the table
+off sets the reference cal factor to 100%, and the cal factor stays what it
+was: set both after, then calibrate.
 
 The meter holds 20 sensor calibration tables of up to 80 points, under names
 that `rename_table()` changes, and none can be added (1-33).  With one
@@ -59,8 +62,9 @@ them the meter holds the end point's (1-39), where `cf_at()` raises.
 Ten frequency dependent offset tables are in the same memory, for what is
 before the sensor; with one selected and on the meter corrects readings by
 it as well as by the sensor's (1-40).  Its offsets are factors in %, 1 to
-150, not dB (1-43), taken at the frequency set as cal factors are:
-`table_offset_percent()`.
+150, not dB (1-43): what is before the sensor passes, 10% for a 10 dB pad,
+which raises a reading by 10 dB.  They are taken at the frequency set as cal
+factors are: `table_offset_percent()`.
 
 The catalog does not say which kind a table is.  `read_table()` knows a
 sensor table by its one factor more than its frequencies, the reference cal
@@ -71,14 +75,10 @@ table before it writes one, so that one cut short holds no factors, not a
 mixture.
 
 The channel offset is one correction for every frequency, in dB, -100 to
-100: `set_channel_gain_dB()`, the gain of what is before the sensor, a loss
-below zero.  Setting it turns it on (9-26).  The meter's LOSS2 is the same
-setting with its sign changed, and is not used here.
-
-Which way an offset moves a reading, the guide does not settle.  By its text
-the meter compensates for the gain or the loss (1-51, 9-26, 9-33): a gain of
--10 dB would raise a reading by 10 dB.  By its example it lowers it by 10 dB
-(1-52).  Of an offset table it says neither.  Try it on POWER REF first.
+100, added to each reading: `set_channel_gain_dB()`, 10 for a 10 dB pad
+before the sensor, which raises a reading by 10 dB.  Setting it turns it on
+(9-26).  The meter's LOSS2 is the same setting with its sign changed, and is
+not used here.
 
 The command's `table-load`, `offset-table-load`, `table-restore` and
 `table-clear` first save what the table holds to a file
@@ -656,9 +656,10 @@ class HPE4418B(ScpiInstrument):
 
     def set_sensor_table_on(self, on: bool) -> None:
         """Whether the meter corrects readings, and calibrates, by the
-        selected table.  Turning it off sets the cal factor and the
-        reference cal factor to 100%.  Raises ScpiError if none is
-        selected."""
+        selected table.  Turning it on sets the cal factor and the reference
+        cal factor to the table's; turning it off sets the reference cal
+        factor to 100% and leaves the cal factor as it was.  Raises
+        ScpiError if none is selected."""
         self.set(SENSOR_TABLE_ON.command(on))
 
     def sensor_table_on(self) -> bool:
@@ -666,7 +667,8 @@ class HPE4418B(ScpiInstrument):
 
     def select_offset_table(self, name: str) -> None:
         """The offset table used when set_offset_table_on(True), at once if
-        one is on already.  Raises as select_sensor_table() does."""
+        one is on already.  Raises ScpiError if there is none of that name;
+        an empty one is taken."""
         check_table_name(name)
         self.set(OFFSET_TABLE.command(name))
 
@@ -682,15 +684,14 @@ class HPE4418B(ScpiInstrument):
         return self.get(OFFSET_TABLE_ON)
 
     def table_offset_percent(self) -> float:
-        """The offset in use, the table's at the frequency set.  Taken to be
-        in the table's unit; the guide does not say (9-31)."""
+        """The offset in use, the table's at the frequency set, %."""
         return self.get(TABLE_OFFSET)
 
     # The channel offset.
 
     def set_channel_gain_dB(self, gain_dB: float) -> None:
-        """The gain of what is before the sensor, below zero for a loss.
-        Setting it turns the channel offset on."""
+        """What is added to each reading, dB: 10 for a 10 dB pad before the
+        sensor.  Setting it turns the channel offset on."""
         check_range("channel gain", gain_dB, CHANNEL_GAIN_RANGE_DB, unit="dB")
         self.set(CHANNEL_GAIN.command(gain_dB))
 
@@ -1123,8 +1124,9 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_table_select)
     verb = verbs.add_parser(
         "table-use",
-        help="have the meter correct by the selected table, or not, which sets both"
-        " cal factors to 100%%; measure_power, cal_rf_sensor and the flatness"
+        help="have the meter correct by the selected table, or not; off leaves the"
+        " cal factor as it was and sets the reference cal factor to 100%%: set"
+        " both again.  measure_power, cal_rf_sensor and the flatness"
         " measurement refuse it on",
     )
     verb.add_argument("state", choices=ON_OFF)
@@ -1144,7 +1146,9 @@ def main(argv: list[str] | None = None) -> int:
         "file",
         type=Path,
         metavar="FILE",
-        help=f"CSV with {', '.join(OFFSET_COLUMNS)}: factors of 1 to 150%%, not dB",
+        help=f"CSV with {', '.join(OFFSET_COLUMNS)}: what the pad or the cable"
+        " passes, 1 to 150%%,"
+        " not dB: 10 for a 10 dB pad",
     )
     verb.add_argument(
         "name",
@@ -1167,12 +1171,11 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_offset_table_use)
     verb = verbs.add_parser(
         "channel-gain",
-        help="set the gain of what is before the sensor, one for every frequency,"
-        " and turn its correction on; the guide contradicts itself on which way"
-        " it moves a reading",
+        help="add DB to each reading, at every frequency: 10 for a 10 dB pad before"
+        " the sensor",
     )
     verb.add_argument(
-        "gain", type=float, metavar="DB", help="-100 to 100; a loss is below zero"
+        "gain", type=float, metavar="DB", help="-100 to 100; setting it turns it on"
     )
     verb.set_defaults(act=_channel_gain)
     verb = verbs.add_parser(

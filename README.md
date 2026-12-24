@@ -1097,27 +1097,27 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   tables), `table-print NAME`, `table-save NAME FILE`, `table-load SENSOR
   NAME` (a sensor file's label, REF CF and points), `table-restore FILE
   [--name NAME]`, `table-rename NAME NEW` (up to 12 letters, digits and
-  underscores), `table-select NAME` and `table-use on|off` (off sets both
-  cal factors to 100%: set the reference cal factor again, and calibrate).
-  `table-load` and `table-restore` save what the table held first, in
-  cal_backups/ (or `--out-dir DIR`), and write nothing if they cannot; so
-  does `table-clear NAME`, which empties a table. With a table on, the meter
-  corrects readings by it at `frequency`'s, linear between its points as
-  measure_power is, but holding the end point's outside them, where
-  measure_power refuses; and it calibrates by the table's reference cal
-  factor. measure_power, cal_rf_sensor and the flatness measurement refuse a
-  meter with one on.
+  underscores), `table-select NAME` and `table-use on|off` (off sets the
+  reference cal factor to 100% and leaves the cal factor as it was: set both
+  again, and calibrate). `table-load` and `table-restore` save what the
+  table held first, in cal_backups/ (or `--out-dir DIR`), and write nothing
+  if they cannot; so does `table-clear NAME`, which empties a table. With a
+  table on, the meter corrects readings by it at `frequency`'s, linear
+  between its points as measure_power is, but holding the end point's
+  outside them, where measure_power refuses; and it calibrates by the
+  table's reference cal factor. measure_power, cal_rf_sensor and the
+  flatness measurement refuse a meter with one on.
   CUSTOM_0 to CUSTOM_9 are shipped empty:
   `uv run hp_e4418b table-load rf_sensors/sensors/8482A_SN2652A12432.toml CUSTOM_0`.
   Offsets, for what is before the sensor: `offset-table-load FILE NAME`
-  writes a CSV file (`frequency_hz,percent`: factors of 1 to 150%, not dB)
-  to a frequency dependent offset table (CUSTOM_A to CUSTOM_J), saving what
-  it held; `offset-table-select NAME` and `offset-table-use on|off`;
-  `table-print`, `table-save`, `table-restore` and `table-rename` take it
-  too.  `channel-gain DB` is one offset for every frequency, -100 to 100 dB,
-  a loss below zero, and turns itself on; `channel-gain-use on|off`.  Which
-  way either moves a reading the guide does not settle: try it on POWER REF.
-  The commands that refuse a sensor table on refuse these too.
+  writes a CSV file (`frequency_hz,percent`: what the pad or the cable
+  passes, 1 to 150%, not dB, so 10 for a 10 dB pad) to a frequency dependent
+  offset table (CUSTOM_A to CUSTOM_J), saving what it held;
+  `offset-table-select NAME` and `offset-table-use on|off`; `table-print`,
+  `table-save`, `table-restore` and `table-rename` take it too.
+  `channel-gain DB` adds one number to each reading at every frequency, -100
+  to 100 dB, 10 for a 10 dB pad, and turns itself on; `channel-gain-use
+  on|off`. The commands that refuse a sensor table on refuse these too.
   To calibrate:
   `uv run hp_e4418b reference-cal-factor 98`, then `uv run hp_e4418b zero`
   and `uv run hp_e4418b calibrate`
