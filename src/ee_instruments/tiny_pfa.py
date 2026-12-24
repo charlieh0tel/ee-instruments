@@ -80,7 +80,7 @@ DEFAULT_OUT_DIR = Path("logs")
 DEFAULT_STEP_WINDOW_S = 100.0
 
 
-class TinyPfaError(Exception):
+class TinyPfaError(RuntimeError):
     """The tinyPFA refused a command, or did not answer."""
 
 
