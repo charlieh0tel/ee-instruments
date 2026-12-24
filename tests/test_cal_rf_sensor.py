@@ -9,6 +9,8 @@ from typing import ClassVar, Self
 import pytest
 import pyvisa
 from fake_hp_436a import FakeMeter
+from fake_hp_e4418b import FakeE4418B
+from fake_scpi import FakeManager
 from fake_signal_generator import FakeGenerator
 
 from ee_instruments import cal_rf_sensor, csv_comments, hp_436a
@@ -41,7 +43,13 @@ MEASUREMENTS = Path(__file__).parent.parent / "rf_sensors" / "runs"
 def test_a_run_record_is_toml() -> None:
     sensor = load_sensor(SENSORS / "8484A_SN2237A11252.toml")
     record = _run_record(
-        sensor, "8484A_SN2237A11252", "rssmb100a", [-55.0, -45.0], -30.15, 'a "note"'
+        sensor,
+        "8484A_SN2237A11252",
+        "rssmb100a",
+        "hp436a",
+        [-55.0, -45.0],
+        -30.15,
+        'a "note"',
     )
     parsed = tomllib.loads(toml_text(record))
     assert parsed == record
@@ -64,8 +72,10 @@ def test_main_runs_the_sensor_file(
         notes: str,
         out_dir: Path,
         *,
+        meter: str,
         settings: Config,
     ) -> int:
+        assert meter == "hp436a"
         calls.append((sensor, name, siggen, notes, out_dir, settings))
         return 0
 
@@ -426,3 +436,47 @@ class SteppedLowTop(LowTopGenerator):
 def test_a_plan_checks_the_steps_and_the_specified_maximum_together() -> None:
     sensor = a_sensor(levels_dBm=[-20.0, -0.25, 0.3, -0.3])
     assert _plan(sensor, SteppedLowTop())[0] == [-20.0, -0.3]
+
+
+def test_a_run_on_an_e4418b_switches_power_ref_itself_and_names_the_meter(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site_settings: Config
+) -> None:
+    generator, prompts = FakeGenerator(), list[str]()
+    # POWER REF, then two points at one level, each read twice to settle.
+    resource = FakeE4418B("0.01", "0.01", "-20", "-20", "-20.2", "-20.2")
+    manager = FakeManager(resource)
+
+    def prompted(prompt: str) -> str:
+        prompts.append(prompt)
+        return ""
+
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr("builtins.input", prompted)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    monkeypatch.setattr(cal_rf_sensor, "generator", lambda name, settings: generator)
+    cal_rf_sensor.run(
+        a_sensor(levels_dBm=[-20.0]),
+        "8482A_SN1",
+        "hp8663a",
+        "direct",
+        tmp_path,
+        meter="hpe4418b",
+        settings=site_settings,
+    )
+    assert prompts == [
+        "Sensor on POWER REF; press Enter to zero and read it.",
+        "Sensor on the generator; press Enter to measure.",
+    ]
+    of_note = ("OUTP:ROSC", "CAL1:ZERO", "READ1?")
+    assert [m for m in resource.written if m.startswith(of_note)] == [
+        "OUTP:ROSC OFF",
+        "CAL1:ZERO:AUTO ONCE",
+        "OUTP:ROSC ON",
+        *["READ1?"] * 2,
+        "OUTP:ROSC OFF",
+        "CAL1:ZERO:AUTO ONCE",
+        *["READ1?"] * 4,
+    ]
+    (record_path,) = tmp_path.glob("*.toml")
+    with record_path.open("rb") as file:
+        assert tomllib.load(file)["meter"] == "hpe4418b"

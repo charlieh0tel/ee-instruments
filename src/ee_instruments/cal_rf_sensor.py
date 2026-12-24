@@ -1,7 +1,7 @@
-"""Calibrate an RF power sensor on a 436A against a signal generator.
+"""Calibrate an RF power sensor on a power meter against a signal generator.
 
     cal_rf_sensor --sensor rf_sensors/sensors/<model>_SN<serial>.toml --siggen NAME
-        [--notes TEXT] [--config FILE]
+        [--meter-model hp436a|hpe4418b] [--notes TEXT] [--config FILE]
 
 Writes the readings to `sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` in
 rf_sensors/runs (or --out-dir), and the run's settings (the levels it sets
@@ -15,8 +15,12 @@ the sensor's range (one outside it is an error), and the levels and
 frequencies the generator cannot make (outside its range, or a level
 between its steps) are listed and left out.
 
-The generator and the 436A are at their resources in the site's settings
+The generator and the meter are at their resources in the site's settings
 (ee_instruments.config, or --config).
+
+On an E4418B, POWER REF is turned on and off here, not by hand; one that
+corrects its readings is refused, nothing in it changed
+(`HPE4418B.check_uncorrected()`).
 """
 
 import argparse
@@ -28,10 +32,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TextIO
 
-from ee_instruments import cli, csv_comments, hp_436a, provenance
+from ee_instruments import cli, csv_comments, power_meters, provenance
 from ee_instruments.config import Config
 from ee_instruments.generators import GENERATORS, generator
-from ee_instruments.power_meter import InvalidReading, PowerMeter
+from ee_instruments.power_meter import InvalidReading, PowerMeter, ReferenceSwitch
 from ee_instruments.rf_sensor import (
     POWER_REF_DBM,
     RF_SENSORS,
@@ -47,8 +51,6 @@ from ee_instruments.rf_sensor import (
 )
 from ee_instruments.signal_generator import SignalGenerator
 
-# The power meter, as a run's settings name it.
-METER = "hp436a"
 # The columns of a run's CSV.
 COLUMNS = ("hz", "cf", "power_level_dBm", "measured_dBm", "corrected_measured_dBm")
 # How long the generator is given at a new frequency before a reading.
@@ -123,23 +125,38 @@ def _row_writer(file: TextIO) -> Callable[[Row], None]:
 
 
 def _read_reference(pm: PowerMeter, sensor_info: SensorInfo) -> float:
-    """Read POWER REF once, to record how CAL ADJ was left."""
+    """Read POWER REF once, to record how the meter's gain was left.  POWER
+    REF is turned on and off by the meter where it can be, else by hand."""
+    switch = pm if isinstance(pm, ReferenceSwitch) else None
     pad = (
         f" through the {sensor_info.reference_pad_dB:g} dB pad"
         if sensor_info.reference_pad_dB
         else ""
     )
-    input(f"Sensor on POWER REF{pad}, POWER REF off; press Enter to zero.")
-    pm.zero_meter()
-    input("POWER REF on; press Enter to read it.")
+    if switch is None:
+        input(f"Sensor on POWER REF{pad}, POWER REF off; press Enter to zero.")
+        pm.zero_meter()
+        input("POWER REF on; press Enter to read it.")
+    else:
+        input(f"Sensor on POWER REF{pad}; press Enter to zero and read it.")
+        switch.set_reference_output(False)
+        pm.zero_meter()
+        switch.set_reference_output(True)
     reading_dBm = pm.read_with_settling_dBm()
     expected_dBm = expected_reference_dBm(sensor_info)
     expected = "unknown" if expected_dBm is None else f"{expected_dBm:.2f} dBm"
     print(f"POWER REF: {reading_dBm:.2f} dBm, expected {expected}")
     tolerance_dB = reference_tolerance_dB(sensor_info)
-    if warning := reference_warning(reading_dBm, expected_dBm, tolerance_dB):
+    warning = reference_warning(
+        reading_dBm, expected_dBm, tolerance_dB, adjustment=pm.REFERENCE_ADJUSTMENT
+    )
+    if warning:
         print(f"warning: {warning}", file=sys.stderr)
-    input("POWER REF off, sensor on the generator; press Enter to measure.")
+    if switch is None:
+        input("POWER REF off, sensor on the generator; press Enter to measure.")
+    else:
+        switch.set_reference_output(False)
+        input("Sensor on the generator; press Enter to measure.")
     return reading_dBm
 
 
@@ -161,6 +178,7 @@ def _run_record(
     sensor_info: SensorInfo,
     sensor_name: str,
     siggen_name: str,
+    meter_name: str,
     levels_dBm: list[float],
     reference_dBm: float,
     notes: str,
@@ -173,7 +191,7 @@ def _run_record(
         "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "sensor": sensor_name,
         "generator": siggen_name,
-        "meter": METER,
+        "meter": meter_name,
         "levels_dBm": levels_dBm,
         "reference_dBm": reference_dBm,
     }
@@ -236,6 +254,7 @@ def run(
     notes: str,
     out_dir: Path,
     *,
+    meter: str = power_meters.DEFAULT_METER,
     settings: Config,
 ) -> int:
     yyyymmdd = datetime.datetime.now().astimezone().strftime("%Y%m%d")
@@ -246,14 +265,14 @@ def run(
         raise FileExistsError(f"not written over: {', '.join(there)}")
     siggy = generator(siggy_name, settings)
     levels_dBm, points = _plan(sensor_info, siggy)
-    power_meter_resource = settings.resource(hp_436a.CONFIG_SECTION)
+    resource = settings.resource(power_meters.SECTIONS[meter])
 
     with siggy as siggen:
         try:
             siggen.reset()
             siggen.system_preset()
             siggen.set_output(False)
-            with hp_436a.HP436A.at(power_meter_resource) as pm:
+            with power_meters.power_meter(meter, resource) as pm:
                 pm.check_uncorrected()
                 pm.set_dBm()
                 reference_dBm = _read_reference(pm, sensor_info)
@@ -261,6 +280,7 @@ def run(
                     sensor_info,
                     sensor_name,
                     siggy_name,
+                    meter,
                     levels_dBm,
                     reference_dBm,
                     notes,
@@ -291,6 +311,7 @@ def main(argv: list[str] | None = None) -> int:
         help="the sensor's file, in rf_sensors/sensors/",
     )
     p.add_argument("--siggen", choices=GENERATORS, required=True, help="the generator")
+    power_meters.add_meter_model_argument(p)
     cli.add_config_argument(p)
     p.add_argument(
         "--notes",
@@ -315,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
         args.siggen,
         args.notes,
         args.out_dir,
+        meter=args.meter_model,
         settings=Config.load(args.config),
     )
 

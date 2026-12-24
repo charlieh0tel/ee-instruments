@@ -71,6 +71,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import IntFlag, StrEnum
+from typing import ClassVar
 
 import pyvisa
 
@@ -195,6 +196,8 @@ class InvalidReading(ScpiError, power_meter.InvalidReading):
 
 
 class HPE4418B(ScpiInstrument):
+    REFERENCE_ADJUSTMENT: ClassVar[str] = "the reference cal factor, and calibrate"
+
     def close(self) -> None:
         """Return the meter to its front panel, which starts free run, and
         close.  A meter that cannot be returned is logged."""

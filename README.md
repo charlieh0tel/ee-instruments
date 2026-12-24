@@ -191,6 +191,8 @@ to check is in `docs/testing/<module>.md`.
 - **phase_noise_file** -- a phase noise measurement as a JSON file
 - **power_meter** -- `PowerMeter`, what the sensor calibration,
   measure_power and hp_8560e_flatness use of a power meter
+- **power_meters** -- the bench's power meters by name (`hp436a`,
+  `hpe4418b`), as `--meter-model` takes them
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI;
   command `rs_smb100a`
 - **sampled** -- what the sampling instruments share: an array of
@@ -938,7 +940,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     `uv run hp_8560e plot-danl noise_floors/8560E_SN3517A01898_20261214_danl.json danl.png`
   - `measure-flatness --siggen NAME --sensor FILE` reads the
     configuration memory, measures the flatness at the 8560E's 88
-    frequencies (2 MHz to 2.89 GHz) against a 436A through a power
+    frequencies (2 MHz to 2.89 GHz) against a 436A or an E4418B
+    (`--meter-model hpe4418b`) that corrects nothing itself, through a power
     splitter (`--splitter DB` or `--splitter-table FILE`, the analyzer
     arm less the meter arm) with the display at 1 dB a division, so the
     level at the input has to be within 10 dB below `--reference-level`,
@@ -976,7 +979,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     `uv run hp_8560e report-flatness cal_backups/8560E_SN3517A01898_20261222_flatness_table.csv`
   - `measure-splitter-arm FILE --siggen NAME --sensor FILE` is one pass
     for a splitter table: it steps the generator over the same 88
-    frequencies and writes the level the sensor on a 436A reads,
+    frequencies and writes the level the sensor on the meter
+    (`--meter-model`, as for `measure-flatness`) reads,
     corrected by its cal factor, to `FILE`, over no file.  The analyzer
     is not opened.  A level above the sensor's maximum is refused.  Two
     passes with the same sensor make a table: on the
@@ -1062,12 +1066,15 @@ With normalization on, `peak`, `marker` and `trace` give dB.
 
 ### RF power sensors
 
-- **cal_rf_sensor** -- calibrates a sensor on the 436A against a
+- **cal_rf_sensor** -- calibrates a sensor on a power meter
+  (`--meter-model`: `hp436a`, the default, or `hpe4418b`) against a
   generator, and writes the readings (CSV) and the run's settings (TOML)
   to `rf_sensors/runs/`, named by the sensor, generator and day; it
   refuses to run if either file is there, a level is outside the
   sensor's range, or POWER REF less the sensor's `reference_pad_dB` is
-  above its `max_dBm`.  Set CAL ADJ first, as the sensor's label says.
+  above its `max_dBm`.  Set the 436A's CAL ADJ first, as the sensor's
+  label says; calibrate an E4418B first, its reference cal factor the
+  label's REF CF.  An E4418B that corrects its readings itself is refused.
   Not run since the 436A and 8662A drivers moved to pyvisa:
   `uv run cal_rf_sensor --sensor rf_sensors/sensors/<file>.toml --siggen NAME`
 - **hp_e4418b** -- an HP E4418B power meter with an 8480 series sensor
@@ -1083,9 +1090,11 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   exits 1.  Closing returns the meter to its front panel, in free run:
   `uv run hp_e4418b reference-cal-factor 98`, then `uv run hp_e4418b zero`
   and `uv run hp_e4418b calibrate`
-- **measure_power** -- measures a signal with the 436A and a sensor,
-  corrected by the sensor's cal factor at the signal's frequency.  Set
-  CAL ADJ first.  It warns of a cal factor that is suspect, not fully
+- **measure_power** -- measures a signal with a power meter
+  (`--meter-model`, as for cal_rf_sensor) and a sensor, corrected by the
+  sensor's cal factor at the signal's frequency.  Set CAL ADJ, or
+  calibrate the E4418B, first; one that corrects its readings itself is
+  refused.  It warns of a cal factor that is suspect, not fully
   legible or without a verdict in the sensor's check file (`--strict`
   refuses it) and of a reading outside the sensor's range, and exits 1
   if the meter marks a reading not valid:

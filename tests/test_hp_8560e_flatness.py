@@ -9,11 +9,12 @@ import pytest
 import pyvisa
 from fake_hp_436a import FakeMeter
 from fake_hp_8560e import RESOURCE, Fake8560E
+from fake_hp_e4418b import FakeE4418B
 from fake_scpi import FakeManager
 from fake_signal_generator import FakeGenerator
 
-from ee_instruments import csv_comments, generators, hp_436a, hp_8560e
-from ee_instruments.config import ConfigError
+from ee_instruments import csv_comments, generators, hp_436a, hp_8560e, hp_e4418b
+from ee_instruments.config import Config, ConfigError
 from ee_instruments.hp_8560e import HP8560E
 from ee_instruments.hp_8560e_flatness import (
     ARM_COLUMNS,
@@ -56,6 +57,7 @@ from ee_instruments.hp_8560e_flatness import (
     table_csv,
     verify,
 )
+from ee_instruments.power_meter import CorrectionOn
 from ee_instruments.rf_sensor import CalPoint, SensorInfo, corrected_dBm
 
 # The commands' instruments are at the example settings' resources.
@@ -1401,3 +1403,43 @@ def test_cli_reduce_splitter_writes_over_nothing(tmp_path: Path) -> None:
             ["reduce-splitter", str(meter_arm), str(analyzer_arm), str(meter_arm)]
         )
     assert meter_arm.read_text() == kept
+
+
+class Correcting(Meter):
+    """A meter that corrects its own readings."""
+
+    def check_uncorrected(self) -> None:
+        raise CorrectionOn("the meter corrects")
+
+
+def test_a_meter_that_corrects_is_refused_before_anything_is_sent() -> None:
+    resource = Swept8560E()
+    analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
+    sent = len(resource.written)
+    generator = Generator()
+    with pytest.raises(CorrectionOn):
+        measure(analyzer, generator, Correcting(), sensor=FLAT_SENSOR)
+    with pytest.raises(CorrectionOn):
+        measure_arm(generator, Correcting(), sensor=FLAT_SENSOR)
+    assert len(resource.written) == sent
+    assert generator.calls == []
+
+
+def test_cli_measure_splitter_arm_reads_an_e4418b(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site_settings: Config
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    meter = FakeE4418B(*[str(LEVEL_DBM)] * (2 * len(FREQUENCIES_HZ)))
+    manager = FakeManager(meter)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    monkeypatch.setattr(generators, "generator", lambda name, settings: Generator())
+    out = tmp_path / "arm.csv"
+    argv = ["measure-splitter-arm", str(out), "--siggen", "rssmb100a"]
+    argv += ["--sensor", str(sensor), "--meter-model", "hpe4418b"]
+    assert hp_8560e.main(argv) == 0
+    assert parse_arm(out.read_text()) == [(hz, LEVEL_DBM) for hz in FREQUENCIES_HZ]
+    assert [name for name, _ in manager.opened] == [
+        site_settings.resource(hp_e4418b.CONFIG_SECTION)
+    ]

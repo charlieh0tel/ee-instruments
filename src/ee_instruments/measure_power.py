@@ -1,10 +1,14 @@
-"""Measure RF power with a 436A, corrected by the sensor's cal factor.
+"""Measure RF power with a power meter, corrected by the sensor's cal factor.
 
     measure_power --sensor rf_sensors/sensors/<model>_SN<serial>.toml --mhz F
-        [--resource RESOURCE] [--readings N] [--zero] [--strict]
+        [--meter-model hp436a|hpe4418b] [--resource RESOURCE] [--readings N]
+        [--zero] [--strict]
 
-Set CAL ADJ first, as the sensor's label says.  The meter reads with its cal
-factor at 100% (its remote interface can set no other), and each reading is
+Set a 436A's CAL ADJ first, as the sensor's label says; calibrate an E4418B
+first, its reference cal factor at the label's REF CF (hp_e4418b).  The
+meter reads with its cal factor at 100% (a 436A's remote interface can set
+no other), and an E4418B that corrects its readings is refused, nothing in
+it changed (`HPE4418B.check_uncorrected()`).  Each reading is
 corrected by the cal factor at F, linear between the label's points.  Warns
 when that cal factor comes from a point whose CF% was not fully legible,
 that check_sensors found suspect or that it has no verdict on (no check file
@@ -18,9 +22,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from ee_instruments import cli, hp_436a
+from ee_instruments import cli, power_meters
 from ee_instruments.check_sensors import SUSPECT, check_path, load_checks
-from ee_instruments.cli import add_resource_argument
 from ee_instruments.power_meter import InvalidReading
 from ee_instruments.rf_sensor import (
     CalPoint,
@@ -58,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--mhz", type=float, required=True, help="the signal's frequency")
     cli.add_config_argument(p)
-    add_resource_argument(p, "--resource", section=hp_436a.CONFIG_SECTION)
+    power_meters.add_meter_arguments(p, "--resource")
     p.add_argument("--readings", type=int, default=1)
     p.add_argument("--zero", action="store_true", help="zero first, with the RF off")
     p.add_argument(
@@ -107,8 +110,8 @@ def main(argv: list[str] | None = None) -> int:
     for problem in problems:
         print(f"warning: {problem}", file=sys.stderr)
 
-    resource = cli.resource(args.resource, args, section=hp_436a.CONFIG_SECTION)
-    with hp_436a.HP436A.at(resource) as pm:
+    resource = power_meters.resource(args.resource, args)
+    with power_meters.power_meter(args.meter_model, resource) as pm:
         pm.check_uncorrected()
         pm.set_dBm()
         if args.zero:

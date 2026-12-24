@@ -107,7 +107,8 @@ that run's points against it (`noise_floor.flag()`).
 `measure-flatness` reads the configuration memory, as `dump-cal` does, and
 writes it, then measures the flatness (`hp_8560e_flatness.measure()`): a
 generator of `generators` (`--siggen`) into a power splitter, one arm to a
-power sensor on a 436A, the other to the analyzer's input.  It writes the
+power sensor on a meter of `power_meters` (`--meter-model`), the other to
+the analyzer's input.  It writes the
 readings, the table, a new image with the 8560E's flatness entries
 corrected, and the image's diff, in cal_backups/ unless told
 (`--out-dir`), named as a backup there:
@@ -135,7 +136,7 @@ plot extra and opens no analyzer.
 `measure-splitter-arm FILE` is one pass for the splitter's table
 (`hp_8560e_flatness.measure_arm()`): the generator stepped over the
 flatness frequencies and the level a sensor on one arm reads, written to
-`FILE`, never over a file there; it opens the generator and the 436A,
+`FILE`, never over a file there; it opens the generator and the meter,
 and no analyzer.  `reduce-splitter METER_ARM ANALYZER_ARM TABLE` writes
 the table `--splitter-table` reads, the analyzer's arm less the meter's,
 from a pass on each, never over a file there; it refuses passes not at
@@ -334,7 +335,6 @@ from ee_instruments import (
     danl,
     danl_file,
     generators,
-    hp_436a,
     hp_8560e_flatness,
     hp_8560e_flatness_report,
     memory_dump,
@@ -342,6 +342,7 @@ from ee_instruments import (
     noise_floor_file,
     phase_noise,
     phase_noise_file,
+    power_meters,
     provenance,
     spectrum_analyzer_cli,
 )
@@ -2908,10 +2909,10 @@ def _checkflatness(args: argparse.Namespace) -> None:
 
 
 def _find_source(args: argparse.Namespace) -> None:
-    """Make the generator `--siggen` names and find the 436A's resource,
+    """Make the generator `--siggen` names and the meter's resource,
     into `args`; a generator or meter the settings lack is refused."""
     args.generator = generators.generator(args.siggen, Config.load(args.config))
-    args.meter = cli.resource(args.meter, args, section=hp_436a.CONFIG_SECTION)
+    args.meter = power_meters.resource(args.meter, args)
 
 
 def _print_reading(reading: hp_8560e_flatness.Reading) -> None:
@@ -2953,7 +2954,7 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
         )
     with (
         args.generator as generator,
-        hp_436a.HP436A.at(args.meter) as meter,
+        power_meters.power_meter(args.meter_model, args.meter) as meter,
     ):
         readings = hp_8560e_flatness.measure(
             analyzer,
@@ -3067,7 +3068,7 @@ def _measuresplitterarm(args: argparse.Namespace) -> None:
     )
     with (
         args.generator as generator,
-        hp_436a.HP436A.at(args.meter) as meter,
+        power_meters.power_meter(args.meter_model, args.meter) as meter,
     ):
         readings = hp_8560e_flatness.measure_arm(
             generator,
@@ -3108,14 +3109,12 @@ def _reducesplitter(args: argparse.Namespace) -> None:
 
 
 def _source_arguments(verb: argparse.ArgumentParser) -> None:
-    """The generator, its level and the 436A, of a verb that steps the
+    """The generator, its level and the power meter, of a verb that steps the
     generator over the flatness frequencies."""
     verb.add_argument(
         "--siggen", choices=generators.GENERATORS, required=True, help="the source"
     )
-    add_resource_argument(
-        verb, "--meter", section=hp_436a.CONFIG_SECTION, whose="the 436A"
-    )
+    power_meters.add_meter_arguments(verb, "--meter")
     verb.add_argument(
         "--power",
         type=float,

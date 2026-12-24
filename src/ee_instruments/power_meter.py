@@ -7,7 +7,7 @@ cal factor applied: the callers correct by the sensor's own
 twice.  `check_uncorrected()` raises `CorrectionOn` on one that does.
 """
 
-from typing import Protocol, Self
+from typing import ClassVar, Protocol, Self, runtime_checkable
 
 
 class NoReading(RuntimeError):
@@ -25,6 +25,9 @@ class CorrectionOn(RuntimeError):
 
 class PowerMeter(Protocol):
     """A power meter with one sensor, open in a `with`."""
+
+    # What sets the meter's gain on POWER REF by the label's REF CF.
+    REFERENCE_ADJUSTMENT: ClassVar[str]
 
     def __enter__(self) -> Self: ...
 
@@ -44,3 +47,10 @@ class PowerMeter(Protocol):
         """A settled reading, in dBm whatever set_dBm() left.  Raises
         TimeoutError if none settles in time, NoReading or
         InvalidReading."""
+
+
+@runtime_checkable
+class ReferenceSwitch(Protocol):
+    """A meter whose POWER REF output is turned on and off remotely."""
+
+    def set_reference_output(self, on: bool) -> None: ...
