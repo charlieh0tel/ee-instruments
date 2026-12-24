@@ -8,7 +8,8 @@ has, defined once, here (issue #301).
 `add_verbs()` adds them to a command's verbs.  Each opens the meter by the
 command's opener and acts on it as a `Dmm`.  A model with settings of its
 own gives `add_verbs()` its `status`, which prints them after
-`print_status()`'s.
+`print_status()`'s; one with a function that is not a `Function` prints
+that function itself, then `print_common()`'s.
 
 `configure` selects FUNCTION (`FUNCTIONS`) and sets its range, in the
 function's units (left out, auto range), its integration time in
@@ -75,8 +76,8 @@ def _read(meter: Dmm, args: argparse.Namespace) -> None:
         print(repr(value))
 
 
-def print_status(meter: Dmm, args: argparse.Namespace) -> None:
-    """What `status` prints of any meter."""
+def print_function(meter: Dmm) -> None:
+    """The function selected and its settings."""
     function = meter.function()
     print(f"function: {function.name.lower()}")
     if function in COUNTED:
@@ -86,6 +87,11 @@ def print_status(meter: Dmm, args: argparse.Namespace) -> None:
         print(f"auto range: {'on' if meter.auto_range(function) else 'off'}")
     if function in meter.NPLC_FUNCTIONS:
         print(f"nplc: {meter.nplc(function):g}")
+
+
+def print_common(meter: Dmm) -> None:
+    """What the meter has whatever its function: autozero, the input
+    terminals and the triggering."""
     print(f"autozero: {'on' if meter.autozero() else 'off'}")
     print(f"terminals: {meter.terminals().name.lower()}")
     trigger = meter.trigger_state()
@@ -94,6 +100,12 @@ def print_status(meter: Dmm, args: argparse.Namespace) -> None:
     print(f"samples: {trigger.samples}")
     print(f"auto delay: {'on' if trigger.auto_delay else 'off'}")
     print(f"trigger delay: {trigger.delay_s:g} s")
+
+
+def print_status(meter: Dmm, args: argparse.Namespace) -> None:
+    """What `status` prints of any meter."""
+    print_function(meter)
+    print_common(meter)
 
 
 def _runner(
