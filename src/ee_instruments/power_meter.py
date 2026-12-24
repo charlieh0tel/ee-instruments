@@ -2,8 +2,8 @@
 
 `PowerMeter` is what the sensor calibration, `measure_power` and the
 8560E's flatness measurement use of one.  Readings are in dBm, as the meter
-gives them; `corrections()` says what it corrected them by, and who corrects
-is decided in `meter_correction`.
+gives them; `corrections()` says what it corrects them by, and
+`meter_correction.uncorrected()` has it not.
 """
 
 from dataclasses import dataclass
@@ -88,6 +88,29 @@ class PowerMeter(Protocol):
         """A settled reading, in dBm whatever set_dBm() left.  Raises
         TimeoutError if none settles in time, NoReading or
         InvalidReading."""
+
+
+@runtime_checkable
+class CalFactorMeter(Protocol):
+    """A meter whose cal factors, and the sensor calibration table they can
+    be from, are set remotely.  Cal factors are in %."""
+
+    def cal_factor(self) -> float: ...
+
+    def set_cal_factor(self, percent: float) -> None: ...
+
+    def reference_cal_factor(self) -> float: ...
+
+    def set_reference_cal_factor(self, percent: float) -> None: ...
+
+    def set_sensor_table_on(self, on: bool) -> None:
+        """Turning a table on sets both cal factors to its own."""
+
+    def clear(self) -> None:
+        """End what the meter is doing and drop what it has to say."""
+
+    def clear_errors(self) -> list[str]:
+        """Drop the errors it holds, and return them."""
 
 
 @runtime_checkable

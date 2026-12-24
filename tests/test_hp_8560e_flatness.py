@@ -1407,10 +1407,10 @@ def test_cli_reduce_splitter_writes_over_nothing(tmp_path: Path) -> None:
 
 
 class Correcting(Meter):
-    """A meter that corrects its own readings."""
+    """A meter with a channel offset on."""
 
     def corrections(self) -> Corrections:
-        return Corrections(cal_factor_percent=98)
+        return Corrections(cal_factor_percent=100, channel_offset_dB=10)
 
 
 def test_a_meter_that_corrects_is_refused_before_anything_is_sent() -> None:

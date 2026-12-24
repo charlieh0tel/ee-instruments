@@ -15,8 +15,7 @@ from ee_instruments.hp_e4418b import (
     InvalidReading,
     Status,
 )
-from ee_instruments.meter_correction import check_uncorrected
-from ee_instruments.power_meter import CorrectionOn, Corrections, NoReading
+from ee_instruments.power_meter import Corrections, NoReading
 from ee_instruments.scpi import ScpiError
 
 # The command's instrument is at the example settings' resource.
@@ -288,11 +287,10 @@ def test_each_correction_is_found_and_none_changed(
 ) -> None:
     resource = FakeE4418B()
     meter = opened(resource)
-    check_uncorrected(meter)
+    assert meter.corrections().described() == []
     resource.answers.update(answers)
     assert meter.corrections() == corrections
-    with pytest.raises(CorrectionOn, match=f"^the meter corrects its readings: {said}"):
-        check_uncorrected(meter)
+    assert meter.corrections().described() == [said]
     assert all(message.endswith("?") for message in resource.written)
 
 

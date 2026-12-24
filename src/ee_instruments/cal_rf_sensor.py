@@ -18,9 +18,11 @@ between its steps) are listed and left out.
 The generator and the meter are at their resources in the site's settings
 (ee_instruments.config, or --config).
 
-On an E4418B, POWER REF is turned on and off here, not by hand; one that
-corrects its readings is refused, nothing in it changed
-(`meter_correction.check_uncorrected()`).
+The meter reads with its cal factor at 100%: a 436A is set to before each
+reading, wherever its dial is, and an E4418B meanwhile, a sensor calibration
+table on or not, its own put back after (`meter_correction.uncorrected()`).
+An E4418B with an offset or a duty cycle on is refused.  On an E4418B, POWER
+REF is turned on and off here, not by hand.
 """
 
 import argparse
@@ -35,7 +37,7 @@ from typing import TextIO
 from ee_instruments import cli, csv_comments, power_meters, provenance
 from ee_instruments.config import Config
 from ee_instruments.generators import GENERATORS, generator
-from ee_instruments.meter_correction import check_uncorrected
+from ee_instruments.meter_correction import uncorrected
 from ee_instruments.power_meter import InvalidReading, PowerMeter, ReferenceSwitch
 from ee_instruments.rf_sensor import (
     POWER_REF_DBM,
@@ -273,8 +275,7 @@ def run(
             siggen.reset()
             siggen.system_preset()
             siggen.set_output(False)
-            with power_meters.power_meter(meter, resource) as pm:
-                check_uncorrected(pm)
+            with power_meters.power_meter(meter, resource) as pm, uncorrected(pm):
                 pm.set_dBm()
                 reference_dBm = _read_reference(pm, sensor_info)
                 record = _run_record(

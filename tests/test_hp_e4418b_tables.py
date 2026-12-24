@@ -16,8 +16,6 @@ from ee_instruments.hp_e4418b import (
     MAX_TABLE_POINTS,
     check_table,
 )
-from ee_instruments.meter_correction import check_uncorrected
-from ee_instruments.power_meter import CorrectionOn
 from ee_instruments.rf_sensor import RF_SENSORS, load_sensor
 from ee_instruments.scpi import ScpiError
 
@@ -213,19 +211,18 @@ def test_a_table_is_selected_and_turned_on_and_off() -> None:
         meter.select_sensor_table("OFFSETS")
     meter.select_sensor_table("HP8482A")
     assert meter.selected_sensor_table() == "HP8482A"
-    check_uncorrected(meter)
+    assert meter.corrections().described() == []
     meter.set_sensor_table_on(True)
-    with pytest.raises(
-        CorrectionOn, match="the sensor calibration table HP8482A is on"
-    ):
-        check_uncorrected(meter)
+    assert meter.corrections().described() == [
+        "the sensor calibration table HP8482A is on",
+        "the cal factor is 97.5%, not 100%",
+    ]
     assert (meter.reference_cal_factor(), meter.cal_factor()) == (98.0, 97.5)
     meter.set_sensor_table_on(False)
     assert (meter.reference_cal_factor(), meter.cal_factor()) == (100.0, 97.5)
-    with pytest.raises(CorrectionOn, match="the cal factor is 97.5%, not 100%"):
-        check_uncorrected(meter)
+    assert meter.corrections().described() == ["the cal factor is 97.5%, not 100%"]
     meter.set_cal_factor(100)
-    check_uncorrected(meter)
+    assert meter.corrections().described() == []
 
 
 def run(monkeypatch: pytest.MonkeyPatch, resource: FakeE4418B, *argv: str) -> None:
@@ -384,14 +381,15 @@ def test_an_offset_table_is_selected_and_turned_on_and_off() -> None:
     meter.select_offset_table("CUSTOM_A")
     meter.select_offset_table("OFFSETS")
     assert meter.selected_offset_table() == "OFFSETS"
-    check_uncorrected(meter)
+    assert meter.corrections().described() == []
     meter.set_offset_table_on(True)
     resource.answers["SENS1:CORR:GAIN4?"] = "+9.90000000E+001"
     assert meter.table_offset_percent() == 99.0
-    with pytest.raises(CorrectionOn, match="offset table OFFSETS is on"):
-        check_uncorrected(meter)
+    assert meter.corrections().described() == [
+        "the frequency dependent offset table OFFSETS is on"
+    ]
     meter.set_offset_table_on(False)
-    check_uncorrected(meter)
+    assert meter.corrections().described() == []
 
 
 def test_setting_the_channel_gain_turns_it_on() -> None:
@@ -399,10 +397,9 @@ def test_setting_the_channel_gain_turns_it_on() -> None:
     assert (meter.channel_gain_dB(), meter.channel_gain_on()) == (0.0, False)
     meter.set_channel_gain_dB(-10.0)
     assert (meter.channel_gain_dB(), meter.channel_gain_on()) == (-10.0, True)
-    with pytest.raises(CorrectionOn, match="a channel offset of .* dB is on"):
-        check_uncorrected(meter)
+    assert meter.corrections().described() == ["a channel offset of -10 dB is on"]
     meter.set_channel_gain_on(False)
-    check_uncorrected(meter)
+    assert meter.corrections().described() == []
 
 
 def test_a_table_is_cleared_but_not_a_saved_state() -> None:
