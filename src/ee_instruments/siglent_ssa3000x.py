@@ -6,6 +6,8 @@
     siglent_ssa3000x ... status
     siglent_ssa3000x ... preset
     siglent_ssa3000x ... sweep|peak|marker|trace ...
+    siglent_ssa3000x ... tracking-generator|power-offset ...
+    siglent_ssa3000x ... store-thru|normalize ...
 
 The command's analyzer is `--resource`, by default the settings'
 (ee_instruments.config, table `siglent_ssa3000x`): its LAN port by VXI-11
@@ -13,7 +15,8 @@ The command's analyzer is `--resource`, by default the settings'
 user manual UG0703P_E02E, 9.2.2, p. 160).  `identify` prints the `*IDN?`
 answer, `errors` the errors of the event status register, `status` the
 settings read back and `preset` resets; the rest are the spectrum
-analyzers' core verbs (spectrum_analyzer_cli).
+analyzers' core verbs, and those of their tracking generators and of
+normalization (spectrum_analyzer_cli).
 
 Commands are from the programming guide, PG0703P_E02B: chapter 3, the
 commands common to all modes, and chapter 4, "Spectrum Analyzer".  Nothing
@@ -76,6 +79,26 @@ for the average type (user manual, 2.3.3.2, p. 45), more precise with the
 sample or the average detector.  Amplitudes are taken to be in the unit
 `:UNIT:POWer?` answers, though the guide gives dBm for each answer.
 
+# The tracking generator
+
+From 4.10, "TG Subsystem" (pp. 85 to 88).  `set_tracking_generator()` is
+`:OUTPut ON` or `OFF`, `set_tracking_generator_level()` `:SOURce:POWer`,
+-20 to 0 dBm, and from -40 on the SSA3075X Plus (data sheet, p. 12), and
+`tracking_generator()` reads both.  `set_tracking_generator_offset()` is
+`:SOURce:CORRection:OFFSet`, -200 to 200 dB.  `store_thru()` saves trace A
+as the reference trace (`:TRACe:COPY:REF`), `set_normalization()` is
+`:CALCulate:NTData`, and `set_normalized_reference()` its level
+(`...:Y:NRLevel`, -200 to 200 dB) and its position, a whole percent of the
+display from the bottom (`...:Y:NRPosition`, 0 to 100).  Whether the
+reference trace is shown (`:DISPlay:WINDow:NTTRace`) is left as it is.
+
+The data sheet has the tracking generator standard on every model (p. 2),
+while the guide lists `TG` among the options a license enables
+(`:SYSTem:LKEY`, p. 20) and `:SYSTem:OPTions?` lists (p. 21).  An SSA3021X
+Plus whose `:SYSTem:OPTions?` listed no `TG` answered `:OUTPut?` and
+`:SOURce:POWer?` all the same, so the options are not asked:
+`has_tracking_generator()` is whether the model is one of `MODELS`.
+
 # What the documents leave open
 
 - The reference level: -100 to 30 dBm (guide, p. 30), -200 to 30, and 20
@@ -99,7 +122,7 @@ sample or the average detector.  Amplitudes are taken to be in the unit
 - No command reads the screen: `:MMEMory:STORe` (p. 22) saves a picture
   in the analyzer's own memory, and nothing fetches it.  So no screenshot.
 
-Left out: the tracking generator, the vector network analyzer, distance
+Left out: the vector network analyzer, distance
 to fault, modulation analysis, the real-time and EMI modes, limit lines
 and the measurements of 4.9.  The SSA3000X-R and the SVA1000X share the
 guide; their limits are not in `MODELS`.
@@ -124,6 +147,7 @@ from ee_instruments.scpi import (
     BOOL,
     FLOAT,
     INT,
+    Codec,
     Parameter,
     ScpiInstrument,
     in_unit,
@@ -135,10 +159,12 @@ from ee_instruments.spectrum_analyzer import (
     CenterSpan,
     Detector,
     MarkerState,
+    Normalization,
     SpectrumAnalyzer,
     Sweep,
     SweepState,
     Trace,
+    TrackingGeneratorState,
 )
 from ee_instruments.units import SI_EPILOG, arguments
 
@@ -188,6 +214,8 @@ class Limits:
     video_bandwidths_hz: tuple[float, ...]
     # Shortest and longest sweep time, seconds.
     sweep_time_range_s: tuple[float, float]
+    # Lowest and highest level of the tracking generator, dBm (p. 12).
+    tracking_generator_level_range_dBm: tuple[float, float] = (-20.0, 0.0)
 
     def within(self, other: "Limits") -> bool:
         """Whether everything these allow, `other` allows too."""
@@ -197,6 +225,10 @@ class Limits:
                 (self.frequency_range_hz, other.frequency_range_hz),
                 (self.reference_level_range_dBm, other.reference_level_range_dBm),
                 (self.sweep_time_range_s, other.sweep_time_range_s),
+                (
+                    self.tracking_generator_level_range_dBm,
+                    other.tracking_generator_level_range_dBm,
+                ),
             )
         ) and all(
             set(ours) <= set(theirs)
@@ -253,6 +285,7 @@ MODELS = {
         resolution_bandwidths_hz=_TO_3_MHZ,
         video_bandwidths_hz=_TO_10_MHZ,
         sweep_time_range_s=(1e-3, 7500.0),
+        tracking_generator_level_range_dBm=(-40.0, 0.0),
     ),
 }
 # The model whose limits take in every other's: the class's, and those of
@@ -321,6 +354,14 @@ AMPLITUDE_UNITS = {
     PowerUnit.WATT: AmplitudeUnit.WATT,
 }
 
+
+def _format_whole(value: float) -> str:
+    """A whole number without a decimal point."""
+    if not float(value).is_integer():
+        raise ValueError(f"not a whole number: {value!r}")
+    return INT.format(int(value))
+
+
 HERTZ = in_unit(" Hz")
 # 4.1, pp. 26 to 28.
 CENTER_HZ = Parameter(header=":FREQuency:CENTer", codec=HERTZ)
@@ -371,6 +412,19 @@ SEARCH_MAXIMUM = ":CALCulate:MARKer:PEAK:SEARch:MODE MAXimum"
 PEAK_SEARCH = f"{MARKER}:MAXimum"
 MARKER_HZ = Parameter(header=f"{MARKER}:X", codec=HERTZ)
 MARKER_AMPLITUDE = f"{MARKER}:Y?"
+# 4.10, pp. 85 to 88: the tracking generator and the normalization.
+SOURCE_ON = Parameter(header=":OUTPut", codec=BOOL)
+SOURCE_POWER_DBM = Parameter(header=":SOURce:POWer", codec=FLOAT)
+SOURCE_OFFSET_DB = Parameter(header=":SOURce:CORRection:OFFSet", codec=FLOAT)
+NORMALIZE = Parameter(header=":CALCulate:NTData", codec=BOOL)
+STORE_THRU = ":TRACe:COPY:REF"
+NORMALIZED_REFERENCE_LEVEL_DB = Parameter(
+    header=":DISPlay:WINDow:TRACe:Y:NRLevel", codec=FLOAT
+)
+# A whole percent of the display, from the bottom.
+NORMALIZED_REFERENCE_POSITION = Parameter(
+    header=":DISPlay:WINDow:TRACe:Y:NRPosition", codec=Codec(_format_whole, float)
+)
 # 3.1, p. 14.
 EVENT_STATUS = "*ESR?"
 OPERATION_COMPLETE = "*OPC?"
@@ -477,6 +531,14 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
     DIVISIONS_DB = tuple(range(1, 11))
     SWEEP_TIME_RANGE_S = MODELS[WIDEST_MODEL].sweep_time_range_s
     ZERO_SPAN_SWEEP_TIME_RANGE_S = MODELS[WIDEST_MODEL].sweep_time_range_s
+    TRACKING_GENERATOR_LEVEL_RANGE_DBM = MODELS[
+        WIDEST_MODEL
+    ].tracking_generator_level_range_dBm
+    # What :SOURce:CORRection:OFFSet and NRLevel take (guide, pp. 86 and 87).
+    TRACKING_GENERATOR_OFFSET_RANGE_DB = (-200.0, 200.0)
+    NORMALIZED_REFERENCE_LEVEL_RANGE_DB = (-200.0, 200.0)
+    NORMALIZED_REFERENCE_POSITION_RANGE = (0.0, 100.0)
+    NORMALIZED_REFERENCE_POSITION_UNIT = "percent"
 
     # The model field of the *IDN? answer; None until opened.
     model: str | None = None
@@ -508,6 +570,9 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
         self.VIDEO_BANDWIDTHS_HZ = limits.video_bandwidths_hz
         self.SWEEP_TIME_RANGE_S = limits.sweep_time_range_s
         self.ZERO_SPAN_SWEEP_TIME_RANGE_S = limits.sweep_time_range_s
+        self.TRACKING_GENERATOR_LEVEL_RANGE_DBM = (
+            limits.tracking_generator_level_range_dBm
+        )
 
     def errors(self) -> list[str]:
         """The error bits set in the standard event status register, which
@@ -664,6 +729,61 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
             unit=self._unit(),
         )
 
+    def has_tracking_generator(self) -> bool:
+        """Whether the model is one of MODELS, each of which has one as
+        standard (data sheet, p. 2); the options are not asked."""
+        return self.model in MODELS
+
+    def _set_tracking_generator(self, on: bool) -> None:
+        self.set(SOURCE_ON.command(on))
+
+    def _set_tracking_generator_level(self, level_dBm: float) -> None:
+        self.set(SOURCE_POWER_DBM.command(level_dBm))
+
+    def _tracking_generator(self) -> TrackingGeneratorState:
+        return TrackingGeneratorState(
+            on=self.get(SOURCE_ON), level_dBm=self.get(SOURCE_POWER_DBM)
+        )
+
+    def _set_tracking_generator_offset(self, offset_dB: float) -> None:
+        self.set(SOURCE_OFFSET_DB.command(offset_dB))
+
+    def _tracking_generator_offset(self) -> float:
+        return self.get(SOURCE_OFFSET_DB)
+
+    def check_normalized_reference(
+        self, *, level_dB: float | None = None, position: float | None = None
+    ) -> None:
+        """As SpectrumAnalyzer's, and raises ValueError for a position that
+        is not a whole percent."""
+        super().check_normalized_reference(level_dB=level_dB, position=position)
+        if position is not None:
+            _format_whole(position)
+
+    def _store_thru(self) -> None:
+        """Trace A saved as the reference trace."""
+        self.set(STORE_THRU)
+
+    def _set_normalization(self, on: bool) -> None:
+        self.set(NORMALIZE.command(on))
+
+    def _set_normalized_reference(
+        self, *, level_dB: float | None, position: float | None
+    ) -> None:
+        commands = []
+        if position is not None:
+            commands.append(NORMALIZED_REFERENCE_POSITION.command(position))
+        if level_dB is not None:
+            commands.append(NORMALIZED_REFERENCE_LEVEL_DB.command(level_dB))
+        self.set(*commands)
+
+    def _normalization(self) -> Normalization:
+        return Normalization(
+            on=self.get(NORMALIZE),
+            reference_level_dB=self.get(NORMALIZED_REFERENCE_LEVEL_DB),
+            reference_position=self.get(NORMALIZED_REFERENCE_POSITION),
+        )
+
 
 def _on_off(on: bool) -> str:
     return on_off(on).lower()
@@ -708,6 +828,8 @@ def _status(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
     }
     for name, value in lines.items():
         print(f"{name}: {value}")
+    spectrum_analyzer_cli.print_tracking_generator(analyzer)
+    spectrum_analyzer_cli.print_normalization(analyzer)
 
 
 def _preset(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
@@ -729,11 +851,18 @@ def main(argv: list[str] | None = None) -> int:
         help="print the errors the event status register shows, which reading clears",
     )
     verb.set_defaults(act=cli.print_errors)
-    verb = verbs.add_parser("status", help="print the settings read back")
+    verb = verbs.add_parser(
+        "status",
+        help="print the settings read back, the tracking generator's and the"
+        " normalization's after the sweep's",
+    )
     verb.set_defaults(act=_status)
     verb = verbs.add_parser("preset", help="the factory's settings (*RST)")
     verb.set_defaults(act=_preset)
     spectrum_analyzer_cli.add_verbs(verbs, SiglentSSA3000X)
+    spectrum_analyzer_cli.add_tracking_generator(verbs)
+    spectrum_analyzer_cli.add_power_offset(verbs)
+    spectrum_analyzer_cli.add_normalization(verbs, SiglentSSA3000X)
     args = parser.parse_args(arguments(argv))
     analyzer = SiglentSSA3000X.at(
         cli.resource(args.resource, args, section=CONFIG_SECTION)

@@ -136,7 +136,7 @@ SIGNAL_GENERATORS = ("hp_8662a", "rs_smb100a")
 
 # The commands of the spectrum analyzers that can have a tracking
 # generator.
-TRACKING_GENERATORS = ("hp_8560e",)
+TRACKING_GENERATORS = ("hp_8560e", "siglent_ssa3000x")
 
 # The spectrum analyzers' commands, each with its model, whose detectors
 # `--detector` chooses among.

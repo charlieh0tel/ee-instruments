@@ -30,9 +30,12 @@ from ee_instruments.spectrum_analyzer import (
     CenterSpan,
     Detector,
     MarkerState,
+    Normalization,
+    NoTrackingGenerator,
     StartStop,
     Sweep,
     SweepState,
+    TrackingGeneratorState,
 )
 from ee_instruments.units import MS_PER_S
 
@@ -642,6 +645,15 @@ def test_nothing_is_sent_that_the_guide_does_not_give() -> None:
     spectrum.read_noise_marker(frequency_hz=1e6)
     spectrum.trace()
     spectrum.settings()
+    spectrum.set_tracking_generator_level(level_dBm=-10.0)
+    spectrum.set_tracking_generator(on=True)
+    spectrum.tracking_generator()
+    spectrum.set_tracking_generator_offset(offset_dB=1.0)
+    spectrum.tracking_generator_offset()
+    spectrum.store_thru()
+    spectrum.set_normalization(on=True)
+    spectrum.set_normalized_reference(level_dB=0.0, position=50.0)
+    spectrum.normalization()
     spectrum.preset()
     spectrum.identity()
     headers = {sent.split(" ")[0].removesuffix("?") for sent in resource.written}
@@ -665,7 +677,10 @@ def test_nothing_is_sent_that_the_guide_does_not_give() -> None:
         ":CALCulate:MARKer1:X:READout",
         ":CALCulate:MARKer1:Y",
         ":CALCulate:MARKer:PEAK:SEARch:MODE",
+        ":CALCulate:NTData",
         ":DETector:TRACe1",
+        ":DISPlay:WINDow:TRACe:Y:NRLevel",
+        ":DISPlay:WINDow:TRACe:Y:NRPosition",
         ":DISPlay:WINDow:TRACe:Y:PDIVision",
         ":DISPlay:WINDow:TRACe:Y:RLEVel",
         ":FORMat",
@@ -675,16 +690,183 @@ def test_nothing_is_sent_that_the_guide_does_not_give() -> None:
         ":FREQuency:STOP",
         ":INITiate:CONTinuous",
         ":INITiate:IMMediate",
+        ":OUTPut",
         ":POWer:ATTenuation",
         ":POWer:ATTenuation:AUTO",
         ":POWer:GAIN",
+        ":SOURce:CORRection:OFFSet",
+        ":SOURce:POWer",
         ":SWEep:COUNt",
         ":SWEep:TIME",
         ":SWEep:TIME:AUTO",
         ":TRACe1:MODE",
+        ":TRACe:COPY:REF",
         ":TRACe:DATA",
         ":UNIT:POWer",
     }
+
+
+def test_the_tracking_generator_is_set_and_read() -> None:
+    spectrum, resource = analyzer()
+    assert spectrum.has_tracking_generator()
+    spectrum.set_tracking_generator_level(level_dBm=-10.0)
+    spectrum.set_tracking_generator(on=True)
+    assert spectrum.tracking_generator() == TrackingGeneratorState(
+        on=True, level_dBm=-10.0
+    )
+    spectrum.set_tracking_generator(on=False)
+    assert resource.written == [
+        ":SOURce:POWer -10.0",
+        *CHECKED,
+        ":OUTPut ON",
+        *CHECKED,
+        ":OUTPut?",
+        ":SOURce:POWer?",
+        ":OUTPut OFF",
+        *CHECKED,
+    ]
+
+
+@pytest.mark.parametrize("level_dBm", [-20.5, 0.5, float("nan")])
+def test_a_level_outside_the_models_range_sends_nothing(level_dBm: float) -> None:
+    spectrum, resource = analyzer()
+    with pytest.raises(ValueError, match="tracking generator level"):
+        spectrum.set_tracking_generator_level(level_dBm=level_dBm)
+    assert resource.written == []
+
+
+def test_the_level_range_is_the_models() -> None:
+    assert analyzer()[0].TRACKING_GENERATOR_LEVEL_RANGE_DBM == (-20.0, 0.0)
+    assert SiglentSSA3000X.TRACKING_GENERATOR_LEVEL_RANGE_DBM == (-40.0, 0.0)
+    wide, resource = analyzer(IDN.replace("SSA3021X Plus", "SSA3075X Plus"))
+    wide.set_tracking_generator_level(level_dBm=-40.0)
+    assert resource.written[0] == ":SOURce:POWer -40.0"
+
+
+def test_a_model_not_in_the_table_has_no_tracking_generator() -> None:
+    spectrum, resource = analyzer("Siglent Technologies,SVA1032X,SVA0000,3.2")
+    assert not spectrum.has_tracking_generator()
+    for act in (
+        lambda: spectrum.set_tracking_generator(on=False),
+        lambda: spectrum.set_tracking_generator_level(level_dBm=-10.0),
+        lambda: spectrum.set_tracking_generator_offset(offset_dB=0.0),
+        spectrum.tracking_generator,
+        spectrum.tracking_generator_offset,
+    ):
+        with pytest.raises(NoTrackingGenerator):
+            act()
+    assert resource.written == []
+
+
+def test_the_tracking_generators_offset_is_set_and_read() -> None:
+    spectrum, resource = analyzer()
+    spectrum.set_tracking_generator_offset(offset_dB=-3.5)
+    assert spectrum.tracking_generator_offset() == -3.5
+    assert resource.written == [
+        ":SOURce:CORRection:OFFSet -3.5",
+        *CHECKED,
+        ":SOURce:CORRection:OFFSet?",
+    ]
+    with pytest.raises(ValueError, match="tracking generator offset"):
+        spectrum.set_tracking_generator_offset(offset_dB=200.5)
+
+
+def test_the_thru_is_stored_and_normalization_set_and_read() -> None:
+    spectrum, resource = analyzer()
+    spectrum.store_thru()
+    spectrum.set_normalized_reference(level_dB=-10.0, position=50.0)
+    spectrum.set_normalization(on=True)
+    assert spectrum.normalization() == Normalization(
+        on=True, reference_level_dB=-10.0, reference_position=50.0
+    )
+    assert [sent for sent in resource.written if not sent.endswith("?")] == [
+        ":TRACe:COPY:REF",
+        ":DISPlay:WINDow:TRACe:Y:NRPosition 50",
+        ":DISPlay:WINDow:TRACe:Y:NRLevel -10.0",
+        ":CALCulate:NTData ON",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("reference", "match"),
+    [
+        ({"level_dB": 200.5}, "normalized reference level"),
+        ({"position": 101.0}, "normalized reference position 101.0 percent"),
+        ({"position": 50.5}, "not a whole number"),
+    ],
+)
+def test_a_normalized_reference_out_of_range_sends_nothing(
+    reference: dict[str, float], match: str
+) -> None:
+    spectrum, resource = analyzer()
+    with pytest.raises(ValueError, match=match):
+        spectrum.set_normalized_reference(**reference)
+    assert resource.written == []
+
+
+@pytest.mark.parametrize(
+    ("argv", "commands"),
+    [
+        (("tracking-generator", "on"), [":OUTPut ON"]),
+        (
+            ("tracking-generator", "on", "--level", "-10"),
+            [":SOURce:POWer -10.0", ":OUTPut ON"],
+        ),
+        (
+            ("tracking-generator", "off", "--level", "-20"),
+            [":OUTPut OFF", ":SOURce:POWer -20.0"],
+        ),
+        (("power-offset", "-3"), [":SOURce:CORRection:OFFSet -3.0"]),
+        (("store-thru",), [":TRACe:COPY:REF"]),
+        (
+            ("normalize", "on", "--reference-level", "5", "--reference-position", "50"),
+            [
+                ":DISPlay:WINDow:TRACe:Y:NRPosition 50",
+                ":DISPlay:WINDow:TRACe:Y:NRLevel 5.0",
+                ":CALCulate:NTData ON",
+            ],
+        ),
+        (("normalize", "off"), [":CALCulate:NTData OFF"]),
+    ],
+)
+def test_cli_tracking_generator_and_normalization_verbs(
+    monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...], commands: list[str]
+) -> None:
+    written = cli(monkeypatch, *argv).written
+    asked = {"*ESR?", "*CLS", "*IDN?", "*OPC?"}
+    assert [sent for sent in written if sent not in asked] == commands
+
+
+@pytest.mark.parametrize(
+    ("argv", "match"),
+    [
+        (("tracking-generator", "on", "--level", "1"), "tracking generator level"),
+        (("tracking-generator", "on", "--level", "-41"), "tracking generator level"),
+        (("power-offset", "201"), "tracking generator offset"),
+        (("normalize", "on", "--reference-position", "101"), "reference position"),
+        (("normalize", "on", "--reference-position", "0.5"), "whole number"),
+    ],
+)
+def test_cli_refuses_a_level_an_offset_or_a_reference_before_opening(
+    monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...], match: str
+) -> None:
+    manager = FakeManager(FakeSSA())
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    with pytest.raises(ValueError, match=match):
+        siglent_ssa3000x.main(list(argv))
+    assert manager.opened == []
+
+
+def test_cli_refuses_a_level_the_model_found_has_not_before_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = FakeSSA()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match="tracking generator level -30.0 dBm"):
+        siglent_ssa3000x.main(["tracking-generator", "on", "--level", "-30"])
+    assert resource.written == ["*ESR?", "*CLS", "*IDN?"]
 
 
 def cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> FakeSSA:
@@ -742,6 +924,12 @@ def test_cli_status_prints_the_settings_read_back(
         "average count: 1",
         "scale: 10 dB/div",
         "unit: dBm",
+        "tracking_generator_on: False",
+        "tracking_generator_level_dBm: -20.0",
+        "tracking_generator_offset_dB: 0.0",
+        "normalization_on: False",
+        "normalization_reference_level_dB: 0.0",
+        "normalization_reference_position: 100.0",
     ]
     assert not [
         sent for sent in resource.written if sent.startswith(":") and " " in sent
