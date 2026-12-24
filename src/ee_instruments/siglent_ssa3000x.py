@@ -5,6 +5,7 @@
     siglent_ssa3000x ... errors
     siglent_ssa3000x ... status
     siglent_ssa3000x ... preset
+    siglent_ssa3000x ... preamp on|off
     siglent_ssa3000x ... sweep|peak|marker|trace ...
     siglent_ssa3000x ... tracking-generator|power-offset ...
     siglent_ssa3000x ... store-thru|normalize ...
@@ -49,6 +50,19 @@ coupling on), the reference level with its unit (`... 0.0 DBM`), each
 bandwidth (4.5) and the sweep time (4.3) likewise, and trace 1's detector
 (4.6).  The preamplifier, the sweep mode (swept or FFT), the trace's mode
 and the averaging are left as they are; `status()` reads them.
+
+`set_preamplifier()` turns the internal preamplifier on or off
+(`:POWer:GAIN`, p. 31; off after a preset): 20 dB, nominal, in the input's
+path (data sheet, p. 9; user manual, 2.1.3.3, p. 23).  The highest
+reference level is tied to it: Ref <= ATT - PA - 20 dBm, PA the
+preamplifier's value (user manual, 2.1.3.1, p. 22), so with it on and no
+attenuation the highest is -40 dBm; and a coupled attenuation follows the
+preamplifier and the reference level (2.1.3.2).  Neither says what the
+analyzer does with a reference level or an attenuation that no longer
+fits once it is turned on, and nothing is checked here or read back.  The
+data sheet gives the measurement range, the maximum average power
+(30 dBm) and the damage level (33 dBm) with the preamplifier off (p. 9),
+and none with it on.
 
 `take_sweep()` turns continuous sweep off (`:INITiate:CONTinuous OFF`,
 p. 38), starts a sweep (`:INITiate:IMMediate`, p. 37) and waits for it by
@@ -695,6 +709,11 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
             average_count=self.get(AVERAGE_COUNT),
         )
 
+    def set_preamplifier(self, *, on: bool) -> None:
+        """The internal preamplifier on or off.  The reference level and
+        the attenuation it leaves to the analyzer."""
+        self.set(PREAMPLIFIER.command(on))
+
     def take_sweep(self, *, timeout_s: float | None = None) -> None:
         """As SpectrumAnalyzer's; the analyzer is left in single sweep.
         By default the wait is the sweep time by the sweeps of a single
@@ -890,6 +909,10 @@ def _preset(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
     analyzer.preset()
 
 
+def _preamp(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    analyzer.set_preamplifier(on=cli.ON_OFF[args.state])
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="A Siglent SSA3000X Plus spectrum analyzer, by SCPI.",
@@ -913,6 +936,9 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_status)
     verb = verbs.add_parser("preset", help="the factory's settings (*RST)")
     verb.set_defaults(act=_preset)
+    verb = verbs.add_parser("preamp", help="turn the internal preamplifier on or off")
+    verb.add_argument("state", choices=cli.ON_OFF)
+    verb.set_defaults(act=_preamp)
     spectrum_analyzer_cli.add_verbs(verbs, SiglentSSA3000X)
     spectrum_analyzer_cli.add_tracking_generator(verbs)
     spectrum_analyzer_cli.add_power_offset(verbs)

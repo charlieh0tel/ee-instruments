@@ -83,6 +83,7 @@ the second with the tracking generator's output cabled to the input.
 - `sweep` with `--attenuation`, `--rbw`, `--vbw` or `--sweep-time`;
   `trace` to a file; the socket, beyond the identity.
 - What the driver refuses: tested with fakes only.
+- `preamp on` and `off`.
 
 ## To check
 
@@ -92,6 +93,10 @@ odds with the data sheet (DS0703P_E04H) or the user manual
 
 - Opening: whether the device clear changes any setting, and what
   `*ESR?` answers after the flush's read with nothing to say.
+- The preamplifier: what the analyzer does with the reference level and
+  the attenuation when it is turned on (user manual, 2.1.3.1:
+  Ref <= ATT - PA - 20 dBm), whether a bit of `*ESR?` is set, and what a
+  coupled attenuation becomes.
 - `*OPC?` in continuous sweep, where `set_sweep()` asks it.
 - What `:SWEep:TIME?` answers in a narrow span (the FFT sweep mode),
   where `status` printed 0 s.
