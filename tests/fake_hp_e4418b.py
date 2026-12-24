@@ -1,6 +1,7 @@
 """A fake HP E4418B behind a fake pyvisa resource: its settings, readings
 in turn, and its tables."""
 
+import numpy as np
 from fake_scpi import FakeResource, like_a_counter
 
 IDN = "HEWLETT-PACKARD,E4418B,0,A1.07.00"
@@ -44,6 +45,7 @@ TABLE_COMMANDS = {
     "SENS1:CORR:CSET2:STAT",
 }
 SENSOR_SELECT = "SENS1:CORR:CSET1:SEL"
+SENSOR_ON = "SENS1:CORR:CSET1:STAT"
 NOT_FOUND = '-256,"File name not found"'
 
 
@@ -100,7 +102,9 @@ class FakeE4418B(FakeResource):
             if name not in self.tables or (name in self.offset_tables) == is_sensor:
                 return NOT_FOUND
             frequencies, factors = self.tables[name]
-            if not factors or len(factors) != len(frequencies) + is_sensor:
+            if (is_sensor and not factors) or len(factors) != len(
+                frequencies
+            ) + is_sensor:
                 return '-226,"Lists not same length"'
             self.answers[f"{header}?"] = value
         elif header.endswith(":STAT"):
@@ -108,6 +112,8 @@ class FakeE4418B(FakeResource):
             if value == "ON" and selected == '""':
                 return '-221,"Settings conflict"'
             self.answers[f"{header}?"] = str(int(value == "ON"))
+            if header == SENSOR_ON:
+                self._use_sensor_table(on=value == "ON", name=selected.strip('"'))
         elif header == "MEM:CLE":
             self.tables[names[0]] = [], []
         else:
@@ -120,6 +126,23 @@ class FakeE4418B(FakeResource):
                 frequencies, factors = [], []
             self.tables[self.edited] = frequencies, factors
         return None
+
+    def _use_sensor_table(self, *, on: bool, name: str) -> None:
+        """Turning a table on sets both cal factors to the table's, and off
+        the reference cal factor alone to 100%."""
+        if not on:
+            self.answers["CAL1:RCF?"] = "+1.00000000E+002"
+            return
+        frequencies, (reference, *factors) = self.tables[name]
+        self.answers["CAL1:RCF?"] = reference
+        if factors:
+            # Linear between the points, to the meter's 0.1%.
+            factor = np.interp(
+                float(self.answers["SENS1:FREQ?"]),
+                [float(hz) for hz in frequencies],
+                [float(percent) for percent in factors],
+            )
+            self.answers["SENS1:CORR:CFAC?"] = f"{factor:.1f}"
 
     def _table_answer(self, query: str) -> str:
         if query == "MEM:CAT:TABL?":

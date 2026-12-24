@@ -216,7 +216,12 @@ def test_a_table_is_selected_and_turned_on_and_off() -> None:
     meter.set_sensor_table_on(True)
     with pytest.raises(CorrectionOn, match="a sensor calibration table is on"):
         meter.check_uncorrected()
+    assert (meter.reference_cal_factor(), meter.cal_factor()) == (98.0, 97.5)
     meter.set_sensor_table_on(False)
+    assert (meter.reference_cal_factor(), meter.cal_factor()) == (100.0, 97.5)
+    with pytest.raises(CorrectionOn, match="the cal factor is 97.5%, not 100%"):
+        meter.check_uncorrected()
+    meter.set_cal_factor(100)
     meter.check_uncorrected()
 
 
@@ -373,6 +378,7 @@ def test_an_offset_table_is_selected_and_turned_on_and_off() -> None:
         meter.set_offset_table_on(True)
     with pytest.raises(ScpiError, match="File name not found"):
         meter.select_offset_table("HP8482A")
+    meter.select_offset_table("CUSTOM_A")
     meter.select_offset_table("OFFSETS")
     assert meter.selected_offset_table() == "OFFSETS"
     meter.check_uncorrected()
