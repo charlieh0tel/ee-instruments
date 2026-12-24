@@ -994,7 +994,8 @@ normalization, after the sweep's, on an analyzer that has a generator.
     `uv run siglent_ssa3000x tracking-generator on --level -20`
   - the core verbs above, by trace 1 and marker 1; `sweep` leaves the analyzer
     in single sweep, and the preamplifier, trace mode and averaging as
-    they are:
+    they are; `marker --noise` takes a sweep of its own, with the noise
+    marker on, and sets the detector back after:
     `uv run siglent_ssa3000x sweep --center 100M --span 1M --rbw 10k`,
     then `uv run siglent_ssa3000x trace trace.csv`
   - no screenshot: the guide has no command that reads the screen

@@ -31,7 +31,27 @@ Tried on an SSA3021X Plus (firmware 3.2.2.6.3R16) over VXI-11
   `:OUTPut?` answered `0` and `:SOURce:POWer?` `-2.000000000E+01`: the
   tracking generator answers without the option listed.
 
+- `:CALCulate:MARKer1:X <f> Hz` set the execution error bit (`*ESR?`
+  16) whenever `<f>` was the frequency the marker had, and the value
+  read back right each time: 98 MHz, 0; 98 MHz again, 16; 99 MHz, 0;
+  99 MHz again, 16.  Nothing else of the marker's setup set a bit.  So
+  `marker 100e6 --noise` right after `marker 100e6` failed, "settings
+  refused: execution error (*ESR? bit 4)", and left the function at
+  noise.  The driver now reads the marker's frequency first.
+- `:CALCulate:MARKer1:FUNCtion NOISe` switched trace 1's detector to
+  average (`:DETector:TRACe1?` answered `AVER`), and `FUNCtion OFF` did
+  not switch it back, nor did another sweep.
+- In single sweep, `:CALCulate:MARKer1:Y?` right after the noise function
+  was turned on read the old trace; it changed with each sweep after:
+  -134.44, -131.75, -130.30 and -144.85 dBm/Hz over four sweeps at
+  100 MHz, resolution bandwidth 100 kHz, preamplifier off, where the
+  normal marker read -88.52 dBm with the average detector.
+
 ## Not tried
+
+- `marker --noise` as it is now: the marker's frequency read before it
+  is placed, a sweep taken with the noise function on, the detector set
+  back after.
 
 - The tracking generator's setters, its offset, `store-thru` and
   `normalize`, and their lines of `status`.
@@ -73,9 +93,11 @@ odds with the data sheet (DS0703P_E04H) or the user manual
 - The unit of `:CALCulate:MARKer1:Y?`, of the trace and of
   `:DISPlay:WINDow:TRACe:Y:RLEVel?` when `:UNIT:POWer` is not dBm.
 - The marker in zero span, where its X is a time.
-- The noise marker: whether its reading needs a sweep after
-  `:CALCulate:MARKer1:FUNCtion NOISe`, and its value against the
-  trace's less 10 log of the resolution bandwidth.
+- The noise marker: its value against the trace's less 10 log of the
+  resolution bandwidth; that the detector set again after it is taken.
+- Whether `:CALCulate:MARKer1:X` goes to the nearest trace point, and
+  what `X?` then answers; the driver sends none within half a point of
+  the marker.
 - The keyword `:DETector:TRACe1?` answers for the normal detector,
   `NORMAL` or `NORM`.
 - `*RST`: what it sets, continuous sweep among it, and how long it takes.

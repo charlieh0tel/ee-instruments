@@ -291,7 +291,9 @@ class SpectrumAnalyzer(ABC):
     def read_noise_marker(self, *, frequency_hz: float) -> MarkerState:
         """As `read_marker()`, the amplitude being the noise there in a
         1 Hz bandwidth as the analyzer's own noise marker works it out,
-        for a trace taken with the sample detector."""
+        for a trace taken with the sample detector.  A model whose noise
+        marker reads only a sweep taken with it on takes that sweep
+        itself, and says so."""
 
     @abstractmethod
     def trace(self) -> Trace:
