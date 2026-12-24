@@ -43,6 +43,10 @@ behind a gateway, which it now has.
   with its identity, exit status 0.
 - The 33512B and the 53230A, on, at their drivers' own timeouts: whether
   each answers, and if not, which step of the opening times out.
+- An instrument whose host name does not resolve: over VXI-11
+  `no such resource: HOST: host not found: ...`; over a socket and for
+  the gateway's page, the resolver's error; over HiSLIP, pyvisa's
+  `VI_ERROR_RSRC_NFOUND`, which does not name the host.
 - An instrument switched off, of each transport: behind the gateway, on
   its own LAN port (VXI-11, HiSLIP, a socket), on USB, on a serial port.
   Which of `timeout:`, `refused:`, `no such resource:` and `failed:` each

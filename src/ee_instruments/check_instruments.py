@@ -12,7 +12,8 @@ one of
     skipped: WHY                 not contacted
     timeout: ...                 opened, or not, and no answer in time
     refused: ...                 the connection was refused
-    no such resource: ...        no such host, port or device
+    no such resource: ...        no such port or device, or a host name
+                                 that does not resolve
     failed: ...                  anything else, as the driver reports it
 
 A driver's own error on opening or identifying (DRIVER_ERRORS) is such a
@@ -90,6 +91,7 @@ own time to connect.
 import argparse
 import errno
 import http.client
+import socket
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -304,7 +306,11 @@ def _failure_kind(error: BaseException) -> str:
             return TIMEOUT
         if number == errno.ECONNREFUSED:
             return REFUSED
-        if number == errno.ENOENT or code == StatusCode.error_resource_not_found:
+        if (
+            isinstance(link, socket.gaierror)
+            or number == errno.ENOENT
+            or code == StatusCode.error_resource_not_found
+        ):
             return NO_RESOURCE
     return FAILED
 

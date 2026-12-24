@@ -378,7 +378,8 @@ help says.
   table, the address, and the identity or `opened: no identity query`
   (hp_436a, hp_8662a, e5810a: the driver has none), `skipped: WHY`, or
   a failure, `timeout:`, `refused:`,
-  `no such resource:` or `failed:` with the error, one line of 120
+  `no such resource:` (a host name that does not resolve among them) or
+  `failed:` with the error, one line of 120
   characters at most (`MAX_FAILURE_LENGTH`).  It exits 1 if any failed.
   `[tiny_pfa]` fails while the unit streams its log.  Tables that
   share an address are named in a warning on stderr first, and checked.

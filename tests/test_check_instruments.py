@@ -3,6 +3,7 @@
 import errno
 import http.client
 import io
+import socket
 import tomllib
 import urllib.error
 import urllib.request
@@ -33,6 +34,7 @@ from ee_instruments import (
     hp_8662a,
     hp_34401a,
     hp_e3631a,
+    keysight_33500b,
     keysight_53230a,
     keysight_mso,
     labjack_t7,
@@ -427,6 +429,36 @@ def test_a_name_that_is_no_resource_fails_as_one(
     ((name, shown, said),) = lines(capsys)
     assert (name, shown) == ("hp_34401a", METER)
     assert said.startswith("no such resource: ")
+
+
+def test_a_host_that_does_not_resolve_is_no_such_resource(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Over VXI-11 pyvisa-py raises EBADF; over a socket, a bare Exception
+    while handling the resolver's error."""
+    unresolved = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+
+    def lookup(*args: object) -> NoReturn:
+        raise unresolved
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    not_connected = Exception(f"could not connect: {unresolved}")
+    not_connected.__context__ = unresolved
+    bench.raises = {
+        METER: OSError(errno.EBADF, "Bad file descriptor"),
+        SCOPE: not_connected,
+    }
+    text = table(keysight_33500b.CONFIG_SECTION, "resource", METER) + table(
+        hp_34401a.CONFIG_SECTION, "resource", SCOPE
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    assert [line[2] for line in lines(capsys)] == [
+        f"no such resource: meter.example: host not found: {unresolved}",
+        f"no such resource: could not connect: {unresolved}",
+    ]
 
 
 def test_a_connection_refused_fails_as_refused(

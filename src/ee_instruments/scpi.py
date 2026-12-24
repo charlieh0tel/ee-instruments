@@ -52,6 +52,9 @@ docs/testing/vxi11_link.md says what to check.  A raw socket, a USB resource,
 an instrument's own LAN port and the 82357 adapter, which aborts a
 timed-out read itself, have none, and get the device clears alone.
 
+pyvisa-py's VXI-11 raises EBADF for a host whose name does not resolve;
+opening raises `HostNotFound` in its place.
+
 pyvisa-py's USB instrument has no device clear, no serial poll and no go
 to local.  The last two are USB488 class requests (usb488_link).  There
 is no device clear over USB, and usb488_link's docstring says why none is
@@ -69,10 +72,11 @@ import importlib
 import logging
 import math
 import re
+import socket
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -195,19 +199,50 @@ def resource_manager(resource_name: str) -> pyvisa.ResourceManager:
     return pyvisa.ResourceManager(PYVISA_PY_BACKEND)
 
 
-def gateway_host(resource_name: str) -> str | None:
-    """The host of a LAN gateway's GPIB device
-    (`TCPIP::<gateway>::gpib0,<address>::INSTR`); None for any other
-    resource name, and for what is not one."""
+def _lan_instrument(resource_name: str) -> pyvisa.rname.TCPIPInstr | None:
+    """A resource name `TCPIP::<host>::<device>::INSTR`, parsed; None for
+    any other, and for what is not one."""
     try:
         parsed = pyvisa.rname.ResourceName.from_string(resource_name)
     except pyvisa.rname.InvalidResourceName:
         return None
-    if not isinstance(parsed, pyvisa.rname.TCPIPInstr):
+    return parsed if isinstance(parsed, pyvisa.rname.TCPIPInstr) else None
+
+
+def gateway_host(resource_name: str) -> str | None:
+    """The host of a LAN gateway's GPIB device
+    (`TCPIP::<gateway>::gpib0,<address>::INSTR`); None for any other
+    resource name, and for what is not one."""
+    parsed = _lan_instrument(resource_name)
+    if parsed is None:
         return None
     if not parsed.lan_device_name.lower().startswith(GATEWAY_DEVICE):
         return None
     return str(parsed.host_address)
+
+
+class HostNotFound(ConnectionError):
+    """An instrument's host name does not resolve."""
+
+
+@contextmanager
+def host_resolved(address: str) -> Iterator[None]:
+    """A VXI-11 connection made within to `address`, a host or pyvisa-py's
+    `host,port`, raises HostNotFound if the name does not resolve.
+    pyvisa-py loses that error: it closes the socket on it, then sets the
+    closed socket's mode, which raises EBADF (pyvisa_py/protocols/rpc.py,
+    `_connect`).  So on an EBADF the name is looked up."""
+    try:
+        yield
+    except OSError as error:
+        if error.errno != errno.EBADF:
+            raise
+        host, _, _ = address.partition(",")
+        try:
+            socket.getaddrinfo(host, None, socket.AF_INET)
+        except socket.gaierror as unresolved:
+            raise HostNotFound(f"{host}: host not found") from unresolved
+        raise
 
 
 def _internals(module: str) -> ModuleType | None:
@@ -487,7 +522,9 @@ class Connection:
         name = self.resource_name.upper()
         if name.endswith("::SOCKET") or name.startswith(SERIAL_PREFIX):
             kwargs = {"read_termination": "\n", "write_termination": "\n"}
-        opened = self.resource_manager.open_resource(self.resource_name, **kwargs)
+        lan = _lan_instrument(self.resource_name)
+        with nullcontext() if lan is None else host_resolved(lan.host_address):
+            opened = self.resource_manager.open_resource(self.resource_name, **kwargs)
         if not isinstance(opened, Resource):
             raise TypeError(f"{self.resource_name}: not a message-based instrument")
         return opened
