@@ -24,8 +24,8 @@ clamped to 0 to 4095 (`corrected_dac()`, which logs a clamp).
 `measure()`: a signal generator into a power splitter, one arm to a power
 sensor on a power meter, the other to the analyzer's input.  It checks the
 generator, the level against it and the sensor's maximum, and the sweeps
-first, and the meter, which it refuses if it corrects its readings
-(`meter_correction.check_uncorrected()`); presets the analyzer and the
+first, and has the meter not correct its readings, or refuses it if it
+cannot (`meter_correction.uncorrected()`); presets the analyzer and the
 generator, whose output the preset turns off; zeroes the meter; turns the
 output on at the generator's level; then at each frequency sets the
 generator, waits `SETTLE_S`, sweeps `SPAN_HZ` about it with 10 dB of
@@ -91,7 +91,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
 from ee_instruments import csv_comments
-from ee_instruments.meter_correction import check_uncorrected
+from ee_instruments.meter_correction import uncorrected
 from ee_instruments.power_meter import PowerMeter
 from ee_instruments.rf_sensor import SensorInfo, check_power, corrected_dBm
 from ee_instruments.signal_generator import SignalGenerator
@@ -603,8 +603,8 @@ def measure(
     FREQUENCIES_HZ; `report` takes each reading as it is made.  The
     generator's output is off after.  Raises ValueError, before anything is
     sent, for what `check()` refuses, CorrectionOn, before the analyzer and
-    the generator are sent anything, for a meter that corrects its
-    readings, and ValueError for a peak above the reference
+    the generator are sent anything, for a meter `uncorrected()`
+    refuses, and ValueError for a peak above the reference
     level, not above the bottom of the display or not in dBm."""
     check(
         analyzer,
@@ -613,48 +613,50 @@ def measure(
         power_dBm=power_dBm,
         reference_level_dBm=reference_level_dBm,
     )
-    check_uncorrected(meter)
-    analyzer.preset()
     readings = []
-    with _source(generator, meter):
-        # The attenuation set before the level, which is the output on on
-        # a generator whose level turns it on.
-        analyzer.set_sweep(
-            sweep(
-                frequency_hz=FREQUENCIES_HZ[0], reference_level_dBm=reference_level_dBm
-            )
-        )
-        _start(generator, power_dBm=power_dBm)
-        for frequency_hz in FREQUENCIES_HZ:
-            _tune(generator, frequency_hz)
+    with uncorrected(meter):
+        analyzer.preset()
+        with _source(generator, meter):
+            # The attenuation set before the level, which is the output on on
+            # a generator whose level turns it on.
             analyzer.set_sweep(
                 sweep(
-                    frequency_hz=frequency_hz, reference_level_dBm=reference_level_dBm
+                    frequency_hz=FREQUENCIES_HZ[0],
+                    reference_level_dBm=reference_level_dBm,
                 )
             )
-            analyzer.take_sweep()
-            peak = analyzer.find_peak()
-            if peak.unit != AmplitudeUnit.DBM:
-                raise ValueError(f"the peak is in {peak.unit}, not dBm")
-            if peak.amplitude > reference_level_dBm:
-                raise ValueError(
-                    f"{frequency_hz:g} Hz: the peak, {peak.amplitude:g} dBm, is above"
-                    f" the reference level, {reference_level_dBm:g} dBm"
+            _start(generator, power_dBm=power_dBm)
+            for frequency_hz in FREQUENCIES_HZ:
+                _tune(generator, frequency_hz)
+                analyzer.set_sweep(
+                    sweep(
+                        frequency_hz=frequency_hz,
+                        reference_level_dBm=reference_level_dBm,
+                    )
                 )
-            floor_dBm = reference_level_dBm - DIVISION_DB * DIVISIONS
-            if peak.amplitude <= floor_dBm:
-                raise ValueError(
-                    f"{frequency_hz:g} Hz: the peak, {peak.amplitude:g} dBm, is not"
-                    f" above the bottom of the display, {floor_dBm:g} dBm"
+                analyzer.take_sweep()
+                peak = analyzer.find_peak()
+                if peak.unit != AmplitudeUnit.DBM:
+                    raise ValueError(f"the peak is in {peak.unit}, not dBm")
+                if peak.amplitude > reference_level_dBm:
+                    raise ValueError(
+                        f"{frequency_hz:g} Hz: the peak, {peak.amplitude:g} dBm, is"
+                        f" above the reference level, {reference_level_dBm:g} dBm"
+                    )
+                floor_dBm = reference_level_dBm - DIVISION_DB * DIVISIONS
+                if peak.amplitude <= floor_dBm:
+                    raise ValueError(
+                        f"{frequency_hz:g} Hz: the peak, {peak.amplitude:g} dBm, is not"
+                        f" above the bottom of the display, {floor_dBm:g} dBm"
+                    )
+                reading = Reading(
+                    frequency_hz=frequency_hz,
+                    meter_dBm=meter.read_with_settling_dBm(),
+                    analyzer_dBm=peak.amplitude,
                 )
-            reading = Reading(
-                frequency_hz=frequency_hz,
-                meter_dBm=meter.read_with_settling_dBm(),
-                analyzer_dBm=peak.amplitude,
-            )
-            readings.append(reading)
-            if report is not None:
-                report(reading)
+                readings.append(reading)
+                if report is not None:
+                    report(reading)
     return readings
 
 
@@ -672,11 +674,10 @@ def measure_arm(
     each reading as it is made.  The generator's output is off after.
     Raises ValueError, before anything is sent, for what
     `check_generator()` refuses, and CorrectionOn, before the generator is
-    sent anything, for a meter that corrects its readings."""
+    sent anything, for a meter `uncorrected()` refuses."""
     check_generator(generator, sensor=sensor, power_dBm=power_dBm)
-    check_uncorrected(meter)
     readings = []
-    with _source(generator, meter):
+    with uncorrected(meter), _source(generator, meter):
         _start(generator, power_dBm=power_dBm)
         for frequency_hz in FREQUENCIES_HZ:
             _tune(generator, frequency_hz)

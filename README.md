@@ -176,8 +176,8 @@ to check is in `docs/testing/<module>.md`.
   the device's error codes
 - **memory_dump** -- an instrument's memory dumped to a file a chunk at a
   time, for the dump verbs
-- **meter_correction** -- who corrects a power meter's readings for its
-  sensor, the meter or the software
+- **meter_correction** -- a power meter's readings uncorrected for a while,
+  its cal factor at 100% and then put back
 - **modbus_tcp** -- a synchronous Modbus TCP client: functions 3 (read
   holding registers, split over requests) and 16 (write multiple
   registers)
@@ -947,7 +947,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   - `measure-flatness --siggen NAME --sensor FILE` reads the
     configuration memory, measures the flatness at the 8560E's 88
     frequencies (2 MHz to 2.89 GHz) against a 436A or an E4418B
-    (`--meter-model hpe4418b`) that corrects nothing itself, through a power
+    (`--meter-model hpe4418b`) at a cal factor of 100%, as for
+    measure_power, through a power
     splitter (`--splitter DB` or `--splitter-table FILE`, the analyzer
     arm less the meter arm) with the display at 1 dB a division, so the
     level at the input has to be within 10 dB below `--reference-level`,
@@ -1080,7 +1081,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   sensor's range, or POWER REF less the sensor's `reference_pad_dB` is
   above its `max_dBm`.  Set the 436A's CAL ADJ first, as the sensor's
   label says; calibrate an E4418B first, its reference cal factor the
-  label's REF CF.  An E4418B that corrects its readings itself is refused.
+  label's REF CF.  The meter reads at a cal factor of 100%, as for
+  measure_power.
   Not run since the 436A and 8662A drivers moved to pyvisa:
   `uv run cal_rf_sensor --sensor rf_sensors/sensors/<file>.toml --siggen NAME`
 - **hp_e4418b** -- an HP E4418B power meter with an 8480 series sensor
@@ -1107,7 +1109,7 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   between its points as measure_power is, but holding the end point's
   outside them, where measure_power refuses; and it calibrates by the
   table's reference cal factor. measure_power, cal_rf_sensor and the
-  flatness measurement refuse a meter with one on.
+  flatness measurement read at 100% with one on, and correct by the file.
   CUSTOM_0 to CUSTOM_9 are shipped empty:
   `uv run hp_e4418b table-load rf_sensors/sensors/8482A_SN2652A12432.toml CUSTOM_0`.
   Offsets, for what is before the sensor: `offset-table-load FILE NAME`
@@ -1118,17 +1120,22 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   `table-save`, `table-restore` and `table-rename` take it too.
   `channel-gain DB` adds one number to each reading at every frequency, -100
   to 100 dB, 10 for a 10 dB pad, and turns itself on; `channel-gain-use
-  on|off`. The commands that refuse a sensor table on refuse these too.
+  on|off`. measure_power, cal_rf_sensor and the flatness measurement refuse a
+  meter with either on.
   To calibrate:
   `uv run hp_e4418b reference-cal-factor 98`, then `uv run hp_e4418b zero`
   and `uv run hp_e4418b calibrate`
 - **measure_power** -- measures a signal with a power meter
   (`--meter-model`, as for cal_rf_sensor) and a sensor, corrected by the
   sensor's cal factor at the signal's frequency.  Set CAL ADJ, or
-  calibrate the E4418B, first; one that corrects its readings itself is
-  refused.  It warns of a cal factor that is suspect, not fully
-  legible or without a verdict in the sensor's check file (`--strict`
-  refuses it) and of a reading outside the sensor's range, and exits 1
+  calibrate the E4418B, first.  The meter reads at a cal factor of 100%: a
+  436A is set to before each reading, wherever its dial is, and an E4418B
+  meanwhile, a sensor table on or not, its own put back after, on an error
+  or Ctrl-C too.  A crash or a lost bus can leave it at 100%, which
+  `hp_e4418b table-use off` and then `on` puts right with a table on.  An E4418B with an
+  offset or a duty cycle on is refused.  It warns of a cal factor that is
+  suspect, not fully legible or without a verdict in the sensor's check
+  file (`--strict` refuses it) and of a reading outside the sensor's range, and exits 1
   if the meter marks a reading not valid:
   `uv run measure_power --sensor rf_sensors/sensors/<file>.toml --mhz 50`
 - **check_sensors** -- checks each sensor's factory cal factors against

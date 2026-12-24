@@ -34,16 +34,16 @@ puts it back as it was.  Neither does the other: zero first.
 
 Two factors correct a sensor of the 8480 series.  The reference cal factor
 is used by calibrate() alone: set the REF CF of the sensor's label first.
-The cal factor corrects every reading.  With it at 100% and nothing else
-on, the meter reads what a 436A does with its cal factor off: on POWER REF,
-10 log10(REF CF) dBm (rf_sensor.expected_reference_dBm()).  measure_power,
+The cal factor corrects every reading.  With it at 100% and nothing else on,
+the meter reads what a 436A does with its cal factor off: on POWER REF, 10
+log10(REF CF) dBm (rf_sensor.expected_reference_dBm()).  measure_power,
 cal_rf_sensor and the 8560E's flatness measurement correct by the sensor's
-file, so they refuse a meter that corrects its readings by anything
-(`meter_correction.check_uncorrected()`): `corrections()` gives the cal
-factor, and the sensor calibration table, frequency dependent offset table,
-channel or display offset or duty cycle that is on.  They change none of
-these.  A preset sets both factors to 100% and turns the offsets and the
-duty cycle off, and leaves the tables as they are (11-28).
+file, so they set the cal factor to 100% meanwhile and put it back
+(`meter_correction.uncorrected()`), and refuse a meter with an offset or a
+duty cycle on.  `corrections()` says what the meter corrects by: the cal
+factor, and the tables, channel or display offset or duty cycle that are on.
+A preset sets both factors to 100% and turns the offsets and the duty cycle
+off, and leaves the tables as they are (11-28).
 
 Turning a sensor table on sets the cal factor and the reference cal factor
 to the table's, over any set before.  With one on the meter takes either
@@ -1124,8 +1124,8 @@ def main(argv: list[str] | None = None) -> int:
         "table-use",
         help="have the meter correct by the selected table, or not; off leaves the"
         " cal factor as it was and sets the reference cal factor to 100%%: set"
-        " both again.  measure_power, cal_rf_sensor and the flatness"
-        " measurement refuse it on",
+        " both again.  Off and then on takes both from the table"
+        " again, as a meter left at 100%% may need",
     )
     verb.add_argument("state", choices=ON_OFF)
     verb.set_defaults(act=_table_use)

@@ -444,6 +444,9 @@ def test_a_run_on_an_e4418b_switches_power_ref_itself_and_names_the_meter(
     generator, prompts = FakeGenerator(), list[str]()
     # POWER REF, then two points at one level, each read twice to settle.
     resource = FakeE4418B("0.01", "0.01", "-20", "-20", "-20.2", "-20.2")
+    # A sensor table on: read at 100% all the same, and it is on after.
+    resource._write('SENS1:CORR:CSET1:SEL "HP8482A"')
+    resource._write("SENS1:CORR:CSET1:STAT ON")
     manager = FakeManager(resource)
 
     def prompted(prompt: str) -> str:
@@ -477,6 +480,15 @@ def test_a_run_on_an_e4418b_switches_power_ref_itself_and_names_the_meter(
         "CAL1:ZERO:AUTO ONCE",
         *["READ1?"] * 4,
     ]
+    first, *_, last = [
+        m
+        for m in resource.written
+        if m.endswith("CFAC 100.0")
+        or m.startswith("SENS1:CORR:CSET1:STAT O")
+        or m == "READ1?"
+    ][1:]
+    assert (first, last) == ("SENS1:CORR:CFAC 100.0", "SENS1:CORR:CSET1:STAT ON")
+    assert resource.answers["SENS1:CORR:CFAC?"] == "97.5"
     (record_path,) = tmp_path.glob("*.toml")
     with record_path.open("rb") as file:
         assert tomllib.load(file)["meter"] == "hpe4418b"

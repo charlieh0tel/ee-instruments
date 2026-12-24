@@ -17,6 +17,7 @@ from ee_instruments.hp_436a import (
     Range,
     Status,
 )
+from ee_instruments.hp_e4418b import HPE4418B
 from ee_instruments.power_meter import CorrectionOn
 
 # The commands' instruments are at the example settings' resources.
@@ -203,19 +204,26 @@ def test_an_e4418b_is_read_and_corrected_as_the_436a_is(
     assert "1500 MHz: -9.85 dBm (read -10.00)" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(
-    ("query", "answer", "said"),
-    [
-        ("SENS1:CORR:CSET1:STAT?", "1", "the sensor calibration table  is on"),
-        ("SENS1:CORR:CFAC?", "98", "the cal factor is 98%"),
-    ],
-)
-def test_an_e4418b_that_corrects_its_readings_is_refused_and_left_alone(
-    monkeypatch: pytest.MonkeyPatch, query: str, answer: str, said: str
+def test_an_e4418b_with_a_sensor_table_on_is_read_at_100_percent_and_put_back(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = e4418b(monkeypatch, "-10.0", "-10.0")
+    with HPE4418B(FakeManager(resource), "GPIB::1") as meter:
+        meter.select_sensor_table("HP8482A")
+        meter.set_sensor_table_on(True)
+        before = meter.corrections(), meter.reference_cal_factor()
+        assert measure("8482A_SN2652A12432", 1500, "--meter-model", "hpe4418b") == 0
+        assert "1500 MHz: -9.85 dBm (read -10.00)" in capsys.readouterr().out
+        assert (meter.corrections(), meter.reference_cal_factor()) == before
+    assert not [m for m in resource.written if m.startswith("SENS1:FREQ ")]
+
+
+def test_an_e4418b_with_an_offset_on_is_refused_and_left_alone(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     resource = e4418b(monkeypatch)
-    resource.answers[query] = answer
-    with pytest.raises(CorrectionOn, match=said):
+    resource.answers["SENS1:CORR:GAIN2:STAT?"] = "1"
+    with pytest.raises(CorrectionOn, match="a channel offset of 0 dB is on"):
         measure("8482A_SN2652A12432", 1500, "--meter-model", "hpe4418b", "--zero")
     assert {m for m in resource.written if not m.endswith("?")} == {"*CLS"}
 

@@ -6,9 +6,10 @@
 
 Set a 436A's CAL ADJ first, as the sensor's label says; calibrate an E4418B
 first, its reference cal factor at the label's REF CF (hp_e4418b).  The
-meter reads with its cal factor at 100% (a 436A's remote interface can set
-no other), and an E4418B that corrects its readings is refused, nothing in
-it changed (`meter_correction.check_uncorrected()`).  Each reading is
+meter reads with its cal factor at 100%: a 436A is set to before each
+reading, wherever its dial is, and an E4418B meanwhile, a sensor calibration
+table on or not, its own put back after (`meter_correction.uncorrected()`).
+An E4418B with an offset or a duty cycle on is refused.  Each reading is
 corrected by the cal factor at F, linear between the label's points.  Warns
 when that cal factor comes from a point whose CF% was not fully legible,
 that check_sensors found suspect or that it has no verdict on (no check file
@@ -24,7 +25,7 @@ from pathlib import Path
 
 from ee_instruments import cli, power_meters
 from ee_instruments.check_sensors import SUSPECT, check_path, load_checks
-from ee_instruments.meter_correction import check_uncorrected
+from ee_instruments.meter_correction import uncorrected
 from ee_instruments.power_meter import InvalidReading
 from ee_instruments.rf_sensor import (
     CalPoint,
@@ -112,8 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"warning: {problem}", file=sys.stderr)
 
     resource = power_meters.resource(args.resource, args)
-    with power_meters.power_meter(args.meter_model, resource) as pm:
-        check_uncorrected(pm)
+    with power_meters.power_meter(args.meter_model, resource) as pm, uncorrected(pm):
         pm.set_dBm()
         if args.zero:
             input("RF off; press Enter to zero.")
