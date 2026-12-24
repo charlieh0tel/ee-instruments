@@ -40,7 +40,6 @@ from ee_instruments import (
     tiny_pfa,
 )
 from ee_instruments.check_instruments import (
-    CANFD_EYE_REPORT,
     KINDS,
     MAX_FAILURE_LENGTH,
     NO_ADDRESS,
@@ -141,7 +140,7 @@ def test_each_driver_has_its_own_timeout(bench: Bench, tmp_path: Path) -> None:
     counter, scope = FakeResource(), FakeResource()
     bench.resources = {METER: counter, SCOPE: scope}
     text = table(keysight_53230a.CONFIG_SECTION, "resource", METER) + table(
-        CANFD_EYE_REPORT, "resource", SCOPE
+        keysight_mso.CONFIG_SECTION, "resource", SCOPE
     )
     assert check_instruments.main(settings(tmp_path, text)) == 0
     own = keysight_53230a.Keysight53230A.TIMEOUT_S
