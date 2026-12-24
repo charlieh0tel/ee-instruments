@@ -771,9 +771,10 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     nothing there leaves the output unleveled, above the level set.
     Without the option each is refused
   - `store-thru` also writes over state register 9; `normalize`'s
-    `--reference-position` is in divisions; after a change of
-    `--reference-level`, `store-thru` again, or the readings are wrong
-    once swept; a preset turns normalization off
+    `--reference-position` is in divisions; `--reference-level` is the
+    level at that position, by default the top of the screen, and a trace
+    more than 1.67 dB above the top reads as the top plus 1.67 dB, with no
+    error; a preset turns normalization off
   - the core verbs above; `sweep` with an
     `--attenuation` below 10 dB is refused if the whole band, swept
     first, has anything above -10 dBm at the mixer through it, and on a

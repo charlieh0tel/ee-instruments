@@ -88,9 +88,10 @@ hardware)
   limit lines, the measurements of the guide's 4.9 (channel power and
   the like), and the analyzer's noise for `danl` and `phase_noise`
   (an `AnalyzerNoise`, with commands for them as hp_8560e's).
-- hp_8560e: `normalize on --reference-level` gives wrong readings once
-  swept, unless the thru is stored again after (docs/testing/hp_8560e.md).
-  Undecided what to do.
+- hp_8560e: whether `store-thru` should take a sweep after `STORETHRU`, as
+  the manual's example does, and whether `normalize` should warn or refuse
+  where the trace would pass the top of the screen, above which it reads
+  low with no error (docs/testing/hp_8560e.md).  Undecided.
 - ci: when the `audit-ignores` job fails, pillow has a fixed release:
   `uv lock --upgrade-package pillow`, then drop `--ignore-vuln
   GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.

@@ -181,8 +181,12 @@ again after `NORMLIZE ON`; on the 8560E tried on, the trace held could stay
 not normalized after `NORMLIZE ON`, and stayed normalized after
 `NORMLIZE OFF`, until the next sweep, which `set_normalization()` does not
 take; the `normalize` verb takes one where it changes the state, leaving
-single sweep.  After a change of `NRL` the thru must be stored again, or a
-marker reads wrong once swept, with no error.  A normalized trace is in dB
+single sweep.  `NRL` is the level at the reference position, by default
+the top of the screen (inferred from readings; the manual says it is added
+to the trace): a marker's values do not move with it, but a trace more than
+1.67 dB above the top reads as the top plus 1.67 dB, with no error.  So
+`NRL` must be at or above the highest normalized level, or `NRPOS` lower.
+A normalized trace is in dB
 (pp. 91 and 217), so with Option 002 listed `trace()` and the markers ask
 `NORMLIZE?` and give dB when it is on, the amplitude unit (`AUNITS?`)
 otherwise; without the option it is not asked, and they give the
