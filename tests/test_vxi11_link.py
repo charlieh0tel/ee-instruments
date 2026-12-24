@@ -9,6 +9,9 @@ import pyvisa
 from fake_scpi import FakeResource
 from fake_vxi11 import (
     ASYNC,
+    ATN_CONTROL,
+    BUS_ADDRESS,
+    BUS_STATUS,
     CORE,
     CREATE_LINK,
     DESTROY_LINK,
@@ -17,13 +20,17 @@ from fake_vxi11 import (
     DEVICE_LOCAL,
     DEVICE_READ,
     LOOPBACK,
+    NDAC,
+    SEND_COMMAND,
+    UNLISTEN,
     Call,
     FakeGateway,
 )
 from pyvisa.constants import StatusCode
+from pyvisa_py.protocols import rpc
 
 from ee_instruments.scpi import VXI11_LINK, Connection
-from ee_instruments.vxi11_link import GatewayLink, gateway_link, local
+from ee_instruments.vxi11_link import GatewayLink, gateway_link, has_listener, local
 
 # A gateway's device, and an instrument's own.
 DEVICE = "gpib0,5"
@@ -231,3 +238,78 @@ def test_scpi_imports_without_pyvisa_py() -> None:
         f" assert {VXI11_LINK!r} not in sys.modules"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def short(value: int) -> bytes:
+    return value.to_bytes(2, "big")
+
+
+@pytest.mark.parametrize("bus_address", [21, 0])
+@pytest.mark.parametrize("address", [5, 0, 30])
+def test_a_listener_is_found_by_ndac(address: int, bus_address: int) -> None:
+    with FakeGateway() as gateway:
+        gateway.bus_address = bus_address
+        gateway.listeners = {address}
+        assert has_listener(gateway.resource_name(f"gpib0,{address}")) is True
+        assert has_listener(gateway.resource_name("gpib0,7")) is False
+        assert gateway.links == {}
+    addressed = bytes([UNLISTEN, 0x40 + bus_address, 0x20 + address])
+    assert gateway.commands[: len(gateway.commands) // 2] == [
+        (BUS_STATUS, short(BUS_ADDRESS)),
+        (SEND_COMMAND, addressed),
+        (ATN_CONTROL, short(0)),
+        (BUS_STATUS, short(NDAC)),
+        (ATN_CONTROL, short(1)),
+        (SEND_COMMAND, bytes([UNLISTEN])),
+    ]
+    # Nothing is left addressed to listen.
+    assert gateway.attention and gateway.listening == set()
+
+
+@pytest.mark.parametrize("refused", [BUS_STATUS, SEND_COMMAND, ATN_CONTROL])
+def test_a_gateway_that_refuses_a_bus_command_does_not_say(
+    refused: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    with FakeGateway() as gateway:
+        gateway.listeners = {5}
+        gateway.refused = {refused}
+        assert has_listener(gateway.resource_name(DEVICE)) is None
+        assert gateway.links == {}
+    assert "does not say what listens on gpib0" in caplog.text
+
+
+def test_the_bus_is_put_back_when_ndac_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failing(seconds: float) -> None:
+        raise TimeoutError
+
+    monkeypatch.setattr("ee_instruments.vxi11_link.time.sleep", failing)
+    with FakeGateway() as gateway:
+        with pytest.raises(TimeoutError):
+            has_listener(gateway.resource_name(DEVICE))
+        assert gateway.links == {}
+    assert gateway.attention and gateway.listening == set()
+
+
+@pytest.mark.parametrize("device", [OWN_DEVICE, "gpib0", "gpib0,5,3", "gpib0,31"])
+def test_what_has_no_primary_address_on_a_gpib_is_not_asked(device: str) -> None:
+    with FakeGateway() as gateway:
+        assert has_listener(gateway.resource_name(device)) is None
+    assert gateway.calls == []
+
+
+def test_another_resource_name_has_no_listener_to_ask_for() -> None:
+    assert has_listener("GPIB0::5::INSTR") is None
+    assert has_listener("no resource") is None
+
+
+def test_a_gateway_that_cannot_be_reached_raises_oserror(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuses(*args: object) -> None:
+        raise rpc.RPCError("can't connect to server")
+
+    monkeypatch.setattr("ee_instruments.vxi11_link.Vxi11CoreClient", refuses)
+    with pytest.raises(ConnectionError, match="can't connect to server"):
+        has_listener(f"TCPIP::{LOOPBACK}::{DEVICE}::INSTR")

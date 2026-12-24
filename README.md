@@ -221,7 +221,8 @@ to check is in `docs/testing/<module>.md`.
   bases of every driver; `Connection.at(RESOURCE)`, a driver at a resource
   name, with the manager `resource_manager()` gives
 - **vxi11_link** -- what pyvisa-py's VXI-11 session leaves out: go to local
-  and the abort channel
+  and the abort channel, and `has_listener()`, whether anything listens at
+  a gateway's GPIB address
 - **usb488_link** -- what pyvisa-py's USB instrument leaves out: go to local
   and the status byte
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface of the swept
@@ -376,11 +377,14 @@ help says.
   at the table's address and asked for its identity, as its own
   `identify` does, at the driver's own timeout.  A line each: the
   table, the address, and the identity or `opened: no identity query`
-  (hp_436a, hp_8662a, e5810a: the driver has none), `skipped: WHY`, or
+  (hp_436a, hp_8662a, e5810a: the driver has none; `listening: no identity
+  query` where a gateway says something listens there), `skipped: WHY`, or
   a failure, `timeout:`, `refused:`,
   `no such resource:` (a host name that does not resolve among them) or
   `failed:` with the error, one line of 120
-  characters at most (`MAX_FAILURE_LENGTH`).  It exits 1 if any failed.
+  characters at most (`MAX_FAILURE_LENGTH`), or `nothing listens`: a
+  gateway is asked first whether anything listens at a GPIB address, and
+  one where nothing does is not opened.  It exits 1 if any failed.
   `[tiny_pfa]` fails while the unit streams its log.  Tables that
   share an address are named in a warning on stderr first, and checked.
   After a timeout behind a gateway, the next table behind it waits out
@@ -388,7 +392,7 @@ help says.
   scanned or broadcast: `[labjack_t7]` with a serial number and no host
   is skipped, and `[analog_discovery_3]` is skipped unless named
   (libdwf probes every FTDI device of the machine).  Nothing is sent
-  but what each driver's opening sends, which for most is a device clear
+  but the bus commands of that question, what each driver's opening sends, which for most is a device clear
   and the error queue read and so emptied, and the identity query; the
   module's docstring lists it for each table.  A GPIB instrument is left
   in remote:

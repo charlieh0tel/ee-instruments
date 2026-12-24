@@ -199,7 +199,7 @@ def resource_manager(resource_name: str) -> pyvisa.ResourceManager:
     return pyvisa.ResourceManager(PYVISA_PY_BACKEND)
 
 
-def _lan_instrument(resource_name: str) -> pyvisa.rname.TCPIPInstr | None:
+def lan_instrument(resource_name: str) -> pyvisa.rname.TCPIPInstr | None:
     """A resource name `TCPIP::<host>::<device>::INSTR`, parsed; None for
     any other, and for what is not one."""
     try:
@@ -213,7 +213,7 @@ def gateway_host(resource_name: str) -> str | None:
     """The host of a LAN gateway's GPIB device
     (`TCPIP::<gateway>::gpib0,<address>::INSTR`); None for any other
     resource name, and for what is not one."""
-    parsed = _lan_instrument(resource_name)
+    parsed = lan_instrument(resource_name)
     if parsed is None:
         return None
     if not parsed.lan_device_name.lower().startswith(GATEWAY_DEVICE):
@@ -522,7 +522,7 @@ class Connection:
         name = self.resource_name.upper()
         if name.endswith("::SOCKET") or name.startswith(SERIAL_PREFIX):
             kwargs = {"read_termination": "\n", "write_termination": "\n"}
-        lan = _lan_instrument(self.resource_name)
+        lan = lan_instrument(self.resource_name)
         with nullcontext() if lan is None else host_resolved(lan.host_address):
             opened = self.resource_manager.open_resource(self.resource_name, **kwargs)
         if not isinstance(opened, Resource):
