@@ -150,7 +150,8 @@ lists it, asked each time, and every method here for it raises
 `set_tracking_generator()` is `SRCPWR ON` or `SRCPWR OFF`, and
 `set_tracking_generator_level()` `SRCPWR` with a level, -10 to +2.8 dBm,
 of 0.05 dB resolution, which leaves the output on or off as it was.
-`tracking_generator()` reads the level (`SRCPWR?`); the manual has no
+`tracking_generator()` reads the level (`SRCPWR?`), which the 8560E
+tried on answers with the offset (`SRCPOFS`) added; the manual has no
 query for whether the output is on, so its `on` is None.  The analyzer
 lists error 900 for an output unleveled, and 901 for one unleveled by a
 start frequency below 300 kHz (chapter 9).
@@ -165,7 +166,8 @@ answered ends in a device clear, which presets.  `peak_tracking()` is
 `SRCTKPK`, which sets the coarse and fine tracking adjusts (`SRCCRSTK`,
 `SRCFINTK`) for the highest response and is not needed at 300 kHz of
 resolution bandwidth or more; the manual wants a thru connected first.  It
-is waited for `TRACKING_PEAK_TIMEOUT_S`, a time the manual does not give.
+is waited for `TRACKING_PEAK_TIMEOUT_S`, a time the manual does not give;
+the 8560E tried on was done within it.
 `SRCPSTP`, the step of the front panel's keys, has no method.
 
 Normalization is any analyzer's: `store_thru()` (`STORETHRU`, p. 624)
@@ -175,14 +177,19 @@ trace B from trace A at the normalized reference, which
 `set_normalized_reference()` places (`NRPOS`, 0 to 10 divisions from the
 bottom, then `NRL`, -100 to +100 dB); `normalization()` reads the three.
 The manual's examples take a sweep before `STORETHRU` and after it, and
-again after `NORMLIZE ON`.  The analyzer lists error 902 if the state is
-not the one the thru was stored in, 903 for a measured trace off screen
-and 904 for a stored one.  The open and short calibration (`STOREOPEN`,
-`STORESHORT`) and the recalls (`RCLTHRU`, `RCLOSCAL`) have no method.
+again after `NORMLIZE ON`; on the 8560E tried on, a sweep, `STORETHRU`
+and `NORMLIZE ON` were enough for a marker to read 0.0.  A normalized
+trace is in dB (pp. 91 and 217), though `trace()` and the markers give
+the amplitude unit (`AUNITS?`) with it.  The analyzer lists error 902 if
+the state is not the one the thru was stored in, 903 for a measured trace
+off screen and 904 for a stored one.  The open and short calibration
+(`STOREOPEN`, `STORESHORT`) and the recalls (`RCLTHRU`, `RCLOSCAL`) have
+no method.
 
 A preset (`IP`) turns normalization off and sets the level to -10 dBm, the
 offset to 0 dB and the power sweep range to 10 dB (each command's "Preset
-State"); its table (7-7) does not list whether the output is on.
+State"); its table (7-7) does not list whether the output is on, and the
+8560E tried on turns it off.
 
 # The mass memory module
 
@@ -639,7 +646,7 @@ SOURCE_LEVELING = Setting(
 )
 TRACKING_PEAK = "SRCTKPK;"
 # How long the tracking peak routine is waited for.  The manual gives no
-# time for it.
+# time for it; the 8560E tried on was done within this.
 TRACKING_PEAK_TIMEOUT_S = 60.0
 # Normalization (pp. 545 to 551 and 624): the thru stored in trace B, the
 # routine on or off (NORMLIZE? answers 1 or 0), and where the normalized
@@ -1388,8 +1395,9 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         It sweeps continuously, the attenuation, bandwidths, sweep time and
         detector coupled, amplitudes in dBm.  Normalization is off, and
         the tracking generator's level -10 dBm, its offset 0 dB and its
-        power sweep range 10 dB (each command's "Preset State"); the table
-        does not list whether its output is on."""
+        power sweep range 10 dB (each command's "Preset State"); its
+        output is off, as the 8560E tried on left it, which the table does
+        not list."""
         self.write(PRESET)
         self.wait()
 
@@ -1478,7 +1486,8 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         self.set(SOURCE_POWER.command(level_dBm))
 
     def _tracking_generator(self) -> TrackingGeneratorState:
-        """The level; whether the output is on has no query."""
+        """The level, the offset added; whether the output is on has no
+        query."""
         return TrackingGeneratorState(on=None, level_dBm=self.get(SOURCE_POWER))
 
     def set_tracking_generator_offset(self, *, offset_dB: float) -> None:
