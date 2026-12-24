@@ -137,8 +137,10 @@ hardware)
 - hp_4263b: after `measure()`'s `TRIG:SOUR INT`, that the display
   updates and `*OPC?` answers while it measures.
 - check_instruments: the "Not tried" list of
-  docs/testing/check_instruments.md, `[tiny_pfa]` while a `tiny_pfa log`
-  runs first.
+  docs/testing/check_instruments.md.  First: `[tiny_pfa]` while a
+  `tiny_pfa log` runs; the 33512B and the 53230A at their drivers' own
+  timeouts; the table after a timeout behind the gateway, now waited
+  for; two tables with one address.
 - hp_34401a: `statistics`, not tried on the meter: on, off, printed
   before and after readings, and `status`, on a 34401A and the 34461A
   (`CALC:STAT?`, `CALC:FUNC?`).

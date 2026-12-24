@@ -29,6 +29,11 @@ anything is opened, and each is checked: they are one instrument with two
 drivers, or two instruments set to one GPIB address, which answer for
 neither.
 
+After a timeout behind a gateway (a resource of a host's GPIB device), the
+next table behind the same host is not opened until scpi.GATEWAY_BUSY_S
+after it, which a line on stderr says: an E5810A is busy that long after
+a timed-out read, and fails what is sent it.
+
 Only the addresses in the file are contacted: nothing is scanned or
 broadcast.  A table no driver is named for, and a table without its
 address, fail.  A TABLE named that the file lacks is refused before
@@ -82,6 +87,7 @@ import argparse
 import errno
 import http.client
 import sys
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import Enum
@@ -115,7 +121,7 @@ from ee_instruments import (
     tiny_pfa,
 )
 from ee_instruments.config import HOST, PORT, RESOURCE, SERIAL, Config
-from ee_instruments.scpi import Connection
+from ee_instruments.scpi import GATEWAY_BUSY_S, Connection, gateway_host
 
 # The table of the canfd-eye-report skill: the scope on USB.
 CANFD_EYE_REPORT = "canfd_eye_report"
@@ -173,6 +179,8 @@ class Result:
     outcome: Outcome
     # The identity answered, or why there is none.
     text: str
+    # Failed, as a TIMEOUT.
+    timed_out: bool = False
 
 
 class NotContacted(Exception):
@@ -383,7 +391,8 @@ def check(settings: Config, table: str, *, named: bool) -> Result:
             raise
         said = failure(error, address=None if shown == NO_ADDRESS else shown)
         text = shortened(one_line(said))
-        return Result(table, shown, Outcome.FAILED, text)
+        timed_out = _failure_kind(error) == TIMEOUT
+        return Result(table, shown, Outcome.FAILED, text, timed_out=timed_out)
     if identity is None:
         return Result(table, shown, Outcome.OPENED, NO_IDENTITY)
     return Result(table, shown, Outcome.ANSWERED, one_line(identity))
@@ -419,8 +428,24 @@ def main(argv: list[str] | None = None) -> int:
     table_width = max(map(len, tables))
     address_width = max(map(len, addresses))
     failed = 0
+    # Each gateway's host that a table behind it timed out at, whatever its
+    # case, to when, by time.monotonic(), it is no longer busy.
+    busy_until: dict[str, float] = {}
     for table in tables:
+        gateway = gateway_host(address(settings, table))
+        host = None if gateway is None else gateway.casefold()
+        if host is not None:
+            wait_s = busy_until.get(host, 0.0) - time.monotonic()
+            if wait_s > 0:
+                print(
+                    f"{gateway}: busy after a timeout, waiting {wait_s:.0f} s",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                time.sleep(wait_s)
         result = check(settings, table, named=table in args.tables)
+        if host is not None and result.timed_out:
+            busy_until[host] = time.monotonic() + GATEWAY_BUSY_S
         print(
             result.table.ljust(table_width),
             result.address.ljust(address_width),

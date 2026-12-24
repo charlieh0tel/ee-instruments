@@ -192,6 +192,122 @@ def test_one_that_does_not_answer_its_opening_times_out(
     assert meter.closed
 
 
+class Clock:
+    """check_instruments' time: `now_s`, which a sleep advances; keeps each
+    sleep."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now_s = 1000.0
+        self.slept: list[float] = []
+        monkeypatch.setattr(check_instruments, "time", self)
+
+    def monotonic(self) -> float:
+        return self.now_s
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now_s += seconds
+
+
+def silent() -> FakeResource:
+    """A resource that does not answer its identity query."""
+    resource = FakeResource()
+    resource.silent = {"*IDN?"}
+    return resource
+
+
+def test_a_gateway_is_waited_for_after_a_timeout_behind_it(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    clock = Clock(monkeypatch)
+    # A host's name is the same whatever its case.
+    other = POWER_METER.replace(GATEWAY, GATEWAY.upper())
+    bench.resources = {ANALYZER: silent(), other: FakeResource()}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", ANALYZER) + table(
+        hp_e3631a.CONFIG_SECTION, "resource", other
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    assert clock.slept == [scpi.GATEWAY_BUSY_S]
+    assert capsys.readouterr().err == (
+        f"{GATEWAY.upper()}: busy after a timeout, waiting 10 s\n"
+        "1 of 2 did not answer\n"
+    )
+    assert bench.opened == [ANALYZER, other]
+
+
+def test_a_gateway_is_not_waited_for_by_another_host_or_after_the_last(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    clock = Clock(monkeypatch)
+    bench.resources = {ANALYZER: silent(), METER: silent(), POWER_METER: silent()}
+    text = (
+        table(hp_34401a.CONFIG_SECTION, "resource", ANALYZER)
+        + table(keysight_53230a.CONFIG_SECTION, "resource", METER)
+        + table(e5810a.CONFIG_SECTION, "host", GATEWAY)
+        + table(hp_e3631a.CONFIG_SECTION, "resource", POWER_METER)
+    )
+    options = settings(tmp_path, text)
+    Pages(monkeypatch)
+    named = ["hp_34401a", "keysight_53230a", "e5810a"]
+    assert check_instruments.main([*options, *named]) == cli.FAILED
+    assert check_instruments.main([*options, "hp_e3631a"]) == cli.FAILED
+    assert clock.slept == []
+
+
+def test_a_gateway_is_waited_for_only_as_long_as_is_left(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class Slow(FakeResource):
+        """A resource whose check takes `TAKES_S`."""
+
+        TAKES_S = 4.0
+
+        def close(self) -> None:
+            clock.now_s += self.TAKES_S
+            super().close()
+
+    clock = Clock(monkeypatch)
+    bench.resources = {
+        ANALYZER: silent(),
+        METER: Slow(),
+        POWER_METER: FakeResource(),
+        GENERATOR: Slow(),
+    }
+    text = (
+        table(hp_34401a.CONFIG_SECTION, "resource", ANALYZER)
+        + table(keysight_53230a.CONFIG_SECTION, "resource", METER)
+        + table(hp_e3631a.CONFIG_SECTION, "resource", POWER_METER)
+        + table(hp_8662a.CONFIG_SECTION, "resource", GENERATOR)
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    # The wait is over, and one that answered leaves none.
+    assert clock.slept == [scpi.GATEWAY_BUSY_S - Slow.TAKES_S]
+
+
+def test_a_gateway_long_past_its_timeout_is_not_waited_for(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class Slow(FakeResource):
+        """A resource whose check takes longer than a gateway is busy."""
+
+        def close(self) -> None:
+            clock.now_s += scpi.GATEWAY_BUSY_S
+            super().close()
+
+    clock = Clock(monkeypatch)
+    bench.resources = {ANALYZER: silent(), METER: Slow(), POWER_METER: FakeResource()}
+    text = (
+        table(hp_34401a.CONFIG_SECTION, "resource", ANALYZER)
+        + table(keysight_53230a.CONFIG_SECTION, "resource", METER)
+        + table(hp_e3631a.CONFIG_SECTION, "resource", POWER_METER)
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    assert clock.slept == []
+
+
 def test_a_driver_with_no_identity_query_is_opened_and_does_not_fail(
     bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
