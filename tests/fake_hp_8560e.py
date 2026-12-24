@@ -29,6 +29,10 @@ class Fake8560E(FakeResource):
         self.plot = "SP1;PU;PA250,279;PD;PA10250,7479;SP0;"
         # Normalization is off, as after a preset.
         self.answers["NORMLIZE?"] = "0"
+        # Whether the trace held is normalized.  As an 8560E did: turning
+        # normalization on normalizes it at once; turning it off leaves it
+        # until the next sweep.
+        self.trace_normalized = False
 
     def _write(self, message: str) -> None:
         self.written.append(message)
@@ -36,6 +40,10 @@ class Fake8560E(FakeResource):
         command = message.removesuffix(TERMINATOR)
         if command == "DONE?":
             self.done_timeouts.append(self.timeout)
+        if command == "NORMLIZE ON":
+            self.trace_normalized = True
+        elif command == "TS":
+            self.trace_normalized = self.answers["NORMLIZE?"] in ("1", "ON")
         if command in self.silent:
             return
         if command.startswith("PLOT "):

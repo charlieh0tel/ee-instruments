@@ -236,6 +236,8 @@ class Normalizing(Tracking):
     NORMALIZED_REFERENCE_LEVEL_RANGE_DB = (-50.0, 50.0)
     NORMALIZED_REFERENCE_POSITION_RANGE = (0.0, 100.0)
     NORMALIZED_REFERENCE_POSITION_UNIT = "percent"
+    # Whether normalization is on.
+    normalized = False
 
     def _set_tracking_generator_offset(self, offset_dB: float) -> None:
         self.sent.append(("offset", offset_dB))
@@ -248,6 +250,10 @@ class Normalizing(Tracking):
 
     def _set_normalization(self, on: bool) -> None:
         self.sent.append(("normalize", on))
+        self.normalized = on
+
+    def take_sweep(self, *, timeout_s: float | None = None) -> None:
+        self.sent.append(("sweep", timeout_s))
 
     def _set_normalized_reference(
         self, *, level_dB: float | None, position: float | None
@@ -255,7 +261,9 @@ class Normalizing(Tracking):
         self.sent.append(("reference", (level_dB, position)))
 
     def _normalization(self) -> Normalization:
-        return Normalization(on=True, reference_level_dB=0.0, reference_position=100.0)
+        return Normalization(
+            on=self.normalized, reference_level_dB=0.0, reference_position=100.0
+        )
 
 
 def test_an_analyzer_has_no_tracking_generator_unless_its_model_says() -> None:
@@ -372,6 +380,7 @@ def test_normalization_is_stored_set_and_read_with_or_without_a_generator() -> N
     assert analyzer.sent == [
         ("thru", None),
         ("normalize", True),
+        ("sweep", None),
         ("reference", (-50.0, 100.0)),
         ("reference", (None, 0.0)),
     ]
@@ -407,3 +416,20 @@ def test_a_model_that_does_not_normalize_refuses() -> None:
         with pytest.raises(NoNormalization, match="Tracking does not normalize"):
             act()
     assert analyzer.sent == []
+
+
+def test_normalization_changed_is_followed_by_a_sweep_and_unchanged_by_nothing() -> (
+    None
+):
+    analyzer = Normalizing(fitted=True)
+    analyzer.set_normalization(on=False)
+    assert analyzer.sent == []
+    analyzer.set_normalization(on=True)
+    analyzer.set_normalization(on=True)
+    analyzer.set_normalization(on=False)
+    assert analyzer.sent == [
+        ("normalize", True),
+        ("sweep", None),
+        ("normalize", False),
+        ("sweep", None),
+    ]
