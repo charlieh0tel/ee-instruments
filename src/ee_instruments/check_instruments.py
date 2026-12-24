@@ -47,6 +47,9 @@ query:
     keithley_2015, keysight_33500b,      resource has one and a device clear;
     keysight_53230a, keysight_b2901a,    `SYST:ERR?` until empty; `*CLS`;
     rs_smb100a, tiny_gtc                 then `*IDN?`
+    siglent_ssa3000x                     as those, but `*ESR?` once for
+                                         `SYST:ERR?`, and `*IDN?` twice,
+                                         the first for the model's limits
     keysight_mso, canfd_eye_report       `*IDN?` alone
     hp_8753a                             a device clear; `OUTPERRO` until
                                          empty; `ESR?`; `CLES`; then `IDN?`
@@ -117,6 +120,7 @@ from ee_instruments import (
     keysight_mso,
     labjack_t7,
     rs_smb100a,
+    siglent_ssa3000x,
     tiny_gtc,
     tiny_pfa,
 )
@@ -274,6 +278,7 @@ KINDS: dict[str, Kind] = {
     keysight_mso.CONFIG_SECTION: _visa(keysight_mso.KeysightMSO),
     labjack_t7.CONFIG_SECTION: Kind(HOST, _labjack),
     rs_smb100a.CONFIG_SECTION: _visa(rs_smb100a.RhodeSchwarzSMB100A),
+    siglent_ssa3000x.CONFIG_SECTION: _visa(siglent_ssa3000x.SiglentSSA3000X),
     tiny_gtc.CONFIG_SECTION: _visa(tiny_gtc.TinyGtc),
     tiny_pfa.CONFIG_SECTION: Kind(PORT, _phase_analyzer),
 }

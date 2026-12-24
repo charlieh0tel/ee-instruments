@@ -188,6 +188,9 @@ to check is in `docs/testing/<module>.md`.
   command `rs_smb100a`
 - **sampled** -- what the sampling instruments share: an array of
   samples, and a channel's record of them (`Waveform`)
+- **siglent_ssa3000x** -- Siglent SSA3000X Plus spectrum analyzers
+  (SSA3015X Plus, 3021X Plus, 3032X Plus, 3075X Plus), by SCPI; command
+  `siglent_ssa3000x`
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators
 - **signal_generator_cli** -- the signal generators' core verbs, `set`,
@@ -974,6 +977,22 @@ analyzer that has one.
     the meter arm at each frequency, over no file, and opens nothing;
     passes not at the same frequencies are refused:
     `uv run hp_8560e reduce-splitter meter_arm.csv analyzer_arm.csv splitter.csv`
+- **siglent_ssa3000x** -- a Siglent SSA3000X Plus, its spectrum analyzer
+  mode, on its LAN port (`TCPIP::<host>::INSTR`, or
+  `TCPIP::<host>::5025::SOCKET`).  The limits are those of the model
+  `*IDN?` names (data sheet), the widest model's before it is opened.
+  - `identify`; `errors` (the error bits of `*ESR?`: the programming
+    guide has no error queue query); `status` (the start, stop, center
+    and span, the reference level, the attenuation, bandwidths and sweep
+    time with whether each is coupled, the preamplifier, single or
+    continuous sweep and its count, the detector, the trace mode, the
+    averaging, the scale and the unit, read back); `preset` (`*RST`)
+  - the verbs above, by trace 1 and marker 1; `sweep` leaves the analyzer
+    in single sweep, and the preamplifier, trace mode and averaging as
+    they are:
+    `uv run siglent_ssa3000x sweep --center 100M --span 1M --rbw 10k`,
+    then `uv run siglent_ssa3000x trace trace.csv`
+  - no screenshot: the guide has no command that reads the screen
 
 ### Network analyzer
 

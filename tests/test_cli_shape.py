@@ -26,6 +26,7 @@ from ee_instruments import (
     keysight_mso,
     multimeter_cli,
     oscilloscope_cli,
+    siglent_ssa3000x,
     signal_generator_cli,
     spectrum_analyzer_cli,
     tiny_gtc,
@@ -141,6 +142,7 @@ TRACKING_GENERATORS = ("hp_8560e",)
 # `--detector` chooses among.
 SPECTRUM_ANALYZERS: dict[str, type[SpectrumAnalyzer]] = {
     "hp_8560e": hp_8560e.HP8560E,
+    "siglent_ssa3000x": siglent_ssa3000x.SiglentSSA3000X,
 }
 
 CHECKED = [command for command in COMMANDS if command not in UNCHECKED]
