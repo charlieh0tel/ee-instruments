@@ -136,7 +136,8 @@ def sweep(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
 
 
 def print_marker(marker: MarkerState, per: str = "") -> None:
-    print(f"{marker.frequency_hz:.1f} Hz {marker.amplitude} {marker.unit}{per}")
+    """A marker on a line; an amplitude of -0.0 as 0.0."""
+    print(f"{marker.frequency_hz:.1f} Hz {marker.amplitude + 0.0} {marker.unit}{per}")
 
 
 def peak(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
@@ -160,7 +161,7 @@ def trace(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
     read = analyzer.trace()
     lines = [f"frequency_hz,amplitude_{read.unit}"]
     lines += [
-        f"{frequency_hz:.1f},{amplitude}"
+        f"{frequency_hz:.1f},{amplitude + 0.0}"
         for frequency_hz, amplitude in zip(
             read.frequencies_hz, read.amplitudes, strict=True
         )
