@@ -55,6 +55,10 @@
   bug, even when they agree today.
 - When one copy of duplicated code changes, change or merge the
   others in the same PR.
+- Mechanism, not policy, in the main API (drivers and their shared
+  bases): a call does what its name says.  Averaging, repeats, chosen
+  settings and multi-step recipes are utilities, in separate modules
+  built on the public API.  Range and safety checks stay in the core.
 - Always comment data structures; comment unintuitive code only, never
   the trivial or obvious.
 - Don't abbreviate by dropping letters from the middle of a word.
