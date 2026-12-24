@@ -15,7 +15,11 @@ one of
     no such resource: ...        no such host, port or device
     failed: ...                  anything else, as the driver reports it
 
-The exit status is 1 if any line is one of the last four, else 0.
+A driver's own error on opening or identifying (DRIVER_ERRORS) is such a
+line, and the tables after it are checked.  A failure's text is one line
+of printing ASCII, of MAX_FAILURE_LENGTH characters at most: a longer one
+ends in TRUNCATED.  The exit status is 1 if any line is one of the last
+four, else 0.
 `opened: no identity query` on a GPIB instrument behind a gateway says
 only that the gateway took the address.
 
@@ -46,7 +50,10 @@ query:
                                          identity query
     e5810a                               an HTTP GET of its status page; no
                                          identity query
-    tiny_pfa                             the port opened; `version`
+    tiny_pfa                             the port opened; `version`; fails
+                                         (`no echo`) while the unit streams
+                                         its log, the echo read with
+                                         characters missing
     labjack_t7                           Modbus reads of its identity
                                          registers, and only with a `host`:
                                          a serial number alone is found by
@@ -67,6 +74,7 @@ leaves its USB interface dead until the scope is restarted.
 
 import argparse
 import errno
+import http.client
 import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -75,6 +83,7 @@ from typing import cast
 
 import pyvisa
 from pyvisa.constants import StatusCode
+from pyvisa_py.protocols import rpc, vxi11
 
 from ee_instruments import (
     analog_discovery_3,
@@ -120,6 +129,19 @@ NO_RESOURCE = "no such resource"
 FAILED = "failed"
 # Between a line's columns.
 COLUMN_GAP = "  "
+# The most characters of a failure's text, and what ends one cut to that.
+MAX_FAILURE_LENGTH = 120
+TRUNCATED = " ..."
+# What a driver raises for its instrument or its connection.  The drivers'
+# own errors share no base class but are each one of cli.REPORTED; the
+# rest are what the libraries under them raise that is none of those:
+# pyvisa-py's for a VXI-11 link, and http.client's for a gateway's page.
+DRIVER_ERRORS = (
+    *cli.REPORTED,
+    rpc.RPCError,
+    vxi11.Vxi11Error,
+    http.client.HTTPException,
+)
 
 
 class Outcome(Enum):
@@ -283,17 +305,30 @@ def failure(error: BaseException) -> str:
 
 def _reported(error: Exception) -> bool:
     """Whether the error is an instrument's failure, not the program's:
-    one a command reports (cli.REPORTED), or the bare Exception pyvisa-py
-    raises for a socket or a VXI-11 link it cannot open (pyvisa_py/
-    tcpip.py)."""
+    one of DRIVER_ERRORS, or the bare Exception pyvisa-py raises for a
+    socket or a VXI-11 link it cannot open (pyvisa_py/tcpip.py)."""
     if isinstance(error, cli.UNREPORTED):
         return False
-    return isinstance(error, cli.REPORTED) or type(error) is Exception
+    return isinstance(error, DRIVER_ERRORS) or type(error) is Exception
 
 
 def one_line(text: str) -> str:
-    """`text` on a line, each run of blanks a space."""
-    return " ".join(text.split())
+    """`text` on a line: each run of blanks a space, and any other
+    character that is not printing ASCII as its escape."""
+    return "".join(
+        char
+        if char.isascii() and char.isprintable()
+        else char.encode("unicode_escape").decode("ascii")
+        for char in " ".join(text.split())
+    )
+
+
+def shortened(text: str) -> str:
+    """`text`, cut to MAX_FAILURE_LENGTH with TRUNCATED at its end if it is
+    longer."""
+    if len(text) <= MAX_FAILURE_LENGTH:
+        return text
+    return text[: MAX_FAILURE_LENGTH - len(TRUNCATED)] + TRUNCATED
 
 
 def address(settings: Config, table: str) -> str:
@@ -329,7 +364,8 @@ def check(settings: Config, table: str, *, named: bool) -> Result:
     except Exception as error:
         if not _reported(error):
             raise
-        return Result(table, shown, Outcome.FAILED, one_line(failure(error)))
+        text = shortened(one_line(failure(error)))
+        return Result(table, shown, Outcome.FAILED, text)
     if identity is None:
         return Result(table, shown, Outcome.OPENED, NO_IDENTITY)
     return Result(table, shown, Outcome.ANSWERED, one_line(identity))
