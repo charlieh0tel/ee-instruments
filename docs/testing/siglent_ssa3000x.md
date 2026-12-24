@@ -1,8 +1,9 @@
 # siglent_ssa3000x
 
 Tried on an SSA3021X Plus (firmware 3.2.2.6.3R16) over VXI-11
-(`TCPIP::<host>::INSTR`), at commits 15a1ca9, c974f5a and 2efc617, from
-the second with the tracking generator's output cabled to the input.
+(`TCPIP::<host>::INSTR`), at commits 15a1ca9, c974f5a, 2efc617 and
+85f963d, from the second with the tracking generator's output cabled to
+the input.
 
 ## Works
 
@@ -38,6 +39,10 @@ the second with the tracking generator's output cabled to the input.
   and `normalize on`, then `marker 300e6` 0.01 dB and `peak` 0.06 dB;
   `normalize off`, then -10.19 dBm at 300 MHz and `peak` -9.93 dBm; a
   second `normalize off` was taken.
+- `preamp on` and `off` (commit 85f963d): `status` showed each.  At
+  100 MHz, span 10 MHz, reference level -50 dBm, attenuation 0 dB, the
+  bandwidths coupled, the trace's mean was -97.56 dBm with the
+  preamplifier off and -116.72 dBm with it on.
 - No error was shown after any of these.
 
 ## Worth knowing
@@ -60,6 +65,24 @@ the second with the tracking generator's output cabled to the input.
   -10.19, labelled dB, and after another sweep -0.0 dB; after
   `normalize off` with no sweep it printed -0.0, labelled dBm.
   `set_normalization()` takes a sweep where it changes the state.
+- A reference level above the attenuation less 20 dB, or less 40 with
+  the preamplifier on, was set to that level, with no bit of `*ESR?`
+  (user manual, 2.1.3.1: Ref <= ATT - PA - 20 dBm).  Preamplifier off,
+  attenuation and level asked, then the level set: 0 dB and 0 dBm, -20;
+  10 and 0, -10; 50 and 30, 30.  Preamplifier on: 0 and 0, -40; 0 and
+  -40, -40; 30 and 0, -10; 50 and 20, 10; coupled and 20, 10, the
+  attenuation then 50 dB.  `sweep` now refuses such a level.
+- `preamp on` over settings that no longer fit, with no error: at an
+  attenuation of 0 dB and a reference level of -20 dBm, the level became
+  -40; with the attenuation coupled and a level of 0 dBm, the
+  attenuation went from 20 to 40 dB and the level stayed, and
+  `preamp off` put it back to 20.
+- `marker 100e6 --noise`, ten runs each, at the settings of the
+  preamplifier's trace above: -140.7 to -158.3 dBm/Hz with the
+  preamplifier off, -161.2 to -170.9 with it on, and one earlier run
+  -179.35, below thermal noise.  One reading, of one sweep with the
+  video bandwidth coupled, is nearly one trace point of noise, and
+  scatters by 10 to 18 dB.
 - `:CALCulate:MARKer1:X <f> Hz` set the execution error bit (`*ESR?`
   16) whenever `<f>` was the frequency the marker had, and the value
   read back right each time: 98 MHz, 0; 98 MHz again, 16; 99 MHz, 0;
@@ -82,8 +105,8 @@ the second with the tracking generator's output cabled to the input.
   `normalize off`.
 - `sweep` with `--attenuation`, `--rbw`, `--vbw` or `--sweep-time`;
   `trace` to a file; the socket, beyond the identity.
-- What the driver refuses: tested with fakes only.
-- `preamp on` and `off`.
+- What the driver refuses: tested with fakes only; `sweep`'s refusal
+  of a reference level too high among it.
 
 ## To check
 
@@ -93,10 +116,6 @@ odds with the data sheet (DS0703P_E04H) or the user manual
 
 - Opening: whether the device clear changes any setting, and what
   `*ESR?` answers after the flush's read with nothing to say.
-- The preamplifier: what the analyzer does with the reference level and
-  the attenuation when it is turned on (user manual, 2.1.3.1:
-  Ref <= ATT - PA - 20 dBm), whether a bit of `*ESR?` is set, and what a
-  coupled attenuation becomes.
 - `*OPC?` in continuous sweep, where `set_sweep()` asks it.
 - What `:SWEep:TIME?` answers in a narrow span (the FFT sweep mode),
   where `status` printed 0 s.
@@ -113,8 +132,7 @@ odds with the data sheet (DS0703P_E04H) or the user manual
 - That a value alone uncouples a setting; the driver sends
   `...:AUTO OFF` first.
 - The limits: the reference level's range (-100 to 30 dBm in the guide,
-  -200 to 30 in the data sheet) and its dependence on the attenuation
-  and the preamplifier (user manual, 2.1.3.1); the attenuation (to 51,
+  -200 to 30 in the data sheet); the attenuation (to 51,
   50 or 31 dB); the video bandwidth (to 1 MHz or 3 MHz); the shortest
   sweep time (450 us, 900 us or 1 ms), in zero span too; a start below
   9 kHz.
