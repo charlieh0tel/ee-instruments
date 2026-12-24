@@ -988,7 +988,11 @@ normalization, after the sweep's, on an analyzer that has a generator.
     time with whether each is coupled, the preamplifier, single or
     continuous sweep and its count, the detector, the trace mode, the
     averaging, the scale and the unit, read back); `preset` (`*RST`)
-  - the verbs above, by trace 1 and marker 1; `sweep` leaves the analyzer
+  - the tracking generator's and the normalization's verbs above: its
+    level -20 to 0 dBm, from -40 on the SSA3075X Plus; `normalize`'s
+    `--reference-position` is a whole percent:
+    `uv run siglent_ssa3000x tracking-generator on --level -20`
+  - the core verbs above, by trace 1 and marker 1; `sweep` leaves the analyzer
     in single sweep, and the preamplifier, trace mode and averaging as
     they are:
     `uv run siglent_ssa3000x sweep --center 100M --span 1M --rbw 10k`,

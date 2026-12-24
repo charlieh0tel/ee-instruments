@@ -84,8 +84,7 @@ hardware)
   do: hp_436a's sensor cal factors, hp_8560e's flatness correction,
   keysight_mso's setups and masks.
 - HP 34970A.
-- siglent_ssa3000x: the tracking generator, the vector network analyzer,
-  distance to fault, modulation analysis, the real-time and EMI modes,
+- siglent_ssa3000x: the vector network analyzer, distance to fault, modulation analysis, the real-time and EMI modes,
   limit lines, the measurements of the guide's 4.9 (channel power and
   the like), and the analyzer's noise for `danl` and `phase_noise`
   (an `AnalyzerNoise`, with commands for them as hp_8560e's).

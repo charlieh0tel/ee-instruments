@@ -43,6 +43,12 @@ PRESET = {
     ":AVERage:TRACe1:COUNt?": "1",
     ":CALCulate:MARKer1:X?": "300000000",
     ":CALCulate:MARKer1:Y?": "-10.67",
+    ":OUTPut?": "0",
+    ":SOURce:POWer?": "-2.000000000E+01",
+    ":SOURce:CORRection:OFFSet?": "0.000000000E+00",
+    ":CALCulate:NTData?": "0",
+    ":DISPlay:WINDow:TRACe:Y:NRLevel?": "0.000000000E+00",
+    ":DISPlay:WINDow:TRACe:Y:NRPosition?": "100",
     TRACE_DATA: ",".join(["-50.00"] * TRACE_POINTS) + ",",
 }
 

@@ -1,17 +1,43 @@
 # siglent_ssa3000x
 
-Tried on an SSA3021X Plus (firmware 3.2.2.6.3R16), the identity only.
+Tried on an SSA3021X Plus (firmware 3.2.2.6.3R16) over VXI-11
+(`TCPIP::<host>::INSTR`), at commit 15a1ca9.
 
 ## Works
 
-- `*IDN?`, over VXI-11 (`TCPIP::<host>::INSTR`) and over the socket on
-  port 5025 with a line feed ending each message: four fields, the model
-  field `SSA3021X Plus`.
+- `*IDN?`, over VXI-11 and over the socket on port 5025 with a line feed
+  ending each message: four fields, the model field `SSA3021X Plus`.
+- `identify`.
+- `errors`: printed nothing.
+- `status`: printed every line.
+- `preset`: returned, and `errors` printed nothing after.
+- `sweep --center 100e6 --span 10e6 --reference-level -20`: printed a
+  peak; the analyzer was left in single sweep (`:INITiate:CONTinuous?`
+  answered 0).
+- `peak` and `marker 100e6`.
+- `trace`: wrote 751 points.
+- `:DETector:TRACe1 POSitive` and `SAMPle` were taken, and answered `POS`
+  and `SAMP`.
+
+## Worth knowing
+
+- `*OPC?` answered 1 after every setting and after
+  `:INITiate:IMMediate`, where it held its answer until the sweep was
+  done; it never answered 0.
+- `:SWEep:TIME?` answered `2.953800000E-02` after a preset and the sweep
+  above.  After a front-panel setup of 24 to 27 kHz with trace 1 in view
+  mode, `status` printed "sweep time: 0 s (auto)".
+- `:SYSTem:OPTions?` answered `Meas,,,REFL,,,,,,,`, with no `TG`, while
+  `:OUTPut?` answered `0` and `:SOURce:POWer?` `-2.000000000E+01`: the
+  tracking generator answers without the option listed.
 
 ## Not tried
 
-- Everything else: opening by the driver, each setter and getter, each
-  verb of the command.  Tested with fakes only.
+- The tracking generator's setters, its offset, `store-thru` and
+  `normalize`, and their lines of `status`.
+- `sweep` with `--attenuation`, `--rbw`, `--vbw` or `--sweep-time`;
+  `trace` to a file; the socket, beyond the identity.
+- What the driver refuses: tested with fakes only.
 
 ## To check
 
@@ -21,16 +47,19 @@ odds with the data sheet (DS0703P_E04H) or the user manual
 
 - Opening: whether the device clear changes any setting, and what
   `*ESR?` answers after the flush's read with nothing to say.
-- `*OPC?`: whether it holds its answer until a single sweep is done, or
-  answers 0 until then, or answers 1 at once (then `take_sweep()` returns
-  before the trace is complete); and what it does in continuous sweep,
-  where `set_sweep()` asks it.
+- `*OPC?` in continuous sweep, where `set_sweep()` asks it.
+- What `:SWEep:TIME?` answers in a narrow span (the FFT sweep mode),
+  where `status` printed 0 s.
+- The tracking generator: that `:OUTPut?` follows `:OUTPut ON`; the
+  level's range; the offset; that `:TRACe:COPY:REF` and
+  `:CALCulate:NTData` normalize, and what `NRPosition` takes and
+  answers.
 - `:SYSTem:ERRor?`: not in the guide and never sent; whether the
   analyzer has it, which would say which command was refused.
 - Whether a refused command sets a bit of `*ESR?` at all, and whether a
   value out of range is refused or clamped.
-- `:TRACe:DATA? 1`: the form of the answer, whether a comma follows the
-  last point, and that there are 751 points; how long it takes.
+- `:TRACe:DATA? 1`: whether a comma follows the last point; how long it
+  takes.
 - The number forms sent: `300000000.0 Hz`, `0.0 DBM`, `0.05 s`,
   `10.0 dB`, and an exponent as Python writes it (`1e-05 s`).
 - That a value alone uncouples a setting; the driver sends
@@ -47,7 +76,7 @@ odds with the data sheet (DS0703P_E04H) or the user manual
 - The noise marker: whether its reading needs a sweep after
   `:CALCulate:MARKer1:FUNCtion NOISe`, and its value against the
   trace's less 10 log of the resolution bandwidth.
-- The keywords the queries answer: `NORMAL` or `NORM` for the detector,
-  long or short forms for the rest.
+- The keyword `:DETector:TRACe1?` answers for the normal detector,
+  `NORMAL` or `NORM`.
 - `*RST`: what it sets, continuous sweep among it, and how long it takes.
 - `:SWEep:COUNt` in a single sweep: that `*OPC?` waits for all of them.
