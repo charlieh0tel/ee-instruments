@@ -7,7 +7,7 @@ settings, is under "Seen"; the rest is not tried.
 
 The run had a 3 s timeout in place of each driver's own (but the
 scope's), which the command no longer has, and no wait after a timeout
-behind a gateway.
+behind a gateway, which it now has.
 
 - hp_8560e behind the gateway, keysight_mso on a LAN socket and
   rs_smb100a on its LAN port: the identity printed.
@@ -50,6 +50,10 @@ behind a gateway.
 - A GPIB address with no instrument, behind the gateway: whether the
   8662A's and the 436A's `opened: no identity query` still comes, since
   neither is asked anything.
+- The instrument checked after one behind the same gateway timed out:
+  that the wait of `scpi.GATEWAY_BUSY_S` from the timeout's return is
+  enough for it to answer, the driver's `settle()` having sent its device
+  clears in between.
 - Two tables with one address, both checked: one instrument with two
   drivers, opened twice in turn.
 - What each instrument shows after: left in remote, its measurement
