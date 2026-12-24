@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ee_instruments import config, provenance
+from ee_instruments import config, provenance, scpi
 from ee_instruments.config import Config
 
 # matplotlib picks a backend at import time; force the headless one before
@@ -34,6 +34,12 @@ def xdg_config_home(
     home = tmp_path_factory.mktemp("xdg")
     monkeypatch.setenv(config.XDG_CONFIG_HOME, str(home))
     return home
+
+
+@pytest.fixture(autouse=True)
+def no_wait_for_stale_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A flush asks once, or reads once, for output a fake has at once."""
+    monkeypatch.setattr(scpi, "FLUSH_TIMEOUT_S", 0.0)
 
 
 @pytest.fixture

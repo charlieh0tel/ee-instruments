@@ -243,8 +243,8 @@ def test_a_timeout_is_none_and_recovers(
     resource.late = [TI_S]
     clears = resource.clears
     assert instrument.read_ti() is None
-    # One after the READ? timed out and one after the flush's last read.
-    assert resource.clears == clears + 2
+    # One after the READ? timed out; behind a gateway the flush's reads do not.
+    assert resource.clears == clears + 1
     assert "ABOR" in resource.written[-3:]
     assert "recovered after" in caplog.text
     resource.silent.clear()

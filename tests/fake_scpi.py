@@ -9,6 +9,8 @@ import numpy.typing as npt
 import pyvisa
 from pyvisa.constants import StatusCode
 
+from ee_instruments.scpi import MESSAGE_AVAILABLE
+
 NO_ERROR = '+0,"No error"'
 UNDEFINED_HEADER = '-113,"Undefined header"'
 # A counter's timebase as it leaves the factory: automatic selection on, the
@@ -101,10 +103,10 @@ class FakeResource:
     timed out fails, as through an E5810A gateway: a write is delivered all
     the same, a device clear is not.  read_bytes() takes its bytes from `raw`;
     write_raw() keeps its message in `written_raw`.  read_stb() answers
-    `status_byte`.  A command without `?` that has an entry in `answers`
-    or `sequences` answers too, as `*TRG` does.  A query in `depends`
-    answers by another query's present answer, as a 4263B's correction
-    data does by the frequency set.
+    `status_byte`, with MAV while there is output.  A command without `?`
+    that has an entry in `answers` or `sequences` answers too, as `*TRG`
+    does.  A query in `depends` answers by another query's present answer,
+    as a 4263B's correction data does by the frequency set.
     """
 
     def __init__(
@@ -212,7 +214,7 @@ class FakeResource:
         return taken
 
     def read_stb(self) -> int:
-        return self.status_byte
+        return self.status_byte | (MESSAGE_AVAILABLE if self.output else 0)
 
     def clear(self) -> None:
         self._unstall(TimeoutError("socket.timeout"))
