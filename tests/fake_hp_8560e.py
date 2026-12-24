@@ -31,9 +31,8 @@ class Fake8560E(FakeResource):
         self.plot = "SP1;PU;PA250,279;PD;PA10250,7479;SP0;"
         # Normalization is off, as after a preset.
         self.answers["NORMLIZE?"] = "0"
-        # Whether the trace held is normalized.  As an 8560E did: turning
-        # normalization on normalizes it at once; turning it off leaves it
-        # until the next sweep.
+        # Whether the trace held is normalized.  As an 8560E did, it follows
+        # normalization turned on or off at the next sweep.
         self.trace_normalized = False
         # The marker's amplitude after each sweep, in turn.
         self.marker_readings: deque[str] = deque()
@@ -44,9 +43,7 @@ class Fake8560E(FakeResource):
         command = message.removesuffix(TERMINATOR)
         if command == "DONE?":
             self.done_timeouts.append(self.timeout)
-        if command == "NORMLIZE ON":
-            self.trace_normalized = True
-        elif command == "TS":
+        if command == "TS":
             self.trace_normalized = self.answers["NORMLIZE?"] in ("1", "ON")
             if self.marker_readings:
                 self.answers["MKA?"] = self.marker_readings.popleft()

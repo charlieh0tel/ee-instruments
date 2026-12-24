@@ -39,6 +39,11 @@ the input.
   and `normalize on`, then `marker 300e6` 0.01 dB and `peak` 0.06 dB;
   `normalize off`, then -10.19 dBm at 300 MHz and `peak` -9.93 dBm; a
   second `normalize off` was taken.
+- `normalize on|off`, the verb taking the sweep, at 300 MHz in a span of
+  10 MHz, the generator at -10 dBm: `marker` -10.24 dBm; after
+  `store-thru` and `normalize on`, 0.02 dB; after `normalize on
+  --reference-level -10`, on already, 0.02 dB; after `normalize off`,
+  -10.23 dBm; a second `normalize off` was taken.
 - `preamp on` and `off` (commit 85f963d): `status` showed each.  At
   100 MHz, span 10 MHz, reference level -50 dBm, attenuation 0 dB, the
   bandwidths coupled, the trace's mean was -97.56 dBm with the
@@ -116,9 +121,7 @@ the input.
 
 - `marker HZ --noise --count N`: a failure midway; an average type other
   than log power.
-- `normalize on|off` with the sweep taken by the verb and not by
-  `set_normalization()`: that `marker` right after reads the new state,
-  and that a second `normalize off` takes no sweep.
+- That a second `normalize off` takes no sweep.
 - That `--reference-position` moves the reference; `trace` after
   `normalize off`.
 - `sweep` with `--attenuation`, `--rbw`, `--vbw` or `--sweep-time`;

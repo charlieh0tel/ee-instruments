@@ -501,9 +501,8 @@ class SpectrumAnalyzer(ABC):
         the stored thru, at the normalized reference.  No sweep is taken,
         and the trace held may not match until the next one, while the
         unit a trace and a marker are given in follows at once: on the
-        8560E turning it on normalizes the trace held and turning it off
-        leaves it normalized; on the Siglent neither changes the trace
-        held."""
+        8560E and the Siglent a marker then read the trace as it was
+        before, turned on or off."""
         self.require_normalization()
         self._set_normalization(on)
 

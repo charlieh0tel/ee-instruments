@@ -2474,15 +2474,14 @@ def test_the_thru_is_stored_and_normalization_set_without_the_option() -> None:
     ]
 
 
-def test_the_trace_held_stays_normalized_after_off_until_a_sweep() -> None:
+def test_the_trace_held_follows_normalization_at_the_next_sweep() -> None:
     spectrum, resource = analyzer()
     resource.answers["ST?"] = "0.05"
-    spectrum.set_normalization(on=True)
-    assert resource.trace_normalized
-    spectrum.set_normalization(on=False)
-    assert resource.trace_normalized
-    spectrum.take_sweep()
-    assert not resource.trace_normalized
+    for on in (True, False):
+        spectrum.set_normalization(on=on)
+        assert resource.trace_normalized is not on
+        spectrum.take_sweep()
+        assert resource.trace_normalized is on
 
 
 def test_the_normalized_reference_is_its_position_then_its_level() -> None:
