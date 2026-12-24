@@ -15,7 +15,8 @@ from ee_instruments.hp_e4418b import (
     InvalidReading,
     Status,
 )
-from ee_instruments.power_meter import CorrectionOn, NoReading
+from ee_instruments.meter_correction import check_uncorrected
+from ee_instruments.power_meter import CorrectionOn, Corrections, NoReading
 from ee_instruments.scpi import ScpiError
 
 # The command's instrument is at the example settings' resource.
@@ -248,26 +249,50 @@ def test_averaging_is_auto_a_count_or_off() -> None:
 
 
 @pytest.mark.parametrize(
-    ("query", "answer", "said"),
+    ("answers", "corrections", "said"),
     [
-        ("SENS1:CORR:CSET1:STAT?", "1", "a sensor calibration table is on"),
-        ("SENS1:CORR:CSET2:STAT?", "1", "a frequency dependent offset table is on"),
-        ("SENS1:CORR:GAIN2:STAT?", "1", "a channel offset is on"),
-        ("SENS1:CORR:DCYC:STAT?", "1", "a duty cycle is on"),
-        ("CALC1:GAIN:STAT?", "1", "a display offset is on"),
-        ("SENS1:CORR:CFAC?", "+9.80000000E+001", "the cal factor is 98%, not 100%"),
+        (
+            {"SENS1:CORR:CSET1:STAT?": "1", "SENS1:CORR:CSET1:SEL?": '"HP8482A"'},
+            Corrections(cal_factor_percent=100, sensor_table="HP8482A"),
+            "the sensor calibration table HP8482A is on",
+        ),
+        (
+            {"SENS1:CORR:CSET2:STAT?": "1", "SENS1:CORR:CSET2:SEL?": '"CUSTOM_A"'},
+            Corrections(cal_factor_percent=100, offset_table="CUSTOM_A"),
+            "the frequency dependent offset table CUSTOM_A is on",
+        ),
+        (
+            {"SENS1:CORR:GAIN2:STAT?": "1", "SENS1:CORR:GAIN2?": "-1.0E+001"},
+            Corrections(cal_factor_percent=100, channel_offset_dB=-10),
+            "a channel offset of -10 dB is on",
+        ),
+        (
+            {"SENS1:CORR:DCYC:STAT?": "1", "SENS1:CORR:DCYC?": "+5.0E+001"},
+            Corrections(cal_factor_percent=100, duty_cycle_percent=50),
+            "a duty cycle of 50% is on",
+        ),
+        (
+            {"CALC1:GAIN:STAT?": "1"},
+            Corrections(cal_factor_percent=100, display_offset_dB=0),
+            "a display offset of 0 dB is on",
+        ),
+        (
+            {"SENS1:CORR:CFAC?": "+9.80000000E+001"},
+            Corrections(cal_factor_percent=98),
+            "the cal factor is 98%, not 100%",
+        ),
     ],
 )
 def test_each_correction_is_found_and_none_changed(
-    query: str, answer: str, said: str
+    answers: dict[str, str], corrections: Corrections, said: str
 ) -> None:
     resource = FakeE4418B()
     meter = opened(resource)
-    meter.check_uncorrected()
-    resource.answers[query] = answer
-    assert meter.corrections() == [said]
-    with pytest.raises(CorrectionOn, match=said):
-        meter.check_uncorrected()
+    check_uncorrected(meter)
+    resource.answers.update(answers)
+    assert meter.corrections() == corrections
+    with pytest.raises(CorrectionOn, match=f"^the meter corrects its readings: {said}"):
+        check_uncorrected(meter)
     assert all(message.endswith("?") for message in resource.written)
 
 

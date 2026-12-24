@@ -109,7 +109,7 @@ def test_each_setting_is_one_byte_with_no_terminator() -> None:
 def test_set_dBm_is_auto_range_dBm_and_the_cal_factor_at_100_percent() -> None:
     meter = FakeResource()
     with HP436A(FakeManager(meter), RESOURCE) as pm:
-        pm.check_uncorrected()
+        assert pm.corrections().described() == []
         assert meter.written_raw == []
         pm.set_dBm()
     assert meter.written_raw == [b"9", b"D", b"+"]

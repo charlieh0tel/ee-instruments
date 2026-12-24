@@ -58,7 +58,7 @@ from ee_instruments.hp_8560e_flatness import (
     table_csv,
     verify,
 )
-from ee_instruments.power_meter import CorrectionOn
+from ee_instruments.power_meter import CorrectionOn, Corrections
 from ee_instruments.rf_sensor import CalPoint, SensorInfo, corrected_dBm
 
 # The commands' instruments are at the example settings' resources.
@@ -1409,8 +1409,8 @@ def test_cli_reduce_splitter_writes_over_nothing(tmp_path: Path) -> None:
 class Correcting(Meter):
     """A meter that corrects its own readings."""
 
-    def check_uncorrected(self) -> None:
-        raise CorrectionOn("the meter corrects")
+    def corrections(self) -> Corrections:
+        return Corrections(cal_factor_percent=98)
 
 
 def test_a_meter_that_corrects_is_refused_before_anything_is_sent() -> None:

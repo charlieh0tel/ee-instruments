@@ -4,6 +4,7 @@
 from typing import ClassVar, Self
 
 from ee_instruments.hp_436a import HP436A, CalFactor, Code, Mode, Range
+from ee_instruments.power_meter import Corrections
 
 
 class FakeMeter:
@@ -43,8 +44,8 @@ class FakeMeter:
         self.set_mode(Mode.DBM)
         self.set_cal_factor(CalFactor.DISABLED)
 
-    def check_uncorrected(self) -> None:
-        pass
+    def corrections(self) -> Corrections:
+        return Corrections(cal_factor_percent=100)
 
     def zero_meter(self) -> None:
         pass

@@ -38,11 +38,12 @@ The cal factor corrects every reading.  With it at 100% and nothing else
 on, the meter reads what a 436A does with its cal factor off: on POWER REF,
 10 log10(REF CF) dBm (rf_sensor.expected_reference_dBm()).  measure_power,
 cal_rf_sensor and the 8560E's flatness measurement correct by the sensor's
-file, so they refuse a meter that `check_uncorrected()` finds correcting: a
-cal factor other than 100%, a sensor calibration table or a frequency
-dependent offset table on, a channel or display offset or a duty cycle on.
-They change none of these.  A preset sets both factors to 100% and turns the
-offsets and the duty cycle off, and leaves the tables as they are (11-28).
+file, so they refuse a meter that corrects its readings by anything
+(`meter_correction.check_uncorrected()`): `corrections()` gives the cal
+factor, and the sensor calibration table, frequency dependent offset table,
+channel or display offset or duty cycle that is on.  They change none of
+these.  A preset sets both factors to 100% and turns the offsets and the
+duty cycle off, and leaves the tables as they are (11-28).
 
 Turning a sensor table on sets the cal factor and the reference cal factor
 to the table's, over any set before.  With one on the meter takes either
@@ -93,9 +94,9 @@ read, and it leaves an E5810A busy for 8.5 s.
 The command, `hp_e4418b`, does each of these from the shell; `--help`
 lists its verbs.
 
-Not here: the display offset, relative readings, limits, the duty cycle, the
-recorder and TTL outputs, saved states, and the E-series sensors' ranges
-and 200 readings a second.
+Not here: setting the display offset or the duty cycle, relative readings,
+limits, the recorder and TTL outputs, saved states, and the E-series
+sensors' ranges and 200 readings a second.
 
 # Testing
 
@@ -116,7 +117,7 @@ from datetime import datetime
 from enum import IntFlag, StrEnum
 from itertools import pairwise
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, TypeVar
 
 import pyvisa
 
@@ -131,8 +132,8 @@ from ee_instruments.correction_table import (
     parse_offsets,
 )
 from ee_instruments.idn import parse_idn
-from ee_instruments.power_meter import CorrectionOn, NoReading
-from ee_instruments.rf_sensor import PERCENT, load_sensor
+from ee_instruments.power_meter import Corrections, NoReading
+from ee_instruments.rf_sensor import load_sensor
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -154,6 +155,8 @@ from ee_instruments.units import (
 )
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "hp_e4418b"
@@ -257,14 +260,12 @@ PRESET_COMMAND = "SYST:PRES"
 TRIGGERED_QUERY = "READ1?"
 LATEST_QUERY = "FETC1?"
 
-# What corrects a reading besides the cal factor, by what each is called.
-CORRECTIONS = {
-    "a sensor calibration table": SENSOR_TABLE_ON,
-    "a frequency dependent offset table": OFFSET_TABLE_ON,
-    "a channel offset": CHANNEL_GAIN_ON,
-    "a duty cycle": Parameter(header="SENS1:CORR:DCYC:STAT", codec=BOOL),
-    "a display offset": Parameter(header="CALC1:GAIN:STAT", codec=BOOL),
-}
+# The duty cycle (9-20, 9-23) and the display offset, the upper window's
+# (3-5, 3-7).
+DUTY_CYCLE = Parameter(header="SENS1:CORR:DCYC", codec=FLOAT)
+DUTY_CYCLE_ON = Parameter(header="SENS1:CORR:DCYC:STAT", codec=BOOL)
+DISPLAY_OFFSET = Parameter(header="CALC1:GAIN", codec=FLOAT)
+DISPLAY_OFFSET_ON = Parameter(header="CALC1:GAIN:STAT", codec=BOOL)
 
 # The condition registers of the device status and of the questionable power
 # and calibration status.
@@ -707,24 +708,19 @@ class HPE4418B(ScpiInstrument):
 
     # What the meter says of itself.
 
-    def corrections(self) -> list[str]:
-        """What the meter corrects its readings by, in words; empty if by
-        nothing."""
-        found = [
-            f"{name} is on"
-            for name, parameter in CORRECTIONS.items()
-            if self.get(parameter)
-        ]
-        if (percent := self.cal_factor()) != PERCENT:
-            found.append(f"the cal factor is {percent:g}%, not {PERCENT:g}%")
-        return found
+    def corrections(self) -> Corrections:
+        """What the meter corrects its readings by now."""
+        return Corrections(
+            cal_factor_percent=self.cal_factor(),
+            sensor_table=self._if_on(SENSOR_TABLE_ON, SENSOR_TABLE),
+            offset_table=self._if_on(OFFSET_TABLE_ON, OFFSET_TABLE),
+            channel_offset_dB=self._if_on(CHANNEL_GAIN_ON, CHANNEL_GAIN),
+            display_offset_dB=self._if_on(DISPLAY_OFFSET_ON, DISPLAY_OFFSET),
+            duty_cycle_percent=self._if_on(DUTY_CYCLE_ON, DUTY_CYCLE),
+        )
 
-    def check_uncorrected(self) -> None:
-        if found := self.corrections():
-            raise CorrectionOn(
-                f"{self.resource_name}: the meter corrects its readings:"
-                f" {'; '.join(found)}"
-            )
+    def _if_on(self, state: Parameter[bool], value: Parameter[T]) -> T | None:
+        return self.get(value) if self.get(state) else None
 
     def status(self) -> Status:
         device = self._condition(DEVICE_CONDITION)
@@ -795,7 +791,9 @@ def _status(meter: HPE4418B, args: argparse.Namespace) -> None:
     print(
         f"channel gain: {meter.channel_gain_dB():g} dB, {_on(meter.channel_gain_on())}"
     )
-    print(f"corrects its readings: {'; '.join(meter.corrections()) or 'no'}")
+    print(
+        f"corrects its readings: {'; '.join(meter.corrections().described()) or 'no'}"
+    )
     print(f"averaging: {meter.averaging() or AUTO}")
     print(f"resolution: {meter.resolution()}")
     print(f"POWER REF: {_on(meter.reference_output())}")

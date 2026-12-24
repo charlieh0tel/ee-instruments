@@ -206,7 +206,7 @@ def test_an_e4418b_is_read_and_corrected_as_the_436a_is(
 @pytest.mark.parametrize(
     ("query", "answer", "said"),
     [
-        ("SENS1:CORR:CSET1:STAT?", "1", "a sensor calibration table is on"),
+        ("SENS1:CORR:CSET1:STAT?", "1", "the sensor calibration table  is on"),
         ("SENS1:CORR:CFAC?", "98", "the cal factor is 98%"),
     ],
 )

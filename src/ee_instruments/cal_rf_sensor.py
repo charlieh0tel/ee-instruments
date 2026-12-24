@@ -20,7 +20,7 @@ The generator and the meter are at their resources in the site's settings
 
 On an E4418B, POWER REF is turned on and off here, not by hand; one that
 corrects its readings is refused, nothing in it changed
-(`HPE4418B.check_uncorrected()`).
+(`meter_correction.check_uncorrected()`).
 """
 
 import argparse
@@ -35,6 +35,7 @@ from typing import TextIO
 from ee_instruments import cli, csv_comments, power_meters, provenance
 from ee_instruments.config import Config
 from ee_instruments.generators import GENERATORS, generator
+from ee_instruments.meter_correction import check_uncorrected
 from ee_instruments.power_meter import InvalidReading, PowerMeter, ReferenceSwitch
 from ee_instruments.rf_sensor import (
     POWER_REF_DBM,
@@ -273,7 +274,7 @@ def run(
             siggen.system_preset()
             siggen.set_output(False)
             with power_meters.power_meter(meter, resource) as pm:
-                pm.check_uncorrected()
+                check_uncorrected(pm)
                 pm.set_dBm()
                 reference_dBm = _read_reference(pm, sensor_info)
                 record = _run_record(

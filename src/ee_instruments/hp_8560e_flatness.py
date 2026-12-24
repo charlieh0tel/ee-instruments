@@ -25,7 +25,7 @@ clamped to 0 to 4095 (`corrected_dac()`, which logs a clamp).
 sensor on a power meter, the other to the analyzer's input.  It checks the
 generator, the level against it and the sensor's maximum, and the sweeps
 first, and the meter, which it refuses if it corrects its readings
-(`PowerMeter.check_uncorrected()`); presets the analyzer and the
+(`meter_correction.check_uncorrected()`); presets the analyzer and the
 generator, whose output the preset turns off; zeroes the meter; turns the
 output on at the generator's level; then at each frequency sets the
 generator, waits `SETTLE_S`, sweeps `SPAN_HZ` about it with 10 dB of
@@ -91,6 +91,7 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
 from ee_instruments import csv_comments
+from ee_instruments.meter_correction import check_uncorrected
 from ee_instruments.power_meter import PowerMeter
 from ee_instruments.rf_sensor import SensorInfo, check_power, corrected_dBm
 from ee_instruments.signal_generator import SignalGenerator
@@ -612,7 +613,7 @@ def measure(
         power_dBm=power_dBm,
         reference_level_dBm=reference_level_dBm,
     )
-    meter.check_uncorrected()
+    check_uncorrected(meter)
     analyzer.preset()
     readings = []
     with _source(generator, meter):
@@ -673,7 +674,7 @@ def measure_arm(
     `check_generator()` refuses, and CorrectionOn, before the generator is
     sent anything, for a meter that corrects its readings."""
     check_generator(generator, sensor=sensor, power_dBm=power_dBm)
-    meter.check_uncorrected()
+    check_uncorrected(meter)
     readings = []
     with _source(generator, meter):
         _start(generator, power_dBm=power_dBm)

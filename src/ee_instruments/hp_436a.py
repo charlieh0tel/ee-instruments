@@ -1,9 +1,12 @@
 """HP 436A power meter, by its HP-IB program codes (option 022).
 
 A `Connection`: the meter reports no errors and has nothing to wait for.
-Program codes are single characters, sent with no terminator; each
-reading is a 14-byte output message, read by count.  Opening sends a
-device clear; closing returns the meter to its front panel (`local()`).
+Program codes are single characters, sent with no terminator; each reading
+is a 14-byte output message, read by count.  HP-IB cannot set the CAL FACTOR
+dial, only turn it off: `CalFactor.DISABLED`, which
+`read_with_settling_dBm()` sends before each reading, has the meter read at
+100% wherever the dial is.  Opening sends a device clear; closing returns
+the meter to its front panel (`local()`).
 
 A reading that does not come within the resource's timeout raises
 `NoReading`.  `TimeoutError` is for a zero or a reading that did not settle
@@ -27,7 +30,8 @@ from enum import IntEnum
 from typing import ClassVar, Self
 
 from ee_instruments import power_meter
-from ee_instruments.power_meter import NoReading
+from ee_instruments.power_meter import Corrections, NoReading
+from ee_instruments.rf_sensor import PERCENT
 from ee_instruments.scpi import Connection
 
 # Its table in the site's settings (ee_instruments.config).
@@ -278,9 +282,11 @@ class HP436A(Connection):
         self.set_mode(Mode.DBM)
         self.set_cal_factor(CalFactor.DISABLED)
 
-    def check_uncorrected(self) -> None:
-        """Nothing to check: read_with_settling_dBm() sets the cal factor to
-        100% with each reading."""
+    def corrections(self) -> Corrections:
+        """None, and nothing is asked: read_with_settling_dBm() sends
+        CalFactor.DISABLED before each reading, which has the meter read at
+        100% whatever its CAL FACTOR dial is at."""
+        return Corrections(cal_factor_percent=PERCENT)
 
     def set_range(self, range_: Range) -> None:
         self._send(range_)
