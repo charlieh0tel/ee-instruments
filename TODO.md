@@ -119,6 +119,8 @@ hardware)
   reference guide prints.
 - hp_8662a: that an 8663A's answer to MS has the manual's form,
   "SS,HHH,M" (`status()`).
+- hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
+  zero and calibrate, then a settled reading of POWER REF.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
   same level sent again changes nothing.
 - hp_53132a and keysight_53230a commands: `status`, `read --timeout`;

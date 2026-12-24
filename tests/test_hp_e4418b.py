@@ -1,0 +1,335 @@
+import logging
+from collections.abc import Callable
+
+import pytest
+import pyvisa
+from fake_hp_e4418b import FakeE4418B
+from fake_scpi import FakeManager
+from pyvisa.constants import StatusCode
+
+from ee_instruments import hp_e4418b, power_meter
+from ee_instruments.hp_e4418b import (
+    CALIBRATE_COMMAND,
+    HPE4418B,
+    ZERO_COMMAND,
+    InvalidReading,
+    Status,
+)
+from ee_instruments.power_meter import CorrectionOn, NoReading
+from ee_instruments.scpi import ScpiError
+
+# The command's instrument is at the example settings' resource.
+pytestmark = pytest.mark.usefixtures("site_settings")
+
+RESOURCE = "TCPIP::gateway::gpib0,13::INSTR"
+ERRORS = "SYST:ERR?"
+OVERLOAD = '-231,"Data questionable;Input Overload"'
+ZERO_ERROR = '-231,"Data questionable; ZERO ERROR"'
+# Free run turned off, and on again.
+OFF, ON = ["INIT1:CONT?", "INIT1:CONT OFF"], ["INIT1:CONT ON"]
+
+
+def opened(resource: FakeE4418B) -> HPE4418B:
+    """The meter open, with what opening wrote forgotten."""
+    meter = HPE4418B(FakeManager(resource), RESOURCE).open()
+    resource.written.clear()
+    return meter
+
+
+def test_opening_changes_no_setting_and_closing_goes_to_local() -> None:
+    resource = FakeE4418B()
+    with HPE4418B(FakeManager(resource), RESOURCE) as meter:
+        assert meter.identity().startswith("HEWLETT-PACKARD,E4418B")
+        assert set(resource.written) == {ERRORS, "*CLS", "*IDN?"}
+        assert resource.locals == 0
+    assert (resource.locals, resource.closed) == (1, True)
+
+
+def test_a_meter_that_cannot_go_to_local_is_closed_and_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Remote(FakeE4418B):
+        def local(self) -> None:
+            raise pyvisa.errors.VisaIOError(StatusCode.error_io)
+
+    resource = Remote()
+    with caplog.at_level(logging.WARNING):
+        opened(resource).close()
+    assert resource.closed
+    assert "not returned to local" in caplog.text
+
+
+def test_a_triggered_reading_turns_free_run_off_and_on_again() -> None:
+    resource = FakeE4418B("-1.00200000E+001")
+    assert opened(resource).triggered_dBm() == -10.02
+    assert resource.written == ["UNIT1:POW DBM", *OFF, "READ1?", *ON, ERRORS]
+
+
+def test_a_triggered_reading_leaves_free_run_off_if_it_was() -> None:
+    resource = FakeE4418B("-1.00200000E+001")
+    resource.answers["INIT1:CONT?"] = "0"
+    assert opened(resource).triggered_dBm() == -10.02
+    assert resource.written == ["UNIT1:POW DBM", "INIT1:CONT?", "READ1?", ERRORS]
+
+
+def test_the_latest_reading_triggers_nothing() -> None:
+    resource = FakeE4418B("+3.10000000E+000")
+    assert opened(resource).latest_dBm() == 3.1
+    assert resource.written == ["UNIT1:POW DBM", "FETC1?", ERRORS]
+
+
+@pytest.mark.parametrize("read", [HPE4418B.triggered_dBm, HPE4418B.latest_dBm])
+def test_a_reading_with_an_error_queued_is_not_valid(
+    read: Callable[[HPE4418B], float],
+) -> None:
+    meter = opened(FakeE4418B((OVERLOAD, "+2.30000000E+001")))
+    with pytest.raises(InvalidReading, match="Input Overload") as raised:
+        read(meter)
+    assert raised.value.errors == [OVERLOAD]
+    assert isinstance(raised.value, power_meter.InvalidReading)
+    assert meter.free_run()
+
+
+@pytest.mark.parametrize(
+    "answer", ["+9.91000000E+037", "+9.90000000E+037", "-9.90000000E+037", "nan"]
+)
+def test_an_answer_that_is_no_number_is_not_returned(answer: str) -> None:
+    with pytest.raises(InvalidReading, match="read "):
+        opened(FakeE4418B(answer)).triggered_dBm()
+
+
+def test_an_answer_that_does_not_parse_raises() -> None:
+    with pytest.raises(ValueError, match=r"READ1\? answered 'what'"):
+        opened(FakeE4418B("what")).triggered_dBm()
+
+
+def test_no_answer_raises_the_meter_s_error_or_no_reading() -> None:
+    class Locked(FakeE4418B):
+        """Zero/cal lockout: no result, and an error."""
+
+        def _write(self, message: str) -> None:
+            super()._write(message)
+            if message == "READ1?":
+                self.errors.append('-230,"Data corrupt or stale;Please zero and Cal"')
+
+    locked = Locked()
+    locked.silent.add("READ1?")
+    with pytest.raises(InvalidReading, match="Please zero and Cal"):
+        opened(locked).triggered_dBm()
+    silent = FakeE4418B()
+    silent.silent.add("READ1?")
+    with pytest.raises(NoReading, match="READ1"):
+        opened(silent).triggered_dBm()
+
+
+def test_a_meter_that_stops_answering_is_no_reading_not_a_timeout(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    resource = FakeE4418B()
+    meter = opened(resource)
+    resource.silent |= {"READ1?", ERRORS}
+    with caplog.at_level(logging.WARNING), pytest.raises(NoReading):
+        meter.triggered_dBm()
+    assert "no answer for its errors" in caplog.text
+
+
+def test_a_settled_reading_is_the_second_of_two_within_the_limit() -> None:
+    resource = FakeE4418B("-12.0", "-10.5", "-10.02", "-10.013", "-9.0")
+    assert opened(resource).read_with_settling_dBm() == -10.013
+    assert resource.readings == ["-9.0"]
+
+
+def test_a_reading_that_does_not_settle_times_out() -> None:
+    resource = FakeE4418B("-12.0", "-10.5")
+    with pytest.raises(TimeoutError, match="not settled in 0 s"):
+        opened(resource).read_with_settling_dBm(timeout_s=0)
+    assert resource.readings == ["-10.5"]
+
+
+@pytest.mark.parametrize(
+    ("act", "command"),
+    [(HPE4418B.zero_meter, ZERO_COMMAND), (HPE4418B.calibrate, CALIBRATE_COMMAND)],
+)
+def test_a_zero_and_a_calibration_wait_out_of_free_run(
+    act: Callable[[HPE4418B], None], command: str
+) -> None:
+    resource = FakeE4418B()
+    act(opened(resource))
+    assert resource.written == [*OFF, command, "*OPC?", *ON, ERRORS]
+
+    failing = FakeE4418B()
+    failing.fails[command] = ZERO_ERROR
+    with pytest.raises(ScpiError, match="ZERO ERROR"):
+        act(opened(failing))
+    assert failing.answers["INIT1:CONT?"] == "1"
+
+    silent = FakeE4418B()
+    silent.silent.add("*OPC?")
+    meter = opened(silent)
+    with pytest.raises(TimeoutError, match=f"{command} not done in 40 s"):
+        act(meter)
+
+
+@pytest.mark.parametrize(
+    ("act", "command"),
+    [
+        (lambda m: m.set_dBm(), "UNIT1:POW DBM"),
+        (lambda m: m.set_frequency(1e9), "SENS1:FREQ 1000000000.0"),
+        (lambda m: m.set_cal_factor(97.1), "SENS1:CORR:CFAC 97.1"),
+        (lambda m: m.set_reference_cal_factor(98), "CAL1:RCF 98.0"),
+        (lambda m: m.set_reference_output(True), "OUTP:ROSC ON"),
+        (lambda m: m.set_averaging(1024), "SENS1:AVER:COUN 1024"),
+        (lambda m: m.set_averaging(None), "SENS1:AVER:COUN:AUTO ON"),
+        (lambda m: m.set_resolution(4), "DISP:WIND1:RES 4"),
+        (lambda m: m.preset(), "SYST:PRES"),
+    ],
+)
+def test_a_setting_is_sent_and_its_errors_read_with_no_opc(
+    act: Callable[[HPE4418B], None], command: str
+) -> None:
+    resource = FakeE4418B()
+    meter = opened(resource)
+    act(meter)
+    assert resource.written == [command, ERRORS]
+    resource.refused.add(command.split(" ", maxsplit=1)[0])
+    with pytest.raises(ScpiError):
+        act(meter)
+
+
+@pytest.mark.parametrize(
+    "act",
+    [
+        lambda m: m.set_frequency(999.0),
+        lambda m: m.set_cal_factor(0.9),
+        lambda m: m.set_cal_factor(float("nan")),
+        lambda m: m.set_reference_cal_factor(150.1),
+        lambda m: m.set_averaging(0),
+        lambda m: m.set_averaging(1025),
+        lambda m: m.set_resolution(5),
+    ],
+)
+def test_a_value_out_of_range_is_refused_before_sending(
+    act: Callable[[HPE4418B], None],
+) -> None:
+    resource = FakeE4418B()
+    meter = opened(resource)
+    with pytest.raises(ValueError, match="not from"):
+        act(meter)
+    assert resource.written == []
+
+
+def test_averaging_is_auto_a_count_or_off() -> None:
+    resource = FakeE4418B()
+    meter = opened(resource)
+    assert meter.averaging() is None
+    resource.answers["SENS1:AVER:COUN:AUTO?"] = "0"
+    assert meter.averaging() == 4
+    resource.answers["SENS1:AVER?"] = "0"
+    assert meter.averaging() == 1
+
+
+@pytest.mark.parametrize(
+    ("query", "answer", "said"),
+    [
+        ("SENS1:CORR:CSET1:STAT?", "1", "a sensor calibration table is on"),
+        ("SENS1:CORR:CSET2:STAT?", "1", "a frequency dependent offset table is on"),
+        ("SENS1:CORR:GAIN2:STAT?", "1", "a channel offset is on"),
+        ("SENS1:CORR:DCYC:STAT?", "1", "a duty cycle is on"),
+        ("CALC1:GAIN:STAT?", "1", "a display offset is on"),
+        ("SENS1:CORR:CFAC?", "+9.80000000E+001", "the cal factor is 98%, not 100%"),
+    ],
+)
+def test_each_correction_is_found_and_none_changed(
+    query: str, answer: str, said: str
+) -> None:
+    resource = FakeE4418B()
+    meter = opened(resource)
+    meter.check_uncorrected()
+    resource.answers[query] = answer
+    assert meter.corrections() == [said]
+    with pytest.raises(CorrectionOn, match=said):
+        meter.check_uncorrected()
+    assert all(message.endswith("?") for message in resource.written)
+
+
+def test_status_is_the_condition_registers_bits() -> None:
+    resource = FakeE4418B()
+    meter = opened(resource)
+    assert meter.status() == Status(
+        sensor_connected=True,
+        sensor_error=False,
+        power_questionable=False,
+        please_zero=False,
+        calibration_failed=False,
+    )
+    resource.answers |= {
+        "STAT:DEV:COND?": "+8",
+        "STAT:QUES:POW:COND?": "+34",
+        "STAT:QUES:CAL:COND?": "+2",
+    }
+    assert meter.status() == Status(
+        sensor_connected=False,
+        sensor_error=True,
+        power_questionable=True,
+        please_zero=True,
+        calibration_failed=True,
+    )
+
+
+def run(monkeypatch: pytest.MonkeyPatch, resource: FakeE4418B, *argv: str) -> None:
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert hp_e4418b.main(list(argv)) == 0
+
+
+@pytest.mark.parametrize(
+    ("argv", "command"),
+    [
+        (["zero"], ZERO_COMMAND),
+        (["calibrate"], CALIBRATE_COMMAND),
+        (["reference", "on"], "OUTP:ROSC ON"),
+        (["reference-cal-factor", "98"], "CAL1:RCF 98.0"),
+        (["cal-factor", "100"], "SENS1:CORR:CFAC 100.0"),
+        (["frequency", "50M"], "SENS1:FREQ 50000000.0"),
+        (["averaging", "auto"], "SENS1:AVER:COUN:AUTO ON"),
+        (["averaging", "16"], "SENS1:AVER:COUN 16"),
+        (["resolution", "4"], "DISP:WIND1:RES 4"),
+        (["preset"], "SYST:PRES"),
+    ],
+)
+def test_a_verb_sends_its_command(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], command: str
+) -> None:
+    resource = FakeE4418B()
+    run(monkeypatch, resource, *argv)
+    assert command in resource.written
+
+
+def test_cli_read_prints_each_reading(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, FakeE4418B("-10.0204", "-10.02"), "read", "--count", "2")
+    run(monkeypatch, FakeE4418B("-9", "-8", "-8"), "read", "--how", "settled")
+    assert capsys.readouterr().out == "-10.020\n-10.020\n-8.000\n"
+
+
+def test_cli_status_prints_the_flags_and_the_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, FakeE4418B(), "status")
+    assert capsys.readouterr().out.splitlines() == [
+        "sensor connected: yes",
+        "sensor error: no",
+        "last reading questionable: no",
+        "zero wanted: no",
+        "zero or calibration failed: no",
+        "frequency: 5e+07 Hz",
+        "cal factor: 100%",
+        "reference cal factor: 100%",
+        "corrects its readings: no",
+        "averaging: auto",
+        "resolution: 3",
+        "POWER REF: off",
+        "free run: on",
+    ]

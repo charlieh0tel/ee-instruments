@@ -19,6 +19,9 @@ fixture = "0001"
 [hp_436a]
 resource = "TCPIP::gateway.example::gpib0,13::INSTR"
 
+[hp_e4418b]
+resource = "TCPIP::gateway.example::gpib0,15::INSTR"
+
 [hp_53132a]
 resource = "TCPIP::gateway.example::gpib0,3::INSTR"
 
