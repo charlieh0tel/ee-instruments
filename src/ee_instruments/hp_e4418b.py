@@ -56,17 +56,35 @@ calibration, and the cal factor from it at the frequency set
 Between points it is linear, as `rf_sensor.SensorInfo.cf_at()` is; outside
 them the meter holds the end point's (1-39), where `cf_at()` raises.
 
-Ten frequency dependent offset tables are in the same memory, and the
-catalog does not say which kind a table is.  `read_table()` knows a
-sensor table by its one factor more than its frequencies, the reference cal
-factor; an empty table is known only by its name, so `write_table()`
-refuses the offset tables' (`OFFSET_TABLES`).  It clears a table before it
-writes one, so that one cut short holds no cal factors, not a mixture.
+Ten frequency dependent offset tables are in the same memory, for what is
+before the sensor; with one selected and on the meter corrects readings by
+it as well as by the sensor's (1-40).  Its offsets are factors in %, 1 to
+150, not dB (1-43), taken at the frequency set as cal factors are:
+`table_offset_percent()`.
 
-The command's `table-load` and `table-restore` first save what the table
-holds to a file (`correction_table`), in cal_backups/ unless told
-(`--out-dir`), named `E4418B_<yyyymmdd>T<hhmmss>_table_<name>.json`, and
-write nothing if that fails.
+The catalog does not say which kind a table is.  `read_table()` knows a
+sensor table by its one factor more than its frequencies, the reference cal
+factor, and an offset table by as many of each; an empty table is known only
+by its name, so `write_table()` refuses a table of one kind under a name the
+other kind is shipped with (`SENSOR_TABLES`, `OFFSET_TABLES`).  It clears a
+table before it writes one, so that one cut short holds no factors, not a
+mixture.
+
+The channel offset is one correction for every frequency, in dB, -100 to
+100: `set_channel_gain_dB()`, the gain of what is before the sensor, a loss
+below zero.  Setting it turns it on (9-26).  The meter's LOSS2 is the same
+setting with its sign changed, and is not used here.
+
+Which way an offset moves a reading, the guide does not settle.  By its text
+the meter compensates for the gain or the loss (1-51, 9-26, 9-33): a gain of
+-10 dB would raise a reading by 10 dB.  By its example it lowers it by 10 dB
+(1-52).  Of an offset table it says neither.  Try it on POWER REF first.
+
+The command's `table-load`, `offset-table-load`, `table-restore` and
+`table-clear` first save what the table holds to a file
+(`correction_table`), in cal_backups/ unless told (`--out-dir`), named
+`E4418B_<yyyymmdd>T<hhmmss>_table_<name>.json`, and change nothing if that
+fails.
 
 Opening sends a device clear, which ends a measurement and changes no
 setting (1-92), and reads nothing unasked: the meter queues -420 for such a
@@ -75,7 +93,7 @@ read, and it leaves an E5810A busy for 8.5 s.
 The command, `hp_e4418b`, does each of these from the shell; `--help`
 lists its verbs.
 
-Not here: the offset tables, relative readings, limits, the
+Not here: the display offset, relative readings, limits, the duty cycle, the
 recorder and TTL outputs, saved states, and the E-series sensors' ranges
 and 200 readings a second.
 
@@ -105,7 +123,13 @@ import pyvisa
 from ee_instruments import cli, power_meter
 from ee_instruments.cal_backups import CAL_BACKUPS
 from ee_instruments.cli import ON_OFF, add_resource_argument
-from ee_instruments.correction_table import CorrectionTable, SavedTable, from_sensor
+from ee_instruments.correction_table import (
+    OFFSET_COLUMNS,
+    CorrectionTable,
+    SavedTable,
+    from_sensor,
+    parse_offsets,
+)
 from ee_instruments.idn import parse_idn
 from ee_instruments.power_meter import CorrectionOn, NoReading
 from ee_instruments.rf_sensor import PERCENT, load_sensor
@@ -139,16 +163,33 @@ FREQUENCY_RANGE_HZ = (1e3, 999.999e9)
 CAL_FACTOR_RANGE_PERCENT = (1.0, 150.0)
 AVERAGING_RANGE = (1, 1024)
 RESOLUTION_RANGE = (1, 4)
+# The channel offset (9-27).
+CHANNEL_GAIN_RANGE_DB = (-100.0, 100.0)
 
-# A sensor table's points (7-22): how many, the frequencies' range, and the
-# step the meter truncates them to (7-23).  Its cal factors are in
+# A table's points (7-22): how many, the frequencies' range, and the
+# step the meter truncates them to (7-23).  Its factors are in
 # CAL_FACTOR_RANGE_PERCENT (7-27).
 MAX_TABLE_POINTS = 80
 TABLE_FREQUENCY_RANGE_HZ = (1e3, 999.9e9)
 TABLE_FREQUENCY_STEP_HZ = 1e3
 # A table's name (1-36).
 TABLE_NAME = re.compile(r"[A-Za-z0-9_]{1,12}", re.ASCII)
-# The names the offset tables are shipped with (7-8).
+# The names the tables are shipped with, by kind (7-8).
+SENSOR_TABLES = frozenset(
+    [
+        "DEFAULT",
+        "HP8481A",
+        "HP8482A",
+        "HP8483A",
+        "HP8481D",
+        "HP8485A",
+        "R8486A",
+        "Q8486A",
+        "R8486D",
+        "HP8487A",
+        *(f"CUSTOM_{digit}" for digit in range(10)),
+    ]
+)
 OFFSET_TABLES = frozenset(f"CUSTOM_{letter}" for letter in "ABCDEFGHIJ")
 
 # How long a reading may take: the longest filter, 1024 readings at 20 a
@@ -191,6 +232,13 @@ FREE_RUN = Parameter(header="INIT1:CONT", codec=BOOL)
 # The sensor table used and whether it is (9-15, 9-17).
 SENSOR_TABLE = Parameter(header="SENS1:CORR:CSET1:SEL", codec=QUOTED)
 SENSOR_TABLE_ON = Parameter(header="SENS1:CORR:CSET1:STAT", codec=BOOL)
+# The offset table used, whether it is, and the offset it gives (9-15, 9-31).
+OFFSET_TABLE = Parameter(header="SENS1:CORR:CSET2:SEL", codec=QUOTED)
+OFFSET_TABLE_ON = Parameter(header="SENS1:CORR:CSET2:STAT", codec=BOOL)
+TABLE_OFFSET = Parameter(header="SENS1:CORR:GAIN4", codec=FLOAT)
+# The channel offset (9-26, 9-29).
+CHANNEL_GAIN = Parameter(header="SENS1:CORR:GAIN2", codec=FLOAT)
+CHANNEL_GAIN_ON = Parameter(header="SENS1:CORR:GAIN2:STAT", codec=BOOL)
 # The table read and written, its lists and their lengths (chapter 7).
 EDITED_TABLE = Parameter(header="MEM:TABL:SEL", codec=QUOTED)
 TABLE_FREQUENCIES = Parameter(header="MEM:TABL:FREQ", codec=FLOATS)
@@ -198,7 +246,9 @@ TABLE_FACTORS = Parameter(header="MEM:TABL:GAIN", codec=FLOATS)
 FREQUENCY_COUNT = Parameter(header="MEM:TABL:FREQ:POIN", codec=INT)
 FACTOR_COUNT = Parameter(header="MEM:TABL:GAIN:POIN", codec=INT)
 CATALOG_QUERY = "MEM:CAT:TABL?"
+# Clears the table read and written; the other, the one it names.
 CLEAR_TABLE_COMMAND = "MEM:CLE:TABL"
+CLEAR_NAMED_COMMAND = "MEM:CLE"
 RENAME_TABLE_COMMAND = "MEM:TABL:MOVE"
 
 ZERO_COMMAND = "CAL1:ZERO:AUTO ONCE"
@@ -210,10 +260,8 @@ LATEST_QUERY = "FETC1?"
 # What corrects a reading besides the cal factor, by what each is called.
 CORRECTIONS = {
     "a sensor calibration table": SENSOR_TABLE_ON,
-    "a frequency dependent offset table": Parameter(
-        header="SENS1:CORR:CSET2:STAT", codec=BOOL
-    ),
-    "a channel offset": Parameter(header="SENS1:CORR:GAIN2:STAT", codec=BOOL),
+    "a frequency dependent offset table": OFFSET_TABLE_ON,
+    "a channel offset": CHANNEL_GAIN_ON,
     "a duty cycle": Parameter(header="SENS1:CORR:DCYC:STAT", codec=BOOL),
     "a display offset": Parameter(header="CALC1:GAIN:STAT", codec=BOOL),
 }
@@ -274,25 +322,33 @@ def check_table_name(name: str) -> None:
         )
 
 
+def _kind(table: CorrectionTable) -> str:
+    return (
+        "an offset table"
+        if table.reference_cal_factor_percent is None
+        else "a sensor table"
+    )
+
+
 def check_table(table: CorrectionTable) -> None:
     """Raises ValueError for a table the meter would refuse or would not
-    hold as given, or under an offset table's name."""
+    hold as given, or under a name shipped for the other kind."""
     check_table_name(table.name)
-    if table.name in OFFSET_TABLES:
-        raise ValueError(f"{table.name} is an offset table's name, not a sensor's")
+    reference = table.reference_cal_factor_percent
+    if table.name in (SENSOR_TABLES if reference is None else OFFSET_TABLES):
+        raise ValueError(f"{table.name} is not {_kind(table)}'s name")
     if not 1 <= len(table.points) <= MAX_TABLE_POINTS:
         raise ValueError(f"{len(table.points)} points, not 1 to {MAX_TABLE_POINTS}")
-    check_range(
-        "reference cal factor",
-        table.reference_cal_factor_percent,
-        CAL_FACTOR_RANGE_PERCENT,
-        unit="%",
-    )
+    if reference is not None:
+        check_range(
+            "reference cal factor", reference, CAL_FACTOR_RANGE_PERCENT, unit="%"
+        )
+    factor = "offset" if reference is None else "cal factor"
     for frequency_hz, percent in table.points:
         check_range("frequency", frequency_hz, TABLE_FREQUENCY_RANGE_HZ, unit="Hz")
         if frequency_hz % TABLE_FREQUENCY_STEP_HZ:
             raise ValueError(f"frequency {frequency_hz:.12g} Hz: not a whole kHz")
-        check_range("cal factor", percent, CAL_FACTOR_RANGE_PERCENT, unit="%")
+        check_range(factor, percent, CAL_FACTOR_RANGE_PERCENT, unit="%")
     for (low_hz, _), (high_hz, _) in pairwise(table.points):
         if low_hz >= high_hz:
             raise ValueError(
@@ -499,7 +555,7 @@ class HPE4418B(ScpiInstrument):
         """The preset settings, in free run (SYST:PRES)."""
         self.set(PRESET_COMMAND)
 
-    # The sensor calibration tables.
+    # The sensor calibration tables and the offset tables.
 
     def tables(self) -> list[CatalogEntry]:
         """Every table in memory, the offset tables too."""
@@ -528,19 +584,19 @@ class HPE4418B(ScpiInstrument):
             )
 
     def read_table(self, name: str) -> CorrectionTable | None:
-        """A sensor table; None if it holds no cal factors.  Raises
-        ValueError for a table not in memory, or not a sensor's."""
+        """A sensor table, or an offset table, which has no reference cal
+        factor; None if it holds no factors.  Raises ValueError for a table
+        not in memory, or whose lists are neither's."""
         self._check_there(name)
         self.set(EDITED_TABLE.command(name))
         frequency_count = self.get(FREQUENCY_COUNT)
         factor_count = self.get(FACTOR_COUNT)
         if factor_count == 0:
             return None
-        if factor_count != frequency_count + 1:
+        if factor_count not in (frequency_count, frequency_count + 1):
             raise ValueError(
-                f"{self.resource_name}: {name} is not a sensor table: it has"
-                f" {frequency_count} frequencies and {factor_count} factors, not one"
-                " more"
+                f"{self.resource_name}: {name} has {frequency_count} frequencies and"
+                f" {factor_count} factors: neither a sensor nor an offset table"
             )
         frequencies_hz = self.get(TABLE_FREQUENCIES) if frequency_count else ()
         factors = self.get(TABLE_FACTORS)
@@ -550,10 +606,13 @@ class HPE4418B(ScpiInstrument):
                 f" {len(factors)} factors read, not {frequency_count} and"
                 f" {factor_count}"
             )
+        is_sensor = factor_count > frequency_count
         return CorrectionTable(
             name=name,
-            reference_cal_factor_percent=factors[0],
-            points=tuple(zip(frequencies_hz, factors[1:], strict=True)),
+            reference_cal_factor_percent=factors[0] if is_sensor else None,
+            points=tuple(
+                zip(frequencies_hz, factors[1:] if is_sensor else factors, strict=True)
+            ),
         )
 
     def write_table(self, table: CorrectionTable) -> None:
@@ -566,8 +625,17 @@ class HPE4418B(ScpiInstrument):
         self.set(EDITED_TABLE.command(table.name))
         self.set(CLEAR_TABLE_COMMAND)
         self.set(TABLE_FREQUENCIES.command(tuple(hz for hz, _ in table.points)))
-        factors = (percent for _, percent in table.points)
-        self.set(TABLE_FACTORS.command((table.reference_cal_factor_percent, *factors)))
+        factors = tuple(percent for _, percent in table.points)
+        if table.reference_cal_factor_percent is not None:
+            factors = (table.reference_cal_factor_percent, *factors)
+        self.set(TABLE_FACTORS.command(factors))
+
+    def clear_table(self, name: str) -> None:
+        """Empty a table; what it held is lost.  Its name stays.  Raises
+        ValueError for a table not in memory: the command would clear a
+        saved state of that name (7-10)."""
+        self._check_there(name)
+        self.set(f'{CLEAR_NAMED_COMMAND} "{name}"')
 
     def rename_table(self, name: str, new_name: str) -> None:
         """Raises ScpiError if there is no table `name`, or `new_name` is
@@ -595,6 +663,46 @@ class HPE4418B(ScpiInstrument):
 
     def sensor_table_on(self) -> bool:
         return self.get(SENSOR_TABLE_ON)
+
+    def select_offset_table(self, name: str) -> None:
+        """The offset table used when set_offset_table_on(True), at once if
+        one is on already.  Raises as select_sensor_table() does."""
+        check_table_name(name)
+        self.set(OFFSET_TABLE.command(name))
+
+    def selected_offset_table(self) -> str | None:
+        return self.get(OFFSET_TABLE) or None
+
+    def set_offset_table_on(self, on: bool) -> None:
+        """Whether the meter corrects readings by the selected offset table.
+        Raises ScpiError if none is selected."""
+        self.set(OFFSET_TABLE_ON.command(on))
+
+    def offset_table_on(self) -> bool:
+        return self.get(OFFSET_TABLE_ON)
+
+    def table_offset_percent(self) -> float:
+        """The offset in use, the table's at the frequency set.  Taken to be
+        in the table's unit; the guide does not say (9-31)."""
+        return self.get(TABLE_OFFSET)
+
+    # The channel offset.
+
+    def set_channel_gain_dB(self, gain_dB: float) -> None:
+        """The gain of what is before the sensor, below zero for a loss.
+        Setting it turns the channel offset on."""
+        check_range("channel gain", gain_dB, CHANNEL_GAIN_RANGE_DB, unit="dB")
+        self.set(CHANNEL_GAIN.command(gain_dB))
+
+    def channel_gain_dB(self) -> float:
+        return self.get(CHANNEL_GAIN)
+
+    def set_channel_gain_on(self, on: bool) -> None:
+        """Whether the meter corrects readings by the channel offset."""
+        self.set(CHANNEL_GAIN_ON.command(on))
+
+    def channel_gain_on(self) -> bool:
+        return self.get(CHANNEL_GAIN_ON)
 
     # What the meter says of itself.
 
@@ -662,6 +770,10 @@ def _on(state: bool) -> str:
     return "on" if state else "off"
 
 
+def _use(table: str | None, on: bool) -> str:
+    return "none selected" if table is None else f"{table}, {_on(on)}"
+
+
 def _status(meter: HPE4418B, args: argparse.Namespace) -> None:
     status = meter.status()
     print(f"sensor connected: {_yes(status.sensor_connected)}")
@@ -672,10 +784,15 @@ def _status(meter: HPE4418B, args: argparse.Namespace) -> None:
     print(f"frequency: {meter.frequency():g} Hz")
     print(f"cal factor: {meter.cal_factor():g}%")
     print(f"reference cal factor: {meter.reference_cal_factor():g}%")
-    table = meter.selected_sensor_table()
     print(
-        "sensor table:"
-        + (f" {table}, {_on(meter.sensor_table_on())}" if table else " none selected")
+        f"sensor table: {_use(meter.selected_sensor_table(), meter.sensor_table_on())}"
+    )
+    offset_table_on = meter.offset_table_on()
+    print(f"offset table: {_use(meter.selected_offset_table(), offset_table_on)}")
+    if offset_table_on:
+        print(f"offset by the table: {meter.table_offset_percent():g}%")
+    print(
+        f"channel gain: {meter.channel_gain_dB():g} dB, {_on(meter.channel_gain_on())}"
     )
     print(f"corrects its readings: {'; '.join(meter.corrections()) or 'no'}")
     print(f"averaging: {meter.averaging() or AUTO}")
@@ -731,10 +848,9 @@ def _tables(meter: HPE4418B, args: argparse.Namespace) -> None:
 
 
 def _summary(table: CorrectionTable) -> str:
-    return (
-        f"reference cal factor {table.reference_cal_factor_percent:g}%,"
-        f" {len(table.points)} points"
-    )
+    reference = table.reference_cal_factor_percent
+    kind = "offsets" if reference is None else f"reference cal factor {reference:g}%"
+    return f"{kind}, {len(table.points)} points"
 
 
 def _table_print(meter: HPE4418B, args: argparse.Namespace) -> None:
@@ -773,19 +889,34 @@ def _table_save(meter: HPE4418B, args: argparse.Namespace) -> None:
     print(f"{args.name}: {_summary(table)}; saved to {args.file}")
 
 
+def _save_held(
+    meter: HPE4418B, name: str, held: CorrectionTable | None, out_dir: Path
+) -> None:
+    """Save what a table held, read just before, to a file of its own."""
+    if held is None:
+        print(f"{name} was empty")
+        return
+    path = out_dir / f"E4418B_{_now():%Y%m%dT%H%M%S}_table_{name}.json"
+    _save_table(meter, held, path)
+    print(f"{name} held {_summary(held)}; saved to {path}")
+
+
 def _replace_table(meter: HPE4418B, table: CorrectionTable, out_dir: Path) -> None:
     """Write a table, what the meter's held saved to a file first."""
     # Refused before the save too, which else leaves a file for nothing.
     check_table(table)
     held = meter.read_table(table.name)
-    if held is None:
-        print(f"{table.name} was empty")
-    else:
-        path = out_dir / f"E4418B_{_now():%Y%m%dT%H%M%S}_table_{table.name}.json"
-        _save_table(meter, held, path)
-        print(f"{table.name} held {_summary(held)}; saved to {path}")
+    if held is not None and _kind(held) != _kind(table):
+        raise ValueError(f"{table.name} is {_kind(held)}, not {_kind(table)}")
+    _save_held(meter, table.name, held, out_dir)
     meter.write_table(table)
     print(f"{table.name} written: {_summary(table)}")
+
+
+def _table_clear(meter: HPE4418B, args: argparse.Namespace) -> None:
+    _save_held(meter, args.name, meter.read_table(args.name), args.out_dir)
+    meter.clear_table(args.name)
+    print(f"{args.name} cleared")
 
 
 def _table_load(meter: HPE4418B, args: argparse.Namespace) -> None:
@@ -800,11 +931,19 @@ def _table_load(meter: HPE4418B, args: argparse.Namespace) -> None:
     _replace_table(meter, from_sensor(sensor, name=args.name), args.out_dir)
 
 
+def _offset_table_load(meter: HPE4418B, args: argparse.Namespace) -> None:
+    try:
+        table = parse_offsets(args.file.read_text(encoding="ascii"), name=args.name)
+    except ValueError as error:
+        raise ValueError(f"{args.file}: {error}") from error
+    _replace_table(meter, table, args.out_dir)
+
+
 def _table_restore(meter: HPE4418B, args: argparse.Namespace) -> None:
     try:
         table = SavedTable.parse(args.file.read_text(encoding="ascii")).table
     except ValueError as error:
-        raise ValueError(f"{args.file}: not a sensor table's file: {error}") from error
+        raise ValueError(f"{args.file}: not a table's file: {error}") from error
     if args.name is not None:
         table = replace(table, name=args.name)
     _replace_table(meter, table, args.out_dir)
@@ -820,6 +959,22 @@ def _table_select(meter: HPE4418B, args: argparse.Namespace) -> None:
 
 def _table_use(meter: HPE4418B, args: argparse.Namespace) -> None:
     meter.set_sensor_table_on(ON_OFF[args.state])
+
+
+def _offset_table_select(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.select_offset_table(args.name)
+
+
+def _offset_table_use(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.set_offset_table_on(ON_OFF[args.state])
+
+
+def _channel_gain(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.set_channel_gain_dB(args.gain)
+
+
+def _channel_gain_use(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.set_channel_gain_on(ON_OFF[args.state])
 
 
 def _add_out_dir_argument(verb: argparse.ArgumentParser) -> None:
@@ -925,10 +1080,10 @@ def main(argv: list[str] | None = None) -> int:
         "tables", help="list the tables in memory, sensor and offset tables"
     )
     verb.set_defaults(act=_tables)
-    verb = verbs.add_parser("table-print", help="print a sensor table")
+    verb = verbs.add_parser("table-print", help="print a table, sensor or offset")
     verb.add_argument("name", metavar="NAME")
     verb.set_defaults(act=_table_print)
-    verb = verbs.add_parser("table-save", help="save a sensor table to a file")
+    verb = verbs.add_parser("table-save", help="save a table, sensor or offset")
     verb.add_argument("name", metavar="NAME")
     verb.add_argument("file", type=Path, metavar="FILE", help="a new file, JSON")
     verb.set_defaults(act=_table_save)
@@ -974,6 +1129,59 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("state", choices=ON_OFF)
     verb.set_defaults(act=_table_use)
+    verb = verbs.add_parser(
+        "table-clear", help="empty a table, sensor or offset, what it held saved first"
+    )
+    verb.add_argument("name", metavar="NAME")
+    _add_out_dir_argument(verb)
+    verb.set_defaults(act=_table_clear)
+    verb = verbs.add_parser(
+        "offset-table-load",
+        help="write a CSV file of offsets to a frequency dependent offset table,"
+        " what it held saved first",
+    )
+    verb.add_argument(
+        "file",
+        type=Path,
+        metavar="FILE",
+        help=f"CSV with {', '.join(OFFSET_COLUMNS)}: factors of 1 to 150%%, not dB",
+    )
+    verb.add_argument(
+        "name",
+        metavar="NAME",
+        help="a table there already; CUSTOM_A to CUSTOM_J are shipped empty",
+    )
+    _add_out_dir_argument(verb)
+    verb.set_defaults(act=_offset_table_load)
+    verb = verbs.add_parser(
+        "offset-table-select", help="select the frequency dependent offset table to use"
+    )
+    verb.add_argument("name", metavar="NAME")
+    verb.set_defaults(act=_offset_table_select)
+    verb = verbs.add_parser(
+        "offset-table-use",
+        help="have the meter correct by the selected offset table, or not;"
+        " measure_power, cal_rf_sensor and the flatness measurement refuse it on",
+    )
+    verb.add_argument("state", choices=ON_OFF)
+    verb.set_defaults(act=_offset_table_use)
+    verb = verbs.add_parser(
+        "channel-gain",
+        help="set the gain of what is before the sensor, one for every frequency,"
+        " and turn its correction on; the guide contradicts itself on which way"
+        " it moves a reading",
+    )
+    verb.add_argument(
+        "gain", type=float, metavar="DB", help="-100 to 100; a loss is below zero"
+    )
+    verb.set_defaults(act=_channel_gain)
+    verb = verbs.add_parser(
+        "channel-gain-use",
+        help="have the meter correct by the channel gain, or not; measure_power,"
+        " cal_rf_sensor and the flatness measurement refuse it on",
+    )
+    verb.add_argument("state", choices=ON_OFF)
+    verb.set_defaults(act=_channel_gain_use)
     args = parser.parse_args(arguments(argv))
     resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with HPE4418B.at(resource) as meter:
