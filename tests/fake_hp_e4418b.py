@@ -18,7 +18,10 @@ PRESET = {
     "INIT1:CONT?": "1",
     "SENS1:CORR:CSET1:SEL?": '""',
     "SENS1:CORR:CSET1:STAT?": "0",
+    "SENS1:CORR:CSET2:SEL?": '""',
     "SENS1:CORR:CSET2:STAT?": "0",
+    "SENS1:CORR:GAIN4?": "+1.00000000E+002",
+    "SENS1:CORR:GAIN2?": "+0.00000000E+000",
     "SENS1:CORR:GAIN2:STAT?": "0",
     "SENS1:CORR:DCYC:STAT?": "0",
     "CALC1:GAIN:STAT?": "0",
@@ -34,9 +37,13 @@ TABLE_COMMANDS = {
     "MEM:TABL:GAIN",
     "MEM:TABL:MOVE",
     "MEM:CLE:TABL",
+    "MEM:CLE",
     "SENS1:CORR:CSET1:SEL",
     "SENS1:CORR:CSET1:STAT",
+    "SENS1:CORR:CSET2:SEL",
+    "SENS1:CORR:CSET2:STAT",
 }
+SENSOR_SELECT = "SENS1:CORR:CSET1:SEL"
 NOT_FOUND = '-256,"File name not found"'
 
 
@@ -65,8 +72,11 @@ class FakeE4418B(FakeResource):
             "DEFAULT": ([], ["100"]),
             "HP8482A": (["100000", "4200000000"], ["98", "97.6", "87"]),
             "CUSTOM_0": ([], []),
+            "CUSTOM_A": ([], []),
             "OFFSETS": (["1000000"], ["99"]),
         }
+        # Those that are offset tables.
+        self.offset_tables = {"CUSTOM_A", "OFFSETS"}
         self.edited = ""
         self.fails: dict[str, str] = {}
 
@@ -84,17 +94,22 @@ class FakeE4418B(FakeResource):
             if new in self.tables:
                 return '-257,"File name error"'
             self.tables[new] = self.tables.pop(old)
-        elif header == "SENS1:CORR:CSET1:SEL":
-            if names[0] not in self.tables:
+        elif header.endswith(":SEL"):
+            is_sensor = header == SENSOR_SELECT
+            name = names[0]
+            if name not in self.tables or (name in self.offset_tables) == is_sensor:
                 return NOT_FOUND
-            frequencies, factors = self.tables[names[0]]
-            if len(factors) != len(frequencies) + 1:
-                return '-226,"Lists not the same length"'
+            frequencies, factors = self.tables[name]
+            if not factors or len(factors) != len(frequencies) + is_sensor:
+                return '-226,"Lists not same length"'
             self.answers[f"{header}?"] = value
-        elif header == "SENS1:CORR:CSET1:STAT":
-            if value == "ON" and self.answers["SENS1:CORR:CSET1:SEL?"] == '""':
+        elif header.endswith(":STAT"):
+            selected = self.answers[header.replace("STAT", "SEL?")]
+            if value == "ON" and selected == '""':
                 return '-221,"Settings conflict"'
             self.answers[f"{header}?"] = str(int(value == "ON"))
+        elif header == "MEM:CLE":
+            self.tables[names[0]] = [], []
         else:
             frequencies, factors = self.tables[self.edited]
             if header == "MEM:TABL:FREQ":
@@ -133,6 +148,8 @@ class FakeE4418B(FakeResource):
                 self.errors.append('-213,"INIT ignored"')
             return
         super()._write(message)
+        if header == "SENS1:CORR:GAIN2":
+            self.answers["SENS1:CORR:GAIN2:STAT?"] = "1"
         if message in self.fails:
             self.errors.append(self.fails[message])
 

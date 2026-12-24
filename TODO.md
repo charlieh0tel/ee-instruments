@@ -84,6 +84,7 @@ hardware)
   do: hp_436a's sensor cal factors, hp_8560e's flatness correction,
   keysight_mso's setups and masks.
 - HP 34970A.
+- hp_e4418b: the channel and window limits, and the duty cycle.
 - siglent_ssa3000x: the vector network analyzer, distance to fault, modulation analysis, the real-time and EMI modes,
   limit lines, the measurements of the guide's 4.9 (channel power and
   the like), and the analyzer's noise for `danl` and `phase_noise`
@@ -122,6 +123,8 @@ hardware)
 - hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
   averaging, resolution and preset, then readings of a
   generator at several levels.
+- hp_e4418b: the channel offset and the offset tables, of the same list:
+  which way each moves POWER REF.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
   same level sent again changes nothing.
 - hp_53132a and keysight_53230a commands: `status`, `read --timeout`;

@@ -1,10 +1,16 @@
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from ee_instruments.correction_table import CorrectionTable, SavedTable, from_sensor
+from ee_instruments.correction_table import (
+    CorrectionTable,
+    SavedTable,
+    from_sensor,
+    parse_offsets,
+)
 from ee_instruments.rf_sensor import RF_SENSORS, load_sensor
 
 TABLE = CorrectionTable(
@@ -23,6 +29,37 @@ SAVED = SavedTable(
 def test_a_file_reads_back_as_it_was() -> None:
     assert SavedTable.parse(SAVED.json()) == SAVED
     assert "  [100000.0, 97.6],\n  [4200000000.0, 87.0]\n" in SAVED.json()
+
+
+def test_an_offset_table_s_file_has_no_reference_cal_factor() -> None:
+    offsets = replace(TABLE, reference_cal_factor_percent=None)
+    saved = replace(SAVED, table=offsets)
+    assert '"reference_cal_factor_percent": null' in saved.json()
+    assert SavedTable.parse(saved.json()) == saved
+    file = json.loads(saved.json())
+    del file["reference_cal_factor_percent"]
+    with pytest.raises(ValueError, match="reference_cal_factor_percent is missing"):
+        SavedTable.parse(json.dumps(file))
+
+
+def test_offsets_are_read_from_csv() -> None:
+    table = parse_offsets("# pad\nfrequency_hz,percent\n1e6,10\n", name="PAD")
+    assert (table.name, table.points) == ("PAD", ((1e6, 10.0),))
+    assert table.reference_cal_factor_percent is None
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("", "not a table of offsets"),
+        ("frequency_hz,ratio_dB\n1e6,-10\n", "not a table of offsets"),
+        ("frequency_hz,percent\n1e6,10\n2e6\n", "point 1"),
+        ("frequency_hz,percent\n1e6,x\n", "point 0"),
+    ],
+)
+def test_csv_not_of_offsets_is_refused(text: str, said: str) -> None:
+    with pytest.raises(ValueError, match=said):
+        parse_offsets(text, name="PAD")
 
 
 @pytest.mark.parametrize(

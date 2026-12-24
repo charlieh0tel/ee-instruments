@@ -197,6 +197,8 @@ def test_a_zero_and_a_calibration_wait_out_of_free_run(
         (lambda m: m.set_averaging(1024), "SENS1:AVER:COUN 1024"),
         (lambda m: m.set_averaging(None), "SENS1:AVER:COUN:AUTO ON"),
         (lambda m: m.set_resolution(4), "DISP:WIND1:RES 4"),
+        (lambda m: m.set_channel_gain_dB(-10), "SENS1:CORR:GAIN2 -10.0"),
+        (lambda m: m.set_channel_gain_on(False), "SENS1:CORR:GAIN2:STAT OFF"),
         (lambda m: m.preset(), "SYST:PRES"),
     ],
 )
@@ -222,6 +224,7 @@ def test_a_setting_is_sent_and_its_errors_read_with_no_opc(
         lambda m: m.set_averaging(0),
         lambda m: m.set_averaging(1025),
         lambda m: m.set_resolution(5),
+        lambda m: m.set_channel_gain_dB(-100.1),
     ],
 )
 def test_a_value_out_of_range_is_refused_before_sending(
@@ -312,6 +315,8 @@ def run(monkeypatch: pytest.MonkeyPatch, resource: FakeE4418B, *argv: str) -> No
         (["averaging", "16"], "SENS1:AVER:COUN 16"),
         (["resolution", "4"], "DISP:WIND1:RES 4"),
         (["preset"], "SYST:PRES"),
+        (["channel-gain", "-10"], "SENS1:CORR:GAIN2 -10.0"),
+        (["channel-gain-use", "off"], "SENS1:CORR:GAIN2:STAT OFF"),
     ],
 )
 def test_a_verb_sends_its_command(
@@ -344,6 +349,8 @@ def test_cli_status_prints_the_flags_and_the_settings(
         "cal factor: 100%",
         "reference cal factor: 100%",
         "sensor table: none selected",
+        "offset table: none selected",
+        "channel gain: 0 dB, off",
         "corrects its readings: no",
         "averaging: auto",
         "resolution: 3",
