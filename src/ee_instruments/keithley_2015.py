@@ -161,13 +161,26 @@ class Keithley2015(Dmm):
         fundamental is a frequency in Hz, or how to find it (acquired once
         by configure_distortion(), or before every reading).
         `highest_harmonic` is the last one a THD takes in; None leaves it as
-        the meter has it (2 after a reset), and the other kinds ignore it.
+        the meter has it (2 after a reset).
 
         Raises ValueError, before anything is sent, for a fundamental,
-        cutoff or harmonic outside the meter's limits, and for SINAD in
-        percent: it is in dB only."""
+        cutoff or harmonic outside the meter's limits; for SINAD in
+        percent: it is in dB only; for a highest harmonic with a kind other
+        than THD, and for a low cutoff not below the high one: the meter
+        answers each with -221, "Settings conflict"."""
         if kind is Distortion.SINAD and unit is not DistortionUnit.DB:
             raise ValueError(f"{kind} is in {DistortionUnit.DB} only.")
+        if highest_harmonic is not None and kind is not Distortion.THD:
+            raise ValueError(f"{kind} has no highest harmonic: {Distortion.THD} only.")
+        if (
+            low_cutoff_hz is not None
+            and high_cutoff_hz is not None
+            and not low_cutoff_hz < high_cutoff_hz
+        ):
+            raise ValueError(
+                f"low cutoff {low_cutoff_hz} Hz not below the high cutoff,"
+                f" {high_cutoff_hz} Hz"
+            )
         for name, value, limits in (
             (
                 "fundamental",
