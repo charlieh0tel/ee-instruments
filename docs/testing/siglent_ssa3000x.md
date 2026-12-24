@@ -82,7 +82,10 @@ the input.
   preamplifier off, -161.2 to -170.9 with it on, and one earlier run
   -179.35, below thermal noise.  One reading, of one sweep with the
   video bandwidth coupled, is nearly one trace point of noise, and
-  scatters by 10 to 18 dB.
+  scatters by 10 to 18 dB.  A narrow video bandwidth steadies it: the
+  preamplifier off, `sweep` with `--rbw 100e3`, then `marker 100e6
+  --noise` eight times, read -144.6 to -145.7 dBm/Hz with `--vbw 1000`
+  (a sweep of 0.38 s) and -144.5 to -145.3 with `--vbw 100` (3.6 s).
 - `:CALCulate:MARKer1:X <f> Hz` set the execution error bit (`*ESR?`
   16) whenever `<f>` was the frequency the marker had, and the value
   read back right each time: 98 MHz, 0; 98 MHz again, 16; 99 MHz, 0;

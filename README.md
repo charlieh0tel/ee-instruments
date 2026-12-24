@@ -1003,7 +1003,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     in single sweep, and the preamplifier, trace mode and averaging as
     they are; `marker --noise` takes a sweep of its own, with the noise
     marker on, and sets the detector back after; one reading is of one
-    sweep, and ten in a row scattered by 10 to 18 dB:
+    sweep, and ten in a row scattered by 10 to 18 dB.  Narrow the video
+    bandwidth first: after `sweep --rbw 100e3 --vbw 1000`, eight in a row
+    lay within 1.1 dB.  Example:
     `uv run siglent_ssa3000x sweep --center 100M --span 1M --rbw 10k`,
     then `uv run siglent_ssa3000x trace trace.csv`
   - no screenshot: the guide has no command that reads the screen
