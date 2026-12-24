@@ -6,7 +6,7 @@ command has, defined once, here (issue #301).
                       [--attenuation DB] [--rbw HZ] [--vbw HZ]
                       [--sweep-time S] [--timeout S]
     COMMAND ... peak
-    COMMAND ... marker HZ [--noise]
+    COMMAND ... marker HZ [--noise [--count N]]
     COMMAND ... trace [FILE]
 
 and the tracking generator's verb, which the command of each analyzer that
@@ -23,7 +23,11 @@ command's `main` calls the one, opens the analyzer and calls the other.
 `--rbw`, `--vbw` and `--sweep-time` leave out is left to the analyzer.
 `peak` prints the highest point of the trace, `marker` the trace at a
 frequency, or with `--noise` the noise there in 1 Hz, each as a frequency
-and an amplitude in the analyzer's unit.  `trace` writes the trace as CSV,
+and an amplitude in the analyzer's unit.  With `--noise --count N` it is the
+mean in dB of N readings, each of a fresh sweep (`noise_marker.average()`),
+followed by a line with the count and one with the readings' standard
+deviation, `none` for one reading; `--count` without `--noise`, or below 1,
+is refused before the analyzer is opened.  `trace` writes the trace as CSV,
 a frequency and an amplitude a line.  A sweep or a marker outside the
 model's limits (`check_sweep()`, `check_marker()`) is refused before the
 analyzer is opened.
@@ -62,7 +66,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from ee_instruments import cli
+from ee_instruments import cli, noise_marker
 from ee_instruments.spectrum_analyzer import (
     CenterSpan,
     Detector,
@@ -78,6 +82,8 @@ from ee_instruments.units import si_number
 Check = Callable[[SpectrumAnalyzer, argparse.Namespace], None]
 Act = Callable[[SpectrumAnalyzer, argparse.Namespace], None]
 
+# After the unit of the noise in 1 Hz.
+NOISE_PER = "/Hz"
 # The core verbs, as add_verbs() adds them.
 VERBS = ("sweep", "peak", "marker", "trace")
 # The detector of a sweep, unless told.
@@ -95,6 +101,10 @@ POWER_OFFSET_VERB = "power-offset"
 NORMALIZATION_VERBS = ("store-thru", "normalize")
 # Before each name print_normalization() prints.
 NORMALIZATION_PREFIX = "normalization_"
+# Decimals of a mean and a standard deviation, dB.
+AVERAGE_DECIMALS = 2
+# What print_noise_average() prints for the spread of one reading.
+NO_SPREAD = "none"
 # What print_tracking_generator() prints for a value the analyzer has no
 # query for.
 NO_QUERY = "no query"
@@ -145,13 +155,41 @@ def peak(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
 
 
 def check_marker(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    """Raises ValueError for a frequency the model has not got, and for a
+    --count without --noise or below 1.  Nothing is sent."""
     analyzer.check_marker(args.frequency)
+    if args.count is not None:
+        if not args.noise:
+            raise ValueError("--count is of --noise's readings: give --noise")
+        noise_marker.check_count(args.count)
+
+
+def print_noise_average(average: noise_marker.NoiseMarkerAverage) -> None:
+    """The mean as a marker's line, then the count and the spread."""
+    mean = average.mean
+    print_marker(
+        dataclasses.replace(mean, amplitude=round(mean.amplitude, AVERAGE_DECIMALS)),
+        NOISE_PER,
+    )
+    print(f"count {average.count}")
+    deviation = average.standard_deviation_dB
+    print(
+        "standard deviation "
+        + (NO_SPREAD if deviation is None else f"{deviation:.{AVERAGE_DECIMALS}f} dB")
+    )
 
 
 def marker(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
-    """The trace at a frequency, or with --noise the noise there in 1 Hz."""
-    if args.noise:
-        print_marker(analyzer.read_noise_marker(frequency_hz=args.frequency), "/Hz")
+    """The trace at a frequency, or with --noise the noise there in 1 Hz,
+    with --count the mean of that many readings."""
+    if args.count is not None:
+        print_noise_average(
+            noise_marker.average(
+                analyzer, frequency_hz=args.frequency, count=args.count
+            )
+        )
+    elif args.noise:
+        print_marker(analyzer.read_noise_marker(frequency_hz=args.frequency), NOISE_PER)
     else:
         print_marker(analyzer.read_marker(frequency_hz=args.frequency))
 
@@ -219,6 +257,13 @@ def add_verbs(
         action="store_true",
         help="the noise there in 1 Hz, by the analyzer's noise marker: for a"
         " trace taken with the sample detector",
+    )
+    verb.add_argument(
+        "--count",
+        type=int,
+        metavar="N",
+        help="with --noise: N readings, each of a fresh sweep, their mean in dB"
+        " and standard deviation (default: one reading, as it is)",
     )
     verb.set_defaults(act=marker, check_analyzer=check_marker)
     added["marker"] = verb

@@ -179,6 +179,9 @@ to check is in `docs/testing/<module>.md`.
 - **noise_floor** -- a `SpectrumAnalyzer`'s own noise floor under a phase
   noise run: its sweeps taken again, the input terminated
 - **noise_floor_file** -- a noise floor measurement as a JSON file
+- **noise_marker** -- a `SpectrumAnalyzer`'s noise marker averaged: the mean in
+  dB of several readings, each of a fresh sweep, and their standard
+  deviation
 - **oscilloscope_cli** -- the oscilloscopes' core verb, `acquire`, which
   each one's command adds by `add_acquire()`, and its CSV
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
@@ -732,7 +735,7 @@ A spectrum analyzer's command has these verbs (spectrum_analyzer_cli):
 |---|---|
 | `sweep` | `--center HZ` and `--span HZ`, or `--start HZ` and `--stop HZ`; `--reference-level DBM` (default 0); `--detector` (default normal); `--attenuation DB`, `--rbw HZ`, `--vbw HZ`, `--sweep-time S` (default: left to the analyzer); `--timeout S`.  Sets the sweep, takes it and prints its peak |
 | `peak` | none: prints the highest point of the trace |
-| `marker HZ` | `--noise`, the noise in 1 Hz: prints the trace at a frequency |
+| `marker HZ` | `--noise`, the noise in 1 Hz; `--count N` with it, the mean in dB of N readings, each of a fresh sweep, then the count and the standard deviation.  Prints the trace at a frequency |
 | `trace [FILE]` | none: writes the trace as CSV |
 
 A sweep or a marker outside the model's limits is refused before the
@@ -1005,7 +1008,7 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     marker on, and sets the detector back after; one reading is of one
     sweep, and ten in a row scattered by 10 to 18 dB.  Narrow the video
     bandwidth first: after `sweep --rbw 100e3 --vbw 1000`, eight in a row
-    lay within 1.1 dB.  Example:
+    lay within 1.1 dB; or average with `--count N`.  Example:
     `uv run siglent_ssa3000x sweep --center 100M --span 1M --rbw 10k`,
     then `uv run siglent_ssa3000x trace trace.csv`
   - no screenshot: the guide has no command that reads the screen

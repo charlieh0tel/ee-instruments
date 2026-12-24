@@ -8,7 +8,7 @@ import pyvisa
 from fake_scpi import FakeManager
 from fake_siglent_ssa3000x import IDN, RESOURCE, FakeSSA, analyzer
 
-from ee_instruments import siglent_ssa3000x
+from ee_instruments import noise_marker, siglent_ssa3000x
 from ee_instruments.scpi import ScpiError
 from ee_instruments.siglent_ssa3000x import (
     DETECTORS,
@@ -777,6 +777,36 @@ def test_the_noise_marker_is_turned_off_though_its_reading_fails() -> None:
     ]
 
 
+def test_the_noise_marker_averaged_takes_one_sweep_a_reading() -> None:
+    spectrum, resource = analyzer()
+    resource.noise_readings.extend(["-140", "-142", "-147"])
+    average = noise_marker.average(spectrum, frequency_hz=150e6, count=3)
+    assert average.mean == MarkerState(
+        frequency_hz=150e6, amplitude=-143.0, unit=AmplitudeUnit.DBM
+    )
+    assert average.standard_deviation_dB == pytest.approx(13**0.5)
+    averaged = list(resource.written)
+    # The same as so many single readings, with no sweep between.
+    single, resource = analyzer()
+    for _ in range(3):
+        single.read_noise_marker(frequency_hz=150e6)
+    assert averaged == resource.written
+    assert averaged.count(":INITiate:IMMediate") == 3
+
+
+def test_an_average_failing_midway_leaves_the_marker_off_and_the_detector() -> None:
+    spectrum, resource = analyzer()
+    resource.noise_readings.extend(["-140", "----", "-147"])
+    with pytest.raises(ValueError):
+        noise_marker.average(spectrum, frequency_hz=150e6, count=3)
+    assert resource.written.count(":INITiate:IMMediate") == 2
+    assert resource.written[-4:] == [
+        ":CALCulate:MARKer1:FUNCtion OFF",
+        ":DETector:TRACe1 POSitive",
+        *CHECKED,
+    ]
+
+
 @pytest.mark.parametrize("frequency_hz", [-1.0, 2.2e9, float("nan")])
 def test_a_marker_outside_the_models_frequencies_raises_before_sending(
     frequency_hz: float,
@@ -1269,6 +1299,13 @@ def test_cli_marker_prints_the_trace_or_the_noise_at_a_frequency(
     resource = cli(monkeypatch, "marker", "150M", "--noise")
     assert ":CALCulate:MARKer1:FUNCtion NOISe" in resource.written
     assert capsys.readouterr().out == "150000000.0 Hz -10.67 dBm/Hz\n"
+    resource = cli(monkeypatch, "marker", "150M", "--noise", "--count", "2")
+    assert resource.written.count(":INITiate:IMMediate") == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "150000000.0 Hz -10.67 dBm/Hz",
+        "count 2",
+        "standard deviation 0.00 dB",
+    ]
 
 
 def test_cli_peak_prints_the_highest_point(

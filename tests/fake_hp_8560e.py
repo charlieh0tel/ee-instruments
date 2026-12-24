@@ -1,5 +1,7 @@
 """A fake HP 8560E behind a fake pyvisa resource, for tests."""
 
+from collections import deque
+
 import pyvisa
 from fake_scpi import FakeManager, FakeResource
 from pyvisa.constants import StatusCode
@@ -33,6 +35,8 @@ class Fake8560E(FakeResource):
         # normalization on normalizes it at once; turning it off leaves it
         # until the next sweep.
         self.trace_normalized = False
+        # The marker's amplitude after each sweep, in turn.
+        self.marker_readings: deque[str] = deque()
 
     def _write(self, message: str) -> None:
         self.written.append(message)
@@ -44,6 +48,8 @@ class Fake8560E(FakeResource):
             self.trace_normalized = True
         elif command == "TS":
             self.trace_normalized = self.answers["NORMLIZE?"] in ("1", "ON")
+            if self.marker_readings:
+                self.answers["MKA?"] = self.marker_readings.popleft()
         if command in self.silent:
             return
         if command.startswith("PLOT "):
