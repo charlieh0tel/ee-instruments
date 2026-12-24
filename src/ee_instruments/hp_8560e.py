@@ -356,6 +356,7 @@ from ee_instruments.spectrum_analyzer import (
     CenterSpan,
     Detector,
     MarkerState,
+    Normalization,
     SpectrumAnalyzer,
     Sweep,
     SweepState,
@@ -656,16 +657,6 @@ STORE_THRU = "STORETHRU;"
 NORMALIZE = Setting(header="NORMLIZE", codec=BOOL)
 NORMALIZED_REFERENCE_LEVEL_DB = Setting(header="NRL", codec=_in_unit("DB"))
 NORMALIZED_REFERENCE_POSITION = Setting(header="NRPOS", codec=_in_unit(""))
-
-
-@dataclass(frozen=True, kw_only=True)
-class Normalization:
-    """The normalization as the analyzer has it."""
-
-    on: bool
-    reference_level_dB: float
-    # Divisions from the bottom graticule line.
-    reference_position: float
 
 
 # The program ROM, as the processor addresses it: the firmware.  It starts
@@ -1263,6 +1254,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     # What NRL takes, dB, and NRPOS, divisions from the bottom.
     NORMALIZED_REFERENCE_LEVEL_RANGE_DB = (-100.0, 100.0)
     NORMALIZED_REFERENCE_POSITION_RANGE = (0.0, 10.0)
+    NORMALIZED_REFERENCE_POSITION_UNIT = "divisions"
 
     def check_sweep(self, sweep: Sweep) -> None:
         """As `SpectrumAnalyzer.check_sweep()`, and raises ValueError for a
@@ -1490,24 +1482,11 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         query."""
         return TrackingGeneratorState(on=None, level_dBm=self.get(SOURCE_POWER))
 
-    def set_tracking_generator_offset(self, *, offset_dB: float) -> None:
-        """What the tracking generator's displayed level is offset by, for
-        a loss or a gain after it (`SRCPOFS`).  Raises ValueError outside
-        TRACKING_GENERATOR_OFFSET_RANGE_DB and NoTrackingGenerator without
-        Option 002, before anything is set."""
-        check_range(
-            "tracking generator offset",
-            offset_dB,
-            self.TRACKING_GENERATOR_OFFSET_RANGE_DB,
-            unit="dB",
-        )
-        self.require_tracking_generator()
+    def _set_tracking_generator_offset(self, offset_dB: float) -> None:
+        """`SRCPOFS`."""
         self.set(SOURCE_OFFSET_DB.command(offset_dB))
 
-    def tracking_generator_offset(self) -> float:
-        """The offset, dB.  Raises NoTrackingGenerator without Option
-        002."""
-        self.require_tracking_generator()
+    def _tracking_generator_offset(self) -> float:
         return self.get(SOURCE_OFFSET_DB)
 
     def set_power_sweep(self, *, on: bool) -> None:
@@ -1557,56 +1536,29 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         )
         self.check_errors("SRCTKPK refused")
 
-    def store_thru(self) -> None:
-        """Store the trace as the thru normalization subtracts
-        (`STORETHRU`): into trace B and the analyzer's nonvolatile memory,
+    def _store_thru(self) -> None:
+        """`STORETHRU`: into trace B and the analyzer's nonvolatile memory,
         with the state in state register 9, written over."""
         self.set(STORE_THRU)
 
-    def set_normalization(self, *, on: bool) -> None:
-        """Normalization on or off (`NORMLIZE`): on, trace A is the trace
-        less trace B, the stored thru, at the normalized reference."""
+    def _set_normalization(self, on: bool) -> None:
+        """`NORMLIZE`: on, trace A is the trace less trace B, the stored
+        thru, at the normalized reference."""
         self.set(NORMALIZE.command(on))
 
-    @classmethod
-    def check_normalized_reference(
-        cls, *, level_dB: float | None = None, position: float | None = None
+    def _set_normalized_reference(
+        self, *, level_dB: float | None, position: float | None
     ) -> None:
-        """Raises ValueError for a level outside
-        NORMALIZED_REFERENCE_LEVEL_RANGE_DB or a position outside
-        NORMALIZED_REFERENCE_POSITION_RANGE."""
-        if level_dB is not None:
-            check_range(
-                "normalized reference level",
-                level_dB,
-                cls.NORMALIZED_REFERENCE_LEVEL_RANGE_DB,
-                unit="dB",
-            )
-        if position is not None:
-            check_range(
-                "normalized reference position",
-                position,
-                cls.NORMALIZED_REFERENCE_POSITION_RANGE,
-            )
-
-    def set_normalized_reference(
-        self, *, level_dB: float | None = None, position: float | None = None
-    ) -> None:
-        """The normalized trace's reference: its position, divisions from
-        the bottom graticule line (`NRPOS`), then its level, dB (`NRL`);
-        None leaves one as it is.  Raises ValueError as
-        `check_normalized_reference()` does, before anything is set."""
-        self.check_normalized_reference(level_dB=level_dB, position=position)
+        """Its position, divisions from the bottom graticule line
+        (`NRPOS`), then its level, dB (`NRL`)."""
         commands = []
         if position is not None:
             commands.append(NORMALIZED_REFERENCE_POSITION.command(position))
         if level_dB is not None:
             commands.append(NORMALIZED_REFERENCE_LEVEL_DB.command(level_dB))
-        if commands:
-            self.set(*commands)
+        self.set(*commands)
 
-    def normalization(self) -> Normalization:
-        """The normalization as the analyzer has it."""
+    def _normalization(self) -> Normalization:
         return Normalization(
             on=self.get(NORMALIZE),
             reference_level_dB=self.get(NORMALIZED_REFERENCE_LEVEL_DB),
@@ -2136,11 +2088,8 @@ def _status(analyzer: HP8560E, args: argparse.Namespace) -> None:
     spectrum_analyzer_cli.print_tracking_generator(analyzer)
     if not analyzer.has_tracking_generator():
         return
-    prefix = spectrum_analyzer_cli.TRACKING_GENERATOR_PREFIX
-    print(f"{prefix}offset_dB: {analyzer.tracking_generator_offset()}")
     print(f"power_sweep_range_dB: {analyzer.power_sweep_range()}")
-    for name, value in dataclasses.asdict(analyzer.normalization()).items():
-        print(f"normalization_{name}: {value}")
+    spectrum_analyzer_cli.print_normalization(analyzer)
 
 
 def _trackingpeak(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -2163,34 +2112,8 @@ def _powersweep(analyzer: HP8560E, args: argparse.Namespace) -> None:
         analyzer.set_power_sweep(on=True)
 
 
-def _poweroffset(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    analyzer.set_tracking_generator_offset(offset_dB=args.offset)
-
-
 def _leveling(analyzer: HP8560E, args: argparse.Namespace) -> None:
     analyzer.set_leveling(leveling=args.leveling)
-
-
-def _storethru(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    analyzer.store_thru()
-
-
-def _checknormalize(args: argparse.Namespace) -> None:
-    HP8560E.check_normalized_reference(
-        level_dB=args.reference_level, position=args.reference_position
-    )
-
-
-def _normalize(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    """Off before the reference, the reference before on."""
-    on = cli.ON_OFF[args.state]
-    if not on:
-        analyzer.set_normalization(on=False)
-    analyzer.set_normalized_reference(
-        level_dB=args.reference_level, position=args.reference_position
-    )
-    if on:
-        analyzer.set_normalization(on=True)
 
 
 def _sweep(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -3263,13 +3186,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("state", choices=cli.ON_OFF)
     verb.add_argument("--range", type=float, metavar="DB")
     verb.set_defaults(act=_powersweep, check=_checkpowersweep)
-    verb = verbs.add_parser(
-        "power-offset",
-        help="offset the tracking generator's displayed level, for a loss or"
-        " a gain after it",
-    )
-    verb.add_argument("offset", type=float, metavar="DB")
-    verb.set_defaults(act=_poweroffset)
+    spectrum_analyzer_cli.add_power_offset(verbs)
     verb = verbs.add_parser(
         "leveling",
         help="level the tracking generator internally or from the ALC input;"
@@ -3277,26 +3194,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("leveling", type=Leveling, choices=list(Leveling))
     verb.set_defaults(act=_leveling)
-    verb = verbs.add_parser(
-        "store-thru",
-        help="store the trace as the thru normalization subtracts, over the"
-        " one stored and state register 9",
+    spectrum_analyzer_cli.add_normalization(
+        verbs,
+        HP8560E,
+        store_thru_help="store the trace as the thru normalization subtracts,"
+        " over the one stored and state register 9",
     )
-    verb.set_defaults(act=_storethru)
-    verb = verbs.add_parser(
-        "normalize",
-        help="turn normalization on or off: the trace less the stored thru",
-    )
-    verb.add_argument("state", choices=cli.ON_OFF)
-    verb.add_argument("--reference-level", type=float, metavar="DB")
-    verb.add_argument(
-        "--reference-position",
-        type=float,
-        metavar="DIVISIONS",
-        help="from the bottom graticule line",
-    )
-    verb.set_defaults(act=_normalize, check=_checknormalize)
-
     spectrum_analyzer_cli.add_verbs(verbs, HP8560E)["sweep"].set_defaults(act=_sweep)
     verb = verbs.add_parser(
         "dump-state", help="write the state and the values a query reads, as JSON"

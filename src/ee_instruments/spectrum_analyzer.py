@@ -21,7 +21,19 @@ an analyzer without one.  Neither setter does the other's work: a caller
 that wants no more than a level at the output sets the level first, then
 turns the output on, and may turn it off at any time.  A model with one
 gives the range and `has_tracking_generator()`, `_set_tracking_generator()`,
-`_set_tracking_generator_level()` and `_tracking_generator()`.
+`_set_tracking_generator_level()` and `_tracking_generator()`.  One whose
+generator's displayed level can be offset, for a loss or a gain after it,
+gives `TRACKING_GENERATOR_OFFSET_RANGE_DB` and the two hooks of
+`set_tracking_generator_offset()` and `tracking_generator_offset()`.
+
+Normalization shows the trace less a stored one, the thru: `store_thru()`
+stores the trace as it, `set_normalization()` turns it on or off,
+`set_normalized_reference()` places the normalized trace's reference, a
+level in dB at a position up the display, and `normalization()` reads it.
+A model that normalizes gives `NORMALIZED_REFERENCE_LEVEL_RANGE_DB`,
+`NORMALIZED_REFERENCE_POSITION_RANGE`, the position's measure
+(`NORMALIZED_REFERENCE_POSITION_UNIT`: divisions on one, percent on
+another) and the hooks; on any other each raises `NoNormalization`.
 """
 
 from abc import ABC, abstractmethod
@@ -186,6 +198,21 @@ class NoTrackingGenerator(RuntimeError):
     """The analyzer has no tracking generator."""
 
 
+@dataclass(frozen=True, kw_only=True)
+class Normalization:
+    """The normalization as the analyzer has it."""
+
+    on: bool
+    reference_level_dB: float
+    # From the bottom of the display, in the model's measure
+    # (NORMALIZED_REFERENCE_POSITION_UNIT).
+    reference_position: float
+
+
+class NoNormalization(RuntimeError):
+    """The analyzer does not normalize."""
+
+
 class SpectrumAnalyzer(ABC):
     """A swept analyzer of one input."""
 
@@ -212,6 +239,15 @@ class SpectrumAnalyzer(ABC):
     # Lowest and highest level of the tracking generator, dBm; None for a
     # model that never has one.
     TRACKING_GENERATOR_LEVEL_RANGE_DBM: tuple[float, float] | None = None
+    # Lowest and highest offset of its displayed level, dB; None for a
+    # model whose generator has none.
+    TRACKING_GENERATOR_OFFSET_RANGE_DB: tuple[float, float] | None = None
+    # Lowest and highest level, dB, and position of the normalized trace's
+    # reference; None for a model that does not normalize.
+    NORMALIZED_REFERENCE_LEVEL_RANGE_DB: tuple[float, float] | None = None
+    NORMALIZED_REFERENCE_POSITION_RANGE: tuple[float, float] | None = None
+    # What the position is in, from the bottom of the display.
+    NORMALIZED_REFERENCE_POSITION_UNIT: str = ""
 
     def __enter__(self) -> Self:
         return self.open()
@@ -369,3 +405,105 @@ class SpectrumAnalyzer(ABC):
         NoTrackingGenerator on an analyzer without one."""
         self.require_tracking_generator()
         return self._tracking_generator()
+
+    def _set_tracking_generator_offset(self, offset_dB: float) -> None:
+        raise NotImplementedError
+
+    def _tracking_generator_offset(self) -> float:
+        raise NotImplementedError
+
+    def check_tracking_generator_offset(self, offset_dB: float) -> None:
+        """Raises NoTrackingGenerator for a model whose tracking generator
+        has no offset, or that has none, ValueError for an offset outside
+        the model's range.  Nothing is sent."""
+        limits = self.TRACKING_GENERATOR_OFFSET_RANGE_DB
+        if limits is None:
+            raise NoTrackingGenerator(
+                f"{type(self).__name__} has no tracking generator offset"
+            )
+        check_range("tracking generator offset", offset_dB, limits, unit="dB")
+
+    def set_tracking_generator_offset(self, *, offset_dB: float) -> None:
+        """What the tracking generator's displayed level is offset by, for
+        a loss or a gain after it.  Raises ValueError outside the model's
+        range and NoTrackingGenerator on an analyzer without one, before
+        anything is set."""
+        self.check_tracking_generator_offset(offset_dB)
+        self.require_tracking_generator()
+        self._set_tracking_generator_offset(offset_dB)
+
+    def tracking_generator_offset(self) -> float:
+        """The offset, dB.  Raises NoTrackingGenerator on an analyzer
+        without a tracking generator, or whose generator has no offset."""
+        if self.TRACKING_GENERATOR_OFFSET_RANGE_DB is None:
+            raise NoTrackingGenerator(
+                f"{type(self).__name__} has no tracking generator offset"
+            )
+        self.require_tracking_generator()
+        return self._tracking_generator_offset()
+
+    def _store_thru(self) -> None:
+        raise NotImplementedError
+
+    def _set_normalization(self, on: bool) -> None:
+        raise NotImplementedError
+
+    def _set_normalized_reference(
+        self, *, level_dB: float | None, position: float | None
+    ) -> None:
+        raise NotImplementedError
+
+    def _normalization(self) -> Normalization:
+        raise NotImplementedError
+
+    def require_normalization(self) -> None:
+        """Raises NoNormalization on a model that does not normalize."""
+        if self.NORMALIZED_REFERENCE_LEVEL_RANGE_DB is None:
+            raise NoNormalization(f"{type(self).__name__} does not normalize")
+
+    def check_normalized_reference(
+        self, *, level_dB: float | None = None, position: float | None = None
+    ) -> None:
+        """Raises NoNormalization on a model that does not normalize,
+        ValueError for a level or a position outside the model's range.
+        Nothing is sent."""
+        self.require_normalization()
+        levels = self.NORMALIZED_REFERENCE_LEVEL_RANGE_DB
+        positions = self.NORMALIZED_REFERENCE_POSITION_RANGE
+        if level_dB is not None and levels is not None:
+            check_range("normalized reference level", level_dB, levels, unit="dB")
+        if position is not None and positions is not None:
+            check_range(
+                "normalized reference position",
+                position,
+                positions,
+                unit=self.NORMALIZED_REFERENCE_POSITION_UNIT,
+            )
+
+    def store_thru(self) -> None:
+        """Store the trace as the thru normalization subtracts, over the
+        one stored."""
+        self.require_normalization()
+        self._store_thru()
+
+    def set_normalization(self, *, on: bool) -> None:
+        """Normalization on or off: on, the trace shown is the trace less
+        the stored thru, at the normalized reference."""
+        self.require_normalization()
+        self._set_normalization(on)
+
+    def set_normalized_reference(
+        self, *, level_dB: float | None = None, position: float | None = None
+    ) -> None:
+        """The normalized trace's reference: its level, dB, and its
+        position from the bottom of the display, in the model's measure;
+        None leaves one as it is.  Raises as `check_normalized_reference()`
+        does, before anything is set."""
+        self.check_normalized_reference(level_dB=level_dB, position=position)
+        if level_dB is not None or position is not None:
+            self._set_normalized_reference(level_dB=level_dB, position=position)
+
+    def normalization(self) -> Normalization:
+        """The normalization as the analyzer has it."""
+        self.require_normalization()
+        return self._normalization()

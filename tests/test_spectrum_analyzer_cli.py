@@ -4,7 +4,7 @@ from typing import Self
 
 import pytest
 from test_spectrum_analyzer import Analyzer as Plain
-from test_spectrum_analyzer import Tracking
+from test_spectrum_analyzer import Normalizing, Tracking
 
 from ee_instruments import spectrum_analyzer_cli
 from ee_instruments.spectrum_analyzer import (
@@ -304,4 +304,89 @@ def test_nothing_is_printed_for_an_analyzer_without_one(
 ) -> None:
     spectrum_analyzer_cli.print_tracking_generator(Tracking(fitted=False))
     spectrum_analyzer_cli.print_tracking_generator(Plain())
+    assert capsys.readouterr().out == ""
+
+
+def more(*argv: str) -> argparse.Namespace:
+    """Parse a power-offset, store-thru or normalize command."""
+    parser = argparse.ArgumentParser()
+    verbs = parser.add_subparsers(required=True)
+    spectrum_analyzer_cli.add_power_offset(verbs)
+    added = spectrum_analyzer_cli.add_normalization(verbs, Normalizing)
+    assert tuple(added) == spectrum_analyzer_cli.NORMALIZATION_VERBS
+    return parser.parse_args(argv)
+
+
+def test_power_offset_sets_the_offset_checked_before_opening() -> None:
+    analyzer = Normalizing(fitted=True)
+    args = more(spectrum_analyzer_cli.POWER_OFFSET_VERB, "-3")
+    args.check_analyzer(analyzer, args)
+    args.act(analyzer, args)
+    assert analyzer.sent == [("offset", -3.0)]
+    args = more("power-offset", "101")
+    with pytest.raises(ValueError, match="tracking generator offset 101.0 dB"):
+        args.check_analyzer(analyzer, args)
+    with pytest.raises(NoTrackingGenerator):
+        args.check_analyzer(Tracking(fitted=True), args)
+
+
+def test_store_thru_stores_the_trace() -> None:
+    analyzer = Normalizing(fitted=True)
+    args = more("store-thru")
+    args.act(analyzer, args)
+    assert analyzer.sent == [("thru", None)]
+    assert "check_analyzer" not in vars(args)
+
+
+@pytest.mark.parametrize(
+    ("argv", "sent"),
+    [
+        (("on",), [("normalize", True)]),
+        (("off",), [("normalize", False)]),
+        (
+            ("on", "--reference-level", "-10", "--reference-position", "50"),
+            [("reference", (-10.0, 50.0)), ("normalize", True)],
+        ),
+        (
+            ("off", "--reference-position", "100"),
+            [("normalize", False), ("reference", (None, 100.0))],
+        ),
+    ],
+)
+def test_normalize_sets_the_reference_before_on_and_after_off(
+    argv: tuple[str, ...], sent: list[tuple[str, object]]
+) -> None:
+    analyzer = Normalizing(fitted=True)
+    args = more("normalize", *argv)
+    args.check_analyzer(analyzer, args)
+    args.act(analyzer, args)
+    assert analyzer.sent == sent
+
+
+def test_normalize_refuses_a_reference_out_of_range_before_opening(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = more("normalize", "on", "--reference-position", "101")
+    with pytest.raises(ValueError, match="101.0 percent"):
+        args.check_analyzer(Normalizing(fitted=True), args)
+    with pytest.raises(SystemExit):
+        more("normalize", "--help")
+    assert "--reference-position PERCENT" in capsys.readouterr().out
+
+
+def test_the_offset_and_the_normalization_are_printed_for_status(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    analyzer = Normalizing(fitted=True)
+    spectrum_analyzer_cli.print_tracking_generator(analyzer)
+    spectrum_analyzer_cli.print_normalization(analyzer)
+    assert capsys.readouterr().out.splitlines() == [
+        "tracking_generator_on: True",
+        "tracking_generator_level_dBm: -20.0",
+        "tracking_generator_offset_dB: 3.0",
+        "normalization_on: True",
+        "normalization_reference_level_dB: 0.0",
+        "normalization_reference_position: 100.0",
+    ]
+    spectrum_analyzer_cli.print_normalization(Tracking(fitted=True))
     assert capsys.readouterr().out == ""

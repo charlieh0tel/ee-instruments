@@ -7,6 +7,8 @@ from ee_instruments.spectrum_analyzer import (
     CenterSpan,
     Detector,
     MarkerState,
+    NoNormalization,
+    Normalization,
     NoTrackingGenerator,
     SpectrumAnalyzer,
     StartStop,
@@ -226,6 +228,36 @@ class Tracking(Analyzer):
         return TrackingGeneratorState(on=True, level_dBm=-20.0)
 
 
+class Normalizing(Tracking):
+    """A model whose generator's level can be offset, and that normalizes,
+    the reference's position in percent."""
+
+    TRACKING_GENERATOR_OFFSET_RANGE_DB = (-100.0, 100.0)
+    NORMALIZED_REFERENCE_LEVEL_RANGE_DB = (-50.0, 50.0)
+    NORMALIZED_REFERENCE_POSITION_RANGE = (0.0, 100.0)
+    NORMALIZED_REFERENCE_POSITION_UNIT = "percent"
+
+    def _set_tracking_generator_offset(self, offset_dB: float) -> None:
+        self.sent.append(("offset", offset_dB))
+
+    def _tracking_generator_offset(self) -> float:
+        return 3.0
+
+    def _store_thru(self) -> None:
+        self.sent.append(("thru", None))
+
+    def _set_normalization(self, on: bool) -> None:
+        self.sent.append(("normalize", on))
+
+    def _set_normalized_reference(
+        self, *, level_dB: float | None, position: float | None
+    ) -> None:
+        self.sent.append(("reference", (level_dB, position)))
+
+    def _normalization(self) -> Normalization:
+        return Normalization(on=True, reference_level_dB=0.0, reference_position=100.0)
+
+
 def test_an_analyzer_has_no_tracking_generator_unless_its_model_says() -> None:
     analyzer = Analyzer()
     assert not analyzer.has_tracking_generator()
@@ -300,3 +332,78 @@ def test_an_instance_may_have_a_narrower_tracking_generator_level_range() -> Non
         analyzer.set_tracking_generator_level(level_dBm=-20.0)
     assert analyzer.sent == []
     Tracking(fitted=True).check_tracking_generator_level(-20.0)
+
+
+def test_a_tracking_generators_offset_is_set_and_read() -> None:
+    analyzer = Normalizing(fitted=True)
+    analyzer.set_tracking_generator_offset(offset_dB=-100.0)
+    assert analyzer.sent == [("offset", -100.0)]
+    assert analyzer.tracking_generator_offset() == 3.0
+
+
+def test_an_offset_out_of_range_or_with_no_generator_sets_nothing() -> None:
+    analyzer = Normalizing(fitted=True)
+    with pytest.raises(ValueError, match="tracking generator offset 100.5 dB"):
+        analyzer.set_tracking_generator_offset(offset_dB=100.5)
+    absent = Normalizing(fitted=False)
+    with pytest.raises(NoTrackingGenerator):
+        absent.set_tracking_generator_offset(offset_dB=1.0)
+    with pytest.raises(NoTrackingGenerator):
+        absent.tracking_generator_offset()
+    assert analyzer.sent == absent.sent == []
+
+
+def test_a_model_whose_generator_has_no_offset_refuses_one() -> None:
+    analyzer = Tracking(fitted=True)
+    with pytest.raises(NoTrackingGenerator, match="no tracking generator offset"):
+        analyzer.set_tracking_generator_offset(offset_dB=0.0)
+    with pytest.raises(NoTrackingGenerator, match="no tracking generator offset"):
+        analyzer.tracking_generator_offset()
+    assert analyzer.sent == []
+
+
+def test_normalization_is_stored_set_and_read_with_or_without_a_generator() -> None:
+    analyzer = Normalizing(fitted=False)
+    analyzer.store_thru()
+    analyzer.set_normalization(on=True)
+    analyzer.set_normalized_reference(level_dB=-50.0, position=100.0)
+    analyzer.set_normalized_reference(position=0.0)
+    analyzer.set_normalized_reference()
+    assert analyzer.sent == [
+        ("thru", None),
+        ("normalize", True),
+        ("reference", (-50.0, 100.0)),
+        ("reference", (None, 0.0)),
+    ]
+    assert analyzer.normalization().reference_position == 100.0
+
+
+@pytest.mark.parametrize(
+    ("reference", "match"),
+    [
+        ({"level_dB": 50.5}, "normalized reference level 50.5 dB"),
+        ({"position": 100.5}, "normalized reference position 100.5 percent"),
+        ({"level_dB": 0.0, "position": -1.0}, "normalized reference position"),
+    ],
+)
+def test_a_normalized_reference_out_of_range_sets_nothing(
+    reference: dict[str, float], match: str
+) -> None:
+    analyzer = Normalizing(fitted=True)
+    with pytest.raises(ValueError, match=match):
+        analyzer.set_normalized_reference(**reference)
+    assert analyzer.sent == []
+
+
+def test_a_model_that_does_not_normalize_refuses() -> None:
+    analyzer = Tracking(fitted=True)
+    for act in (
+        analyzer.store_thru,
+        lambda: analyzer.set_normalization(on=False),
+        lambda: analyzer.set_normalized_reference(level_dB=0.0),
+        analyzer.check_normalized_reference,
+        analyzer.normalization,
+    ):
+        with pytest.raises(NoNormalization, match="Tracking does not normalize"):
+            act()
+    assert analyzer.sent == []
