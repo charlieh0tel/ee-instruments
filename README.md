@@ -68,6 +68,8 @@ to check is in `docs/testing/<module>.md`.
   inverted, W2) and a scan clock on a DIO line, a whole number of clock
   periods a sine period, started together by the PC trigger, the rates
   made reported; command `analog_discovery_3`
+- **cal_backups** -- the path of cal_backups/, where calibration backups
+  go unless told
 - **calibration** -- `CalibrationMismatch`, the refusal of a calibration
   file not of the fixture or the instrument, and the fixture's check
 - **calibration_file** -- a network analyzer's saved calibration, as a JSON

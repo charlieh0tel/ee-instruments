@@ -14,6 +14,7 @@ from fake_scpi import FakeManager
 from fake_signal_generator import FakeGenerator
 
 from ee_instruments import csv_comments, generators, hp_436a, hp_8560e, hp_e4418b
+from ee_instruments.cal_backups import CAL_BACKUPS
 from ee_instruments.config import Config, ConfigError
 from ee_instruments.hp_8560e import HP8560E
 from ee_instruments.hp_8560e_flatness import (
@@ -103,7 +104,7 @@ def today(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_the_files_go_to_cal_backups_unless_told() -> None:
-    assert Path(__file__).resolve().parents[1] / "cal_backups" == hp_8560e.CAL_BACKUPS
+    assert Path(__file__).resolve().parents[1] / "cal_backups" == CAL_BACKUPS
 
 
 def offset(address: int) -> int:
