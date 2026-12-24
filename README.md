@@ -176,6 +176,8 @@ to check is in `docs/testing/<module>.md`.
   the device's error codes
 - **memory_dump** -- an instrument's memory dumped to a file a chunk at a
   time, for the dump verbs
+- **meter_correction** -- who corrects a power meter's readings for its
+  sensor, the meter or the software
 - **modbus_tcp** -- a synchronous Modbus TCP client: functions 3 (read
   holding registers, split over requests) and 16 (write multiple
   registers)
