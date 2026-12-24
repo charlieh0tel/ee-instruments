@@ -18,6 +18,9 @@ message with CR LF, on GPIB with EOI on the line feed, and `read()` reads to
 the end of the message (EOI) and strips blanks; a raw socket and a serial
 port (`ASRL...`) get a line feed for both.  `write_bytes()` adds nothing.
 
+A serial port is taken alone: one another program has open raises
+`serial_port.PortInUse`, with nothing read or sent.
+
 On open: a device clear, then any stale output read and dropped, then the
 error queue drained and cleared.  The read of stale output (`flush()`) is for
 an instrument that speaks only when asked: it gives up, raising
@@ -91,6 +94,7 @@ import pyvisa
 from pyvisa.constants import RENLineOperation, StatusCode
 from pyvisa.resources import GPIBInstrument
 
+from ee_instruments import serial_port
 from ee_instruments.units import MS_PER_S
 
 logger = logging.getLogger(__name__)
@@ -215,6 +219,19 @@ def lan_instrument(resource_name: str) -> pyvisa.rname.TCPIPInstr | None:
     except pyvisa.rname.InvalidResourceName:
         return None
     return parsed if isinstance(parsed, pyvisa.rname.TCPIPInstr) else None
+
+
+def _serial_path(resource_name: str) -> str | None:
+    """The path of a serial port's resource, `ASRL/dev/ttyACM0::INSTR`; None
+    for any other resource name, a numbered port's among them."""
+    try:
+        parsed = pyvisa.rname.ResourceName.from_string(resource_name)
+    except pyvisa.rname.InvalidResourceName:
+        return None
+    if not isinstance(parsed, pyvisa.rname.ASRLInstr):
+        return None
+    path = str(parsed.board)
+    return path if path.startswith("/") else None
 
 
 def gateway_host(resource_name: str) -> str | None:
@@ -528,6 +545,9 @@ class Connection:
         kwargs = {}
         # Raw SCPI, on a socket or a serial port, needs explicit termination.
         name = self.resource_name.upper()
+        path = _serial_path(self.resource_name)
+        if path is not None:
+            serial_port.check_free(path)
         if name.endswith("::SOCKET") or name.startswith(SERIAL_PREFIX):
             kwargs = {"read_termination": "\n", "write_termination": "\n"}
         lan = lan_instrument(self.resource_name)
@@ -535,6 +555,11 @@ class Connection:
             opened = self.resource_manager.open_resource(self.resource_name, **kwargs)
         if not isinstance(opened, Resource):
             raise TypeError(f"{self.resource_name}: not a message-based instrument")
+        if path is not None:
+            with ExitStack() as stack:
+                stack.callback(opened.close)
+                serial_port.take(opened, path)
+                stack.pop_all()
         return opened
 
     def close(self) -> None:

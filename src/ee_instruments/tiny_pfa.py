@@ -14,6 +14,9 @@ from the host's monotonic clock; a log's gap row, which says how many, is
 before the first line after them.  The phase rises as input 2 gains time on
 input 1 (SIGN; docs/testing/tiny_pfa.md has the evidence).
 
+The port is taken alone (serial_port): each verb refuses one that another
+program, as a running `log`, has open.
+
 A power cycle sets decimation back to 2; `log` sets every setting it depends
 on each time it opens the port.  When the port is lost `log` opens it again
 and goes on, if the unit there is the one it began with, by the port's USB
@@ -38,6 +41,7 @@ import serial.tools.list_ports
 
 from ee_instruments import cli, csv_comments
 from ee_instruments.config import PORT
+from ee_instruments.serial_port import open_port
 from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 logger = logging.getLogger(__name__)
@@ -150,7 +154,9 @@ class TinyPfa:
 
     @classmethod
     def open(cls, path: str) -> "TinyPfa":
-        return cls(serial.Serial(path, BAUD_RATE, timeout=COMMAND_TIMEOUT_S))
+        """Raises PortInUse, with nothing sent, if another program has the
+        port."""
+        return cls(open_port(path, baud_rate=BAUD_RATE, timeout_s=COMMAND_TIMEOUT_S))
 
     def close(self) -> None:
         self._port.close()

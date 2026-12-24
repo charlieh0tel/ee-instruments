@@ -241,6 +241,9 @@ to check is in `docs/testing/<module>.md`.
   `tiny_gtc`
 - **tiny_pfa** -- tinyPFA phase/frequency analyzer, by its USB serial
   console; command `tiny_pfa`
+- **serial_port** -- a serial port taken by one program at a time: one
+  another program has open is refused (`PortInUse`), by Linux's `/proc` and
+  a lock
 - **tiny_pfa_analysis** -- a tinyPFA log's phase, frequency, ADEV, MDEV,
   TDEV and steps
 - **touchstone** -- writes Touchstone `.s1p` and `.s2p` files
@@ -380,15 +383,15 @@ help says.
   `identify` does, at the driver's own timeout.  A line each: the
   table, the address, and the identity or `opened: no identity query`
   (hp_436a, hp_8662a, e5810a: the driver has none; `listening: no identity
-  query` where a gateway says something listens there), `skipped: WHY`, or
+  query` where a gateway says something listens there), `skipped: WHY`,
+  `in use: ...` (a serial port another program has open, not contacted), or
   a failure, `timeout:`, `refused:`,
   `no such resource:` (a host name that does not resolve among them) or
   `failed:` with the error, one line of 120
   characters at most (`MAX_FAILURE_LENGTH`), or `nothing listens`: a
   gateway is asked first whether anything listens at a GPIB address, and
   one where nothing does is not opened.  It exits 1 if any failed.
-  `[tiny_pfa]` fails while the unit streams its log, and takes lines from
-  a `tiny_pfa log` that is running: name the other tables then.  Tables that
+  Tables that
   share an address are named in a warning on stderr first, and checked.
   After a timeout behind a gateway, the next table behind it waits out
   the gateway's 10 s of being busy (`scpi.GATEWAY_BUSY_S`).  Only the addresses in the file are contacted, nothing is
@@ -659,7 +662,8 @@ driver before anything is sent.
 ### Phase analyzer
 
 - **tiny_pfa** -- a tinyPFA (`--port`, by default the settings'
-  `[tiny_pfa] port`, as a udev rule's symlink): `identify`, `status`, `log`, `log-off`,
+  `[tiny_pfa] port`, as a udev rule's symlink; refused while another program,
+  as a running `log`, has it open): `identify`, `status`, `log`, `log-off`,
   `analyze LOG`.  `log` sets decimation, tau and frequency (by default 10,
   0.1 s and 10 MHz), logs unwrapped phase over USB and writes it, one row
   per line with host UTC and monotonic time, to `logs/` (gitignored) until
