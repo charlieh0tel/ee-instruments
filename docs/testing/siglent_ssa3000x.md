@@ -44,6 +44,15 @@ the input.
   bandwidths coupled, the trace's mean was -97.56 dBm with the
   preamplifier off and -116.72 dBm with it on.
 - No error was shown after any of these.
+- `marker 100e6 --noise --count N`, no error listed: a span of 10 MHz, a
+  reference level of -50 dBm, 0 dB, a resolution bandwidth of 100 kHz, the
+  video bandwidth coupled, the preamplifier and the tracking generator
+  off, the average type log power.  One reading (no `--count`) -145.05
+  dBm/Hz; `--count 10` -146.57 (standard deviation 4.27 dB) and -145.74
+  (3.28 dB); `--count 30` -145.72 (5.31 dB), the command taking 5.5 s.
+  With `--vbw 1000`, `--count 5` -145.08 (0.59 dB).  The detector was
+  `normal` after, as before.
+- `marker 100e6 --count 3`, without `--noise`: refused, exit status 1.
 
 ## Worth knowing
 
@@ -104,9 +113,8 @@ the input.
 
 ## Not tried
 
-- `marker HZ --noise --count N`: the mean and standard deviation against
-  N runs of `marker HZ --noise`, and against a reading with a video
-  bandwidth of 1 kHz; with an average type other than log power.
+- `marker HZ --noise --count N`: a failure midway; an average type other
+  than log power.
 - That `--reference-position` moves the reference; `trace` after
   `normalize off`.
 - `sweep` with `--attenuation`, `--rbw`, `--vbw` or `--sweep-time`;

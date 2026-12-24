@@ -105,8 +105,9 @@ hardware)
 
 - siglent_ssa3000x: the "Not tried" and "To check" lists of
   docs/testing/siglent_ssa3000x.md.
-- noise_marker: `marker HZ --noise --count N` on the 8560E and the
-  SSA3000X Plus, against N single readings.
+- noise_marker: `marker HZ --noise --count N`: a failure midway, on the
+  8560E and the SSA3000X Plus; an average type other than log power, on
+  the SSA3000X Plus.
 - hp_8560e: the mixer level check at 103 MHz.
 - fm off on the SMB100A and the 8662A/8663A.
 - hp_8662a: which code turns the modulation off on an 8662A, `M0`
