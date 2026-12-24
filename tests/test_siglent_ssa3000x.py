@@ -1,0 +1,859 @@
+import logging
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+import pyvisa
+from fake_scpi import FakeManager
+from fake_siglent_ssa3000x import IDN, RESOURCE, FakeSSA, analyzer
+
+from ee_instruments import siglent_ssa3000x
+from ee_instruments.scpi import ScpiError
+from ee_instruments.siglent_ssa3000x import (
+    DETECTORS,
+    MODELS,
+    POLL_S,
+    TRACE_DATA,
+    TRACE_POINTS,
+    WIDEST_MODEL,
+    AverageType,
+    Settings,
+    SiglentSSA3000X,
+    TraceDetector,
+    TraceMode,
+    commands,
+    parse_trace,
+)
+from ee_instruments.spectrum_analyzer import (
+    AmplitudeUnit,
+    CenterSpan,
+    Detector,
+    MarkerState,
+    StartStop,
+    Sweep,
+    SweepState,
+)
+from ee_instruments.units import MS_PER_S
+
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
+
+# What set() sends after its commands.
+CHECKED = ["*OPC?", "*ESR?"]
+# What puts marker 1 on trace 1 as a normal marker reading frequency.
+MARKER_SETUP = [
+    ":CALCulate:MARKer1:STATe ON",
+    ":CALCulate:MARKer1:MODE POSition",
+    ":CALCulate:MARKer1:TRACe 1",
+    ":CALCulate:MARKer1:FUNCtion OFF",
+    ":CALCulate:MARKer1:X:READout FREQuency",
+]
+MARKER_READ = [":CALCulate:MARKer1:X?", ":CALCulate:MARKer1:Y?", ":UNIT:POWer?"]
+# 100 MHz, 1 MHz wide, everything else left to the analyzer.
+SWEEP: dict[str, Any] = {
+    "frequency": CenterSpan(center_hz=100e6, span_hz=1e6),
+    "reference_level_dBm": 0.0,
+    "detector": Detector.NORMAL,
+}
+
+
+class Clock:
+    """A clock that sleeping advances, in place of the time module's."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = 0.0
+        # Each sleep's length, in order.
+        self.slept: list[float] = []
+        monkeypatch.setattr(time, "monotonic", lambda: self.now)
+        monkeypatch.setattr(time, "sleep", self.sleep)
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+def test_every_models_limits_are_within_the_widest_models() -> None:
+    assert all(limits.within(MODELS[WIDEST_MODEL]) for limits in MODELS.values())
+    assert not MODELS[WIDEST_MODEL].within(MODELS["SSA3021X Plus"])
+
+
+def test_the_limits_are_the_data_sheets() -> None:
+    assert {name: limits.frequency_range_hz[1] for name, limits in MODELS.items()} == {
+        "SSA3015X Plus": 1.5e9,
+        "SSA3021X Plus": 2.1e9,
+        "SSA3032X Plus": 3.2e9,
+        "SSA3075X Plus": 7.5e9,
+    }
+    owned, widest = MODELS["SSA3021X Plus"], MODELS[WIDEST_MODEL]
+    assert owned.resolution_bandwidths_hz[:3] == (1.0, 3.0, 10.0)
+    assert owned.resolution_bandwidths_hz[-2:] == (300e3, 1e6)
+    assert owned.video_bandwidths_hz[-2:] == (1e6, 3e6)
+    assert widest.resolution_bandwidths_hz[-1] == 3e6
+    assert widest.video_bandwidths_hz[-1] == 10e6
+    assert owned.attenuations_dB == tuple(range(51))
+    assert MODELS["SSA3015X Plus"].attenuations_dB == tuple(range(31))
+    assert MODELS["SSA3015X Plus"].reference_level_range_dBm == (-200.0, 20.0)
+    assert owned.sweep_time_range_s == (1e-3, 2100.0)
+
+
+def test_the_class_has_the_widest_models_limits() -> None:
+    widest = MODELS[WIDEST_MODEL]
+    assert widest.frequency_range_hz == SiglentSSA3000X.FREQUENCY_RANGE_HZ
+    assert widest.video_bandwidths_hz == SiglentSSA3000X.VIDEO_BANDWIDTHS_HZ
+    assert tuple(Detector) == SiglentSSA3000X.DETECTORS
+
+
+def test_open_clears_reads_the_status_register_and_identifies() -> None:
+    resource = FakeSSA()
+    resource.errors.append("left from before")
+    spectrum = SiglentSSA3000X(FakeManager(resource), RESOURCE).open()
+    assert resource.clears
+    assert resource.written == ["*ESR?", "*CLS", "*IDN?"]
+    assert spectrum.errors_at_open == ["command error (*ESR? bit 5)"]
+    assert spectrum.model == "SSA3021X Plus"
+
+
+def test_an_opened_analyzer_has_its_models_limits() -> None:
+    spectrum, _ = analyzer()
+    assert spectrum.FREQUENCY_RANGE_HZ == (0.0, 2.1e9)
+    assert spectrum.SWEEP_TIME_RANGE_S == (1e-3, 2100.0)
+    assert spectrum.ZERO_SPAN_SWEEP_TIME_RANGE_S == (1e-3, 2100.0)
+    assert spectrum.RESOLUTION_BANDWIDTHS_HZ[-1] == 1e6
+    assert spectrum.VIDEO_BANDWIDTHS_HZ[-1] == 3e6
+    assert SiglentSSA3000X.FREQUENCY_RANGE_HZ == (0.0, 7.5e9)
+
+
+def test_a_model_not_in_the_table_keeps_the_widest_limits_and_is_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        spectrum, _ = analyzer("Siglent Technologies,SVA1032X,SVA0000,3.2")
+    assert spectrum.model == "SVA1032X"
+    assert spectrum.FREQUENCY_RANGE_HZ == (0.0, 7.5e9)
+    assert "model 'SVA1032X' is not one of" in caplog.text
+
+
+def test_an_identity_of_other_fields_fails_the_open_and_closes() -> None:
+    resource = FakeSSA("no identity")
+    with pytest.raises(ValueError, match="not an identity"):
+        SiglentSSA3000X(FakeManager(resource), RESOURCE).open()
+    assert resource.closed
+
+
+@pytest.mark.parametrize(
+    ("register", "errors"),
+    [
+        ("0", []),
+        ("1", []),
+        ("+32", ["command error (*ESR? bit 5)"]),
+        (
+            "60",
+            [
+                "query error (*ESR? bit 2)",
+                "device dependent error (*ESR? bit 3)",
+                "execution error (*ESR? bit 4)",
+                "command error (*ESR? bit 5)",
+            ],
+        ),
+        ("128", []),
+    ],
+)
+def test_errors_are_the_error_bits_of_the_status_register(
+    monkeypatch: pytest.MonkeyPatch, register: str, errors: list[str]
+) -> None:
+    spectrum, resource = analyzer()
+    monkeypatch.setattr(resource, "_answer", lambda query: register)
+    assert spectrum.errors() == errors
+    assert resource.written == ["*ESR?"]
+
+
+def test_a_status_register_that_is_no_number_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spectrum, resource = analyzer()
+    monkeypatch.setattr(resource, "_answer", lambda query: "none")
+    with pytest.raises(ValueError, match=r"\*ESR\? answered 'none'"):
+        spectrum.errors()
+
+
+def test_set_sweep_sends_center_then_span_and_reads_nothing_back() -> None:
+    spectrum, resource = analyzer()
+    spectrum.set_sweep(Sweep(**SWEEP))
+    assert resource.written == [
+        ":FREQuency:CENTer 100000000.0 Hz",
+        ":FREQuency:SPAN 1000000.0 Hz",
+        ":POWer:ATTenuation:AUTO ON",
+        ":DISPlay:WINDow:TRACe:Y:RLEVel 0.0 DBM",
+        ":BWIDth:AUTO ON",
+        ":BWIDth:VIDeo:AUTO ON",
+        ":SWEep:TIME:AUTO ON",
+        ":DETector:TRACe1 NORMal",
+        *CHECKED,
+    ]
+
+
+def test_set_sweep_uncouples_each_setting_given_then_sets_it() -> None:
+    spectrum, resource = analyzer()
+    spectrum.set_sweep(
+        Sweep(
+            frequency=StartStop(start_hz=88e6, stop_hz=108e6),
+            reference_level_dBm=-20.0,
+            detector=Detector.SAMPLE,
+            attenuation_dB=10,
+            resolution_bandwidth_hz=10e3,
+            video_bandwidth_hz=3e3,
+            sweep_time_s=0.5,
+            division_dB=5,
+        )
+    )
+    assert resource.written == [
+        ":FREQuency:STARt 88000000.0 Hz",
+        ":FREQuency:STOP 108000000.0 Hz",
+        ":POWer:ATTenuation:AUTO OFF",
+        ":POWer:ATTenuation 10",
+        ":DISPlay:WINDow:TRACe:Y:RLEVel -20.0 DBM",
+        ":BWIDth:AUTO OFF",
+        ":BWIDth 10000.0 Hz",
+        ":BWIDth:VIDeo:AUTO OFF",
+        ":BWIDth:VIDeo 3000.0 Hz",
+        ":SWEep:TIME:AUTO OFF",
+        ":SWEep:TIME 0.5 s",
+        ":DETector:TRACe1 SAMPle",
+        ":DISPlay:WINDow:TRACe:Y:PDIVision 5.0 dB",
+        *CHECKED,
+    ]
+
+
+def test_zero_span_is_a_span_of_zero() -> None:
+    sent = commands(
+        Sweep(**{**SWEEP, "frequency": CenterSpan(center_hz=100e6, span_hz=0.0)})
+    )
+    assert sent[:2] == [":FREQuency:CENTer 100000000.0 Hz", ":FREQuency:SPAN 0.0 Hz"]
+
+
+@pytest.mark.parametrize(
+    ("detector", "keyword"),
+    [
+        (Detector.NORMAL, "NORMal"),
+        (Detector.POSITIVE_PEAK, "POSitive"),
+        (Detector.NEGATIVE_PEAK, "NEGative"),
+        (Detector.SAMPLE, "SAMPle"),
+        (Detector.AVERAGE, "AVERage"),
+        (Detector.QUASI_PEAK, "QUASi"),
+    ],
+)
+def test_each_detector_has_its_keyword(detector: Detector, keyword: str) -> None:
+    assert commands(Sweep(**{**SWEEP, "detector": detector}))[-1] == (
+        f":DETector:TRACe1 {keyword}"
+    )
+    assert set(DETECTORS) == set(Detector)
+    assert set(DETECTORS.values()) == set(TraceDetector)
+
+
+@pytest.mark.parametrize(
+    ("changes", "match"),
+    [
+        ({"frequency": CenterSpan(center_hz=2.1e9, span_hz=1e6)}, "not within"),
+        ({"frequency": StartStop(start_hz=1e9, stop_hz=3.2e9)}, "not within"),
+        ({"frequency": CenterSpan(center_hz=100e6, span_hz=99.0)}, "span"),
+        ({"reference_level_dBm": 30.5}, "reference level"),
+        ({"reference_level_dBm": -200.5}, "reference level"),
+        ({"attenuation_dB": 51}, "attenuation"),
+        ({"attenuation_dB": -1}, "attenuation"),
+        ({"resolution_bandwidth_hz": 3e6}, "resolution bandwidth"),
+        ({"resolution_bandwidth_hz": 2e3}, "resolution bandwidth"),
+        ({"video_bandwidth_hz": 10e6}, "video bandwidth"),
+        ({"sweep_time_s": 0.9e-3}, "sweep time"),
+        ({"sweep_time_s": 2100.5}, "sweep time"),
+        ({"division_dB": 11}, "log scale"),
+    ],
+)
+def test_a_sweep_outside_the_models_limits_raises_before_sending(
+    changes: dict[str, Any], match: str
+) -> None:
+    spectrum, resource = analyzer()
+    with pytest.raises(ValueError, match=match):
+        spectrum.set_sweep(Sweep(**{**SWEEP, **changes}))
+    assert resource.written == []
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"frequency": StartStop(start_hz=0.0, stop_hz=2.1e9)},
+        {"frequency": CenterSpan(center_hz=2.1e9, span_hz=0.0)},
+        {"reference_level_dBm": 30.0},
+        {"reference_level_dBm": -200.0},
+        {"attenuation_dB": 50},
+        {"attenuation_dB": 0},
+        {"resolution_bandwidth_hz": 1.0, "video_bandwidth_hz": 3e6},
+        {"sweep_time_s": 1e-3},
+        {"sweep_time_s": 2100.0},
+        {"division_dB": 1},
+        {"division_dB": 10},
+    ],
+)
+def test_a_sweep_at_the_models_limits_is_taken(changes: dict[str, Any]) -> None:
+    spectrum, resource = analyzer()
+    spectrum.set_sweep(Sweep(**{**SWEEP, **changes}))
+    assert resource.written[-2:] == CHECKED
+
+
+@pytest.mark.parametrize(
+    ("changes", "match"),
+    [
+        ({"frequency": CenterSpan(center_hz=7.5e9, span_hz=1e6)}, "not within"),
+        ({"attenuation_dB": 51}, "attenuation"),
+        ({"resolution_bandwidth_hz": 10e6}, "resolution bandwidth"),
+        ({"sweep_time_s": 7501.0}, "sweep time"),
+    ],
+)
+def test_an_analyzer_not_opened_refuses_what_no_model_takes(
+    changes: dict[str, Any], match: str
+) -> None:
+    spectrum = SiglentSSA3000X(FakeManager(FakeSSA()), RESOURCE)
+    with pytest.raises(ValueError, match=match):
+        spectrum.check_sweep(Sweep(**{**SWEEP, **changes}))
+    # What the widest model takes passes until the model is known.
+    spectrum.check_sweep(
+        Sweep(**{**SWEEP, "frequency": CenterSpan(center_hz=7e9, span_hz=1e6)})
+    )
+
+
+def test_a_setting_refused_raises() -> None:
+    spectrum, resource = analyzer()
+    resource.refused.add(":BWIDth:AUTO")
+    with pytest.raises(ScpiError, match=r"command error \(\*ESR\? bit 5\)"):
+        spectrum.set_sweep(Sweep(**SWEEP))
+
+
+def test_sweep_reads_what_the_analyzer_has() -> None:
+    spectrum, resource = analyzer()
+    resource.answers.update(
+        {":FREQuency:STARt?": "88000000", ":FREQuency:STOP?": "1.08E+08"}
+    )
+    assert spectrum.sweep() == SweepState(
+        start_hz=88e6,
+        stop_hz=108e6,
+        reference_level=0.0,
+        unit=AmplitudeUnit.DBM,
+        detector=Detector.POSITIVE_PEAK,
+        attenuation_dB=20,
+        resolution_bandwidth_hz=1e6,
+        video_bandwidth_hz=1e6,
+        sweep_time_s=0.312416,
+    )
+    assert "*OPC?" not in resource.written
+
+
+@pytest.mark.parametrize(
+    ("answer", "detector"),
+    [
+        ("NORMAL", Detector.NORMAL),
+        ("NORM", Detector.NORMAL),
+        ("norm", Detector.NORMAL),
+        ("AVERage", Detector.AVERAGE),
+        ("QUAS", Detector.QUASI_PEAK),
+        ("NEGATIVE", Detector.NEGATIVE_PEAK),
+    ],
+)
+def test_a_detector_is_read_in_its_long_or_short_form(
+    answer: str, detector: Detector
+) -> None:
+    spectrum, resource = analyzer()
+    resource.answers[":DETector:TRACe1?"] = answer
+    assert spectrum.sweep().detector is detector
+
+
+def test_an_answer_that_is_no_detector_raises() -> None:
+    spectrum, resource = analyzer()
+    resource.answers[":DETector:TRACe1?"] = "RMS"
+    with pytest.raises(ValueError, match=r":DETector:TRACe1\? answered 'RMS'"):
+        spectrum.sweep()
+
+
+@pytest.mark.parametrize(
+    ("answer", "unit"),
+    [
+        ("DBM", AmplitudeUnit.DBM),
+        ("DBMV", AmplitudeUnit.DBMV),
+        ("dbuv", AmplitudeUnit.DBUV),
+        ("DBUA", AmplitudeUnit.DBUA),
+        ("V", AmplitudeUnit.VOLT),
+        ("W", AmplitudeUnit.WATT),
+    ],
+)
+def test_amplitudes_are_in_the_analyzers_unit(answer: str, unit: AmplitudeUnit) -> None:
+    spectrum, resource = analyzer()
+    resource.answers[":UNIT:POWer?"] = answer
+    assert spectrum.sweep().unit is unit
+    assert spectrum.find_peak().unit is unit
+    assert spectrum.trace().unit is unit
+
+
+def test_settings_read_the_sweep_and_the_rest() -> None:
+    spectrum, resource = analyzer()
+    resource.answers.update(
+        {
+            ":POWer:ATTenuation:AUTO?": "0",
+            ":POWer:GAIN?": "1",
+            ":INITiate:CONTinuous?": "0",
+            ":SWEep:COUNt?": "10",
+            ":TRACe1:MODE?": "MAXH",
+            ":AVERage:TYPE?": "POW",
+            ":AVERage:TRACe1:COUNt?": "100",
+            ":DISPlay:WINDow:TRACe:Y:PDIVision?": "5.0",
+        }
+    )
+    settings = spectrum.settings()
+    assert settings == Settings(
+        sweep=spectrum.sweep(),
+        attenuation_auto=False,
+        resolution_bandwidth_auto=True,
+        video_bandwidth_auto=True,
+        sweep_time_auto=True,
+        preamplifier=True,
+        division_dB=5.0,
+        continuous=False,
+        sweep_count=10,
+        trace_mode=TraceMode.MAX_HOLD,
+        average_type=AverageType.POWER,
+        average_count=100,
+    )
+    assert not [sent for sent in resource.written if not sent.endswith("?")]
+
+
+def test_preset_resets_and_waits() -> None:
+    spectrum, resource = analyzer()
+    spectrum.preset()
+    assert resource.written == ["*RST", "*OPC?"]
+
+
+def test_take_sweep_is_a_single_sweep_waited_for_its_time_and_a_margin() -> None:
+    spectrum, resource = analyzer()
+    resource.answers.update({":SWEep:TIME?": "2.0", ":SWEep:COUNt?": "3"})
+    spectrum.take_sweep()
+    assert resource.written == [
+        ":SWEep:TIME?",
+        ":SWEep:COUNt?",
+        ":INITiate:CONTinuous OFF",
+        ":INITiate:IMMediate",
+        *CHECKED,
+    ]
+    (timeout,) = resource.complete_timeouts
+    assert timeout == pytest.approx((2.0 * 3 + spectrum.TIMEOUT_S) * MS_PER_S, rel=1e-3)
+    assert resource.timeout == spectrum.TIMEOUT_S * MS_PER_S
+
+
+def test_take_sweep_waits_as_long_as_it_is_told() -> None:
+    spectrum, resource = analyzer()
+    spectrum.take_sweep(timeout_s=0.5)
+    assert ":SWEep:TIME?" not in resource.written
+    (timeout,) = resource.complete_timeouts
+    assert timeout == pytest.approx(0.5 * MS_PER_S, rel=1e-2)
+
+
+def test_take_sweep_asks_again_while_the_sweep_is_not_complete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spectrum, resource = analyzer()
+    clock = Clock(monkeypatch)
+    resource.completions.extend(["0", "0"])
+    spectrum.take_sweep(timeout_s=5.0)
+    assert resource.written.count("*OPC?") == 3
+    assert clock.slept == [POLL_S, POLL_S]
+    # Each answer is waited for until the deadline, not from its asking.
+    assert resource.complete_timeouts == pytest.approx(
+        [5000.0, 4900.0, 4800.0], rel=1e-6
+    )
+
+
+def test_a_sweep_never_complete_raises_and_clears_the_device(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spectrum, resource = analyzer()
+    clock = Clock(monkeypatch)
+    resource.completions.extend(["0"] * 100)
+    clears = resource.clears
+    with pytest.raises(TimeoutError, match=r"\*OPC\? answered 0 for 1 s"):
+        spectrum.take_sweep(timeout_s=1.0)
+    assert clock.now <= 1.0
+    assert resource.clears == clears + 1
+    assert resource.written[-1] == "*ESR?"
+
+
+def test_a_sweep_not_answered_in_time_raises_and_clears_the_device() -> None:
+    spectrum, resource = analyzer()
+    resource.silent.add("*OPC?")
+    clears = resource.clears
+    with pytest.raises(TimeoutError, match=r"\*OPC\?"):
+        spectrum.take_sweep(timeout_s=0.5)
+    assert resource.clears == clears + 1
+    assert resource.timeout == spectrum.TIMEOUT_S * MS_PER_S
+
+
+def test_a_completion_that_is_no_number_raises() -> None:
+    spectrum, resource = analyzer()
+    resource.completions.append("done")
+    with pytest.raises(ValueError, match=r"\*OPC\? answered 'done'"):
+        spectrum.take_sweep(timeout_s=0.5)
+
+
+def test_a_sweep_that_shows_an_error_raises() -> None:
+    spectrum, resource = analyzer()
+    resource.refused.add(":INITiate:IMMediate")
+    with pytest.raises(ScpiError, match="sweep failed"):
+        spectrum.take_sweep(timeout_s=0.5)
+
+
+def test_a_setting_waits_until_complete_within_the_drivers_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spectrum, resource = analyzer()
+    clock = Clock(monkeypatch)
+    resource.completions.append("0")
+    spectrum.set_sweep(Sweep(**SWEEP))
+    assert resource.written[-3:] == ["*OPC?", "*OPC?", "*ESR?"]
+    assert clock.slept == [POLL_S]
+    resource.completions.extend(["0"] * 1000)
+    with pytest.raises(TimeoutError):
+        spectrum.wait()
+    assert clock.now <= POLL_S + spectrum.TIMEOUT_S
+
+
+def test_peak_searches_for_the_maximum_then_reads_the_marker() -> None:
+    spectrum, resource = analyzer()
+    assert spectrum.find_peak() == MarkerState(
+        frequency_hz=300e6, amplitude=-10.67, unit=AmplitudeUnit.DBM
+    )
+    assert resource.written == [
+        *MARKER_SETUP,
+        ":CALCulate:MARKer:PEAK:SEARch:MODE MAXimum",
+        ":CALCulate:MARKer1:MAXimum",
+        *CHECKED,
+        *MARKER_READ,
+    ]
+
+
+def test_read_marker_places_it_then_reads_it() -> None:
+    spectrum, resource = analyzer()
+    marker = spectrum.read_marker(frequency_hz=150e6)
+    assert marker.frequency_hz == 150e6
+    assert resource.written == [
+        *MARKER_SETUP,
+        ":CALCulate:MARKer1:X 150000000.0 Hz",
+        *CHECKED,
+        *MARKER_READ,
+    ]
+
+
+def test_read_noise_marker_turns_it_on_reads_it_and_turns_it_off() -> None:
+    spectrum, resource = analyzer()
+    marker = spectrum.read_noise_marker(frequency_hz=150e6)
+    assert (marker.frequency_hz, marker.amplitude) == (150e6, -10.67)
+    assert resource.written == [
+        *MARKER_SETUP,
+        ":CALCulate:MARKer1:X 150000000.0 Hz",
+        ":CALCulate:MARKer1:FUNCtion NOISe",
+        *CHECKED,
+        *MARKER_READ,
+        ":CALCulate:MARKer1:FUNCtion OFF",
+        *CHECKED,
+    ]
+
+
+def test_the_noise_marker_is_turned_off_though_its_reading_fails() -> None:
+    spectrum, resource = analyzer()
+    resource.answers[":CALCulate:MARKer1:Y?"] = "----"
+    with pytest.raises(ValueError):
+        spectrum.read_noise_marker(frequency_hz=150e6)
+    assert resource.written[-3:] == [":CALCulate:MARKer1:FUNCtion OFF", *CHECKED]
+
+
+@pytest.mark.parametrize("frequency_hz", [-1.0, 2.2e9, float("nan")])
+def test_a_marker_outside_the_models_frequencies_raises_before_sending(
+    frequency_hz: float,
+) -> None:
+    spectrum, resource = analyzer()
+    for read in (spectrum.read_marker, spectrum.read_noise_marker):
+        with pytest.raises(ValueError, match="marker"):
+            read(frequency_hz=frequency_hz)
+    assert resource.written == []
+
+
+def test_trace_is_read_as_ascii_in_the_amplitude_unit_with_its_frequencies() -> None:
+    spectrum, resource = analyzer()
+    resource.answers.update(
+        {":FREQuency:STARt?": "1000000", ":FREQuency:STOP?": "76000000"}
+    )
+    resource.answers[TRACE_DATA] = ",".join(str(-i / 10) for i in range(TRACE_POINTS))
+    trace = spectrum.trace()
+    assert resource.written[:4] == [":FORMat ASCii", *CHECKED, ":TRACe:DATA? 1"]
+    assert trace.amplitudes[:3] == (0.0, -0.1, -0.2)
+    assert len(trace.amplitudes) == TRACE_POINTS
+    assert trace.frequencies_hz[:2] == (1e6, 1.1e6)
+    assert trace.frequencies_hz[-1] == 76e6
+    assert trace.unit is AmplitudeUnit.DBM
+
+
+def test_a_comma_after_the_last_point_is_passed_over() -> None:
+    points = ",".join(["-50.5"] * TRACE_POINTS)
+    assert parse_trace(points + ",") == parse_trace(points) == (-50.5,) * TRACE_POINTS
+    assert parse_trace(f" {points},\n") == (-50.5,) * TRACE_POINTS
+
+
+@pytest.mark.parametrize("points", [0, 1, TRACE_POINTS - 1, TRACE_POINTS + 1])
+def test_a_trace_of_another_length_raises(points: int) -> None:
+    spectrum, resource = analyzer()
+    resource.answers[TRACE_DATA] = ",".join(["-50.0"] * points) or "-50.0,,"
+    with pytest.raises(ValueError, match=r":TRACe:DATA\? 1: "):
+        spectrum.trace()
+
+
+def test_a_trace_point_that_is_no_number_raises() -> None:
+    with pytest.raises(ValueError):
+        parse_trace(",".join(["-50.0"] * (TRACE_POINTS - 1) + ["x"]))
+    with pytest.raises(ValueError):
+        parse_trace(",,".join(["-50.0"] * TRACE_POINTS))
+
+
+def test_nothing_is_sent_that_the_guide_does_not_give() -> None:
+    """Every header the driver's verbs send, held to the list read from the
+    programming guide, PG0703P_E02B."""
+    spectrum, resource = analyzer()
+    spectrum.set_sweep(
+        Sweep(
+            **{
+                **SWEEP,
+                "attenuation_dB": 10,
+                "resolution_bandwidth_hz": 1e3,
+                "video_bandwidth_hz": 1e3,
+                "sweep_time_s": 1.0,
+                "division_dB": 10,
+            }
+        )
+    )
+    spectrum.set_sweep(
+        Sweep(**{**SWEEP, "frequency": StartStop(start_hz=1, stop_hz=2e6)})
+    )
+    spectrum.take_sweep()
+    spectrum.find_peak()
+    spectrum.read_noise_marker(frequency_hz=1e6)
+    spectrum.trace()
+    spectrum.settings()
+    spectrum.preset()
+    spectrum.identity()
+    headers = {sent.split(" ")[0].removesuffix("?") for sent in resource.written}
+    assert headers == {
+        "*ESR",
+        "*IDN",
+        "*OPC",
+        "*RST",
+        ":AVERage:TRACe1:COUNt",
+        ":AVERage:TYPE",
+        ":BWIDth",
+        ":BWIDth:AUTO",
+        ":BWIDth:VIDeo",
+        ":BWIDth:VIDeo:AUTO",
+        ":CALCulate:MARKer1:FUNCtion",
+        ":CALCulate:MARKer1:MAXimum",
+        ":CALCulate:MARKer1:MODE",
+        ":CALCulate:MARKer1:STATe",
+        ":CALCulate:MARKer1:TRACe",
+        ":CALCulate:MARKer1:X",
+        ":CALCulate:MARKer1:X:READout",
+        ":CALCulate:MARKer1:Y",
+        ":CALCulate:MARKer:PEAK:SEARch:MODE",
+        ":DETector:TRACe1",
+        ":DISPlay:WINDow:TRACe:Y:PDIVision",
+        ":DISPlay:WINDow:TRACe:Y:RLEVel",
+        ":FORMat",
+        ":FREQuency:CENTer",
+        ":FREQuency:SPAN",
+        ":FREQuency:STARt",
+        ":FREQuency:STOP",
+        ":INITiate:CONTinuous",
+        ":INITiate:IMMediate",
+        ":POWer:ATTenuation",
+        ":POWer:ATTenuation:AUTO",
+        ":POWer:GAIN",
+        ":SWEep:COUNt",
+        ":SWEep:TIME",
+        ":SWEep:TIME:AUTO",
+        ":TRACe1:MODE",
+        ":TRACe:DATA",
+        ":UNIT:POWer",
+    }
+
+
+def cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> FakeSSA:
+    """Run the command against a fake analyzer."""
+    resource = FakeSSA()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert siglent_ssa3000x.main(list(argv)) == 0
+    return resource
+
+
+def test_cli_identify(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli(monkeypatch, "identify")
+    assert capsys.readouterr().out == IDN + "\n"
+
+
+def test_cli_errors_prints_those_at_open_and_since_each_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeSSA()
+    resource.errors.append("left from before")
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert siglent_ssa3000x.main(["errors"]) == 0
+    assert capsys.readouterr().out == "command error (*ESR? bit 5)\n"
+    assert siglent_ssa3000x.main(["errors"]) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_cli_status_prints_the_settings_read_back(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = cli(monkeypatch, "status")
+    assert capsys.readouterr().out.splitlines() == [
+        "start: 0 Hz",
+        "stop: 2.1e+09 Hz",
+        "center: 1.05e+09 Hz",
+        "span: 2.1e+09 Hz",
+        "reference level: 0 dBm",
+        "attenuation: 20 dB (auto)",
+        "preamplifier: off",
+        "resolution bandwidth: 1e+06 Hz (auto)",
+        "video bandwidth: 1e+06 Hz (auto)",
+        "sweep time: 0.312416 s (auto)",
+        "sweep: continuous",
+        "sweep count: 1",
+        "points: 751 (the data sheet's; no query reads them)",
+        "detector: positive-peak",
+        "trace mode: write",
+        "average type: log-power",
+        "average count: 1",
+        "scale: 10 dB/div",
+        "unit: dBm",
+    ]
+    assert not [
+        sent for sent in resource.written if sent.startswith(":") and " " in sent
+    ]
+
+
+def test_cli_status_says_what_is_manual_on_and_single(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeSSA()
+    resource.answers.update(
+        {
+            ":SWEep:TIME:AUTO?": "0",
+            ":POWer:GAIN?": "1",
+            ":INITiate:CONTinuous?": "0",
+            ":TRACe1:MODE?": "MINH",
+        }
+    )
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert siglent_ssa3000x.main(["status"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "sweep time: 0.312416 s (manual)" in lines
+    assert "preamplifier: on" in lines
+    assert "sweep: single" in lines
+    assert "trace mode: min-hold" in lines
+
+
+def test_cli_preset(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert cli(monkeypatch, "preset").written[-2:] == ["*RST", "*OPC?"]
+
+
+def test_cli_sweep_sets_takes_and_prints_the_peak(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = cli(
+        monkeypatch, "sweep", "--center", "300M", "--span", "1M", "--rbw", "10k"
+    )
+    written = resource.written
+    assert ":FREQuency:CENTer 300000000.0 Hz" in written
+    assert ":BWIDth 10000.0 Hz" in written
+    assert written.index(":INITiate:IMMediate") < written.index(
+        ":CALCulate:MARKer1:MAXimum"
+    )
+    assert capsys.readouterr().out == "300000000.0 Hz -10.67 dBm\n"
+
+
+def test_cli_marker_prints_the_trace_or_the_noise_at_a_frequency(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = cli(monkeypatch, "marker", "150M")
+    assert ":CALCulate:MARKer1:FUNCtion NOISe" not in resource.written
+    assert capsys.readouterr().out == "150000000.0 Hz -10.67 dBm\n"
+    resource = cli(monkeypatch, "marker", "150M", "--noise")
+    assert ":CALCulate:MARKer1:FUNCtion NOISe" in resource.written
+    assert capsys.readouterr().out == "150000000.0 Hz -10.67 dBm/Hz\n"
+
+
+def test_cli_peak_prints_the_highest_point(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli(monkeypatch, "peak")
+    assert capsys.readouterr().out == "300000000.0 Hz -10.67 dBm\n"
+
+
+def test_cli_trace_writes_csv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cli(monkeypatch, "trace", str(tmp_path / "trace.csv"))
+    lines = (tmp_path / "trace.csv").read_text().splitlines()
+    assert lines[0] == "frequency_hz,amplitude_dBm"
+    assert len(lines) == TRACE_POINTS + 1
+    assert lines[1] == "0.0,-50.0"
+    assert lines[-1] == "2100000000.0,-50.0"
+
+
+@pytest.mark.parametrize(
+    ("argv", "match"),
+    [
+        (["sweep", "--center", "8G", "--span", "1M"], "not within"),
+        (["sweep", "--center", "1G", "--span", "1M", "--attenuation", "60"], "atten"),
+        (["sweep", "--center", "1G"], "--center and --span"),
+        (["marker", "8G"], "marker"),
+    ],
+)
+def test_cli_refuses_what_no_model_takes_before_opening(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], match: str
+) -> None:
+    resource = FakeSSA()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match=match):
+        siglent_ssa3000x.main(argv)
+    assert resource.written == []
+
+
+@pytest.mark.parametrize(
+    ("argv", "match"),
+    [
+        (["sweep", "--center", "3G", "--span", "1M"], "not within"),
+        (["sweep", "--center", "1G", "--span", "1M", "--rbw", "3M"], "resolution"),
+        (["marker", "3G"], "marker"),
+    ],
+)
+def test_cli_refuses_what_the_model_found_does_not_take_before_setting(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], match: str
+) -> None:
+    resource = FakeSSA()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match=match):
+        siglent_ssa3000x.main(argv)
+    assert resource.written == ["*ESR?", "*CLS", "*IDN?"]
+    assert resource.closed

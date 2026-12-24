@@ -1,0 +1,753 @@
+"""Siglent SSA3000X Plus spectrum analyzers, 9 kHz to 1.5, 2.1, 3.2 or
+7.5 GHz, by SCPI: the spectrum analyzer mode.
+
+    siglent_ssa3000x [--config FILE] [--resource RESOURCE] identify
+    siglent_ssa3000x ... errors
+    siglent_ssa3000x ... status
+    siglent_ssa3000x ... preset
+    siglent_ssa3000x ... sweep|peak|marker|trace ...
+
+The command's analyzer is `--resource`, by default the settings'
+(ee_instruments.config, table `siglent_ssa3000x`): its LAN port by VXI-11
+(`TCPIP::<host>::INSTR`) or its socket (`TCPIP::<host>::5025::SOCKET`;
+user manual UG0703P_E02E, 9.2.2, p. 160).  `identify` prints the `*IDN?`
+answer, `errors` the errors of the event status register, `status` the
+settings read back and `preset` resets; the rest are the spectrum
+analyzers' core verbs (spectrum_analyzer_cli).
+
+Commands are from the programming guide, PG0703P_E02B: chapter 3, the
+commands common to all modes, and chapter 4, "Spectrum Analyzer".  Nothing
+is sent that it does not give, each mnemonic in its long form.  The limits
+are the data sheet's, DS0703P_E04H (`MODELS`): the class has the widest
+model's, and an analyzer opened those of the model its `*IDN?` answer
+names (its second field, as "SSA3021X Plus"), or the widest's still, with
+a warning logged, for a model not in the table.  The guide's own ranges
+are one model's (3.2 GHz).
+
+# Errors and waiting
+
+The guide has no query for the error queue (no `SYSTem:ERRor?`), so none
+is sent.  `errors()` reads the standard event status register (`*ESR?`,
+p. 14, which clears it) and names its error bits: query, device
+dependent, execution and command error.  Which command was refused it
+does not say.  A setter sends its commands, waits and raises `ScpiError`
+if a bit is set; nothing is read back.
+
+`wait()` asks `*OPC?` (p. 14) until it answers 1, `TIMEOUT_S` at most, a
+`POLL_S` between: the guide says both that the query holds its answer
+until the processing is done and that it "returns a 1 if the last
+processing is complete", so an answer of 0 is taken for not yet.
+
+# Sweeps
+
+`set_sweep()` sends the frequencies (4.1), the attenuation (4.2: its
+coupling off, `:POWer:ATTenuation:AUTO OFF`, then the value; or its
+coupling on), the reference level with its unit (`... 0.0 DBM`), each
+bandwidth (4.5) and the sweep time (4.3) likewise, and trace 1's detector
+(4.6).  The preamplifier, the sweep mode (swept or FFT), the trace's mode
+and the averaging are left as they are; `status()` reads them.
+
+`take_sweep()` turns continuous sweep off (`:INITiate:CONTinuous OFF`,
+p. 38), starts a sweep (`:INITiate:IMMediate`, p. 37) and waits for it by
+`*OPC?`, which the guide gives for "a sweep execution" (p. 14); the
+analyzer stays in single sweep.  A single sweep is as many sweeps as
+`:SWEep:COUNt` says (p. 37), so the wait is by default the sweep time by
+that count, and `TIMEOUT_S`.  A sweep not done in time raises
+`TimeoutError`, after a device clear.
+
+`trace()` asks for ASCII (`:FORMat ASCii`, p. 44) and reads trace 1
+(`:TRACe:DATA? 1`): numbers between commas, of which the guide says only
+"String"; one comma after the last is passed over.  It raises ValueError
+unless there are `TRACE_POINTS` of them, the data sheet's 751 display
+points (p. 9): the guide has no query for the points of a sweep in this
+mode.
+
+# Markers
+
+All by marker 1, on trace 1 (4.7).  `find_peak()` turns it on as a normal
+marker with a frequency readout, selects the search for the maximum
+(`:CALCulate:MARKer:PEAK:SEARch:MODE MAXimum`) and searches
+(`:CALCulate:MARKer1:MAXimum`, p. 56); the analyzer's peak threshold and
+excursion are left as they are.  `read_marker()` places it
+(`:CALCulate:MARKer1:X`, p. 51).  `read_noise_marker()` turns the noise
+function on (`:CALCulate:MARKer1:FUNCtion NOISe`, p. 58), reads it, and
+turns it off: the noise at the marker in 1 Hz, corrected by the analyzer
+for the average type (user manual, 2.3.3.2, p. 45), more precise with the
+sample or the average detector.  Amplitudes are taken to be in the unit
+`:UNIT:POWer?` answers, though the guide gives dBm for each answer.
+
+# What the documents leave open
+
+- The reference level: -100 to 30 dBm (guide, p. 30), -200 to 30, and 20
+  on the SSA3015X Plus (data sheet, p. 9).  The highest also depends on
+  the attenuation and the preamplifier (user manual, 2.1.3.1, p. 22:
+  Ref <= ATT - PA - 20 dBm), which is left to the analyzer.
+- The attenuation: 0 to 51 dB (guide, p. 30), 0 to 50, and 30 on the
+  SSA3015X Plus (data sheet, p. 9), 0 to 31 (user manual, p. 23).
+- The video bandwidth: to 1 MHz (guide, p. 41), to 3 MHz, and 10 MHz on
+  the SSA3075X Plus (data sheet, p. 8).
+- The sweep time: from 450 us (guide, p. 36), 900 us (user manual,
+  p. 32), 1 ms (data sheet, p. 8).  The data sheet gives one range, taken
+  for zero span too.
+- The lowest frequency: the guide takes a start of 0 Hz (p. 26); the data
+  sheet specifies from 9 kHz.
+- The normal detector is `NORMAL` in the guide (p. 46), the others in
+  mixed case; `NORMal` is sent, and either form of answer taken.
+- `*RST` (p. 14) or `:SYSTem:PRESet` (p. 19): `preset()` sends `*RST`,
+  the factory's settings, since the other's depend on the preset type
+  set at the front panel.
+- No command reads the screen: `:MMEMory:STORe` (p. 22) saves a picture
+  in the analyzer's own memory, and nothing fetches it.  So no screenshot.
+
+Left out: the tracking generator, the vector network analyzer, distance
+to fault, modulation analysis, the real-time and EMI modes, limit lines
+and the measurements of 4.9.  The SSA3000X-R and the SVA1000X share the
+guide; their limits are not in `MODELS`.
+
+# Testing
+
+.. include:: ../../docs/testing/siglent_ssa3000x.md
+   :start-line: 2
+"""
+
+import argparse
+import logging
+import sys
+import time
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Self, TypeVar
+
+from ee_instruments import cli, spectrum_analyzer_cli
+from ee_instruments.idn import parse_idn
+from ee_instruments.scpi import (
+    BOOL,
+    FLOAT,
+    INT,
+    Parameter,
+    ScpiInstrument,
+    in_unit,
+    keyword,
+    on_off,
+)
+from ee_instruments.spectrum_analyzer import (
+    AmplitudeUnit,
+    CenterSpan,
+    Detector,
+    MarkerState,
+    SpectrumAnalyzer,
+    Sweep,
+    SweepState,
+    Trace,
+)
+from ee_instruments.units import SI_EPILOG, arguments
+
+logger = logging.getLogger(__name__)
+
+# A setting's value.
+T = TypeVar("T")
+
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "siglent_ssa3000x"
+
+# The points of a trace (data sheet, p. 9, "Number of display points").
+TRACE_POINTS = 751
+# What separates the points in the trace's answer.
+SEPARATOR = ","
+# How long wait() sleeps between two *OPC? that answered not yet.
+POLL_S = 0.1
+# What *OPC? answers once the processing is complete.
+COMPLETE = 1
+# The marker and the trace everything here is by.
+MARKER = ":CALCulate:MARKer1"
+TRACE_NUMBER = 1
+
+# The error bits of the standard event status register (IEEE 488.2; the
+# guide names them at *ESE, p. 14), each with what errors() calls it.
+EVENT_ERRORS = {
+    2: "query error",
+    3: "device dependent error",
+    4: "execution error",
+    5: "command error",
+}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Limits:
+    """What a model can be set to (data sheet DS0703P_E04H, pp. 8 and 9)."""
+
+    # Lowest and highest frequency, Hz: specified from 9 kHz, and the
+    # guide takes a start of 0 Hz.
+    frequency_range_hz: tuple[float, float]
+    # Lowest and highest reference level, dBm.
+    reference_level_range_dBm: tuple[float, float]
+    # The input attenuator's steps, dB.
+    attenuations_dB: tuple[int, ...]
+    # The bandwidths there are, Hz, in a 1-3-10 sequence.
+    resolution_bandwidths_hz: tuple[float, ...]
+    video_bandwidths_hz: tuple[float, ...]
+    # Shortest and longest sweep time, seconds.
+    sweep_time_range_s: tuple[float, float]
+
+    def within(self, other: "Limits") -> bool:
+        """Whether everything these allow, `other` allows too."""
+        return all(
+            theirs[0] <= ours[0] and ours[1] <= theirs[1]
+            for ours, theirs in (
+                (self.frequency_range_hz, other.frequency_range_hz),
+                (self.reference_level_range_dBm, other.reference_level_range_dBm),
+                (self.sweep_time_range_s, other.sweep_time_range_s),
+            )
+        ) and all(
+            set(ours) <= set(theirs)
+            for ours, theirs in (
+                (self.attenuations_dB, other.attenuations_dB),
+                (self.resolution_bandwidths_hz, other.resolution_bandwidths_hz),
+                (self.video_bandwidths_hz, other.video_bandwidths_hz),
+            )
+        )
+
+
+def _sequence(decades: int, *, last: float | None = None) -> tuple[float, ...]:
+    """A 1-3-10 sequence from 1 Hz over `decades` decades, its last value
+    10 to their power, or `last` after that."""
+    values = [m * 10.0**e for e in range(decades) for m in (1, 3)]
+    return (*values, 10.0**decades, *(() if last is None else (last,)))
+
+
+# 1 Hz to 1 MHz, and to 3 MHz.
+_TO_1_MHZ = _sequence(6)
+_TO_3_MHZ = _sequence(6, last=3e6)
+_TO_10_MHZ = (*_TO_3_MHZ, 10e6)
+
+# Each model's limits, by the model field of its *IDN? answer.
+MODELS = {
+    "SSA3015X Plus": Limits(
+        frequency_range_hz=(0.0, 1.5e9),
+        reference_level_range_dBm=(-200.0, 20.0),
+        attenuations_dB=tuple(range(31)),
+        resolution_bandwidths_hz=_TO_1_MHZ,
+        video_bandwidths_hz=_TO_3_MHZ,
+        sweep_time_range_s=(1e-3, 1500.0),
+    ),
+    "SSA3021X Plus": Limits(
+        frequency_range_hz=(0.0, 2.1e9),
+        reference_level_range_dBm=(-200.0, 30.0),
+        attenuations_dB=tuple(range(51)),
+        resolution_bandwidths_hz=_TO_1_MHZ,
+        video_bandwidths_hz=_TO_3_MHZ,
+        sweep_time_range_s=(1e-3, 2100.0),
+    ),
+    "SSA3032X Plus": Limits(
+        frequency_range_hz=(0.0, 3.2e9),
+        reference_level_range_dBm=(-200.0, 30.0),
+        attenuations_dB=tuple(range(51)),
+        resolution_bandwidths_hz=_TO_1_MHZ,
+        video_bandwidths_hz=_TO_3_MHZ,
+        sweep_time_range_s=(1e-3, 3200.0),
+    ),
+    "SSA3075X Plus": Limits(
+        frequency_range_hz=(0.0, 7.5e9),
+        reference_level_range_dBm=(-200.0, 30.0),
+        attenuations_dB=tuple(range(51)),
+        resolution_bandwidths_hz=_TO_3_MHZ,
+        video_bandwidths_hz=_TO_10_MHZ,
+        sweep_time_range_s=(1e-3, 7500.0),
+    ),
+}
+# The model whose limits take in every other's: the class's, and those of
+# an analyzer not yet opened.
+WIDEST_MODEL = "SSA3075X Plus"
+
+
+class TraceDetector(StrEnum):
+    """A trace's detector, as SCPI names it (guide, p. 46)."""
+
+    NEGATIVE = "NEGative"
+    POSITIVE = "POSitive"
+    SAMPLE = "SAMPle"
+    AVERAGE = "AVERage"
+    # NORMAL in the guide; in this form an answer of NORM is taken too.
+    NORMAL = "NORMal"
+    QUASI_PEAK = "QUASi"
+
+
+class TraceMode(StrEnum):
+    """What a trace does with each sweep, as SCPI names it (guide, p. 43)."""
+
+    WRITE = "WRITe"
+    MAX_HOLD = "MAXHold"
+    MIN_HOLD = "MINHold"
+    VIEW = "VIEW"
+    BLANK = "BLANk"
+    AVERAGE = "AVERage"
+
+
+class AverageType(StrEnum):
+    """What is averaged, as SCPI names it (guide, p. 47)."""
+
+    LOG_POWER = "LOGPower"
+    POWER = "POWer"
+    VOLTAGE = "VOLTage"
+
+
+class PowerUnit(StrEnum):
+    """The amplitude unit, as SCPI names it (guide, p. 32)."""
+
+    DBM = "DBM"
+    DBMV = "DBMV"
+    DBUV = "DBUV"
+    DBUA = "DBUA"
+    VOLT = "V"
+    WATT = "W"
+
+
+# Each detector of a Sweep, as the analyzer names it.
+DETECTORS = {
+    Detector.NORMAL: TraceDetector.NORMAL,
+    Detector.POSITIVE_PEAK: TraceDetector.POSITIVE,
+    Detector.NEGATIVE_PEAK: TraceDetector.NEGATIVE,
+    Detector.SAMPLE: TraceDetector.SAMPLE,
+    Detector.AVERAGE: TraceDetector.AVERAGE,
+    Detector.QUASI_PEAK: TraceDetector.QUASI_PEAK,
+}
+# Each amplitude unit the analyzer names.
+AMPLITUDE_UNITS = {
+    PowerUnit.DBM: AmplitudeUnit.DBM,
+    PowerUnit.DBMV: AmplitudeUnit.DBMV,
+    PowerUnit.DBUV: AmplitudeUnit.DBUV,
+    PowerUnit.DBUA: AmplitudeUnit.DBUA,
+    PowerUnit.VOLT: AmplitudeUnit.VOLT,
+    PowerUnit.WATT: AmplitudeUnit.WATT,
+}
+
+HERTZ = in_unit(" Hz")
+# 4.1, pp. 26 to 28.
+CENTER_HZ = Parameter(header=":FREQuency:CENTer", codec=HERTZ)
+SPAN_HZ = Parameter(header=":FREQuency:SPAN", codec=HERTZ)
+START_HZ = Parameter(header=":FREQuency:STARt", codec=HERTZ)
+STOP_HZ = Parameter(header=":FREQuency:STOP", codec=HERTZ)
+# 4.2, pp. 30 to 32.  The level is sent in dBm, whatever the unit.
+REFERENCE_LEVEL = Parameter(
+    header=":DISPlay:WINDow:TRACe:Y:RLEVel", codec=in_unit(" DBM")
+)
+ATTENUATION_DB = Parameter(header=":POWer:ATTenuation", codec=INT)
+ATTENUATION_AUTO = Parameter(header=":POWer:ATTenuation:AUTO", codec=BOOL)
+PREAMPLIFIER = Parameter(header=":POWer:GAIN", codec=BOOL)
+POWER_UNIT = Parameter(header=":UNIT:POWer", codec=keyword(PowerUnit))
+# The log display's dB a division.
+DIVISION_DB = Parameter(
+    header=":DISPlay:WINDow:TRACe:Y:PDIVision", codec=in_unit(" dB")
+)
+# 4.3, pp. 36 to 38.
+SWEEP_TIME_S = Parameter(header=":SWEep:TIME", codec=in_unit(" s"))
+SWEEP_TIME_AUTO = Parameter(header=":SWEep:TIME:AUTO", codec=BOOL)
+# The sweeps of a single sweep.
+SWEEP_COUNT = Parameter(header=":SWEep:COUNt", codec=INT)
+CONTINUOUS = Parameter(header=":INITiate:CONTinuous", codec=BOOL)
+INITIATE = ":INITiate:IMMediate"
+# 4.5, p. 41.
+RESOLUTION_BANDWIDTH_HZ = Parameter(header=":BWIDth", codec=HERTZ)
+RESOLUTION_BANDWIDTH_AUTO = Parameter(header=":BWIDth:AUTO", codec=BOOL)
+VIDEO_BANDWIDTH_HZ = Parameter(header=":BWIDth:VIDeo", codec=HERTZ)
+VIDEO_BANDWIDTH_AUTO = Parameter(header=":BWIDth:VIDeo:AUTO", codec=BOOL)
+# 4.6, pp. 43 to 47.
+TRACE_MODE = Parameter(header=f":TRACe{TRACE_NUMBER}:MODE", codec=keyword(TraceMode))
+TRACE_FORMAT_ASCII = ":FORMat ASCii"
+TRACE_DATA = f":TRACe:DATA? {TRACE_NUMBER}"
+DETECTOR = Parameter(
+    header=f":DETector:TRACe{TRACE_NUMBER}", codec=keyword(TraceDetector)
+)
+AVERAGE_TYPE = Parameter(header=":AVERage:TYPE", codec=keyword(AverageType))
+AVERAGE_COUNT = Parameter(header=f":AVERage:TRACe{TRACE_NUMBER}:COUNt", codec=INT)
+# 4.7, pp. 49 to 59.
+MARKER_ON = f"{MARKER}:STATe {on_off(True)}"
+MARKER_NORMAL = f"{MARKER}:MODE POSition"
+MARKER_TRACE = f"{MARKER}:TRACe {TRACE_NUMBER}"
+MARKER_READS_FREQUENCY = f"{MARKER}:X:READout FREQuency"
+MARKER_NOISE_ON = f"{MARKER}:FUNCtion NOISe"
+MARKER_FUNCTION_OFF = f"{MARKER}:FUNCtion OFF"
+SEARCH_MAXIMUM = ":CALCulate:MARKer:PEAK:SEARch:MODE MAXimum"
+PEAK_SEARCH = f"{MARKER}:MAXimum"
+MARKER_HZ = Parameter(header=f"{MARKER}:X", codec=HERTZ)
+MARKER_AMPLITUDE = f"{MARKER}:Y?"
+# 3.1, p. 14.
+EVENT_STATUS = "*ESR?"
+OPERATION_COMPLETE = "*OPC?"
+
+# What puts marker 1 on trace 1 as a normal marker reading frequency.
+_MARKER_SETUP = (
+    MARKER_ON,
+    MARKER_NORMAL,
+    MARKER_TRACE,
+    MARKER_FUNCTION_OFF,
+    MARKER_READS_FREQUENCY,
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Settings:
+    """What the analyzer has, the sweep and what a Sweep does not set."""
+
+    sweep: SweepState
+    # Whether each is coupled to the other settings.
+    attenuation_auto: bool
+    resolution_bandwidth_auto: bool
+    video_bandwidth_auto: bool
+    sweep_time_auto: bool
+    preamplifier: bool
+    # The log display's dB a division.
+    division_dB: float
+    continuous: bool
+    # The sweeps of a single sweep.
+    sweep_count: int
+    trace_mode: TraceMode
+    average_type: AverageType
+    # The sweeps an averaged trace combines.
+    average_count: int
+
+
+def _coupled(value: Parameter[T], auto: Parameter[bool], given: T | None) -> list[str]:
+    """A setting coupled to the others for no value; for one, uncoupled
+    and then set: the guide does not say that a value uncouples it."""
+    if given is None:
+        return [auto.command(True)]
+    return [auto.command(False), value.command(given)]
+
+
+def commands(sweep: Sweep) -> list[str]:
+    """What sets a sweep: the center before the span, the attenuation
+    before the reference level, whose highest depends on it, and each
+    coupled setting after those it is coupled to."""
+    frequency = sweep.frequency
+    if isinstance(frequency, CenterSpan):
+        sent = [
+            CENTER_HZ.command(frequency.center_hz),
+            SPAN_HZ.command(frequency.span_hz),
+        ]
+    else:
+        sent = [
+            START_HZ.command(frequency.start_hz),
+            STOP_HZ.command(frequency.stop_hz),
+        ]
+    return [
+        *sent,
+        *_coupled(ATTENUATION_DB, ATTENUATION_AUTO, sweep.attenuation_dB),
+        REFERENCE_LEVEL.command(sweep.reference_level_dBm),
+        *_coupled(
+            RESOLUTION_BANDWIDTH_HZ,
+            RESOLUTION_BANDWIDTH_AUTO,
+            sweep.resolution_bandwidth_hz,
+        ),
+        *_coupled(VIDEO_BANDWIDTH_HZ, VIDEO_BANDWIDTH_AUTO, sweep.video_bandwidth_hz),
+        *_coupled(SWEEP_TIME_S, SWEEP_TIME_AUTO, sweep.sweep_time_s),
+        DETECTOR.command(DETECTORS[sweep.detector]),
+        *(
+            []
+            if sweep.division_dB is None
+            else [DIVISION_DB.command(sweep.division_dB)]
+        ),
+    ]
+
+
+def parse_trace(answer: str) -> tuple[float, ...]:
+    """The points of a trace's answer, a comma after the last passed over.
+    Raises ValueError for what is no number, and unless there are
+    TRACE_POINTS of them."""
+    points = tuple(
+        float(point)
+        for point in answer.strip().removesuffix(SEPARATOR).split(SEPARATOR)
+    )
+    if len(points) != TRACE_POINTS:
+        raise ValueError(f"{len(points)} points, not {TRACE_POINTS}")
+    return points
+
+
+class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
+    # The widest model's, until open() finds which model it is.
+    FREQUENCY_RANGE_HZ = MODELS[WIDEST_MODEL].frequency_range_hz
+    # Data sheet, p. 8; the guide's SPAN takes 0 Hz and from 100 Hz.
+    MIN_SPAN_HZ = 100.0
+    REFERENCE_LEVEL_RANGE_DBM = MODELS[WIDEST_MODEL].reference_level_range_dBm
+    DETECTORS = tuple(DETECTORS)
+    ATTENUATIONS_DB = MODELS[WIDEST_MODEL].attenuations_dB
+    RESOLUTION_BANDWIDTHS_HZ = MODELS[WIDEST_MODEL].resolution_bandwidths_hz
+    VIDEO_BANDWIDTHS_HZ = MODELS[WIDEST_MODEL].video_bandwidths_hz
+    # PDIVision takes 1 to 10 dB (guide, p. 32).
+    DIVISIONS_DB = tuple(range(1, 11))
+    SWEEP_TIME_RANGE_S = MODELS[WIDEST_MODEL].sweep_time_range_s
+    ZERO_SPAN_SWEEP_TIME_RANGE_S = MODELS[WIDEST_MODEL].sweep_time_range_s
+
+    # The model field of the *IDN? answer; None until opened.
+    model: str | None = None
+
+    def open(self) -> Self:
+        """As ScpiInstrument's, then the limits of the model `*IDN?` names;
+        a model not in MODELS is logged and keeps the widest's."""
+        super().open()
+        with self._closed_on_failure():
+            self.model = parse_idn(self.identity()).model
+            limits = MODELS.get(self.model)
+            if limits is None:
+                logger.warning(
+                    "%s: model %r is not one of %s; its limits taken for the %s's",
+                    self.resource_name,
+                    self.model,
+                    ", ".join(MODELS),
+                    WIDEST_MODEL,
+                )
+            else:
+                self._limit(limits)
+        return self
+
+    def _limit(self, limits: Limits) -> None:
+        self.FREQUENCY_RANGE_HZ = limits.frequency_range_hz
+        self.REFERENCE_LEVEL_RANGE_DBM = limits.reference_level_range_dBm
+        self.ATTENUATIONS_DB = limits.attenuations_dB
+        self.RESOLUTION_BANDWIDTHS_HZ = limits.resolution_bandwidths_hz
+        self.VIDEO_BANDWIDTHS_HZ = limits.video_bandwidths_hz
+        self.SWEEP_TIME_RANGE_S = limits.sweep_time_range_s
+        self.ZERO_SPAN_SWEEP_TIME_RANGE_S = limits.sweep_time_range_s
+
+    def errors(self) -> list[str]:
+        """The error bits set in the standard event status register, which
+        reading clears: the guide has no query for the error queue.
+        Raises ValueError for an answer that is no register."""
+        answer = self.query(EVENT_STATUS)
+        try:
+            register = INT.parse(answer)
+        except ValueError as error:
+            raise ValueError(
+                f"{self.resource_name}: {EVENT_STATUS} answered {answer!r}"
+            ) from error
+        return [
+            f"{name} ({EVENT_STATUS} bit {bit})"
+            for bit, name in EVENT_ERRORS.items()
+            if register & 1 << bit
+        ]
+
+    def wait(self) -> None:
+        """Until the commands sent so far have finished, TIMEOUT_S at
+        most.  Raises TimeoutError."""
+        self._wait_within(self.TIMEOUT_S)
+
+    def _wait_within(self, timeout_s: float) -> None:
+        """Ask *OPC? until it answers COMPLETE, POLL_S between, each
+        answer waited for until `timeout_s` from now.  Raises TimeoutError
+        for no answer by then or none that is COMPLETE, and ValueError for
+        an answer that is no number."""
+        deadline = time.monotonic() + timeout_s
+        while True:
+            # A timeout of 0 would be VISA's for no timeout at all.
+            remaining = max(deadline - time.monotonic(), POLL_S)
+            with self._timeout(remaining):
+                answer = self.query(OPERATION_COMPLETE)
+            try:
+                complete = INT.parse(answer) == COMPLETE
+            except ValueError as error:
+                raise ValueError(
+                    f"{self.resource_name}: {OPERATION_COMPLETE} answered {answer!r}"
+                ) from error
+            if complete:
+                return
+            if time.monotonic() + POLL_S >= deadline:
+                raise TimeoutError(
+                    f"{self.resource_name}: {OPERATION_COMPLETE} answered"
+                    f" {answer} for {timeout_s:g} s"
+                )
+            time.sleep(POLL_S)
+
+    def preset(self) -> None:
+        """`*RST`, the factory's settings (guide, p. 14), and wait for it."""
+        self.reset()
+
+    def _set_sweep(self, sweep: Sweep) -> None:
+        self.set(*commands(sweep))
+
+    def _unit(self) -> AmplitudeUnit:
+        return AMPLITUDE_UNITS[self.get(POWER_UNIT)]
+
+    def sweep(self) -> SweepState:
+        detectors = {theirs: ours for ours, theirs in DETECTORS.items()}
+        return SweepState(
+            start_hz=self.get(START_HZ),
+            stop_hz=self.get(STOP_HZ),
+            reference_level=self.get(REFERENCE_LEVEL),
+            unit=self._unit(),
+            detector=detectors[self.get(DETECTOR)],
+            attenuation_dB=self.get(ATTENUATION_DB),
+            resolution_bandwidth_hz=self.get(RESOLUTION_BANDWIDTH_HZ),
+            video_bandwidth_hz=self.get(VIDEO_BANDWIDTH_HZ),
+            sweep_time_s=self.get(SWEEP_TIME_S),
+        )
+
+    def settings(self) -> Settings:
+        """The sweep and the rest of what the analyzer has, read back."""
+        return Settings(
+            sweep=self.sweep(),
+            attenuation_auto=self.get(ATTENUATION_AUTO),
+            resolution_bandwidth_auto=self.get(RESOLUTION_BANDWIDTH_AUTO),
+            video_bandwidth_auto=self.get(VIDEO_BANDWIDTH_AUTO),
+            sweep_time_auto=self.get(SWEEP_TIME_AUTO),
+            preamplifier=self.get(PREAMPLIFIER),
+            division_dB=self.get(DIVISION_DB),
+            continuous=self.get(CONTINUOUS),
+            sweep_count=self.get(SWEEP_COUNT),
+            trace_mode=self.get(TRACE_MODE),
+            average_type=self.get(AVERAGE_TYPE),
+            average_count=self.get(AVERAGE_COUNT),
+        )
+
+    def take_sweep(self, *, timeout_s: float | None = None) -> None:
+        """As SpectrumAnalyzer's; the analyzer is left in single sweep.
+        By default the wait is the sweep time by the sweeps of a single
+        sweep (`:SWEep:COUNt`), and TIMEOUT_S.  After a TimeoutError the
+        device is cleared.  Raises ScpiError if the event status register
+        shows an error."""
+        if timeout_s is None:
+            timeout_s = self.get(SWEEP_TIME_S) * self.get(SWEEP_COUNT) + self.TIMEOUT_S
+        self.write(CONTINUOUS.command(False))
+        self.write(INITIATE)
+        try:
+            self._wait_within(timeout_s)
+        except TimeoutError:
+            self.settle()
+            self.clear_errors()
+            raise
+        self.check_errors("sweep failed")
+
+    def _marker(self) -> MarkerState:
+        return MarkerState(
+            frequency_hz=self.get(MARKER_HZ),
+            amplitude=FLOAT.parse(self.query(MARKER_AMPLITUDE)),
+            unit=self._unit(),
+        )
+
+    def find_peak(self) -> MarkerState:
+        """As SpectrumAnalyzer's, by marker 1 on trace 1.  The search is by
+        the analyzer's peak threshold and excursion, left as they are."""
+        self.set(*_MARKER_SETUP, SEARCH_MAXIMUM, PEAK_SEARCH)
+        return self._marker()
+
+    def read_marker(self, *, frequency_hz: float) -> MarkerState:
+        """As SpectrumAnalyzer's, by marker 1 on trace 1.  Raises
+        ValueError, before anything is sent, for a frequency the model has
+        not got."""
+        self.check_marker(frequency_hz)
+        self.set(*_MARKER_SETUP, MARKER_HZ.command(frequency_hz))
+        return self._marker()
+
+    def read_noise_marker(self, *, frequency_hz: float) -> MarkerState:
+        """As SpectrumAnalyzer's: the marker's noise function is turned on,
+        read and turned off.  The amplitude is in the amplitude unit, in
+        1 Hz.  Raises as `read_marker()` does."""
+        self.check_marker(frequency_hz)
+        self.set(*_MARKER_SETUP, MARKER_HZ.command(frequency_hz), MARKER_NOISE_ON)
+        try:
+            return self._marker()
+        finally:
+            self.set(MARKER_FUNCTION_OFF)
+
+    def trace(self) -> Trace:
+        """Trace 1, its 751 points.  Raises ValueError for an answer of
+        any other number of points."""
+        self.set(TRACE_FORMAT_ASCII)
+        answer = self.query(TRACE_DATA)
+        try:
+            amplitudes = parse_trace(answer)
+        except ValueError as error:
+            raise ValueError(f"{self.resource_name}: {TRACE_DATA}: {error}") from error
+        return Trace(
+            start_hz=self.get(START_HZ),
+            stop_hz=self.get(STOP_HZ),
+            amplitudes=amplitudes,
+            unit=self._unit(),
+        )
+
+
+def _on_off(on: bool) -> str:
+    return on_off(on).lower()
+
+
+def _coupling(value: float, unit: str, auto: bool) -> str:
+    """A value with whether it is coupled to the other settings."""
+    return f"{value:g} {unit} ({'auto' if auto else 'manual'})"
+
+
+def _name(member: StrEnum) -> str:
+    return member.name.lower().replace("_", "-")
+
+
+def _status(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    settings = analyzer.settings()
+    sweep = settings.sweep
+    lines = {
+        "start": f"{sweep.start_hz:g} Hz",
+        "stop": f"{sweep.stop_hz:g} Hz",
+        "center": f"{sweep.center_hz:g} Hz",
+        "span": f"{sweep.span_hz:g} Hz",
+        "reference level": f"{sweep.reference_level:g} {sweep.unit}",
+        "attenuation": _coupling(sweep.attenuation_dB, "dB", settings.attenuation_auto),
+        "preamplifier": _on_off(settings.preamplifier),
+        "resolution bandwidth": _coupling(
+            sweep.resolution_bandwidth_hz, "Hz", settings.resolution_bandwidth_auto
+        ),
+        "video bandwidth": _coupling(
+            sweep.video_bandwidth_hz, "Hz", settings.video_bandwidth_auto
+        ),
+        "sweep time": _coupling(sweep.sweep_time_s, "s", settings.sweep_time_auto),
+        "sweep": "continuous" if settings.continuous else "single",
+        "sweep count": str(settings.sweep_count),
+        "points": f"{TRACE_POINTS} (the data sheet's; no query reads them)",
+        "detector": str(sweep.detector),
+        "trace mode": _name(settings.trace_mode),
+        "average type": _name(settings.average_type),
+        "average count": str(settings.average_count),
+        "scale": f"{settings.division_dB:g} dB/div",
+        "unit": str(sweep.unit),
+    }
+    for name, value in lines.items():
+        print(f"{name}: {value}")
+
+
+def _preset(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    analyzer.preset()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="A Siglent SSA3000X Plus spectrum analyzer, by SCPI.",
+        epilog=SI_EPILOG,
+    )
+    cli.add_config_argument(parser)
+    cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
+    verbs = parser.add_subparsers(metavar="VERB", required=True)
+    verb = verbs.add_parser("identify", help="print the analyzer's *IDN? answer")
+    verb.set_defaults(act=cli.print_identity)
+    verb = verbs.add_parser(
+        "errors",
+        help="print the errors the event status register shows, which reading clears",
+    )
+    verb.set_defaults(act=cli.print_errors)
+    verb = verbs.add_parser("status", help="print the settings read back")
+    verb.set_defaults(act=_status)
+    verb = verbs.add_parser("preset", help="the factory's settings (*RST)")
+    verb.set_defaults(act=_preset)
+    spectrum_analyzer_cli.add_verbs(verbs, SiglentSSA3000X)
+    args = parser.parse_args(arguments(argv))
+    analyzer = SiglentSSA3000X.at(
+        cli.resource(args.resource, args, section=CONFIG_SECTION)
+    )
+    # What a core verb refuses of the analyzer before it is opened.
+    check_analyzer: spectrum_analyzer_cli.Check | None = vars(args).get(
+        "check_analyzer"
+    )
+    if check_analyzer is not None:
+        check_analyzer(analyzer, args)
+    with analyzer:
+        args.act(analyzer, args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))

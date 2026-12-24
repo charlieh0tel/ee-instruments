@@ -41,6 +41,10 @@ class Detector(StrEnum):
     NEGATIVE_PEAK = "negative-peak"
     # The value at one instant.
     SAMPLE = "sample"
+    # The average over the point's part of the sweep.
+    AVERAGE = "average"
+    # The peak weighted by how often it comes, as CISPR 16 has it.
+    QUASI_PEAK = "quasi-peak"
 
 
 class AmplitudeUnit(StrEnum):
@@ -49,6 +53,7 @@ class AmplitudeUnit(StrEnum):
     DBM = "dBm"
     DBMV = "dBmV"
     DBUV = "dBuV"
+    DBUA = "dBuA"
     VOLT = "V"
     WATT = "W"
 
