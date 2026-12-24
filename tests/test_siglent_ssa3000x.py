@@ -12,6 +12,7 @@ from ee_instruments import siglent_ssa3000x
 from ee_instruments.scpi import ScpiError
 from ee_instruments.siglent_ssa3000x import (
     DETECTORS,
+    MARKER_HZ,
     MODELS,
     POLL_S,
     TRACE_DATA,
@@ -52,6 +53,9 @@ MARKER_SETUP = [
     ":CALCulate:MARKer1:FUNCtion OFF",
     ":CALCulate:MARKer1:X:READout FREQuency",
 ]
+# What the marker's place is read by before it is placed.
+MARKER_SPAN = [":FREQuency:STOP?", ":FREQuency:STARt?"]
+MARKER_X = ":CALCulate:MARKer1:X"
 MARKER_READ = [":CALCulate:MARKer1:X?", ":CALCulate:MARKer1:Y?", ":UNIT:POWer?"]
 # 100 MHz, 1 MHz wide, everything else left to the analyzer.
 SWEEP: dict[str, Any] = {
@@ -539,29 +543,120 @@ def test_peak_searches_for_the_maximum_then_reads_the_marker() -> None:
     ]
 
 
-def test_read_marker_places_it_then_reads_it() -> None:
+def test_read_marker_reads_where_it_is_places_it_then_reads_it() -> None:
     spectrum, resource = analyzer()
     marker = spectrum.read_marker(frequency_hz=150e6)
     assert marker.frequency_hz == 150e6
     assert resource.written == [
         *MARKER_SETUP,
+        *CHECKED,
+        *MARKER_SPAN,
+        ":CALCulate:MARKer1:X?",
         ":CALCulate:MARKer1:X 150000000.0 Hz",
         *CHECKED,
         *MARKER_READ,
     ]
 
 
-def test_read_noise_marker_turns_it_on_reads_it_and_turns_it_off() -> None:
+def test_a_marker_already_at_the_frequency_is_not_placed_again() -> None:
+    """The analyzer sets the execution error bit for its own frequency."""
     spectrum, resource = analyzer()
+    spectrum.read_marker(frequency_hz=150e6)
+    resource.written.clear()
+    assert spectrum.read_marker(frequency_hz=150e6).frequency_hz == 150e6
+    assert not [sent for sent in resource.written if sent.startswith(MARKER_X + " ")]
+    assert resource.register == 0
+
+
+def test_the_fake_marker_refuses_its_own_frequency_as_the_analyzer_did() -> None:
+    spectrum, resource = analyzer()
+    spectrum.set(MARKER_HZ.command(98e6))
+    with pytest.raises(ScpiError, match=r"execution error \(\*ESR\? bit 4\)"):
+        spectrum.set(MARKER_HZ.command(98e6))
+    spectrum.set(MARKER_HZ.command(99e6))
+
+
+def test_a_marker_within_half_a_trace_point_is_not_placed_again() -> None:
+    """A marker that goes to the nearest trace point is there already for
+    any frequency nearer that point than another: 2.8 MHz apart."""
+    spectrum, resource = analyzer()
+    resource.snaps = True
+    assert spectrum.read_marker(frequency_hz=150e6).frequency_hz == 151.2e6
+    resource.written.clear()
+    for frequency_hz in (150e6, 151.2e6, 152.5e6, 149.9e6):
+        assert spectrum.read_marker(frequency_hz=frequency_hz).frequency_hz == 151.2e6
+    assert not [sent for sent in resource.written if sent.startswith(MARKER_X + " ")]
+    assert spectrum.read_marker(frequency_hz=153e6).frequency_hz == 154e6
+    assert spectrum.read_marker(frequency_hz=149.7e6).frequency_hz == 148.4e6
+
+
+def test_a_marker_in_zero_span_is_placed_unless_it_is_there() -> None:
+    spectrum, resource = analyzer()
+    resource.answers.update(
+        {":FREQuency:STARt?": "100000000", ":FREQuency:STOP?": "100000000"}
+    )
+    spectrum.read_marker(frequency_hz=100e6)
+    spectrum.read_marker(frequency_hz=100e6)
+    placed = [sent for sent in resource.written if sent.startswith(MARKER_X + " ")]
+    assert placed == [":CALCulate:MARKer1:X 100000000.0 Hz"]
+
+
+def test_read_noise_marker_sweeps_with_it_on_and_restores_the_detector() -> None:
+    spectrum, resource = analyzer()
+    resource.answers[":DETector:TRACe1?"] = "SAMP"
+    resource.noise_readings.append("-134.44")
     marker = spectrum.read_noise_marker(frequency_hz=150e6)
-    assert (marker.frequency_hz, marker.amplitude) == (150e6, -10.67)
+    assert (marker.frequency_hz, marker.amplitude) == (150e6, -134.44)
     assert resource.written == [
+        ":DETector:TRACe1?",
         *MARKER_SETUP,
+        *CHECKED,
+        *MARKER_SPAN,
+        ":CALCulate:MARKer1:X?",
         ":CALCulate:MARKer1:X 150000000.0 Hz",
+        *CHECKED,
         ":CALCulate:MARKer1:FUNCtion NOISe",
+        *CHECKED,
+        ":SWEep:TIME?",
+        ":SWEep:COUNt?",
+        ":INITiate:CONTinuous OFF",
+        ":INITiate:IMMediate",
         *CHECKED,
         *MARKER_READ,
         ":CALCulate:MARKer1:FUNCtion OFF",
+        ":DETector:TRACe1 SAMPle",
+        *CHECKED,
+    ]
+    assert resource.answers[":DETector:TRACe1?"] == "SAMPle"
+
+
+def test_the_noise_marker_reads_the_sweep_taken_with_it_on() -> None:
+    """Before that sweep the marker reads the old trace, -10.67."""
+    spectrum, resource = analyzer()
+    resource.noise_readings.extend(["-134.44", "-131.75"])
+    assert spectrum.read_noise_marker(frequency_hz=150e6).amplitude == -134.44
+    assert spectrum.read_noise_marker(frequency_hz=150e6).amplitude == -131.75
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        ":CALCulate:MARKer1:STATe",
+        ":CALCulate:MARKer1:X",
+        ":CALCulate:MARKer1:FUNCtion NOISe",
+        ":INITiate:IMMediate",
+    ],
+)
+def test_the_noise_marker_is_turned_off_and_the_detector_restored_whatever_fails(
+    refused: str,
+) -> None:
+    spectrum, resource = analyzer()
+    resource.refused.add(refused)
+    with pytest.raises(ScpiError):
+        spectrum.read_noise_marker(frequency_hz=150e6)
+    assert resource.written[-4:] == [
+        ":CALCulate:MARKer1:FUNCtion OFF",
+        ":DETector:TRACe1 POSitive",
         *CHECKED,
     ]
 
@@ -571,7 +666,11 @@ def test_the_noise_marker_is_turned_off_though_its_reading_fails() -> None:
     resource.answers[":CALCulate:MARKer1:Y?"] = "----"
     with pytest.raises(ValueError):
         spectrum.read_noise_marker(frequency_hz=150e6)
-    assert resource.written[-3:] == [":CALCulate:MARKer1:FUNCtion OFF", *CHECKED]
+    assert resource.written[-4:] == [
+        ":CALCulate:MARKer1:FUNCtion OFF",
+        ":DETector:TRACe1 POSitive",
+        *CHECKED,
+    ]
 
 
 @pytest.mark.parametrize("frequency_hz", [-1.0, 2.2e9, float("nan")])

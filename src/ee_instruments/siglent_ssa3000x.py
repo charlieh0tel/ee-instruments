@@ -72,12 +72,25 @@ marker with a frequency readout, selects the search for the maximum
 (`:CALCulate:MARKer:PEAK:SEARch:MODE MAXimum`) and searches
 (`:CALCulate:MARKer1:MAXimum`, p. 56); the analyzer's peak threshold and
 excursion are left as they are.  `read_marker()` places it
-(`:CALCulate:MARKer1:X`, p. 51).  `read_noise_marker()` turns the noise
-function on (`:CALCulate:MARKer1:FUNCtion NOISe`, p. 58), reads it, and
-turns it off: the noise at the marker in 1 Hz, corrected by the analyzer
-for the average type (user manual, 2.3.3.2, p. 45), more precise with the
-sample or the average detector.  Amplitudes are taken to be in the unit
-`:UNIT:POWer?` answers, though the guide gives dBm for each answer.
+(`:CALCulate:MARKer1:X`, p. 51).  An SSA3021X Plus set the execution error
+bit of `*ESR?` whenever that command gave the frequency the marker
+already had, and took the value all the same; so the marker's frequency
+is read first, and the command is not sent for one within half a trace
+point of it, which is the same trace point.
+
+`read_noise_marker()` turns the noise function on
+(`:CALCulate:MARKer1:FUNCtion NOISe`, p. 58), takes a sweep, reads the
+marker, and turns the function off: the noise at the marker in 1 Hz,
+corrected by the analyzer for the average type (user manual, 2.3.3.2,
+p. 45).  On an SSA3021X Plus the function switched trace 1's detector to
+average and turning it off did not switch it back, and in single sweep the
+reading right after turning it on was of the trace taken before; so the
+detector is read first and set again after, and the reading is of a sweep
+taken with the function on.  Unlike the 8560E's, then, it is not of the
+trace the last sweep left, and the analyzer is left in single sweep.
+
+Amplitudes are taken to be in the unit `:UNIT:POWer?` answers, though the
+guide gives dBm for each answer.
 
 # The tracking generator
 
@@ -694,24 +707,43 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
         self.set(*_MARKER_SETUP, SEARCH_MAXIMUM, PEAK_SEARCH)
         return self._marker()
 
+    def _place_marker(self, frequency_hz: float) -> None:
+        """Marker 1 on trace 1, as a normal marker, at the trace point
+        nearest a frequency.  The analyzer sets the execution error bit for
+        `:CALCulate:MARKer1:X` with the frequency the marker has, so the
+        marker's is read first, and nothing is sent for one within half a
+        trace point of it."""
+        self.set(*_MARKER_SETUP)
+        span_hz = self.get(STOP_HZ) - self.get(START_HZ)
+        half_point_hz = span_hz / (TRACE_POINTS - 1) / 2
+        if abs(self.get(MARKER_HZ) - frequency_hz) > half_point_hz:
+            self.set(MARKER_HZ.command(frequency_hz))
+
     def read_marker(self, *, frequency_hz: float) -> MarkerState:
         """As SpectrumAnalyzer's, by marker 1 on trace 1.  Raises
         ValueError, before anything is sent, for a frequency the model has
         not got."""
         self.check_marker(frequency_hz)
-        self.set(*_MARKER_SETUP, MARKER_HZ.command(frequency_hz))
+        self._place_marker(frequency_hz)
         return self._marker()
 
     def read_noise_marker(self, *, frequency_hz: float) -> MarkerState:
-        """As SpectrumAnalyzer's: the marker's noise function is turned on,
-        read and turned off.  The amplitude is in the amplitude unit, in
-        1 Hz.  Raises as `read_marker()` does."""
+        """As SpectrumAnalyzer's, but of a sweep it takes itself: the
+        marker's noise function is turned on, which selects the average
+        detector, a sweep is taken (`take_sweep()`, by its own bound), the
+        marker is read, and the function is turned off and the detector
+        set back to what it was, whatever fails.  The amplitude is in the
+        amplitude unit, in 1 Hz.  Raises as `read_marker()` and
+        `take_sweep()` do."""
         self.check_marker(frequency_hz)
-        self.set(*_MARKER_SETUP, MARKER_HZ.command(frequency_hz), MARKER_NOISE_ON)
+        detector = self.get(DETECTOR)
         try:
+            self._place_marker(frequency_hz)
+            self.set(MARKER_NOISE_ON)
+            self.take_sweep()
             return self._marker()
         finally:
-            self.set(MARKER_FUNCTION_OFF)
+            self.set(MARKER_FUNCTION_OFF, DETECTOR.command(detector))
 
     def trace(self) -> Trace:
         """Trace 1, its 751 points.  Raises ValueError for an answer of
