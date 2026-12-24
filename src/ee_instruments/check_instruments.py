@@ -9,11 +9,14 @@ printed for each: the table, the address, and the identity answered or
 one of
 
     opened: no identity query    the driver has none; nothing was asked
+    listening: no identity query as that, and something listens at its GPIB
+                                 address
     skipped: WHY                 not contacted
     timeout: ...                 opened, or not, and no answer in time
     refused: ...                 the connection was refused
     no such resource: ...        no such port or device, or a host name
                                  that does not resolve
+    nothing listens              no instrument at its GPIB address
     failed: ...                  anything else, as the driver reports it
 
 A driver's own error on opening or identifying (DRIVER_ERRORS) is such a
@@ -21,9 +24,13 @@ line, and the tables after it are checked.  A failure's text is one line
 of printing ASCII, of MAX_FAILURE_LENGTH characters at most: a longer one
 ends in TRUNCATED.  It leaves out the address where a driver's message
 begins with it: the line has it.  The exit status is 1 if any line is one of the last
-four, else 0.
-`opened: no identity query` on a GPIB instrument behind a gateway says
-only that the gateway took the address.
+five, else 0.
+
+A gateway is asked first whether anything listens at a GPIB instrument's
+address (vxi11_link.has_listener()), and one where nothing does is not
+opened.  A gateway that does not say, which a line on stderr tells, leaves
+the driver to find out: `opened: no identity query` then says only that the
+gateway took the address.
 
 Tables that share an address are named in a warning on stderr before
 anything is opened, and each is checked: they are one instrument with two
@@ -40,7 +47,8 @@ broadcast.  A table no driver is named for, and a table without its
 address, fail.  A TABLE named that the file lacks is refused before
 anything is opened.
 
-Nothing is sent but what the driver's opening sends, and the identity
+Nothing is sent but the bus commands of the gateway's question, which leave
+the instrument in remote, what the driver's opening sends, and the identity
 query:
 
     hp_33120a, hp_34401a, hp_4263b,      a device clear; reads until one
@@ -127,6 +135,7 @@ from ee_instruments import (
     siglent_ssa3000x,
     tiny_gtc,
     tiny_pfa,
+    vxi11_link,
 )
 from ee_instruments.config import HOST, PORT, RESOURCE, SERIAL, Config
 from ee_instruments.scpi import GATEWAY_BUSY_S, Connection, gateway_host
@@ -135,6 +144,10 @@ from ee_instruments.scpi import GATEWAY_BUSY_S, Connection, gateway_host
 NO_ADDRESS = "-"
 # What a line says of an instrument whose driver has no identity query.
 NO_IDENTITY = "opened: no identity query"
+# The same, where something is known to listen at its GPIB address.
+LISTENING = "listening: no identity query"
+# What a line says of a GPIB address where nothing listens.
+NOTHING_LISTENS = "nothing listens"
 # What begins a line's text for an instrument not contacted.
 SKIPPED = "skipped"
 # What begins a line's text for a failure, by its kind.
@@ -390,7 +403,12 @@ def check(settings: Config, table: str, *, named: bool) -> Result:
     if kind.named_only and not named:
         text = f"{SKIPPED}: {kind.named_only}"
         return Result(table, shown, Outcome.SKIPPED, text)
+    listening: bool | None = None
     try:
+        if gateway_host(shown) is not None:
+            listening = vxi11_link.has_listener(shown)
+            if listening is False:
+                return Result(table, shown, Outcome.FAILED, NOTHING_LISTENS)
         identity = kind.identify(
             settings, table, settings.optional_string(table, kind.key)
         )
@@ -405,7 +423,8 @@ def check(settings: Config, table: str, *, named: bool) -> Result:
         timed_out = _failure_kind(error) == TIMEOUT
         return Result(table, shown, Outcome.FAILED, text, timed_out=timed_out)
     if identity is None:
-        return Result(table, shown, Outcome.OPENED, NO_IDENTITY)
+        text = LISTENING if listening else NO_IDENTITY
+        return Result(table, shown, Outcome.OPENED, text)
     return Result(table, shown, Outcome.ANSWERED, one_line(identity))
 
 

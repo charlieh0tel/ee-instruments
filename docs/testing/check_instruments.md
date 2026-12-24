@@ -1,11 +1,25 @@
 # check_instruments
 
-Its tests use fakes.  One run on instruments, of every table of a site's
-settings, is under "Seen"; the rest is not tried.
+Its tests use fakes.  What was seen on instruments is under "Seen"; the
+rest is not tried.
 
 ## Seen
 
-The run had a 3 s timeout in place of each driver's own (but the
+At commit 3bf692b, which asks a gateway for a listener before opening:
+
+- Behind an E5810A, hp_436a `listening: no identity query`, and hp_8662a,
+  off or unplugged, `nothing listens`: both in 0.5 s.  hp_8753a, absent,
+  `nothing listens`, then hp_8560e its identity: 0.5 s, with no wait.
+- keysight_33500b, a 33512B off the network, over VXI-11:
+  `no such resource: HOST: host not found: ...`.
+- hp_33120a behind another gateway, a GPIBEE: its identity.  Whether a
+  GPIBEE answers the bus commands or refuses them was not looked at.
+- Every table of the settings, 21 of them: 57 s, no wait for a gateway,
+  against 142 s before.  hp_53132a, hp_8560e, hp_4263b and hp_e4418b
+  behind the E5810A, and keysight_53230a over VXI-11 at its driver's own
+  timeout, printed their identity.
+
+An earlier run, of every table, had a 3 s timeout in place of each driver's own (but the
 scope's), which the command no longer has, and no wait after a timeout
 behind a gateway, which it now has.
 
@@ -41,19 +55,18 @@ behind a gateway, which it now has.
 
 - Every table of the site's settings, each instrument on: a line each
   with its identity, exit status 0.
-- The 33512B and the 53230A, on, at their drivers' own timeouts: whether
-  each answers, and if not, which step of the opening times out.
-- An instrument whose host name does not resolve: over VXI-11
-  `no such resource: HOST: host not found: ...`; over a socket and for
+- The 33512B, on, at its driver's own timeout: whether it answers, and if
+  not, which step of the opening times out.
+- An instrument whose host name does not resolve: over a socket and for
   the gateway's page, the resolver's error; over HiSLIP, pyvisa's
   `VI_ERROR_RSRC_NFOUND`, which does not name the host.
 - An instrument switched off, of each transport: behind the gateway, on
   its own LAN port (VXI-11, HiSLIP, a socket), on USB, on a serial port.
   Which of `timeout:`, `refused:`, `no such resource:` and `failed:` each
   gives, and how long it takes at the driver's timeout.
-- A GPIB address with no instrument, behind the gateway: whether the
-  8662A's and the 436A's `opened: no identity query` still comes, since
-  neither is asked anything.
+- Behind the gateway, the 8662A when there.  An instrument cabled but
+  switched off: whether it listens.
+- What a GPIBEE answers to the bus commands.
 - The instrument checked after one behind the same gateway timed out:
   that the wait of `scpi.GATEWAY_BUSY_S` from the timeout's return is
   enough for it to answer, the driver's `settle()` having sent its device

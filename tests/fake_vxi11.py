@@ -7,6 +7,10 @@ with those is checked against another reading.
 A read finds nothing to read and answers an I/O timeout at once; with
 `stalls`, the next core call on that link then fails with an I/O error, as
 through an E5810A, unless an abort for the link came first.
+
+Its GPIB, driven by device_docmd on a link to `INTERFACE`, has a listener at
+each address of `listeners`; NDAC reads 0, as an E5810A's does, unless the
+gateway itself is addressed to talk.
 """
 
 import select
@@ -28,12 +32,27 @@ DEVICE_READ = 12
 DEVICE_READSTB = 13
 DEVICE_CLEAR = 15
 DEVICE_LOCAL = 17
+DEVICE_DOCMD = 22
 DESTROY_LINK = 23
 # Device_ErrorCode values.
 NO_ERROR = 0
 INVALID_LINK = 4
+NOT_SUPPORTED = 8
 IO_TIMEOUT = 15
 IO_ERROR = 17
+# The gateway's interface: the device name with no address.
+INTERFACE = "gpib0"
+# device_docmd's commands, and what bus status is asked for (VXI-11.2).
+SEND_COMMAND = 0x020000
+BUS_STATUS = 0x020001
+ATN_CONTROL = 0x020002
+NDAC = 3
+BUS_ADDRESS = 8
+# IEEE 488.1's command bytes: unlisten, and the bases of the listen and talk
+# addresses.
+UNLISTEN = 0x3F
+LISTEN = 0x20
+TALK = 0x40
 # The largest write the server says it takes, bytes.
 MAX_RECEIVE = 1024
 # A record mark's bit for the last fragment.
@@ -95,6 +114,17 @@ class FakeGateway:
         # Links whose next core call fails.
         self.stalled: set[int] = set()
         self.status_byte = 0
+        # The GPIB: the gateway's own address, the addresses something
+        # listens at, those addressed to listen and to talk, and ATN.
+        self.bus_address = 21
+        self.listeners: set[int] = set()
+        self.listening: set[int] = set()
+        self.talking: int | None = None
+        self.attention = True
+        # The device_docmd commands it answers NOT_SUPPORTED.
+        self.refused: set[int] = set()
+        # Each device_docmd command received, with its data, in order.
+        self.commands: list[tuple[int, bytes]] = []
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._listeners = [self._listener()]
@@ -208,8 +238,49 @@ class FakeGateway:
             return struct.pack(">iI", error, length)
         if procedure == DEVICE_READSTB:
             return struct.pack(">iI", error, self.status_byte)
+        if procedure == DEVICE_DOCMD:
+            _, _, _, _, command, network_order, size, length = struct.unpack_from(
+                ">iiIIiIiI", arguments
+            )
+            assert network_order == 1
+            data = arguments[32 : 32 + length]
+            if not error and self.links[link] != INTERFACE:
+                error = NOT_SUPPORTED
+            if error:
+                return struct.pack(">i", error) + _opaque(b"")
+            error, answer = self._bus_command(command, size, data)
+            return struct.pack(">i", error) + _opaque(answer)
         assert procedure in (DEVICE_CLEAR, DEVICE_LOCAL), procedure
         return struct.pack(">i", error)
+
+    def _bus_command(self, command: int, size: int, data: bytes) -> tuple[int, bytes]:
+        """The error and the data device_docmd answers."""
+        self.commands.append((command, data))
+        if command in self.refused:
+            return NOT_SUPPORTED, b""
+        if command == SEND_COMMAND:
+            assert size == 1
+            self.attention = True
+            for byte in data:
+                if byte == UNLISTEN:
+                    self.listening.clear()
+                elif byte & 0x60 == LISTEN:
+                    self.listening.add(byte - LISTEN)
+                else:
+                    assert byte & 0x60 == TALK
+                    self.talking = byte - TALK
+            return NO_ERROR, data
+        assert size == len(data) == 2
+        (value,) = struct.unpack(">H", data)
+        if command == ATN_CONTROL:
+            self.attention = bool(value)
+            return NO_ERROR, data
+        assert command == BUS_STATUS
+        if value == BUS_ADDRESS:
+            return NO_ERROR, struct.pack(">H", self.bus_address)
+        assert value == NDAC and not self.attention
+        held = self.talking == self.bus_address and self.listening & self.listeners
+        return NO_ERROR, struct.pack(">H", bool(held))
 
     def procedures(self, program: int = CORE) -> list[int]:
         """The procedures called of one program, in order."""

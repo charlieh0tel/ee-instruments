@@ -40,12 +40,15 @@ from ee_instruments import (
     labjack_t7,
     scpi,
     tiny_pfa,
+    vxi11_link,
 )
 from ee_instruments.check_instruments import (
     KINDS,
+    LISTENING,
     MAX_FAILURE_LENGTH,
     NO_ADDRESS,
     NO_IDENTITY,
+    NOTHING_LISTENS,
     TRUNCATED,
     failure,
 )
@@ -74,6 +77,18 @@ class Bench:
         self.raises: dict[str, Exception] = {}
         # Each name opened, in order.
         self.opened: list[str] = []
+        # Whether anything listens at a gateway's GPIB address, by its name,
+        # or the error asking raises; one not here the gateway does not say.
+        self.listeners: dict[str, bool | Exception] = {}
+        # Each name asked of, in order.
+        self.asked: list[str] = []
+
+    def has_listener(self, resource_name: str) -> bool | None:
+        self.asked.append(resource_name)
+        found = self.listeners.get(resource_name)
+        if isinstance(found, Exception):
+            raise found
+        return found
 
     def open_resource(self, resource_name: str, **kwargs: Any) -> object:
         self.opened.append(resource_name)
@@ -88,6 +103,7 @@ class Bench:
 def bench(monkeypatch: pytest.MonkeyPatch) -> Bench:
     found = Bench()
     monkeypatch.setattr(scpi, "resource_manager", lambda resource_name: found)
+    monkeypatch.setattr(vxi11_link, "has_listener", found.has_listener)
     monkeypatch.setattr(keysight_mso, "OPEN_RETRY_S", 0)
     return found
 
@@ -327,6 +343,56 @@ def test_a_driver_with_no_identity_query_is_opened_and_does_not_fail(
     assert power_meter.written_raw == generator.written_raw == []
     assert (power_meter.clears, generator.clears) == (1, 0)
     assert power_meter.closed and generator.closed
+
+
+def test_a_gpib_address_is_asked_for_a_listener_before_it_is_opened(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    clock = Clock(monkeypatch)
+    analyzer = Fake8560E()
+    bench.resources = {
+        POWER_METER: FakeResource(),
+        ANALYZER: analyzer,
+        METER: FakeResource(),
+    }
+    bench.listeners = {POWER_METER: True, GENERATOR: False, ANALYZER: True}
+    text = (
+        table(hp_436a.CONFIG_SECTION, "resource", POWER_METER)
+        + table(hp_8662a.CONFIG_SECTION, "resource", GENERATOR)
+        + table(hp_8560e.CONFIG_SECTION, "resource", ANALYZER)
+        + table(hp_34401a.CONFIG_SECTION, "resource", METER)
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    assert [line[2] for line in lines(capsys)][:3] == [
+        LISTENING,
+        NOTHING_LISTENS,
+        analyzer.idn,
+    ]
+    # One on its own LAN port is not asked of, and nothing is waited for.
+    assert bench.asked == [POWER_METER, GENERATOR, ANALYZER]
+    assert bench.opened == [POWER_METER, ANALYZER, METER]
+    assert clock.slept == []
+
+
+def test_a_gateway_that_times_out_when_asked_is_a_timeout_and_waited_for(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    clock = Clock(monkeypatch)
+    bench.listeners = {GENERATOR: TimeoutError("late")}
+    bench.resources = {POWER_METER: FakeResource()}
+    text = table(hp_8662a.CONFIG_SECTION, "resource", GENERATOR) + table(
+        hp_436a.CONFIG_SECTION, "resource", POWER_METER
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    assert [line[2] for line in lines(capsys)] == ["timeout: late", NO_IDENTITY]
+    assert bench.opened == [POWER_METER]
+    assert clock.slept == [scpi.GATEWAY_BUSY_S]
 
 
 def test_only_the_tables_named_are_contacted(
