@@ -43,7 +43,7 @@ Nothing is sent but what the driver's opening sends, and the identity
 query:
 
     hp_33120a, hp_34401a, hp_4263b,      a device clear; reads until one
-    hp_53132a, hp_e3631a,                times out, then an abort where the
+    hp_53132a, hp_e3631a, hp_e4418b,     times out, then an abort where the
     keithley_2015, keysight_33500b,      resource has one and a device clear;
     keysight_53230a, keysight_b2901a,    `SYST:ERR?` until empty; `*CLS`;
     rs_smb100a, tiny_gtc                 then `*IDN?`
@@ -78,7 +78,8 @@ query:
 A device clear ends a measurement in progress and empties the output
 queue: on a 5334 it zeroes a totalize count, as its `ID` does.  The error
 queue read on opening is emptied.  A GPIB instrument is left in remote,
-as after its own command, but the 436A and the 8662A, which go to local.
+as after its own command, but the 436A, the E4418B and the 8662A, which go
+to local.
 
 Each driver has its own timeout (its `TIMEOUT_S`, scpi's 10 s unless it
 sets one; e5810a.HTTP_TIMEOUT_S; labjack_t7.TIMEOUT_S), as in its own
@@ -113,6 +114,7 @@ from ee_instruments import (
     hp_34401a,
     hp_53132a,
     hp_e3631a,
+    hp_e4418b,
     keithley_2015,
     keysight_33500b,
     keysight_53230a,
@@ -271,6 +273,7 @@ KINDS: dict[str, Kind] = {
     hp_8662a.CONFIG_SECTION: _visa(hp_8662a.MODELS[hp_8662a.DEFAULT_MODEL]),
     hp_8753a.CONFIG_SECTION: _visa(hp_8753a.HP8753A),
     hp_e3631a.CONFIG_SECTION: _visa(hp_e3631a.HPE3631A),
+    hp_e4418b.CONFIG_SECTION: _visa(hp_e4418b.HPE4418B),
     keithley_2015.CONFIG_SECTION: _visa(keithley_2015.Keithley2015),
     keysight_33500b.CONFIG_SECTION: _visa(keysight_33500b.Keysight33500B),
     keysight_53230a.CONFIG_SECTION: _visa(keysight_53230a.Keysight53230A),

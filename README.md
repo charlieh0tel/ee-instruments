@@ -131,6 +131,8 @@ to check is in `docs/testing/<module>.md`.
   command `hp_8753a`
 - **hp_e3631a** -- HP E3631A triple output power supply, by SCPI; command
   `hp_e3631a`
+- **hp_e4418b** -- HP E4418B single-channel power meter, by SCPI; command
+  `hp_e4418b`
 - **idn** -- the fields of an identity answer (`*IDN?`): manufacturer,
   model, serial number and firmware revision
 - **json_fields** -- checks of the values read from a JSON or TOML file,
@@ -1068,6 +1070,19 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   above its `max_dBm`.  Set CAL ADJ first, as the sensor's label says.
   Not run since the 436A and 8662A drivers moved to pyvisa:
   `uv run cal_rf_sensor --sensor rf_sensors/sensors/<file>.toml --siggen NAME`
+- **hp_e4418b** -- an HP E4418B power meter with an 8480 series sensor
+  (`--resource RESOURCE`, by default the settings'): `identify`, `errors`,
+  `status` (what the meter flags, its settings and what it corrects its
+  readings by), `read` (dBm; `--count N`; `--how triggered|settled|latest`:
+  a new measurement, the second of two within 0.01 dB, or the one the
+  meter has), `zero`, `calibrate` (on POWER REF, by the reference cal
+  factor), `reference on|off` (POWER REF), `reference-cal-factor PERCENT`
+  (the label's REF CF, set before calibrating), `cal-factor PERCENT`,
+  `frequency HZ`, `averaging COUNT|auto`, `resolution 1|2|3|4` and
+  `preset`.  A reading the meter queues an error with is not printed and
+  exits 1.  Closing returns the meter to its front panel, in free run:
+  `uv run hp_e4418b reference-cal-factor 98`, then `uv run hp_e4418b zero`
+  and `uv run hp_e4418b calibrate`
 - **measure_power** -- measures a signal with the 436A and a sensor,
   corrected by the sensor's cal factor at the signal's frequency.  Set
   CAL ADJ first.  It warns of a cal factor that is suspect, not fully
