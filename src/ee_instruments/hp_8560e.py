@@ -1217,6 +1217,8 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     # The highest reference level over the attenuation, dB: asked for 10 dB
     # more at 10 dB, the bench's 8560E set 0 dBm (`phase_noise.band_sweep()`).
     MAX_REFERENCE_OVER_ATTENUATION_DB = -10.0
+    # Those DET names.
+    DETECTORS = tuple(DETECTORS)
     ATTENUATIONS_DB = (0, 10, 20, 30, 40, 50, 60, 70)
     DIVISIONS_DB = (1, 2, 5, 10)
     RESOLUTION_BANDWIDTHS_HZ = (
@@ -1453,14 +1455,11 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             unit=self.get(AMPLITUDE_UNIT),
         )
 
-    def _check_marker(self, frequency_hz: float) -> None:
-        check_range("marker", frequency_hz, self.FREQUENCY_RANGE_HZ, unit="Hz")
-
     def read_marker(self, *, frequency_hz: float) -> MarkerState:
         """As SpectrumAnalyzer's (`MKN`, p. 523).  Raises ValueError,
         before anything is sent, for a frequency the analyzer has not got;
         one outside the trace puts the marker at the trace's end."""
-        self._check_marker(frequency_hz)
+        self.check_marker(frequency_hz)
         self.set(MARKER_NORMAL_HZ.command(frequency_hz))
         return self._marker()
 
@@ -1468,7 +1467,7 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         """As SpectrumAnalyzer's (`MKNOISE`, p. 525): the marker noise is
         turned on, read and turned off.  The amplitude is in the amplitude
         unit, in 1 Hz.  Raises as `read_marker()` does."""
-        self._check_marker(frequency_hz)
+        self.check_marker(frequency_hz)
         self.set(MARKER_NORMAL_HZ.command(frequency_hz), MARKER_NOISE_ON)
         try:
             return self._marker()
@@ -3366,7 +3365,10 @@ def main(argv: list[str] | None = None) -> int:
         verb.add_argument(f"--{name}", type=si_number, metavar="HZ")
     verb.add_argument("--reference-level", type=float, default=0.0, metavar="DBM")
     verb.add_argument(
-        "--detector", type=Detector, choices=list(Detector), default=Detector.NORMAL
+        "--detector",
+        type=Detector,
+        choices=HP8560E.DETECTORS,
+        default=Detector.NORMAL,
     )
     verb.add_argument("--attenuation", type=int, metavar="DB", help="default: auto")
     verb.add_argument("--rbw", type=si_number, metavar="HZ", help="default: auto")
