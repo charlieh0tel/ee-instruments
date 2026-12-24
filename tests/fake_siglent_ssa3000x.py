@@ -18,6 +18,7 @@ IDN = "Siglent Technologies,SSA3021X Plus,SSA3XXXX0X00000,3.2.2.6.3R16"
 # The standard event status register's execution and command error bits.
 EXECUTION_ERROR = 1 << 4
 COMMAND_ERROR = 1 << 5
+REFERENCE_LEVEL = ":DISPlay:WINDow:TRACe:Y:RLEVel"
 MARKER_X = ":CALCulate:MARKer1:X"
 MARKER_FUNCTION = ":CALCulate:MARKer1:FUNCtion"
 DETECTOR = ":DETector:TRACe1"
@@ -79,7 +80,11 @@ class FakeSSA(FakeResource):
     reads `noise_readings` in turn, one for each sweep taken with the
     noise function on; before a sweep with it on, the reading is the old
     trace's.  The trace held is normalized or not (`trace_normalized`) as
-    normalization was when it was swept."""
+    normalization was when it was swept.  A reference level above the
+    attenuation less 20 dB, less 20 more with the preamplifier on, is set
+    to that with no error, the attenuation taken for 50 dB when coupled;
+    the preamplifier turned on lowers the level likewise, or raises a
+    coupled attenuation."""
 
     def __init__(self, idn: str = IDN) -> None:
         super().__init__(idn=idn, echo=like_an_ssa)
@@ -112,6 +117,9 @@ class FakeSSA(FakeResource):
             present = float(self.answers[f"{MARKER_X}?"])
             if float(value.removesuffix(" Hz")) == present:
                 self.register |= EXECUTION_ERROR
+        if header == REFERENCE_LEVEL:
+            level = min(float(value.removesuffix(" DBM")), self._highest())
+            message = f"{header} {level!r} DBM"
         if message == ":INITiate:IMMediate":
             self.trace_normalized = self.answers[":CALCulate:NTData?"] == "1"
         if message == f"{MARKER_FUNCTION} NOISe":
@@ -123,6 +131,28 @@ class FakeSSA(FakeResource):
         ):
             self.answers[":CALCulate:MARKer1:Y?"] = self.noise_readings.popleft()
         super()._write(message)
+        if header in (":POWer:GAIN", ":POWer:ATTenuation"):
+            self._fit()
+
+    def _gain(self) -> float:
+        return 20.0 if self.answers[":POWer:GAIN?"] == "1" else 0.0
+
+    def _highest(self) -> float:
+        """The highest reference level at the attenuation and the
+        preamplifier's state, or with the attenuation coupled at 50 dB."""
+        coupled = self.answers[":POWer:ATTenuation:AUTO?"] == "1"
+        attenuation = 50.0 if coupled else float(self.answers[":POWer:ATTenuation?"])
+        return attenuation - self._gain() - 20.0
+
+    def _fit(self) -> None:
+        """After the preamplifier or the attenuation changed: a coupled
+        attenuation follows the reference level, and one set lowers a
+        reference level it no longer allows."""
+        level = float(self.answers[f"{REFERENCE_LEVEL}?"])
+        if self.answers[":POWer:ATTenuation:AUTO?"] == "1":
+            attenuation = min(max(level + 20.0 + self._gain(), 0.0), 50.0)
+            self.answers[":POWer:ATTenuation?"] = str(int(attenuation))
+        self.answers[f"{REFERENCE_LEVEL}?"] = repr(min(level, self._highest()))
 
     def _answer(self, query: str) -> str:
         assert query != "SYST:ERR?", "not in the programming guide"

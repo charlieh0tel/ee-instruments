@@ -193,6 +193,7 @@ def test_set_sweep_sends_center_then_span_and_reads_nothing_back() -> None:
     spectrum, resource = analyzer()
     spectrum.set_sweep(Sweep(**SWEEP))
     assert resource.written == [
+        ":POWer:GAIN?",
         ":FREQuency:CENTer 100000000.0 Hz",
         ":FREQuency:SPAN 1000000.0 Hz",
         ":POWer:ATTenuation:AUTO ON",
@@ -220,6 +221,7 @@ def test_set_sweep_uncouples_each_setting_given_then_sets_it() -> None:
         )
     )
     assert resource.written == [
+        ":POWer:GAIN?",
         ":FREQuency:STARt 88000000.0 Hz",
         ":FREQuency:STOP 108000000.0 Hz",
         ":POWer:ATTenuation:AUTO OFF",
@@ -298,7 +300,7 @@ def test_a_sweep_outside_the_models_limits_raises_before_sending(
         {"reference_level_dBm": 30.0},
         {"reference_level_dBm": -200.0},
         {"attenuation_dB": 50},
-        {"attenuation_dB": 0},
+        {"attenuation_dB": 0, "reference_level_dBm": -20.0},
         {"resolution_bandwidth_hz": 1.0, "video_bandwidth_hz": 3e6},
         {"sweep_time_s": 1e-3},
         {"sweep_time_s": 2100.0},
@@ -331,6 +333,88 @@ def test_an_analyzer_not_opened_refuses_what_no_model_takes(
     spectrum.check_sweep(
         Sweep(**{**SWEEP, "frequency": CenterSpan(center_hz=7e9, span_hz=1e6)})
     )
+
+
+@pytest.mark.parametrize(
+    ("attenuation_dB", "preamplifier", "highest"),
+    [
+        (0, False, -20.0),
+        (10, False, -10.0),
+        (50, False, 30.0),
+        (None, False, 30.0),
+        (0, True, -40.0),
+        (30, True, -10.0),
+        (50, True, 10.0),
+        (None, True, 10.0),
+    ],
+)
+def test_the_highest_reference_level_is_by_the_attenuation_and_the_preamplifier(
+    attenuation_dB: int | None, preamplifier: bool, highest: float
+) -> None:
+    """Each as an SSA3021X Plus set a level asked for above it."""
+    spectrum, resource = analyzer()
+    resource.answers[":POWer:GAIN?"] = str(int(preamplifier))
+    assert (
+        spectrum.max_reference_level_dBm(attenuation_dB, preamplifier=preamplifier)
+        == highest
+    )
+    changes = {"attenuation_dB": attenuation_dB}
+    resource.written.clear()
+    # At 30 dBm the model's range refuses first.
+    with pytest.raises(ValueError, match="reference level"):
+        spectrum.set_sweep(
+            Sweep(**{**SWEEP, **changes, "reference_level_dBm": highest + 0.5})
+        )
+    assert [sent for sent in resource.written if sent != ":POWer:GAIN?"] == []
+    spectrum.set_sweep(Sweep(**{**SWEEP, **changes, "reference_level_dBm": highest}))
+    assert float(resource.answers[":DISPlay:WINDow:TRACe:Y:RLEVel?"]) == highest
+
+
+def test_the_refusal_names_the_attenuation_and_the_preamplifier() -> None:
+    spectrum, resource = analyzer()
+    resource.answers[":POWer:GAIN?"] = "1"
+    with pytest.raises(
+        ValueError,
+        match="reference level -30 dBm above -40, the highest at 0 dB of"
+        " attenuation with the preamplifier on",
+    ):
+        spectrum.set_sweep(
+            Sweep(**{**SWEEP, "attenuation_dB": 0, "reference_level_dBm": -30.0})
+        )
+    with pytest.raises(
+        ValueError, match="above 10, the highest at the most attenuation"
+    ):
+        spectrum.set_sweep(Sweep(**{**SWEEP, "reference_level_dBm": 20.0}))
+
+
+def test_a_level_too_high_with_the_preamplifier_off_is_refused_unopened() -> None:
+    spectrum = SiglentSSA3000X(FakeManager(FakeSSA()), RESOURCE)
+    with pytest.raises(ValueError, match="above -20, the highest at 0 dB"):
+        spectrum.check_sweep(Sweep(**{**SWEEP, "attenuation_dB": 0}))
+    # What only the preamplifier, not yet read, could refuse passes.
+    spectrum.check_sweep(Sweep(**{**SWEEP, "reference_level_dBm": 20.0}))
+
+
+def test_the_fake_sets_a_level_too_high_to_the_highest_as_the_analyzer_did() -> None:
+    spectrum, resource = analyzer()
+    level = ":DISPlay:WINDow:TRACe:Y:RLEVel"
+    spectrum.set(
+        ":POWer:ATTenuation:AUTO OFF", ":POWer:ATTenuation 0", f"{level} 0.0 DBM"
+    )
+    assert float(resource.answers[f"{level}?"]) == -20.0
+    assert spectrum.errors() == []
+    spectrum.set_preamplifier(on=True)
+    assert float(resource.answers[f"{level}?"]) == -40.0
+    assert spectrum.errors() == []
+
+
+def test_the_fake_raises_a_coupled_attenuation_with_the_preamplifier() -> None:
+    spectrum, resource = analyzer()
+    spectrum.set_preamplifier(on=True)
+    assert resource.answers[":POWer:ATTenuation?"] == "40"
+    spectrum.set_preamplifier(on=False)
+    assert resource.answers[":POWer:ATTenuation?"] == "20"
+    assert float(resource.answers[":DISPlay:WINDow:TRACe:Y:RLEVel?"]) == 0.0
 
 
 def test_a_setting_refused_raises() -> None:
@@ -748,7 +832,7 @@ def test_nothing_is_sent_that_the_guide_does_not_give() -> None:
         Sweep(
             **{
                 **SWEEP,
-                "attenuation_dB": 10,
+                "attenuation_dB": 20,
                 "resolution_bandwidth_hz": 1e3,
                 "video_bandwidth_hz": 1e3,
                 "sweep_time_s": 1.0,
@@ -1209,6 +1293,10 @@ def test_cli_trace_writes_csv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
         (["sweep", "--center", "8G", "--span", "1M"], "not within"),
         (["sweep", "--center", "1G", "--span", "1M", "--attenuation", "60"], "atten"),
         (["sweep", "--center", "1G"], "--center and --span"),
+        (
+            ["sweep", "--center", "1G", "--span", "1M", "--attenuation", "0"],
+            "above -20, the highest at 0 dB of attenuation",
+        ),
         (["marker", "8G"], "marker"),
     ],
 )
