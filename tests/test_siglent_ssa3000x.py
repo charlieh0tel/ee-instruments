@@ -904,7 +904,51 @@ def test_the_thru_is_stored_and_normalization_set_and_read() -> None:
         ":DISPlay:WINDow:TRACe:Y:NRPosition 50",
         ":DISPlay:WINDow:TRACe:Y:NRLevel -10.0",
         ":CALCulate:NTData ON",
+        ":INITiate:CONTinuous OFF",
+        ":INITiate:IMMediate",
     ]
+
+
+SWEPT = [
+    ":SWEep:TIME?",
+    ":SWEep:COUNt?",
+    ":INITiate:CONTinuous OFF",
+    ":INITiate:IMMediate",
+    *CHECKED,
+]
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_normalization_changed_is_followed_by_a_sweep(on: bool) -> None:
+    """The trace held stays as it was taken until the next sweep."""
+    spectrum, resource = analyzer()
+    resource.answers[":CALCulate:NTData?"] = "0" if on else "1"
+    resource.trace_normalized = not on
+    spectrum.set_normalization(on=on)
+    assert resource.written == [
+        ":CALCulate:NTData?",
+        f":CALCulate:NTData {'ON' if on else 'OFF'}",
+        *CHECKED,
+        *SWEPT,
+    ]
+    assert resource.trace_normalized is on
+    unit = AmplitudeUnit.DB if on else AmplitudeUnit.DBM
+    assert spectrum.read_marker(frequency_hz=150e6).unit is unit
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_normalization_already_so_sends_nothing_and_takes_no_sweep(on: bool) -> None:
+    spectrum, resource = analyzer()
+    resource.answers[":CALCulate:NTData?"] = "1" if on else "0"
+    spectrum.set_normalization(on=on)
+    assert resource.written == [":CALCulate:NTData?"]
+
+
+def test_a_sweep_that_fails_after_normalization_raises() -> None:
+    spectrum, resource = analyzer()
+    resource.refused.add(":INITiate:IMMediate")
+    with pytest.raises(ScpiError, match="sweep failed"):
+        spectrum.set_normalization(on=True)
 
 
 @pytest.mark.parametrize(
@@ -944,17 +988,19 @@ def test_a_normalized_reference_out_of_range_sends_nothing(
                 ":DISPlay:WINDow:TRACe:Y:NRPosition 50",
                 ":DISPlay:WINDow:TRACe:Y:NRLevel 5.0",
                 ":CALCulate:NTData ON",
+                ":INITiate:CONTinuous OFF",
+                ":INITiate:IMMediate",
             ],
         ),
-        (("normalize", "off"), [":CALCulate:NTData OFF"]),
+        # Off already: nothing to change.
+        (("normalize", "off"), []),
     ],
 )
 def test_cli_tracking_generator_and_normalization_verbs(
     monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...], commands: list[str]
 ) -> None:
     written = cli(monkeypatch, *argv).written
-    asked = {"*ESR?", "*CLS", "*IDN?", "*OPC?"}
-    assert [sent for sent in written if sent not in asked] == commands
+    assert [sent for sent in written if sent[0] != "*" and sent[-1] != "?"] == commands
 
 
 @pytest.mark.parametrize(
