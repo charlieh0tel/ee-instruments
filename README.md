@@ -989,16 +989,21 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     time with whether each is coupled, the preamplifier, single or
     continuous sweep and its count, the detector, the trace mode, the
     averaging, the scale and the unit, read back); `preset` (`*RST`);
-    `preamp on|off`, the internal preamplifier, 20 dB: the reference
-    level and the attenuation are left to the analyzer
+    `preamp on|off`, the internal preamplifier, 20 dB: turned on, the
+    analyzer lowers a reference level above the attenuation less 40 dB,
+    or raises a coupled attenuation, with no error
   - the tracking generator's and the normalization's verbs above: its
     level -20 to 0 dBm, from -40 on the SSA3075X Plus; `normalize`'s
     `--reference-position` is a whole percent:
     `uv run siglent_ssa3000x tracking-generator on --level -20`
-  - the core verbs above, by trace 1 and marker 1; `sweep` leaves the analyzer
+  - the core verbs above, by trace 1 and marker 1; `sweep` refuses a
+    reference level above the attenuation less 20 dB, or less 40 with the
+    preamplifier on (the attenuation left out, the model's most), which
+    the analyzer would lower with no error, and leaves the analyzer
     in single sweep, and the preamplifier, trace mode and averaging as
     they are; `marker --noise` takes a sweep of its own, with the noise
-    marker on, and sets the detector back after:
+    marker on, and sets the detector back after; one reading is of one
+    sweep, and ten in a row scattered by 10 to 18 dB:
     `uv run siglent_ssa3000x sweep --center 100M --span 1M --rbw 10k`,
     then `uv run siglent_ssa3000x trace trace.csv`
   - no screenshot: the guide has no command that reads the screen

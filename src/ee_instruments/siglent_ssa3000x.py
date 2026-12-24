@@ -54,15 +54,23 @@ and the averaging are left as they are; `status()` reads them.
 `set_preamplifier()` turns the internal preamplifier on or off
 (`:POWer:GAIN`, p. 31; off after a preset): 20 dB, nominal, in the input's
 path (data sheet, p. 9; user manual, 2.1.3.3, p. 23).  The highest
-reference level is tied to it: Ref <= ATT - PA - 20 dBm, PA the
-preamplifier's value (user manual, 2.1.3.1, p. 22), so with it on and no
-attenuation the highest is -40 dBm; and a coupled attenuation follows the
-preamplifier and the reference level (2.1.3.2).  Neither says what the
-analyzer does with a reference level or an attenuation that no longer
-fits once it is turned on, and nothing is checked here or read back.  The
-data sheet gives the measurement range, the maximum average power
-(30 dBm) and the damage level (33 dBm) with the preamplifier off (p. 9),
-and none with it on.
+reference level is tied to it and to the attenuation: Ref <= ATT - PA -
+20 dBm, PA the preamplifier's 20 dB (user manual, 2.1.3.1, p. 22).  An
+SSA3021X Plus held to exactly that, and set a higher level asked for to
+the highest, with no error: at 0 dB of attenuation, -20 dBm, and -40 with
+the preamplifier on.  So `set_sweep()` reads the preamplifier and refuses
+a reference level above the highest at the attenuation asked for, or, the
+attenuation left coupled, at the model's most (`check_reference_level()`);
+`check_sweep()`, with nothing to read, refuses what is too high with the
+preamplifier off.
+
+Turning the preamplifier on is not refused, and changes what no longer
+fits, with no error: with the attenuation set, the analyzer lowered the
+reference level (at 0 dB, -20 dBm became -40); with it coupled, it raised
+the attenuation (20 to 40 dB at a reference level of 0 dBm) and kept the
+level, and turning it off put the attenuation back.  The data sheet gives
+the measurement range, the maximum average power (30 dBm) and the damage
+level (33 dBm) with the preamplifier off (p. 9), and none with it on.
 
 `take_sweep()` turns continuous sweep off (`:INITiate:CONTinuous OFF`,
 p. 38), starts a sweep (`:INITiate:IMMediate`, p. 37) and waits for it by
@@ -102,6 +110,10 @@ reading right after turning it on was of the trace taken before; so the
 detector is read first and set again after, and the reading is of a sweep
 taken with the function on.  Unlike the 8560E's, then, it is not of the
 trace the last sweep left, and the analyzer is left in single sweep.
+One reading is of one sweep, and scatters as one trace point of noise
+does: ten in a row at 100 MHz, the bandwidths coupled, lay from -140.7 to
+-158.3 dBm/Hz with the preamplifier off and from -161.2 to -170.9 with it
+on.  Nothing here averages them.
 
 Amplitudes are taken to be in the unit `:UNIT:POWer?` answers, though the
 guide gives dBm for each answer; with normalization on
@@ -144,9 +156,7 @@ front panel.
 # What the documents leave open
 
 - The reference level: -100 to 30 dBm (guide, p. 30), -200 to 30, and 20
-  on the SSA3015X Plus (data sheet, p. 9).  The highest also depends on
-  the attenuation and the preamplifier (user manual, 2.1.3.1, p. 22:
-  Ref <= ATT - PA - 20 dBm), which is left to the analyzer.
+  on the SSA3015X Plus (data sheet, p. 9).
 - The attenuation: 0 to 51 dB (guide, p. 30), 0 to 50, and 30 on the
   SSA3015X Plus (data sheet, p. 9), 0 to 31 (user manual, p. 23).
 - The video bandwidth: to 1 MHz (guide, p. 41), to 3 MHz, and 10 MHz on
@@ -579,6 +589,14 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
     NORMALIZED_REFERENCE_POSITION_RANGE = (0.0, 100.0)
     NORMALIZED_REFERENCE_POSITION_UNIT = "percent"
 
+    # The highest reference level over the attenuation, dB, with the
+    # preamplifier off, and the preamplifier's gain, which lowers it
+    # (user manual, 2.1.3.1, p. 22: Ref <= ATT - PA - 20 dBm).  An
+    # SSA3021X Plus set a higher level asked for to this one, with no
+    # error.
+    MAX_REFERENCE_OVER_ATTENUATION_DB = -20.0
+    PREAMPLIFIER_DB = 20.0
+
     # The model field of the *IDN? answer; None until opened.
     model: str | None = None
 
@@ -612,6 +630,50 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
         self.TRACKING_GENERATOR_LEVEL_RANGE_DBM = (
             limits.tracking_generator_level_range_dBm
         )
+
+    def max_reference_level_dBm(
+        self, attenuation_dB: int | None, *, preamplifier: bool
+    ) -> float:
+        """The highest reference level at an attenuation, or for None at
+        the model's most, which a coupled attenuation can reach."""
+        if attenuation_dB is None:
+            attenuation_dB = max(self.ATTENUATIONS_DB)
+        gain_dB = self.PREAMPLIFIER_DB if preamplifier else 0.0
+        return attenuation_dB + self.MAX_REFERENCE_OVER_ATTENUATION_DB - gain_dB
+
+    def check_reference_level(self, sweep: Sweep, *, preamplifier: bool) -> None:
+        """Raises ValueError for a reference level above what the sweep's
+        attenuation, or with none the model's most, and the preamplifier
+        allow, which the analyzer would take and lower."""
+        highest = self.max_reference_level_dBm(
+            sweep.attenuation_dB, preamplifier=preamplifier
+        )
+        if sweep.reference_level_dBm > highest:
+            attenuation = (
+                "the most attenuation"
+                if sweep.attenuation_dB is None
+                else f"{sweep.attenuation_dB} dB of attenuation"
+            )
+            raise ValueError(
+                f"reference level {sweep.reference_level_dBm:g} dBm above"
+                f" {highest:g}, the highest at {attenuation} with the"
+                f" preamplifier {on_off(preamplifier).lower()}"
+            )
+
+    def check_sweep(self, sweep: Sweep) -> None:
+        """As `SpectrumAnalyzer.check_sweep()`, and raises ValueError for a
+        reference level above what the attenuation allows with the
+        preamplifier off, the most it ever allows."""
+        super().check_sweep(sweep)
+        self.check_reference_level(sweep, preamplifier=False)
+
+    def set_sweep(self, sweep: Sweep) -> None:
+        """As `SpectrumAnalyzer.set_sweep()`; the preamplifier is read
+        first, and a reference level above what the attenuation allows
+        with it as it is raises ValueError, before anything is set."""
+        self.check_sweep(sweep)
+        self.check_reference_level(sweep, preamplifier=self.get(PREAMPLIFIER))
+        self._set_sweep(sweep)
 
     def errors(self) -> list[str]:
         """The error bits set in the standard event status register, which
@@ -711,8 +773,9 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
         )
 
     def set_preamplifier(self, *, on: bool) -> None:
-        """The internal preamplifier on or off.  The reference level and
-        the attenuation it leaves to the analyzer."""
+        """The internal preamplifier on or off.  Turned on, the analyzer
+        lowers a reference level the attenuation set no longer allows, or
+        raises a coupled attenuation, with no error."""
         self.set(PREAMPLIFIER.command(on))
 
     def take_sweep(self, *, timeout_s: float | None = None) -> None:
@@ -937,7 +1000,12 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_status)
     verb = verbs.add_parser("preset", help="the factory's settings (*RST)")
     verb.set_defaults(act=_preset)
-    verb = verbs.add_parser("preamp", help="turn the internal preamplifier on or off")
+    verb = verbs.add_parser(
+        "preamp",
+        help="turn the internal preamplifier on or off; on, the analyzer lowers"
+        " a reference level above the attenuation less 40 dB, or raises a"
+        " coupled attenuation, with no error",
+    )
     verb.add_argument("state", choices=cli.ON_OFF)
     verb.set_defaults(act=_preamp)
     spectrum_analyzer_cli.add_verbs(verbs, SiglentSSA3000X)
