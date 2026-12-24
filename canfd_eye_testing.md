@@ -112,10 +112,10 @@ sample points make it worse.
 Measure the bus and set the window from it, with the mask test off:
 
 ```sh
-uv run canfd_trigger_check segments 1M 2M --trigger sof --scope $R -o runs
+uv run canfd_trigger_check segments 1M 2M --trigger sof --resource $R -o runs
 uv run canfd_trigger_check suggest runs/trig-sof-....npz --auto
 uv run canfd_trigger_check segments 1M 2M --trigger glitch \
-    --window LO-HI --level L --scope $R -o runs
+    --window LO-HI --level L --resource $R -o runs
 uv run canfd_eye_test 1M 2M --sp-min 70 --sp-max 80 --dsp 75 \
     --window LO-HI --level L --resource $R --collect 60
 ```

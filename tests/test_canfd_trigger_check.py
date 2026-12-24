@@ -495,9 +495,30 @@ def test_segments_refuses_a_trigger_before_opening_the_scope(
 
     monkeypatch.setattr("pyvisa.ResourceManager", opened)
     _, _, args = capture_scope(trigger="sof", sp=20.0, polarity="L-H", window=None)
-    args.sp_min, args.sp_max, args.scope = 70.0, 80.0, "TCPIP::scope::5025::SOCKET"
+    args.sp_min, args.sp_max = 70.0, 80.0
+    args.resource = "TCPIP::scope::5025::SOCKET"
     assert canfd_trigger_check.segments(args) == 2
     assert "sample point 20 % not in 30..90 %" in capsys.readouterr().err
+
+
+def test_segments_takes_the_scope_by_resource_and_needs_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    given: list[str] = []
+
+    def segments(args: argparse.Namespace) -> int:
+        given.append(args.resource)
+        return 0
+
+    monkeypatch.setattr(canfd_trigger_check, "segments", segments)
+    argv = ["canfd_trigger_check", "segments", "1M", "2M"]
+    monkeypatch.setattr("sys.argv", [*argv, "--resource", "scope"])
+    assert canfd_trigger_check.main() == 0
+    assert given == ["scope"]
+    monkeypatch.setattr("sys.argv", argv)
+    with pytest.raises(SystemExit):
+        canfd_trigger_check.main()
+    assert "--resource" in capsys.readouterr().err
 
 
 # A capture's metadata, as segments() saves it.
