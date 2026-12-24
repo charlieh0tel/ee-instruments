@@ -66,7 +66,7 @@ running eye test is turned off over SCPI. So:
    edge shortens every recessive pulse, which can push BRS out of the window
    and 1 us bits into it. Then the eye test overlays the wrong bits and
    reports failures that aren't in the signal. With the mask test off:
-   - Measure: `uv run canfd_trigger_check segments 1M 2M --trigger sof --segments 500 --scope RESOURCE -o <outdir>`.
+   - Measure: `uv run canfd_trigger_check segments 1M 2M --trigger sof --segments 500 --resource RESOURCE -o <outdir>`.
      It prints each ID's BRS width; keep the `.npz` path.
    - Choose: `uv run canfd_trigger_check suggest <npz> --auto`. It
      measures each ID's dominant level, tries trigger levels from 0.7 V up
@@ -74,7 +74,7 @@ running eye test is turned off over SCPI. So:
      the lowest level with a safe window. If it finds none, stop: say so,
      with the BRS widths, dominant levels and nearest other pulses it
      printed.
-   - Check: `uv run canfd_trigger_check segments 1M 2M --trigger glitch --window LO-HI --level L --segments 500 --scope RESOURCE -o <outdir>`.
+   - Check: `uv run canfd_trigger_check segments 1M 2M --trigger glitch --window LO-HI --level L --segments 500 --resource RESOURCE -o <outdir>`.
      It must report 0 wrong. Ambiguous segments (frame start outside the
      record) are allowed but go in the report. Any wrong trigger: stop and
      report it; don't run the eye test.
