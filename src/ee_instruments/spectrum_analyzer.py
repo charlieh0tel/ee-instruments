@@ -7,6 +7,19 @@ made, frequencies that are no sweep; a model gives its limits as class data,
 checked before anything is sent.  `take_sweep()` takes one sweep and waits for
 it, with a bound; `find_peak()`, `read_marker()`, `read_noise_marker()` and
 `trace()` read what that sweep left.
+
+A tracking generator, a source that follows the sweep, is a part some
+analyzers have and some of a model lack (an option).
+`has_tracking_generator()` says whether this one has it: by default not.
+`set_tracking_generator()` turns its output on or off,
+`set_tracking_generator_level()` sets its level, checked against the model's
+`TRACKING_GENERATOR_LEVEL_RANGE_DBM` before anything is sent, and
+`tracking_generator()` reads its state; each raises `NoTrackingGenerator` on
+an analyzer without one.  Neither setter does the other's work: a caller
+that wants no more than a level at the output sets the level first, then
+turns the output on, and may turn it off at any time.  A model with one
+gives the range and `has_tracking_generator()`, `_set_tracking_generator()`,
+`_set_tracking_generator_level()` and `_tracking_generator()`.
 """
 
 from abc import ABC, abstractmethod
@@ -152,6 +165,20 @@ class Trace:
         return tuple(self.start_hz + i * step for i in range(len(self.amplitudes)))
 
 
+@dataclass(frozen=True, kw_only=True)
+class TrackingGeneratorState:
+    """The tracking generator as the analyzer has it."""
+
+    # Whether its output is on; None where the analyzer has no query for
+    # it.
+    on: bool | None
+    level_dBm: float
+
+
+class NoTrackingGenerator(RuntimeError):
+    """The analyzer has no tracking generator."""
+
+
 class SpectrumAnalyzer(ABC):
     """A swept analyzer of one input."""
 
@@ -172,6 +199,9 @@ class SpectrumAnalyzer(ABC):
     # span.
     SWEEP_TIME_RANGE_S: ClassVar[tuple[float, float]]
     ZERO_SPAN_SWEEP_TIME_RANGE_S: ClassVar[tuple[float, float]]
+    # Lowest and highest level of the tracking generator, dBm; None for a
+    # model that never has one.
+    TRACKING_GENERATOR_LEVEL_RANGE_DBM: ClassVar[tuple[float, float] | None] = None
 
     def __enter__(self) -> Self:
         return self.open()
@@ -270,3 +300,53 @@ class SpectrumAnalyzer(ABC):
         sent."""
         self.check_sweep(sweep)
         self._set_sweep(sweep)
+
+    def has_tracking_generator(self) -> bool:
+        """Whether this analyzer has a tracking generator, which may be
+        asked of it; by default it has none."""
+        return False
+
+    def _set_tracking_generator(self, on: bool) -> None:
+        raise NotImplementedError
+
+    def _set_tracking_generator_level(self, level_dBm: float) -> None:
+        raise NotImplementedError
+
+    def _tracking_generator(self) -> TrackingGeneratorState:
+        raise NotImplementedError
+
+    def require_tracking_generator(self) -> None:
+        """Raises NoTrackingGenerator on an analyzer without one."""
+        if not self.has_tracking_generator():
+            raise NoTrackingGenerator("the analyzer has no tracking generator")
+
+    @classmethod
+    def check_tracking_generator_level(cls, level_dBm: float) -> None:
+        """Raises NoTrackingGenerator for a model that never has a tracking
+        generator, ValueError for a level outside the model's range.
+        Nothing is sent."""
+        limits = cls.TRACKING_GENERATOR_LEVEL_RANGE_DBM
+        if limits is None:
+            raise NoTrackingGenerator(f"{cls.__name__} has no tracking generator")
+        check_range("tracking generator level", level_dBm, limits, unit="dBm")
+
+    def set_tracking_generator(self, *, on: bool) -> None:
+        """Turn the tracking generator's output on or off, at the level it
+        has.  Raises NoTrackingGenerator on an analyzer without one,
+        before anything is set."""
+        self.require_tracking_generator()
+        self._set_tracking_generator(on)
+
+    def set_tracking_generator_level(self, *, level_dBm: float) -> None:
+        """Set the tracking generator's level; its output stays on or off.
+        Raises ValueError outside the model's range and NoTrackingGenerator
+        on an analyzer without one, before anything is set."""
+        self.check_tracking_generator_level(level_dBm)
+        self.require_tracking_generator()
+        self._set_tracking_generator_level(level_dBm)
+
+    def tracking_generator(self) -> TrackingGeneratorState:
+        """The tracking generator as the analyzer has it.  Raises
+        NoTrackingGenerator on an analyzer without one."""
+        self.require_tracking_generator()
+        return self._tracking_generator()
