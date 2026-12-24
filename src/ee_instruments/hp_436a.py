@@ -24,7 +24,7 @@ import re
 import time
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Self
+from typing import ClassVar, Self
 
 from ee_instruments import power_meter
 from ee_instruments.power_meter import NoReading
@@ -218,6 +218,8 @@ def _check_time(deadline: float) -> None:
 
 
 class HP436A(Connection):
+    REFERENCE_ADJUSTMENT: ClassVar[str] = "CAL ADJ"
+
     def open(self) -> Self:
         super().open()
         self.clear()

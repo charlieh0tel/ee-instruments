@@ -3,7 +3,7 @@
 
 from typing import ClassVar, Self
 
-from ee_instruments.hp_436a import CalFactor, Code, Mode, Range
+from ee_instruments.hp_436a import HP436A, CalFactor, Code, Mode, Range
 
 
 class FakeMeter:
@@ -11,6 +11,7 @@ class FakeMeter:
     it.  Each settled reading is the next of `readings`, dBm or the error
     it raises; a subclass sets its own `readings` and `settings`."""
 
+    REFERENCE_ADJUSTMENT: ClassVar[str] = HP436A.REFERENCE_ADJUSTMENT
     readings: ClassVar[list[float | Exception]] = []
     # The range, mode and cal factor set, in order, by every instance.
     settings: ClassVar[list[Code]] = []

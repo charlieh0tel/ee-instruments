@@ -52,20 +52,27 @@ def test_a_pad_lowers_the_reading() -> None:
 
 def test_an_unknown_ref_cf_has_no_expected_reading() -> None:
     assert expected_reference_dBm(sensor()) is None
-    warning = reference_warning(-0.04, None, REFERENCE_TOLERANCE_DB)
+    warning = reference_warning(
+        -0.04, None, REFERENCE_TOLERANCE_DB, adjustment="CAL ADJ"
+    )
     assert warning is not None
     assert "not known" in warning
 
 
 def test_a_reading_within_tolerance_passes() -> None:
     tolerance = REFERENCE_TOLERANCE_DB
-    assert reference_warning(-0.04 + tolerance / 2, -0.04, tolerance) is None
+    warning = reference_warning(
+        -0.04 + tolerance / 2, -0.04, tolerance, adjustment="CAL ADJ"
+    )
+    assert warning is None
 
 
 def test_a_reading_outside_tolerance_warns() -> None:
-    warning = reference_warning(0.10, -0.04, REFERENCE_TOLERANCE_DB)
+    warning = reference_warning(
+        0.10, -0.04, REFERENCE_TOLERANCE_DB, adjustment="CAL ADJ"
+    )
     assert warning is not None
-    assert "CAL ADJ" in warning
+    assert "check CAL ADJ" in warning
 
 
 def test_a_pad_widens_the_tolerance_by_its_own() -> None:

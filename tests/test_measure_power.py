@@ -4,6 +4,8 @@ from typing import ClassVar
 import pytest
 import pyvisa
 from fake_hp_436a import FakeMeter
+from fake_hp_e4418b import FakeE4418B
+from fake_scpi import FakeManager
 
 from ee_instruments import hp_436a, measure_power
 from ee_instruments.check_sensors import check_path
@@ -15,6 +17,7 @@ from ee_instruments.hp_436a import (
     Range,
     Status,
 )
+from ee_instruments.power_meter import CorrectionOn
 
 # The commands' instruments are at the example settings' resources.
 pytestmark = pytest.mark.usefixtures("site_settings")
@@ -182,3 +185,44 @@ def test_a_point_the_check_file_lacks_is_warned_about_and_refused_by_strict(
     assert (
         measure_power.main(["--sensor", str(copied), "--mhz", "3000", "--strict"]) == 0
     )
+
+
+def e4418b(monkeypatch: pytest.MonkeyPatch, *readings: str) -> FakeE4418B:
+    """The E4418B of the settings, in place of every VISA resource."""
+    resource = FakeE4418B(*readings)
+    manager = FakeManager(resource)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
+    return resource
+
+
+def test_an_e4418b_is_read_and_corrected_as_the_436a_is(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    e4418b(monkeypatch, "-10.0", "-10.0")
+    assert measure("8482A_SN2652A12432", 1500, "--meter-model", "hpe4418b") == 0
+    assert "1500 MHz: -9.85 dBm (read -10.00)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("query", "answer", "said"),
+    [
+        ("SENS1:CORR:CSET1:STAT?", "1", "a sensor calibration table is on"),
+        ("SENS1:CORR:CFAC?", "98", "the cal factor is 98%"),
+    ],
+)
+def test_an_e4418b_that_corrects_its_readings_is_refused_and_left_alone(
+    monkeypatch: pytest.MonkeyPatch, query: str, answer: str, said: str
+) -> None:
+    resource = e4418b(monkeypatch)
+    resource.answers[query] = answer
+    with pytest.raises(CorrectionOn, match=said):
+        measure("8482A_SN2652A12432", 1500, "--meter-model", "hpe4418b", "--zero")
+    assert {m for m in resource.written if not m.endswith("?")} == {"*CLS"}
+
+
+def test_an_e4418b_s_reading_that_is_not_valid_is_reported_and_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    e4418b(monkeypatch, "9.91E37")
+    assert measure("8482A_SN2652A12432", 1000, "--meter-model", "hpe4418b") == 1
+    assert "not a valid measurement" in capsys.readouterr().err

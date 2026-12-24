@@ -22,10 +22,11 @@ word plus `round(slope * e / 1000)` (Python's `round()`, half to even),
 clamped to 0 to 4095 (`corrected_dac()`, which logs a clamp).
 
 `measure()`: a signal generator into a power splitter, one arm to a power
-sensor on a 436A, the other to the analyzer's input.  It checks the
+sensor on a power meter, the other to the analyzer's input.  It checks the
 generator, the level against it and the sensor's maximum, and the sweeps
-first; presets the analyzer and the generator, whose output the preset
-turns off; zeroes the meter; turns the
+first, and the meter, which it refuses if it corrects its readings
+(`PowerMeter.check_uncorrected()`); presets the analyzer and the
+generator, whose output the preset turns off; zeroes the meter; turns the
 output on at the generator's level; then at each frequency sets the
 generator, waits `SETTLE_S`, sweeps `SPAN_HZ` about it with 10 dB of
 attenuation, a `RESOLUTION_BANDWIDTH_HZ` resolution bandwidth, the log
@@ -55,9 +56,10 @@ and the checksum differ.
 The splitter's table is made from two passes of `measure_arm()`, the
 same sensor on the meter's arm and then on the end of the analyzer's arm
 (its pad and cable with it), the other arm terminated: the generator
-checked (`check_generator()`), preset, the meter zeroed, the output on at
-the level, then at each of `FREQUENCIES_HZ` the meter read and corrected
-by the sensor's cal factor.  No analyzer is used.  `arm_csv()` writes a
+checked (`check_generator()`), then the meter as above, the generator
+preset, the meter zeroed, the output on at the level, then at each of
+`FREQUENCIES_HZ` the meter read and corrected by the sensor's cal factor.
+No analyzer is used.  `arm_csv()` writes a
 pass and `parse_arm()` reads it; `arm_ratios()` is the analyzer's arm
 less the meter's at each frequency, and refuses passes not at the same
 frequencies; `splitter_csv()` writes what `parse_splitter()` reads.
@@ -558,13 +560,11 @@ def sweep(*, frequency_hz: float, reference_level_dBm: float) -> Sweep:
 
 @contextlib.contextmanager
 def _source(generator: SignalGenerator, meter: PowerMeter) -> Iterator[None]:
-    """The meter checked to correct nothing itself, the generator preset
-    (output off, no modulation), the meter zeroed, then the first of
-    FREQUENCIES_HZ set, for a block that turns the output on (`_start()`);
-    the output is off after it, whatever happens.
+    """The generator preset (output off, no modulation), the meter zeroed,
+    then the first of FREQUENCIES_HZ set, for a block that turns the
+    output on (`_start()`); the output is off after it, whatever happens.
     No level is set here: on a generator whose level turns the output on
     (hp_8662a) that would be the output on."""
-    meter.check_uncorrected()
     generator.system_preset()
     meter.zero_meter()
     try:
@@ -601,7 +601,9 @@ def measure(
     the output is on, then read the meter and the analyzer at each of
     FREQUENCIES_HZ; `report` takes each reading as it is made.  The
     generator's output is off after.  Raises ValueError, before anything is
-    sent, for what `check()` refuses, and for a peak above the reference
+    sent, for what `check()` refuses, CorrectionOn, before the analyzer and
+    the generator are sent anything, for a meter that corrects its
+    readings, and ValueError for a peak above the reference
     level, not above the bottom of the display or not in dBm."""
     check(
         analyzer,
@@ -610,6 +612,7 @@ def measure(
         power_dBm=power_dBm,
         reference_level_dBm=reference_level_dBm,
     )
+    meter.check_uncorrected()
     analyzer.preset()
     readings = []
     with _source(generator, meter):
@@ -667,8 +670,10 @@ def measure_arm(
     FREQUENCIES_HZ, corrected by the sensor's cal factor; `report` takes
     each reading as it is made.  The generator's output is off after.
     Raises ValueError, before anything is sent, for what
-    `check_generator()` refuses."""
+    `check_generator()` refuses, and CorrectionOn, before the generator is
+    sent anything, for a meter that corrects its readings."""
     check_generator(generator, sensor=sensor, power_dBm=power_dBm)
+    meter.check_uncorrected()
     readings = []
     with _source(generator, meter):
         _start(generator, power_dBm=power_dBm)

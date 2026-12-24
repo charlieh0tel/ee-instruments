@@ -1,5 +1,5 @@
-"""An RF power sensor: its file in rf_sensors/sensors/, and correcting a 436A
-reading.
+"""An RF power sensor: its file in rf_sensors/sensors/, and correcting a power
+meter's reading.
 
 A sensor file holds the sensor's identity, range, the levels a calibration
 run measures at, and its label's data: REF CF, the pad between POWER REF and
@@ -19,7 +19,7 @@ from ee_instruments.units import HZ_PER_MHZ
 # Sensor and generator files, and the calibration runs.
 RF_SENSORS = Path(__file__).resolve().parents[2] / "rf_sensors"
 PERCENT = 100.0
-# The 436A's POWER REF output: 1 mW at 50 MHz.
+# The meters' POWER REF output: 1 mW at 50 MHz.
 POWER_REF_DBM = 0.0
 # A POWER REF reading further than this from the expected one is warned about.
 REFERENCE_TOLERANCE_DB = 0.05
@@ -177,8 +177,9 @@ def check_power(sensor_info: SensorInfo, power_dBm: float, what: str) -> None:
 
 def expected_reference_dBm(sensor_info: SensorInfo) -> float | None:
     """What the meter reads on POWER REF, with its cal factor at 100%, after
-    CAL ADJ was set with the dial at the label's REF CF; None if the REF CF
-    is not known."""
+    a 436A's CAL ADJ was set with the dial at the label's REF CF, or an
+    E4418B was calibrated with that reference cal factor; None if the REF
+    CF is not known."""
     if sensor_info.ref_cf_percent is None:
         return None
     return (
@@ -196,15 +197,20 @@ def reference_tolerance_dB(sensor_info: SensorInfo) -> float:
 
 
 def reference_warning(
-    reading_dBm: float, expected_dBm: float | None, tolerance_dB: float
+    reading_dBm: float,
+    expected_dBm: float | None,
+    tolerance_dB: float,
+    *,
+    adjustment: str,
 ) -> str | None:
-    """Why the POWER REF reading suggests CAL ADJ is off, or None."""
+    """Why the POWER REF reading suggests that `adjustment`, the meter's
+    PowerMeter.REFERENCE_ADJUSTMENT, is off, or None."""
     if expected_dBm is None:
         return "REF CF not known; POWER REF reading recorded but not checked"
     if abs(reading_dBm - expected_dBm) > tolerance_dB:
         return (
             f"POWER REF read {reading_dBm:.2f} dBm, expected {expected_dBm:.2f} dBm:"
-            " check CAL ADJ"
+            f" check {adjustment}"
         )
     return None
 
