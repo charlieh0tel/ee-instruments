@@ -1132,9 +1132,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   436A is set to before each reading, wherever its dial is, and an E4418B
   meanwhile, a sensor table on or not, its own put back after, on an error
   or Ctrl-C too.  A crash or a lost bus can leave it at 100%, which
-  `hp_e4418b table-use off` and then `on` puts right with a table on.  An E4418B with an
-  offset or a duty cycle on is refused.  It warns of a cal factor that is
-  suspect, not fully legible or without a verdict in the sensor's check
+  `hp_e4418b table-use on` puts right with a table on.  An E4418B with
+  an offset or a duty cycle on is refused.  It warns of a cal factor that
+  is suspect, not fully legible or without a verdict in the sensor's check
   file (`--strict` refuses it) and of a reading outside the sensor's range, and exits 1
   if the meter marks a reading not valid:
   `uv run measure_power --sensor rf_sensors/sensors/<file>.toml --mhz 50`

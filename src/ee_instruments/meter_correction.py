@@ -16,8 +16,7 @@ A 436A needs none of this: its driver has it read at 100%, whatever its dial
 is at, before each reading.
 
 Killed, or with the power or the bus lost, it leaves the meter at 100%.
-With a table on, `hp_e4418b table-use off` and then `on` takes the table's
-again.
+With a table on, `hp_e4418b table-use on` takes the table's again.
 """
 
 import sys
