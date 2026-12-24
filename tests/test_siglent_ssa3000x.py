@@ -56,7 +56,12 @@ MARKER_SETUP = [
 # What the marker's place is read by before it is placed.
 MARKER_SPAN = [":FREQuency:STOP?", ":FREQuency:STARt?"]
 MARKER_X = ":CALCulate:MARKer1:X"
-MARKER_READ = [":CALCulate:MARKer1:X?", ":CALCulate:MARKer1:Y?", ":UNIT:POWer?"]
+MARKER_READ = [
+    ":CALCulate:MARKer1:X?",
+    ":CALCulate:MARKer1:Y?",
+    ":UNIT:POWer?",
+    ":CALCulate:NTData?",
+]
 # 100 MHz, 1 MHz wide, everything else left to the analyzer.
 SWEEP: dict[str, Any] = {
     "frequency": CenterSpan(center_hz=100e6, span_hz=1e6),
@@ -803,6 +808,22 @@ def test_nothing_is_sent_that_the_guide_does_not_give() -> None:
         ":TRACe:DATA",
         ":UNIT:POWer",
     }
+
+
+def test_a_normalized_trace_and_marker_are_in_dB() -> None:
+    spectrum, resource = analyzer()
+    resource.answers[":CALCulate:NTData?"] = "1"
+    assert spectrum.find_peak().unit is AmplitudeUnit.DB
+    assert spectrum.read_marker(frequency_hz=150e6).unit is AmplitudeUnit.DB
+    assert spectrum.trace().unit is AmplitudeUnit.DB
+    # The reference level stays in the amplitude unit.
+    assert spectrum.sweep().unit is AmplitudeUnit.DBM
+
+
+def test_a_model_not_in_the_table_is_not_asked_whether_it_normalizes() -> None:
+    spectrum, resource = analyzer("Siglent Technologies,SVA1032X,SVA0000,3.2")
+    assert spectrum.find_peak().unit is AmplitudeUnit.DBM
+    assert ":CALCulate:NTData?" not in resource.written
 
 
 def test_the_tracking_generator_is_set_and_read() -> None:

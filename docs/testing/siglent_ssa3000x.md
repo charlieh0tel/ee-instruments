@@ -54,7 +54,8 @@ Tried on an SSA3021X Plus (firmware 3.2.2.6.3R16) over VXI-11
   back after.
 
 - The tracking generator's setters, its offset, `store-thru` and
-  `normalize`, and their lines of `status`.
+  `normalize`, and their lines of `status`; that `marker`, `peak` and
+  `trace` give dB with normalization on.
 - `sweep` with `--attenuation`, `--rbw`, `--vbw` or `--sweep-time`;
   `trace` to a file; the socket, beyond the identity.
 - What the driver refuses: tested with fakes only.

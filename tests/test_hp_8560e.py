@@ -10,7 +10,7 @@ import pyvisa
 from fake_hp_8560e import RESOURCE, UNRECOGNIZED, Fake8560E, analyzer
 from fake_scpi import FakeManager
 
-from ee_instruments import hp_8560e
+from ee_instruments import hp_8560e, phase_noise
 from ee_instruments.hp_8560e import (
     ATTENUATION_DB,
     CALIBRATION_QUERIES,
@@ -406,6 +406,8 @@ def test_peak_searches_then_reads_the_marker() -> None:
         "MKF?;",
         "MKA?;",
         "AUNITS?;",
+        "ID?;",
+        "NORMLIZE?;",
     ]
 
 
@@ -422,6 +424,8 @@ def test_read_marker_places_it_then_reads_it() -> None:
         "MKF?;",
         "MKA?;",
         "AUNITS?;",
+        "ID?;",
+        "NORMLIZE?;",
     ]
 
 
@@ -439,6 +443,8 @@ def test_read_noise_marker_turns_it_on_reads_it_and_turns_it_off() -> None:
         "MKF?;",
         "MKA?;",
         "AUNITS?;",
+        "ID?;",
+        "NORMLIZE?;",
         "MKNOISE OFF;",
         *CHECKED,
     ]
@@ -484,6 +490,8 @@ def test_trace_is_read_in_the_amplitude_unit_with_its_frequencies() -> None:
         "FB?;",
         "TRA?;",
         "AUNITS?;",
+        "ID?;",
+        "NORMLIZE?;",
     ]
     assert trace.unit is AmplitudeUnit.DBM
     assert trace.amplitudes == pytest.approx(points)
@@ -655,6 +663,7 @@ def cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> Fake8560E:
             "FA?": "2.995E8",
             "FB?": "3.005E8",
             "TRA?": ",".join(["-50.00"] * 601),
+            "NORMLIZE?": "0",
         }
     )
     monkeypatch.setattr(
@@ -2510,6 +2519,59 @@ def test_cli_tracking_generator_refuses_a_level_before_opening(
     with pytest.raises(ValueError, match="tracking generator level 3.0 dBm"):
         hp_8560e.main(["tracking-generator", "on", "--level", "3"])
     assert manager.opened == []
+
+
+def test_a_normalized_trace_and_marker_are_in_dB() -> None:
+    spectrum, resource = analyzer()
+    resource.answers.update(
+        {
+            "MKF?": "300000000",
+            "MKA?": "0.0",
+            "AUNITS?": "DBM",
+            "FA?": "2.995E8",
+            "FB?": "3.005E8",
+            "TRA?": ",".join(["0.00"] * 601),
+            "NORMLIZE?": "1",
+        }
+    )
+    assert spectrum.find_peak().unit is AmplitudeUnit.DB
+    assert spectrum.read_marker(frequency_hz=300e6).unit is AmplitudeUnit.DB
+    assert spectrum.trace().unit is AmplitudeUnit.DB
+    # Option 002 is looked for once.
+    assert resource.written.count("ID?;") == 2
+    resource.answers["NORMLIZE?"] = "0"
+    assert spectrum.find_peak().unit is AmplitudeUnit.DBM
+
+
+def test_normalization_is_not_asked_without_option_002() -> None:
+    resource = Fake8560E()
+    resource.idn = NO_OPTION_002
+    resource.answers.update({"MKF?": "300000000", "MKA?": "-10.0", "AUNITS?": "DBM"})
+    resource.silent.add("NORMLIZE?")
+    spectrum = HP8560E(FakeManager(resource), RESOURCE).open()
+    assert spectrum.find_peak().unit is AmplitudeUnit.DBM
+    assert spectrum.find_peak().unit is AmplitudeUnit.DBM
+    assert "NORMLIZE?;" not in resource.written
+    assert resource.written.count("ID?;") == 2
+
+
+def test_a_normalized_band_is_refused_by_the_mixer_level_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """phase_noise.check_band() takes only a trace in dBm."""
+    spectrum, resource = analyzer()
+    monkeypatch.setattr(phase_noise, "take", lambda analyzer, sweep: None)
+    resource.answers.update(
+        {
+            "AUNITS?": "DBM",
+            "FA?": "0",
+            "FB?": "2.9E9",
+            "TRA?": ",".join(["0.00"] * 601),
+            "NORMLIZE?": "1",
+        }
+    )
+    with pytest.raises(ValueError, match="the analyzer reads in dB, not dBm"):
+        phase_noise.check_band(spectrum, 0)
 
 
 def test_cli_tracking_generator_is_refused_without_option_002(

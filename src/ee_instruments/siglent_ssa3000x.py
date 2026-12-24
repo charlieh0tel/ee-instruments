@@ -90,7 +90,9 @@ taken with the function on.  Unlike the 8560E's, then, it is not of the
 trace the last sweep left, and the analyzer is left in single sweep.
 
 Amplitudes are taken to be in the unit `:UNIT:POWer?` answers, though the
-guide gives dBm for each answer.
+guide gives dBm for each answer; with normalization on
+(`:CALCulate:NTData?`) a trace and a marker are in dB (user manual,
+2.2.7, p. 37).
 
 # The tracking generator
 
@@ -645,6 +647,14 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
     def _unit(self) -> AmplitudeUnit:
         return AMPLITUDE_UNITS[self.get(POWER_UNIT)]
 
+    def _trace_unit(self) -> AmplitudeUnit:
+        """What a trace point and a marker are in: the amplitude unit, or
+        with normalization on, dB (user manual, 2.2.7, p. 37)."""
+        unit = self._unit()
+        if self.has_tracking_generator() and self.get(NORMALIZE):
+            return AmplitudeUnit.DB
+        return unit
+
     def sweep(self) -> SweepState:
         detectors = {theirs: ours for ours, theirs in DETECTORS.items()}
         return SweepState(
@@ -698,7 +708,7 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
         return MarkerState(
             frequency_hz=self.get(MARKER_HZ),
             amplitude=FLOAT.parse(self.query(MARKER_AMPLITUDE)),
-            unit=self._unit(),
+            unit=self._trace_unit(),
         )
 
     def find_peak(self) -> MarkerState:
@@ -758,7 +768,7 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
             start_hz=self.get(START_HZ),
             stop_hz=self.get(STOP_HZ),
             amplitudes=amplitudes,
-            unit=self._unit(),
+            unit=self._trace_unit(),
         )
 
     def has_tracking_generator(self) -> bool:
