@@ -14,6 +14,7 @@ The command has the multimeters' verbs (multimeter_cli) and its own:
     keithley_2015 ... distortion KIND [--unit db|percent]
         [--fundamental HZ|acquire|auto] [--shaping FILTER]
         [--low-cutoff HZ] [--high-cutoff HZ] [--highest-harmonic N]
+    keithley_2015 ... fundamental [HZ|acquire|auto]
 
 `distortion` selects the distortion function, auto ranged, of KIND (`thd`,
 `thd_n` or `sinad`) in `--unit` (by default dB), through the `--shaping`
@@ -24,6 +25,10 @@ must be there), or `auto`, before every reading.  `--highest-harmonic` is
 the last one a THD takes in; left out, it stays as the meter has it.
 Every setting is checked before the meter is opened.  `read` then takes
 the readings.
+
+`fundamental` sets the fundamental alone, as `--fundamental` does, a
+frequency checked before the meter is opened.  With nothing, it prints
+the frequency in use, in Hz: the one set, or the last acquired.
 
 # Testing
 
@@ -105,6 +110,8 @@ DISTORTION_AUTO_RANGE = Parameter(header=":SENS:DIST:RANG:AUTO", codec=BOOL)
 # reading.
 FUNDAMENTAL_HZ = Parameter(header=":SENS:DIST:FREQ", codec=FLOAT)
 FUNDAMENTAL_AUTO = Parameter(header=":SENS:DIST:FREQ:AUTO", codec=BOOL)
+# Measures the fundamental's frequency once, for the readings after.
+ACQUIRE_FUNDAMENTAL = ":SENS:DIST:FREQ:ACQ"
 # The band-pass filter's cutoffs, and whether each is in use.
 LOW_CUTOFF_HZ = Parameter(header=":SENS:DIST:LCO", codec=FLOAT)
 LOW_CUTOFF_ON = Parameter(header=":SENS:DIST:LCO:STAT", codec=BOOL)
@@ -168,6 +175,30 @@ class Keithley2015(Dmm):
             ),
         ]
 
+    def fundamental_commands(self, fundamental: float | Fundamental) -> list[str]:
+        """The fundamental at a frequency in Hz, or found as given: before
+        every reading, or once, which is here left to set_fundamental().
+        Raises ValueError for a frequency outside FUNDAMENTAL_LIMITS_HZ."""
+        if isinstance(fundamental, Fundamental):
+            return [FUNDAMENTAL_AUTO.command(fundamental is Fundamental.AUTO)]
+        check_range("fundamental", fundamental, FUNDAMENTAL_LIMITS_HZ)
+        return [
+            FUNDAMENTAL_AUTO.command(False),
+            FUNDAMENTAL_HZ.command(fundamental),
+        ]
+
+    def _acquire(self, fundamental: float | Fundamental) -> None:
+        """Acquire the fundamental if it is to be acquired once."""
+        if fundamental is Fundamental.ACQUIRE:
+            self.set(ACQUIRE_FUNDAMENTAL)
+
+    def set_fundamental(self, fundamental: float | Fundamental) -> None:
+        """Set what fundamental_commands() gives, then acquire the
+        fundamental if it is to be acquired once.  Raises ScpiError if the
+        meter queues an error for a setting or for the acquisition."""
+        self.set(*self.fundamental_commands(fundamental))
+        self._acquire(fundamental)
+
     def distortion_commands(
         self,
         kind: Distortion,
@@ -205,29 +236,23 @@ class Keithley2015(Dmm):
                 f" {high_cutoff_hz} Hz"
             )
         for name, value, limits in (
-            (
-                "fundamental",
-                None if isinstance(fundamental, Fundamental) else fundamental,
-                FUNDAMENTAL_LIMITS_HZ,
-            ),
             ("low cutoff", low_cutoff_hz, CUTOFF_LIMITS_HZ),
             ("high cutoff", high_cutoff_hz, CUTOFF_LIMITS_HZ),
             ("highest harmonic", highest_harmonic, HARMONIC_LIMITS),
         ):
             if value is not None:
                 check_range(name, value, limits)
+        fundamental_commands = self.fundamental_commands(fundamental)
         commands = [
             ":SENS:FUNC 'DISTortion'",
             DISTORTION_TYPE.command(kind),
             DISTORTION_UNIT.command(unit),
             SHAPING.command(shaping),
             DISTORTION_AUTO_RANGE.command(True),
-            FUNDAMENTAL_AUTO.command(fundamental is Fundamental.AUTO),
+            *fundamental_commands,
         ]
         if highest_harmonic is not None:
             commands.append(HIGHEST_HARMONIC.command(highest_harmonic))
-        if not isinstance(fundamental, Fundamental):
-            commands.append(FUNDAMENTAL_HZ.command(fundamental))
         for frequency, state, cutoff in (
             (LOW_CUTOFF_HZ, LOW_CUTOFF_ON, low_cutoff_hz),
             (HIGH_CUTOFF_HZ, HIGH_CUTOFF_ON, high_cutoff_hz),
@@ -262,8 +287,7 @@ class Keithley2015(Dmm):
                 highest_harmonic=highest_harmonic,
             )
         )
-        if fundamental is Fundamental.ACQUIRE:
-            self.set(":SENS:DIST:FREQ:ACQ")
+        self._acquire(fundamental)
 
     def fundamental_hz(self) -> float:
         """The fundamental's frequency the distortion is measured against."""
@@ -309,6 +333,19 @@ def _distortion(args: argparse.Namespace) -> None:
         with_settings(meter.configure_distortion)
 
 
+def _fundamental(args: argparse.Namespace) -> None:
+    """Print the fundamental's frequency; or check the one given, then
+    open the meter and set it."""
+    meter = _meter(args)
+    if args.fundamental is not None:
+        meter.fundamental_commands(args.fundamental)
+    with meter:
+        if args.fundamental is None:
+            print(repr(meter.fundamental_hz()))
+        else:
+            meter.set_fundamental(args.fundamental)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="A Keithley 2015 THD multimeter, by SCPI.", epilog=SI_EPILOG
@@ -350,6 +387,20 @@ def main(argv: list[str] | None = None) -> int:
         help="the last a THD takes in (default: as the meter has it)",
     )
     verb.set_defaults(run=_distortion)
+    verb = verbs.add_parser(
+        "fundamental",
+        help="set distortion's fundamental, or print its frequency, in Hz",
+        epilog=SI_EPILOG,
+    )
+    verb.add_argument(
+        "fundamental",
+        nargs="?",
+        type=fundamental_argument,
+        metavar="HZ|acquire|auto",
+        help="its frequency, or how it is found: measured once now, or before"
+        " every reading (default: print the frequency in use)",
+    )
+    verb.set_defaults(run=_fundamental)
     args = parser.parse_args(arguments(argv))
     args.run(args)
     return 0

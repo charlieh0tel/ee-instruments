@@ -558,7 +558,9 @@ anything is sent.
   `--low-cutoff HZ`, `--high-cutoff HZ` (left out, off) and
   `--highest-harmonic N` (THD only), each checked before the meter is
   opened; `read` then takes the readings:
-  `uv run keithley_2015 distortion thd --unit percent`
+  `uv run keithley_2015 distortion thd --unit percent`.
+  `fundamental HZ|acquire|auto` sets the fundamental alone; `fundamental`
+  prints the frequency in use, in Hz, the one set or the last acquired
 
 ### Signal generators
 
