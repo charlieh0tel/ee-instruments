@@ -764,6 +764,20 @@ def test_cli_sweep_needs_one_pair_of_frequencies(
         cli(monkeypatch, "sweep", *arguments)
 
 
+def test_cli_sweep_outside_the_limits_is_refused_before_opening(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = Fake8560E()
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match="not within"):
+        hp_8560e.main(["sweep", "--center", "3G", "--span", "1M"])
+    with pytest.raises(ValueError, match="marker"):
+        hp_8560e.main(["marker", "3G"])
+    assert resource.written == []
+
+
 def test_cli_trace_writes_csv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     cli(monkeypatch, "trace", str(tmp_path / "trace.csv"))
     lines = (tmp_path / "trace.csv").read_text().splitlines()

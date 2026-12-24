@@ -545,7 +545,17 @@ def test_a_preset_that_fails_after_a_failure_does_not_hide_it(
     [
         ["measure-danl", "danl.json"],
         ["measure-phase-noise", "run.json", "--carrier", "300M"],
-        ["sweep", "--center", "300M", "--span", "1M", "--attenuation", "0"],
+        [
+            "sweep",
+            "--center",
+            "300M",
+            "--span",
+            "1M",
+            "--attenuation",
+            "0",
+            "--reference-level",
+            "-10",
+        ],
     ],
 )
 def test_another_model_is_refused_before_the_band_is_checked(

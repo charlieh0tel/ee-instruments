@@ -205,6 +205,9 @@ to check is in `docs/testing/<module>.md`.
   and the abort channel
 - **usb488_link** -- what pyvisa-py's USB instrument leaves out: go to local
   and the status byte
+- **spectrum_analyzer_cli** -- the spectrum analyzers' core verbs, `sweep`,
+  `peak`, `marker` and `trace`, which each one's command adds by
+  `add_verbs()`
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface of the swept
   analyzers
 - **tic** -- `TimeIntervalCounter`, the base of the time-interval counters,
@@ -716,20 +719,30 @@ See [canfd_eye_testing.md](canfd_eye_testing.md) (eye masks: usage, how the
 trigger window is derived, what was verified on the scope) and
 [canfd_monitoring.md](canfd_monitoring.md) (traffic and error counting).
 
-### Spectrum analyzer
+### Spectrum analyzers
+
+A spectrum analyzer's command has these verbs (spectrum_analyzer_cli):
+
+| Verb | Options |
+|---|---|
+| `sweep` | `--center HZ` and `--span HZ`, or `--start HZ` and `--stop HZ`; `--reference-level DBM` (default 0); `--detector` (default normal); `--attenuation DB`, `--rbw HZ`, `--vbw HZ`, `--sweep-time S` (default: left to the analyzer); `--timeout S`.  Sets the sweep, takes it and prints its peak |
+| `peak` | none: prints the highest point of the trace |
+| `marker HZ` | `--noise`, the noise in 1 Hz: prints the trace at a frequency |
+| `trace [FILE]` | none: writes the trace as CSV |
+
+A sweep or a marker outside the model's limits is refused before the
+analyzer is opened.
 
 - **hp_8560e** -- the HP 8560E.  Opening it sends no device clear, so the
   front panel's setup stays.
   - `identify`, `errors`, `drain`, `preset`, `status`
-  - `sweep` sets a sweep, takes it and prints its peak; an
+  - the verbs above; `sweep` with an
     `--attenuation` below 10 dB is refused if the whole band, swept
     first, has anything above -10 dBm at the mixer through it, and on a
     model other than the 8560E, whose band that is (as are
     `measure-phase-noise` and `measure-danl`); a reference level above
     the attenuation less 10 dB is refused, as the analyzer would lower
-    it; `peak`;
-    `marker HZ [--noise]` prints the trace, or the noise in 1 Hz, at a
-    frequency; `trace [FILE]` writes the trace as CSV
+    it
   - `grab [FILE]` writes the screen as SVG, drawn from the HP-GL the
     analyzer plots
   - `dump-state [FILE]` and `restore-state FILE` (JSON: the revision,

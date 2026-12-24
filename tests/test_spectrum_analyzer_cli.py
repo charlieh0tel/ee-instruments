@@ -1,0 +1,223 @@
+import argparse
+from pathlib import Path
+from typing import Self
+
+import pytest
+
+from ee_instruments import spectrum_analyzer_cli
+from ee_instruments.spectrum_analyzer import (
+    AmplitudeUnit,
+    CenterSpan,
+    Detector,
+    MarkerState,
+    SpectrumAnalyzer,
+    StartStop,
+    Sweep,
+    SweepState,
+    Trace,
+)
+
+
+class Analyzer(SpectrumAnalyzer):
+    """A model that records what it is told."""
+
+    FREQUENCY_RANGE_HZ = (0.0, 1e9)
+    MIN_SPAN_HZ = 100.0
+    REFERENCE_LEVEL_RANGE_DBM = (-100.0, 30.0)
+    DETECTORS = (Detector.NORMAL, Detector.SAMPLE)
+    ATTENUATIONS_DB = (0, 10, 20)
+    RESOLUTION_BANDWIDTHS_HZ = (1e3, 3e3)
+    VIDEO_BANDWIDTHS_HZ = (1e3, 3e3)
+    DIVISIONS_DB = (1, 10)
+    SWEEP_TIME_RANGE_S = (0.05, 100.0)
+    ZERO_SPAN_SWEEP_TIME_RANGE_S = (50e-6, 6000.0)
+
+    def __init__(self) -> None:
+        # What it was told, in order.
+        self.calls: list[tuple[object, ...]] = []
+
+    def open(self) -> Self:
+        self.calls.append(("open",))
+        return self
+
+    def close(self) -> None:
+        self.calls.append(("close",))
+
+    def preset(self) -> None:
+        self.calls.append(("preset",))
+
+    def _set_sweep(self, sweep: Sweep) -> None:
+        self.calls.append(("sweep", sweep))
+
+    def sweep(self) -> SweepState:
+        raise NotImplementedError
+
+    def take_sweep(self, *, timeout_s: float | None = None) -> None:
+        self.calls.append(("take", timeout_s))
+
+    def find_peak(self) -> MarkerState:
+        self.calls.append(("peak",))
+        return self._marker(300e6)
+
+    def _marker(self, frequency_hz: float) -> MarkerState:
+        return MarkerState(
+            frequency_hz=frequency_hz, amplitude=-10.5, unit=AmplitudeUnit.DBM
+        )
+
+    def read_marker(self, *, frequency_hz: float) -> MarkerState:
+        self.calls.append(("marker", frequency_hz))
+        return self._marker(frequency_hz)
+
+    def read_noise_marker(self, *, frequency_hz: float) -> MarkerState:
+        self.calls.append(("noise marker", frequency_hz))
+        return self._marker(frequency_hz)
+
+    def trace(self) -> Trace:
+        self.calls.append(("trace",))
+        return Trace(
+            start_hz=1e6,
+            stop_hz=3e6,
+            amplitudes=(-50.0, -20.0, -51.5),
+            unit=AmplitudeUnit.DBM,
+        )
+
+
+def run(*argv: str, analyzer: Analyzer | None = None) -> list[tuple[object, ...]]:
+    """Parse and run a core verb on the analyzer as a command's `main`
+    does: what the verb refuses before opening, then its act; what the
+    analyzer was told."""
+    analyzer = analyzer or Analyzer()
+    parser = argparse.ArgumentParser()
+    spectrum_analyzer_cli.add_verbs(parser.add_subparsers(required=True), Analyzer)
+    args = parser.parse_args(argv)
+    check: spectrum_analyzer_cli.Check | None = vars(args).get("check_analyzer")
+    if check is not None:
+        check(analyzer, args)
+    with analyzer:
+        args.act(analyzer, args)
+    return analyzer.calls
+
+
+def test_add_verbs_adds_the_core_verbs_and_returns_their_parsers() -> None:
+    parser = argparse.ArgumentParser()
+    added = spectrum_analyzer_cli.add_verbs(parser.add_subparsers(), Analyzer)
+    assert tuple(added) == spectrum_analyzer_cli.VERBS
+
+
+def test_sweep_sets_takes_and_prints_the_peak(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls = run("sweep", "--center", "300M", "--span", "1M", "--timeout", "5")
+    sweep = Sweep(
+        frequency=CenterSpan(center_hz=300e6, span_hz=1e6),
+        reference_level_dBm=0.0,
+        detector=Detector.NORMAL,
+    )
+    assert calls == [("open",), ("sweep", sweep), ("take", 5.0), ("peak",), ("close",)]
+    assert capsys.readouterr().out == "300000000.0 Hz -10.5 dBm\n"
+
+
+def test_sweep_takes_every_setting() -> None:
+    calls = run(
+        "sweep",
+        "--start",
+        "1M",
+        "--stop",
+        "2M",
+        "--reference-level",
+        "-20",
+        "--detector",
+        "sample",
+        "--attenuation",
+        "10",
+        "--rbw",
+        "1k",
+        "--vbw",
+        "3k",
+        "--sweep-time",
+        "2",
+    )
+    assert calls[1] == (
+        "sweep",
+        Sweep(
+            frequency=StartStop(start_hz=1e6, stop_hz=2e6),
+            reference_level_dBm=-20.0,
+            detector=Detector.SAMPLE,
+            attenuation_dB=10,
+            resolution_bandwidth_hz=1e3,
+            video_bandwidth_hz=3e3,
+            sweep_time_s=2.0,
+        ),
+    )
+    assert calls[2] == ("take", None)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [["--center", "300e6"], ["--start", "1e6", "--span", "1e6"], []],
+)
+def test_sweep_needs_one_pair_of_frequencies(arguments: list[str]) -> None:
+    analyzer = Analyzer()
+    with pytest.raises(ValueError, match="--center and --span"):
+        run("sweep", *arguments, analyzer=analyzer)
+    assert analyzer.calls == []
+
+
+@pytest.mark.parametrize(
+    ("arguments", "match"),
+    [
+        (["--center", "2G", "--span", "1M"], "not within"),
+        (["--center", "300M", "--span", "1M", "--attenuation", "5"], "attenuation"),
+        (["--center", "300M", "--span", "1M", "--rbw", "2k"], "resolution bandwidth"),
+    ],
+)
+def test_a_sweep_outside_the_models_limits_is_refused_before_opening(
+    arguments: list[str], match: str
+) -> None:
+    analyzer = Analyzer()
+    with pytest.raises(ValueError, match=match):
+        run("sweep", *arguments, analyzer=analyzer)
+    assert analyzer.calls == []
+
+
+def test_sweep_takes_only_the_models_detectors(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        run("sweep", "--center", "300M", "--span", "1M", "--detector", "positive-peak")
+    assert "argument --detector: invalid choice" in capsys.readouterr().err
+
+
+def test_peak_prints_the_highest_point(capsys: pytest.CaptureFixture[str]) -> None:
+    assert run("peak") == [("open",), ("peak",), ("close",)]
+    assert capsys.readouterr().out == "300000000.0 Hz -10.5 dBm\n"
+
+
+def test_marker_prints_the_trace_or_the_noise_at_a_frequency(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert run("marker", "100M")[1] == ("marker", 100e6)
+    assert capsys.readouterr().out == "100000000.0 Hz -10.5 dBm\n"
+    assert run("marker", "100M", "--noise")[1] == ("noise marker", 100e6)
+    assert capsys.readouterr().out == "100000000.0 Hz -10.5 dBm/Hz\n"
+
+
+def test_a_marker_outside_the_models_frequencies_is_refused_before_opening() -> None:
+    analyzer = Analyzer()
+    with pytest.raises(ValueError, match="marker"):
+        run("marker", "2G", analyzer=analyzer)
+    assert analyzer.calls == []
+
+
+def test_trace_writes_csv_to_standard_output_or_a_file(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    text = (
+        "frequency_hz,amplitude_dBm\n"
+        "1000000.0,-50.0\n2000000.0,-20.0\n3000000.0,-51.5\n"
+    )
+    run("trace")
+    assert capsys.readouterr().out == text
+    run("trace", str(tmp_path / "trace.csv"))
+    assert (tmp_path / "trace.csv").read_text() == text
+    assert capsys.readouterr().out == ""

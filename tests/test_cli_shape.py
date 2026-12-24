@@ -21,13 +21,16 @@ from ee_instruments import (
     analog_discovery_3,
     counter_cli,
     function_generator_cli,
+    hp_8560e,
     keysight_33500b,
     keysight_mso,
     multimeter_cli,
     oscilloscope_cli,
     signal_generator_cli,
+    spectrum_analyzer_cli,
     tiny_gtc,
 )
+from ee_instruments.spectrum_analyzer import SpectrumAnalyzer
 
 # Every module of the package with a `main`: the commands.
 COMMANDS = sorted(
@@ -129,6 +132,12 @@ COUNTERS: dict[str, Sequence[int]] = {
 
 # The signal generators' commands.
 SIGNAL_GENERATORS = ("hp_8662a", "rs_smb100a")
+
+# The spectrum analyzers' commands, each with its model, whose detectors
+# `--detector` chooses among.
+SPECTRUM_ANALYZERS: dict[str, type[SpectrumAnalyzer]] = {
+    "hp_8560e": hp_8560e.HP8560E,
+}
 
 CHECKED = [command for command in COMMANDS if command not in UNCHECKED]
 VERB_COMMANDS = [command for command in CHECKED if command not in ONE_ACTION]
@@ -308,3 +317,14 @@ def test_a_counter_has_the_core_read(
     )
     core = signature(expected)
     assert signature(found)[: len(core)] == core
+
+
+@pytest.mark.parametrize("command", sorted(SPECTRUM_ANALYZERS))
+def test_a_spectrum_analyzer_has_exactly_the_core_verbs(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = verb_parsers(parser_of(command, monkeypatch))
+    expected = argparse.ArgumentParser().add_subparsers()
+    spectrum_analyzer_cli.add_verbs(expected, SPECTRUM_ANALYZERS[command])
+    for verb in spectrum_analyzer_cli.VERBS:
+        assert signature(found[verb]) == signature(expected.choices[verb]), verb
