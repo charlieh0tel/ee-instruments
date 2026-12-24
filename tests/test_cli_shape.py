@@ -26,6 +26,7 @@ from ee_instruments import (
     multimeter_cli,
     oscilloscope_cli,
     signal_generator_cli,
+    spectrum_analyzer_cli,
     tiny_gtc,
 )
 
@@ -129,6 +130,10 @@ COUNTERS: dict[str, Sequence[int]] = {
 
 # The signal generators' commands.
 SIGNAL_GENERATORS = ("hp_8662a", "rs_smb100a")
+
+# The commands of the spectrum analyzers that can have a tracking
+# generator.
+TRACKING_GENERATORS = ("hp_8560e",)
 
 CHECKED = [command for command in COMMANDS if command not in UNCHECKED]
 VERB_COMMANDS = [command for command in CHECKED if command not in ONE_ACTION]
@@ -308,3 +313,15 @@ def test_a_counter_has_the_core_read(
     )
     core = signature(expected)
     assert signature(found)[: len(core)] == core
+
+
+@pytest.mark.parametrize("command", TRACKING_GENERATORS)
+def test_a_spectrum_analyzer_has_exactly_the_tracking_generator_verb(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    verb = spectrum_analyzer_cli.VERB
+    found = verb_parsers(parser_of(command, monkeypatch))[verb]
+    expected = spectrum_analyzer_cli.add_tracking_generator(
+        argparse.ArgumentParser().add_subparsers()
+    )
+    assert signature(found) == signature(expected)

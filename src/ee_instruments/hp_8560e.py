@@ -141,6 +141,49 @@ the table `--splitter-table` reads, the analyzer's arm less the meter's,
 from a pass on each, never over a file there; it refuses passes not at
 the same frequencies, and one file given for both.
 
+# The tracking generator
+
+Option 002 is a tracking generator, 300 kHz to 2.9 GHz (user's guide,
+chapter 7, pp. 599 to 612); `has_tracking_generator()` is whether `ID?`
+lists it, asked each time, and every method here for it raises
+`NoTrackingGenerator` without it, before anything is set.
+`set_tracking_generator()` is `SRCPWR ON` or `SRCPWR OFF`, and
+`set_tracking_generator_level()` `SRCPWR` with a level, -10 to +2.8 dBm,
+of 0.05 dB resolution, which leaves the output on or off as it was.
+`tracking_generator()` reads the level (`SRCPWR?`); the manual has no
+query for whether the output is on, so its `on` is None.  The analyzer
+lists error 900 for an output unleveled, and 901 for one unleveled by a
+start frequency below 300 kHz (chapter 9).
+
+`set_tracking_generator_offset()` offsets the displayed level, for a loss
+or a gain after the output (`SRCPOFS`, -100 to +100 dB).
+`set_power_sweep()` and `set_power_sweep_range()` are `SRCPSWP`: on, the
+level is swept over the range, 0 to 12.75 dB, from the level set, at the
+analyzer's sweep rate.  `set_leveling()` is `SRCALC INT` or `EXT`, never
+read: the 8560E tried on does not answer `SRCALC?`, and a query not
+answered ends in a device clear, which presets.  `peak_tracking()` is
+`SRCTKPK`, which sets the coarse and fine tracking adjusts (`SRCCRSTK`,
+`SRCFINTK`) for the highest response and is not needed at 300 kHz of
+resolution bandwidth or more; the manual wants a thru connected first.  It
+is waited for `TRACKING_PEAK_TIMEOUT_S`, a time the manual does not give.
+`SRCPSTP`, the step of the front panel's keys, has no method.
+
+Normalization is any analyzer's: `store_thru()` (`STORETHRU`, p. 624)
+stores the trace in trace B and in nonvolatile memory, with the state in
+state register 9; `set_normalization()` (`NORMLIZE`, p. 545) subtracts
+trace B from trace A at the normalized reference, which
+`set_normalized_reference()` places (`NRPOS`, 0 to 10 divisions from the
+bottom, then `NRL`, -100 to +100 dB); `normalization()` reads the three.
+The manual's examples take a sweep before `STORETHRU` and after it, and
+again after `NORMLIZE ON`.  The analyzer lists error 902 if the state is
+not the one the thru was stored in, 903 for a measured trace off screen
+and 904 for a stored one.  The open and short calibration (`STOREOPEN`,
+`STORESHORT`) and the recalls (`RCLTHRU`, `RCLOSCAL`) have no method.
+
+A preset (`IP`) turns normalization off and sets the level to -10 dBm, the
+offset to 0 dB and the power sweep range to 10 dB (each command's "Preset
+State"); its table (7-7) does not list whether the output is on.
+
 # The mass memory module
 
 An HP 85620A mass memory module on the rear connector adds commands
@@ -263,6 +306,7 @@ from collections.abc import (
 )
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Self, TypeVar
 
@@ -282,6 +326,7 @@ from ee_instruments import (
     phase_noise,
     phase_noise_file,
     provenance,
+    spectrum_analyzer_cli,
 )
 from ee_instruments.cli import add_resource_argument, print_errors
 from ee_instruments.config import Config
@@ -290,6 +335,7 @@ from ee_instruments.hpgl import add_grab_arguments, grab
 from ee_instruments.phase_noise import AnalyzerNoise, Filter, MeasuredNoise, Sideband
 from ee_instruments.rf_sensor import load_sensor
 from ee_instruments.scpi import (
+    BOOL,
     FLOAT,
     INT,
     Codec,
@@ -307,6 +353,7 @@ from ee_instruments.spectrum_analyzer import (
     Sweep,
     SweepState,
     Trace,
+    TrackingGeneratorState,
 )
 from ee_instruments.units import (
     HZ_PER_MHZ,
@@ -563,6 +610,55 @@ RESTORED = (
     ),
 )
 SERIAL_QUERY = "SER?"
+
+
+class Leveling(StrEnum):
+    """What levels the tracking generator's output."""
+
+    INTERNAL = "internal"
+    # A detector at the rear panel's ALC input.
+    EXTERNAL = "external"
+
+
+# The tracking generator (user's guide, chapter 7, pp. 599 to 612).
+# SRCPWR with a level sets it and SRCPWR? answers it; ON and OFF switch the
+# output, and no query answers which it is.
+SOURCE_POWER = Setting(header="SRCPWR", codec=_in_unit("DBM"))
+SOURCE_ON = "SRCPWR ON;"
+SOURCE_OFF = "SRCPWR OFF;"
+# What the displayed level is offset by.
+SOURCE_OFFSET_DB = Setting(header="SRCPOFS", codec=_in_unit("DB"))
+# The power sweep: its range with a number, which SRCPSWP? answers.
+POWER_SWEEP_DB = Setting(header="SRCPSWP", codec=_in_unit("DB"))
+POWER_SWEEP_ON = "SRCPSWP ON;"
+POWER_SWEEP_OFF = "SRCPSWP OFF;"
+# Sent, never asked: the 8560E tried on did not answer SRCALC?.
+SOURCE_LEVELING = Setting(
+    header="SRCALC",
+    codec=mnemonics({Leveling.INTERNAL: "INT", Leveling.EXTERNAL: "EXT"}),
+)
+TRACKING_PEAK = "SRCTKPK;"
+# How long the tracking peak routine is waited for.  The manual gives no
+# time for it.
+TRACKING_PEAK_TIMEOUT_S = 60.0
+# Normalization (pp. 545 to 551 and 624): the thru stored in trace B, the
+# routine on or off (NORMLIZE? answers 1 or 0), and where the normalized
+# trace's reference is, in dB and in divisions from the bottom.
+STORE_THRU = "STORETHRU;"
+NORMALIZE = Setting(header="NORMLIZE", codec=BOOL)
+NORMALIZED_REFERENCE_LEVEL_DB = Setting(header="NRL", codec=_in_unit("DB"))
+NORMALIZED_REFERENCE_POSITION = Setting(header="NRPOS", codec=_in_unit(""))
+
+
+@dataclass(frozen=True, kw_only=True)
+class Normalization:
+    """The normalization as the analyzer has it."""
+
+    on: bool
+    reference_level_dB: float
+    # Divisions from the bottom graticule line.
+    reference_position: float
+
 
 # The program ROM, as the processor addresses it: the firmware.  It starts
 # with the 68000's vectors, the stack pointer and the entry point; the
@@ -1150,6 +1246,13 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     )
     SWEEP_TIME_RANGE_S = (50e-3, 2000.0)
     ZERO_SPAN_SWEEP_TIME_RANGE_S = (50e-6, 6000.0)
+    # What SRCPWR, SRCPOFS and SRCPSWP take (Option 002).
+    TRACKING_GENERATOR_LEVEL_RANGE_DBM = (-10.0, 2.8)
+    TRACKING_GENERATOR_OFFSET_RANGE_DB = (-100.0, 100.0)
+    POWER_SWEEP_RANGE_DB = (0.0, 12.75)
+    # What NRL takes, dB, and NRPOS, divisions from the bottom.
+    NORMALIZED_REFERENCE_LEVEL_RANGE_DB = (-100.0, 100.0)
+    NORMALIZED_REFERENCE_POSITION_RANGE = (0.0, 10.0)
 
     def check_sweep(self, sweep: Sweep) -> None:
         """As `SpectrumAnalyzer.check_sweep()`, and raises ValueError for a
@@ -1283,7 +1386,10 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     def preset(self) -> None:
         """IP, the preset state (chapter 7, table 7-7), and wait for it.
         It sweeps continuously, the attenuation, bandwidths, sweep time and
-        detector coupled, amplitudes in dBm."""
+        detector coupled, amplitudes in dBm.  Normalization is off, and
+        the tracking generator's level -10 dBm, its offset 0 dB and its
+        power sweep range 10 dB (each command's "Preset State"); the table
+        does not list whether its output is on."""
         self.write(PRESET)
         self.wait()
 
@@ -1360,6 +1466,143 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             return self._marker()
         finally:
             self.set(MARKER_NOISE_OFF)
+
+    def has_tracking_generator(self) -> bool:
+        """Whether ID? lists Option 002."""
+        return TRACKING_GENERATOR in self.options()
+
+    def _set_tracking_generator(self, on: bool) -> None:
+        self.set(SOURCE_ON if on else SOURCE_OFF)
+
+    def _set_tracking_generator_level(self, level_dBm: float) -> None:
+        self.set(SOURCE_POWER.command(level_dBm))
+
+    def _tracking_generator(self) -> TrackingGeneratorState:
+        """The level; whether the output is on has no query."""
+        return TrackingGeneratorState(on=None, level_dBm=self.get(SOURCE_POWER))
+
+    def set_tracking_generator_offset(self, *, offset_dB: float) -> None:
+        """What the tracking generator's displayed level is offset by, for
+        a loss or a gain after it (`SRCPOFS`).  Raises ValueError outside
+        TRACKING_GENERATOR_OFFSET_RANGE_DB and NoTrackingGenerator without
+        Option 002, before anything is set."""
+        check_range(
+            "tracking generator offset",
+            offset_dB,
+            self.TRACKING_GENERATOR_OFFSET_RANGE_DB,
+            unit="dB",
+        )
+        self.require_tracking_generator()
+        self.set(SOURCE_OFFSET_DB.command(offset_dB))
+
+    def tracking_generator_offset(self) -> float:
+        """The offset, dB.  Raises NoTrackingGenerator without Option
+        002."""
+        self.require_tracking_generator()
+        return self.get(SOURCE_OFFSET_DB)
+
+    def set_power_sweep(self, *, on: bool) -> None:
+        """The power sweep on or off (`SRCPSWP`): on, the tracking
+        generator's level rises over each sweep from the level set, by the
+        range.  Raises NoTrackingGenerator without Option 002."""
+        self.require_tracking_generator()
+        self.set(POWER_SWEEP_ON if on else POWER_SWEEP_OFF)
+
+    @classmethod
+    def check_power_sweep_range(cls, range_dB: float) -> None:
+        """Raises ValueError outside POWER_SWEEP_RANGE_DB."""
+        check_range("power sweep range", range_dB, cls.POWER_SWEEP_RANGE_DB, unit="dB")
+
+    def set_power_sweep_range(self, *, range_dB: float) -> None:
+        """How far the power sweep raises the level.  Raises ValueError
+        outside POWER_SWEEP_RANGE_DB and NoTrackingGenerator without Option
+        002, before anything is set."""
+        self.check_power_sweep_range(range_dB)
+        self.require_tracking_generator()
+        self.set(POWER_SWEEP_DB.command(range_dB))
+
+    def power_sweep_range(self) -> float:
+        """The power sweep's range, dB; whether it is on has no query.
+        Raises NoTrackingGenerator without Option 002."""
+        self.require_tracking_generator()
+        return self.get(POWER_SWEEP_DB)
+
+    def set_leveling(self, *, leveling: Leveling) -> None:
+        """Level the tracking generator's output internally or from the
+        ALC input (`SRCALC`).  External with nothing at the input leaves
+        the output unleveled, above the level set.  Raises
+        NoTrackingGenerator without Option 002."""
+        self.require_tracking_generator()
+        self.set(SOURCE_LEVELING.command(leveling))
+
+    def peak_tracking(self) -> None:
+        """Run the tracking peak routine (`SRCTKPK`), which sets the
+        coarse and fine tracking adjusts for the highest response, and
+        wait for it, TRACKING_PEAK_TIMEOUT_S at most: with the output on
+        and a thru connected.  Raises NoTrackingGenerator without Option
+        002; TimeoutError as `_send_slowly()` does; InstrumentError if the
+        analyzer lists an error."""
+        self.require_tracking_generator()
+        self._send_slowly(
+            TRACKING_PEAK, timeout_s=TRACKING_PEAK_TIMEOUT_S, what="SRCTKPK"
+        )
+        self.check_errors("SRCTKPK refused")
+
+    def store_thru(self) -> None:
+        """Store the trace as the thru normalization subtracts
+        (`STORETHRU`): into trace B and the analyzer's nonvolatile memory,
+        with the state in state register 9, written over."""
+        self.set(STORE_THRU)
+
+    def set_normalization(self, *, on: bool) -> None:
+        """Normalization on or off (`NORMLIZE`): on, trace A is the trace
+        less trace B, the stored thru, at the normalized reference."""
+        self.set(NORMALIZE.command(on))
+
+    @classmethod
+    def check_normalized_reference(
+        cls, *, level_dB: float | None = None, position: float | None = None
+    ) -> None:
+        """Raises ValueError for a level outside
+        NORMALIZED_REFERENCE_LEVEL_RANGE_DB or a position outside
+        NORMALIZED_REFERENCE_POSITION_RANGE."""
+        if level_dB is not None:
+            check_range(
+                "normalized reference level",
+                level_dB,
+                cls.NORMALIZED_REFERENCE_LEVEL_RANGE_DB,
+                unit="dB",
+            )
+        if position is not None:
+            check_range(
+                "normalized reference position",
+                position,
+                cls.NORMALIZED_REFERENCE_POSITION_RANGE,
+            )
+
+    def set_normalized_reference(
+        self, *, level_dB: float | None = None, position: float | None = None
+    ) -> None:
+        """The normalized trace's reference: its position, divisions from
+        the bottom graticule line (`NRPOS`), then its level, dB (`NRL`);
+        None leaves one as it is.  Raises ValueError as
+        `check_normalized_reference()` does, before anything is set."""
+        self.check_normalized_reference(level_dB=level_dB, position=position)
+        commands = []
+        if position is not None:
+            commands.append(NORMALIZED_REFERENCE_POSITION.command(position))
+        if level_dB is not None:
+            commands.append(NORMALIZED_REFERENCE_LEVEL_DB.command(level_dB))
+        if commands:
+            self.set(*commands)
+
+    def normalization(self) -> Normalization:
+        """The normalization as the analyzer has it."""
+        return Normalization(
+            on=self.get(NORMALIZE),
+            reference_level_dB=self.get(NORMALIZED_REFERENCE_LEVEL_DB),
+            reference_position=self.get(NORMALIZED_REFERENCE_POSITION),
+        )
 
     def plot(self) -> str:
         """The display as HP-GL, for a plotter: the analyzer has no bitmap
@@ -1877,8 +2120,72 @@ def _preset(analyzer: HP8560E, args: argparse.Namespace) -> None:
 
 
 def _status(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """The sweep, and with Option 002 the tracking generator and the
+    normalization."""
     for name, value in dataclasses.asdict(analyzer.sweep()).items():
         print(f"{name}: {value}")
+    spectrum_analyzer_cli.print_tracking_generator(analyzer)
+    if not analyzer.has_tracking_generator():
+        return
+    prefix = spectrum_analyzer_cli.PREFIX
+    print(f"{prefix}offset_dB: {analyzer.tracking_generator_offset()}")
+    print(f"power_sweep_range_dB: {analyzer.power_sweep_range()}")
+    for name, value in dataclasses.asdict(analyzer.normalization()).items():
+        print(f"normalization_{name}: {value}")
+
+
+def _checktrackinggenerator(args: argparse.Namespace) -> None:
+    spectrum_analyzer_cli.check_tracking_generator(HP8560E, args)
+
+
+def _trackingpeak(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    analyzer.peak_tracking()
+
+
+def _checkpowersweep(args: argparse.Namespace) -> None:
+    if args.range is not None:
+        HP8560E.check_power_sweep_range(args.range)
+
+
+def _powersweep(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """Off before a range, a range before on."""
+    on = cli.ON_OFF[args.state]
+    if not on:
+        analyzer.set_power_sweep(on=False)
+    if args.range is not None:
+        analyzer.set_power_sweep_range(range_dB=args.range)
+    if on:
+        analyzer.set_power_sweep(on=True)
+
+
+def _poweroffset(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    analyzer.set_tracking_generator_offset(offset_dB=args.offset)
+
+
+def _leveling(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    analyzer.set_leveling(leveling=args.leveling)
+
+
+def _storethru(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    analyzer.store_thru()
+
+
+def _checknormalize(args: argparse.Namespace) -> None:
+    HP8560E.check_normalized_reference(
+        level_dB=args.reference_level, position=args.reference_position
+    )
+
+
+def _normalize(analyzer: HP8560E, args: argparse.Namespace) -> None:
+    """Off before the reference, the reference before on."""
+    on = cli.ON_OFF[args.state]
+    if not on:
+        analyzer.set_normalization(on=False)
+    analyzer.set_normalized_reference(
+        level_dB=args.reference_level, position=args.reference_position
+    )
+    if on:
+        analyzer.set_normalization(on=True)
 
 
 def _frequency(args: argparse.Namespace) -> CenterSpan | StartStop:
@@ -2986,8 +3293,64 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=_drain)
     verb = verbs.add_parser("preset", help="the preset state")
     verb.set_defaults(act=_preset)
-    verb = verbs.add_parser("status", help="print the sweep's settings read back")
+    verb = verbs.add_parser(
+        "status",
+        help="print the sweep's settings read back, and with Option 002 the"
+        " tracking generator's and the normalization's",
+    )
     verb.set_defaults(act=_status)
+    verb = spectrum_analyzer_cli.add_tracking_generator(verbs)
+    verb.set_defaults(
+        act=spectrum_analyzer_cli.set_tracking_generator,
+        check=_checktrackinggenerator,
+    )
+    verb = verbs.add_parser(
+        "tracking-peak",
+        help="run the tracking generator's tracking peak routine and wait for"
+        " it: with its output on and a thru connected",
+    )
+    verb.set_defaults(act=_trackingpeak)
+    verb = verbs.add_parser(
+        "power-sweep",
+        help="turn the tracking generator's power sweep on or off; with"
+        " --range, set its range first when turning it on",
+    )
+    verb.add_argument("state", choices=cli.ON_OFF)
+    verb.add_argument("--range", type=float, metavar="DB")
+    verb.set_defaults(act=_powersweep, check=_checkpowersweep)
+    verb = verbs.add_parser(
+        "power-offset",
+        help="offset the tracking generator's displayed level, for a loss or"
+        " a gain after it",
+    )
+    verb.add_argument("offset", type=float, metavar="DB")
+    verb.set_defaults(act=_poweroffset)
+    verb = verbs.add_parser(
+        "leveling",
+        help="level the tracking generator internally or from the ALC input;"
+        " external with nothing there leaves it unleveled, above its level",
+    )
+    verb.add_argument("leveling", type=Leveling, choices=list(Leveling))
+    verb.set_defaults(act=_leveling)
+    verb = verbs.add_parser(
+        "store-thru",
+        help="store the trace as the thru normalization subtracts, over the"
+        " one stored and state register 9",
+    )
+    verb.set_defaults(act=_storethru)
+    verb = verbs.add_parser(
+        "normalize",
+        help="turn normalization on or off: the trace less the stored thru",
+    )
+    verb.add_argument("state", choices=cli.ON_OFF)
+    verb.add_argument("--reference-level", type=float, metavar="DB")
+    verb.add_argument(
+        "--reference-position",
+        type=float,
+        metavar="DIVISIONS",
+        help="from the bottom graticule line",
+    )
+    verb.set_defaults(act=_normalize, check=_checknormalize)
 
     verb = verbs.add_parser("sweep", help="set a sweep, take it, print its peak")
     for name in ("center", "span", "start", "stop"):
