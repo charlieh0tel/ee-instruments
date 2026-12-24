@@ -143,11 +143,12 @@ reference trace is shown (`:DISPlay:WINDow:NTTRace`) is left as it is.
 On an SSA3021X Plus in single sweep, turning normalization on or off left
 the trace held as it was: a marker read the trace not normalized, with
 normalization on, until the next sweep, and the normalized one after it
-was turned off.  So `set_normalization()` takes a sweep where it changes
-the state (`SpectrumAnalyzer.set_normalization()`), leaving the analyzer
-in single sweep; the trace and its unit then agree.  The level
-`:SOURce:POWer?` answers has the offset added.  A preset turns the output
-and normalization off and sets the level to -20 dBm and the offset to 0.
+was turned off, while the unit followed at once.  `set_normalization()`
+takes no sweep; the `normalize` verb takes one where it changes the state,
+leaving the analyzer in single sweep, and the trace and its unit then
+agree.  The level `:SOURce:POWer?` answers has the offset added.  A preset
+turns the output and normalization off and sets the level to -20 dBm and
+the offset to 0.
 
 The data sheet has the tracking generator standard on every model (p. 2),
 while the guide lists `TG` among the options a license enables
@@ -906,9 +907,6 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
     def _store_thru(self) -> None:
         """Trace A saved as the reference trace."""
         self.set(STORE_THRU)
-
-    def _normalization_on(self) -> bool:
-        return self.get(NORMALIZE)
 
     def _set_normalization(self, on: bool) -> None:
         self.set(NORMALIZE.command(on))

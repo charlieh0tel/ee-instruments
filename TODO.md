@@ -108,6 +108,8 @@ hardware)
 - noise_marker: `marker HZ --noise --count N`: a failure midway, on the
   8560E and the SSA3000X Plus; an average type other than log power, on
   the SSA3000X Plus.
+- spectrum_analyzer_cli: `normalize on|off`, the sweep taken by the verb,
+  on the 8560E and the SSA3000X Plus.
 - hp_8560e: the mixer level check at 103 MHz.
 - fm off on the SMB100A and the 8662A/8663A.
 - hp_8662a: which code turns the modulation off on an 8662A, `M0`

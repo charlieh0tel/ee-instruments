@@ -2459,47 +2459,30 @@ def test_a_tracking_peak_that_lists_an_error_raises() -> None:
 
 
 def test_the_thru_is_stored_and_normalization_set_without_the_option() -> None:
+    """Each its command and no more, whatever the state."""
     spectrum, resource = without_option_002()
-    resource.answers["ST?"] = "0.05"
     sent = len(resource.written)
     spectrum.store_thru()
-    spectrum.set_normalization(on=True)
-    spectrum.set_normalization(on=False)
+    for on in (True, True, False):
+        spectrum.set_normalization(on=on)
     assert resource.written[sent:] == [
         "STORETHRU;",
         *CHECKED,
-        "NORMLIZE?;",
-        "NORMLIZE ON;",
-        *CHECKED,
-        *SWEPT,
-        "NORMLIZE?;",
+        *["NORMLIZE ON;", *CHECKED] * 2,
         "NORMLIZE OFF;",
         *CHECKED,
-        *SWEPT,
     ]
 
 
-def test_normalization_turned_off_is_followed_by_a_sweep() -> None:
-    """An 8560E's held trace stayed normalized after NORMLIZE OFF, and a
-    marker read it as dBm, until the next sweep."""
+def test_the_trace_held_stays_normalized_after_off_until_a_sweep() -> None:
     spectrum, resource = analyzer()
-    resource.answers.update({"ST?": "0.05", "NORMLIZE?": "0"})
+    resource.answers["ST?"] = "0.05"
     spectrum.set_normalization(on=True)
     assert resource.trace_normalized
     spectrum.set_normalization(on=False)
+    assert resource.trace_normalized
+    spectrum.take_sweep()
     assert not resource.trace_normalized
-    assert resource.written[-len(SWEPT) :] == SWEPT
-
-
-@pytest.mark.parametrize(("answer", "on"), [("0", False), ("1", True)])
-def test_normalization_already_so_sends_nothing_and_takes_no_sweep(
-    answer: str, on: bool
-) -> None:
-    spectrum, resource = analyzer()
-    resource.answers["NORMLIZE?"] = answer
-    sent = len(resource.written)
-    spectrum.set_normalization(on=on)
-    assert resource.written[sent:] == ["NORMLIZE?;"]
 
 
 def test_the_normalized_reference_is_its_position_then_its_level() -> None:
@@ -2691,8 +2674,24 @@ def test_cli_tracking_generator_s_other_verbs(
     monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...], commands: list[str]
 ) -> None:
     resource, opened = source_cli(monkeypatch, *argv)
-    asked = {"ID?;", "NORMLIZE?;", "ST?;", *CHECKED}
-    assert [m for m in resource.written[opened:] if m not in asked] == commands
+    sent = resource.written[opened:]
+    assert [message for message in sent if not message.endswith("?;")] == commands
+
+
+def test_cli_normalize_off_sweeps_before_the_reference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = Fake8560E()
+    resource.answers.update(SOURCE_ANSWERS)
+    resource.answers.update({"ST?": "0.05", "NORMLIZE?": "1"})
+    resource.trace_normalized = True
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert hp_8560e.main(["normalize", "off", "--reference-position", "10"]) == 0
+    sent = [message for message in resource.written if not message.endswith("?;")]
+    assert sent == ["NORMLIZE OFF;", "SNGLS;", "TS;", "NRPOS 10.0;"]
+    assert not resource.trace_normalized
 
 
 @pytest.mark.parametrize(

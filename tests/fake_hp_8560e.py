@@ -68,7 +68,8 @@ class Fake8560E(FakeResource):
             if header in self.refused:
                 self.errors.append(UNRECOGNIZED)
             else:
-                self.answers[f"{header}?"] = value
+                # A level in dB is answered without its unit.
+                self.answers[f"{header}?"] = value.removesuffix("DB")
 
     def read_stb(self) -> int:
         """Refused, as any operation, after a read that timed out."""
