@@ -436,6 +436,21 @@ def test_settings_read_the_sweep_and_the_rest() -> None:
     assert not [sent for sent in resource.written if not sent.endswith("?")]
 
 
+@pytest.mark.parametrize(("on", "sent"), [(True, "ON"), (False, "OFF")])
+def test_the_preamplifier_is_set_and_nothing_read_back(on: bool, sent: str) -> None:
+    spectrum, resource = analyzer()
+    spectrum.set_preamplifier(on=on)
+    assert resource.written == [f":POWer:GAIN {sent}", *CHECKED]
+    assert spectrum.settings().preamplifier is on
+
+
+def test_a_preamplifier_refused_raises() -> None:
+    spectrum, resource = analyzer()
+    resource.refused.add(":POWer:GAIN")
+    with pytest.raises(ScpiError, match="settings refused"):
+        spectrum.set_preamplifier(on=True)
+
+
 def test_preset_resets_and_waits() -> None:
     spectrum, resource = analyzer()
     spectrum.preset()
@@ -1123,6 +1138,23 @@ def test_cli_status_says_what_is_manual_on_and_single(
     assert "preamplifier: on" in lines
     assert "sweep: single" in lines
     assert "trace mode: min-hold" in lines
+
+
+@pytest.mark.parametrize(("state", "sent"), [("on", "ON"), ("off", "OFF")])
+def test_cli_preamp_turns_the_preamplifier_on_or_off(
+    monkeypatch: pytest.MonkeyPatch, state: str, sent: str
+) -> None:
+    written = cli(monkeypatch, "preamp", state).written
+    assert written[-3:] == [f":POWer:GAIN {sent}", *CHECKED]
+
+
+def test_cli_preamp_needs_on_or_off(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for argv in (["preamp"], ["preamp", "auto"]):
+        with pytest.raises(SystemExit):
+            siglent_ssa3000x.main(argv)
+    assert "invalid choice: 'auto'" in capsys.readouterr().err
 
 
 def test_cli_preset(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -988,7 +988,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     and span, the reference level, the attenuation, bandwidths and sweep
     time with whether each is coupled, the preamplifier, single or
     continuous sweep and its count, the detector, the trace mode, the
-    averaging, the scale and the unit, read back); `preset` (`*RST`)
+    averaging, the scale and the unit, read back); `preset` (`*RST`);
+    `preamp on|off`, the internal preamplifier, 20 dB: the reference
+    level and the attenuation are left to the analyzer
   - the tracking generator's and the normalization's verbs above: its
     level -20 to 0 dBm, from -40 on the SSA3075X Plus; `normalize`'s
     `--reference-position` is a whole percent:

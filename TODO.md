@@ -104,7 +104,8 @@ hardware)
 ## Bench
 
 - siglent_ssa3000x: the "Not tried" and "To check" lists of
-  docs/testing/siglent_ssa3000x.md.
+  docs/testing/siglent_ssa3000x.md.  First: `preamp on` and `off`, and
+  the reference level and attenuation after each.
 - hp_8560e: the mixer level check at 103 MHz.
 - fm off on the SMB100A and the 8662A/8663A.
 - hp_8662a: which code turns the modulation off on an 8662A, `M0`
