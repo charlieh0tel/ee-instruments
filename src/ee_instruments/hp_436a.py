@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from enum import IntEnum
 from typing import Self
 
+from ee_instruments import power_meter
+from ee_instruments.power_meter import NoReading
 from ee_instruments.scpi import Connection
 
 # Its table in the site's settings (ee_instruments.config).
@@ -151,10 +153,6 @@ class Reading:
     exponent: float
 
 
-class NoReading(RuntimeError):
-    """The meter sent no output message within the resource's timeout."""
-
-
 class BadMessage(ValueError):
     """What the meter sent is not an output message."""
 
@@ -163,7 +161,7 @@ class BadMessage(ValueError):
         self.message = message
 
 
-class InvalidReading(RuntimeError):
+class InvalidReading(power_meter.InvalidReading):
     """The meter's output message is not a valid measurement in the mode
     asked for.  `status` and `mode` are the message's."""
 
@@ -271,6 +269,16 @@ class HP436A(Connection):
                 self._check(settled, ModeOutput.DBM)
                 return settled.value
             last = settled
+
+    def set_dBm(self) -> None:
+        """Auto range, dBm, the cal factor at 100%."""
+        self.set_range(Range.AUTO)
+        self.set_mode(Mode.DBM)
+        self.set_cal_factor(CalFactor.DISABLED)
+
+    def check_uncorrected(self) -> None:
+        """Nothing to check: read_with_settling_dBm() sets the cal factor to
+        100% with each reading."""
 
     def set_range(self, range_: Range) -> None:
         self._send(range_)

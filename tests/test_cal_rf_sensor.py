@@ -27,9 +27,9 @@ from ee_instruments.hp_436a import (
     Code,
     InvalidReading,
     ModeOutput,
-    NoReading,
     Status,
 )
+from ee_instruments.power_meter import NoReading
 from ee_instruments.rf_sensor import CalPoint, SensorInfo, load_sensor, toml_text
 
 SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
