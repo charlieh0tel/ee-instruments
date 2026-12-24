@@ -62,6 +62,8 @@ pytestmark = pytest.mark.usefixtures("site_settings")
 
 # What set() sends after its commands.
 CHECKED = ["DONE?;", "ERR?;"]
+# What take_sweep() sends, its bound the sweep time's.
+SWEPT = ["ST?;", "SNGLS;", "TS;", *CHECKED]
 # The calibrator's 300 MHz, 20 MHz wide, everything else left to the
 # analyzer.
 SWEEP: dict[str, Any] = {
@@ -2418,6 +2420,7 @@ def test_a_tracking_peak_that_lists_an_error_raises() -> None:
 
 def test_the_thru_is_stored_and_normalization_set_without_the_option() -> None:
     spectrum, resource = without_option_002()
+    resource.answers["ST?"] = "0.05"
     sent = len(resource.written)
     spectrum.store_thru()
     spectrum.set_normalization(on=True)
@@ -2425,11 +2428,38 @@ def test_the_thru_is_stored_and_normalization_set_without_the_option() -> None:
     assert resource.written[sent:] == [
         "STORETHRU;",
         *CHECKED,
+        "NORMLIZE?;",
         "NORMLIZE ON;",
         *CHECKED,
+        *SWEPT,
+        "NORMLIZE?;",
         "NORMLIZE OFF;",
         *CHECKED,
+        *SWEPT,
     ]
+
+
+def test_normalization_turned_off_is_followed_by_a_sweep() -> None:
+    """An 8560E's held trace stayed normalized after NORMLIZE OFF, and a
+    marker read it as dBm, until the next sweep."""
+    spectrum, resource = analyzer()
+    resource.answers.update({"ST?": "0.05", "NORMLIZE?": "0"})
+    spectrum.set_normalization(on=True)
+    assert resource.trace_normalized
+    spectrum.set_normalization(on=False)
+    assert not resource.trace_normalized
+    assert resource.written[-len(SWEPT) :] == SWEPT
+
+
+@pytest.mark.parametrize(("answer", "on"), [("0", False), ("1", True)])
+def test_normalization_already_so_sends_nothing_and_takes_no_sweep(
+    answer: str, on: bool
+) -> None:
+    spectrum, resource = analyzer()
+    resource.answers["NORMLIZE?"] = answer
+    sent = len(resource.written)
+    spectrum.set_normalization(on=on)
+    assert resource.written[sent:] == ["NORMLIZE?;"]
 
 
 def test_the_normalized_reference_is_its_position_then_its_level() -> None:
@@ -2598,7 +2628,7 @@ def test_cli_tracking_generator_is_refused_without_option_002(
         (("leveling", "external"), ["SRCALC EXT;"]),
         (("leveling", "internal"), ["SRCALC INT;"]),
         (("store-thru",), ["STORETHRU;"]),
-        (("normalize", "on"), ["NORMLIZE ON;"]),
+        (("normalize", "on"), ["NORMLIZE ON;", "SNGLS;", "TS;"]),
         (
             (
                 "normalize",
@@ -2608,11 +2638,12 @@ def test_cli_tracking_generator_is_refused_without_option_002(
                 "--reference-position",
                 "5",
             ),
-            ["NRPOS 5.0;", "NRL -10.0DB;", "NORMLIZE ON;"],
+            ["NRPOS 5.0;", "NRL -10.0DB;", "NORMLIZE ON;", "SNGLS;", "TS;"],
         ),
         (
             ("normalize", "off", "--reference-position", "10"),
-            ["NORMLIZE OFF;", "NRPOS 10.0;"],
+            # Off already: nothing to change.
+            ["NRPOS 10.0;"],
         ),
     ],
 )
@@ -2620,7 +2651,7 @@ def test_cli_tracking_generator_s_other_verbs(
     monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...], commands: list[str]
 ) -> None:
     resource, opened = source_cli(monkeypatch, *argv)
-    asked = {"ID?;", *CHECKED}
+    asked = {"ID?;", "NORMLIZE?;", "ST?;", *CHECKED}
     assert [m for m in resource.written[opened:] if m not in asked] == commands
 
 

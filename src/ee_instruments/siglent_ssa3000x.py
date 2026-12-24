@@ -110,9 +110,9 @@ reference trace is shown (`:DISPlay:WINDow:NTTRace`) is left as it is.
 On an SSA3021X Plus in single sweep, turning normalization on or off left
 the trace held as it was: a marker read the trace not normalized, with
 normalization on, until the next sweep, and the normalized one after it
-was turned off.  So `set_normalization()` reads the state first and, where
-it changes it, takes a sweep after, as `take_sweep()` does, leaving the
-analyzer in single sweep; the trace and its unit then agree.  The level
+was turned off.  So `set_normalization()` takes a sweep where it changes
+the state (`SpectrumAnalyzer.set_normalization()`), leaving the analyzer
+in single sweep; the trace and its unit then agree.  The level
 `:SOURce:POWer?` answers has the offset added.  A preset turns the output
 and normalization off and sets the level to -20 dBm and the offset to 0.
 
@@ -815,16 +815,11 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
         """Trace A saved as the reference trace."""
         self.set(STORE_THRU)
 
+    def _normalization_on(self) -> bool:
+        return self.get(NORMALIZE)
+
     def _set_normalization(self, on: bool) -> None:
-        """`:CALCulate:NTData`, and a sweep (`take_sweep()`, by its own
-        bound), which leaves the analyzer in single sweep: the trace held
-        stays as it was taken, normalized or not, until the next sweep,
-        and would be read in the other's unit.  Nothing is sent, and no
-        sweep taken, where normalization is already so."""
-        if self.get(NORMALIZE) == on:
-            return
         self.set(NORMALIZE.command(on))
-        self.take_sweep()
 
     def _set_normalized_reference(
         self, *, level_dB: float | None, position: float | None

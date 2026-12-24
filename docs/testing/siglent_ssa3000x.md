@@ -1,8 +1,8 @@
 # siglent_ssa3000x
 
 Tried on an SSA3021X Plus (firmware 3.2.2.6.3R16) over VXI-11
-(`TCPIP::<host>::INSTR`), at commits 15a1ca9 and c974f5a, the second with
-the tracking generator's output cabled to the input.
+(`TCPIP::<host>::INSTR`), at commits 15a1ca9, c974f5a and 2efc617, from
+the second with the tracking generator's output cabled to the input.
 
 ## Works
 
@@ -34,6 +34,10 @@ the tracking generator's output cabled to the input.
 - `preset` with the generator on at -10 dBm: `status` then showed it off,
   its level -20 dBm, its offset 0 and normalization off, and 300 MHz read
   -62.78 dBm.
+- At commit 2efc617, the generator at -10 dBm: a sweep, `store-thru`
+  and `normalize on`, then `marker 300e6` 0.01 dB and `peak` 0.06 dB;
+  `normalize off`, then -10.19 dBm at 300 MHz and `peak` -9.93 dBm; a
+  second `normalize off` was taken.
 - No error was shown after any of these.
 
 ## Worth knowing
@@ -54,8 +58,8 @@ the tracking generator's output cabled to the input.
   single sweep; the next sweep did.  After a sweep with the generator at
   -10 dBm, `store-thru` and `normalize on`, `marker 300e6` printed
   -10.19, labelled dB, and after another sweep -0.0 dB; after
-  `normalize off` with no sweep it printed -0.0, labelled dBm.  The
-  driver now takes a sweep where it changes normalization.
+  `normalize off` with no sweep it printed -0.0, labelled dBm.
+  `set_normalization()` takes a sweep where it changes the state.
 - `:CALCulate:MARKer1:X <f> Hz` set the execution error bit (`*ESR?`
   16) whenever `<f>` was the frequency the marker had, and the value
   read back right each time: 98 MHz, 0; 98 MHz again, 16; 99 MHz, 0;
@@ -74,10 +78,8 @@ the tracking generator's output cabled to the input.
 
 ## Not tried
 
-- `normalize on` and `off` as they are now, a sweep taken after the
-  change.
-- That `--reference-position` moves the reference; `trace` and `peak`
-  after `normalize off`.
+- That `--reference-position` moves the reference; `trace` after
+  `normalize off`.
 - `sweep` with `--attenuation`, `--rbw`, `--vbw` or `--sweep-time`;
   `trace` to a file; the socket, beyond the identity.
 - What the driver refuses: tested with fakes only.

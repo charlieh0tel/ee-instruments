@@ -341,15 +341,15 @@ def test_store_thru_stores_the_trace() -> None:
 @pytest.mark.parametrize(
     ("argv", "sent"),
     [
-        (("on",), [("normalize", True)]),
-        (("off",), [("normalize", False)]),
+        (("on",), [("normalize", True), ("sweep", None)]),
+        (("off",), [("normalize", False), ("sweep", None)]),
         (
             ("on", "--reference-level", "-10", "--reference-position", "50"),
-            [("reference", (-10.0, 50.0)), ("normalize", True)],
+            [("reference", (-10.0, 50.0)), ("normalize", True), ("sweep", None)],
         ),
         (
             ("off", "--reference-position", "100"),
-            [("normalize", False), ("reference", (None, 100.0))],
+            [("normalize", False), ("sweep", None), ("reference", (None, 100.0))],
         ),
     ],
 )
@@ -357,6 +357,8 @@ def test_normalize_sets_the_reference_before_on_and_after_off(
     argv: tuple[str, ...], sent: list[tuple[str, object]]
 ) -> None:
     analyzer = Normalizing(fitted=True)
+    # On to be turned off, off to be turned on.
+    analyzer.normalized = argv[0] == "off"
     args = more("normalize", *argv)
     args.check_analyzer(analyzer, args)
     args.act(analyzer, args)
@@ -378,6 +380,7 @@ def test_the_offset_and_the_normalization_are_printed_for_status(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     analyzer = Normalizing(fitted=True)
+    analyzer.normalized = True
     spectrum_analyzer_cli.print_tracking_generator(analyzer)
     spectrum_analyzer_cli.print_normalization(analyzer)
     assert capsys.readouterr().out.splitlines() == [

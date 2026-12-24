@@ -746,7 +746,7 @@ these verbs (spectrum_analyzer_cli):
 | `tracking-generator on\|off` | `--level DBM`, in the model's range: set before the output is turned on, or after it is turned off.  Refused on an analyzer without a tracking generator |
 | `power-offset DB` | none: offsets the generator's displayed level, for a loss or a gain after it |
 | `store-thru` | none: stores the trace as the thru normalization subtracts, over the one stored |
-| `normalize on\|off` | `--reference-level DB`; `--reference-position`, from the bottom of the display, in the model's measure: set before normalization is turned on, or after it is turned off.  On, the trace shown is the trace less the thru |
+| `normalize on\|off` | `--reference-level DB`; `--reference-position`, from the bottom of the display, in the model's measure: set before normalization is turned on, or after it is turned off.  On, the trace shown is the trace less the thru.  Where it changes normalization it takes a sweep after, leaving the analyzer in single sweep, so that the trace is of that state |
 
 Its `status` prints the generator's state and offset, then the
 normalization, after the sweep's, on an analyzer that has a generator.
@@ -991,8 +991,7 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     averaging, the scale and the unit, read back); `preset` (`*RST`)
   - the tracking generator's and the normalization's verbs above: its
     level -20 to 0 dBm, from -40 on the SSA3075X Plus; `normalize`'s
-    `--reference-position` is a whole percent, and `normalize` takes a
-    sweep where it changes normalization, leaving single sweep:
+    `--reference-position` is a whole percent:
     `uv run siglent_ssa3000x tracking-generator on --level -20`
   - the core verbs above, by trace 1 and marker 1; `sweep` leaves the analyzer
     in single sweep, and the preamplifier, trace mode and averaging as
