@@ -27,7 +27,7 @@ gives the range and `has_tracking_generator()`, `_set_tracking_generator()`,
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar, Self
+from typing import Self
 
 from ee_instruments.units import check_range
 
@@ -211,7 +211,7 @@ class SpectrumAnalyzer(ABC):
     ZERO_SPAN_SWEEP_TIME_RANGE_S: tuple[float, float]
     # Lowest and highest level of the tracking generator, dBm; None for a
     # model that never has one.
-    TRACKING_GENERATOR_LEVEL_RANGE_DBM: ClassVar[tuple[float, float] | None] = None
+    TRACKING_GENERATOR_LEVEL_RANGE_DBM: tuple[float, float] | None = None
 
     def __enter__(self) -> Self:
         return self.open()
@@ -338,14 +338,15 @@ class SpectrumAnalyzer(ABC):
         if not self.has_tracking_generator():
             raise NoTrackingGenerator("the analyzer has no tracking generator")
 
-    @classmethod
-    def check_tracking_generator_level(cls, level_dBm: float) -> None:
+    def check_tracking_generator_level(self, level_dBm: float) -> None:
         """Raises NoTrackingGenerator for a model that never has a tracking
         generator, ValueError for a level outside the model's range.
         Nothing is sent."""
-        limits = cls.TRACKING_GENERATOR_LEVEL_RANGE_DBM
+        limits = self.TRACKING_GENERATOR_LEVEL_RANGE_DBM
         if limits is None:
-            raise NoTrackingGenerator(f"{cls.__name__} has no tracking generator")
+            raise NoTrackingGenerator(
+                f"{type(self).__name__} has no tracking generator"
+            )
         check_range("tracking generator level", level_dBm, limits, unit="dBm")
 
     def set_tracking_generator(self, *, on: bool) -> None:

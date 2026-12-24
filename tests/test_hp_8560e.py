@@ -2505,12 +2505,11 @@ def test_cli_tracking_generator_sets_the_level_before_on_and_after_off(
 def test_cli_tracking_generator_refuses_a_level_before_opening(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def never(backend: str) -> FakeManager:
-        raise AssertionError("not to be opened")
-
-    monkeypatch.setattr(pyvisa, "ResourceManager", never)
+    manager = FakeManager(Fake8560E())
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
     with pytest.raises(ValueError, match="tracking generator level 3.0 dBm"):
         hp_8560e.main(["tracking-generator", "on", "--level", "3"])
+    assert manager.opened == []
 
 
 def test_cli_tracking_generator_is_refused_without_option_002(
