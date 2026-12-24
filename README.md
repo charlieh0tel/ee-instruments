@@ -991,7 +991,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     averaging, the scale and the unit, read back); `preset` (`*RST`)
   - the tracking generator's and the normalization's verbs above: its
     level -20 to 0 dBm, from -40 on the SSA3075X Plus; `normalize`'s
-    `--reference-position` is a whole percent:
+    `--reference-position` is a whole percent, and `normalize` takes a
+    sweep where it changes normalization, leaving single sweep:
     `uv run siglent_ssa3000x tracking-generator on --level -20`
   - the core verbs above, by trace 1 and marker 1; `sweep` leaves the analyzer
     in single sweep, and the preamplifier, trace mode and averaging as

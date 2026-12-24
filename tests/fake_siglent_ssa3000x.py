@@ -78,7 +78,8 @@ class FakeSSA(FakeResource):
     function selects the average detector, and off leaves it.  The marker
     reads `noise_readings` in turn, one for each sweep taken with the
     noise function on; before a sweep with it on, the reading is the old
-    trace's."""
+    trace's.  The trace held is normalized or not (`trace_normalized`) as
+    normalization was when it was swept."""
 
     def __init__(self, idn: str = IDN) -> None:
         super().__init__(idn=idn, echo=like_an_ssa)
@@ -92,6 +93,9 @@ class FakeSSA(FakeResource):
         self.snaps = False
         # The noise marker's reading after each sweep with it on.
         self.noise_readings: deque[str] = deque()
+        # Whether the trace held was taken with normalization on: it
+        # changes only with a sweep.
+        self.trace_normalized = False
 
     def _write(self, message: str) -> None:
         header, _, value = message.partition(" ")
@@ -108,7 +112,9 @@ class FakeSSA(FakeResource):
             present = float(self.answers[f"{MARKER_X}?"])
             if float(value.removesuffix(" Hz")) == present:
                 self.register |= EXECUTION_ERROR
-        elif message == f"{MARKER_FUNCTION} NOISe":
+        if message == ":INITiate:IMMediate":
+            self.trace_normalized = self.answers[":CALCulate:NTData?"] == "1"
+        if message == f"{MARKER_FUNCTION} NOISe":
             self.answers[f"{DETECTOR}?"] = "AVER"
         elif (
             message == ":INITiate:IMMediate"

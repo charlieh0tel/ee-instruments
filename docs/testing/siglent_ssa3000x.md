@@ -1,7 +1,8 @@
 # siglent_ssa3000x
 
 Tried on an SSA3021X Plus (firmware 3.2.2.6.3R16) over VXI-11
-(`TCPIP::<host>::INSTR`), at commit 15a1ca9.
+(`TCPIP::<host>::INSTR`), at commits 15a1ca9 and c974f5a, the second with
+the tracking generator's output cabled to the input.
 
 ## Works
 
@@ -18,6 +19,22 @@ Tried on an SSA3021X Plus (firmware 3.2.2.6.3R16) over VXI-11
 - `trace`: wrote 751 points.
 - `:DETector:TRACe1 POSitive` and `SAMPle` were taken, and answered `POS`
   and `SAMP`.
+- `marker 100e6` twice running: the same value.  `marker 100e6 --noise`
+  twice: -132.33 and -133.86 dBm/Hz (10 MHz span, reference level
+  -20 dBm), and the detector after was normal, as the sweep had set it.
+- `tracking-generator on --level -20`, then a sweep of 10 MHz to 2.1 GHz
+  at a reference level of 0 dBm: -20.33 dBm at 300 MHz and -20.99 at
+  1500 MHz.  With `--level -10`: -10.17 and -10.86 dBm.  After `off`:
+  -64.31 dBm at 300 MHz, noise.
+- `store-thru`, `normalize on` and a sweep: 0.0 dB at 300 MHz, a peak of
+  0.05 dB, and `trace` wrote the column `amplitude_dB`.
+- `normalize on --reference-level 5 --reference-position 50`: `status`
+  read back 5.0 and 50.0.  50 is also the position after a preset, so
+  that the position was set is not shown.
+- `preset` with the generator on at -10 dBm: `status` then showed it off,
+  its level -20 dBm, its offset 0 and normalization off, and 300 MHz read
+  -62.78 dBm.
+- No error was shown after any of these.
 
 ## Worth knowing
 
@@ -30,7 +47,15 @@ Tried on an SSA3021X Plus (firmware 3.2.2.6.3R16) over VXI-11
 - `:SYSTem:OPTions?` answered `Meas,,,REFL,,,,,,,`, with no `TG`, while
   `:OUTPut?` answered `0` and `:SOURce:POWer?` `-2.000000000E+01`: the
   tracking generator answers without the option listed.
-
+- `power-offset 3` at a level of -10 dBm: `:SOURce:POWer?` then answered
+  -7, the offset added, and the trace did not move (-10.18 dBm at
+  300 MHz).
+- Turning normalization on or off did not change the trace held, in
+  single sweep; the next sweep did.  After a sweep with the generator at
+  -10 dBm, `store-thru` and `normalize on`, `marker 300e6` printed
+  -10.19, labelled dB, and after another sweep -0.0 dB; after
+  `normalize off` with no sweep it printed -0.0, labelled dBm.  The
+  driver now takes a sweep where it changes normalization.
 - `:CALCulate:MARKer1:X <f> Hz` set the execution error bit (`*ESR?`
   16) whenever `<f>` was the frequency the marker had, and the value
   read back right each time: 98 MHz, 0; 98 MHz again, 16; 99 MHz, 0;
@@ -49,13 +74,10 @@ Tried on an SSA3021X Plus (firmware 3.2.2.6.3R16) over VXI-11
 
 ## Not tried
 
-- `marker --noise` as it is now: the marker's frequency read before it
-  is placed, a sweep taken with the noise function on, the detector set
-  back after.
-
-- The tracking generator's setters, its offset, `store-thru` and
-  `normalize`, and their lines of `status`; that `marker`, `peak` and
-  `trace` give dB with normalization on.
+- `normalize on` and `off` as they are now, a sweep taken after the
+  change.
+- That `--reference-position` moves the reference; `trace` and `peak`
+  after `normalize off`.
 - `sweep` with `--attenuation`, `--rbw`, `--vbw` or `--sweep-time`;
   `trace` to a file; the socket, beyond the identity.
 - What the driver refuses: tested with fakes only.
@@ -71,10 +93,8 @@ odds with the data sheet (DS0703P_E04H) or the user manual
 - `*OPC?` in continuous sweep, where `set_sweep()` asks it.
 - What `:SWEep:TIME?` answers in a narrow span (the FFT sweep mode),
   where `status` printed 0 s.
-- The tracking generator: that `:OUTPut?` follows `:OUTPut ON`; the
-  level's range; the offset; that `:TRACe:COPY:REF` and
-  `:CALCulate:NTData` normalize, and what `NRPosition` takes and
-  answers.
+- The tracking generator: its level below -20 dBm and above 0, and what
+  `NRPosition` takes.
 - `:SYSTem:ERRor?`: not in the guide and never sent; whether the
   analyzer has it, which would say which command was refused.
 - Whether a refused command sets a bit of `*ESR?` at all, and whether a
@@ -95,7 +115,7 @@ odds with the data sheet (DS0703P_E04H) or the user manual
   `:DISPlay:WINDow:TRACe:Y:RLEVel?` when `:UNIT:POWer` is not dBm.
 - The marker in zero span, where its X is a time.
 - The noise marker: its value against the trace's less 10 log of the
-  resolution bandwidth; that the detector set again after it is taken.
+  resolution bandwidth.
 - Whether `:CALCulate:MARKer1:X` goes to the nearest trace point, and
   what `X?` then answers; the driver sends none within half a point of
   the marker.
