@@ -67,6 +67,14 @@ In `hp/`.
                              (cp.literature.agilent.com/litweb/pdf/).
                              HP-IB programming for hp_436a.
                              SHA-256 3923a249f3e72eb83fd963f2056e1b8c6cdf40a00254af366aec5cfa302bfea6.
+  E4418-90029.pdf            "Agilent E4418B/E4419B Power Meters
+                             Programming Guide", manual part number
+                             E4418-90029, September 2007, as hosted by
+                             docs.ampnuts.ru (eevblog.docs/
+                             HP_Agilent_Keysight/, "HP E4418B, E4419B
+                             PROG.pdf"), an unofficial mirror.  SCPI
+                             commands for the E4418B.
+                             SHA-256 436483bc574534f17e2a1cd8e7ad110071082ca9d4857b601ec717e7257580c6.
   08481-90049.pdf            "HP 8481A, 8482A, 8483A Power Sensor
                              Operating and Service Manual", manual part
                              number 08481-90049, copyright 1975-1990,
