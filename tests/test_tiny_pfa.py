@@ -4,6 +4,7 @@ import argparse
 import csv
 import datetime
 import io
+import sys
 import time
 from pathlib import Path
 from typing import ClassVar
@@ -11,7 +12,7 @@ from typing import ClassVar
 import pytest
 import serial
 
-from ee_instruments import tiny_pfa
+from ee_instruments import cli, tiny_pfa
 from ee_instruments.config import Config, ConfigError
 from ee_instruments.tiny_pfa import (
     BadLine,
@@ -107,6 +108,23 @@ def test_command_skips_log_lines_before_the_echo() -> None:
 def test_an_unknown_command_raises() -> None:
     with pytest.raises(TinyPfaError, match="refused"):
         TinyPfa(FakePort(REPLIES)).command("bogus")
+
+
+def test_a_console_that_does_not_echo_is_reported_as_one_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Mute(FakePort):
+        """A console that answers nothing."""
+
+        def write(self, data: bytes, /) -> int:
+            return len(data)
+
+    monkeypatch.setattr(serial, "Serial", lambda *args, **kwargs: Mute(REPLIES))
+    monkeypatch.setattr(sys, "argv", ["/venv/bin/tiny_pfa"])
+    monkeypatch.delenv(cli.TRACEBACK_VARIABLE, raising=False)
+    status = cli.run(lambda: tiny_pfa.main(["--port", "/dev/null", "identify"]))
+    assert status == cli.FAILED
+    assert capsys.readouterr().err == "tiny_pfa: 'version': no echo, got b''\n"
 
 
 def test_a_setter_given_a_bad_argument_raises() -> None:
