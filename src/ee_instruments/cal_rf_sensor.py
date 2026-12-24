@@ -31,11 +31,7 @@ from typing import TextIO
 from ee_instruments import cli, csv_comments, hp_436a, provenance
 from ee_instruments.config import Config
 from ee_instruments.generators import GENERATORS, generator
-from ee_instruments.hp_436a import (
-    CalFactor,
-    Mode,
-    Range,
-)
+from ee_instruments.power_meter import InvalidReading, PowerMeter
 from ee_instruments.rf_sensor import (
     POWER_REF_DBM,
     RF_SENSORS,
@@ -126,7 +122,7 @@ def _row_writer(file: TextIO) -> Callable[[Row], None]:
     return write
 
 
-def _read_reference(pm: hp_436a.HP436A, sensor_info: SensorInfo) -> float:
+def _read_reference(pm: PowerMeter, sensor_info: SensorInfo) -> float:
     """Read POWER REF once, to record how CAL ADJ was left."""
     pad = (
         f" through the {sensor_info.reference_pad_dB:g} dB pad"
@@ -147,9 +143,7 @@ def _read_reference(pm: hp_436a.HP436A, sensor_info: SensorInfo) -> float:
     return reading_dBm
 
 
-def _measure_point(
-    pm: hp_436a.HP436A, power_level_dBm: float, hz: float
-) -> float | None:
+def _measure_point(pm: PowerMeter, power_level_dBm: float, hz: float) -> float | None:
     """The settled reading at one level and frequency, dBm; None, with the
     reason on stderr, for one that did not settle or is not a valid
     measurement (under or over range), so the point is skipped."""
@@ -157,7 +151,7 @@ def _measure_point(
         return pm.read_with_settling_dBm()
     except TimeoutError:
         reason = "the reading did not settle"
-    except hp_436a.InvalidReading as error:
+    except InvalidReading as error:
         reason = str(error)
     print(f"skipped {power_level_dBm} dBm at {hz} Hz: {reason}", file=sys.stderr)
     return None
@@ -193,7 +187,7 @@ def _run_record(
 
 def _measure_levels(
     siggen: SignalGenerator,
-    pm: hp_436a.HP436A,
+    pm: PowerMeter,
     levels_dBm: list[float],
     points: list[CalPoint],
     keep: Callable[[Row], None],
@@ -260,9 +254,8 @@ def run(
             siggen.system_preset()
             siggen.set_output(False)
             with hp_436a.HP436A.at(power_meter_resource) as pm:
-                pm.set_range(Range.AUTO)
-                pm.set_mode(Mode.DBM)
-                pm.set_cal_factor(CalFactor.DISABLED)
+                pm.check_uncorrected()
+                pm.set_dBm()
                 reference_dBm = _read_reference(pm, sensor_info)
                 record = _run_record(
                     sensor_info,

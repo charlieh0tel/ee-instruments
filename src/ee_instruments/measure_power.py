@@ -21,11 +21,7 @@ from pathlib import Path
 from ee_instruments import cli, hp_436a
 from ee_instruments.check_sensors import SUSPECT, check_path, load_checks
 from ee_instruments.cli import add_resource_argument
-from ee_instruments.hp_436a import (
-    CalFactor,
-    Mode,
-    Range,
-)
+from ee_instruments.power_meter import InvalidReading
 from ee_instruments.rf_sensor import (
     CalPoint,
     corrected_dBm,
@@ -113,9 +109,8 @@ def main(argv: list[str] | None = None) -> int:
 
     resource = cli.resource(args.resource, args, section=hp_436a.CONFIG_SECTION)
     with hp_436a.HP436A.at(resource) as pm:
-        pm.set_range(Range.AUTO)
-        pm.set_mode(Mode.DBM)
-        pm.set_cal_factor(CalFactor.DISABLED)
+        pm.check_uncorrected()
+        pm.set_dBm()
         if args.zero:
             input("RF off; press Enter to zero.")
             pm.zero_meter()
@@ -123,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         for _ in range(args.readings):
             try:
                 measured_dBm = pm.read_with_settling_dBm()
-            except hp_436a.InvalidReading as error:
+            except InvalidReading as error:
                 print(f"error: not a valid measurement: {error}", file=sys.stderr)
                 return 1
             power_dBm = corrected_dBm(measured_dBm, cf)

@@ -19,7 +19,6 @@ from ee_instruments.hp_436a import (
     InvalidReading,
     Mode,
     ModeOutput,
-    NoReading,
     Range,
     RangeOutput,
     Rate,
@@ -27,6 +26,7 @@ from ee_instruments.hp_436a import (
     Status,
     parse_message,
 )
+from ee_instruments.power_meter import NoReading
 
 RESOURCE = "TCPIP::gateway::gpib0,13::INSTR"
 # Output messages: status, range, mode, a five-character mantissa, the
@@ -104,6 +104,15 @@ def test_each_setting_is_one_byte_with_no_terminator() -> None:
         pm.set_cal_factor(CalFactor.DISABLED)
         pm.set_rate(Rate.HOLD)
     assert meter.written_raw == [b"9", b"D", b"+", b"H"]
+
+
+def test_set_dBm_is_auto_range_dBm_and_the_cal_factor_at_100_percent() -> None:
+    meter = FakeResource()
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        pm.check_uncorrected()
+        assert meter.written_raw == []
+        pm.set_dBm()
+    assert meter.written_raw == [b"9", b"D", b"+"]
 
 
 def test_reading_is_fourteen_bytes_parsed() -> None:

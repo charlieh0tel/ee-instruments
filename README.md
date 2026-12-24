@@ -187,6 +187,8 @@ to check is in `docs/testing/<module>.md`.
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
   `SpectrumAnalyzer`: HP's direct spectrum method
 - **phase_noise_file** -- a phase noise measurement as a JSON file
+- **power_meter** -- `PowerMeter`, what the sensor calibration,
+  measure_power and hp_8560e_flatness use of a power meter
 - **rs_smb100a** -- Rohde & Schwarz SMB100A signal generator, by SCPI;
   command `rs_smb100a`
 - **sampled** -- what the sampling instruments share: an array of

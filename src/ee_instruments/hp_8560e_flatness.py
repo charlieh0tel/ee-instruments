@@ -87,9 +87,9 @@ import logging
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from typing import Protocol
 
 from ee_instruments import csv_comments
+from ee_instruments.power_meter import PowerMeter
 from ee_instruments.rf_sensor import SensorInfo, check_power, corrected_dBm
 from ee_instruments.signal_generator import SignalGenerator
 from ee_instruments.spectrum_analyzer import (
@@ -207,14 +207,6 @@ ARM_COLUMNS = (
 class ImageError(RuntimeError):
     """An image is not what it must be: its checksum does not recompute, or
     it differs from the old where it must not."""
-
-
-class PowerMeter(Protocol):
-    """What measure() needs of a power meter: an HP436A."""
-
-    def zero_meter(self) -> None: ...
-
-    def read_with_settling_dBm(self) -> float: ...
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -566,11 +558,13 @@ def sweep(*, frequency_hz: float, reference_level_dBm: float) -> Sweep:
 
 @contextlib.contextmanager
 def _source(generator: SignalGenerator, meter: PowerMeter) -> Iterator[None]:
-    """The generator preset (output off, no modulation), the meter zeroed,
-    then the first of FREQUENCIES_HZ set, for a block that turns the
-    output on (`_start()`); the output is off after it, whatever happens.
+    """The meter checked to correct nothing itself, the generator preset
+    (output off, no modulation), the meter zeroed, then the first of
+    FREQUENCIES_HZ set, for a block that turns the output on (`_start()`);
+    the output is off after it, whatever happens.
     No level is set here: on a generator whose level turns the output on
     (hp_8662a) that would be the output on."""
+    meter.check_uncorrected()
     generator.system_preset()
     meter.zero_meter()
     try:

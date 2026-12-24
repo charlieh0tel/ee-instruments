@@ -37,6 +37,14 @@ class FakeMeter:
     def set_cal_factor(self, cal_factor: CalFactor) -> None:
         self.settings.append(cal_factor)
 
+    def set_dBm(self) -> None:
+        self.set_range(Range.AUTO)
+        self.set_mode(Mode.DBM)
+        self.set_cal_factor(CalFactor.DISABLED)
+
+    def check_uncorrected(self) -> None:
+        pass
+
     def zero_meter(self) -> None:
         pass
 
