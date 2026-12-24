@@ -90,11 +90,25 @@ hardware)
 - ci: when the `audit-ignores` job fails, pillow has a fixed release:
   `uv lock --upgrade-package pillow`, then drop `--ignore-vuln
   GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.
+- scpi: whether opening an instrument should send a device clear and
+  read the error queue, which empties it, at all.  Undecided.  The clear
+  ends a measurement in progress (tic_setup, section 3 above; hp_33120a,
+  Bench below), and check_instruments opens every instrument of the
+  settings.
+- check_instruments: instruments checked in parallel, one at a time for
+  each gateway or host, so that a run with several timeouts does not
+  take their sum.  Undecided.  Instruments behind one E5810A share its
+  bus, and a read that times out leaves the gateway busy about 10 s.
 
 ## Bench
 
 - hp_8560e: the mixer level check at 103 MHz.
 - fm off on the SMB100A and the 8662A/8663A.
+- hp_8662a: which code turns the modulation off on an 8662A, `M0`
+  (zero), as `set_fm_off()` sends, or `MO` (letter), as the quick
+  reference guide prints.
+- hp_8662a: that an 8663A's answer to MS has the manual's form,
+  "SS,HHH,M" (`status()`).
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
   same level sent again changes nothing.
 - rs_smb100a: read its level limit over frequency and set
@@ -107,7 +121,12 @@ hardware)
 - hp_33120a: whether the device clear on opening ends a burst holding
   the output off.
 - firmware_update: `--usb`, the write from a drive (a 33512B finds and
-  reads the drive); the calibration unlock.
+  reads the drive).
+- firmware_update: the calibration unlock on a 33512B whose calibration
+  security is on (`CAL:SEC:STAT?` answers 1): with `--code`, unlocked
+  first and locked again before the restart; without, refused.
+- keysight_33500b: that the 33512B takes `VOLT:LOW` and `VOLT:HIGH` with
+  7 decimal places (`LEVEL_DIGITS`) and queues no error.
 - keysight_mso: `acquire`.
 - tic_setup: the counter's input impedances set first, before the scope
   measures the lines.
