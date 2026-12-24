@@ -797,6 +797,25 @@ def command(
     return resource
 
 
+def refused(
+    monkeypatch: pytest.MonkeyPatch,
+    module: ModuleType,
+    *argv: str,
+    match: str,
+    answers: dict[str, str] | None = None,
+) -> FakeResource:
+    """Run a meter's command that raises ValueError like `match`; the fake
+    meter, with nothing written if it was never opened."""
+    resource = FakeResource(echo=short_forms)
+    resource.answers.update(answers or {})
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(ValueError, match=match):
+        module.main(["--resource", RESOURCE, *argv])
+    return resource
+
+
 def test_hp_34401a_cli_identify(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -927,13 +946,13 @@ def test_hp_34401a_cli_statistics_prints_them(
 def test_hp_34401a_cli_statistics_refuses_to_print_them_when_off(
     monkeypatch: pytest.MonkeyPatch, answers: dict[str, str]
 ) -> None:
-    resource = FakeResource(echo=short_forms)
-    resource.answers.update(answers)
-    monkeypatch.setattr(
-        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    resource = refused(
+        monkeypatch,
+        hp_34401a,
+        "statistics",
+        match="statistics are off",
+        answers=answers,
     )
-    with pytest.raises(ValueError, match="statistics are off"):
-        hp_34401a.main(["--resource", RESOURCE, "statistics"])
     assert not any(w.startswith(":CALC:AVER") for w in resource.written)
 
 
@@ -1000,3 +1019,97 @@ def test_keithley_2015_cli_configure_refuses_an_nplc_past_its_limits(
 ) -> None:
     with pytest.raises(ValueError, match="NPLC"):
         command(monkeypatch, keithley_2015, "configure", "dc_volts", "--nplc", "20")
+
+
+def test_keithley_2015_cli_distortion(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = command(
+        monkeypatch,
+        keithley_2015,
+        "distortion",
+        "thd",
+        "--unit",
+        "percent",
+        "--fundamental",
+        "1k",
+        "--shaping",
+        "a_weighting",
+        "--low-cutoff",
+        "100",
+        "--high-cutoff",
+        "10k",
+        "--highest-harmonic",
+        "5",
+    )
+    sent = [w for w in resource.written if w.startswith((":SENS", ":UNIT"))]
+    assert sent == [
+        ":SENS:FUNC 'DISTortion'",
+        ":SENS:DIST:TYPE THD",
+        ":UNIT:DIST PERCent",
+        ":SENS:DIST:SFIL A",
+        ":SENS:DIST:RANG:AUTO ON",
+        ":SENS:DIST:FREQ:AUTO OFF",
+        ":SENS:DIST:HARM 5",
+        ":SENS:DIST:FREQ 1000.0",
+        ":SENS:DIST:LCO 100.0",
+        ":SENS:DIST:LCO:STAT ON",
+        ":SENS:DIST:HCO 10000.0",
+        ":SENS:DIST:HCO:STAT ON",
+    ]
+
+
+def test_keithley_2015_cli_distortion_by_default_acquires_the_fundamental(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = command(monkeypatch, keithley_2015, "distortion", "sinad")
+    sent = [w for w in resource.written if w.startswith((":SENS", ":UNIT"))]
+    assert sent == [
+        ":SENS:FUNC 'DISTortion'",
+        ":SENS:DIST:TYPE SINAD",
+        ":UNIT:DIST DB",
+        ":SENS:DIST:SFIL NONE",
+        ":SENS:DIST:RANG:AUTO ON",
+        ":SENS:DIST:FREQ:AUTO OFF",
+        ":SENS:DIST:LCO:STAT OFF",
+        ":SENS:DIST:HCO:STAT OFF",
+        ":SENS:DIST:FREQ:ACQ",
+    ]
+
+
+def test_keithley_2015_cli_distortion_with_the_fundamental_found_every_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = command(
+        monkeypatch, keithley_2015, "distortion", "thd_n", "--fundamental", "auto"
+    )
+    assert ":SENS:DIST:TYPE THDN" in resource.written
+    assert ":SENS:DIST:FREQ:AUTO ON" in resource.written
+    assert ":SENS:DIST:FREQ:ACQ" not in resource.written
+
+
+@pytest.mark.parametrize(
+    "argv, match",
+    [
+        (["sinad", "--unit", "percent"], "SINAD is in DB only"),
+        (["thd", "--fundamental", "10"], "fundamental 10.0 not from"),
+        (["thd", "--low-cutoff", "60k"], "low cutoff"),
+        (["thd", "--high-cutoff", "10"], "high cutoff"),
+        (["thd", "--highest-harmonic", "65"], "highest harmonic"),
+        (["thd_n", "--highest-harmonic", "5"], "no highest harmonic"),
+        (["thd", "--low-cutoff", "2k", "--high-cutoff", "1k"], "not below"),
+    ],
+)
+def test_keithley_2015_cli_distortion_refuses_a_setting_before_opening_the_meter(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], match: str
+) -> None:
+    resource = refused(monkeypatch, keithley_2015, "distortion", *argv, match=match)
+    assert resource.written == []
+
+
+@pytest.mark.parametrize(
+    "argv", [["thd", "--fundamental", "soon"], ["thd", "--shaping", "b"], ["ratio"]]
+)
+def test_keithley_2015_cli_distortion_takes_its_choices_only(
+    argv: list[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        keithley_2015.main(["--resource", RESOURCE, "distortion", *argv])
