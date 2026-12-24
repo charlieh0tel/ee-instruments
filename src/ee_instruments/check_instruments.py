@@ -42,8 +42,7 @@ query:
     keithley_2015, keysight_33500b,      resource has one and a device clear;
     keysight_53230a, keysight_b2901a,    `SYST:ERR?` until empty; `*CLS`;
     rs_smb100a, tiny_gtc                 then `*IDN?`
-    keysight_mso, canfd_eye_report       `*IDN?` alone, at the driver's own
-                                         timeout (below)
+    keysight_mso, canfd_eye_report       `*IDN?` alone
     hp_8753a                             a device clear; `OUTPERRO` until
                                          empty; `ESR?`; `CLES`; then `IDN?`
     hp_8560e                             `ID?`; `ERR?`; then `ID?`
@@ -73,9 +72,10 @@ queue: on a 5334 it zeroes a totalize count, as its `ID` does.  The error
 queue read on opening is emptied.  A GPIB instrument is left in remote,
 as after its own command, but the 436A and the 8662A, which go to local.
 
-Each driver's timeout is TIMEOUT_S, in place of its own, on opening too.
-The scope keeps its driver's: over USB a query of it that times out
-leaves its USB interface dead until the scope is restarted.
+Each driver has its own timeout (its `TIMEOUT_S`, scpi's 10 s unless it
+sets one; e5810a.HTTP_TIMEOUT_S; labjack_t7.TIMEOUT_S), as in its own
+command: an instrument that is not there takes that long, or pyvisa-py's
+own time to connect.
 """
 
 import argparse
@@ -85,7 +85,6 @@ import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import Enum
-from typing import cast
 
 import pyvisa
 from pyvisa.constants import StatusCode
@@ -118,8 +117,6 @@ from ee_instruments import (
 from ee_instruments.config import HOST, PORT, RESOURCE, SERIAL, Config
 from ee_instruments.scpi import Connection
 
-# How long an instrument has to answer, in place of its driver's timeout.
-TIMEOUT_S = 3.0
 # The table of the canfd-eye-report skill: the scope on USB.
 CANFD_EYE_REPORT = "canfd_eye_report"
 # Shown for a table with no address.
@@ -207,16 +204,8 @@ def _required(settings: Config, table: str, key: str, address: str | None) -> st
     return address
 
 
-def _visa(driver: type[Connection], *, timeout_s: float | None = TIMEOUT_S) -> Kind:
-    """A VISA instrument of `driver`, with `timeout_s` for the driver's
-    timeout; None, the driver's own."""
-    if timeout_s is not None:
-        # A subclass, so that all of the driver that reads its TIMEOUT_S,
-        # its open() too, has the check's.
-        driver = cast(
-            type[Connection],
-            type(driver.__name__, (driver,), {"TIMEOUT_S": timeout_s}),
-        )
+def _visa(driver: type[Connection]) -> Kind:
+    """A VISA instrument of `driver`."""
 
     def identify(settings: Config, table: str, address: str | None) -> str | None:
         with driver.at(_required(settings, table, RESOURCE, address)) as instrument:
@@ -229,7 +218,7 @@ def _visa(driver: type[Connection], *, timeout_s: float | None = TIMEOUT_S) -> K
 
 def _gateway(settings: Config, table: str, address: str | None) -> None:
     host = _required(settings, table, HOST, address)
-    e5810a.fetch(host, e5810a.STATUS_PAGE, timeout_s=TIMEOUT_S)
+    e5810a.fetch(host, e5810a.STATUS_PAGE)
 
 
 def _phase_analyzer(settings: Config, table: str, address: str | None) -> str:
@@ -241,7 +230,7 @@ def _labjack(settings: Config, table: str, address: str | None) -> str:
     if address is None:
         raise NotContacted(f"no {HOST}: a serial number alone is found by a broadcast")
     serial = settings.optional_whole(table, SERIAL)
-    with labjack_t7.connect(host=address, serial=serial, timeout_s=TIMEOUT_S) as t7:
+    with labjack_t7.connect(host=address, serial=serial) as t7:
         return t7.identity()
 
 
@@ -257,7 +246,7 @@ KINDS: dict[str, Kind] = {
         _discovery,
         named_only="libdwf probes every FTDI device; name the table to check it",
     ),
-    CANFD_EYE_REPORT: _visa(keysight_mso.KeysightMSO, timeout_s=None),
+    CANFD_EYE_REPORT: _visa(keysight_mso.KeysightMSO),
     e5810a.CONFIG_SECTION: Kind(HOST, _gateway),
     hp_33120a.CONFIG_SECTION: _visa(hp_33120a.HP33120A),
     hp_34401a.CONFIG_SECTION: _visa(hp_34401a.HP34401A),
@@ -274,7 +263,7 @@ KINDS: dict[str, Kind] = {
     keysight_33500b.CONFIG_SECTION: _visa(keysight_33500b.Keysight33500B),
     keysight_53230a.CONFIG_SECTION: _visa(keysight_53230a.Keysight53230A),
     keysight_b2901a.CONFIG_SECTION: _visa(keysight_b2901a.KeysightB2901A),
-    keysight_mso.CONFIG_SECTION: _visa(keysight_mso.KeysightMSO, timeout_s=None),
+    keysight_mso.CONFIG_SECTION: _visa(keysight_mso.KeysightMSO),
     labjack_t7.CONFIG_SECTION: Kind(HOST, _labjack),
     rs_smb100a.CONFIG_SECTION: _visa(rs_smb100a.RhodeSchwarzSMB100A),
     tiny_gtc.CONFIG_SECTION: _visa(tiny_gtc.TinyGtc),

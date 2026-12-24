@@ -33,6 +33,7 @@ from ee_instruments import (
     hp_8662a,
     hp_34401a,
     hp_e3631a,
+    keysight_53230a,
     keysight_mso,
     labjack_t7,
     scpi,
@@ -44,7 +45,6 @@ from ee_instruments.check_instruments import (
     MAX_FAILURE_LENGTH,
     NO_ADDRESS,
     NO_IDENTITY,
-    TIMEOUT_S,
     TRUNCATED,
     failure,
 )
@@ -137,18 +137,17 @@ def test_every_instrument_answers(
     assert meter.closed and analyzer.closed and scope.closed
 
 
-def test_a_driver_has_the_checks_timeout_and_the_scope_its_own(
-    bench: Bench, tmp_path: Path
-) -> None:
-    meter, scope = FakeResource(), FakeResource()
-    bench.resources = {METER: meter, SCOPE: scope}
-    text = table(hp_34401a.CONFIG_SECTION, "resource", METER) + table(
+def test_each_driver_has_its_own_timeout(bench: Bench, tmp_path: Path) -> None:
+    counter, scope = FakeResource(), FakeResource()
+    bench.resources = {METER: counter, SCOPE: scope}
+    text = table(keysight_53230a.CONFIG_SECTION, "resource", METER) + table(
         CANFD_EYE_REPORT, "resource", SCOPE
     )
     assert check_instruments.main(settings(tmp_path, text)) == 0
-    assert meter.timeout == TIMEOUT_S * MS_PER_S
+    own = keysight_53230a.Keysight53230A.TIMEOUT_S
+    assert counter.timeout == own * MS_PER_S
     assert scope.timeout == keysight_mso.KeysightMSO.TIMEOUT_S * MS_PER_S
-    assert hp_34401a.HP34401A.TIMEOUT_S != TIMEOUT_S
+    assert own != keysight_mso.KeysightMSO.TIMEOUT_S
 
 
 def test_the_scope_is_sent_its_identity_query_alone(
@@ -473,7 +472,9 @@ def test_a_gateway_is_asked_for_its_status_page_alone(
     text = table(e5810a.CONFIG_SECTION, "host", GATEWAY)
     assert check_instruments.main(settings(tmp_path, text)) == 0
     assert lines(capsys) == [["e5810a", GATEWAY, NO_IDENTITY]]
-    assert pages.requests == [(f"http://{GATEWAY}{e5810a.STATUS_PAGE}", TIMEOUT_S)]
+    assert pages.requests == [
+        (f"http://{GATEWAY}{e5810a.STATUS_PAGE}", e5810a.HTTP_TIMEOUT_S)
+    ]
 
 
 def test_a_gateway_that_refuses_fails_as_refused(
