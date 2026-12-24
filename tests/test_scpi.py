@@ -3,6 +3,7 @@ import errno
 import logging
 import math
 import os
+import socket
 import time
 from collections.abc import Callable
 from enum import StrEnum
@@ -31,6 +32,7 @@ from ee_instruments.scpi import (
     Codec,
     Connection,
     EndlessOutput,
+    HostNotFound,
     Parameter,
     ScpiError,
     ScpiInstrument,
@@ -370,6 +372,41 @@ def test_a_subclass_s_open_that_fails_in_a_with_closes_the_resource() -> None:
     with pytest.raises(LookupError), Failing(FakeManager(resource), RESOURCE):
         pass
     assert resource.closed
+
+
+class BadDescriptor:
+    """A manager whose every opening raises the EBADF pyvisa-py's VXI-11
+    does for a host it cannot resolve."""
+
+    def open_resource(self, resource_name: str, **kwargs: Any) -> NoReturn:
+        raise OSError(errno.EBADF, "Bad file descriptor")
+
+
+@pytest.mark.parametrize("host", ["instrument", "instrument,1024"])
+def test_a_host_that_does_not_resolve_is_not_found(
+    host: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    def unresolved(name: str, *args: object) -> NoReturn:
+        asked.append(name)
+        raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+
+    monkeypatch.setattr(socket, "getaddrinfo", unresolved)
+    with pytest.raises(HostNotFound, match="^instrument: host not found$") as raised:
+        ScpiInstrument(BadDescriptor(), f"TCPIP::{host}::INSTR").open()
+    assert isinstance(raised.value.__cause__, socket.gaierror)
+    assert asked == ["instrument"]
+
+
+def test_a_bad_descriptor_for_a_host_that_resolves_is_raised_as_it_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args: [])
+    with pytest.raises(OSError) as raised:
+        ScpiInstrument(BadDescriptor(), RESOURCE).open()
+    assert raised.value.errno == errno.EBADF
+    assert not isinstance(raised.value, HostNotFound)
 
 
 def test_open_without_clear() -> None:
