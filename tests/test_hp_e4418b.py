@@ -343,6 +343,7 @@ def test_cli_status_prints_the_flags_and_the_settings(
         "frequency: 5e+07 Hz",
         "cal factor: 100%",
         "reference cal factor: 100%",
+        "sensor table: none selected",
         "corrects its readings: no",
         "averaging: auto",
         "resolution: 3",
