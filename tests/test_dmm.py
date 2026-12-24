@@ -508,6 +508,28 @@ def test_keithley_2015_refuses_sinad_in_percent() -> None:
     assert resource.written[sent:] == []
 
 
+@pytest.mark.parametrize("kind", [Distortion.THD_N, Distortion.SINAD])
+def test_keithley_2015_refuses_a_highest_harmonic_but_for_thd(
+    kind: Distortion,
+) -> None:
+    k, resource = opened(Keithley2015)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="no highest harmonic"):
+        k.configure_distortion(kind, highest_harmonic=5)
+    assert resource.written[sent:] == []
+
+
+@pytest.mark.parametrize("low", [1000.0, 2000.0])
+def test_keithley_2015_refuses_a_low_cutoff_not_below_the_high_one(
+    low: float,
+) -> None:
+    k, resource = opened(Keithley2015)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="not below the high cutoff"):
+        k.configure_distortion(Distortion.THD, low_cutoff_hz=low, high_cutoff_hz=1000.0)
+    assert resource.written[sent:] == []
+
+
 def test_keithley_2015_sets_the_shaping_filter_and_the_highest_harmonic() -> None:
     k, resource = opened(Keithley2015)
     k.configure_distortion(
