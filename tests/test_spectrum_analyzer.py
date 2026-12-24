@@ -380,7 +380,6 @@ def test_normalization_is_stored_set_and_read_with_or_without_a_generator() -> N
     assert analyzer.sent == [
         ("thru", None),
         ("normalize", True),
-        ("sweep", None),
         ("reference", (-50.0, 100.0)),
         ("reference", (None, 0.0)),
     ]
@@ -418,18 +417,13 @@ def test_a_model_that_does_not_normalize_refuses() -> None:
     assert analyzer.sent == []
 
 
-def test_normalization_changed_is_followed_by_a_sweep_and_unchanged_by_nothing() -> (
-    None
-):
+def test_normalization_is_set_and_no_more_whatever_its_state() -> None:
     analyzer = Normalizing(fitted=True)
-    analyzer.set_normalization(on=False)
-    assert analyzer.sent == []
-    analyzer.set_normalization(on=True)
-    analyzer.set_normalization(on=True)
-    analyzer.set_normalization(on=False)
+    for on in (False, True, True, False):
+        analyzer.set_normalization(on=on)
     assert analyzer.sent == [
-        ("normalize", True),
-        ("sweep", None),
         ("normalize", False),
-        ("sweep", None),
+        ("normalize", True),
+        ("normalize", True),
+        ("normalize", False),
     ]

@@ -52,6 +52,8 @@ without a tracking generator refuses the verb (`NoTrackingGenerator`).
 level, and `add_normalization()` those of the normalization: `store-thru`
 stores the trace as the thru, and `normalize` shows the trace less it, the
 reference set after off and before on, its position in the model's measure.
+Where `normalize` changes the state it takes a sweep right after, so that the
+trace held is of that state; where it is already so, it takes none.
 What is outside the model's ranges is refused before the analyzer is opened.
 
 `print_tracking_generator()` and `print_normalization()` are for a command's
@@ -365,16 +367,25 @@ def check_normalize(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> Non
     )
 
 
+def _change_normalization(analyzer: SpectrumAnalyzer, *, on: bool) -> None:
+    """Normalization on or off, then a sweep, so that the trace held is of
+    that state; nothing where it is already so."""
+    if analyzer.normalization().on == on:
+        return
+    analyzer.set_normalization(on=on)
+    analyzer.take_sweep()
+
+
 def normalize(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
     """Off before the reference, the reference before on."""
     on = cli.ON_OFF[args.state]
     if not on:
-        analyzer.set_normalization(on=False)
+        _change_normalization(analyzer, on=False)
     analyzer.set_normalized_reference(
         level_dB=args.reference_level, position=args.reference_position
     )
     if on:
-        analyzer.set_normalization(on=True)
+        _change_normalization(analyzer, on=True)
 
 
 def add_normalization(

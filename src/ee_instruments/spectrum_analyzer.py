@@ -35,8 +35,8 @@ A model that normalizes gives `NORMALIZED_REFERENCE_LEVEL_RANGE_DB`,
 (`NORMALIZED_REFERENCE_POSITION_UNIT`: divisions on one, percent on
 another) and the hooks; on any other each raises `NoNormalization`.
 With normalization on, a trace and a marker are a ratio, `AmplitudeUnit.DB`;
-`set_normalization()` takes a sweep where it changes the state, so that the
-trace held is of that state.
+the unit follows the state at once, and the trace held may not until the
+next sweep (`take_sweep()`), which `set_normalization()` does not take.
 """
 
 from abc import ABC, abstractmethod
@@ -496,22 +496,16 @@ class SpectrumAnalyzer(ABC):
         self.require_normalization()
         self._store_thru()
 
-    def _normalization_on(self) -> bool:
-        return self._normalization().on
-
     def set_normalization(self, *, on: bool) -> None:
         """Normalization on or off: on, the trace shown is the trace less
-        the stored thru, at the normalized reference.  Where that changes
-        it, a sweep is taken after (`take_sweep()`, by its own bound):
-        the trace an analyzer holds may stay as it was taken, normalized
-        or not, until the next sweep, and would be read in the other's
-        unit.  Where normalization is already so, nothing is set and no
-        sweep taken."""
+        the stored thru, at the normalized reference.  No sweep is taken,
+        and the trace held may not match until the next one, while the
+        unit a trace and a marker are given in follows at once: on the
+        8560E turning it on normalizes the trace held and turning it off
+        leaves it normalized; on the Siglent neither changes the trace
+        held."""
         self.require_normalization()
-        if self._normalization_on() == on:
-            return
         self._set_normalization(on)
-        self.take_sweep()
 
     def set_normalized_reference(
         self, *, level_dB: float | None = None, position: float | None = None

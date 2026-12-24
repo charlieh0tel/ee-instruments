@@ -73,7 +73,8 @@ the input.
   -10 dBm, `store-thru` and `normalize on`, `marker 300e6` printed
   -10.19, labelled dB, and after another sweep -0.0 dB; after
   `normalize off` with no sweep it printed -0.0, labelled dBm.
-  `set_normalization()` takes a sweep where it changes the state.
+  The `normalize` verb takes a sweep where it changes the state,
+  `set_normalization()` none.
 - A reference level above the attenuation less 20 dB, or less 40 with
   the preamplifier on, was set to that level, with no bit of `*ESR?`
   (user manual, 2.1.3.1: Ref <= ATT - PA - 20 dBm).  Preamplifier off,
@@ -115,6 +116,9 @@ the input.
 
 - `marker HZ --noise --count N`: a failure midway; an average type other
   than log power.
+- `normalize on|off` with the sweep taken by the verb and not by
+  `set_normalization()`: that `marker` right after reads the new state,
+  and that a second `normalize off` takes no sweep.
 - That `--reference-position` moves the reference; `trace` after
   `normalize off`.
 - `sweep` with `--attenuation`, `--rbw`, `--vbw` or `--sweep-time`;

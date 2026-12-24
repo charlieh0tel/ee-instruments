@@ -414,6 +414,15 @@ def test_normalize_sets_the_reference_before_on_and_after_off(
     assert analyzer.sent == sent
 
 
+@pytest.mark.parametrize("state", ["on", "off"])
+def test_normalize_already_so_sets_nothing_and_takes_no_sweep(state: str) -> None:
+    analyzer = Normalizing(fitted=True)
+    analyzer.normalized = state == "on"
+    args = more("normalize", state)
+    args.act(analyzer, args)
+    assert analyzer.sent == []
+
+
 def test_normalize_refuses_a_reference_out_of_range_before_opening(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

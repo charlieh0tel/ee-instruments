@@ -179,13 +179,13 @@ bottom, then `NRL`, -100 to +100 dB); `normalization()` reads the three.
 The manual's examples take a sweep before `STORETHRU` and after it, and
 again after `NORMLIZE ON`; on the 8560E tried on, a sweep, `STORETHRU`
 and `NORMLIZE ON` were enough for a marker to read 0.0, but after
-`NORMLIZE OFF` the trace held stayed normalized until the next sweep.  So
-`set_normalization()` takes a sweep where it changes the state
-(`SpectrumAnalyzer.set_normalization()`), leaving single sweep.  A normalized
-trace is in dB (pp. 91 and 217), so with Option 002 listed `trace()` and
-the markers ask `NORMLIZE?` and give dB when it is on, the amplitude unit
-(`AUNITS?`) otherwise; without the option it is not asked, and they give
-the amplitude unit.  The analyzer lists error 902 if
+`NORMLIZE OFF` the trace held stayed normalized until the next sweep, which
+`set_normalization()` does not take; the `normalize` verb takes one where it
+changes the state, leaving single sweep.  A normalized trace is in dB
+(pp. 91 and 217), so with Option 002 listed `trace()` and the markers ask
+`NORMLIZE?` and give dB when it is on, the amplitude unit (`AUNITS?`)
+otherwise; without the option it is not asked, and they give the
+amplitude unit.  The analyzer lists error 902 if
 the state is not the one the thru was stored in, 903 for a measured trace
 off screen and 904 for a stored one.  The open and short calibration
 (`STOREOPEN`, `STORESHORT`) and the recalls (`RCLTHRU`, `RCLOSCAL`) have
@@ -1561,9 +1561,6 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         """`STORETHRU`: into trace B and the analyzer's nonvolatile memory,
         with the state in state register 9, written over."""
         self.set(STORE_THRU)
-
-    def _normalization_on(self) -> bool:
-        return self.get(NORMALIZE)
 
     def _set_normalization(self, on: bool) -> None:
         """`NORMLIZE`: on, trace A is the trace less trace B, the stored
