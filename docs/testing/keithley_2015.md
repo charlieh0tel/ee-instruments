@@ -22,5 +22,6 @@ Tried on a 2015 (firmware B15).
 - The highest harmonic.
 - A shaping filter other than none.
 - What the meter queues when an acquisition finds no signal.
-- The command: `identify`, `errors`, `configure`, `read`, `status` and
-  `distortion`; `read` in the distortion function.
+- The command: `identify`, `errors`, `configure`, `read`, `status`,
+  `distortion` and `fundamental`; `read` in the distortion function.
+- `set_fundamental()` with another function selected.

@@ -1048,8 +1048,8 @@ def test_keithley_2015_cli_distortion(monkeypatch: pytest.MonkeyPatch) -> None:
         ":SENS:DIST:SFIL A",
         ":SENS:DIST:RANG:AUTO ON",
         ":SENS:DIST:FREQ:AUTO OFF",
-        ":SENS:DIST:HARM 5",
         ":SENS:DIST:FREQ 1000.0",
+        ":SENS:DIST:HARM 5",
         ":SENS:DIST:LCO 100.0",
         ":SENS:DIST:LCO:STAT ON",
         ":SENS:DIST:HCO 10000.0",
@@ -1113,3 +1113,88 @@ def test_keithley_2015_cli_distortion_takes_its_choices_only(
 ) -> None:
     with pytest.raises(SystemExit):
         keithley_2015.main(["--resource", RESOURCE, "distortion", *argv])
+
+
+@pytest.mark.parametrize(
+    "fundamental, sent",
+    [
+        (1000.0, [":SENS:DIST:FREQ:AUTO OFF", ":SENS:DIST:FREQ 1000.0"]),
+        (Fundamental.AUTO, [":SENS:DIST:FREQ:AUTO ON"]),
+        (Fundamental.ACQUIRE, [":SENS:DIST:FREQ:AUTO OFF", ":SENS:DIST:FREQ:ACQ"]),
+    ],
+)
+def test_keithley_2015_sets_the_fundamental(
+    fundamental: float | Fundamental, sent: list[str]
+) -> None:
+    k, resource = opened(Keithley2015)
+    before = len(resource.written)
+    k.set_fundamental(fundamental)
+    assert [w for w in resource.written[before:] if w.startswith(":SENS")] == sent
+    # A wait and a check after the settings, and after the acquisition.
+    assert resource.written[-2:] == ["*OPC?", "SYST:ERR?"]
+
+
+@pytest.mark.parametrize("fundamental", [19.9, 20001.0])
+def test_keithley_2015_refuses_a_fundamental_outside_its_limits(
+    fundamental: float,
+) -> None:
+    k, resource = opened(Keithley2015)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="fundamental .* not from"):
+        k.set_fundamental(fundamental)
+    assert resource.written[sent:] == []
+
+
+@pytest.mark.parametrize("fundamental", [20.0, 20e3])
+def test_keithley_2015_takes_a_fundamental_at_its_limits(fundamental: float) -> None:
+    k, resource = opened(Keithley2015)
+    k.set_fundamental(fundamental)
+    assert f":SENS:DIST:FREQ {fundamental}" in resource.written
+
+
+def test_keithley_2015_cli_fundamental_prints_its_frequency(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = command(
+        monkeypatch,
+        keithley_2015,
+        "fundamental",
+        answers={":SENS:DIST:FREQ?": "+1.00012300E+03"},
+    )
+    assert capsys.readouterr().out == "1000.123\n"
+    assert not any(w.startswith(":SENS:DIST:FREQ ") for w in resource.written)
+    assert ":SENS:DIST:FREQ:AUTO OFF" not in resource.written
+
+
+@pytest.mark.parametrize(
+    "given, sent",
+    [
+        ("440", [":SENS:DIST:FREQ:AUTO OFF", ":SENS:DIST:FREQ 440.0"]),
+        ("1k", [":SENS:DIST:FREQ:AUTO OFF", ":SENS:DIST:FREQ 1000.0"]),
+        ("auto", [":SENS:DIST:FREQ:AUTO ON"]),
+        ("acquire", [":SENS:DIST:FREQ:AUTO OFF", ":SENS:DIST:FREQ:ACQ"]),
+    ],
+)
+def test_keithley_2015_cli_fundamental_sets_it(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    given: str,
+    sent: list[str],
+) -> None:
+    resource = command(monkeypatch, keithley_2015, "fundamental", given)
+    assert [w for w in resource.written if w.startswith(":SENS")] == sent
+    assert capsys.readouterr().out == ""
+
+
+def test_keithley_2015_cli_fundamental_refuses_a_frequency_before_opening_the_meter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = refused(
+        monkeypatch, keithley_2015, "fundamental", "25k", match="fundamental 25000.0"
+    )
+    assert resource.written == []
+
+
+def test_keithley_2015_cli_fundamental_takes_a_frequency_or_a_choice_only() -> None:
+    with pytest.raises(SystemExit):
+        keithley_2015.main(["--resource", RESOURCE, "fundamental", "soon"])

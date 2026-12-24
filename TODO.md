@@ -81,8 +81,8 @@ hardware)
 - Issue #301, a shape per instrument class: function generators,
   oscilloscopes, multimeters (`configure`, `read`, `status`) and signal
   generators (`set`, `output`, `fm`, `preset`) done; counters left.
-  - keithley_2015's own verbs: fundamental, and `status` printing the
-    distortion settings (it now refuses the distortion function).
+  - keithley_2015's own verbs: `status` printing the distortion
+    settings (it now refuses the distortion function).
 - hp_4263b `verify-standard`: a known resistor across frequencies and
   ranges against its DC value.
 - Calibrations and fixtures saved and loaded as hp_8753a and hp_4263b
@@ -130,3 +130,6 @@ hardware)
 - keithley_2015: `distortion`, not tried on the meter: each kind, then
   `read`; the highest harmonic, a shaping filter, both cutoffs;
   `--fundamental acquire` with no signal.
+- keithley_2015: `fundamental`, not tried on the meter: a frequency,
+  `acquire` and `auto`, in the distortion function and out of it;
+  printed after each and after a reading with `auto`.
