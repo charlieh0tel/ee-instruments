@@ -207,10 +207,11 @@ to check is in `docs/testing/<module>.md`.
   and the status byte
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface of the swept
   analyzers, and of the tracking generator one may have
-- **spectrum_analyzer_cli** -- the spectrum analyzers' tracking generator
-  verb, `tracking-generator`, which each one's command adds by
-  `add_tracking_generator()`, and the generator's state printed for
-  `status`
+- **spectrum_analyzer_cli** -- the spectrum analyzers' core verbs, `sweep`,
+  `peak`, `marker` and `trace`, which each one's command adds by
+  `add_verbs()`, and their tracking generator verb, `tracking-generator`,
+  added by `add_tracking_generator()`, with the generator's state printed
+  for `status`
 - **tic** -- `TimeIntervalCounter`, the base of the time-interval counters,
   and their commands' verbs (`command()`)
 - **tiny_gtc** -- tinyGTC counter, by SCPI on its command port; command
@@ -720,7 +721,19 @@ See [canfd_eye_testing.md](canfd_eye_testing.md) (eye masks: usage, how the
 trigger window is derived, what was verified on the scope) and
 [canfd_monitoring.md](canfd_monitoring.md) (traffic and error counting).
 
-### Spectrum analyzer
+### Spectrum analyzers
+
+A spectrum analyzer's command has these verbs (spectrum_analyzer_cli):
+
+| Verb | Options |
+|---|---|
+| `sweep` | `--center HZ` and `--span HZ`, or `--start HZ` and `--stop HZ`; `--reference-level DBM` (default 0); `--detector` (default normal); `--attenuation DB`, `--rbw HZ`, `--vbw HZ`, `--sweep-time S` (default: left to the analyzer); `--timeout S`.  Sets the sweep, takes it and prints its peak |
+| `peak` | none: prints the highest point of the trace |
+| `marker HZ` | `--noise`, the noise in 1 Hz: prints the trace at a frequency |
+| `trace [FILE]` | none: writes the trace as CSV |
+
+A sweep or a marker outside the model's limits is refused before the
+analyzer is opened.
 
 The command of a spectrum analyzer that can have a tracking generator has
 this verb (spectrum_analyzer_cli):
@@ -736,7 +749,7 @@ analyzer that has one.
   front panel's setup stays.
   - `identify`, `errors`, `drain`, `preset`, `status`
   - With Option 002, the tracking generator (300 kHz to 2.9 GHz), the
-    verb above, its level -10 to +2.8 dBm:
+    `tracking-generator` verb above, its level -10 to +2.8 dBm:
     `uv run hp_8560e tracking-generator on --level -10`.
     `status` prints its level, the offset added, not whether it is
     on, which has no query, then its offset, the power sweep's range and
@@ -752,15 +765,13 @@ analyzer that has one.
     state register 9, and `normalize on|off [--reference-level DB]
     [--reference-position DIVISIONS]` shows the trace less the thru; a
     preset turns it off
-  - `sweep` sets a sweep, takes it and prints its peak; an
+  - the core verbs above; `sweep` with an
     `--attenuation` below 10 dB is refused if the whole band, swept
     first, has anything above -10 dBm at the mixer through it, and on a
     model other than the 8560E, whose band that is (as are
     `measure-phase-noise` and `measure-danl`); a reference level above
     the attenuation less 10 dB is refused, as the analyzer would lower
-    it; `peak`;
-    `marker HZ [--noise]` prints the trace, or the noise in 1 Hz, at a
-    frequency; `trace [FILE]` writes the trace as CSV
+    it
   - `grab [FILE]` writes the screen as SVG, drawn from the HP-GL the
     analyzer plots
   - `dump-state [FILE]` and `restore-state FILE` (JSON: the revision,

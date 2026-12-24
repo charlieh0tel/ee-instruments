@@ -356,7 +356,6 @@ from ee_instruments.spectrum_analyzer import (
     Detector,
     MarkerState,
     SpectrumAnalyzer,
-    StartStop,
     Sweep,
     SweepState,
     Trace,
@@ -2135,7 +2134,7 @@ def _status(analyzer: HP8560E, args: argparse.Namespace) -> None:
     spectrum_analyzer_cli.print_tracking_generator(analyzer)
     if not analyzer.has_tracking_generator():
         return
-    prefix = spectrum_analyzer_cli.PREFIX
+    prefix = spectrum_analyzer_cli.TRACKING_GENERATOR_PREFIX
     print(f"{prefix}offset_dB: {analyzer.tracking_generator_offset()}")
     print(f"power_sweep_range_dB: {analyzer.power_sweep_range()}")
     for name, value in dataclasses.asdict(analyzer.normalization()).items():
@@ -2196,17 +2195,6 @@ def _normalize(analyzer: HP8560E, args: argparse.Namespace) -> None:
         analyzer.set_normalization(on=True)
 
 
-def _frequency(args: argparse.Namespace) -> CenterSpan | StartStop:
-    """The sweep's frequencies from --center and --span or --start and
-    --stop; raises ValueError for neither pair or a mix."""
-    ends, middle = (args.start, args.stop), (args.center, args.span)
-    if all(v is not None for v in middle) and all(v is None for v in ends):
-        return CenterSpan(center_hz=args.center, span_hz=args.span)
-    if all(v is not None for v in ends) and all(v is None for v in middle):
-        return StartStop(start_hz=args.start, stop_hz=args.stop)
-    raise ValueError("give --center and --span, or --start and --stop")
-
-
 def _sweep(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """Set a sweep, take it, and print its peak.  An attenuation below
     phase_noise.MIN_ATTENUATION_DB is refused, before it is set, if
@@ -2218,52 +2206,7 @@ def _sweep(analyzer: HP8560E, args: argparse.Namespace) -> None:
     ):
         _check_model(analyzer, "the band checked below 10 dB")
         phase_noise.check_band(analyzer, args.attenuation)
-    analyzer.set_sweep(
-        Sweep(
-            frequency=_frequency(args),
-            reference_level_dBm=args.reference_level,
-            detector=args.detector,
-            attenuation_dB=args.attenuation,
-            resolution_bandwidth_hz=args.rbw,
-            video_bandwidth_hz=args.vbw,
-            sweep_time_s=args.sweep_time,
-        )
-    )
-    analyzer.take_sweep(timeout_s=args.timeout)
-    _peak(analyzer, args)
-
-
-def _print_marker(marker: MarkerState, per: str = "") -> None:
-    print(f"{marker.frequency_hz:.1f} Hz {marker.amplitude} {marker.unit}{per}")
-
-
-def _peak(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    _print_marker(analyzer.find_peak())
-
-
-def _marker(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    """The trace at a frequency, or with --noise the noise there in 1 Hz."""
-    if args.noise:
-        _print_marker(analyzer.read_noise_marker(frequency_hz=args.frequency), "/Hz")
-    else:
-        _print_marker(analyzer.read_marker(frequency_hz=args.frequency))
-
-
-def _trace(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    """Trace A as CSV: a frequency and an amplitude a line."""
-    trace = analyzer.trace()
-    lines = [f"frequency_hz,amplitude_{trace.unit}"]
-    lines += [
-        f"{frequency:.1f},{amplitude}"
-        for frequency, amplitude in zip(
-            trace.frequencies_hz, trace.amplitudes, strict=True
-        )
-    ]
-    text = "\n".join(lines) + "\n"
-    if args.file is None:
-        sys.stdout.write(text)
-    else:
-        args.file.write_text(text, encoding="ascii")
+    spectrum_analyzer_cli.sweep(analyzer, args)
 
 
 def _dumpstate(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -3360,41 +3303,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.set_defaults(act=_normalize, check=_checknormalize)
 
-    verb = verbs.add_parser("sweep", help="set a sweep, take it, print its peak")
-    for name in ("center", "span", "start", "stop"):
-        verb.add_argument(f"--{name}", type=si_number, metavar="HZ")
-    verb.add_argument("--reference-level", type=float, default=0.0, metavar="DBM")
-    verb.add_argument(
-        "--detector",
-        type=Detector,
-        choices=HP8560E.DETECTORS,
-        default=Detector.NORMAL,
-    )
-    verb.add_argument("--attenuation", type=int, metavar="DB", help="default: auto")
-    verb.add_argument("--rbw", type=si_number, metavar="HZ", help="default: auto")
-    verb.add_argument("--vbw", type=si_number, metavar="HZ", help="default: auto")
-    verb.add_argument("--sweep-time", type=si_number, metavar="S", help="default: auto")
-    verb.add_argument(
-        "--timeout",
-        type=si_number,
-        metavar="S",
-        help="default: the sweep time and 10 s",
-    )
-    verb.set_defaults(act=_sweep)
-    verb = verbs.add_parser("peak", help="print the highest point of the trace")
-    verb.set_defaults(act=_peak)
-    verb = verbs.add_parser("marker", help="print the trace at a frequency")
-    verb.add_argument("frequency", type=si_number, metavar="HZ")
-    verb.add_argument(
-        "--noise",
-        action="store_true",
-        help="the noise there in 1 Hz, by the analyzer's noise marker: for a"
-        " trace taken with the sample detector",
-    )
-    verb.set_defaults(act=_marker)
-    verb = verbs.add_parser("trace", help="write trace A as CSV")
-    verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
-    verb.set_defaults(act=_trace)
+    spectrum_analyzer_cli.add_verbs(verbs, HP8560E)["sweep"].set_defaults(act=_sweep)
     verb = verbs.add_parser(
         "dump-state", help="write the state and the values a query reads, as JSON"
     )
@@ -3817,7 +3726,14 @@ def main(argv: list[str] | None = None) -> int:
     if check is not None:
         check(args)
     resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
-    with HP8560E.at(resource) as analyzer:
+    analyzer = HP8560E.at(resource)
+    # What a core verb refuses of the analyzer before it is opened.
+    check_analyzer: spectrum_analyzer_cli.Check | None = vars(args).get(
+        "check_analyzer"
+    )
+    if check_analyzer is not None:
+        check_analyzer(analyzer, args)
+    with analyzer:
         args.act(analyzer, args)
     return 0
 
