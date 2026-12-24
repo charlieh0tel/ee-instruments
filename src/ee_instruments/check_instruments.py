@@ -24,6 +24,11 @@ four, else 0.
 `opened: no identity query` on a GPIB instrument behind a gateway says
 only that the gateway took the address.
 
+Tables that share an address are named in a warning on stderr before
+anything is opened, and each is checked: they are one instrument with two
+drivers, or two instruments set to one GPIB address, which answer for
+neither.
+
 Only the addresses in the file are contacted: nothing is scanned or
 broadcast.  A table no driver is named for, and a table without its
 address, fail.  A TABLE named that the file lacks is refused before
@@ -352,6 +357,20 @@ def address(settings: Config, table: str) -> str:
         return NO_ADDRESS
 
 
+def shared_addresses(settings: Config, tables: list[str]) -> dict[str, list[str]]:
+    """Each address that more than one of `tables` has, whatever its case,
+    as the first of them has it, to those tables in order."""
+    sharing: dict[str, list[str]] = {}
+    for table in tables:
+        if (shown := address(settings, table)) != NO_ADDRESS:
+            sharing.setdefault(shown.casefold(), []).append(table)
+    return {
+        address(settings, found[0]): found
+        for found in sharing.values()
+        if len(found) > 1
+    }
+
+
 def check(settings: Config, table: str, *, named: bool) -> Result:
     """Check the instrument of `table`; `named` if the command names the
     table."""
@@ -405,6 +424,8 @@ def main(argv: list[str] | None = None) -> int:
     if not tables:
         print(f"no instrument in {settings.path}", file=sys.stderr)
         return 0
+    for shared, sharing in shared_addresses(settings, tables).items():
+        print(f"warning: {' and '.join(sharing)} share {shared}", file=sys.stderr)
     addresses = [address(settings, table) for table in tables]
     table_width = max(map(len, tables))
     address_width = max(map(len, addresses))

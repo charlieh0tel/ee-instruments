@@ -32,6 +32,7 @@ from ee_instruments import (
     hp_8560e,
     hp_8662a,
     hp_34401a,
+    hp_e3631a,
     keysight_mso,
     labjack_t7,
     scpi,
@@ -226,6 +227,45 @@ def test_only_the_tables_named_are_contacted(
     assert check_instruments.main([*options, *named, named[0]]) == 0
     assert [line[0] for line in lines(capsys)] == named
     assert bench.opened == [SCOPE, METER]
+
+
+def test_tables_that_share_an_address_are_warned_of_first_and_checked(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Warned(FakeResource):
+        """A resource that keeps what stderr had when it was opened."""
+
+        def clear(self) -> None:
+            seen.append(capsys.readouterr().err)
+            super().clear()
+
+    seen: list[str] = []
+    bench.resources = {
+        METER: Warned(),
+        SCOPE: FakeResource(),
+        METER.lower(): FakeResource(),
+    }
+    text = (
+        table(hp_34401a.CONFIG_SECTION, "resource", METER)
+        + table(keysight_mso.CONFIG_SECTION, "resource", SCOPE)
+        + table(hp_e3631a.CONFIG_SECTION, "resource", METER.lower())
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    # Its opening clears it more than once.
+    assert seen[0] == f"warning: hp_34401a and hp_e3631a share {METER}\n"
+    assert bench.opened == [METER, SCOPE, METER.lower()]
+
+
+def test_tables_of_different_addresses_are_not_warned_of(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench.resources = {METER: FakeResource(), SCOPE: FakeResource()}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", METER) + table(
+        keysight_mso.CONFIG_SECTION, "resource", SCOPE
+    )
+    options = settings(tmp_path, text + "[hp_8560e]\n[hp_e3631a]\n")
+    assert check_instruments.main([*options, "hp_34401a", "keysight_mso"]) == 0
+    assert capsys.readouterr().err == ""
 
 
 def test_a_table_named_that_the_file_lacks_is_refused_before_any_is_opened(
