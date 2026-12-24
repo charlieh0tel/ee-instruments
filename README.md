@@ -549,7 +549,9 @@ anything is sent.
   range read first, at a fixed range above 10 V), `off` 10 Mohm on every
   range.  `status` also prints both settings
 - **keithley_2015** -- a Keithley 2015: `identify`, `errors` and the
-  verbs above; `status` refuses the distortion function:
+  verbs above; `status` in the distortion function prints its settings
+  (kind, unit, range, fundamental, highest harmonic, shaping filter,
+  cutoffs) in place of a function's:
   `uv run keithley_2015 status`.  Its own: `distortion KIND` (`thd`,
   `thd_n` or `sinad`) selects the distortion function, auto ranged, with
   `--unit db|percent` (default dB), `--fundamental HZ|acquire|auto`

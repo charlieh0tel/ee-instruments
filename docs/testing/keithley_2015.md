@@ -25,3 +25,5 @@ Tried on a 2015 (firmware B15).
 - The command: `identify`, `errors`, `configure`, `read`, `status`,
   `distortion` and `fundamental`; `read` in the distortion function.
 - `set_fundamental()` with another function selected.
+- `distortion_state()` and `status` in the distortion function: each
+  query's answer.
