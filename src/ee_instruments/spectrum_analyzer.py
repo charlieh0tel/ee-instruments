@@ -4,15 +4,17 @@ A Sweep is one to set up: the frequencies, as a center and span or a start
 and stop, the reference level, the detector, and the attenuation, bandwidths
 and sweep time, each a value or left to the analyzer.  It refuses, when
 made, frequencies that are no sweep; a model gives its limits as class data,
-checked before anything is sent.  `take_sweep()` takes one sweep and waits for
-it, with a bound; `find_peak()`, `read_marker()`, `read_noise_marker()` and
-`trace()` read what that sweep left.
+checked before anything is sent.  A driver of several models gives the
+widest's there, and its instance those of the model it finds itself to be.
+`take_sweep()` takes one sweep and waits for it, with a bound; `find_peak()`,
+`read_marker()`, `read_noise_marker()` and `trace()` read what that sweep
+left.
 """
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar, Self
+from typing import Self
 
 from ee_instruments.units import check_range
 
@@ -155,23 +157,26 @@ class Trace:
 class SpectrumAnalyzer(ABC):
     """A swept analyzer of one input."""
 
+    # The limits, a model's as class data; an instance may have narrower ones.
     # Lowest and highest frequency a sweep may reach, Hz.
-    FREQUENCY_RANGE_HZ: ClassVar[tuple[float, float]]
+    FREQUENCY_RANGE_HZ: tuple[float, float]
     # The least span other than zero span, Hz.
-    MIN_SPAN_HZ: ClassVar[float]
+    MIN_SPAN_HZ: float
     # Lowest and highest reference level, dBm.
-    REFERENCE_LEVEL_RANGE_DBM: ClassVar[tuple[float, float]]
+    REFERENCE_LEVEL_RANGE_DBM: tuple[float, float]
+    # The detectors there are.
+    DETECTORS: tuple[Detector, ...]
     # The input attenuator's steps, dB.
-    ATTENUATIONS_DB: ClassVar[tuple[int, ...]]
+    ATTENUATIONS_DB: tuple[int, ...]
     # The bandwidths there are, Hz.
-    RESOLUTION_BANDWIDTHS_HZ: ClassVar[tuple[float, ...]]
-    VIDEO_BANDWIDTHS_HZ: ClassVar[tuple[float, ...]]
+    RESOLUTION_BANDWIDTHS_HZ: tuple[float, ...]
+    VIDEO_BANDWIDTHS_HZ: tuple[float, ...]
     # The log display's scales, dB a division.
-    DIVISIONS_DB: ClassVar[tuple[int, ...]]
+    DIVISIONS_DB: tuple[int, ...]
     # Shortest and longest sweep time, seconds: over a span, and in zero
     # span.
-    SWEEP_TIME_RANGE_S: ClassVar[tuple[float, float]]
-    ZERO_SPAN_SWEEP_TIME_RANGE_S: ClassVar[tuple[float, float]]
+    SWEEP_TIME_RANGE_S: tuple[float, float]
+    ZERO_SPAN_SWEEP_TIME_RANGE_S: tuple[float, float]
 
     def __enter__(self) -> Self:
         return self.open()
@@ -243,6 +248,10 @@ class SpectrumAnalyzer(ABC):
             self.REFERENCE_LEVEL_RANGE_DBM,
             unit="dBm",
         )
+        if sweep.detector not in self.DETECTORS:
+            raise ValueError(
+                f"detector {sweep.detector}: not one of {', '.join(self.DETECTORS)}"
+            )
         for name, value, allowed in (
             ("attenuation", sweep.attenuation_dB, self.ATTENUATIONS_DB),
             (
@@ -264,6 +273,10 @@ class SpectrumAnalyzer(ABC):
                 else self.SWEEP_TIME_RANGE_S,
                 unit="s",
             )
+
+    def check_marker(self, frequency_hz: float) -> None:
+        """Raises ValueError for a marker frequency the model has not got."""
+        check_range("marker", frequency_hz, self.FREQUENCY_RANGE_HZ, unit="Hz")
 
     def set_sweep(self, sweep: Sweep) -> None:
         """Raises ValueError outside the model's limits, before anything is
