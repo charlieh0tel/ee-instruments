@@ -356,7 +356,8 @@ help says.
   has none), `skipped: WHY`, or a failure, `timeout:`, `refused:`,
   `no such resource:` or `failed:` with the error, one line of 120
   characters at most (`MAX_FAILURE_LENGTH`).  It exits 1 if any failed.
-  `[tiny_pfa]` fails while the unit streams its log.  Only the addresses in the file are contacted, nothing is
+  `[tiny_pfa]` fails while the unit streams its log.  Tables that
+  share an address are named in a warning on stderr first, and checked.  Only the addresses in the file are contacted, nothing is
   scanned or broadcast: `[labjack_t7]` with a serial number and no host
   is skipped, and `[analog_discovery_3]` is skipped unless named
   (libdwf probes every FTDI device of the machine).  Nothing is sent

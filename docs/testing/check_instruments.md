@@ -13,6 +13,8 @@ is not tried.
 
 ## Not tried
 
+- Two tables with one address, both checked: one instrument with two
+  drivers, opened twice in turn.
 - `[tiny_pfa]` while a `tiny_pfa log` runs: whether the characters
   missing above went to that command, which reads the same port, and so
   whether its log has a gap or a bad line; and whether `version` alone,
