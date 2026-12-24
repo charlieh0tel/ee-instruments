@@ -48,9 +48,10 @@ off, and leaves the tables as they are (11-28).
 Turning a sensor table on sets the cal factor and the reference cal factor
 to the table's, over any set before.  With one on the meter takes either
 from `set_cal_factor()` and `set_reference_cal_factor()` too, in place of
-the table's, though the guide has it refuse (-221, 9-28).  Turning the table
-off sets the reference cal factor to 100%, and the cal factor stays what it
-was: set both after, then calibrate.
+the table's, though the guide has it refuse (-221, 9-28); the cal factor is
+the table's again once the frequency is set, or the table turned on again.
+Turning the table off sets the reference cal factor to 100%, and the cal
+factor stays what it was: set both after, then calibrate.
 
 The meter holds 20 sensor calibration tables of up to 80 points, under names
 that `rename_table()` changes, and none can be added (1-33).  With one
@@ -1124,8 +1125,8 @@ def main(argv: list[str] | None = None) -> int:
         "table-use",
         help="have the meter correct by the selected table, or not; off leaves the"
         " cal factor as it was and sets the reference cal factor to 100%%: set"
-        " both again.  Off and then on takes both from the table"
-        " again, as a meter left at 100%% may need",
+        " both again.  On takes the table's cal factor again if it is on already,"
+        " as a meter left at 100%% may need",
     )
     verb.add_argument("state", choices=ON_OFF)
     verb.set_defaults(act=_table_use)
