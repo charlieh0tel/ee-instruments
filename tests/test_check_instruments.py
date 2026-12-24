@@ -173,7 +173,7 @@ def test_one_that_times_out_fails_and_the_rest_are_checked(
     assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
     out, err = capsys.readouterr()
     first, second = (line.split(maxsplit=2) for line in out.splitlines())
-    assert first == ["hp_34401a", METER, f"timeout: {METER}: *IDN?: {METER}"]
+    assert first == ["hp_34401a", METER, "timeout: *IDN?"]
     assert second == ["keysight_mso", SCOPE, scope.idn]
     assert err == "1 of 2 did not answer\n"
     assert meter.closed
@@ -187,9 +187,7 @@ def test_one_that_does_not_answer_its_opening_times_out(
     bench.resources = {METER: meter}
     text = table(hp_34401a.CONFIG_SECTION, "resource", METER)
     assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
-    assert lines(capsys) == [
-        ["hp_34401a", METER, f"timeout: {METER}: SYST:ERR?: {METER}"]
-    ]
+    assert lines(capsys) == [["hp_34401a", METER, "timeout: SYST:ERR?"]]
     assert "*IDN?" not in meter.written
     assert meter.closed
 
@@ -362,6 +360,15 @@ def test_failure_names_the_kind_by_the_first_error_that_is_one() -> None:
         "no such resource: "
     )
     assert failure(ValueError("odd")) == "failed: odd"
+    # The address a driver begins its messages with is left out.
+    late = TimeoutError(f"{METER}: *IDN?")
+    late.__cause__ = TimeoutError(METER)
+    assert failure(late) == f"timeout: {METER}: *IDN?: {METER}"
+    assert failure(late, address=METER) == "timeout: *IDN?"
+    assert failure(late.__cause__, address=METER) == "timeout"
+    assert failure(ValueError(f"at {METER}: odd"), address=METER) == (
+        f"failed: at {METER}: odd"
+    )
     # An error that is its own cause's cause ends the chain.
     first, second = ValueError("first"), ValueError("second")
     first.__cause__, second.__cause__ = second, first

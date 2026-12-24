@@ -18,7 +18,8 @@ one of
 A driver's own error on opening or identifying (DRIVER_ERRORS) is such a
 line, and the tables after it are checked.  A failure's text is one line
 of printing ASCII, of MAX_FAILURE_LENGTH characters at most: a longer one
-ends in TRUNCATED.  The exit status is 1 if any line is one of the last
+ends in TRUNCATED.  It leaves out the address where a driver's message
+begins with it: the line has it.  The exit status is 1 if any line is one of the last
 four, else 0.
 `opened: no identity query` on a GPIB instrument behind a gateway says
 only that the gateway took the address.
@@ -129,6 +130,9 @@ NO_RESOURCE = "no such resource"
 FAILED = "failed"
 # Between a line's columns.
 COLUMN_GAP = "  "
+# Between the parts of a failure's text: its kind, and the error's and
+# its cause's messages, each of which a driver may begin with its address.
+PART_GAP = ": "
 # The most characters of a failure's text, and what ends one cut to that.
 MAX_FAILURE_LENGTH = 120
 TRUNCATED = " ..."
@@ -298,9 +302,14 @@ def _failure_kind(error: BaseException) -> str:
     return FAILED
 
 
-def failure(error: BaseException) -> str:
-    """A failure's text: its kind, then the error as a command reports it."""
-    return f"{_failure_kind(error)}: {cli.describe(error)}"
+def failure(error: BaseException, *, address: str | None = None) -> str:
+    """A failure's text: its kind, then the error as a command reports it,
+    less each part of that which is `address` alone, as a driver begins
+    its messages; the kind alone if nothing is left."""
+    parts = cli.describe(error).split(PART_GAP)
+    return PART_GAP.join(
+        [_failure_kind(error), *(part for part in parts if part != address)]
+    )
 
 
 def _reported(error: Exception) -> bool:
@@ -364,7 +373,8 @@ def check(settings: Config, table: str, *, named: bool) -> Result:
     except Exception as error:
         if not _reported(error):
             raise
-        text = shortened(one_line(failure(error)))
+        said = failure(error, address=None if shown == NO_ADDRESS else shown)
+        text = shortened(one_line(said))
         return Result(table, shown, Outcome.FAILED, text)
     if identity is None:
         return Result(table, shown, Outcome.OPENED, NO_IDENTITY)
