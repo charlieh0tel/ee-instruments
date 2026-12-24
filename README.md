@@ -550,7 +550,15 @@ anything is sent.
   range.  `status` also prints both settings
 - **keithley_2015** -- a Keithley 2015: `identify`, `errors` and the
   verbs above; `status` refuses the distortion function:
-  `uv run keithley_2015 status`
+  `uv run keithley_2015 status`.  Its own: `distortion KIND` (`thd`,
+  `thd_n` or `sinad`) selects the distortion function, auto ranged, with
+  `--unit db|percent` (default dB), `--fundamental HZ|acquire|auto`
+  (default `acquire`: measured once, now), `--shaping` (`none`,
+  `c_message`, `ccitt`, `ccir_arm`, `a_weighting` or `ccir`),
+  `--low-cutoff HZ`, `--high-cutoff HZ` (left out, off) and
+  `--highest-harmonic N` (THD only), each checked before the meter is
+  opened; `read` then takes the readings:
+  `uv run keithley_2015 distortion thd --unit percent`
 
 ### Signal generators
 

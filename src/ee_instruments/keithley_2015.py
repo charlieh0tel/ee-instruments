@@ -9,6 +9,22 @@ the buffer holds readings.
 A `*TRG` sent while the samples of the one before are still being taken is
 ignored (error -211), and the meter goes on waiting for it.
 
+The command has the multimeters' verbs (multimeter_cli) and its own:
+
+    keithley_2015 ... distortion KIND [--unit db|percent]
+        [--fundamental HZ|acquire|auto] [--shaping FILTER]
+        [--low-cutoff HZ] [--high-cutoff HZ] [--highest-harmonic N]
+
+`distortion` selects the distortion function, auto ranged, of KIND (`thd`,
+`thd_n` or `sinad`) in `--unit` (by default dB), through the `--shaping`
+filter (by default none) and the band-pass cutoffs given; a cutoff left
+out is turned off.  `--fundamental` is the fundamental's frequency, or how
+the meter finds it: `acquire`, measured once now (the default; the signal
+must be there), or `auto`, before every reading.  `--highest-harmonic` is
+the last one a THD takes in; left out, it stays as the meter has it.
+Every setting is checked before the meter is opened.  `read` then takes
+the readings.
+
 # Testing
 
 .. include:: ../../docs/testing/keithley_2015.md
@@ -17,13 +33,14 @@ ignored (error -211), and the meter goes on waiting for it.
 
 import argparse
 import sys
+from collections.abc import Callable
 from enum import StrEnum
 from typing import ClassVar
 
 from ee_instruments import cli, multimeter_cli
 from ee_instruments.dmm import Dmm, Function, Terminals, TriggerSource
 from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, keyword, same_boolean
-from ee_instruments.units import SI_EPILOG, arguments, check_range
+from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "keithley_2015"
@@ -71,6 +88,12 @@ class Fundamental(StrEnum):
     # Acquired before every reading: slower, but follows the signal.
     AUTO = "AUTO"
 
+
+# Each by its name on the command line.
+KINDS = cli.choices(Distortion)
+UNITS = cli.choices(DistortionUnit)
+SHAPINGS = cli.choices(Shaping)
+FUNDAMENTALS = cli.choices(Fundamental)
 
 DISTORTION_TYPE = Parameter(header=":SENS:DIST:TYPE", codec=keyword(Distortion))
 DISTORTION_UNIT = Parameter(header=":UNIT:DIST", codec=keyword(DistortionUnit))
@@ -258,6 +281,34 @@ def _on_meter(args: argparse.Namespace) -> None:
         args.act(meter, args)
 
 
+def fundamental_argument(text: str) -> float | Fundamental:
+    """A fundamental as the command line gives it: one of FUNDAMENTALS, or
+    a frequency in Hz."""
+    if text in FUNDAMENTALS:
+        return FUNDAMENTALS[text]
+    return si_number(text)
+
+
+def _distortion(args: argparse.Namespace) -> None:
+    """Check the settings, then open the meter and set them."""
+    meter = _meter(args)
+
+    def with_settings(method: Callable[..., object]) -> None:
+        method(
+            KINDS[args.kind],
+            unit=UNITS[args.unit],
+            fundamental=args.fundamental,
+            shaping=SHAPINGS[args.shaping],
+            low_cutoff_hz=args.low_cutoff,
+            high_cutoff_hz=args.high_cutoff,
+            highest_harmonic=args.highest_harmonic,
+        )
+
+    with_settings(meter.distortion_commands)
+    with meter:
+        with_settings(meter.configure_distortion)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="A Keithley 2015 THD multimeter, by SCPI.", epilog=SI_EPILOG
@@ -270,6 +321,35 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser("errors", help="print and empty the error queue")
     verb.set_defaults(run=_on_meter, act=cli.print_errors)
     multimeter_cli.add_verbs(verbs, _meter)
+    verb = verbs.add_parser(
+        "distortion",
+        help="select the distortion function, auto ranged, and set it up",
+        epilog=SI_EPILOG,
+    )
+    verb.add_argument("kind", choices=KINDS)
+    verb.add_argument("--unit", choices=UNITS, default="db")
+    verb.add_argument(
+        "--fundamental",
+        type=fundamental_argument,
+        default="acquire",
+        metavar="HZ|acquire|auto",
+        help="its frequency, or how it is found: measured once now, or before"
+        " every reading (default: acquire)",
+    )
+    verb.add_argument(
+        "--shaping", choices=SHAPINGS, default="none", help="filter (default: none)"
+    )
+    verb.add_argument("--low-cutoff", type=si_number, metavar="HZ", help="default: off")
+    verb.add_argument(
+        "--high-cutoff", type=si_number, metavar="HZ", help="default: off"
+    )
+    verb.add_argument(
+        "--highest-harmonic",
+        type=int,
+        metavar="N",
+        help="the last a THD takes in (default: as the meter has it)",
+    )
+    verb.set_defaults(run=_distortion)
     args = parser.parse_args(arguments(argv))
     args.run(args)
     return 0
