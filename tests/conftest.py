@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from ee_instruments import config, provenance, scpi
+from ee_instruments import config, provenance, scpi, serial_port
 from ee_instruments.config import Config
 
 # matplotlib picks a backend at import time; force the headless one before
@@ -40,6 +40,12 @@ def xdg_config_home(
 def no_wait_for_stale_output(monkeypatch: pytest.MonkeyPatch) -> None:
     """A flush asks once, or reads once, for output a fake has at once."""
     monkeypatch.setattr(scpi, "FLUSH_TIMEOUT_S", 0.0)
+
+
+@pytest.fixture(autouse=True)
+def ports_are_free(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test looks for who has the machine's own ports open."""
+    monkeypatch.setattr(serial_port, "holders", lambda path: [])
 
 
 @pytest.fixture

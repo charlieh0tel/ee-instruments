@@ -27,10 +27,12 @@ Signals: 10 MHz from a Z3817A on input 1 and from a 58503A on input 2.
 - A log line can come before the prompt in the reply to `log usb` and to
   `log off`, and the first line after `log usb`'s prompt follows it on the
   same line.
-- `version` from check_instruments while the unit streamed its log got
-  no echo: the echo and the lines read had characters missing.  Not
-  tried: whether a `tiny_pfa log` reading the same port got the rest,
-  and what its log shows (docs/testing/check_instruments.md).
+- Two programs reading the port each get some of its bytes.  With
+  check_instruments run beside a `tiny_pfa log`, its `version` got no echo
+  or one with characters missing, and the log lost lines: two gaps of
+  0.30 s, 4 lines, in one run, 54 lines and a false sample in another.  So
+  the port is taken alone (serial_port): `identify` beside a running `log`
+  was refused, and the log lost nothing.
 - A power cycle sets decimation back to 2; tau (0.100) and sweep (10 MHz)
   are kept.
 - `info` gives `Synthesizer: Si5351? (00 00 00 00)`; the unit measures.

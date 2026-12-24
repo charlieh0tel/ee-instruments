@@ -12,6 +12,8 @@ one of
     listening: no identity query as that, and something listens at its GPIB
                                  address
     skipped: WHY                 not contacted
+    in use: ...                  its serial port is another program's; not
+                                 contacted
     timeout: ...                 opened, or not, and no answer in time
     refused: ...                 the connection was refused
     no such resource: ...        no such port or device, or a host name
@@ -72,10 +74,9 @@ query:
                                          identity query
     e5810a                               an HTTP GET of its status page; no
                                          identity query
-    tiny_pfa                             the port opened; `version`; fails
-                                         (`no echo`) while the unit streams
-                                         its log, the echo read with
-                                         characters missing
+    tiny_pfa                             the port opened; `version`; `in use`,
+                                         with neither, while a `tiny_pfa log`
+                                         runs
     labjack_t7                           Modbus reads of its identity
                                          registers, and only with a `host`:
                                          a serial number alone is found by
@@ -139,6 +140,7 @@ from ee_instruments import (
 )
 from ee_instruments.config import HOST, PORT, RESOURCE, SERIAL, Config
 from ee_instruments.scpi import GATEWAY_BUSY_S, Connection, gateway_host
+from ee_instruments.serial_port import PortInUse
 
 # Shown for a table with no address.
 NO_ADDRESS = "-"
@@ -150,6 +152,8 @@ LISTENING = "listening: no identity query"
 NOTHING_LISTENS = "nothing listens"
 # What begins a line's text for an instrument not contacted.
 SKIPPED = "skipped"
+# The same, for one whose serial port another program has.
+IN_USE = "in use"
 # What begins a line's text for a failure, by its kind.
 TIMEOUT = "timeout"
 REFUSED = "refused"
@@ -414,6 +418,11 @@ def check(settings: Config, table: str, *, named: bool) -> Result:
         )
     except NotContacted as skipped:
         return Result(table, shown, Outcome.SKIPPED, f"{SKIPPED}: {skipped}")
+    except PortInUse as held:
+        # The instrument is presumably there: not a failure.
+        parts = str(held).split(PART_GAP)
+        text = PART_GAP.join([IN_USE, *(part for part in parts if part != shown)])
+        return Result(table, shown, Outcome.SKIPPED, one_line(text))
     # Narrowed by _reported(): pyvisa-py's bare Exception is among them.
     except Exception as error:
         if not _reported(error):

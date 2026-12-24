@@ -39,6 +39,8 @@ from ee_instruments import (
     keysight_mso,
     labjack_t7,
     scpi,
+    serial_port,
+    tiny_gtc,
     tiny_pfa,
     vxi11_link,
 )
@@ -732,6 +734,28 @@ def test_a_serial_port_that_is_not_there_is_no_such_resource(
     ((name, shown, said),) = lines(capsys)
     assert (name, shown) == ("tiny_pfa", "/dev/ttyACM9")
     assert said.startswith("no such resource: ")
+
+
+def test_a_serial_port_in_use_is_not_opened_and_does_not_fail(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def never(*args: object, **kwargs: object) -> NoReturn:
+        raise AssertionError("the port was opened")
+
+    monkeypatch.setattr(serial_port, "holders", lambda path: [42, 43])
+    monkeypatch.setattr(serial, "Serial", never)
+    text = table(tiny_pfa.CONFIG_SECTION, "port", "/dev/ttyACM1") + table(
+        tiny_gtc.CONFIG_SECTION, "resource", "ASRL/dev/ttyACM0::INSTR"
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert [line[2] for line in lines(capsys)] == [
+        "in use: held by process 42, 43",
+        "in use: /dev/ttyACM0: held by process 42, 43",
+    ]
+    assert bench.opened == []
 
 
 def test_a_phase_analyzer_answers_its_version(

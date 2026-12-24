@@ -47,9 +47,6 @@ hardware)
   false gap.
 - tiny_pfa: a line run together from two parses as a valid sample: a phase
   of 9246.12344 s was logged among readings near -9.25e-05 s.
-- check_instruments opens a serial port that a `tiny_pfa log` has open, and
-  each takes bytes from the other: samples are lost from the log, or a false
-  one is written.  Until fixed, name the tables to check while a log runs.
 - phase_noise: `AnalyzerNoise.clipped()` (664-671) misses a level held
   a few trace steps above the bottom edge; six such readings are in
   `noise_floors/8560E_SN3517A01898_20261214_danl.json` as unbounded.
@@ -177,11 +174,11 @@ hardware)
   and the 2015 so is not tried.
 - hp_4263b: after `measure()`'s `TRIG:SOUR INT`, that the display
   updates and `*OPC?` answers while it measures.
+- tiny_pfa: a new `tiny_pfa log` with the stricter line form, and its lock.
 - check_instruments: the "Not tried" list of
   docs/testing/check_instruments.md.  First: a GPIB instrument cabled but
-  switched off; the 33512B at
-  its driver's own timeout; the table after a timeout behind the gateway, now waited
-  for; two tables with one address.
+  switched off; the 33512B at its driver's own timeout; the table after a timeout behind
+  the gateway, now waited for; two tables with one address.
 - hp_34401a: `statistics`, not tried on the meter: on, off, printed
   before and after readings, and `status`, on a 34401A and the 34461A
   (`CALC:STAT?`, `CALC:FUNC?`).

@@ -50,9 +50,10 @@ behind a gateway, which it now has.
   with characters missing (`vesion\r` for `version\r\n`), then whole
   lines.  The command ended there in a traceback, with no line for the
   table; it is now the line `failed: 'version': no echo, got ...`.
-- `[tiny_pfa]` while a `tiny_pfa log` ran on the same port: each took bytes
-  from the other, so the log lost samples, or had a false one.  Name the
-  tables to check, without it, while a log runs.
+- `[tiny_pfa]` at commit 26c561d, while a `tiny_pfa log` that had taken no
+  lock ran: `in use: held by process N`, exit status 0.  The log's samples
+  before, during and after were at most 0.101 s apart, at 0.1 s a sample,
+  with no gap row and no false sample.
 
 ## Not tried
 
@@ -81,5 +82,6 @@ behind a gateway, which it now has.
 - The scope while a mask test runs, on LAN and on USB.
 - `[analog_discovery_3]` named, and that it is not opened when not.
 - `[labjack_t7]` with a host.
+- `[tiny_gtc]` while another program has its port open: `in use: ...`.
 - `version` sent to a unit streaming its log with no other reader: whether
   it is answered and leaves the stream whole.
