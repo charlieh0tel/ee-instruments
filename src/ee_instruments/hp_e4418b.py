@@ -44,11 +44,13 @@ dependent offset table on, a channel or display offset or a duty cycle on.
 They change none of these.  A preset sets both factors to 100% and turns the
 offsets and the duty cycle off, and leaves the tables as they are (11-28).
 
-With a sensor table selected, on or not, the meter may refuse a cal factor
-(-221, 9-28).
+With a sensor table on, the meter takes a cal factor and a reference cal
+factor, though the guide has it refuse one (-221, 9-28).  Turning the table
+off sets both to 100%: set the reference cal factor after, then calibrate.
 
 Opening sends a device clear, which ends a measurement and changes no
-setting (1-92).
+setting (1-92), and reads nothing unasked: the meter queues -420 for such a
+read, and it leaves an E5810A busy for 8.5 s.
 
 The command, `hp_e4418b`, does each of these from the shell; `--help`
 lists its verbs.
@@ -196,6 +198,9 @@ class InvalidReading(ScpiError, power_meter.InvalidReading):
 
 
 class HPE4418B(ScpiInstrument):
+    # The device clear drops stale output; a read with nothing to say queues
+    # -420 and costs 10 s behind an E5810A.
+    FLUSH_ON_OPEN = False
     REFERENCE_ADJUSTMENT: ClassVar[str] = "the reference cal factor, and calibrate"
 
     def close(self) -> None:
