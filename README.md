@@ -722,9 +722,35 @@ trigger window is derived, what was verified on the scope) and
 
 ### Spectrum analyzer
 
+The command of a spectrum analyzer that can have a tracking generator has
+this verb (spectrum_analyzer_cli):
+
+| Verb | Options |
+|---|---|
+| `tracking-generator on\|off` | `--level DBM`, in the model's range: set before the output is turned on, or after it is turned off.  Refused on an analyzer without a tracking generator |
+
+Its `status` prints the generator's state after the sweep's, on an
+analyzer that has one.
+
 - **hp_8560e** -- the HP 8560E.  Opening it sends no device clear, so the
   front panel's setup stays.
   - `identify`, `errors`, `drain`, `preset`, `status`
+  - With Option 002, the tracking generator (300 kHz to 2.9 GHz), the
+    verb above, its level -10 to +2.8 dBm:
+    `uv run hp_8560e tracking-generator on --level -10`.
+    `status` prints its level, not whether it is on, which has no
+    query, then its offset, the power sweep's range and the
+    normalization.  `tracking-peak` runs the tracking peak routine, with
+    the output on and a thru connected; `power-sweep on|off [--range DB]`
+    sweeps the level up from the one set, by 0 to 12.75 dB;
+    `power-offset DB` offsets the displayed level; `leveling
+    internal|external` levels it from the ALC input instead, which with
+    nothing there leaves the output unleveled, above the level set.
+    Without the option each is refused
+  - `store-thru` stores the trace as the thru, over the one stored and
+    state register 9, and `normalize on|off [--reference-level DB]
+    [--reference-position DIVISIONS]` shows the trace less the thru; a
+    preset turns it off
   - `sweep` sets a sweep, takes it and prints its peak; an
     `--attenuation` below 10 dB is refused if the whole band, swept
     first, has anything above -10 dBm at the mixer through it, and on a

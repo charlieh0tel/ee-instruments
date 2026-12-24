@@ -134,6 +134,10 @@ hardware)
 - keysight_mso: `wgen_arb()`'s level order, and the waveform generator's
   range of levels.
 - hp_8560e: `AT AUTO;` then `RL`, from a manual attenuation.
+- hp_8560e: the tracking generator's verbs and normalization, not tried
+  as the driver sends them: the list under "Not tried" in
+  docs/testing/hp_8560e.md.  First: whether `IP` turns the output off,
+  and how long `SRCTKPK` takes.
 - hp_4263b: after `measure()`'s `TRIG:SOUR INT`, that the display
   updates and `*OPC?` answers while it measures.
 - check_instruments: the "Not tried" list of

@@ -29,7 +29,9 @@ from ee_instruments.hp_8560e import (
     Entry,
     Function,
     InsufficientMemory,
+    Leveling,
     NoModule,
+    Normalization,
     _calibration_commands,
     card_files,
     check_function,
@@ -47,9 +49,11 @@ from ee_instruments.spectrum_analyzer import (
     CenterSpan,
     Detector,
     MarkerState,
+    NoTrackingGenerator,
     StartStop,
     Sweep,
     SweepState,
+    TrackingGeneratorState,
 )
 from ee_instruments.units import MS_PER_S
 
@@ -2196,3 +2200,395 @@ def test_a_reference_level_the_attenuation_does_not_allow_is_refused(
             detector=Detector.SAMPLE,
         )
     )
+
+
+# An 8560E's answers without Option 002.
+NO_OPTION_002 = "HP8560E,007"
+# The tracking generator's and the normalization's settings after a preset,
+# as the 8560E tried on answered them.
+SOURCE_ANSWERS = {
+    "SRCPWR?": "-10.00",
+    "SRCPOFS?": "0",
+    "SRCPSWP?": "10.00",
+    "NORMLIZE?": "0",
+    "NRL?": "0",
+    "NRPOS?": "10.00",
+}
+# What status reads of the sweep.
+SWEEP_ANSWERS = {
+    "FA?": "290000000",
+    "FB?": "3.1E+8",
+    "RL?": "-10.00",
+    "AUNITS?": "DBM",
+    "DET?": "POS",
+    "AT?": "10",
+    "RB?": "300000",
+    "VB?": "1.0E+6",
+    "ST?": "50.00E-3",
+}
+
+
+def without_option_002() -> tuple[HP8560E, Fake8560E]:
+    resource = Fake8560E()
+    resource.idn = NO_OPTION_002
+    return HP8560E(FakeManager(resource), RESOURCE).open(), resource
+
+
+def test_the_tracking_generator_is_option_002() -> None:
+    assert analyzer()[0].has_tracking_generator()
+    assert not without_option_002()[0].has_tracking_generator()
+
+
+@pytest.mark.parametrize(
+    "act",
+    [
+        lambda spectrum: spectrum.set_tracking_generator(on=True),
+        lambda spectrum: spectrum.set_tracking_generator(on=False),
+        lambda spectrum: spectrum.set_tracking_generator_level(level_dBm=0.0),
+        lambda spectrum: spectrum.tracking_generator(),
+        lambda spectrum: spectrum.set_tracking_generator_offset(offset_dB=1.0),
+        lambda spectrum: spectrum.tracking_generator_offset(),
+        lambda spectrum: spectrum.set_power_sweep(on=False),
+        lambda spectrum: spectrum.set_power_sweep_range(range_dB=5.0),
+        lambda spectrum: spectrum.power_sweep_range(),
+        lambda spectrum: spectrum.set_leveling(leveling=Leveling.INTERNAL),
+        lambda spectrum: spectrum.peak_tracking(),
+    ],
+)
+def test_without_option_002_nothing_of_the_tracking_generator_is_sent(
+    act: Callable[[HP8560E], object],
+) -> None:
+    spectrum, resource = without_option_002()
+    sent = len(resource.written)
+    with pytest.raises(NoTrackingGenerator, match="no tracking generator"):
+        act(spectrum)
+    assert resource.written[sent:] == ["ID?;"]
+
+
+def test_the_tracking_generator_is_turned_on_and_off() -> None:
+    spectrum, resource = analyzer()
+    sent = len(resource.written)
+    spectrum.set_tracking_generator(on=True)
+    spectrum.set_tracking_generator(on=False)
+    assert resource.written[sent:] == [
+        "ID?;",
+        "SRCPWR ON;",
+        *CHECKED,
+        "ID?;",
+        "SRCPWR OFF;",
+        *CHECKED,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("level_dBm", "command"),
+    [(-10.0, "SRCPWR -10.0DBM;"), (2.8, "SRCPWR 2.8DBM;"), (-0.05, "SRCPWR -0.05DBM;")],
+)
+def test_the_tracking_generator_s_level_is_set(level_dBm: float, command: str) -> None:
+    spectrum, resource = analyzer()
+    sent = len(resource.written)
+    spectrum.set_tracking_generator_level(level_dBm=level_dBm)
+    assert resource.written[sent:] == ["ID?;", command, *CHECKED]
+
+
+@pytest.mark.parametrize("level_dBm", [-10.05, 2.85])
+def test_a_tracking_generator_level_out_of_range_sends_nothing(
+    level_dBm: float,
+) -> None:
+    spectrum, resource = analyzer()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="not from -10.0 to 2.8"):
+        spectrum.set_tracking_generator_level(level_dBm=level_dBm)
+    assert resource.written[sent:] == []
+
+
+def test_a_tracking_generator_command_refused_raises() -> None:
+    spectrum, resource = analyzer()
+    resource.refused.add("SRCPWR")
+    with pytest.raises(InstrumentError, match="settings refused"):
+        spectrum.set_tracking_generator(on=True)
+
+
+def test_the_tracking_generator_s_level_is_read_and_its_state_is_not() -> None:
+    """SRCPWR? answers the level, on or off."""
+    spectrum, resource = analyzer()
+    resource.answers.update(SOURCE_ANSWERS)
+    sent = len(resource.written)
+    assert spectrum.tracking_generator() == TrackingGeneratorState(
+        on=None, level_dBm=-10.0
+    )
+    assert resource.written[sent:] == ["ID?;", "SRCPWR?;"]
+
+
+def test_the_tracking_generator_s_offset_is_set_and_read() -> None:
+    spectrum, resource = analyzer()
+    sent = len(resource.written)
+    spectrum.set_tracking_generator_offset(offset_dB=-3.5)
+    assert resource.written[sent:] == ["ID?;", "SRCPOFS -3.5DB;", *CHECKED]
+    resource.answers["SRCPOFS?"] = "-3.50"
+    assert spectrum.tracking_generator_offset() == -3.5
+    for offset_dB in (-100.5, 100.5):
+        with pytest.raises(ValueError, match="tracking generator offset"):
+            spectrum.set_tracking_generator_offset(offset_dB=offset_dB)
+
+
+def test_the_power_sweep_is_turned_on_and_off_and_its_range_set() -> None:
+    spectrum, resource = analyzer()
+    sent = len(resource.written)
+    spectrum.set_power_sweep_range(range_dB=12.75)
+    spectrum.set_power_sweep(on=True)
+    spectrum.set_power_sweep(on=False)
+    assert resource.written[sent:] == [
+        "ID?;",
+        "SRCPSWP 12.75DB;",
+        *CHECKED,
+        "ID?;",
+        "SRCPSWP ON;",
+        *CHECKED,
+        "ID?;",
+        "SRCPSWP OFF;",
+        *CHECKED,
+    ]
+    resource.answers["SRCPSWP?"] = "12.75"
+    assert spectrum.power_sweep_range() == 12.75
+    sent = len(resource.written)
+    for range_dB in (-0.05, 12.8):
+        with pytest.raises(ValueError, match="power sweep range"):
+            spectrum.set_power_sweep_range(range_dB=range_dB)
+    assert resource.written[sent:] == []
+
+
+@pytest.mark.parametrize(
+    ("leveling", "command"),
+    [(Leveling.INTERNAL, "SRCALC INT;"), (Leveling.EXTERNAL, "SRCALC EXT;")],
+)
+def test_the_leveling_is_set_and_never_asked(leveling: Leveling, command: str) -> None:
+    spectrum, resource = analyzer()
+    sent = len(resource.written)
+    spectrum.set_leveling(leveling=leveling)
+    assert resource.written[sent:] == ["ID?;", command, *CHECKED]
+
+
+def test_the_tracking_peak_is_waited_for_longer() -> None:
+    spectrum, resource = analyzer()
+    sent = len(resource.written)
+    spectrum.peak_tracking()
+    assert resource.written[sent:] == ["ID?;", "SRCTKPK;", *CHECKED]
+    assert resource.done_timeouts == [hp_8560e.TRACKING_PEAK_TIMEOUT_S * MS_PER_S]
+    assert resource.timeout == HP8560E.TIMEOUT_S * MS_PER_S
+
+
+def test_a_tracking_peak_not_done_in_time_raises_and_clears_the_device() -> None:
+    spectrum, resource = analyzer()
+    resource.silent.add("DONE?")
+    with pytest.raises(TimeoutError, match="SRCTKPK not done in 60 s"):
+        spectrum.peak_tracking()
+    assert resource.clears == 1
+
+
+def test_a_tracking_peak_that_lists_an_error_raises() -> None:
+    spectrum, resource = analyzer()
+    resource.persistent = ["900"]
+    with pytest.raises(InstrumentError, match="SRCTKPK refused"):
+        spectrum.peak_tracking()
+
+
+def test_the_thru_is_stored_and_normalization_set_without_the_option() -> None:
+    spectrum, resource = without_option_002()
+    sent = len(resource.written)
+    spectrum.store_thru()
+    spectrum.set_normalization(on=True)
+    spectrum.set_normalization(on=False)
+    assert resource.written[sent:] == [
+        "STORETHRU;",
+        *CHECKED,
+        "NORMLIZE ON;",
+        *CHECKED,
+        "NORMLIZE OFF;",
+        *CHECKED,
+    ]
+
+
+def test_the_normalized_reference_is_its_position_then_its_level() -> None:
+    spectrum, resource = analyzer()
+    sent = len(resource.written)
+    spectrum.set_normalized_reference(level_dB=-10.0, position=5.0)
+    spectrum.set_normalized_reference(level_dB=100.0)
+    spectrum.set_normalized_reference(position=0.0)
+    spectrum.set_normalized_reference()
+    assert resource.written[sent:] == [
+        "NRPOS 5.0;",
+        "NRL -10.0DB;",
+        *CHECKED,
+        "NRL 100.0DB;",
+        *CHECKED,
+        "NRPOS 0.0;",
+        *CHECKED,
+    ]
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        {"level_dB": 100.5},
+        {"level_dB": -100.5},
+        {"position": 10.5},
+        {"position": -0.5},
+        {"level_dB": 0.0, "position": 11.0},
+    ],
+)
+def test_a_normalized_reference_out_of_range_sends_nothing(
+    reference: dict[str, float],
+) -> None:
+    spectrum, resource = analyzer()
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match="normalized reference"):
+        spectrum.set_normalized_reference(**reference)
+    assert resource.written[sent:] == []
+
+
+def test_the_normalization_is_read() -> None:
+    spectrum, resource = analyzer()
+    resource.answers.update({**SOURCE_ANSWERS, "NORMLIZE?": "1", "NRL?": "-10"})
+    assert spectrum.normalization() == Normalization(
+        on=True, reference_level_dB=-10.0, reference_position=10.0
+    )
+
+
+def source_cli(
+    monkeypatch: pytest.MonkeyPatch, *argv: str, idn: str | None = None
+) -> tuple[Fake8560E, int]:
+    """Run the command against a fake analyzer; the fake, and how many
+    messages opening wrote."""
+    resource = Fake8560E()
+    if idn is not None:
+        resource.idn = idn
+    resource.answers.update({**SWEEP_ANSWERS, **SOURCE_ANSWERS})
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert hp_8560e.main(list(argv)) == 0
+    return resource, resource.written.index("ERR?;") + 1
+
+
+@pytest.mark.parametrize(
+    ("argv", "commands"),
+    [
+        (("on",), ["SRCPWR ON;"]),
+        (("off",), ["SRCPWR OFF;"]),
+        (("on", "--level", "-5"), ["SRCPWR -5.0DBM;", "SRCPWR ON;"]),
+        (("off", "--level", "2.8"), ["SRCPWR OFF;", "SRCPWR 2.8DBM;"]),
+    ],
+)
+def test_cli_tracking_generator_sets_the_level_before_on_and_after_off(
+    monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...], commands: list[str]
+) -> None:
+    resource, opened = source_cli(monkeypatch, "tracking-generator", *argv)
+    sent = [m for m in resource.written[opened:] if m.startswith("SRC")]
+    assert sent == commands
+
+
+def test_cli_tracking_generator_refuses_a_level_before_opening(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def never(backend: str) -> FakeManager:
+        raise AssertionError("not to be opened")
+
+    monkeypatch.setattr(pyvisa, "ResourceManager", never)
+    with pytest.raises(ValueError, match="tracking generator level 3.0 dBm"):
+        hp_8560e.main(["tracking-generator", "on", "--level", "3"])
+
+
+def test_cli_tracking_generator_is_refused_without_option_002(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = Fake8560E()
+    resource.idn = NO_OPTION_002
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    with pytest.raises(NoTrackingGenerator):
+        hp_8560e.main(["tracking-generator", "on", "--level", "-5"])
+    assert not [m for m in resource.written if m.startswith("SRC")]
+
+
+@pytest.mark.parametrize(
+    ("argv", "commands"),
+    [
+        (("tracking-peak",), ["SRCTKPK;"]),
+        (("power-sweep", "on"), ["SRCPSWP ON;"]),
+        (("power-sweep", "on", "--range", "5"), ["SRCPSWP 5.0DB;", "SRCPSWP ON;"]),
+        (("power-sweep", "off", "--range", "5"), ["SRCPSWP OFF;", "SRCPSWP 5.0DB;"]),
+        (("power-offset", "-3"), ["SRCPOFS -3.0DB;"]),
+        (("leveling", "external"), ["SRCALC EXT;"]),
+        (("leveling", "internal"), ["SRCALC INT;"]),
+        (("store-thru",), ["STORETHRU;"]),
+        (("normalize", "on"), ["NORMLIZE ON;"]),
+        (
+            (
+                "normalize",
+                "on",
+                "--reference-level",
+                "-10",
+                "--reference-position",
+                "5",
+            ),
+            ["NRPOS 5.0;", "NRL -10.0DB;", "NORMLIZE ON;"],
+        ),
+        (
+            ("normalize", "off", "--reference-position", "10"),
+            ["NORMLIZE OFF;", "NRPOS 10.0;"],
+        ),
+    ],
+)
+def test_cli_tracking_generator_s_other_verbs(
+    monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...], commands: list[str]
+) -> None:
+    resource, opened = source_cli(monkeypatch, *argv)
+    asked = {"ID?;", *CHECKED}
+    assert [m for m in resource.written[opened:] if m not in asked] == commands
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("power-sweep", "on", "--range", "13"),
+        ("normalize", "off", "--reference-level", "101"),
+        ("normalize", "on", "--reference-position", "11"),
+    ],
+)
+def test_cli_refuses_a_range_or_a_reference_before_opening(
+    monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...]
+) -> None:
+    def never(backend: str) -> FakeManager:
+        raise AssertionError("not to be opened")
+
+    monkeypatch.setattr(pyvisa, "ResourceManager", never)
+    with pytest.raises(ValueError, match="not from"):
+        hp_8560e.main(list(argv))
+
+
+def test_cli_status_prints_the_tracking_generator_and_the_normalization(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source_cli(monkeypatch, "status")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "start_hz: 290000000.0"
+    assert lines[9:] == [
+        "tracking_generator_on: no query",
+        "tracking_generator_level_dBm: -10.0",
+        "tracking_generator_offset_dB: 0.0",
+        "power_sweep_range_dB: 10.0",
+        "normalization_on: False",
+        "normalization_reference_level_dB: 0.0",
+        "normalization_reference_position: 10.0",
+    ]
+
+
+def test_cli_status_without_option_002_is_the_sweep_alone(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource, opened = source_cli(monkeypatch, "status", idn=NO_OPTION_002)
+    assert len(capsys.readouterr().out.splitlines()) == 9
+    asked = resource.written[opened:]
+    assert not [m for m in asked if m.startswith(("SRC", "NORM", "NR"))]
