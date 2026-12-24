@@ -206,7 +206,11 @@ to check is in `docs/testing/<module>.md`.
 - **usb488_link** -- what pyvisa-py's USB instrument leaves out: go to local
   and the status byte
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface of the swept
-  analyzers
+  analyzers, and of the tracking generator one may have
+- **spectrum_analyzer_cli** -- the spectrum analyzers' tracking generator
+  verb, `tracking-generator`, which each one's command adds by
+  `add_tracking_generator()`, and the generator's state printed for
+  `status`
 - **tic** -- `TimeIntervalCounter`, the base of the time-interval counters,
   and their commands' verbs (`command()`)
 - **tiny_gtc** -- tinyGTC counter, by SCPI on its command port; command

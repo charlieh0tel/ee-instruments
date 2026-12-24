@@ -7,11 +7,13 @@ from ee_instruments.spectrum_analyzer import (
     CenterSpan,
     Detector,
     MarkerState,
+    NoTrackingGenerator,
     SpectrumAnalyzer,
     StartStop,
     Sweep,
     SweepState,
     Trace,
+    TrackingGeneratorState,
 )
 
 # 100 MHz, 1 MHz wide, everything else left to the analyzer.
@@ -195,3 +197,77 @@ def test_a_sweep_at_the_limits_is_set(changes: dict[str, Any]) -> None:
     sweep = Sweep(**{**SWEEP, **changes})
     analyzer.set_sweep(sweep)
     assert analyzer.sweeps == [sweep]
+
+
+class Tracking(Analyzer):
+    """A model whose tracking generator is an option, fitted or not, and
+    records what it is sent."""
+
+    TRACKING_GENERATOR_LEVEL_RANGE_DBM = (-20.0, 0.0)
+
+    def __init__(self, *, fitted: bool) -> None:
+        super().__init__()
+        self.fitted = fitted
+        self.sent: list[tuple[str, object]] = []
+
+    def has_tracking_generator(self) -> bool:
+        return self.fitted
+
+    def _set_tracking_generator(self, on: bool) -> None:
+        self.sent.append(("on", on))
+
+    def _set_tracking_generator_level(self, level_dBm: float) -> None:
+        self.sent.append(("level", level_dBm))
+
+    def _tracking_generator(self) -> TrackingGeneratorState:
+        return TrackingGeneratorState(on=True, level_dBm=-20.0)
+
+
+def test_an_analyzer_has_no_tracking_generator_unless_its_model_says() -> None:
+    analyzer = Analyzer()
+    assert not analyzer.has_tracking_generator()
+    with pytest.raises(NoTrackingGenerator, match="no tracking generator"):
+        analyzer.set_tracking_generator(on=False)
+    with pytest.raises(NoTrackingGenerator, match="Analyzer has no"):
+        analyzer.set_tracking_generator_level(level_dBm=-10.0)
+    with pytest.raises(NoTrackingGenerator):
+        analyzer.tracking_generator()
+
+
+def test_a_tracking_generator_not_fitted_is_refused_before_anything_is_set() -> None:
+    analyzer = Tracking(fitted=False)
+    with pytest.raises(NoTrackingGenerator):
+        analyzer.set_tracking_generator(on=True)
+    with pytest.raises(NoTrackingGenerator):
+        analyzer.set_tracking_generator(on=False)
+    with pytest.raises(NoTrackingGenerator):
+        analyzer.set_tracking_generator_level(level_dBm=-10.0)
+    with pytest.raises(NoTrackingGenerator):
+        analyzer.tracking_generator()
+    assert analyzer.sent == []
+
+
+def test_a_tracking_generator_is_set_and_read() -> None:
+    analyzer = Tracking(fitted=True)
+    analyzer.set_tracking_generator_level(level_dBm=-20.0)
+    analyzer.set_tracking_generator_level(level_dBm=0.0)
+    analyzer.set_tracking_generator(on=True)
+    analyzer.set_tracking_generator(on=False)
+    assert analyzer.sent == [
+        ("level", -20.0),
+        ("level", 0.0),
+        ("on", True),
+        ("on", False),
+    ]
+    assert analyzer.tracking_generator() == TrackingGeneratorState(
+        on=True, level_dBm=-20.0
+    )
+
+
+@pytest.mark.parametrize("level_dBm", [-20.1, 0.1])
+def test_a_tracking_generator_level_out_of_range_is_refused(level_dBm: float) -> None:
+    """Before the analyzer is asked whether it has one."""
+    analyzer = Tracking(fitted=False)
+    with pytest.raises(ValueError, match="tracking generator level"):
+        analyzer.set_tracking_generator_level(level_dBm=level_dBm)
+    assert analyzer.sent == []
