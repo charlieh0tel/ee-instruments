@@ -137,6 +137,10 @@ Plus whose `:SYSTem:OPTions?` listed no `TG` answered `:OUTPut?` and
 `:SOURce:POWer?` all the same, so the options are not asked:
 `has_tracking_generator()` is whether the model is one of `MODELS`.
 
+`preset()` is `*RST` (p. 14), the factory's settings.  `:SYSTem:PRESet`
+(p. 19) is not sent: what it sets depends on the preset type set at the
+front panel.
+
 # What the documents leave open
 
 - The reference level: -100 to 30 dBm (guide, p. 30), -200 to 30, and 20
@@ -154,9 +158,6 @@ Plus whose `:SYSTem:OPTions?` listed no `TG` answered `:OUTPut?` and
   sheet specifies from 9 kHz.
 - The normal detector is `NORMAL` in the guide (p. 46), the others in
   mixed case; `NORMal` is sent, and either form of answer taken.
-- `*RST` (p. 14) or `:SYSTem:PRESet` (p. 19): `preset()` sends `*RST`,
-  the factory's settings, since the other's depend on the preset type
-  set at the front panel.
 - No command reads the screen: `:MMEMory:STORe` (p. 22) saves a picture
   in the analyzer's own memory, and nothing fetches it.  So no screenshot.
 
