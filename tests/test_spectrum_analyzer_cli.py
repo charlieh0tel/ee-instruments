@@ -247,20 +247,20 @@ def test_the_verb_needs_on_or_off(argv: tuple[str, ...]) -> None:
 def test_a_level_out_of_range_is_refused_before_opening() -> None:
     with pytest.raises(ValueError, match="tracking generator level 1.0 dBm"):
         spectrum_analyzer_cli.check_tracking_generator(
-            Tracking, parse("on", "--level", "1")
+            Tracking(fitted=False), parse("on", "--level", "1")
         )
     spectrum_analyzer_cli.check_tracking_generator(
-        Tracking, parse("on", "--level", "0")
+        Tracking(fitted=False), parse("on", "--level", "0")
     )
 
 
 def test_a_level_for_a_model_without_one_is_refused_before_opening() -> None:
     with pytest.raises(NoTrackingGenerator):
         spectrum_analyzer_cli.check_tracking_generator(
-            Plain, parse("off", "--level", "0")
+            Plain(), parse("off", "--level", "0")
         )
     # With no level there is nothing to check: the analyzer refuses.
-    spectrum_analyzer_cli.check_tracking_generator(Plain, parse("off"))
+    spectrum_analyzer_cli.check_tracking_generator(Plain(), parse("off"))
 
 
 @pytest.mark.parametrize(

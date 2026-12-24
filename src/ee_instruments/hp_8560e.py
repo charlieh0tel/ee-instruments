@@ -2143,10 +2143,6 @@ def _status(analyzer: HP8560E, args: argparse.Namespace) -> None:
         print(f"normalization_{name}: {value}")
 
 
-def _checktrackinggenerator(args: argparse.Namespace) -> None:
-    spectrum_analyzer_cli.check_tracking_generator(HP8560E, args)
-
-
 def _trackingpeak(analyzer: HP8560E, args: argparse.Namespace) -> None:
     analyzer.peak_tracking()
 
@@ -3252,11 +3248,7 @@ def main(argv: list[str] | None = None) -> int:
         " tracking generator's and the normalization's",
     )
     verb.set_defaults(act=_status)
-    verb = spectrum_analyzer_cli.add_tracking_generator(verbs)
-    verb.set_defaults(
-        act=spectrum_analyzer_cli.set_tracking_generator,
-        check=_checktrackinggenerator,
-    )
+    spectrum_analyzer_cli.add_tracking_generator(verbs)
     verb = verbs.add_parser(
         "tracking-peak",
         help="run the tracking generator's tracking peak routine and wait for"

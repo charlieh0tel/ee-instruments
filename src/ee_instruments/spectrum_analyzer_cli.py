@@ -31,9 +31,9 @@ analyzer is opened.
 `identify`, `errors`, `status` and `preset` are each command's own.
 
 `add_tracking_generator()` adds the tracking generator's verb to a
-command's verbs and returns its
-parser, to which the command adds its action.  `check_tracking_generator()`
-refuses, before the analyzer is opened, a level outside the model's range.
+command's verbs, with its `act` and its `check_analyzer`,
+`check_tracking_generator()`, which refuses, before the analyzer is opened,
+a level outside the model's range.
 `set_tracking_generator()` acts: `off` turns the output off, then sets the
 level if one is given; `on` sets the level if one is given, then turns the
 output on, so the output is never on at a level not asked for.  An analyzer
@@ -212,8 +212,8 @@ def add_verbs(
 def add_tracking_generator(
     verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
 ) -> argparse.ArgumentParser:
-    """The tracking-generator verb, with its state and `--level`; its
-    parser, for the command's action."""
+    """The tracking-generator verb, with its state and `--level`, its
+    `act` and its `check_analyzer`; its parser."""
     verb = verbs.add_parser(
         TRACKING_GENERATOR_VERB,
         help="turn the tracking generator's output on or off; with --level,"
@@ -221,15 +221,18 @@ def add_tracking_generator(
     )
     verb.add_argument("state", choices=cli.ON_OFF)
     verb.add_argument("--level", type=float, metavar="DBM")
+    verb.set_defaults(
+        act=set_tracking_generator, check_analyzer=check_tracking_generator
+    )
     return verb
 
 
 def check_tracking_generator(
-    analyzer: type[SpectrumAnalyzer], args: argparse.Namespace
+    analyzer: SpectrumAnalyzer, args: argparse.Namespace
 ) -> None:
     """Raises ValueError for a `--level` outside the model's range, and
     NoTrackingGenerator for a model that never has one.  Nothing is
-    opened."""
+    sent."""
     if args.level is not None:
         analyzer.check_tracking_generator_level(args.level)
 

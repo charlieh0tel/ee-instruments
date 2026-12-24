@@ -291,3 +291,12 @@ def test_an_instance_may_have_narrower_limits_than_its_model() -> None:
         )
     assert Analyzer.FREQUENCY_RANGE_HZ == (0.0, 1e9)
     Analyzer().check_marker(600e6)
+
+
+def test_an_instance_may_have_a_narrower_tracking_generator_level_range() -> None:
+    analyzer = Tracking(fitted=True)
+    analyzer.TRACKING_GENERATOR_LEVEL_RANGE_DBM = (-10.0, 0.0)
+    with pytest.raises(ValueError, match="tracking generator level -20.0 dBm"):
+        analyzer.set_tracking_generator_level(level_dBm=-20.0)
+    assert analyzer.sent == []
+    Tracking(fitted=True).check_tracking_generator_level(-20.0)
