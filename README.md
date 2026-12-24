@@ -738,10 +738,11 @@ analyzer that has one.
   - With Option 002, the tracking generator (300 kHz to 2.9 GHz), the
     verb above, its level -10 to +2.8 dBm:
     `uv run hp_8560e tracking-generator on --level -10`.
-    `status` prints its level, not whether it is on, which has no
-    query, then its offset, the power sweep's range and the
-    normalization.  `tracking-peak` runs the tracking peak routine, with
-    the output on and a thru connected; `power-sweep on|off [--range DB]`
+    `status` prints its level, the offset added, not whether it is
+    on, which has no query, then its offset, the power sweep's range and
+    the normalization; a preset turns the output off.  `tracking-peak`
+    runs the tracking peak routine, with the output on and a thru
+    connected; `power-sweep on|off [--range DB]`
     sweeps the level up from the one set, by 0 to 12.75 dB;
     `power-offset DB` offsets the displayed level; `leveling
     internal|external` levels it from the ALC input instead, which with

@@ -96,6 +96,15 @@ hardware)
   each gateway or host, so that a run with several timeouts does not
   take their sum.  Undecided.  Instruments behind one E5810A share its
   bus, and a read that times out leaves the gateway busy about 10 s.
+- hp_8560e: with normalization on, `marker`, `peak` and `trace` give
+  the amplitude unit (`marker` printed `0.0 dBm` on the bench), where
+  the trace is a ratio in dB (user's guide, 08560-90158, pp. 91 and
+  217).  `NORMLIZE?` says when.  `MarkerState.unit`, `Trace.unit` and
+  `SweepState.unit` are `spectrum_analyzer.AmplitudeUnit`, which has no
+  dB: it needs a member there first, then `_marker()` and `trace()`
+  reading `NORMLIZE?`.  The checks that a unit is dBm (phase_noise,
+  danl, noise_floor, hp_8560e_flatness) would then refuse a normalized
+  trace.
 
 ## Bench
 
@@ -134,10 +143,10 @@ hardware)
 - keysight_mso: `wgen_arb()`'s level order, and the waveform generator's
   range of levels.
 - hp_8560e: `AT AUTO;` then `RL`, from a manual attenuation.
-- hp_8560e: the tracking generator's verbs and normalization, not tried
-  as the driver sends them: the list under "Not tried" in
-  docs/testing/hp_8560e.md.  First: whether `IP` turns the output off,
-  and how long `SRCTKPK` takes.
+- hp_8560e: of the tracking generator and normalization, the list
+  under "Not tried" in docs/testing/hp_8560e.md.  First: whether
+  `SRCPSWP` with a range turns the power sweep on, how long `SRCTKPK`
+  takes, and what `AUNITS?` answers with normalization on.
 - hp_4263b: after `measure()`'s `TRIG:SOUR INT`, that the display
   updates and `*OPC?` answers while it measures.
 - check_instruments: the "Not tried" list of
