@@ -37,6 +37,7 @@ from ee_instruments.scpi import (
     SettingsMismatch,
     definite_block,
     gateway_host,
+    in_unit,
     keyword,
     on_off,
     reading,
@@ -895,6 +896,14 @@ def test_a_definite_block_gives_its_length_s_digits_then_its_length(
 ) -> None:
     data = bytes(range(256)) * (size // 256) + bytes(size % 256)
     assert definite_block(data) == header + data
+
+
+def test_a_number_in_a_unit_is_sent_with_it_and_answered_without() -> None:
+    assert in_unit(" Hz").format(1.5e6) == "1500000.0 Hz"
+    assert in_unit("DB", lambda value: str(int(value))).format(10.0) == "10DB"
+    assert in_unit(" Hz").parse("1.5E+06") == 1.5e6
+    with pytest.raises(ValueError, match="not a finite number"):
+        in_unit(" Hz").format(float("inf"))
 
 
 def test_readings_are_the_comma_separated_numbers() -> None:

@@ -346,6 +346,12 @@ def keyword(enum: type[E]) -> Codec[E]:
     return Codec(format, parse)
 
 
+def in_unit(unit: str, format: Callable[[float], str] = FLOAT.format) -> Codec[float]:
+    """A number sent with its unit after it, a blank between if `unit`
+    starts with one, and answered without."""
+    return Codec(lambda value: f"{format(value)}{unit}", float)
+
+
 def readings(answer: str) -> list[float]:
     """A measurement query's comma-separated numbers (READ?, FETCh?)."""
     return [float(reading) for reading in answer.split(",")]

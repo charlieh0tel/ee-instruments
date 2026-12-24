@@ -297,6 +297,7 @@ from ee_instruments.scpi import (
     InstrumentError,
     MessageInstrument,
     Parameter,
+    in_unit,
 )
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
@@ -378,8 +379,9 @@ def _format_whole(value: float) -> str:
 def _in_unit(
     unit: str, format: Callable[[float], str] = _format_number
 ) -> Codec[float]:
-    """A number sent with its unit after it, and answered without."""
-    return Codec(lambda value: f"{format(value)}{unit}", float)
+    """`scpi.in_unit()`, the number by default as `_format_number()` writes
+    it."""
+    return in_unit(unit, format)
 
 
 def mnemonics(names: Mapping[V, str]) -> Codec[V]:
