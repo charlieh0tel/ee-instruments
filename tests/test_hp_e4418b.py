@@ -45,6 +45,22 @@ def test_opening_changes_no_setting_and_closing_goes_to_local() -> None:
     assert (resource.locals, resource.closed) == (1, True)
 
 
+def test_opening_clears_the_meter_and_reads_nothing_unasked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = FakeE4418B()
+    read = resource.read
+
+    def asked() -> str:
+        assert resource.output, "read with nothing asked"
+        return read()
+
+    monkeypatch.setattr(resource, "read", asked)
+    meter = HPE4418B(FakeManager(resource), RESOURCE).open()
+    assert resource.clears == 1
+    assert meter.errors_at_open == []
+
+
 def test_a_meter_that_cannot_go_to_local_is_closed_and_logged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
