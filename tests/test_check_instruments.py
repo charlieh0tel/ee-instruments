@@ -1,6 +1,7 @@
 """check_instruments: every instrument is a fake, by its address."""
 
 import errno
+import http.client
 import io
 import tomllib
 import urllib.error
@@ -20,6 +21,7 @@ from fake_labjack_t7 import FakeT7
 from fake_modbus import LOOPBACK
 from fake_scpi import FakeResource
 from pyvisa.constants import StatusCode
+from pyvisa_py.protocols import rpc, vxi11
 
 from ee_instruments import (
     analog_discovery_3,
@@ -38,9 +40,11 @@ from ee_instruments import (
 from ee_instruments.check_instruments import (
     CANFD_EYE_REPORT,
     KINDS,
+    MAX_FAILURE_LENGTH,
     NO_ADDRESS,
     NO_IDENTITY,
     TIMEOUT_S,
+    TRUNCATED,
     failure,
 )
 from ee_instruments.config import ConfigError
@@ -304,6 +308,52 @@ def test_a_fault_of_the_program_is_not_a_failure_of_the_instrument(
         check_instruments.main(settings(tmp_path, text))
 
 
+@pytest.mark.parametrize(
+    "error", [rpc.RPCError("no reply"), vxi11.Vxi11Error("no link")]
+)
+def test_a_librarys_own_error_fails_and_the_rest_are_checked(
+    error: Exception, bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    scope = FakeResource()
+    bench.resources = {SCOPE: scope}
+    bench.raises = {METER: error}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", METER) + table(
+        keysight_mso.CONFIG_SECTION, "resource", SCOPE
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    out, err = capsys.readouterr()
+    first, second = (line.split(maxsplit=2) for line in out.splitlines())
+    assert first == ["hp_34401a", METER, f"failed: {error}"]
+    assert second == ["keysight_mso", SCOPE, scope.idn]
+    assert err == "1 of 2 did not answer\n"
+
+
+def test_a_failure_of_many_lines_is_one_line_of_printing_ascii(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bench.raises = {METER: RuntimeError("no\r\n  answer\x1b[0m\xb5\n")}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", METER)
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    assert capsys.readouterr().out.splitlines() == [
+        f"hp_34401a  {METER}  failed: no answer\\x1b[0m\\xb5"
+    ]
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_a_failure_longer_than_the_most_is_cut_and_marked(
+    extra: int, bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """At the most, whole; one more, cut."""
+    message = "x" * (MAX_FAILURE_LENGTH - len("failed: ") + extra)
+    bench.raises = {METER: RuntimeError(message)}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", METER)
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    ((_, _, said),) = lines(capsys)
+    assert len(said) == MAX_FAILURE_LENGTH
+    assert said.endswith(TRUNCATED) == bool(extra)
+    assert said.startswith("failed: xxx")
+
+
 def test_failure_names_the_kind_by_the_first_error_that_is_one() -> None:
     assert failure(TimeoutError("late")) == "timeout: late"
     visa_timeout = pyvisa.errors.VisaIOError(StatusCode.error_timeout)
@@ -396,6 +446,17 @@ def test_a_gateway_that_refuses_fails_as_refused(
     assert said.startswith("refused: ")
 
 
+def test_a_gateway_that_answers_no_http_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    Pages(monkeypatch).page = http.client.BadStatusLine("garbage")
+    text = table(e5810a.CONFIG_SECTION, "host", GATEWAY)
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    assert lines(capsys) == [["e5810a", GATEWAY, "failed: garbage"]]
+
+
 def test_a_serial_port_that_is_not_there_is_no_such_resource(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -443,6 +504,42 @@ def test_a_phase_analyzer_answers_its_version(
     assert lines(capsys) == [["tiny_pfa", "/dev/ttyACM1", "tinyPFA_v0.5"]]
     assert console.written == [b"version\r"]
     assert console.closed
+
+
+def test_a_phase_analyzer_that_is_logging_fails_and_the_rest_are_checked(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class Streaming:
+        """A tinyPFA's console read while its log streams: the echo and
+        the readings, with characters missing."""
+
+        def write(self, data: bytes) -> int:
+            return len(data)
+
+        def read_until(self, expected: bytes) -> bytes:
+            return b"vesion\r" + b"1.5e-08 Ch\r\n15e-08 ChA\r" * 40
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(serial, "Serial", lambda *args, **kwargs: Streaming())
+    meter = FakeResource(METER_IDN)
+    bench.resources = {METER: meter}
+    text = table(tiny_pfa.CONFIG_SECTION, "port", "/dev/ttyACM1") + table(
+        hp_34401a.CONFIG_SECTION, "resource", METER
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    out, err = capsys.readouterr()
+    first, second = (line.split(maxsplit=2) for line in out.splitlines())
+    start = "failed: 'version': no echo, got b'vesion\\r1.5e-08 Ch\\r\\n15e-08 ChA"
+    assert first[:2] == ["tiny_pfa", "/dev/ttyACM1"]
+    assert first[2].startswith(start) and first[2].endswith(TRUNCATED)
+    assert len(first[2]) == MAX_FAILURE_LENGTH
+    assert second == ["hp_34401a", METER, METER_IDN]
+    assert err == "1 of 2 did not answer\n"
 
 
 @pytest.fixture

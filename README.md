@@ -354,8 +354,9 @@ help says.
   driver's 30 s).  A line each: the table, the address, and the identity
   or `opened: no identity query` (hp_436a, hp_8662a, e5810a: the driver
   has none), `skipped: WHY`, or a failure, `timeout:`, `refused:`,
-  `no such resource:` or `failed:` with the error.  It exits 1 if any
-  failed.  Only the addresses in the file are contacted, nothing is
+  `no such resource:` or `failed:` with the error, one line of 120
+  characters at most (`MAX_FAILURE_LENGTH`).  It exits 1 if any failed.
+  `[tiny_pfa]` fails while the unit streams its log.  Only the addresses in the file are contacted, nothing is
   scanned or broadcast: `[labjack_t7]` with a serial number and no host
   is skipped, and `[analog_discovery_3]` is skipped unless named
   (libdwf probes every FTDI device of the machine).  Nothing is sent

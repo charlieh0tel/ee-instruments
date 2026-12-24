@@ -1,8 +1,23 @@
 # check_instruments
 
-Not tried on any instrument: its tests use fakes.
+Its tests use fakes.  One run on instruments is under "Seen"; the rest
+is not tried.
+
+## Seen
+
+- `[tiny_pfa]` while the unit streamed its log (firmware
+  v1.2.00-234-g8d2dc65): `version` got no echo.  What was read in the
+  2 s of `tiny_pfa.COMMAND_TIMEOUT_S` was the echo and the log's lines
+  with characters missing (`vesion\r` for `version\r\n`), then whole
+  lines.  The line is `failed: 'version': no echo, got ...`.
 
 ## Not tried
+
+- `[tiny_pfa]` while a `tiny_pfa log` runs: whether the characters
+  missing above went to that command, which reads the same port, and so
+  whether its log has a gap or a bad line; and whether `version` alone,
+  sent to a unit streaming its log with no other reader, is answered and
+  leaves the stream whole.
 
 - Every table of the site's settings, each instrument on: a line each
   with its identity, exit status 0.

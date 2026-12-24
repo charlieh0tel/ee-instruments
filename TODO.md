@@ -137,7 +137,8 @@ hardware)
 - hp_4263b: after `measure()`'s `TRIG:SOUR INT`, that the display
   updates and `*OPC?` answers while it measures.
 - check_instruments: the "Not tried" list of
-  docs/testing/check_instruments.md.
+  docs/testing/check_instruments.md, `[tiny_pfa]` while a `tiny_pfa log`
+  runs first.
 - hp_34401a: `statistics`, not tried on the meter: on, off, printed
   before and after readings, and `status`, on a 34401A and the 34461A
   (`CALC:STAT?`, `CALC:FUNC?`).
