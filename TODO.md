@@ -88,6 +88,9 @@ hardware)
   limit lines, the measurements of the guide's 4.9 (channel power and
   the like), and the analyzer's noise for `danl` and `phase_noise`
   (an `AnalyzerNoise`, with commands for them as hp_8560e's).
+- hp_8560e: `normalize on --reference-level` gives wrong readings once
+  swept, unless the thru is stored again after (docs/testing/hp_8560e.md).
+  Undecided what to do.
 - ci: when the `audit-ignores` job fails, pillow has a fixed release:
   `uv lock --upgrade-package pillow`, then drop `--ignore-vuln
   GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.
@@ -108,8 +111,6 @@ hardware)
 - noise_marker: `marker HZ --noise --count N`: a failure midway, on the
   8560E and the SSA3000X Plus; an average type other than log power, on
   the SSA3000X Plus.
-- spectrum_analyzer_cli: `normalize on|off`, the sweep taken by the verb,
-  on the 8560E and the SSA3000X Plus.
 - hp_8560e: the mixer level check at 103 MHz.
 - fm off on the SMB100A and the 8662A/8663A.
 - hp_8662a: which code turns the modulation off on an 8662A, `M0`

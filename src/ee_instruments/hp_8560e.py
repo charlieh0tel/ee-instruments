@@ -177,11 +177,12 @@ trace B from trace A at the normalized reference, which
 `set_normalized_reference()` places (`NRPOS`, 0 to 10 divisions from the
 bottom, then `NRL`, -100 to +100 dB); `normalization()` reads the three.
 The manual's examples take a sweep before `STORETHRU` and after it, and
-again after `NORMLIZE ON`; on the 8560E tried on, a sweep, `STORETHRU`
-and `NORMLIZE ON` were enough for a marker to read 0.0, but after
-`NORMLIZE OFF` the trace held stayed normalized until the next sweep, which
-`set_normalization()` does not take; the `normalize` verb takes one where it
-changes the state, leaving single sweep.  A normalized trace is in dB
+again after `NORMLIZE ON`; on the 8560E tried on, the trace held could stay
+not normalized after `NORMLIZE ON`, and stayed normalized after
+`NORMLIZE OFF`, until the next sweep, which `set_normalization()` does not
+take; the `normalize` verb takes one where it changes the state, leaving
+single sweep.  After a change of `NRL` the thru must be stored again, or a
+marker reads wrong once swept, with no error.  A normalized trace is in dB
 (pp. 91 and 217), so with Option 002 listed `trace()` and the markers ask
 `NORMLIZE?` and give dB when it is on, the amplitude unit (`AUNITS?`)
 otherwise; without the option it is not asked, and they give the
