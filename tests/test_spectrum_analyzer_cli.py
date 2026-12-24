@@ -390,3 +390,24 @@ def test_the_offset_and_the_normalization_are_printed_for_status(
     ]
     spectrum_analyzer_cli.print_normalization(Tracking(fitted=True))
     assert capsys.readouterr().out == ""
+
+
+def test_a_negative_zero_is_printed_as_zero(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spectrum_analyzer_cli.print_marker(
+        MarkerState(frequency_hz=300e6, amplitude=-0.0, unit=AmplitudeUnit.DB)
+    )
+    assert capsys.readouterr().out == "300000000.0 Hz 0.0 dB\n"
+    analyzer = Analyzer()
+    monkeypatch.setattr(
+        analyzer,
+        "trace",
+        lambda: Trace(
+            start_hz=1e6, stop_hz=2e6, amplitudes=(-0.0, -0.5), unit=AmplitudeUnit.DB
+        ),
+    )
+    run("trace", analyzer=analyzer)
+    assert capsys.readouterr().out == (
+        "frequency_hz,amplitude_dB\n1000000.0,0.0\n2000000.0,-0.5\n"
+    )
