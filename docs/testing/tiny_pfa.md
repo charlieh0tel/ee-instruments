@@ -15,7 +15,10 @@ Signals: 10 MHz from a Z3817A on input 1 and from a 58503A on input 2.
 
 - With the USB log on, one line arrives every tau:
   `4.609060585498809e-08 ChA`: phase in seconds and a channel tag, no
-  sequence number and no device time.  Only `ChA` was seen.
+  sequence number and no device time.  Only `ChA` was seen.  The phase has
+  always 15 decimals, zeros at the end kept, and two digits of exponent; a
+  line of another form is refused, on stderr, and the clock counts it
+  missing; one lost alone gets no gap row.
 - The phase rises as input 2 gains time on input 1: input 1's edge time
   minus input 2's.  Evidence: in run tiny_pfa_20261213T013642Z, with the
   Z3817A on input 1 and the 58503A on input 2, the phase went from

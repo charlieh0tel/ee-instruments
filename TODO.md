@@ -45,8 +45,6 @@ hardware)
   reported (two or more are: two gaps of 0.30 s at 0.1 s a line, 0.3 s
   apart, gave one gap row of 4); a device slow against the host gives a
   false gap.
-- tiny_pfa: a line run together from two parses as a valid sample: a phase
-  of 9246.12344 s was logged among readings near -9.25e-05 s.
 - phase_noise: `AnalyzerNoise.clipped()` (664-671) misses a level held
   a few trace steps above the bottom edge; six such readings are in
   `noise_floors/8560E_SN3517A01898_20261214_danl.json` as unbounded.
