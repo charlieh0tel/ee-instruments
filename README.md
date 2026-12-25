@@ -1186,7 +1186,13 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   `labels/`
 - **rf_sensors/generators/** -- each generator's level error by frequency
   and output VSWR, from its data sheet in `third_party/`
-- **rf_sensors/runs/** -- calibration runs
+- **rf_sensors/runs/** -- calibration runs, and report_sensors' reports of
+  each sensor on the SMB100A, read by a 436A on 2025-05-13 (A) and by an
+  E4418B on 2026-12-24 (B):
+  - [8481H SN2703A09730](rf_sensors/runs/sensor_8481H_SN2703A09730_rssmb100a_20261224T173421_report.pdf)
+  - [8481H SN2703A13236](rf_sensors/runs/sensor_8481H_SN2703A13236_rssmb100a_20261224T183420_report.pdf)
+  - [8482A SN2652A12432](rf_sensors/runs/sensor_8482A_SN2652A12432_rssmb100a_20261224T192348_report.pdf)
+  - [8484A SN2237A11252](rf_sensors/runs/sensor_8484A_SN2237A11252_rssmb100a_20261224T194513_report.pdf)
 
 ## License
 
