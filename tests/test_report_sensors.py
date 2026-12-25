@@ -176,7 +176,8 @@ def test_a_runs_table_has_its_errors_and_what_the_files_state(files: Path) -> No
 
 def test_the_method_page_has_the_stated_uncertainty(files: Path) -> None:
     more = (
-        'reference_dBm = -0.088\nexpected_reference_dBm = -0.0877\nnotes = "direct"\n'
+        "levels_dBm = [-20.0, 0.0]\nzeros = [3, 1]\nreference_dBm = -0.088\n"
+        'expected_reference_dBm = -0.0877\nnotes = "direct"\n'
     )
     runs = loaded(
         files,
@@ -185,7 +186,10 @@ def test_the_method_page_has_the_stated_uncertainty(files: Path) -> None:
     )
     text = said(pages(runs)[1])
     assert "A: source: level error +/-0.5 dB to 500 MHz; VSWR 1.5" in text
-    assert "    POWER REF: -0.088 dBm, -0.088 expected" in text
+    assert (
+        "    POWER REF: -0.088 dBm, -0.088 expected;"
+        " zeros, by level: 3 at -20 dBm, 1 at 0 dBm"
+    ) in text
     assert "    Notes: direct" in text
     assert "B: no file of other: level error and VSWR not stated" in text
     # Taken without the POWER REF step.

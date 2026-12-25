@@ -1096,6 +1096,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   its points the cal factor is linear); what the generator cannot make is
   printed and left out, a level above the one it is specified for at a
   frequency at that frequency only, and the TOML has what was asked.
+  The meter is zeroed, with the output off, before each level, and at a
+  level 10 dB or less above the sensor's minimum before each point.
   `--siggen manual --siggen-name NAME` is for a generator with no driver,
   set by hand: the command prints the frequency and the level to set at each
   point and waits for Enter, or `s` to skip it, and asks for the output off
