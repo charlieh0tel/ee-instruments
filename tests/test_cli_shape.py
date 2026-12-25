@@ -62,6 +62,7 @@ UNCHECKED = {
     "check_instruments": "every instrument of the settings, each by its table",
     "check_sensors": "no instrument: the sensors' files and runs",
     "keysight_mso_serial": "no instrument: a CSV the scope saved",
+    "report_sensors": "no instrument: the sensors' files and runs",
     "tic_setup": "a scope and a counter, --scope and --counter",
 }
 # Commands whose instrument is not VISA: the option naming it.
