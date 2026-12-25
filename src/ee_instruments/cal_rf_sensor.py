@@ -46,7 +46,8 @@ import csv
 import datetime
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple, TextIO
 
@@ -85,11 +86,15 @@ class Asked(NamedTuple):
     frequencies_hz: list[float]
 
 
-class Step(NamedTuple):
-    """A level and the frequencies it is measured at, rising."""
+class Point(NamedTuple):
+    """What the generator is set to for a reading."""
 
+    hz: float
     level_dBm: float
-    frequencies_hz: list[float]
+
+
+# The points measured after one zero, in order.
+Step = list[Point]
 
 
 def _asked(
@@ -123,7 +128,7 @@ def _asked(
 
 
 def _plan(asked: Asked, siggen: SignalGenerator) -> list[Step]:
-    """The steps of a run on `siggen`, by rising level: each level it makes,
+    """The steps of a run on `siggen`, one for each level it makes, rising,
     at the frequencies in its range it is specified for that level at
     (`check_power_at()`), the rest named on stdout.  Nothing is sent.
     Raises ValueError if nothing is left."""
@@ -148,9 +153,9 @@ def _plan(asked: Asked, siggen: SignalGenerator) -> list[Step]:
             except ValueError as error:
                 print(f"left out: {level} dBm at {hz} Hz: {error}")
             else:
-                made.append(hz)
+                made.append(Point(hz, level))
         if made:
-            steps.append(Step(level, made))
+            steps.append(made)
     if not steps:
         raise ValueError(
             f"nothing to measure: none of {len(asked.levels_dBm)} levels at"
@@ -244,7 +249,7 @@ def _run_record(
         "sensor": sensor_name,
         "generator": siggen_name,
         "meter": meter_name,
-        "levels_dBm": [step.level_dBm for step in steps],
+        "levels_dBm": sorted({point.level_dBm for step in steps for point in step}),
         "asked_levels_dBm": asked.levels_dBm,
         "asked_frequencies_hz": asked.frequencies_hz,
         "reference_read": reference_dBm is not None,
@@ -259,33 +264,63 @@ def _run_record(
     return record
 
 
+class _Driven:
+    """A generator set through its driver, each step at one level, rising
+    from step to step."""
+
+    def __init__(self, siggen: SignalGenerator) -> None:
+        self._siggen = siggen
+
+    def output_off(self) -> None:
+        self._siggen.set_output(False)
+
+    def points(self, step: Step) -> Iterator[Point]:
+        """Set the first frequency and then the level, turn the output on,
+        and set each frequency in turn, yielding each point once it is set.
+
+        The level comes last since on a generator whose level turns the
+        output on (hp_8662a) it is the output on, and since the first
+        frequency is then set at the level before, or the preset's: the
+        lower, so within what is specified there if the step's is."""
+        first = step[0]
+        self._siggen.set_frequency(first.hz)
+        self._siggen.set_power(first.level_dBm)
+        self._siggen.set_output(True)
+        for point in step:
+            print(f"frequency set to {point.hz} Hz")
+            self._siggen.set_frequency(point.hz)
+            yield point
+
+
+@contextmanager
+def _driven(siggen: SignalGenerator) -> Iterator[_Driven]:
+    """The generator opened and preset, its output off; off again after,
+    whatever is raised within."""
+    with siggen:
+        try:
+            siggen.reset()
+            siggen.system_preset()
+            siggen.set_output(False)
+            yield _Driven(siggen)
+        finally:
+            siggen.set_output(False)
+
+
 def _measure_steps(
-    siggen: SignalGenerator,
+    source: _Driven,
     pm: PowerMeter,
     sensor_info: SensorInfo,
     steps: Sequence[Step],
     keep: Callable[[Row], None],
 ) -> None:
-    """At each step, by rising level, zero the meter with the output off,
-    set the first frequency and then the level, then turn the output on and
-    read each frequency; `keep` takes each reading's row as it is made.
-
-    The level comes last since on a generator whose level turns the output
-    on (hp_8662a) it is the output on, and since the first frequency is then
-    set at the level before, or the preset's: the lower, so within what is
-    specified there if the step's is."""
-    for power_level_dBm, frequencies_hz in steps:
-        siggen.set_output(False)
+    """At each step, zero the meter with the output off, then read each
+    point; `keep` takes each reading's row as it is made."""
+    for step in steps:
+        source.output_off()
         print("zeroing....")
         pm.zero_meter()
-        siggen.set_frequency(frequencies_hz[0])
-        siggen.set_power(power_level_dBm)
-        siggen.set_output(True)
-
-        for hz in frequencies_hz:
+        for hz, power_level_dBm in source.points(step):
             cf = sensor_info.cf_at(hz)
-            print(f"frequency set to {hz} Hz")
-            siggen.set_frequency(hz)
             time.sleep(SETTLE_S)
             measured_dBm = _measure_point(pm, power_level_dBm, hz)
             if measured_dBm is None:
@@ -335,38 +370,31 @@ def run(
     steps = _plan(asked, siggy)
     resource = settings.resource(power_meters.SECTIONS[meter])
 
-    with siggy as siggen:
-        try:
-            siggen.reset()
-            siggen.system_preset()
-            siggen.set_output(False)
-            with power_meters.power_meter(meter, resource) as pm, uncorrected(pm):
-                pm.set_dBm()
-                reference_dBm = (
-                    _read_reference(pm, sensor_info) if read_reference else None
-                )
-                record = _run_record(
-                    started,
-                    sensor_info,
-                    sensor_name,
-                    siggy_name,
-                    meter,
-                    asked,
-                    steps,
-                    reference_dBm,
-                    notes,
-                )
-                with toml_path.open("x") as file:
-                    file.write(toml_text(record))
-                with csv_path.open("x", newline="") as file:
-                    try:
-                        _measure_steps(
-                            siggen, pm, sensor_info, steps, _row_writer(file)
-                        )
-                    finally:
-                        print(f"the readings taken are in {file.name}, by its .toml")
-        finally:
-            siggen.set_output(False)
+    with (
+        _driven(siggy) as source,
+        power_meters.power_meter(meter, resource) as pm,
+        uncorrected(pm),
+    ):
+        pm.set_dBm()
+        reference_dBm = _read_reference(pm, sensor_info) if read_reference else None
+        record = _run_record(
+            started,
+            sensor_info,
+            sensor_name,
+            siggy_name,
+            meter,
+            asked,
+            steps,
+            reference_dBm,
+            notes,
+        )
+        with toml_path.open("x") as file:
+            file.write(toml_text(record))
+        with csv_path.open("x", newline="") as file:
+            try:
+                _measure_steps(source, pm, sensor_info, steps, _row_writer(file))
+            finally:
+                print(f"the readings taken are in {file.name}, by its .toml")
 
     return 0
 

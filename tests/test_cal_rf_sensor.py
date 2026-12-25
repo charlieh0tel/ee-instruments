@@ -18,8 +18,10 @@ from ee_instruments import cal_rf_sensor, csv_comments, hp_436a
 from ee_instruments.cal_rf_sensor import (
     COLUMNS,
     Asked,
+    Point,
     Step,
     _asked,
+    _Driven,
     _measure_point,
     _measure_steps,
     _plan,
@@ -53,7 +55,7 @@ def test_a_run_record_is_toml() -> None:
         "rssmb100a",
         "hp436a",
         Asked([-55.0, -45.0, -20.0], [50e6, 1e9]),
-        [Step(-55.0, [50e6, 1e9]), Step(-45.0, [1e9])],
+        [step(-55.0, [50e6, 1e9]), step(-45.0, [1e9])],
         -30.15,
         'a "note"',
     )
@@ -216,6 +218,10 @@ def test_power_ref_above_the_sensors_maximum_is_refused() -> None:
     _asked(a_sensor(**low, reference_pad_dB=30.0), None, None)
 
 
+def step(level_dBm: float, frequencies_hz: list[float]) -> Step:
+    return [Point(hz, level_dBm) for hz in frequencies_hz]
+
+
 def plan(sensor: SensorInfo, generator: FakeGenerator) -> list[Step]:
     """The steps of a run at the sensor file's levels and points."""
     return _plan(_asked(sensor, None, None), generator)
@@ -269,7 +275,7 @@ def test_a_plan_leaves_out_what_the_generator_cannot_make_and_sends_nothing(
         levels_dBm=[-20.0, 15.0],
         cal_points=[CalPoint(50e6, 100.0, 0.01), CalPoint(18e9, 90.0, 0.1)],
     )
-    assert plan(sensor, generator) == [Step(-20.0, [50e6])]
+    assert plan(sensor, generator) == [step(-20.0, [50e6])]
     assert generator.calls == []
     out = capsys.readouterr().out
     assert (
@@ -291,7 +297,7 @@ def test_a_plan_leaves_out_a_level_above_the_specified_maximum_at_that_point_onl
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     steps = plan(a_sensor(levels_dBm=[-20.0, 5.0]), LowTopGenerator())
-    assert steps == [Step(-20.0, [50e6, 1e9]), Step(5.0, [50e6])]
+    assert steps == [step(-20.0, [50e6, 1e9]), step(5.0, [50e6])]
     assert capsys.readouterr().out == (
         "left out: 5.0 dBm at 1000000000.0 Hz:"
         " power 5.0 dBm above the 0.0 dBm specified at 1000000000.0 Hz\n"
@@ -303,10 +309,10 @@ def test_the_smb100a_makes_10_dBm_where_it_is_specified_for_it() -> None:
     # Never opened: a plan sends nothing.
     generator = RhodeSchwarzSMB100A.at("GPIB0::28::INSTR")
     steps = _plan(_asked(sensor, None, None), generator)
-    assert [step.level_dBm for step in steps] == [-20.0, -10.0, 0.0, 10.0]
-    assert len(steps[2].frequencies_hz) == len(sensor.cal_points)
-    assert steps[3].frequencies_hz[0] == 30e6
-    assert len(steps[3].frequencies_hz) == 7
+    assert [points[0].level_dBm for points in steps] == [-20.0, -10.0, 0.0, 10.0]
+    assert len(steps[2]) == len(sensor.cal_points)
+    assert steps[3][0].hz == 30e6
+    assert len(steps[3]) == 7
 
 
 class Watched(LowTopGenerator):
@@ -338,7 +344,7 @@ def test_stepping_never_sets_a_level_above_the_specified_maximum(
     RunMeter.readings = [0.0] * 8
     rows: list[dict[str, float]] = []
     meter: HP436A = RunMeter(None, "")  # type: ignore[assignment]
-    _measure_steps(generator, meter, sensor, steps, rows.append)
+    _measure_steps(_Driven(generator), meter, sensor, steps, rows.append)
     assert [(row["power_level_dBm"], row["hz"]) for row in rows] == [
         *((-20.0, hz) for hz in (50e6, 100e6, 1e9)),
         *((0.0, hz) for hz in (50e6, 100e6, 1e9)),
@@ -395,7 +401,7 @@ def test_each_level_is_zeroed_with_the_output_off_then_read_at_each_point(
     rows: list[dict[str, float]] = []
     meter: HP436A = RunMeter(None, "")  # type: ignore[assignment]
     steps = plan(sensor, generator)
-    _measure_steps(generator, meter, sensor, steps, rows.append)
+    _measure_steps(_Driven(generator), meter, sensor, steps, rows.append)
     assert generator.calls == [
         ("output", False),
         ("frequency", 50e6),
@@ -532,7 +538,7 @@ def test_a_plan_leaves_out_a_level_between_the_generators_steps(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     sensor = a_sensor(levels_dBm=[-20.0, -0.25, 0.3])
-    assert [step.level_dBm for step in plan(sensor, Stepped())] == [-20.0, 0.3]
+    assert [points[0].level_dBm for points in plan(sensor, Stepped())] == [-20.0, 0.3]
     assert (
         "left out: -0.25 dBm, which the generator does not make:"
         " power -0.25 dBm not a multiple of 0.1 dB" in capsys.readouterr().out
@@ -547,9 +553,9 @@ class SteppedLowTop(LowTopGenerator):
 def test_a_plan_checks_the_steps_and_the_specified_maximum_together() -> None:
     sensor = a_sensor(levels_dBm=[-20.0, -0.25, 0.3, -0.3])
     assert plan(sensor, SteppedLowTop()) == [
-        Step(-20.0, [50e6, 1e9]),
-        Step(-0.3, [50e6, 1e9]),
-        Step(0.3, [50e6]),
+        step(-20.0, [50e6, 1e9]),
+        step(-0.3, [50e6, 1e9]),
+        step(0.3, [50e6]),
     ]
 
 
