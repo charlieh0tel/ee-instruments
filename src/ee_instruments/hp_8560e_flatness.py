@@ -170,8 +170,10 @@ DAC_RANGE = range(4096)
 # An error less the error at REFERENCE_HZ larger than this, dB, is taken
 # for a fault of the setup.
 MAX_ERROR_DB = 3.0
-# The log display of a sweep, dB a division: a trace point is a 60th of a
-# division, which at the preset's 10 dB is 0.17 dB.  The peak has to be
+# The log display of a sweep, dB a division: the finest there is (LG, user's
+# guide, 08560-90158, p. 498).  The marker's amplitude is in steps of 0.017
+# dB at it and 0.17 dB at the preset's 10 dB (p. 59), where a DAC count is
+# 0.0105 dB at a slope of -952.  The peak has to be
 # within the display's DIVISIONS of the reference level.
 DIVISION_DB = 1
 DIVISIONS = 10
