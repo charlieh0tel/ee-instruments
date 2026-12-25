@@ -25,18 +25,19 @@ clamped to 0 to 4095 (`corrected_dac()`, which logs a clamp).
 
 `measure()`: a signal generator into a power splitter, one arm to a power
 sensor on a power meter, the other to the analyzer's input. First it checks
-the generator, the level against it and the sensor's maximum, the sweeps, and
-that no more than the reference level can reach the analyzer's input
+the generator, the level against it and the sensor's maximum, the sweeps,
+and that no more than the reference level can reach the analyzer's input
 (`check_input()`: the splitter is passive, so its arms carry no more between
-them than the generator gives), and has the meter not correct its readings, or
-refuses it if it cannot (`meter_correction.uncorrected()`); presets the
+them than the generator gives), and has the meter not correct its readings,
+or refuses it if it cannot (`meter_correction.uncorrected()`); presets the
 analyzer and the generator, whose output the preset turns off; zeroes the
 meter; turns the output on at the generator's level; then at each frequency
-sets the generator, waits `SETTLE_S`, sweeps `SPAN_HZ` about it with 10 dB of
-attenuation, a `RESOLUTION_BANDWIDTH_HZ` resolution bandwidth, the log display
-at `DIVISION_DB` dB a division and the reference level given, reads the peak
-marker, then the meter (settled, its cal factor at 100%). It raises if the
-peak is above the reference level or not above the bottom of the display,
+sets the generator, waits `SETTLE_S`, sweeps `SPAN_HZ` about it with 10 dB
+of attenuation, a `RESOLUTION_BANDWIDTH_HZ` resolution bandwidth, the log
+display at `DIVISION_DB` dB a division and the reference level given, reads
+the peak marker, then the meter (settled, its cal factor at 100%). It raises
+if the peak is more than `PEAK_OFFSET_HZ` from the generator's frequency,
+above the reference level or not above the bottom of the display,
 `DIVISION_DB * DIVISIONS` dB below it. REF LVL CAL is not touched. The
 generator's output is turned off after.
 
@@ -179,6 +180,13 @@ DIVISIONS = 10
 SPAN_HZ = 100e3
 ATTENUATION_DB = 10
 RESOLUTION_BANDWIDTH_HZ = 3e3
+# How far from the generator's frequency the peak may be read: the
+# analyzer's readout, 1% of the span, 15% of the bandwidth and 10 Hz
+# (calibration guide, 08560-90171, pp. 65 and 66), 1.5 kHz, and its
+# reference's part of the frequency, 12 kHz at 2.89 GHz for Option 103 a
+# year after it was set (4e-6), less without it.  Both instruments run on
+# their own references.
+PEAK_OFFSET_HZ = 15e3
 # How long the generator is given at a new frequency before a reading.
 SETTLE_S = 1.0
 # The generator's level and the reference level unless told: about -10 dBm
@@ -682,7 +690,8 @@ def measure(
     `check()` refuses, before anything is sent, CorrectionOn, before the
     analyzer and
     the generator are sent anything, for a meter `uncorrected()`
-    refuses, and ValueError for a peak above the reference
+    refuses, and ValueError for a peak more than PEAK_OFFSET_HZ
+    from the generator's frequency, above the reference
     level, not above the bottom of the display or not in dBm."""
     check(
         analyzer,
@@ -720,6 +729,12 @@ def measure(
                 peak = analyzer.find_peak()
                 if peak.unit != AmplitudeUnit.DBM:
                     raise ValueError(f"the peak is in {peak.unit}, not dBm")
+                if abs(peak.frequency_hz - frequency_hz) > PEAK_OFFSET_HZ:
+                    raise ValueError(
+                        f"{frequency_hz:g} Hz: the peak is at"
+                        f" {peak.frequency_hz:.0f} Hz, more than"
+                        f" {PEAK_OFFSET_HZ:g} Hz away: not the generator's"
+                    )
                 if peak.amplitude > reference_level_dBm:
                     raise ValueError(
                         f"{frequency_hz:g} Hz: the peak, {peak.amplitude:g} dBm, is"

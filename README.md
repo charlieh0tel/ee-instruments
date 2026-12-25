@@ -968,7 +968,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     level at the input has to be within 10 dB below `--reference-level`.
     The splitter being passive, `--power` and the splitter's ratio bound
     the level at the input: a bound above `--reference-level` is refused
-    before anything is sent (0 dBm and a ratio of -10 dB: -10.41 dBm).  It
+    before anything is sent (0 dBm and a ratio of -10 dB: -10.41 dBm).
+    A peak more than 15 kHz from the generator's frequency stops the run.  It
     writes the memory read, the readings, a
     table, a new 8 KiB image with the flatness entries corrected for
     each error less the error at 300 MHz (whose entry stays), and its

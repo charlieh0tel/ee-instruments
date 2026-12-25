@@ -23,6 +23,7 @@ from ee_instruments.hp_8560e_flatness import (
     CONFIGURATION_MEMORY,
     ERROR_SIGN,
     FREQUENCIES_HZ,
+    PEAK_OFFSET_HZ,
     READING_COLUMNS,
     REFERENCE_ENTRY,
     REFERENCE_HZ,
@@ -636,12 +637,15 @@ class Swept8560E(Fake8560E):
         self.memory = dict(zip(CONFIGURATION_MEMORY, DUMP, strict=True))
         self.answers["SER?"] = SERIAL
         self.error_dB = ERROR_DB
+        # How far the peak is from the center.
+        self.offset_hz = 0.0
 
     def _answer(self, query: str) -> str:
         if query == "ST?":
             return "0.05"
         if query == "MKF?":
-            return self.answers["CF?"].removesuffix("HZ")
+            center_hz = float(self.answers["CF?"].removesuffix("HZ"))
+            return str(center_hz + self.offset_hz)
         if query == "MKA?":
             if float(self.answers["CF?"].removesuffix("HZ")) == REFERENCE_HZ:
                 return str(LEVEL_DBM)
@@ -786,6 +790,40 @@ def test_measure_refuses_a_peak_above_the_reference_level(
             power_dBm=-20.0,
             reference_level_dBm=-12.0,
         )
+    assert generator.calls[-1] == ("output", False)
+
+
+def measured_with_the_peak_off(offset_hz: float, generator: Generator) -> list[Reading]:
+    """measure() with each peak `offset_hz` from the generator's
+    frequency."""
+    resource = Swept8560E()
+    resource.offset_hz = offset_hz
+    return measure(
+        HP8560E(FakeManager(resource), RESOURCE).open(),
+        generator,
+        Meter(),
+        sensor=FLAT_SENSOR,
+        splitter=EVEN,
+        image=DUMP,
+    )
+
+
+@pytest.mark.parametrize("offset_hz", [-PEAK_OFFSET_HZ, PEAK_OFFSET_HZ])
+def test_measure_takes_a_peak_off_by_the_references(
+    offset_hz: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    assert measured_with_the_peak_off(offset_hz, Generator()) == readings()
+
+
+@pytest.mark.parametrize("offset_hz", [-PEAK_OFFSET_HZ - 1, PEAK_OFFSET_HZ + 1])
+def test_measure_refuses_a_peak_away_from_the_generator_s_frequency(
+    offset_hz: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    generator = Generator()
+    with pytest.raises(ValueError, match="2e.06 Hz: the peak is at .* away"):
+        measured_with_the_peak_off(offset_hz, generator)
     assert generator.calls[-1] == ("output", False)
 
 

@@ -30,7 +30,6 @@ hardware)
 - hp_8560e_flatness:
   - `measure()` (489-552) reads the marker at 10 dB a division, steps of
     0.167 dB, while a DAC count is 0.0105 dB.
-  - The peak is taken anywhere in the span (534-548).
   - `measure-flatness` (`hp_8560e.py:2648-2692`) writes the EEROM dump
     first and the readings last: a failed run loses its readings and
     blocks its rerun.  `reduce-flatness` (2581-2622) writes the table
@@ -152,6 +151,9 @@ hardware)
 - hp_8560e: flatness with the E4418B: the SMB100A into the splitter's port S,
   the 8482A on port 1, the 8560E's input on port 2.  First: the findings on
   hp_8560e_flatness, section 3 above.
+- hp_8560e: `measure-flatness`: how far the peak is read from the
+  generator's frequency, at 2 MHz and at 2.89 GHz, against
+  `PEAK_OFFSET_HZ` (15 kHz).
 - hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
   averaging, resolution and preset.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
