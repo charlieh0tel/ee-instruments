@@ -16,7 +16,9 @@ The checksum (`checksum()`) runs over 0xFF108A to 0xFF18CC: from 1, each
 byte is added with the carry out of the last addition, kept to 16 bits.
 
 The RF gain slope, a signed big-endian 16-bit word at 0xFF1062 (-952 on
-this 8560E), is 1000 times the DAC counts per 0.01 dB of level.  An error
+this 8560E), is 1000 times the DAC counts per 0.01 dB of level.  No
+checksum covers it, so `check_image()` refuses one outside
+`RF_GAIN_SLOPES`; a wrong one within them is not caught.  An error
 e, the true level less the analyzer's in 0.01 dB, takes a DAC word to the
 word plus `round(slope * e / 1000)` (Python's `round()`, half to even),
 clamped to 0 to 4095 (`corrected_dac()`, which logs a clamp).
@@ -141,6 +143,11 @@ SERIAL_END = b"\x00"
 # per 0.01 dB of level.
 RF_GAIN_SLOPE = range(0xFF1062, 0xFF1064)
 SLOPE_SCALE = 1000
+# What the slope can be: the firmware's limits
+# (cal_backups/8560E_SN3517A01898_20261202_eerom.txt, ee_rf_gain_slope).
+# About -1000 is expected: a count is about 0.01 dB (service guide,
+# 08560-90157, p. 100).
+RF_GAIN_SLOPES = range(-1600, -530 + 1)
 # The error's unit in the slope: 0.01 dB.
 ERROR_UNITS_PER_DB = 100
 # The frequencies of the 8560E's entries, 0 to 87, in order.
@@ -221,8 +228,8 @@ ARM_COLUMNS = (
 
 
 class ImageError(RuntimeError):
-    """An image is not what it must be: its checksum does not recompute, or
-    it differs from the old where it must not."""
+    """An image is not what it must be: its checksum does not recompute,
+    its RF gain slope cannot be one, or it differs from the old where it must not."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -298,13 +305,19 @@ def _checked(image: bytes) -> bytes:
 
 def check_image(image: bytes) -> None:
     """Raises ImageError for an image that is not the configuration
-    memory's size, or whose stored checksum is not its table's."""
+    memory's size, whose stored checksum is not its table's, or whose RF
+    gain slope, which no checksum covers, is not in RF_GAIN_SLOPES."""
     if len(image) != len(CONFIGURATION_MEMORY):
         raise ImageError(f"{len(image)} bytes, not {len(CONFIGURATION_MEMORY)}")
     stored, computed = _word(image, CHECKSUM), checksum(_checked(image))
     if stored != computed:
         raise ImageError(
             f"stored checksum {stored:#06x}, and the table's is {computed:#06x}"
+        )
+    if (slope := rf_gain_slope(image)) not in RF_GAIN_SLOPES:
+        raise ImageError(
+            f"RF gain slope {slope}, not from {RF_GAIN_SLOPES[0]} to"
+            f" {RF_GAIN_SLOPES[-1]}"
         )
 
 

@@ -26,6 +26,7 @@ from ee_instruments.hp_8560e_flatness import (
     READING_COLUMNS,
     REFERENCE_ENTRY,
     REFERENCE_HZ,
+    RF_GAIN_SLOPE,
     SERIAL_NUMBER,
     TABLE_ADDRESS,
     USED,
@@ -270,6 +271,27 @@ def test_check_image_refuses_a_bad_size_or_checksum() -> None:
     bad[offset(TABLE_ADDRESS)] ^= 1
     with pytest.raises(ImageError, match="stored checksum 0x2975"):
         check_image(bytes(bad))
+
+
+def with_slope(slope: int) -> bytes:
+    """The DUMP with another RF gain slope, which its checksum is not over."""
+    image = bytearray(DUMP)
+    image[offset(RF_GAIN_SLOPE.start) : offset(RF_GAIN_SLOPE.stop)] = slope.to_bytes(
+        len(RF_GAIN_SLOPE), "big", signed=True
+    )
+    return bytes(image)
+
+
+@pytest.mark.parametrize("slope", [-1600, -530])
+def test_check_image_takes_a_slope_at_the_firmware_s_limits(slope: int) -> None:
+    check_image(with_slope(slope))
+
+
+# The last two are an erased memory's and one of the other sign.
+@pytest.mark.parametrize("slope", [-1601, -529, 0, -1, 952])
+def test_check_image_refuses_a_slope_outside_the_firmware_s_limits(slope: int) -> None:
+    with pytest.raises(ImageError, match=f"RF gain slope {slope}, not from -1600"):
+        check_image(with_slope(slope))
 
 
 def test_the_same_words_give_the_same_image() -> None:

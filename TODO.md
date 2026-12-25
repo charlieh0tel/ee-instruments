@@ -30,7 +30,6 @@ hardware)
 - hp_8560e_flatness:
   - `measure()` (489-552) reads the marker at 10 dB a division, steps of
     0.167 dB, while a DAC count is 0.0105 dB.
-  - The RF gain slope (245, 383) is outside the checksum and unchecked.
   - The peak is taken anywhere in the span (534-548).
   - `measure-flatness` (`hp_8560e.py:2648-2692`) writes the EEROM dump
     first and the readings last: a failed run loses its readings and
