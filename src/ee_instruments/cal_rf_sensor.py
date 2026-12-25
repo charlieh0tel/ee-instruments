@@ -1,7 +1,7 @@
 """Calibrate an RF power sensor on a power meter against a signal generator.
 
     cal_rf_sensor --sensor rf_sensors/sensors/<model>_SN<serial>.toml --siggen NAME
-        [--levels DBM,...] [--frequencies HZ,...]
+        [--levels DBM,...] [--frequencies HZ,...] [--no-reference]
         [--meter-model hp436a|hpe4418b] [--notes TEXT] [--config FILE]
 
 Measures at each of the levels and frequencies, both rising: the sensor
@@ -14,7 +14,7 @@ rf_sensors/runs (or --out-dir), and the run's settings and the revision that
 took it beside it, in a .toml of the same name: `levels_dBm` are the levels
 it sets, `asked_levels_dBm` and `asked_frequencies_hz` what it was asked for,
 those left out among them.  The settings are
-written once POWER REF is read and each reading as it is taken, so a run
+written before the first level and each reading as it is taken, so a run
 that fails keeps what it measured.
 
 Before anything is sent, every level is checked against the sensor's range
@@ -24,6 +24,10 @@ its steps, and, at that frequency only, a level above the one specified
 there (`SignalGenerator.max_power_dBm()`).  From one level to the next the
 frequency is set first, at the lower level, so that the generator is never
 set above the level specified at the frequency it is at.
+
+POWER REF is read first, the sensor on it, and recorded as `reference_dBm`.
+With --no-reference it is not, and nothing is asked: the meter is calibrated
+already and the sensor on the generator.  `reference_read` says which.
 
 The generator and the meter are at their resources in the site's settings
 (ee_instruments.config, or --config).
@@ -226,11 +230,11 @@ def _run_record(
     meter_name: str,
     asked: Asked,
     steps: Sequence[Step],
-    reference_dBm: float,
+    reference_dBm: float | None,
     notes: str,
 ) -> dict[str, object]:
     """A run's settings, for the file beside its readings, and the revision
-    that took it."""
+    that took it.  `reference_dBm` is None where POWER REF was not read."""
     record: dict[str, object] = {
         provenance.NAME: provenance.revision(),
         "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -240,8 +244,10 @@ def _run_record(
         "levels_dBm": [step.level_dBm for step in steps],
         "asked_levels_dBm": asked.levels_dBm,
         "asked_frequencies_hz": asked.frequencies_hz,
-        "reference_dBm": reference_dBm,
+        "reference_read": reference_dBm is not None,
     }
+    if reference_dBm is not None:
+        record["reference_dBm"] = reference_dBm
     if (expected := expected_reference_dBm(sensor_info)) is not None:
         record["expected_reference_dBm"] = expected
     if sensor_info.reference_pad_dB:
@@ -306,12 +312,14 @@ def run(
     *,
     levels_dBm: Sequence[float] | None = None,
     frequencies_hz: Sequence[float] | None = None,
+    read_reference: bool = True,
     meter: str = power_meters.DEFAULT_METER,
     settings: Config,
 ) -> int:
     """A run at the levels and frequencies given, by default the sensor
-    file's and its label's.  Raises ValueError, before anything is opened,
-    as `_asked()` and `_plan()` do."""
+    file's and its label's; without `read_reference`, POWER REF is not read
+    and nothing asked, the sensor on the generator already.  Raises
+    ValueError, before anything is opened, as `_asked()` and `_plan()` do."""
     asked = _asked(sensor_info, levels_dBm, frequencies_hz)
     yyyymmdd = datetime.datetime.now().astimezone().strftime("%Y%m%d")
     stem = f"sensor_{sensor_info.model}_SN{sensor_info.serial}_{siggy_name}_{yyyymmdd}"
@@ -330,7 +338,9 @@ def run(
             siggen.set_output(False)
             with power_meters.power_meter(meter, resource) as pm, uncorrected(pm):
                 pm.set_dBm()
-                reference_dBm = _read_reference(pm, sensor_info)
+                reference_dBm = (
+                    _read_reference(pm, sensor_info) if read_reference else None
+                )
                 record = _run_record(
                     sensor_info,
                     sensor_name,
@@ -382,6 +392,12 @@ def main(argv: list[str] | None = None) -> int:
         help="the frequencies to measure at, within the label's (default: the"
         " label's points)",
     )
+    p.add_argument(
+        "--no-reference",
+        action="store_true",
+        help="do not read POWER REF: the meter is calibrated and the sensor on"
+        " the generator already",
+    )
     power_meters.add_meter_model_argument(p)
     cli.add_config_argument(p)
     p.add_argument(
@@ -409,6 +425,7 @@ def main(argv: list[str] | None = None) -> int:
         args.out_dir,
         levels_dBm=args.levels,
         frequencies_hz=args.frequencies,
+        read_reference=not args.no_reference,
         meter=args.meter_model,
         settings=Config.load(args.config),
     )

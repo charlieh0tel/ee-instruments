@@ -136,7 +136,7 @@ hardware)
 - hp_8662a: that an 8663A's answer to MS has the manual's form,
   "SS,HHH,M" (`status()`).
 - cal_rf_sensor: `--levels` and `--frequencies`, and 10 dBm on the SMB100A
-  where it is specified for it, the 8482A on it.
+  where it is specified for it, the 8482A on it; `--no-reference`.
 - hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
   averaging, resolution and preset.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
