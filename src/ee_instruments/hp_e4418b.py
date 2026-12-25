@@ -296,6 +296,9 @@ SERVICE_QUERIES = {
     "system version": "SERV:VERS:SYST?",
 }
 
+# Those of them `version` prints: the serial number is `identify`'s.
+VERSION_ITEMS = ("options", "processor board version", "system version")
+
 # Reads a word of the DSP's data memory, by its address.
 DSP_WORD_QUERY = "DIAG:DSP?"
 # Where the revisions are, two characters a word, the first in the high byte.
@@ -849,6 +852,9 @@ def _version(meter: HPE4418B, args: argparse.Namespace) -> None:
     print(f"firmware: {versions.firmware}")
     print(f"DSP: {versions.dsp}")
     print(f"gate array: {versions.gate_array}")
+    service_data = meter.service_data()
+    for name in VERSION_ITEMS:
+        print(f"{name}: {service_data[name] or 'none'}")
 
 
 def _status(meter: HPE4418B, args: argparse.Namespace) -> None:
@@ -1179,7 +1185,9 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser("identify", help="print the meter's *IDN? answer")
     verb.set_defaults(act=cli.print_identity)
     verb = verbs.add_parser(
-        "version", help="print the firmware's, the DSP's and the gate array's revisions"
+        "version",
+        help="print the firmware's, the DSP's and the gate array's revisions, the"
+        " options, and the processor board's and the system's versions",
     )
     verb.set_defaults(act=_version)
     verb = verbs.add_parser("errors", help="print and empty the error queue")

@@ -1126,7 +1126,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   or with `--levels -20,-10,0,10 --frequencies 100k,1M,50M,4.2G`
 - **hp_e4418b** -- an HP E4418B power meter with an 8480 series sensor
   (`--resource RESOURCE`, by default the settings'): `identify`, `version`
-  (the firmware's, the DSP's and the gate array's revisions), `errors`,
+  (the firmware's, the DSP's and the gate array's revisions, the options, and the
+  processor board's and the system's versions), `errors`,
   `status` (what the meter flags, its settings and what it corrects its
   readings by), `read` (dBm; `--count N`; `--how triggered|settled|latest`:
   a new measurement, the second of two within 0.01 dB, or the one the
