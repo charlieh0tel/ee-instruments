@@ -82,10 +82,12 @@ def test_main_runs_the_sensor_file(
         *,
         levels_dBm: Sequence[float] | None,
         frequencies_hz: Sequence[float] | None,
+        read_reference: bool,
         meter: str,
         settings: Config,
     ) -> int:
         assert meter == "hp436a"
+        assert read_reference
         asked.append((levels_dBm, frequencies_hz))
         calls.append((sensor, name, siggen, notes, out_dir, settings))
         return 0
@@ -438,6 +440,7 @@ def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
     (record_path,) = tmp_path.glob("*.toml")
     with record_path.open("rb") as file:
         record = tomllib.load(file)
+    assert record["reference_read"] is True
     assert record["reference_dBm"] == 0.01
     assert record["sensor"] == "8482A_SN1"
     assert record["levels_dBm"] == [-20.0, 0.0]
@@ -603,3 +606,34 @@ def test_a_run_on_an_e4418b_switches_power_ref_itself_and_names_the_meter(
     (record_path,) = tmp_path.glob("*.toml")
     with record_path.open("rb") as file:
         assert tomllib.load(file)["meter"] == "hpe4418b"
+
+
+def test_a_run_without_the_reference_asks_nothing_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site_settings: Config
+) -> None:
+    def prompted(prompt: str) -> str:
+        raise AssertionError(prompt)
+
+    # Two points at one level, each read twice to settle, and no POWER REF.
+    resource = FakeE4418B("-20", "-20", "-20.2", "-20.2")
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr("builtins.input", prompted)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda b: FakeManager(resource))
+    monkeypatch.setattr(
+        cal_rf_sensor, "generator", lambda name, settings: FakeGenerator()
+    )
+    monkeypatch.setattr(cal_rf_sensor, "load_sensor", lambda path: a_sensor())
+    monkeypatch.setattr(Config, "load", lambda path: site_settings)
+    argv = ["--sensor", "8482A_SN1.toml", "--siggen", "hp8663a", "--levels", "-20"]
+    more = ["--no-reference", "--meter-model", "hpe4418b", "--out-dir", str(tmp_path)]
+    assert cal_rf_sensor.main([*argv, *more]) == 0
+    assert not [m for m in resource.written if m.startswith("OUTP:ROSC")]
+    # The level is zeroed all the same.
+    assert "CAL1:ZERO:AUTO ONCE" in resource.written
+    (record_path,) = tmp_path.glob("*.toml")
+    with record_path.open("rb") as file:
+        record = tomllib.load(file)
+    assert record["reference_read"] is False
+    assert "reference_dBm" not in record
+    assert record["expected_reference_dBm"] == 0.0
+    assert len(record_path.with_suffix(".csv").read_text().splitlines()) == 4

@@ -1091,7 +1091,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   `--levels DBM,...` and `--frequencies HZ,...` (within the label's; between
   its points the cal factor is linear); what the generator cannot make is
   printed and left out, a level above the one it is specified for at a
-  frequency at that frequency only, and the TOML has what was asked.  It
+  frequency at that frequency only, and the TOML has what was asked.
+  `--no-reference` skips the reading of POWER REF and its prompts, the meter
+  calibrated and the sensor on the generator already.  It
   refuses to run if either file is there, a level is outside the
   sensor's range, or POWER REF less the sensor's `reference_pad_dB` is
   above its `max_dBm`.  Set the 436A's CAL ADJ first, as the sensor's
