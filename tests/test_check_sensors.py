@@ -181,3 +181,26 @@ def test_a_sensor_marked_suspect_above_a_frequency() -> None:
     found = check(sensors, {"source": SOURCE}, residuals(dict.fromkeys("abc", -0.4)))
     assert [p["verdict"] for p in found["a"]] == [TRUSTED, SUSPECT, SUSPECT]
     assert "worn connector" in str(found["a"][2]["why"])
+
+
+def test_a_run_with_levels_missing_at_a_frequency_is_checked_by_those_there(
+    tmp_path: Path,
+) -> None:
+    # 10 dBm at 1 GHz only, and 5 GHz, which is between label points.
+    (tmp_path / "run.toml").write_text('sensor = "a"\ngenerator = "source"\n')
+    (tmp_path / "run.csv").write_text(
+        "hz,cf,power_level_dBm,measured_dBm,corrected_measured_dBm\n"
+        "1000000000.0,97.0,0.0,-0.1,0.0\n"
+        "5000000000.0,97.0,0.0,-0.1,0.0\n"
+        "1000000000.0,97.0,10.0,9.7,0.0\n"
+    )
+    sensors = {"a": sensor("a")}
+    found = check_sensors._run_residuals(tmp_path / "run.toml", sensors)
+    correction_dB = -10 * math.log10(0.97)
+    assert {r.hz: r.dB for r in found} == {
+        1 * GHZ: pytest.approx(-0.2 + correction_dB),
+        5 * GHZ: pytest.approx(-0.1 + correction_dB),
+    }
+    # 5 GHz has no verdict: it is no point of the label.
+    checked = check(sensors, {"source": SOURCE}, found)["a"]
+    assert [p["verdict"] for p in checked] == [TRUSTED, UNCHECKED, UNCHECKED]
