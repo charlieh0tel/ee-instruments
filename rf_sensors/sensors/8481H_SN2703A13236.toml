@@ -13,8 +13,9 @@ max_dBm = 35
 #     16 GHz  +0.03  +0.09  +0.10
 #     17 GHz  -1.70  -1.61  -1.81
 #     18 GHz  -0.52  -0.35  -0.85
-# 8481H 2703A09730's there, on the first two days, are within 0.11 dB.  A cal
-# factor would not change so.  Its connector is the likely cause, not
+# 8481H 2703A09730's there, on the first two days, are within 0.11 dB, and
+# 8484A 2237A11252's, taken off and put back on 2026-12-24, within 0.04 dB at
+# -45 to -25 dBm.  A cal factor would not change so.  Its connector is the likely cause, not
 # inspected.  At 17 GHz it is over 1.4 dB from the other sensors each time.
 suspect_above_mhz = 13000
 suspect_why = "up to 0.7 dB between connections, and to 1.6 dB from the other sensors; its connector?"
