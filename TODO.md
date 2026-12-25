@@ -92,6 +92,12 @@ hardware)
   keysight_mso's setups and masks.
 - HP 34970A.
 - hp_e4418b: the channel and window limits, and the duty cycle.
+- cal_rf_sensor: whether to zero again within a level near the sensor's
+  minimum, where it zeroes once, at the level's start.  Undecided.  An 8481H
+  at -5 dBm, 5 dB above its minimum, read 0.13 dB lower on 2026-12-24 than
+  on 2025-05-13, up to 0.40 dB, and within 0.02 dB at 0 and 10 dBm
+  (means): it would fit a zero that drifted some 9 uW, which was not
+  measured.
 - siglent_ssa3000x: the vector network analyzer, distance to fault, modulation analysis, the real-time and EMI modes,
   limit lines, the measurements of the guide's 4.9 (channel power and
   the like), and the analyzer's noise for `danl` and `phase_noise`
