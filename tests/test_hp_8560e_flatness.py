@@ -23,6 +23,7 @@ from ee_instruments.hp_8560e_flatness import (
     CONFIGURATION_MEMORY,
     ERROR_SIGN,
     FREQUENCIES_HZ,
+    READING_COLUMNS,
     REFERENCE_ENTRY,
     REFERENCE_HZ,
     SERIAL_NUMBER,
@@ -129,18 +130,23 @@ EVEN = [(0.0, 0.0)]
 
 
 def readings(
-    *, error_dB: float = ERROR_DB, reference_error_dB: float = 0.0
+    *,
+    error_dB: float = ERROR_DB,
+    reference_error_dB: float = 0.0,
+    image: bytes = DUMP,
 ) -> list[Reading]:
     """At every frequency, the meter LEVEL_DBM and the analyzer `error_dB`
-    below it, but at 300 MHz `reference_error_dB` below it."""
+    below it, but at 300 MHz `reference_error_dB` below it; taken with
+    `image` in the analyzer."""
     return [
         Reading(
             frequency_hz=f,
             meter_dBm=LEVEL_DBM,
             analyzer_dBm=LEVEL_DBM
             - (reference_error_dB if f == REFERENCE_HZ else error_dB),
+            old_dac=dac,
         )
-        for f in FREQUENCIES_HZ
+        for f, dac in zip(FREQUENCIES_HZ, dac_words(image), strict=True)
     ]
 
 
@@ -343,7 +349,7 @@ def test_reduce() -> None:
         sensor=FLAT_SENSOR,
         splitter=[(0.0, 0.0)],
     )
-    assert [p.old_dac for p in points] == dac_words(DUMP)
+    assert [p.reading.old_dac for p in points] == dac_words(DUMP)
     assert [p.new_dac for p in points] == corrected()
     first = points[0]
     assert first.cal_factor.source == "nearest, label 100 MHz"
@@ -509,11 +515,11 @@ def test_a_point_s_errors_in_words() -> None:
 
 
 @pytest.mark.parametrize(
-    "rows", ["", "A,1,2,3\nB,1,2,3\n"], ids=["no row", "two serial numbers"]
+    "rows", ["", "A,1,2,3,4\nB,1,2,3,4\n"], ids=["no row", "two serial numbers"]
 )
 def test_parse_readings_wants_one_serial_number(rows: str) -> None:
     with pytest.raises(ValueError, match="not one serial number"):
-        parse_readings("serial_number,frequency_hz,meter_dBm,analyzer_dBm\n" + rows)
+        parse_readings(",".join(READING_COLUMNS) + "\n" + rows)
 
 
 def test_the_dump_s_serial_number() -> None:
@@ -536,6 +542,48 @@ def test_reduce_refuses_a_dump_of_another_analyzer() -> None:
             sensor=FLAT_SENSOR,
             splitter=[(0.0, 0.0)],
         )
+
+
+def test_reduce_refuses_an_image_the_correction_is_in() -> None:
+    """Readings reduced to a new image are not reduced again to it: only
+    ones taken with it loaded are."""
+    new = flatness_image(DUMP, corrected())
+    with pytest.raises(
+        ValueError,
+        match="87 of the dump's DAC words, the first at 2e.06 Hz, are not those",
+    ):
+        reduce(
+            readings(),
+            serial_number=SERIAL,
+            image=new,
+            sensor=FLAT_SENSOR,
+            splitter=EVEN,
+        )
+    points = reduce(
+        readings(image=new),
+        serial_number=SERIAL,
+        image=new,
+        sensor=FLAT_SENSOR,
+        splitter=EVEN,
+    )
+    assert [p.reading.old_dac for p in points] == corrected()
+
+
+def test_readings_without_the_dac_words_are_refused() -> None:
+    with pytest.raises(ValueError, match="not a table with .*old_dac"):
+        parse_readings(
+            "serial_number,frequency_hz,meter_dBm,analyzer_dBm\n"
+            f"{SERIAL},2000000.0,-10.0,-10.1\n"
+        )
+
+
+def test_the_table_of_2026_12_22_is_reduced_again() -> None:
+    """The table holds its DAC words, so it binds to its dump."""
+    serial_number, taken = parse_readings(
+        (CAL_BACKUPS / "8560E_SN3517A01898_20261222_flatness_table.csv").read_text()
+    )
+    assert serial_number == SERIAL
+    assert [r.old_dac for r in taken] == dac_words(DUMP)
 
 
 def test_diff_csv() -> None:
@@ -624,6 +672,7 @@ def test_measure_sweeps_each_frequency_and_reads_the_meter(
         Meter(),
         sensor=FLAT_SENSOR,
         splitter=EVEN,
+        image=DUMP,
         report=reported.append,
     )
     (sent,) = sent_by_level
@@ -631,7 +680,10 @@ def test_measure_sweeps_each_frequency_and_reads_the_meter(
     assert measured == reported
     assert [r.frequency_hz for r in measured] == list(FREQUENCIES_HZ)
     assert measured[0] == Reading(
-        frequency_hz=2e6, meter_dBm=LEVEL_DBM, analyzer_dBm=LEVEL_DBM - ERROR_DB
+        frequency_hz=2e6,
+        meter_dBm=LEVEL_DBM,
+        analyzer_dBm=LEVEL_DBM - ERROR_DB,
+        old_dac=DUMP_FIRST_DACS[0],
     )
     assert generator.calls[:4] == [
         ("preset",),
@@ -665,7 +717,9 @@ def test_measure_refuses_a_generator_short_of_the_frequencies() -> None:
     sent = len(resource.written)
     generator = ShortGenerator()
     with pytest.raises(ValueError, match="2560 MHz, not 2575, 2610"):
-        measure(analyzer, generator, Meter(), sensor=FLAT_SENSOR, splitter=EVEN)
+        measure(
+            analyzer, generator, Meter(), sensor=FLAT_SENSOR, splitter=EVEN, image=DUMP
+        )
     assert len(resource.written) == sent
     assert generator.calls == []
 
@@ -677,7 +731,7 @@ def test_measure_refuses_a_level_above_the_sensor_s_maximum() -> None:
     generator = Generator()
     sensor = dataclasses.replace(FLAT_SENSOR, max_dBm=-20.0)
     with pytest.raises(ValueError, match="-4 dBm, is above the sensor's maximum, -20"):
-        measure(analyzer, generator, Meter(), sensor=sensor, splitter=EVEN)
+        measure(analyzer, generator, Meter(), sensor=sensor, splitter=EVEN, image=DUMP)
     with pytest.raises(ValueError, match="nan dBm, is above"):
         measure(
             analyzer,
@@ -685,6 +739,7 @@ def test_measure_refuses_a_level_above_the_sensor_s_maximum() -> None:
             Meter(),
             sensor=sensor,
             splitter=EVEN,
+            image=DUMP,
             power_dBm=float("nan"),
         )
     assert len(resource.written) == sent
@@ -705,6 +760,7 @@ def test_measure_refuses_a_peak_above_the_reference_level(
             Meter(),
             sensor=FLAT_SENSOR,
             splitter=EVEN,
+            image=DUMP,
             power_dBm=-20.0,
             reference_level_dBm=-12.0,
         )
@@ -750,6 +806,7 @@ def test_measure_refuses_what_could_pass_the_reference_level_before_sending(
             Meter(),
             sensor=FLAT_SENSOR,
             splitter=splitter,
+            image=DUMP,
             power_dBm=0.0,
             reference_level_dBm=-7.0,
         )
@@ -772,6 +829,7 @@ def test_measure_refuses_a_peak_not_above_the_bottom_of_the_display(
             Meter(),
             sensor=FLAT_SENSOR,
             splitter=EVEN,
+            image=DUMP,
             reference_level_dBm=reference_level_dBm,
         )
     assert generator.calls[-1] == ("output", False)
@@ -1388,6 +1446,7 @@ def test_cli_reduce_splitter_writes_a_table_measure_flatness_reads(
             frequency_hz=r.frequency_hz,
             meter_dBm=r.meter_dBm + PAD_DB,
             analyzer_dBm=r.analyzer_dBm,
+            old_dac=r.old_dac,
         )
         for r in readings()
     ]
@@ -1483,7 +1542,14 @@ def test_a_meter_that_corrects_is_refused_before_anything_is_sent() -> None:
     sent = len(resource.written)
     generator = Generator()
     with pytest.raises(CorrectionOn):
-        measure(analyzer, generator, Correcting(), sensor=FLAT_SENSOR, splitter=EVEN)
+        measure(
+            analyzer,
+            generator,
+            Correcting(),
+            sensor=FLAT_SENSOR,
+            splitter=EVEN,
+            image=DUMP,
+        )
     with pytest.raises(CorrectionOn):
         measure_arm(generator, Correcting(), sensor=FLAT_SENSOR)
     assert len(resource.written) == sent

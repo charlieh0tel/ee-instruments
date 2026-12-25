@@ -94,7 +94,7 @@ def headlines(points: Sequence[Point]) -> list[str]:
     ]
     levels = [p.input_dBm for p in points]
     ratios = [p.splitter_dB for p in points]
-    changes = [p.new_dac - p.old_dac for p in points]
+    changes = [p.new_dac - p.reading.old_dac for p in points]
     changed = sum(change != 0 for change in changes)
     return [
         *lines,
@@ -168,7 +168,7 @@ def _row(point: Point) -> str:
         f"{point.error_dB:+.3f}",
         f"{point.relative_error_dB:+.3f}",
         off(point.relative_error_dB),
-        str(point.old_dac),
+        str(point.reading.old_dac),
         str(point.new_dac),
     )
     return pdf_report.columns(values, [width for _, width in TABLE_HEADINGS])

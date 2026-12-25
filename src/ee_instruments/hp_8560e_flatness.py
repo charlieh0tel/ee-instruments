@@ -73,13 +73,17 @@ is `ERROR_SIGN`, which way its errors are.  The readings file
 the analyzer's serial number.  The table has a row for each frequency: the
 meter's reading, the cal factor and where it came from, the splitter ratio,
 the level at the input, the analyzer's reading, the error, the error less
-the error at 300 MHz, the old and the new DAC word.  `parse_readings()`
+the error at 300 MHz, the old and the new DAC word.  A reading holds the
+DAC word its entry had when it was taken, `old_dac` in both files.
+`parse_readings()`
 reads back the serial number, the frequency, the meter's and the analyzer's
-readings of a table or a readings file, so the reduction can be done again
-from them and a dump; `parse_table()` reads back a table's points, to
+readings and the DAC word of a table or a readings file, so the reduction
+can be done again from them and a dump; `parse_table()` reads back a
+table's points, to
 0.001 dB, which `hp_8560e_flatness_report` draws.  `reduce()` refuses a
 dump whose serial number (at 0xFF1000, ASCII, `dump_serial()`) is not the
-readings'.  The diff
+readings', and one whose DAC words are not: the errors are of those words,
+and would be corrected twice in an image that has the correction.  The diff
 (`diff_csv()`) is a row for each byte that changed: its address, the old
 byte and the new.
 """
@@ -176,7 +180,13 @@ POWER_DBM = -4.0
 REFERENCE_LEVEL_DBM = -5.0
 
 # A readings file's columns, and the table's, which has them too.
-READING_COLUMNS = ("serial_number", "frequency_hz", "meter_dBm", "analyzer_dBm")
+READING_COLUMNS = (
+    "serial_number",
+    "frequency_hz",
+    "meter_dBm",
+    "analyzer_dBm",
+    "old_dac",
+)
 TABLE_COLUMNS = (
     "serial_number",
     "frequency_hz",
@@ -224,6 +234,8 @@ class Reading:
     meter_dBm: float
     # The analyzer's peak marker.
     analyzer_dBm: float
+    # The entry's DAC word in the analyzer's memory as it was read.
+    old_dac: int
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -259,7 +271,6 @@ class Point:
     input_dBm: float
     error_dB: float
     relative_error_dB: float
-    old_dac: int
     new_dac: int
 
 
@@ -418,7 +429,8 @@ def reduce(
     error less the error at REFERENCE_HZ.
     Raises ImageError as check_image() or dump_serial() does; ValueError
     for an image of another serial number than the readings', readings not
-    at FREQUENCIES_HZ, in order, or an error less the error at REFERENCE_HZ
+    at FREQUENCIES_HZ, in order, an image whose DAC words are not those the
+    readings were taken with, or an error less the error at REFERENCE_HZ
     beyond MAX_ERROR_DB."""
     check_image(image)
     if (dumped := dump_serial(image)) != serial_number:
@@ -428,6 +440,15 @@ def reduce(
     if [r.frequency_hz for r in readings] != list(FREQUENCIES_HZ):
         raise ValueError(
             f"readings not at the 8560E's {len(FREQUENCIES_HZ)} frequencies, in order"
+        )
+    if changed := [
+        r.frequency_hz
+        for r, dac in zip(readings, dac_words(image), strict=True)
+        if r.old_dac != dac
+    ]:
+        raise ValueError(
+            f"{len(changed)} of the dump's DAC words, the first at"
+            f" {changed[0]:g} Hz, are not those the readings were taken with"
         )
     # Each reading's cal factor, splitter ratio, input level and error.
     corrected = []
@@ -454,14 +475,13 @@ def reduce(
             input_dBm=input_dBm,
             error_dB=error_dB,
             relative_error_dB=error_dB - reference_dB,
-            old_dac=old_dac,
             new_dac=corrected_dac(
-                old_dac=old_dac, slope=slope, error_dB=error_dB - reference_dB
+                old_dac=reading.old_dac,
+                slope=slope,
+                error_dB=error_dB - reference_dB,
             ),
         )
-        for (reading, factor, ratio_dB, input_dBm, error_dB), old_dac in zip(
-            corrected, dac_words(image), strict=True
-        )
+        for reading, factor, ratio_dB, input_dBm, error_dB in corrected
     ]
 
 
@@ -634,6 +654,7 @@ def measure(
     *,
     sensor: SensorInfo,
     splitter: Sequence[tuple[float, float]],
+    image: bytes,
     power_dBm: float = POWER_DBM,
     reference_level_dBm: float = REFERENCE_LEVEL_DBM,
     report: Callable[[Reading], None] | None = None,
@@ -642,8 +663,11 @@ def measure(
     zero the meter, set the first sweep, ATTENUATION_DB included, before
     the output is on, then read the meter and the analyzer at each of
     FREQUENCIES_HZ; `report` takes each reading as it is made.  The
-    generator's output is off after.  Raises ValueError, before anything is
-    sent, for what `check()` refuses, CorrectionOn, before the analyzer and
+    generator's output is off after.  `image` is the analyzer's
+    configuration memory, whose DAC words the readings are taken with.
+    Raises ImageError as check_image() does and ValueError for what
+    `check()` refuses, before anything is sent, CorrectionOn, before the
+    analyzer and
     the generator are sent anything, for a meter `uncorrected()`
     refuses, and ValueError for a peak above the reference
     level, not above the bottom of the display or not in dBm."""
@@ -655,6 +679,7 @@ def measure(
         power_dBm=power_dBm,
         reference_level_dBm=reference_level_dBm,
     )
+    check_image(image)
     readings = []
     with uncorrected(meter):
         analyzer.preset()
@@ -668,7 +693,9 @@ def measure(
                 )
             )
             _start(generator, power_dBm=power_dBm)
-            for frequency_hz in FREQUENCIES_HZ:
+            for frequency_hz, old_dac in zip(
+                FREQUENCIES_HZ, dac_words(image), strict=True
+            ):
                 _tune(generator, frequency_hz)
                 analyzer.set_sweep(
                     sweep(
@@ -695,6 +722,7 @@ def measure(
                     frequency_hz=frequency_hz,
                     meter_dBm=meter.read_with_settling_dBm(),
                     analyzer_dBm=peak.amplitude,
+                    old_dac=old_dac,
                 )
                 readings.append(reading)
                 if report is not None:
@@ -775,7 +803,7 @@ def readings_csv(readings: Sequence[Reading], *, serial_number: str) -> str:
     return _csv(
         READING_COLUMNS,
         [
-            (serial_number, r.frequency_hz, r.meter_dBm, r.analyzer_dBm)
+            (serial_number, r.frequency_hz, r.meter_dBm, r.analyzer_dBm, r.old_dac)
             for r in readings
         ],
     )
@@ -799,7 +827,7 @@ def table_csv(points: Sequence[Point], *, serial_number: str) -> str:
                 p.reading.analyzer_dBm,
                 f"{p.error_dB:.3f}",
                 f"{p.relative_error_dB:.3f}",
-                p.old_dac,
+                p.reading.old_dac,
                 p.new_dac,
             )
             for p in points
@@ -833,7 +861,6 @@ def parse_table(text: str) -> tuple[str, list[Point]]:
             input_dBm=float(row["input_dBm"]),
             error_dB=float(row["error_dB"]),
             relative_error_dB=float(row["relative_error_dB"]),
-            old_dac=int(row["old_dac"]),
             new_dac=int(row["new_dac"]),
         )
         for row in rows
@@ -860,6 +887,7 @@ def _reading(row: dict[str, str]) -> Reading:
         frequency_hz=float(row["frequency_hz"]),
         meter_dBm=float(row["meter_dBm"]),
         analyzer_dBm=float(row["analyzer_dBm"]),
+        old_dac=int(row["old_dac"]),
     )
 
 

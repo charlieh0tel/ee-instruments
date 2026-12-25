@@ -72,7 +72,7 @@ def test_a_table_s_points_read_back() -> None:
     assert table_csv(parsed, serial_number=SERIAL) == text
     assert parsed[0].relative_error_dB == pytest.approx(-0.2)
     assert parsed[1].cal_factor == reduced[1].cal_factor
-    assert [p.old_dac for p in parsed] == [p.old_dac for p in reduced]
+    assert [p.reading for p in parsed] == [p.reading for p in reduced]
 
 
 def test_parse_table_refuses_what_is_not_a_table() -> None:
