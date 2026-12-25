@@ -196,6 +196,17 @@ def test_the_method_page_has_the_stated_uncertainty(files: Path) -> None:
     assert "    POWER REF: not recorded" in text
 
 
+def test_the_level_error_steps_where_it_changes_not_at_the_runs_points(
+    files: Path,
+) -> None:
+    bands = "[{ max_mhz = 500, dB = 0.5 }, { max_mhz = 2000, dB = 0.9 }]"
+    (files / "generators" / "source.toml").write_text(
+        f'name = "source"\nvswr = 1.5\nlevel_error = {bands}\n'
+    )
+    (run,) = loaded(files, a_run(files, "run", GRID))
+    assert report_sensors._limits(run) == {50e6: 0.5, 500e6: 0.5, 1e9: 0.9}
+
+
 def test_a_generator_with_no_file_has_no_limits(files: Path) -> None:
     (run,) = loaded(files, a_run(files, "run", GRID, generator="other"))
     assert run.level_error_dB(50e6) is None

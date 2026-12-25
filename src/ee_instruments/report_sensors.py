@@ -348,10 +348,20 @@ def _levels_chart(
 
 
 def _limits(run: Reported) -> dict[float, float]:
-    """The generator's level error at each frequency it is given at."""
+    """The generator's level error at each frequency of the run it is given
+    at, and at each it changes at between them, so that it is drawn to step
+    there."""
+    if run.generator is None:
+        return {}
+    frequencies = _frequencies(run.errors)
+    steps = [
+        max_hz
+        for max_hz, _ in run.generator.level_error
+        if frequencies[0] < max_hz < frequencies[-1]
+    ]
     return {
         hz: limit
-        for hz in _frequencies(run.errors)
+        for hz in sorted({*frequencies, *steps})
         if (limit := run.level_error_dB(hz)) is not None
     }
 
