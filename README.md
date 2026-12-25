@@ -1139,7 +1139,7 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   exits 1.  Closing returns the meter to its front panel, in free run.
   The meter's sensor calibration tables: `tables` lists them (and the offset
   tables), `table-print NAME`, `table-save NAME FILE`, `table-load SENSOR
-  NAME` (a sensor file's label, REF CF and points), `table-restore FILE
+  [NAME]` (a sensor file's label, REF CF and points), `table-restore FILE
   [--name NAME]`, `table-rename NAME NEW` (up to 12 letters, digits and
   underscores), `table-select NAME` and `table-use on|off` (off sets the
   reference cal factor to 100% and leaves the cal factor as it was: set both
@@ -1159,7 +1159,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   table's reference cal factor. measure_power, cal_rf_sensor and the
   flatness measurement read at 100% with one on, and correct by the file.
   CUSTOM_0 to CUSTOM_9 are shipped empty:
-  `uv run hp_e4418b table-load rf_sensors/sensors/8482A_SN2652A12432.toml CUSTOM_0`.
+  `uv run hp_e4418b table-load rf_sensors/sensors/8482A_SN2652A12432.toml`,
+  which without a NAME writes the sensor's own table, `8482A_12432`, an empty
+  custom one renamed if the meter has none; if none is empty it is refused.
   Offsets, for what is before the sensor: `offset-table-load FILE NAME`
   writes a CSV file (`frequency_hz,percent`: what the pad or the cable
   passes, 1 to 150%, not dB, so 10 for a 10 dB pad) to a frequency dependent
