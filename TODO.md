@@ -107,6 +107,9 @@ hardware)
 - hp_8753a: a noise-floor verb: both ports loaded, A and B in dBm for each IF
   bandwidth, the source on and at minimum.
 - labjack_t7: the stream rate check with settling set.
+- hp_8560e: `peak_tracking()` returns normally where the analyzer refuses
+  `SRCTKPK`, which lists no error (docs/testing/hp_8560e.md, "Not tried").
+  Check the span, the traces and the sweep before it is sent.
 - PyPI: not published.  First: the scripts' names, versions from tags, a
   wheel of src/ only.
 - measure_power: warn of a reading at 10 dB or less above the sensor's

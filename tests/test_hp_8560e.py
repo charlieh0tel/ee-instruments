@@ -1352,6 +1352,7 @@ def test_parse_catalog_keeps_a_control_character_that_starts_a_name() -> None:
 
 def test_an_empty_catalog_has_no_entries() -> None:
     assert parse_catalog("\nBYTES FREE 131072") == Catalog(entries=(), free=131072)
+    assert parse_catalog("\nBYTES FREE 131072\n") == Catalog(entries=(), free=131072)
     assert parse_catalog("BYTES FREE 131072") == Catalog(entries=(), free=131072)
 
 
