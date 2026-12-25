@@ -1,0 +1,9 @@
+revision = "ff0b5bf"
+date = "2026-12-24T16:19:11-08:00"
+sensor = "8484A_SN2237A11252"
+generator = "rssmb100a"
+meter = "hpe4418b"
+levels_dBm = [-55.0, -45.0, -35.0, -25.0]
+expected_reference_dBm = -30.13228265733755
+reference_pad_dB = 30.0
+notes = "Sensor directly on the generator. Meter zeroed and calibrated by hand beforehand, through the 30 dB pad, at a reference cal factor of 97%. POWER REF reading not recorded."
