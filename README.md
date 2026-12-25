@@ -1144,7 +1144,14 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   reference cal factor to 100% and leaves the cal factor as it was: set both
   again, and calibrate). `table-load` and `table-restore` save what the
   table held first, in cal_backups/ (or `--out-dir DIR`), and write nothing
-  if they cannot; so does `table-clear NAME`, which empties a table. With a
+  if they cannot; so does `table-clear NAME`, which empties a table.
+  `dump-cal [DIR]` saves every table that holds factors and the serial
+  number, options and versions the meter's battery keeps, in cal_backups/
+  unless told; `restore-tables FILE...` writes such tables back, leaves
+  alone those that are the same, and gives one the meter no longer has an
+  empty table, renamed:
+  `uv run hp_e4418b restore-tables cal_backups/E4418B_SN<serial>_<yyyymmdd>_table_*.json`.
+  With a
   table on, the meter corrects readings by it at `frequency`'s, linear
   between its points as measure_power is, but holding the end point's
   outside them, where measure_power refuses; and it calibrates by the
