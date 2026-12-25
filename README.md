@@ -767,7 +767,7 @@ these verbs (spectrum_analyzer_cli):
 | `tracking-generator on\|off` | `--level DBM`, in the model's range: set before the output is turned on, or after it is turned off.  Refused on an analyzer without a tracking generator |
 | `power-offset DB` | none: offsets the generator's displayed level, for a loss or a gain after it |
 | `store-thru` | none: stores the trace as the thru normalization subtracts, over the one stored, then takes a sweep (`store_thru()` takes none), leaving the analyzer in single sweep |
-| `normalize on\|off` | `--reference-level DB`; `--reference-position`, from the bottom of the display, in the model's measure: set before normalization is turned on, or after it is turned off.  On, the trace shown is the trace less the thru.  Where it changes normalization the verb takes a sweep after (`set_normalization()` takes none), leaving the analyzer in single sweep, so that the trace is of that state |
+| `normalize on\|off` | `--reference-level DB`; `--reference-position`, from the bottom of the display, in the model's measure: set before normalization is turned on, or after it is turned off.  On, the trace shown is the trace less the thru.  Where it changes normalization, or the reference with normalization on, the verb takes a sweep after (`set_normalization()` takes none), leaving the analyzer in single sweep, so that the trace is of that state.  On, it warns on standard error of a trace at the highest value the model holds, past the top of the screen, above which it reads low (the 8560E); the settings stand |
 
 Its `status` prints the generator's state and offset, then the
 normalization, after the sweep's, on an analyzer that has a generator.
@@ -791,8 +791,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   - `store-thru` also writes over state register 9; `normalize`'s
     `--reference-position` is in divisions; `--reference-level` is the
     level at that position, by default the top of the screen, and a trace
-    more than 1.67 dB above the top reads as the top plus 1.67 dB, with no
-    error; a preset turns normalization off
+    more than a sixth of a division above the top (1.67 dB at 10 dB a
+    division) reads as that, with no error: `normalize on` warns of a trace
+    that high; a preset turns normalization off
   - the core verbs above; `sweep` with an
     `--attenuation` below 10 dB is refused if the whole band, swept
     first, has anything above -10 dBm at the mixer through it, and on a

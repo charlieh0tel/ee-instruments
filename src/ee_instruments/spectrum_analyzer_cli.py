@@ -53,8 +53,12 @@ level, and `add_normalization()` those of the normalization: `store-thru`
 stores the trace as the thru, then takes a sweep, as the 8560E's manual does
 (`store_thru()` takes none), and `normalize` shows the trace less it, the
 reference set after off and before on, its position in the model's measure.
-Where `normalize` changes the state it takes a sweep right after, so that the
-trace held is of that state; where it is already so, it takes none.
+Where `normalize` changes the state, or sets the reference with
+normalization on, it takes a sweep right after, so that the trace held is of
+that state; otherwise it takes none.  `normalize on` then warns, on standard
+error, of a trace past the top of the screen, at the highest value the model
+holds, above which it reads low (`normalized_trace_at_limit()`); the
+settings stand.
 What is outside the model's ranges is refused before the analyzer is opened.
 
 `print_tracking_generator()` and `print_normalization()` are for a command's
@@ -104,6 +108,11 @@ POWER_OFFSET_VERB = "power-offset"
 NORMALIZATION_VERBS = ("store-thru", "normalize")
 # Before each name print_normalization() prints.
 NORMALIZATION_PREFIX = "normalization_"
+# What normalize warns of, where normalized_trace_at_limit().
+AT_LIMIT = (
+    "the normalized trace goes past the top of the screen and may read low:"
+    " raise --reference-level or lower --reference-position"
+)
 # Decimals of a mean and a standard deviation, dB.
 AVERAGE_DECIMALS = 2
 # What print_noise_average() prints for the spread of one reading.
@@ -370,25 +379,26 @@ def check_normalize(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> Non
     )
 
 
-def _change_normalization(analyzer: SpectrumAnalyzer, *, on: bool) -> None:
-    """Normalization on or off, then a sweep, so that the trace held is of
-    that state; nothing where it is already so."""
-    if analyzer.normalization().on == on:
-        return
-    analyzer.set_normalization(on=on)
-    analyzer.take_sweep()
-
-
 def normalize(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
-    """Off before the reference, the reference before on."""
+    """Off before the reference, the reference before on; a sweep after
+    what changes the trace, so that the trace held is of the settings.  On,
+    a warning of a trace at the model's limit."""
     on = cli.ON_OFF[args.state]
+    level_dB, position = args.reference_level, args.reference_position
+    changes = analyzer.normalization().on != on
     if not on:
-        _change_normalization(analyzer, on=False)
-    analyzer.set_normalized_reference(
-        level_dB=args.reference_level, position=args.reference_position
-    )
-    if on:
-        _change_normalization(analyzer, on=True)
+        if changes:
+            analyzer.set_normalization(on=False)
+            analyzer.take_sweep()
+        analyzer.set_normalized_reference(level_dB=level_dB, position=position)
+        return
+    analyzer.set_normalized_reference(level_dB=level_dB, position=position)
+    if changes:
+        analyzer.set_normalization(on=True)
+    if changes or level_dB is not None or position is not None:
+        analyzer.take_sweep()
+    if analyzer.normalized_trace_at_limit():
+        print(f"warning: {AT_LIMIT}", file=sys.stderr)
 
 
 def add_normalization(

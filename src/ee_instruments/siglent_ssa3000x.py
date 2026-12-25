@@ -145,11 +145,12 @@ On an SSA3021X Plus in single sweep, turning normalization on or off left
 the trace held as it was: a marker read the trace not normalized, with
 normalization on, until the next sweep, and the normalized one after it
 was turned off, while the unit followed at once.  `set_normalization()`
-takes no sweep; the `normalize` verb takes one where it changes the state,
-leaving the analyzer in single sweep, and the trace and its unit then
-agree.  The level `:SOURce:POWer?` answers has the offset added.  A preset
-turns the output and normalization off and sets the level to -20 dBm and
-the offset to 0.
+takes no sweep; the `normalize` verb takes one where it changes the state or
+the reference, leaving the analyzer in single sweep, and the trace and its
+unit then agree.  A marker read a trace 10 dB above the reference level
+right, so `normalized_trace_at_limit()` is always False.  The level
+`:SOURce:POWer?` answers has the offset added.  A preset turns the output
+and normalization off and sets the level to -20 dBm and the offset to 0.
 
 The data sheet has the tracking generator standard on every model (p. 2),
 while the guide lists `TG` among the options a license enables

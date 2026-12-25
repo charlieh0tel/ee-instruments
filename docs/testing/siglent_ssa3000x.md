@@ -78,8 +78,11 @@ the input.
   -10 dBm, `store-thru` and `normalize on`, `marker 300e6` printed
   -10.19, labelled dB, and after another sweep -0.0 dB; after
   `normalize off` with no sweep it printed -0.0, labelled dBm.
-  The `normalize` verb takes a sweep where it changes the state,
-  `set_normalization()` none.
+  The `normalize` verb takes a sweep where it changes the state or the
+  reference, `set_normalization()` none.
+- A normalized trace is not held to the top of the screen: 0.02 dB was
+  read with the reference level at -10 dB.  `normalize on` does not warn of
+  one there, as it does on the 8560E.
 - A reference level above the attenuation less 20 dB, or less 40 with
   the preamplifier on, was set to that level, with no bit of `*ESR?`
   (user manual, 2.1.3.1: Ref <= ATT - PA - 20 dBm).  Preamplifier off,
@@ -121,7 +124,8 @@ the input.
 
 - `marker HZ --noise --count N`: a failure midway; an average type other
   than log power.
-- The sweep the `store-thru` verb takes after storing.
+- The sweep the `store-thru` verb takes after storing, and the one
+  `normalize on --reference-level` takes with normalization on already.
 - That a second `normalize off` takes no sweep.
 - That `--reference-position` moves the reference; `trace` after
   `normalize off`.

@@ -236,8 +236,9 @@ class Normalizing(Tracking):
     NORMALIZED_REFERENCE_LEVEL_RANGE_DB = (-50.0, 50.0)
     NORMALIZED_REFERENCE_POSITION_RANGE = (0.0, 100.0)
     NORMALIZED_REFERENCE_POSITION_UNIT = "percent"
-    # Whether normalization is on.
+    # Whether normalization is on, and the trace at the model's limit.
     normalized = False
+    at_limit = False
 
     def _set_tracking_generator_offset(self, offset_dB: float) -> None:
         self.sent.append(("offset", offset_dB))
@@ -264,6 +265,10 @@ class Normalizing(Tracking):
         return Normalization(
             on=self.normalized, reference_level_dB=0.0, reference_position=100.0
         )
+
+    def _normalized_trace_at_limit(self) -> bool:
+        self.sent.append(("at limit", None))
+        return self.at_limit
 
 
 def test_an_analyzer_has_no_tracking_generator_unless_its_model_says() -> None:
@@ -411,6 +416,7 @@ def test_a_model_that_does_not_normalize_refuses() -> None:
         lambda: analyzer.set_normalized_reference(level_dB=0.0),
         analyzer.check_normalized_reference,
         analyzer.normalization,
+        analyzer.normalized_trace_at_limit,
     ):
         with pytest.raises(NoNormalization, match="Tracking does not normalize"):
             act()
