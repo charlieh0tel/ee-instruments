@@ -980,7 +980,10 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     (`--out-dir DIR`), named
     `8560E_SN<serial>_<yyyymmdd>_flatness_before_eerom.bin`,
     `_flatness_readings.csv`, `_flatness_table.csv`,
-    `_flatness_eerom.bin` and `_flatness_diff.csv`.  It writes nothing to
+    `_flatness_eerom.bin` and `_flatness_diff.csv`.  Each reading is
+    written as it is taken, so a run that fails keeps those it took.  With
+    any of these files there, the run's have `_flatness_2` in place of
+    `_flatness`, then `_flatness_3`.  It writes nothing to
     the analyzer and over no file.  A generator level (`--power`) above
     the sensor's `max_dBm` is refused, the splitter's loss not counted.
     The image is not loaded by any command here:

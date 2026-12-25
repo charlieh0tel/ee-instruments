@@ -1003,28 +1003,80 @@ def test_cli_measure_flatness_refuses_a_meter_the_settings_lack_before_opening(
     assert resource.written == []
 
 
-def test_cli_measure_flatness_writes_over_nothing(
+def test_cli_measure_flatness_of_a_day_with_files_takes_the_next_names(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     sensor = tmp_path / "sensor.toml"
     sensor.write_text(SENSOR_TOML)
-    (tmp_path / f"{NAME}_flatness_diff.csv").write_text("kept")
-    resource = Swept8560E()
-    with pytest.raises(FileExistsError, match=f"{NAME}_flatness_diff.csv"):
-        flatness_cli(
-            monkeypatch,
-            resource,
-            "measure-flatness",
-            "--out-dir",
-            str(tmp_path),
-            "--siggen",
-            "hp8663a",
-            "--sensor",
-            str(sensor),
+    kept = {
+        tmp_path / f"{NAME}_flatness_diff.csv": "first",
+        tmp_path / f"{NAME}_flatness_2_readings.csv": "second",
+    }
+    for path, text in kept.items():
+        path.write_text(text)
+    flatness_cli(
+        monkeypatch,
+        Swept8560E(),
+        "measure-flatness",
+        "--out-dir",
+        str(tmp_path),
+        "--siggen",
+        "rssmb100a",
+        "--sensor",
+        str(sensor),
+    )
+    assert {path: path.read_text() for path in kept} == kept
+    assert sorted(set(tmp_path.glob(f"{NAME}*")) - set(kept)) == [
+        tmp_path / f"{NAME}_flatness_3_{kind}"
+        for kind in (
+            "before_eerom.bin",
+            "diff.csv",
+            "eerom.bin",
+            "readings.csv",
+            "table.csv",
         )
-    # The names need the serial number; nothing more is asked.
-    assert resource.written == ["ID?;", "ERR?;", "ID?;", "SER?;"]
-    assert (tmp_path / f"{NAME}_flatness_diff.csv").read_text() == "kept"
+    ]
+
+
+def test_cli_measure_flatness_failed_keeps_its_readings_and_is_run_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    argv = ["measure-flatness", "--out-dir", str(tmp_path)]
+    argv += ["--siggen", "rssmb100a", "--sensor", str(sensor)]
+    path = tmp_path / f"{NAME}_flatness_readings.csv"
+    # The readings in the file when the third is asked for.
+    in_file: list[int] = []
+
+    class Failing(DeafMeter):
+        def __init__(self, *args: object) -> None:
+            super().__init__(TimeoutError)
+
+        def read_with_settling_dBm(self) -> float:
+            if self.asked == 2:
+                in_file.append(len(parse_readings(path.read_text())[1]))
+            return super().read_with_settling_dBm()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(hp_436a, "HP436A", Failing)
+        generator = Generator()
+        patch.setattr(time, "sleep", lambda seconds: None)
+        patch.setattr(
+            pyvisa, "ResourceManager", lambda backend: FakeManager(Swept8560E())
+        )
+        patch.setattr(generators, "generator", lambda name, settings: generator)
+        with pytest.raises(TimeoutError):
+            hp_8560e.main(argv)
+    assert ("output", False) in generator.calls
+    assert in_file == [2]
+    assert parse_readings(path.read_text()) == (SERIAL, readings()[:2])
+    assert (tmp_path / f"{NAME}_flatness_before_eerom.bin").read_bytes() == DUMP
+    flatness_cli(monkeypatch, Swept8560E(), *argv)
+    assert parse_readings(
+        (tmp_path / f"{NAME}_flatness_2_readings.csv").read_text()
+    ) == (SERIAL, readings())
+    assert parse_readings(path.read_text()) == (SERIAL, readings()[:2])
 
 
 def test_cli_reduce_flatness_opens_nothing(

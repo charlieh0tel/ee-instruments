@@ -24,7 +24,7 @@ word plus `round(slope * e / 1000)` (Python's `round()`, half to even),
 clamped to 0 to 4095 (`corrected_dac()`, which logs a clamp).
 
 `measure()`: a signal generator into a power splitter, one arm to a power
-sensor on a power meter, the other to the analyzer's input. First it checks
+sensor on a power meter, the other to the analyzer's input.  First it checks
 the generator, the level against it and the sensor's maximum, the sweeps,
 and that no more than the reference level can reach the analyzer's input
 (`check_input()`: the splitter is passive, so its arms carry no more between
@@ -35,10 +35,10 @@ meter; turns the output on at the generator's level; then at each frequency
 sets the generator, waits `SETTLE_S`, sweeps `SPAN_HZ` about it with 10 dB
 of attenuation, a `RESOLUTION_BANDWIDTH_HZ` resolution bandwidth, the log
 display at `DIVISION_DB` dB a division and the reference level given, reads
-the peak marker, then the meter (settled, its cal factor at 100%). It raises
+the peak marker, then the meter (settled, its cal factor at 100%).  It raises
 if the peak is more than `PEAK_OFFSET_HZ` from the generator's frequency,
 above the reference level or not above the bottom of the display,
-`DIVISION_DB * DIVISIONS` dB below it. REF LVL CAL is not touched. The
+`DIVISION_DB * DIVISIONS` dB below it.  REF LVL CAL is not touched.  The
 generator's output is turned off after.
 
 `reduce()` corrects each meter reading by the sensor's cal factor at the
@@ -70,23 +70,22 @@ less the meter's at each frequency, and refuses passes not at the same
 frequencies; `splitter_csv()` writes what `parse_splitter()` reads.
 
 Each CSV file begins with a comment line of the revision that wrote it
-(`csv_comments`), which the parsers skip; the table's second comment line
-is `ERROR_SIGN`, which way its errors are.  The readings file
-(`readings_csv()`) and the table file (`table_csv()`) start each row with
-the analyzer's serial number.  The table has a row for each frequency: the
-meter's reading, the cal factor and where it came from, the splitter ratio,
-the level at the input, the analyzer's reading, the error, the error less
-the error at 300 MHz, the old and the new DAC word.  A reading holds the
-DAC word its entry had when it was taken, `old_dac` in both files.
-`parse_readings()`
-reads back the serial number, the frequency, the meter's and the analyzer's
-readings and the DAC word of a table or a readings file, so the reduction
-can be done again from them and a dump; `parse_table()` reads back a
-table's points, to
-0.001 dB, which `hp_8560e_flatness_report` draws.  `reduce()` refuses a
-dump whose serial number (at 0xFF1000, ASCII, `dump_serial()`) is not the
-readings', and one whose DAC words are not: the errors are of those words,
-and would be corrected twice in an image that has the correction.  The diff
+(`csv_comments`), which the parsers skip; the table's second comment line is
+`ERROR_SIGN`, which way its errors are.  The readings file
+(`readings_writer()`, a row at a time) and the table file (`table_csv()`)
+start each row with the analyzer's serial number.  The table has a row for
+each frequency: the meter's reading, the cal factor and where it came from,
+the splitter ratio, the level at the input, the analyzer's reading, the
+error, the error less the error at 300 MHz, the old and the new DAC word.  A
+reading holds the DAC word its entry had when it was taken, `old_dac` in
+both files.  `parse_readings()` reads back the serial number, the frequency,
+the meter's and the analyzer's readings and the DAC word of a table or a
+readings file, so the reduction can be done again from them and a dump;
+`parse_table()` reads back a table's points, to 0.001 dB, which
+`hp_8560e_flatness_report` draws.  `reduce()` refuses a dump whose serial
+number (at 0xFF1000, ASCII, `dump_serial()`) is not the readings', and one
+whose DAC words are not: the errors are of those words, and would be
+corrected twice in an image that has the correction.  The diff
 (`diff_csv()`) is a row for each byte that changed: its address, the old
 byte and the new.
 """
@@ -99,6 +98,7 @@ import math
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
+from typing import TextIO
 
 from ee_instruments import csv_comments
 from ee_instruments.meter_correction import uncorrected
@@ -811,30 +811,50 @@ def arm_ratios(
     ]
 
 
+def _row_writer(
+    out: TextIO, columns: Sequence[str], *, note: str | None = None
+) -> Callable[[Sequence[object]], object]:
+    """Write to `out` the revision's comment line, a comment line of `note`
+    and the header, and return what writes a row."""
+    out.write(csv_comments.revision())
+    if note is not None:
+        out.write(csv_comments.line(note))
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(columns)
+    return writer.writerow
+
+
 def _csv(
     columns: Sequence[str], rows: list[Sequence[object]], *, note: str | None = None
 ) -> str:
     """CSV after the revision's comment line and a comment line of `note`."""
     text = io.StringIO()
-    text.write(csv_comments.revision())
-    if note is not None:
-        text.write(csv_comments.line(note))
-    writer = csv.writer(text, lineterminator="\n")
-    writer.writerow(columns)
-    writer.writerows(rows)
+    write_row = _row_writer(text, columns, note=note)
+    for row in rows:
+        write_row(row)
     return text.getvalue()
 
 
-def readings_csv(readings: Sequence[Reading], *, serial_number: str) -> str:
-    """The readings of the analyzer of a serial number as CSV,
-    READING_COLUMNS, each as read."""
-    return _csv(
-        READING_COLUMNS,
-        [
+def readings_writer(out: TextIO, *, serial_number: str) -> Callable[[Reading], None]:
+    """Begin a readings file of the analyzer of a serial number, CSV with
+    READING_COLUMNS, and return what writes a reading to it, as read."""
+    write_row = _row_writer(out, READING_COLUMNS)
+
+    def write(r: Reading) -> None:
+        write_row(
             (serial_number, r.frequency_hz, r.meter_dBm, r.analyzer_dBm, r.old_dac)
-            for r in readings
-        ],
-    )
+        )
+
+    return write
+
+
+def readings_csv(readings: Sequence[Reading], *, serial_number: str) -> str:
+    """The text of a readings file (`readings_writer()`)."""
+    text = io.StringIO()
+    write = readings_writer(text, serial_number=serial_number)
+    for reading in readings:
+        write(reading)
+    return text.getvalue()
 
 
 def table_csv(points: Sequence[Point], *, serial_number: str) -> str:

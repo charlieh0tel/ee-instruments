@@ -114,8 +114,10 @@ corrected, and the image's diff, in cal_backups/ unless told
 (`--out-dir`), named as a backup there:
 `8560E_SN<serial>_<yyyymmdd>_flatness_before_eerom.bin` (the memory
 read), `_flatness_readings.csv`, `_flatness_table.csv`,
-`_flatness_eerom.bin` and `_flatness_diff.csv`.  It refuses to write over
-a file there.  It takes only an
+`_flatness_eerom.bin` and `_flatness_diff.csv`.  Each reading is written
+as it is taken, so a run that fails keeps the readings it took.  It writes
+over no file: with any of these there, the run's names have `_flatness_2`
+in place of `_flatness`, then `_flatness_3`.  It takes only an
 analyzer whose `ID?` answer starts with `HP8560E`.  Nothing is written to
 the analyzer's memory: of the undocumented commands only `ZSETADDR` and
 `ZRDWR?` are sent.  The readings and the table carry the serial number
@@ -315,6 +317,7 @@ import argparse
 import contextlib
 import dataclasses
 import hashlib
+import itertools
 import json
 import logging
 import os
@@ -2840,6 +2843,21 @@ def _output(prefix: Path, suffix: str) -> Path:
     return prefix.with_name(prefix.name + suffix)
 
 
+def _measurement_prefix(directory: Path, serial_number: str) -> Path:
+    """The names of measure-flatness's files, but for their kinds: MEASURED,
+    or `_2` and so on after it, the first of the day with no file there."""
+    day = _flatness_prefix(directory, serial_number)
+    prefixes = (
+        _output(day, MEASURED if run == 1 else f"{MEASURED}_{run}")
+        for run in itertools.count(1)
+    )
+    return next(
+        prefix
+        for prefix in prefixes
+        if not any(_output(prefix, s).exists() for s in MEASUREMENT_SUFFIXES)
+    )
+
+
 def _check_outputs(prefix: Path, suffixes: Collection[str]) -> None:
     """Raises FileExistsError for a file a flatness verb would write that is
     there already."""
@@ -2937,8 +2955,9 @@ def _check_model(analyzer: HP8560E, what: str) -> None:
 
 
 def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    """Read the configuration memory and write it; measure, writing the
-    readings; then reduce them.  Nothing is written to the analyzer."""
+    """Read the configuration memory and write it; measure, writing each
+    reading as it is taken; then reduce them.  Nothing is written to the
+    analyzer."""
     _check_model(analyzer, "the flatness table")
     hp_8560e_flatness.check(
         analyzer,
@@ -2949,10 +2968,9 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
         reference_level_dBm=args.reference_level,
     )
     serial_number = analyzer.serial_number()
-    prefix = _output(_flatness_prefix(args.out_dir, serial_number), MEASURED)
-    _check_outputs(prefix, MEASUREMENT_SUFFIXES)
+    prefix = _measurement_prefix(args.out_dir, serial_number)
     image = analyzer.read_memory(CONFIGURATION_MEMORY)
-    _output(prefix, DUMP_SUFFIX).write_bytes(image)
+    _write_new(_output(prefix, DUMP_SUFFIX), image)
     hp_8560e_flatness.check_image(image)
     if (dumped := hp_8560e_flatness.dump_serial(image)) != serial_number:
         raise ValueError(
@@ -2962,7 +2980,18 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
     with (
         args.generator as generator,
         power_meters.power_meter(args.meter_model, args.meter) as meter,
+        # Line buffered: what was read is in the file, whatever happens after.
+        _output(prefix, READINGS_SUFFIX).open(
+            "x", buffering=1, encoding="ascii", newline=""
+        ) as out,
     ):
+        write = hp_8560e_flatness.readings_writer(out, serial_number=serial_number)
+
+        def report(reading: hp_8560e_flatness.Reading) -> None:
+            write(reading)
+            _print_reading(reading)
+
+        print(f"each reading written to {out.name}")
         readings = hp_8560e_flatness.measure(
             analyzer,
             generator,
@@ -2972,12 +3001,8 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
             image=image,
             power_dBm=args.power,
             reference_level_dBm=args.reference_level,
-            report=_print_reading,
+            report=report,
         )
-    _output(prefix, READINGS_SUFFIX).write_text(
-        hp_8560e_flatness.readings_csv(readings, serial_number=serial_number),
-        encoding="ascii",
-    )
     _reduce_flatness(
         prefix,
         readings,
@@ -3572,7 +3597,8 @@ def main(argv: list[str] | None = None) -> int:
         metavar="DIR",
         help="where it writes 8560E_SN<serial>_<yyyymmdd> followed by"
         f" {', '.join(MEASURED + s for s in MEASUREMENT_SUFFIXES)},"
-        " none over a file there (default: cal_backups/)",
+        " _flatness_2 and so on in place of _flatness if any is there"
+        " (default: cal_backups/)",
     )
     _source_arguments(verb)
     verb.add_argument(
