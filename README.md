@@ -1096,6 +1096,11 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   its points the cal factor is linear); what the generator cannot make is
   printed and left out, a level above the one it is specified for at a
   frequency at that frequency only, and the TOML has what was asked.
+  `--siggen manual --siggen-name NAME` is for a generator with no driver,
+  set by hand: the command prints the frequency and the level to set at each
+  point and waits for Enter, or `s` to skip it, and asks for the output off
+  before each zero.  check_sensors takes such a run once the generator has a
+  file in `rf_sensors/generators/`.
   `--no-reference` skips the reading of POWER REF and its prompts, the meter
   calibrated and the sensor on the generator already.  It
   refuses to run if either file is there, a level is outside the

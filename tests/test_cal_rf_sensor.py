@@ -25,6 +25,7 @@ from ee_instruments.cal_rf_sensor import (
     _measure_point,
     _measure_steps,
     _plan,
+    _plan_by_hand,
     _row_writer,
     _run_record,
 )
@@ -86,12 +87,14 @@ def test_main_runs_the_sensor_file(
         *,
         levels_dBm: Sequence[float] | None,
         frequencies_hz: Sequence[float] | None,
+        by_hand: bool,
         read_reference: bool,
         meter: str,
         settings: Config,
     ) -> int:
         assert meter == "hp436a"
         assert read_reference
+        assert not by_hand
         asked.append((levels_dBm, frequencies_hz))
         calls.append((sensor, name, siggen, notes, out_dir, settings))
         return 0
@@ -644,3 +647,119 @@ def test_a_run_without_the_reference_asks_nothing_and_says_so(
     assert "reference_dBm" not in record
     assert record["expected_reference_dBm"] == 0.0
     assert len(record_path.with_suffix(".csv").read_text().splitlines()) == 4
+
+
+def test_a_plan_by_hand_has_a_step_for_each_of_the_fewer() -> None:
+    assert _plan_by_hand(Asked([-20.0, 0.0], [50e6, 100e6, 1e9])) == [
+        step(-20.0, [50e6, 100e6, 1e9]),
+        step(0.0, [50e6, 100e6, 1e9]),
+    ]
+    assert _plan_by_hand(Asked([-20.0, -10.0, 0.0], [50e6, 1e9])) == [
+        [Point(50e6, -20.0), Point(50e6, -10.0), Point(50e6, 0.0)],
+        [Point(1e9, -20.0), Point(1e9, -10.0), Point(1e9, 0.0)],
+    ]
+    assert len(_plan_by_hand(Asked([-20.0, 0.0], [50e6, 1e9]))) == 2
+
+
+@pytest.fixture
+def by_hand(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site_settings: Config
+) -> Path:
+    """Where the files of a run by hand go, read by an E4418B; no generator
+    is there to open."""
+
+    def generator(name: str, settings: Config) -> None:
+        raise AssertionError("a generator was opened")
+
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(cal_rf_sensor, "generator", generator)
+    monkeypatch.setattr(cal_rf_sensor, "load_sensor", lambda path: a_sensor())
+    monkeypatch.setattr(Config, "load", lambda path: site_settings)
+    return tmp_path
+
+
+def run_by_hand(out_dir: Path, *more: str) -> int:
+    argv = ["--sensor", "8482A_SN1.toml", "--siggen", "manual", "--no-reference"]
+    meter = ["--meter-model", "hpe4418b", "--out-dir", str(out_dir)]
+    return cal_rf_sensor.main([*argv, "--siggen-name", "my-gen", *meter, *more])
+
+
+def test_a_run_by_hand_asks_for_each_point_and_the_output_off_before_each_zero(
+    by_hand: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Three points, each read twice to settle.
+    resource = FakeE4418B("-20", "-20", "0.1", "0.1", "-0.2", "-0.2")
+    # What the meter was sent before each prompt.
+    prompts: list[tuple[str, int]] = []
+    # Zero; read; an answer that is none, then skip; zero; read; read.
+    answers = iter(["", "", "x", "S ", "", "", ""])
+
+    def prompted(prompt: str) -> str:
+        zeros = resource.written.count("CAL1:ZERO:AUTO ONCE")
+        prompts.append((prompt, zeros))
+        return next(answers)
+
+    monkeypatch.setattr("builtins.input", prompted)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda b: FakeManager(resource))
+    assert run_by_hand(by_hand) == 0
+    off = "Generator's output off; press Enter to zero."
+    enter = ", output on; press Enter to read, s to skip: "
+    assert prompts == [
+        (off, 0),
+        (f"Set 50 MHz, -20 dBm{enter}", 1),
+        (f"Set 1000 MHz, -20 dBm{enter}", 1),
+        (f"Set 1000 MHz, -20 dBm{enter}", 1),
+        (off, 1),
+        (f"Set 50 MHz, 0 dBm{enter}", 2),
+        (f"Set 1000 MHz, 0 dBm{enter}", 2),
+    ]
+    said = capsys.readouterr()
+    assert "skipped 1000 MHz, -20 dBm: as told" in said.err
+    assert said.out.rstrip().endswith("Turn the generator's output off.")
+    (record_path,) = by_hand.glob("sensor_8482A_SN1_my-gen_*.toml")
+    with record_path.open("rb") as file:
+        record = tomllib.load(file)
+    assert record["generator"] == "my-gen"
+    assert record["levels_dBm"] == [-20.0, 0.0]
+    with record_path.with_suffix(".csv").open() as lines:
+        rows = list(csv.DictReader(csv_comments.uncommented(lines)))
+    assert [(row["power_level_dBm"], row["hz"]) for row in rows] == [
+        ("-20.0", "50000000.0"),
+        ("0.0", "50000000.0"),
+        ("0.0", "1000000000.0"),
+    ]
+
+
+def test_a_run_by_hand_interrupted_asks_for_the_output_off(
+    by_hand: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers = iter([""])
+
+    def prompted(prompt: str) -> str:
+        for answer in answers:
+            return answer
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", prompted)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda b: FakeManager(FakeE4418B()))
+    with pytest.raises(KeyboardInterrupt):
+        run_by_hand(by_hand)
+    assert "Turn the generator's output off." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (["--siggen", "manual"], "--siggen manual and --siggen-name go together"),
+        (["--siggen", "hp8663a", "--siggen-name", "x"], "go together"),
+        (["--siggen", "manual", "--siggen-name", "a_b"], "not letters, digits and"),
+        (["--siggen", "manual", "--siggen-name", "../x"], "not letters, digits and"),
+        (["--siggen", "manual", "--siggen-name", ""], "not letters, digits and"),
+    ],
+)
+def test_a_generator_by_hand_and_its_name_go_together(
+    argv: list[str], message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        cal_rf_sensor.main(["--sensor", "sensor.toml", *argv])
+    assert message in capsys.readouterr().err

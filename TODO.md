@@ -128,7 +128,9 @@ hardware)
 - hp_8662a: that an 8663A's answer to MS has the manual's form,
   "SS,HHH,M" (`status()`).
 - cal_rf_sensor: a level left out at some frequencies only, as 10 dBm below
-  30 MHz on the SMB100A, the 8482A on it; the POWER REF step.
+  30 MHz on the SMB100A, the 8482A on it; the POWER REF step;
+  `--siggen manual` with a person setting the generator, with the POWER REF
+  step, and with fewer frequencies than levels.
 - hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
   averaging, resolution and preset.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
