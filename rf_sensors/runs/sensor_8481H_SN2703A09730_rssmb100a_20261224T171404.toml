@@ -1,0 +1,11 @@
+revision = "ffa3332"
+date = "2026-12-24T17:14:04-08:00"
+sensor = "8481H_SN2703A09730"
+generator = "rssmb100a"
+meter = "hpe4418b"
+levels_dBm = [-5.0, 0.0, 10.0]
+asked_levels_dBm = [-5.0, 0.0, 10.0, 20.0]
+asked_frequencies_hz = [100000000.0, 12000000000.0, 12400000000.0, 18000000000.0]
+reference_read = false
+expected_reference_dBm = 0.0
+notes = "Sensor directly on the generator. Meter zeroed and calibrated about an hour before, at a reference cal factor of 100%."
