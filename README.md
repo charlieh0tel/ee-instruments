@@ -1090,7 +1090,7 @@ With normalization on, `peak`, `marker` and `trace` give dB.
 - **cal_rf_sensor** -- calibrates a sensor on a power meter
   (`--meter-model`: `hp436a`, the default, or `hpe4418b`) against a
   generator, and writes the readings (CSV) and the run's settings (TOML)
-  to `rf_sensors/runs/`, named by the sensor, generator and day.  It
+  to `rf_sensors/runs/`, named by the sensor, generator, day and time.  It
   measures at the sensor file's levels and label's points, or at
   `--levels DBM,...` and `--frequencies HZ,...` (within the label's; between
   its points the cal factor is linear); what the generator cannot make is
