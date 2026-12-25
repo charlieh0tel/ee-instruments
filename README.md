@@ -1145,7 +1145,7 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   reference cal factor to 100% and leaves the cal factor as it was: set both
   again, and calibrate). `table-load` and `table-restore` save what the
   table held first, in cal_backups/ (or `--out-dir DIR`), and write nothing
-  if they cannot; so does `table-clear NAME`, which empties a table.
+  if they cannot, or if it holds the same; so does `table-clear NAME`, which empties a table.
   `dump-cal [DIR]` saves every table that holds factors and the serial
   number, options and versions the meter's battery keeps, in cal_backups/
   unless told; `restore-tables FILE...` writes such tables back, leaves

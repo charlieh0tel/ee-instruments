@@ -267,6 +267,21 @@ def test_cli_loads_an_empty_table_with_nothing_to_save(
     assert capsys.readouterr().out.startswith("CUSTOM_0 was empty\n")
 
 
+def test_cli_leaves_alone_a_table_that_holds_the_same(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resource = FakeE4418B()
+    load(monkeypatch, resource, "CUSTOM_0", "--out-dir", str(tmp_path))
+    capsys.readouterr()
+    resource.written.clear()
+    load(monkeypatch, resource, "CUSTOM_0", "--out-dir", str(tmp_path))
+    assert capsys.readouterr().out == "CUSTOM_0: the same; left alone\n"
+    assert set(commands(resource)) == {'MEM:TABL:SEL "CUSTOM_0"'}
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_cli_writes_no_table_it_could_not_save_first(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
