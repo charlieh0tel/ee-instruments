@@ -30,9 +30,6 @@ hardware)
 - hp_8560e_flatness:
   - `measure()` (489-552) reads the marker at 10 dB a division, steps of
     0.167 dB, while a DAC count is 0.0105 dB.
-  - `reduce-flatness` (`hp_8560e.py:2581-2622`) writes the table
-    before `verify()`.  Outputs are checked with `exists()`, not opened
-    with "x" (2560-2566).
 - tiny_pfa `LineClock` (`tiny_pfa.py:232-277`): one lost line is never
   reported (two or more are: two gaps of 0.30 s at 0.1 s a line, 0.3 s
   apart, gave one gap row of 4); a device slow against the host gives a

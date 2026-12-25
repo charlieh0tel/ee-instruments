@@ -13,7 +13,14 @@ from fake_hp_e4418b import FakeE4418B
 from fake_scpi import FakeManager
 from fake_signal_generator import FakeGenerator
 
-from ee_instruments import csv_comments, generators, hp_436a, hp_8560e, hp_e4418b
+from ee_instruments import (
+    csv_comments,
+    generators,
+    hp_436a,
+    hp_8560e,
+    hp_8560e_flatness,
+    hp_e4418b,
+)
 from ee_instruments.cal_backups import CAL_BACKUPS
 from ee_instruments.config import Config, ConfigError
 from ee_instruments.hp_8560e import HP8560E
@@ -1182,6 +1189,46 @@ def test_cli_reduce_flatness_writes_over_nothing(tmp_path: Path) -> None:
         )
     assert (tmp_path / f"{NAME}_flatness_reduced_table.csv").read_text() == "kept"
     assert not (tmp_path / f"{NAME}_flatness_reduced_eerom.bin").exists()
+
+
+def reduce_argv(tmp_path: Path) -> list[str]:
+    """reduce-flatness of readings() and DUMP, their files written."""
+    sensor = tmp_path / "sensor.toml"
+    sensor.write_text(SENSOR_TOML)
+    (tmp_path / "readings.csv").write_text(
+        readings_csv(readings(), serial_number=SERIAL)
+    )
+    (tmp_path / "dump.bin").write_bytes(DUMP)
+    argv = ["reduce-flatness", str(tmp_path / "readings.csv")]
+    argv += [str(tmp_path / "dump.bin"), "--out-dir", str(tmp_path)]
+    return [*argv, "--sensor", str(sensor)]
+
+
+def test_cli_reduce_flatness_writes_nothing_of_an_image_not_verified(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def refuse(old: bytes, new: bytes) -> None:
+        raise ImageError("not verified")
+
+    monkeypatch.setattr(hp_8560e_flatness, "verify", refuse)
+    with pytest.raises(ImageError, match="not verified"):
+        hp_8560e.main(reduce_argv(tmp_path))
+    assert not list(tmp_path.glob(f"{NAME}*"))
+
+
+def test_cli_reduce_flatness_writes_over_no_file_made_meanwhile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A file made after the check for one is kept as well."""
+    table = tmp_path / f"{NAME}_flatness_reduced_table.csv"
+
+    def meanwhile(old: bytes, new: bytes) -> None:
+        table.write_text("kept")
+
+    monkeypatch.setattr(hp_8560e_flatness, "verify", meanwhile)
+    with pytest.raises(FileExistsError, match="_flatness_reduced_table.csv"):
+        hp_8560e.main(reduce_argv(tmp_path))
+    assert table.read_text() == "kept"
 
 
 def test_cli_reduce_flatness_refuses_a_dump_with_a_bad_checksum(

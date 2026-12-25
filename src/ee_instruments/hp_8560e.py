@@ -2888,8 +2888,8 @@ def _reduce_flatness(
     serial_number: str,
 ) -> None:
     """Reduce the readings of the analyzer of a serial number against the
-    image; write the table, then the new image and its diff once verified,
-    each named by `prefix` and its suffix; print each entry and a
+    image; once the new image is verified write the table, the image and its
+    diff, over no file, each named by `prefix` and its suffix; print each entry and a
     summary."""
     points = hp_8560e_flatness.reduce(
         readings,
@@ -2898,16 +2898,15 @@ def _reduce_flatness(
         sensor=args.sensor_info,
         splitter=args.ratios,
     )
-    _output(prefix, TABLE_SUFFIX).write_text(
-        hp_8560e_flatness.table_csv(points, serial_number=serial_number),
-        encoding="ascii",
-    )
     new = hp_8560e_flatness.flatness_image(image, [p.new_dac for p in points])
     hp_8560e_flatness.verify(image, new)
     changes = hp_8560e_flatness.diff(image, new)
-    _output(prefix, IMAGE_SUFFIX).write_bytes(new)
-    _output(prefix, DIFF_SUFFIX).write_text(
-        hp_8560e_flatness.diff_csv(changes), encoding="ascii"
+    table = hp_8560e_flatness.table_csv(points, serial_number=serial_number)
+    _write_new(_output(prefix, TABLE_SUFFIX), table.encode("ascii"))
+    _write_new(_output(prefix, IMAGE_SUFFIX), new)
+    _write_new(
+        _output(prefix, DIFF_SUFFIX),
+        hp_8560e_flatness.diff_csv(changes).encode("ascii"),
     )
     for point in points:
         print(
@@ -3111,7 +3110,7 @@ def _measuresplitterarm(args: argparse.Namespace) -> None:
             power_dBm=args.power,
             report=_print_arm_reading,
         )
-    args.file.write_text(hp_8560e_flatness.arm_csv(readings), encoding="ascii")
+    _write_new(args.file, hp_8560e_flatness.arm_csv(readings).encode("ascii"))
     print(f"{len(readings)} readings written to {args.file}")
 
 
@@ -3132,7 +3131,7 @@ def _reducesplitter(args: argparse.Namespace) -> None:
     if args.meter_arm.resolve() == args.analyzer_arm.resolve():
         raise ValueError(f"{args.meter_arm}: given for both arms")
     ratios = hp_8560e_flatness.arm_ratios(_arm(args.meter_arm), _arm(args.analyzer_arm))
-    args.table.write_text(hp_8560e_flatness.splitter_csv(ratios), encoding="ascii")
+    _write_new(args.table, hp_8560e_flatness.splitter_csv(ratios).encode("ascii"))
     for frequency_hz, ratio_dB in ratios:
         print(f"{frequency_hz / HZ_PER_MHZ:g} MHz: {ratio_dB:+.2f} dB")
     low_dB, high_dB = min(r for _, r in ratios), max(r for _, r in ratios)
