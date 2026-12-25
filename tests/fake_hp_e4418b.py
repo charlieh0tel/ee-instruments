@@ -31,6 +31,12 @@ PRESET = {
     "STAT:DEV:COND?": "+2",
     "STAT:QUES:POW:COND?": "+0",
     "STAT:QUES:CAL:COND?": "+0",
+    # a0111a0103, as an A1.07.00 meter answers.
+    "DIAG:DSP? 14343": "+24880",
+    "DIAG:DSP? 14344": "+12593",
+    "DIAG:DSP? 14345": "+12641",
+    "DIAG:DSP? 14346": "+12337",
+    "DIAG:DSP? 14347": "+12339",
 }
 
 # The commands to its tables.

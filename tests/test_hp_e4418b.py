@@ -14,6 +14,7 @@ from ee_instruments.hp_e4418b import (
     ZERO_COMMAND,
     InvalidReading,
     Status,
+    Versions,
 )
 from ee_instruments.power_meter import Corrections, NoReading
 from ee_instruments.scpi import ScpiError
@@ -379,4 +380,32 @@ def test_cli_status_prints_the_flags_and_the_settings(
         "resolution: 3",
         "POWER REF: off",
         "free run: on",
+    ]
+
+
+def test_the_versions_are_read_by_queries_alone() -> None:
+    resource = FakeE4418B()
+    assert opened(resource).versions() == Versions(
+        firmware="A1.07.00", dsp="A.01.11", gate_array="A.01.03"
+    )
+    asked = [m for m in resource.written if m.startswith("DIAG:")]
+    assert asked == [f"DIAG:DSP? {address}" for address in range(14343, 14348)]
+
+
+@pytest.mark.parametrize("word", ["+14464", "+1", "-1"])
+def test_words_that_are_not_versions_raise(word: str) -> None:
+    resource = FakeE4418B()
+    resource.answers["DIAG:DSP? 14343"] = word
+    with pytest.raises(ValueError, match="not its and the gate array's revisions"):
+        opened(resource).versions()
+
+
+def test_cli_prints_the_versions(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run(monkeypatch, FakeE4418B(), "version")
+    assert capsys.readouterr().out.splitlines() == [
+        "firmware: A1.07.00",
+        "DSP: A.01.11",
+        "gate array: A.01.03",
     ]
