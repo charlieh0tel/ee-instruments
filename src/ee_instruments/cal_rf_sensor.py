@@ -298,9 +298,9 @@ class _Source(Protocol):
 
     def output_off(self) -> None: ...
 
-    def points(self, step: Step) -> Iterator[Point]:
-        """The points of a step, each once the generator is at it with its
-        output on; one may be left out."""
+    def set_point(self, point: Point) -> bool:
+        """The generator at a point with its output on; False for one left
+        out."""
         ...
 
 
@@ -310,16 +310,14 @@ class _ByHand:
     def output_off(self) -> None:
         input("Generator's output off; press Enter to zero.")
 
-    def points(self, step: Step) -> Iterator[Point]:
-        for point in step:
-            where = f"{point.hz / HZ_PER_MHZ:.12g} MHz, {point.level_dBm:g} dBm"
-            prompt = f"Set {where}, output on; press Enter to read, {SKIP} to skip: "
-            while (answer := input(prompt).strip().lower()) not in (READ, SKIP):
-                print(f"not Enter or {SKIP}: {answer!r}")
-            if answer == SKIP:
-                print(f"skipped {where}: as told", file=sys.stderr)
-            else:
-                yield point
+    def set_point(self, point: Point) -> bool:
+        where = f"{point.hz / HZ_PER_MHZ:.12g} MHz, {point.level_dBm:g} dBm"
+        prompt = f"Set {where}, output on; press Enter to read, {SKIP} to skip: "
+        while (answer := input(prompt).strip().lower()) not in (READ, SKIP):
+            print(f"not Enter or {SKIP}: {answer!r}")
+        if answer == SKIP:
+            print(f"skipped {where}: as told", file=sys.stderr)
+        return answer == READ
 
 
 @contextmanager
@@ -337,27 +335,30 @@ class _Driven:
     from step to step."""
 
     def __init__(self, siggen: SignalGenerator) -> None:
+        """`siggen` preset, its output off."""
         self._siggen = siggen
+        self._on = False
 
     def output_off(self) -> None:
         self._siggen.set_output(False)
+        self._on = False
 
-    def points(self, step: Step) -> Iterator[Point]:
-        """Set the first frequency and then the level, turn the output on,
-        and set each frequency in turn, yielding each point once it is set.
+    def set_point(self, point: Point) -> bool:
+        """With the output off, set the frequency and then the level, and
+        turn the output on; with it on, at the point's level already, set
+        the frequency.
 
         The level comes last since on a generator whose level turns the
-        output on (hp_8662a) it is the output on, and since the first
-        frequency is then set at the level before, or the preset's: the
-        lower, so within what is specified there if the step's is."""
-        first = step[0]
-        self._siggen.set_frequency(first.hz)
-        self._siggen.set_power(first.level_dBm)
-        self._siggen.set_output(True)
-        for point in step:
-            print(f"frequency set to {point.hz} Hz")
-            self._siggen.set_frequency(point.hz)
-            yield point
+        output on (hp_8662a) it is the output on, and since the frequency is
+        then set at the level before, or the preset's: the same or lower, so
+        within what is specified there if the point's is."""
+        print(f"frequency set to {point.hz} Hz")
+        self._siggen.set_frequency(point.hz)
+        if not self._on:
+            self._siggen.set_power(point.level_dBm)
+            self._siggen.set_output(True)
+            self._on = True
+        return True
 
 
 @contextmanager
@@ -387,7 +388,10 @@ def _measure_steps(
         source.output_off()
         print("zeroing....")
         pm.zero_meter()
-        for hz, power_level_dBm in source.points(step):
+        for point in step:
+            if not source.set_point(point):
+                continue
+            hz, power_level_dBm = point
             cf = sensor_info.cf_at(hz)
             time.sleep(SETTLE_S)
             measured_dBm = _measure_point(pm, power_level_dBm, hz)
