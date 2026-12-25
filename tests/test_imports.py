@@ -1,10 +1,9 @@
 """Import every module in the repository.
 
 The dependency list in pyproject.toml is derived from what the code imports,
-so importing everything is what verifies it; in particular the two modules
-under rf_sensors/runs are the only consumers of pandas and pyarrow, and
-with phase_noise.plot(), which imports it when called, of matplotlib. Every
-module here is __main__-guarded, so importing them performs no I/O.
+so importing everything is what verifies it, but for matplotlib, which most
+import only when they draw. Every module here is __main__-guarded, so
+importing them performs no I/O.
 """
 
 import ast
@@ -20,10 +19,9 @@ from ee_instruments.config import Config
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-# Scripts outside the package, which import as top-level modules: the plotting
-# scripts in rf_sensors/runs and the bench scripts. [tool.pytest.ini_options]
-# pythonpath puts both on sys.path.
-SEARCH_DIRS = (ROOT / "rf_sensors" / "runs", ROOT / "bench")
+# Scripts outside the package, which import as top-level modules: the bench
+# scripts. [tool.pytest.ini_options] pythonpath puts them on sys.path.
+SEARCH_DIRS = (ROOT / "bench",)
 
 # Module names: every module of the package, then one per .py file in
 # SEARCH_DIRS.
@@ -67,7 +65,7 @@ ADDRESS = re.compile(r"(TCPIP\d*::|GPIB\d*::|USB\d*::|ASRL)\S|/dev/tty")
 # Where the repository's code is, from its root: the package, the scripts
 # and the skills' and the workflows' scripts.  The tests are not: their
 # fakes have addresses.
-CODE_DIRS = ("src", "bench", "rf_sensors/runs", ".claude/skills", ".github")
+CODE_DIRS = ("src", "bench", ".claude/skills", ".github")
 
 
 @pytest.mark.parametrize("driver", DRIVERS)

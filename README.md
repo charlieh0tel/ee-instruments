@@ -46,8 +46,8 @@ uv run cal_rf_sensor --sensor rf_sensors/sensors/8482A_SN2652A12432.toml --sigge
 
 As a library: `from ee_instruments.keysight_mso import KeysightMSO`.  The
 package is typed (`py.typed`) and checked with `mypy --strict`.  Extras
-beyond the core drivers: `plot` (rf_sensors/runs/, and
-`phase_noise.plot()`), `adev` (`tiny_pfa analyze`).  `analog_discovery_3`
+beyond the core drivers: `plot` (the plots and the PDF reports),
+`adev` (`tiny_pfa analyze`).  `analog_discovery_3`
 needs Digilent WaveForms installed, whose library it calls.
 
 ## Instruments
@@ -1152,14 +1152,22 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   the calibration runs, marks each point trusted, consistent, suspect or
   unchecked, writes `rf_sensors/sensors/checks/<sensor>.toml` (generated;
   do not edit) and prints the suspect points: `uv run check_sensors`
+- **report_sensors** -- a PDF report of one calibration run, or up to four
+  side by side: a sensor on two generators, two meters or two days.  The
+  error is the reading, corrected by the sensor file, less the level set:
+  positive, the sensor reads above it.  It has the mean and the spread
+  over the levels by frequency, the error at each level, each later run
+  less the first, all in charts and tables, and the generator's level error
+  and mismatch where the files have them.  One run's is written beside it;
+  `--out FILE` names another, and a report of several.  It is not written
+  over.  Needs the `plot` extra:
+  `uv run report_sensors rf_sensors/runs/<run>.toml rf_sensors/runs/<other>.toml --out report.pdf`
 - **rf_sensors/sensors/** -- a TOML file a sensor: its range, the levels a
   run measures at and its label's data, with a photo of the label in
   `labels/`
 - **rf_sensors/generators/** -- each generator's level error by frequency
   and output VSWR, from its data sheet in `third_party/`
-- **rf_sensors/runs/** -- calibration runs, their plots and the plotting
-  scripts; [sensors_20250513.md](rf_sensors/runs/sensors_20250513.md)
-  shows the 2025-05-13 runs' plots
+- **rf_sensors/runs/** -- calibration runs
 
 ## License
 

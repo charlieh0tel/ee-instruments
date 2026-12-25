@@ -27,8 +27,8 @@ dependencies = [
 
 # Each extra is what one module needs beyond the core drivers.
 [project.optional-dependencies]
-# rf_sensors/runs/, and phase_noise.plot() (matplotlib alone).
-plot = ["matplotlib", "pandas", "pyarrow"]
+# The plots and the PDF reports.
+plot = ["matplotlib"]
 # tiny_pfa analyze: ADEV and MDEV, and its plots.  allantools 2024.6 also
 # installs pytest and, outside uv.lock ([tool.uv]), numpydoc and Sphinx.
 adev = ["allantools>=2024.6", "matplotlib"]
@@ -62,6 +62,7 @@ labjack_t7 = "ee_instruments.cli:run"
 analog_discovery_3 = "ee_instruments.cli:run"
 keysight_mso_serial = "ee_instruments.cli:run"
 measure_power = "ee_instruments.cli:run"
+report_sensors = "ee_instruments.cli:run"
 rs_smb100a = "ee_instruments.cli:run"
 scpi = "ee_instruments.scpi_command:run"
 siglent_ssa3000x = "ee_instruments.cli:run"
@@ -89,14 +90,13 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# The plotting scripts in rf_sensors/runs and the scripts in bench are
-# top-level modules, not part of the package.
-pythonpath = ["rf_sensors/runs", "bench"]
+# The scripts in bench are top-level modules, not part of the package.
+pythonpath = ["bench"]
 testpaths = ["tests"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "bench", "rf_sensors/runs", ".claude/skills", ".github"]
+files = ["src", "tests", "bench", ".claude/skills", ".github"]
 # pyvisa-py and others ship no type hints.
 ignore_missing_imports = true
 
