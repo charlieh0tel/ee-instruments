@@ -28,6 +28,16 @@ In `hp/`.
                              xdevs.com (doc/HP_Agilent_Keysight/,
                              "HP 53131A, 32A Operating.pdf").
                              SHA-256 99527f95b90587c9d72a0e8ad811b351152774f453b9f05e03c54bd531a787f6.
+  53131a-component-level-information.pdf
+                             "Agilent 53131A Universal Counter Component
+                             Level Information", February 2007.  Parts
+                             lists, component locations and schematics.
+                             SHA-256 3b16d69ac2448b2fd86b6adb5a13f0929ae42f77fc79dc7bf64bd7c66314173f.
+  53132a-component-level-information.pdf
+                             "Agilent 53132A Universal Counter Component
+                             Level Information", February 2007.  Parts
+                             lists, component locations and schematics.
+                             SHA-256 bf8d5a048cc065499c0c4c0220cf496dbc88fe86371192c52b9869c8aa403e6b.
   05334-90004.pdf            "5334A Universal Counter Service Manual",
                              manual part number 05334-90004, March
                              1985, with the manual changes of March 20,
@@ -121,6 +131,18 @@ In `hp/`.
                              Compatibility", 5968-4519E, May 2000, from
                              keysight.com.
                              SHA-256 e9e036812caeba3d07155e6def1bf40f855b1689e57b1bba0f3006f6e57a2a7a.
+  E4418-90031.pdf            "Agilent E4418B Power Meter Service Guide
+                             Addendum (CLIP)", part number E4418-90031,
+                             August 2007.  Parts lists, component
+                             locations and schematics of the
+                             interface, processor and measurement
+                             boards; no overall block diagram.
+                             SHA-256 57547a1c908aab3ccddd29bd3b2757bd246f0028a2133835a4ae7a6b379064b1.
+  e4418b-07a-service-note.pdf
+                             Service note E4418B-07A, "Premature RAM
+                             Backup Battery Failure", December 16, 2003,
+                             superseding E4418B-07.
+                             SHA-256 6c03d996256699d646ab4a61e198efd616794f363a22c40e4002bdc9b47dafd5.
   08481-90049.pdf            "HP 8481A, 8482A, 8483A Power Sensor
                              Operating and Service Manual", manual part
                              number 08481-90049, copyright 1975-1990,
