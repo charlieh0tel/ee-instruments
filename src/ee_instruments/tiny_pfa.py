@@ -70,6 +70,10 @@ SETTING_COMMANDS = ("tau", "decimation", "sweep", "log", "mode")
 # A log line: optional prompt (the first line follows `log usb`'s), the
 # phase in seconds, the channel tag.
 LOG_LINE = re.compile(r"^(?:ch> )?([-+0-9.eE]+) (Ch[A-Z])$")
+# The one form a phase is sent in: a digit, 15 decimals, zeros kept, and an
+# exponent of two digits.  A line that lost characters, or two run together,
+# can still be a number, but not of this form.
+PHASE = re.compile(r"-?[0-9]\.[0-9]{15}e[-+][0-9]{2}")
 # A value line in a no-argument reply.
 CURRENT = re.compile(r"^current: (.*)$", re.MULTILINE)
 # The log's columns: host UTC, host monotonic seconds, channel tag, phase in
@@ -129,13 +133,9 @@ def parse_line(line: str) -> Reading:
     """A log line, without its line end, as a Reading; BadLine if it is not
     one."""
     match = LOG_LINE.match(line)
-    if match is None:
+    if match is None or PHASE.fullmatch(match.group(1)) is None:
         raise BadLine(f"not a log line: {line!r}")
-    try:
-        phase_s = float(match.group(1))
-    except ValueError as error:
-        raise BadLine(f"not a log line: {line!r}") from error
-    return Reading(channel=match.group(2), phase_s=phase_s)
+    return Reading(channel=match.group(2), phase_s=float(match.group(1)))
 
 
 def current(reply: str) -> str:
@@ -231,8 +231,7 @@ class TinyPfa:
     def lines(self) -> Iterator[str | None]:
         """The log's lines without line ends; None for a read that timed
         out.  A line a read timed out in the middle of is kept until its
-        rest comes, and is then one line: the rest alone can read as a
-        phase and a tag."""
+        rest comes, and is then one line."""
         # The start of a line whose end has not come.
         partial = b""
         while True:

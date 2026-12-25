@@ -86,8 +86,32 @@ def test_parse_line_takes_the_first_line_after_the_prompt() -> None:
     )
 
 
+def test_parse_line_takes_a_negative_phase_and_one_with_zeros_at_its_end() -> None:
+    assert parse_line("-9.253750000000000e-05 ChA") == Reading("ChA", -9.25375e-05)
+
+
 @pytest.mark.parametrize(
-    "line", ["", "ch> ", "log usb", "4.6e-08", "4.6e-08 chA", "x ChA"]
+    "line",
+    [
+        "",
+        "ch> ",
+        "log usb",
+        "4.609060585498809e-08",
+        "4.609060585498809e-08 chA",
+        "x ChA",
+        # Numbers, but of lines that lost characters: the point, a digit,
+        # the sign of the exponent, a digit of it; the start of a line.
+        "-924612344e-05 ChA",
+        "4.60906058549880e-08 ChA",
+        "4.609060585498809e08 ChA",
+        "4.609060585498809e-0 ChA",
+        "5498809e-08 ChA",
+        # Two run together.
+        "4.6094.609060585498809e-08 ChA",
+        "4.6090604.609060585498809e-08 ChA",
+        "44.609060585498809e-08 ChA",
+        "4.6090605854988094e-08 ChA",
+    ],
 )
 def test_parse_line_refuses_what_is_not_a_reading(line: str) -> None:
     with pytest.raises(BadLine):
@@ -192,8 +216,6 @@ class Slow(FakePort):
 def test_a_line_a_read_timed_out_within_is_one_line(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # The rest alone reads as a phase of 0.055 s.
-    assert parse_line("5498809e-08 ChA").phase_s == pytest.approx(0.05498809)
     port = Slow(
         [
             b"4.6e-08 ChA\r\n",
@@ -258,6 +280,11 @@ def test_line_clock_counts_the_time_since_the_last_line_on_resume() -> None:
     assert clock.line(0.9 + 3.1) == 0
 
 
+def _phase(i: int) -> str:
+    """Line i's phase, as the unit sends one."""
+    return f"{4.6e-8 + i * 1e-12:.15e}"
+
+
 def _record(
     port: FakePort, line_times: list[float], *, lines: int
 ) -> list[dict[str, str]]:
@@ -301,7 +328,7 @@ def test_record_skips_a_bad_line_and_writes_a_gap_row(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     sent = [i for i in range(60) if not 20 <= i < 25]
-    lines = [f"{4.6e-8 + i * 1e-12!r} ChA\r\n" for i in sent]
+    lines = [f"{_phase(i)} ChA\r\n" for i in sent]
     lines[5] = "garbage\r\n"
     rows = _record(
         FakePort(REPLIES, pending="".join(lines).encode()),
@@ -313,8 +340,8 @@ def test_record_skips_a_bad_line_and_writes_a_gap_row(
     # The gap row is where the five are missing: after line 19's row,
     # before line 25's, and at its time.
     at = next(i for i, r in enumerate(rows) if r["missing"])
-    assert rows[at - 1]["phase_s"] == repr(4.6e-8 + 19 * 1e-12)
-    assert rows[at + 1]["phase_s"] == repr(4.6e-8 + 25 * 1e-12)
+    assert rows[at - 1]["phase_s"] == repr(float(_phase(19)))
+    assert rows[at + 1]["phase_s"] == repr(float(_phase(25)))
     assert rows[at]["monotonic_s"] == rows[at + 1]["monotonic_s"] == "2.500000"
     # Every reading is in the file once, in order.
     phases = [float(r["phase_s"]) for r in rows if r["channel"]]
@@ -326,7 +353,7 @@ def test_record_skips_a_bad_line_and_writes_a_gap_row(
 
 
 def _log_lines(sent: list[int]) -> bytes:
-    return "".join(f"{4.6e-8 + i * 1e-12!r} ChA\r\n" for i in sent).encode()
+    return "".join(f"{_phase(i)} ChA\r\n" for i in sent).encode()
 
 
 def test_record_writes_a_late_batch_in_order_with_no_gap_row() -> None:
@@ -338,9 +365,7 @@ def test_record_writes_a_late_batch_in_order_with_no_gap_row() -> None:
         FakePort(REPLIES, pending=_log_lines(list(range(40)))), times, lines=40
     )
     assert not any(r["missing"] for r in rows)
-    assert [float(r["phase_s"]) for r in rows] == [
-        4.6e-8 + i * 1e-12 for i in range(40)
-    ]
+    assert [float(r["phase_s"]) for r in rows] == [float(_phase(i)) for i in range(40)]
 
 
 def test_record_writes_the_lines_kept_back_when_it_stops(
