@@ -15,6 +15,7 @@ from ee_instruments.hp_e4418b import (
     HPE4418B,
     MAX_TABLE_POINTS,
     check_table,
+    sensor_table_name,
 )
 from ee_instruments.rf_sensor import RF_SENSORS, load_sensor
 from ee_instruments.scpi import ScpiError
@@ -280,6 +281,44 @@ def test_cli_leaves_alone_a_table_that_holds_the_same(
     assert capsys.readouterr().out == "CUSTOM_0: the same; left alone\n"
     assert set(commands(resource)) == {'MEM:TABL:SEL "CUSTOM_0"'}
     assert list(tmp_path.iterdir()) == []
+
+
+def test_cli_loads_a_sensor_to_its_own_table(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resource = FakeE4418B()
+    out_dir = ["--out-dir", str(tmp_path)]
+    load(monkeypatch, resource, *out_dir)
+    assert "CUSTOM_0" not in resource.tables
+    assert len(resource.tables["8482A_12432"][0]) == 12
+    assert capsys.readouterr().out.startswith("CUSTOM_0 renamed 8482A_12432\n")
+    # Once there it is updated, what it held saved.
+    resource.tables["8482A_12432"] = (["1000"], ["90", "91"])
+    load(monkeypatch, resource, *out_dir)
+    assert len(resource.tables["8482A_12432"][0]) == 12
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+def test_cli_loads_no_sensor_with_no_empty_custom_table(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = FakeE4418B()
+    resource.tables["CUSTOM_0"] = (["1000"], ["90", "91"])
+    # Empty, but a standard table's name is not taken.
+    resource.tables["HP8482A"] = ([], [])
+    before = dict(resource.tables)
+    with pytest.raises(ValueError, match="standard ones it has CUSTOM_0, CUSTOM_A"):
+        load(monkeypatch, resource, "--out-dir", str(tmp_path))
+    assert resource.tables == before
+
+
+def test_a_sensor_s_table_name_has_to_fit() -> None:
+    sensor = load_sensor(SENSOR)
+    assert sensor_table_name(sensor) == "8482A_12432"
+    with pytest.raises(ValueError, match="not 1 to 12"):
+        sensor_table_name(replace(sensor, model="N8481AH"))
 
 
 def test_cli_writes_no_table_it_could_not_save_first(

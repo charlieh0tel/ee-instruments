@@ -88,6 +88,11 @@ The command's `table-load`, `offset-table-load`, `table-restore` and
 `E4418B_<yyyymmdd>T<hhmmss>_table_<name>.json`, and change nothing if that
 fails.
 
+Without a NAME, `table-load` names the table for the sensor, its model and
+the last SERIAL_DIGITS of its serial number (`sensor_table_name()`).  If the
+meter has no such table, an empty one that still has its shipped custom name
+is renamed; if none is empty, nothing is written.
+
 `dump-cal DIR` saves every table that holds factors, each to a file as
 `table-save` does, and what else the guide's queries read of the
 battery-backed memory: the serial number, the options and the processor
@@ -147,7 +152,7 @@ from ee_instruments.correction_table import (
 )
 from ee_instruments.idn import parse_idn
 from ee_instruments.power_meter import Corrections, NoReading
-from ee_instruments.rf_sensor import load_sensor
+from ee_instruments.rf_sensor import SensorInfo, load_sensor
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -192,7 +197,7 @@ TABLE_FREQUENCY_STEP_HZ = 1e3
 # A table's name (1-36).
 TABLE_NAME = re.compile(r"[A-Za-z0-9_]{1,12}", re.ASCII)
 # The names the tables are shipped with, by kind (7-8).
-SENSOR_TABLES = frozenset(
+STANDARD_TABLES = frozenset(
     [
         "DEFAULT",
         "HP8481A",
@@ -204,10 +209,14 @@ SENSOR_TABLES = frozenset(
         "Q8486A",
         "R8486D",
         "HP8487A",
-        *(f"CUSTOM_{digit}" for digit in range(10)),
     ]
 )
+CUSTOM_SENSOR_TABLES = frozenset(f"CUSTOM_{digit}" for digit in range(10))
+SENSOR_TABLES = STANDARD_TABLES | CUSTOM_SENSOR_TABLES
 OFFSET_TABLES = frozenset(f"CUSTOM_{letter}" for letter in "ABCDEFGHIJ")
+
+# How much of a sensor's serial number its table's name has.
+SERIAL_DIGITS = 5
 
 # How long a reading may take: the longest filter, 1024 readings at 20 a
 # second (9-54), is 51 s.
@@ -363,6 +372,14 @@ def check_table_name(name: str) -> None:
         raise ValueError(
             f"table name {name!r}: not 1 to 12 letters, digits and underscores"
         )
+
+
+def sensor_table_name(sensor: SensorInfo) -> str:
+    """A table's name for a sensor: 8482A_12432 for the 8482A 2652A12432.
+    Raises ValueError for one the meter would refuse."""
+    name = f"{sensor.model}_{sensor.serial[-SERIAL_DIGITS:]}"
+    check_table_name(name)
+    return name
 
 
 def _kind(table: CorrectionTable) -> str:
@@ -1017,7 +1034,14 @@ def _table_load(meter: HPE4418B, args: argparse.Namespace) -> None:
                 " legible on the label",
                 file=sys.stderr,
             )
-    _replace_table(meter, from_sensor(sensor, name=args.name), args.out_dir)
+    if args.name is not None:
+        _replace_table(meter, from_sensor(sensor, name=args.name), args.out_dir)
+        return
+    table = from_sensor(sensor, name=sensor_table_name(sensor))
+    check_table(table)
+    in_memory = [entry.name for entry in meter.tables()]
+    _rename_spare(meter, table, _spare_tables(meter, [table], in_memory))
+    _replace_table(meter, table, args.out_dir)
 
 
 def _offset_table_load(meter: HPE4418B, args: argparse.Namespace) -> None:
@@ -1084,7 +1108,7 @@ def _spare_tables(
     is to take it.  Raises ValueError if there are too few."""
     wanted = {table.name for table in tables}
     spares: dict[str, str] = {}
-    for shipped, is_sensor in ((SENSOR_TABLES, True), (OFFSET_TABLES, False)):
+    for shipped, is_sensor in ((CUSTOM_SENSOR_TABLES, True), (OFFSET_TABLES, False)):
         missing = [
             table.name
             for table in tables
@@ -1100,12 +1124,23 @@ def _spare_tables(
         for name in missing:
             spare = next(empty, None)
             if spare is None:
+                there = [each for each in in_memory if each not in STANDARD_TABLES]
                 raise ValueError(
                     f"{name} is not in the meter, nor an empty table to take it;"
-                    " nothing written"
+                    f" nothing written.  Besides the standard ones it has"
+                    f" {', '.join(there)}"
                 )
             spares[name] = spare
     return spares
+
+
+def _rename_spare(
+    meter: HPE4418B, table: CorrectionTable, spares: dict[str, str]
+) -> None:
+    """Give the empty table that is to take `table`, if one is, its name."""
+    if spare := spares.get(table.name):
+        meter.rename_table(spare, table.name)
+        print(f"{spare} renamed {table.name}")
 
 
 def _restore_tables(meter: HPE4418B, args: argparse.Namespace) -> None:
@@ -1123,9 +1158,7 @@ def _restore_tables(meter: HPE4418B, args: argparse.Namespace) -> None:
             raise ValueError(f"{table.name} is {_kind(there)}, not {_kind(table)}")
     spares = _spare_tables(meter, changed, in_memory)
     for table in tables:
-        if spare := spares.get(table.name):
-            meter.rename_table(spare, table.name)
-            print(f"{spare} renamed {table.name}")
+        _rename_spare(meter, table, spares)
         _replace_table(meter, table, args.out_dir)
 
 
@@ -1292,8 +1325,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument(
         "name",
+        nargs="?",
         metavar="NAME",
-        help="a table there already; CUSTOM_0 to CUSTOM_9 are shipped empty",
+        help="a table there already (default: the sensor's, as 8482A_12432; an empty"
+        " custom one is renamed if there is none)",
     )
     _add_out_dir_argument(verb)
     verb.set_defaults(act=_table_load)
