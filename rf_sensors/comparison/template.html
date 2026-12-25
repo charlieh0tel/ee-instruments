@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>RF sensor comparison</title>
+<meta name="claude:search" content="A measurement report comparing RF power sensors on two signal generators and two power meters, by frequency and level. Shows error curves, differences between meters and generators, zero drift, and a table of every reading. Pick a level to redraw the charts; hover to read a point. A calibration comparison or bench report.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e9ebef);--mut:light-dark(#565d69,#a2a9b5);--rule:light-dark(#dfe2e7,#2b313b);--soft:light-dark(#f3f5f8,#171c24);
+--e:light-dark(#0b5cad,#4a93e0);--s:light-dark(#c8322b,#e0594f);--h:light-dark(#c98a00,#c78f1a);--g:light-dark(#8b929e,#7d8592)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Literata,Georgia,serif;overflow-x:clip}
+main,header{max-width:1180px;margin:0 auto;padding:0 max(20px,3vw)}
+header{padding-top:clamp(28px,5vw,60px)}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.07;font-weight:600;margin:0 0 .4em;max-width:21ch;text-wrap:balance}
+h2{font-size:clamp(24px,2.8vw,32px);line-height:1.15;font-weight:600;margin:0 0 .4em;max-width:30ch;text-wrap:balance}
+h3{font-size:18px;margin:0 0 2px;font-weight:600}
+p{margin:0 0 1em;max-width:68ch}.mut{color:var(--mut)}.small{font-size:14.5px;line-height:1.5}
+section{border-top:1px solid var(--rule);padding:clamp(30px,4.5vw,54px) 0}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:clamp(20px,4vw,52px);align-items:start}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 36px;margin:26px 0 8px;border-top:3px solid var(--ink);padding-top:16px}
+.facts b{display:block;font-size:clamp(25px,3.1vw,36px);line-height:1.1;font-weight:600}.facts span{font-size:15px;line-height:1.4;display:block;margin-top:5px}
+svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
+svg text{font:13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--mut)}svg .lab{fill:var(--ink);font-weight:600}
+.key{display:flex;flex-wrap:wrap;gap:4px 22px;font:14px system-ui,sans-serif;margin:6px 0 8px;padding:0;list-style:none}.key svg{display:inline-block;width:26px;height:12px;vertical-align:-1px;margin-right:6px}
+.panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:34px 40px}
+.bar{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;margin:16px 0 18px;font:15px system-ui,sans-serif}
+.bar label{display:grid;gap:4px;color:var(--mut)}select{font:16px system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--g);border-radius:4px;min-height:44px;padding:0 10px;max-width:100%}
+select:focus-visible,svg:focus-visible,.scroll:focus-visible{outline:2px solid var(--e);outline-offset:3px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font:14.5px/1.35 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+th,td{padding:7px 12px 7px 0;border-bottom:1px solid var(--rule);text-align:right;vertical-align:top}th:first-child,td:first-child{text-align:left}th{font-weight:600;vertical-align:bottom}
+.txt th,.txt td{text-align:left}.off{color:var(--mut)}
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--ink);color:var(--bg);font:13.5px/1.4 system-ui,sans-serif;padding:7px 10px;border-radius:4px;max-width:270px;white-space:pre-line;opacity:0}
+footer{border-top:1px solid var(--rule);padding:26px 0 60px}
+@media(max-width:820px){.two,.panels{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.facts{grid-template-columns:minmax(0,1fr);gap:14px}table{font-size:13px}th,td{padding-right:9px}}
+</style></head><body>
+<header>
+<h1>Both meters and both generators agree to 0.2 dB</h1>
+<p>Four HP power sensors, two generators and two meters, up to 18 GHz, in three of the four pairings. The largest feature belongs to the SMB100A: its output dips by 0.5 to 0.6 dB near 12 GHz, and every sensor that reaches there sees it on both meters. One sensor, 8481H &rsquo;13236, should not be used above 13 GHz.</p>
+<div class="facts">
+<div><b>{{meters_mean}} dB</b><span>E4418B less 436A, on average. Single readings differ by {{meters_range}} dB.</span></div>
+<div><b>{{generators_mean}} dB</b><span>8663A less SMB100A, on average, to 2 GHz. Single readings differ by {{generators_range}} dB.</span></div>
+<div><b>{{dip}}</b><span>SMB100A at 12 to 12.4 GHz, from three sensors and both meters. Its stated limit there is &plusmn;0.9 dB.</span></div>
+</div>
+</header>
+<main>
+<section style="border:0;padding-top:22px">
+<h3>Error of the SMB100A&rsquo;s level, as each sensor and meter reads it</h3>
+<p class="mut small">Corrected reading less the level set, dB, averaged over the levels free of zero drift. Below zero, the sensor reads less than the generator was set to. One line for each sensor and meter.</p>
+<ul class="key" id="k0"></ul><svg id="hero" height="430" tabindex="0" role="img" aria-label="Error against frequency for every sensor on the SMB100A, by meter"></svg>
+<p class="small mut" style="margin-top:8px">8481H &rsquo;13236 is left off above 13 GHz, where it does not repeat. The gray steps are the SMB100A&rsquo;s stated level error, &plusmn;0.5 dB to 3 GHz and &plusmn;0.9 dB above.</p>
+</section>
+<section class="two"><div><h2>The meters agree; a small rise with frequency is unexplained</h2>
+<p>To 4.2 GHz the E4418B less the 436A is {{meters_low}} dB on average. For the 8482A, which stops there, it is {{meters_8482a}} dB.</p>
+<p>Above 4.2 GHz it is {{meters_high}} dB on average, and about the same at each level. A meter does not see the RF frequency, only what the sensor sends it, so neither meter is a likely cause. Nor is the connection alone: the 8484A, taken off and put back the same day, repeated within {{repeat}} dB to 18 GHz at these levels. That leaves the generator or the sensors changing over the 19 months between the runs, and these data cannot say which. 8481H &rsquo;13236 shows less of the rise than the other two.</p>
+<p>Above 13 GHz, &rsquo;13236 scatters from {{suspect_range}} dB. That is the sensor, not the meter.</p>
+</div>
+<div><h3>E4418B less 436A, same sensor on the SMB100A</h3><p class="mut small">Each dot is one level and frequency. Right of zero, the E4418B run reads higher.</p><svg id="meter" height="300" tabindex="0" role="img" aria-label="Differences between the two meters by sensor"></svg></div></section>
+<section class="two"><div><h2>The generators agree to 2 GHz, where both could be read</h2>
+<p>On the 436A, the 8663A less the SMB100A is {{generators_mean}} dB on average, over {{generators_count}} readings at the same levels and frequencies.</p>
+<p>Both fall off at the bottom of the range: at 100 kHz the 8482A reads {{low_8663a}} dB on the 8663A and {{low_smb}} dB on the SMB100A. Two generators sharing the shape suggests that the sensor, or its label&rsquo;s cal factor, causes much of it.</p>
+<p>The largest gap is {{generators_largest}} dB at {{generators_largest_mhz}} MHz. Only the 8484A was read there, and only on this pair of runs, so nothing confirms it.</p>
+</div>
+<div><h3>Both generators, read by the 436A</h3><p class="mut small">Error, dB, against frequency (log scale). Lines are the 8482A; loose marks are the other three sensors.</p><ul class="key" id="k2"></ul><svg id="gen" height="340" tabindex="0" role="img" aria-label="Error of the 8663A and the SMB100A to 2 GHz"></svg></div></section>
+<section class="two"><div><h2>Near a sensor&rsquo;s minimum, zero before every reading</h2>
+<p>With one zero at the start of a level, the 8481H readings at &minus;5 dBm drifted up to {{once_09730}} and {{once_13236}} dB away from those at 0 dBm. With a zero before each reading the gap was {{zeroed_09730}} and {{zeroed_13236}} dB.</p>
+<p>The 436A runs had one zero a level, so their lowest levels carry the same doubt. This page leaves those levels out of every average except where you ask for them.</p>
+</div>
+<div><h3>How far the lowest level strays from the next one up</h3><p class="mut small">Largest gap at any frequency, dB, both runs on the SMB100A and E4418B on December 24, 2026.</p><ul class="key" id="k3"></ul><svg id="drift" height="250" tabindex="0" role="img" aria-label="Largest gap of the lowest level, zeroed once and zeroed before each reading"></svg></div></section>
+<section class="two"><div><h2>8481H &rsquo;13236 changes above 13 GHz each time it is connected</h2>
+<p>At 15 GHz it read {{con1_15}}, then {{con2_15}}, then {{con3_15}} dB. At 18 GHz: {{con1_18}}, {{con2_18}} and {{con3_18}} dB. A wrong cal factor would give the same error each time, so the sensor&rsquo;s connector is the likely cause. It has not been inspected. The 8484A, reconnected the same day, repeated within {{repeat}} dB.</p>
+<p>17 GHz is a separate fault: {{con1_17}}, {{con2_17}} and {{con3_17}} dB, low every time.</p>
+<p>To 13 GHz the sensor agrees with the others.</p>
+</div>
+<div><h3>8481H &rsquo;13236 on three connections to the SMB100A</h3><p class="mut small">Error at 0 dBm, dB. The gray line is 8481H &rsquo;09730 on the same port.</p><ul class="key" id="k4"></ul><svg id="con" height="350" tabindex="0" role="img" aria-label="Error of 8481H 13236 above 8 GHz on three connections"></svg></div></section>
+<section><h2>Every sensor on every setup</h2>
+<p>The same three setups for each sensor. The level choice redraws the four charts and the table. The scale is wider for &rsquo;13236 than for the others, and the 8482A has a log frequency axis.</p>
+<div class="bar"><label for="lev">Levels<select id="lev"><option value="far">Free of zero drift, averaged</option><option value="low">Lowest level only</option><option value="all">All levels, averaged</option></select></label></div>
+<ul class="key" id="k5"></ul><div class="panels" id="panels"></div>
+<div class="bar" style="margin-top:34px"><label for="sen">Table of<select id="sen"></select></label></div>
+<div class="scroll" tabindex="0" role="region" aria-label="Errors by frequency"><table id="tab"></table></div>
+<p class="small mut" style="margin-top:12px">Errors in dB. The last two columns compare only the levels both setups have, so they can differ slightly from the difference of the columns beside them.</p>
+</section>
+<section><h2>What was measured, and what is missing</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Runs"><table class="txt"><thead><tr><th>Sensor</th><th>8663A, 436A<br>2025-05-13</th><th>SMB100A, 436A<br>2025-05-13</th><th>SMB100A, E4418B<br>2026-12-24</th><th>8663A, E4418B</th></tr></thead><tbody>{{coverage}}</tbody></table></div>
+<p class="small mut" style="margin-top:16px">The 8663A is away for repair, so it has no runs on the E4418B. Until then the generators can be compared only on the 436A, and the meters only on the SMB100A. The afternoon runs of 2026-12-24, with one zero a level, are used only for zero drift, for &rsquo;13236, and for how well the 8484A repeats.</p></section>
+<footer class="small"><h3>Method</h3>
+<p>Each sensor went straight onto the generator&rsquo;s output. The meter read at a cal factor of 100%, and each reading was corrected by the cal factor on the sensor&rsquo;s label, linear between its points. Before a run, the meter was zeroed and calibrated on its own 50 MHz reference, at the label&rsquo;s reference cal factor; the 8484A through a 30 dB pad.</p>
+<p>A level counts as free of zero drift if it is more than 10 dB above the sensor&rsquo;s minimum: above 0 dBm for the 8481H, above &minus;20 dBm for the 8482A, above &minus;55 dBm for the 8484A.</p>
+<p>Stated level error, from the data sheets: SMB100A &plusmn;0.5 dB to 3 GHz and &plusmn;0.9 dB to 20 GHz; 8663A &plusmn;1 dB. The 8663A&rsquo;s own calibration lapsed long ago. The sensors&rsquo; labels state no uncertainty. The 8484A was calibrated through an 11708A pad that is not the one matched to it, on both meters, so an error in that pad shifts all its readings alike.</p></footer>
+</main><div id="tip" role="status"></div>
+<script type="application/json" id="data">{{data}}</script>
+<script>{
+const D=JSON.parse(document.getElementById('data').textContent),$=i=>document.getElementById(i),tip=$('tip');
+const C={e:{k:'SMB/E4418B',n:'SMB100A, E4418B',c:'var(--e)',m:'c'},s:{k:'SMB/436A',n:'SMB100A, 436A',c:'var(--s)',m:'s'},h:{k:'8663A/436A',n:'8663A, 436A',c:'var(--h)',m:'t'}};
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,sg=(v,n=2)=>{const a=Math.abs(v).toFixed(n);return(+a?v<0?'\u2212':'+':'')+a};
+const fr=g=>g<1?+(g*1000).toPrecision(4)+' MHz':+g.toPrecision(4)+' GHz';
+const by=(S,k,pick)=>{const o={};for(const[l,f,v]of S.p[k]||[])if(pick(l,S))(o[f]??=[]).push(v);return Object.keys(o).map(Number).sort((a,b)=>a-b).map(f=>[f,mean(o[f]),o[f].length])};
+const P={far:(l,S)=>l>S.min+10,low:(l,S)=>l===S.low,all:()=>true};
+const mk=(m,x,y,c,r=4)=>m==='c'?`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" stroke="var(--bg)" stroke-width="1.5"/>`:m==='s'?`<rect x="${x-r+.4}" y="${y-r+.4}" width="${2*r-.8}" height="${2*r-.8}" fill="${c}" stroke="var(--bg)" stroke-width="1.5"/>`:m==='t'?`<path d="M${x} ${y-r-1}L${x+r+1} ${y+r-.5}H${x-r-1}Z" fill="${c}" stroke="var(--bg)" stroke-width="1.5"/>`:`<path d="M${x} ${y-r-1}L${x+r+1} ${y}L${x} ${y+r+1}L${x-r-1} ${y}Z" fill="${c}" stroke="var(--bg)" stroke-width="1.5"/>`;
+const key=(id,a)=>$(id).innerHTML=a.map(s=>`<li><svg viewBox="0 0 26 12" aria-hidden="true">${s.line===0?'':`<path d="M0 6H26" stroke="${s.c}" stroke-width="2"/>`}${mk(s.m,13,6,s.c)}</svg>${s.n}</li>`).join('');
+const show=(t,x,y)=>{tip.textContent=t;tip.style.opacity=1;const w=tip.offsetWidth,h=tip.offsetHeight;tip.style.left=Math.max(6,Math.min(innerWidth-w-6,x+14))+'px';tip.style.top=(y-h-12<6?y+18:y-h-12)+'px'},hide=()=>tip.style.opacity=0;
+const hits=new Map();
+const near=(svg,x,y)=>{let b,d=1e9;for(const h of hits.get(svg)||[]){const e=Math.hypot(h.x-x,h.y-y);if(e<d)d=e,b=h}return d<42?b:null};
+const wire=svg=>{let i=-1;const ring=h=>{svg.querySelector('.ring')?.remove();if(h)svg.insertAdjacentHTML('beforeend',`<circle class="ring" cx="${h.x}" cy="${h.y}" r="8" fill="none" stroke="var(--ink)" stroke-width="1.5"/>`)};
+svg.addEventListener('pointermove',e=>{const r=svg.getBoundingClientRect(),h=near(svg,e.clientX-r.left,e.clientY-r.top);ring(h);h?show(h.t,r.left+h.x,r.top+h.y):hide()});
+svg.addEventListener('pointerleave',()=>{ring();hide()});svg.addEventListener('blur',()=>{ring();hide()});
+svg.addEventListener('keydown',e=>{const H=hits.get(svg)||[],s={ArrowRight:1,ArrowLeft:-1}[e.key];if(!s||!H.length)return;e.preventDefault();i=(i+s+H.length)%H.length;const r=svg.getBoundingClientRect();ring(H[i]);show(H[i].t,r.left+H[i].x,r.top+H[i].y)})};
+// Error against frequency.  o: log, x [lo,hi], xt ticks, y [lo,hi], ys step, series [{pts,c,m,n,line,r}], limits, notes(X,Y)
+const plot=(svg,o)=>{const W=svg.clientWidth,H=svg.getAttribute('height')*1,L=44,R=8,T=12,B=40,lg=Math.log10;
+const X=o.log?f=>L+(lg(f)-lg(o.x[0]))/(lg(o.x[1])-lg(o.x[0]))*(W-L-R):f=>L+(f-o.x[0])/(o.x[1]-o.x[0])*(W-L-R),Y=v=>T+(o.y[1]-v)/(o.y[1]-o.y[0])*(H-T-B);let s='';
+for(let v=o.y[0];v<=o.y[1]+1e-9;v+=o.ys){const z=Math.abs(v)<1e-9;s+=`<path d="M${L} ${Y(v)}H${W-R}" stroke="${z?'var(--g)':'var(--rule)'}"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end">${z?'0':sg(v,o.ys<.25?1:o.ys<1&&o.ys%.5?2:1)}</text>`}
+let last=-99;for(const t of o.xt){const x=X(t),n=t&&t<1?t*1000+' MHz':t+(o.log?' GHz':'');if(x-last<(o.log?56:24))continue;last=x;s+=`<path d="M${x} ${H-B}v5" stroke="var(--g)"/><text x="${x}" y="${H-B+20}" text-anchor="${o.log&&x>W-40?'end':'middle'}">${n}</text>`}
+if(!o.log)s+=`<text x="${W-R}" y="${H-3}" text-anchor="end">GHz</text>`;
+for(const q of o.limits||[])s+=`<path d="M${q.map(p=>X(p[0])+' '+Y(p[1])).join('L')}" fill="none" stroke="var(--g)" stroke-width="1.5"/>`;
+const h=[];let marks='';for(const q of o.series){const a=q.pts.filter(p=>p[0]>=o.x[0]&&p[0]<=o.x[1]);if(q.line!==0&&a.length>1)s+=`<path d="M${a.map(p=>X(p[0])+' '+Y(p[1])).join('L')}" fill="none" stroke="${q.c}" stroke-width="2" stroke-linejoin="round" ${q.o?`opacity="${q.o}"`:''}/>`;
+for(const p of a){marks+=mk(q.m,X(p[0]),Y(p[1]),q.c,q.r||4);h.push({x:X(p[0]),y:Y(p[1]),t:`${q.t||q.n}\n${fr(p[0])}: ${sg(p[1])} dB${p[2]>1?`, mean of ${p[2]} levels`:''}`})}}
+svg.innerHTML=s+marks+(o.notes?o.notes(X,Y,W):'');hits.set(svg,h)};
+const LIN=[0,2,4,6,8,10,12,14,16,18],LOG=[.0001,.001,.01,.1,1,4];
+const bad=(S,f)=>S.id==='13236'&&f>13;
+const hero=()=>{const q=[];for(const c of[C.s,C.e])for(const S of D.sensors){const pts=by(S,c.k,P.far).filter(p=>!bad(S,p[0]));if(pts.length)q.push({pts,c:c.c,m:c.m,r:3.6,t:`${S.n} on the ${c.n.replace(', ',', read by the ')}`})}
+const L=[[0,.5],[3,.5],[3,.9],[18.3,.9]];plot($('hero'),{x:[0,18.3],xt:LIN,y:[-1,1],ys:.5,series:q,limits:[L,L.map(p=>[p[0],-p[1]])],notes:(X,Y,W)=>`<text class="lab" x="${X(12.2)}" y="${Y(-.76)}" text-anchor="middle">Dip at 12 GHz: ${D.dip}</text><text x="${X(18.2)}" y="${Y(.9)-8}" text-anchor="end">${W<520?'Stated limit':'SMB100A, stated limit'}</text>`})};
+const strip=()=>{const svg=$('meter'),W=svg.clientWidth,n=D.strip.length,N=W<520,T=8,rh=N?56:50,H=T+n*rh+38,L=N?10:176,lo=-.4,hi=.7,X=v=>L+(v-lo)/(hi-lo)*(W-L-12);svg.setAttribute('height',H);let s='',h=[];
+for(let v=-4;v<=7;v+=N?4:2){s+=`<path d="M${X(v/10)} ${T}V${H-36}" stroke="${v?'var(--rule)':'var(--g)'}"/><text x="${X(v/10)}" y="${H-18}" text-anchor="middle">${v?sg(v/10,1):0}${v===(N?4:6)?' dB':''}</text>`}
+D.strip.forEach((r,i)=>{const y=T+i*rh+rh/2+(N?9:0);s+=N?`<text class="lab" x="${L}" y="${y-14}">${r.n}</text>`:`<text class="lab" x="0" y="${y+4}">${r.n}</text>`;const seen={};r.p.forEach(([l,f,v])=>{const b=Math.round(v*50),k=seen[b]=(seen[b]??-1)+1,yy=y+(k%2?1:-1)*Math.ceil(k/2)*4.5;s+=`<circle cx="${X(v)}" cy="${Math.max(y-16,Math.min(y+16,yy))}" r="4" fill="var(--e)" fill-opacity=".62"/>`;h.push({x:X(v),y:yy,t:`${r.n}\n${l} dBm, ${fr(f)}: ${sg(v)} dB`})});
+s+=`<path d="M${X(r.mean)} ${y-19}V${y+19}" stroke="var(--ink)" stroke-width="2.5"/>`});svg.innerHTML=s;hits.set(svg,h)};
+const gen=()=>{const q=[];for(const c of[C.s,C.h])D.sensors.forEach(S=>{const pts=by(S,c.k,P.far).filter(p=>p[0]<=2);if(pts.length)q.push({pts,c:c.c,m:c.m,line:S.id==='12432'?1:0,t:`${S.n} on the ${c.n.replace(', ',', read by the ')}`})});plot($('gen'),{log:1,x:[.0001,2.2],xt:[.0001,.001,.01,.1,1],y:[-.4,.2],ys:.1,series:q})};
+const drift=()=>{const svg=$('drift'),W=svg.clientWidth,N=W<520,L=N?8:196,n=D.drift.length,rh=N?58:50,T=6,H=T+n*rh+36,hi=.45,X=v=>L+v/hi*(W-L-20),h=[];svg.setAttribute('height',H);let s='';for(let v=0;v<=4;v++)s+=`<path d="M${X(v/10)} ${T}V${H-34}" stroke="${v?'var(--rule)':'var(--g)'}"/><text x="${X(v/10)}" y="${H-16}" text-anchor="middle">${v?(v/10).toFixed(1):0}${v===4?' dB':''}</text>`;
+D.drift.forEach((r,i)=>{const y=T+i*rh+rh/2+(N?10:0);s+=N?`<text class="lab" x="${L}" y="${y-15}">${r.n}</text>`:`<text class="lab" x="0" y="${y+4}">${r.n}</text>`;s+=`<path d="M${X(r.a)} ${y}H${X(r.b)}" stroke="var(--rule)" stroke-width="4"/>`+mk('d',X(r.a),y,'var(--g)',5)+mk('c',X(r.b),y,'var(--e)',5.5);
+s+=`<text x="${X(Math.max(r.a,r.b))+11}" y="${y+4}">${Math.max(r.a,r.b).toFixed(2)}</text>`+(X(Math.min(r.a,r.b))-L>44?`<text x="${X(Math.min(r.a,r.b))-11}" y="${y+4}" text-anchor="end">${Math.min(r.a,r.b).toFixed(2)}</text>`:'');h.push({x:X(r.a),y,t:`${r.n}\nOne zero for the level: ${r.a.toFixed(2)} dB`},{x:X(r.b),y,t:`${r.n}\nA zero before each reading: ${r.b.toFixed(2)} dB`})});svg.innerHTML=s;hits.set(svg,h)};
+const cons=[{n:'2025-05-13',c:'var(--s)',m:'s'},{n:'2026-12-24, afternoon',c:'var(--h)',m:'t'},{n:'2026-12-24, evening',c:'var(--e)',m:'c'},{n:'8481H \u201909730, evening',c:'var(--g)',m:'d'}];
+const con=()=>plot($('con'),{x:[8,18.2],xt:[8,9,10,11,12,13,14,15,16,17,18],y:[-2,.5],ys:.5,series:[3,0,1,2].map(i=>({...cons[i],pts:D.con[i]}))});
+$('panels').innerHTML=D.sensors.map((S,i)=>`<div><h3>${S.n}</h3><p class="mut small" id="pl${i}" style="margin-bottom:4px"></p><svg id="p${i}" height="290" tabindex="0" role="img" aria-label="${S.n}: error by setup"></svg></div>`).join('');
+const lv=(S,m)=>{const a=[...new Set(Object.values(S.p).flat().map(r=>r[0]))].filter(l=>P[m](l,S)).sort((a,b)=>a-b).map(l=>String(l).replace('-','\u2212'));return(a.length>1?a.slice(0,-1).join(', ')+' and ':'')+a.at(-1)+' dBm'};
+const panels=()=>{const m=$('lev').value;D.sensors.forEach((S,i)=>{$('pl'+i).textContent=lv(S,m);const big=S.id==='13236';plot($('p'+i),{log:S.id==='12432',x:S.id==='12432'?[.0001,5]:[0,18.3],xt:S.id==='12432'?LOG:LIN,y:big?[-2,.5]:[-.8,.4],ys:big?.5:.2,series:[C.h,C.s,C.e].map(c=>({...c,t:c.n,pts:by(S,c.k,P[m])}))})})};
+$('sen').innerHTML=D.sensors.map((S,i)=>`<option value="${i}">${S.n}</option>`).join('');
+// Mean difference of two setups at one frequency, over the levels both have.
+const pair=(S,m,f,a,b)=>{const at=k=>new Map(S.p[C[k].k].filter(r=>r[1]===f&&P[m](r[0],S)).map(r=>[r[0],r[2]])),x=at(a),y=at(b),d=[...x].filter(([l])=>y.has(l)).map(([l,v])=>v-y.get(l));return d.length?mean(d):undefined};
+const table=()=>{const S=D.sensors[$('sen').value],m=$('lev').value,q=['h','s','e'].map(c=>new Map(by(S,C[c].k,P[m]).map(p=>[p[0],p[1]]))),F=[...new Set(q.flatMap(x=>[...x.keys()]))].sort((a,b)=>a-b),td=v=>v===undefined||isNaN(v)?'<td class="off">\u2013</td>':`<td>${sg(v)}</td>`;
+$('tab').innerHTML=`<thead><tr><th>${S.n}, ${lv(S,m)}</th><th>8663A, 436A</th><th>SMB100A, 436A</th><th>SMB100A, E4418B</th><th>8663A less SMB100A</th><th>E4418B less 436A</th></tr></thead><tbody>`+F.map(f=>{const[a,b,c]=q.map(x=>x.get(f));return`<tr><td>${fr(f)}</td>${td(a)}${td(b)}${td(c)}${td(pair(S,m,f,'h','s'))}${td(pair(S,m,f,'e','s'))}</tr>`}).join('')+'</tbody>'};
+key('k0',[{...C.s,n:'436A, May 2025'},{...C.e,n:'E4418B, December 2026'}]);key('k2',[C.h,C.s].map(c=>({...c,n:c.n.split(',')[0]})));key('k3',[{n:'One zero for the level',c:'var(--g)',m:'d',line:0},{n:'A zero before each reading',c:'var(--e)',m:'c',line:0}]);key('k4',cons);key('k5',[C.h,C.s,C.e]);
+const draw=()=>{hero();strip();gen();drift();con();panels()};
+$('lev').addEventListener('change',()=>{panels();table()});$('sen').addEventListener('change',table);
+document.querySelectorAll('svg[role=img]').forEach(wire);addEventListener('scroll',hide,{passive:true});
+table();let w0=0;const ro=new ResizeObserver(()=>{if(innerWidth!==w0||!$('hero').innerHTML){w0=innerWidth;draw()}});ro.observe($('hero'));draw();
+}</script></body></html>
