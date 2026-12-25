@@ -27,9 +27,6 @@ hardware)
   hole and clipped codes of `:WAVeform:DATA` are scaled as volts, with
   nothing to mark them.  The mask counters are three queries of a
   running test (1269).
-- hp_8560e_flatness:
-  - `measure()` (489-552) reads the marker at 10 dB a division, steps of
-    0.167 dB, while a DAC count is 0.0105 dB.
 - tiny_pfa `LineClock` (`tiny_pfa.py:232-277`): one lost line is never
   reported (two or more are: two gaps of 0.30 s at 0.1 s a line, 0.3 s
   apart, gave one gap row of 4); a device slow against the host gives a
@@ -144,8 +141,7 @@ hardware)
   (`rf_sensors/comparison/`).  A run on the 436A now tells the meter from the
   generator and the sensors.
 - hp_8560e: flatness with the E4418B: the SMB100A into the splitter's port S,
-  the 8482A on port 1, the 8560E's input on port 2.  First: the findings on
-  hp_8560e_flatness, section 3 above.
+  the 8482A on port 1, the 8560E's input on port 2.
 - hp_8560e: `measure-flatness`: how far the peak is read from the
   generator's frequency, at 2 MHz and at 2.89 GHz, against
   `PEAK_OFFSET_HZ` (15 kHz).
