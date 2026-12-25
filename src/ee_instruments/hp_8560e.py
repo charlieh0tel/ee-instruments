@@ -344,6 +344,7 @@ from ee_instruments import (
     memory_dump,
     noise_floor,
     noise_floor_file,
+    pdf_report,
     phase_noise,
     phase_noise_file,
     power_meters,
@@ -716,7 +717,7 @@ MEASUREMENT_SUFFIXES = (
 REDUCED_SUFFIXES = tuple(REDUCED + suffix for suffix in REDUCTION_SUFFIXES)
 # report-flatness's file unless told: the table's name, this in place of
 # TABLE_SUFFIX.
-REPORT_SUFFIX = "_report" + hp_8560e_flatness_report.SUFFIX
+REPORT_SUFFIX = "_report" + pdf_report.SUFFIX
 # The day in a flatness file's name, as FLATNESS_PREFIX writes it.
 FLATNESS_DAY = re.compile(r"_(\d{8})_")
 FLATNESS_DAY_FORMAT = "%Y%m%d"
@@ -3038,7 +3039,7 @@ def _reportflatness(args: argparse.Namespace) -> None:
     report = args.out or _report_path(args.table)
     _check_apart([report], [args.table])
     try:
-        hp_8560e_flatness_report.check(report)
+        pdf_report.check(report)
     except ImportError as error:
         sys.exit(str(error))
     if report.exists():

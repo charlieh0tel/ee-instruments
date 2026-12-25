@@ -27,12 +27,12 @@ from ee_instruments.hp_8560e_flatness_report import (
     ERROR_AXIS,
     READS_HIGH,
     READS_LOW,
-    TABLE_ROWS,
     about,
     headlines,
     pages,
     write,
 )
+from ee_instruments.pdf_report import TABLE_ROWS
 
 # A table's name as the flatness verbs write it, its report's and its day.
 TABLE_NAME = "8560E_SN3517A01898_20261222_flatness_table.csv"
