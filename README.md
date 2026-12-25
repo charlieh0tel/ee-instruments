@@ -331,9 +331,8 @@ port (by default the settings'), and analog_discovery_3, which takes a
 serial number (by default the settings', else the only one connected),
 and scpi and firmware_update, which have no default.  canfd_eye_test and
 canfd_frame_gen have no default either: left out, they do without the
-scope; nor has `canfd_trigger_check segments`, which needs it.  tic_setup
-takes an option for each instrument's role (`--scope`, `--counter`); cal_rf_sensor takes its
-instruments from the settings, and check_instruments every instrument
+scope.  tic_setup takes an option for each instrument's role
+(`--scope`, `--counter`); cal_rf_sensor takes its instruments from the settings, and check_instruments every instrument
 there.
 
 An instrument's command has the universal verbs: `identify`; `errors`,
@@ -728,8 +727,9 @@ driver before anything is sent.
   and bus utilization with the scope's decoder, until Ctrl-C or for
   `--seconds`, then saves the totals and a screenshot
 
-Pass the scope with `--resource RESOURCE` (canfd_monitor: by default the
-settings' `[keysight_mso] resource`):
+Pass the scope with `--resource RESOURCE` (canfd_monitor and
+`canfd_trigger_check segments`: by default the settings' `[keysight_mso]
+resource`):
 
 - network: `TCPIP::<host>::5025::SOCKET` (VXI-11 `::INSTR` is unreliable)
 - USB: `USB0::0x0957::0x17B2::<serial>::0::INSTR`. On Linux this needs a udev

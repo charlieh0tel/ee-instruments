@@ -29,7 +29,7 @@ The capture's span and the pulse widths the classification looks for follow
 the bit rates. A data rate under twice the nominal one is refused, and a
 record with fewer than 10 samples in a data-phase bit is not classified.
 
-    canfd_trigger_check.py segments 1M 2M --trigger glitch --resource $R -o runs
+    canfd_trigger_check.py segments 1M 2M --trigger glitch -o runs
     canfd_trigger_check.py analyze runs/trig-glitch-....npz
     canfd_trigger_check.py suggest runs/trig-sof-....npz --level 1.2
 """
@@ -64,6 +64,7 @@ from ee_instruments.canfd import (
     window_conflict,
 )
 from ee_instruments.keysight_mso import (
+    CONFIG_SECTION,
     CanFdBus,
     CanTrigger,
     GlitchTrigger,
@@ -924,6 +925,7 @@ def _capture(
 
 
 def segments(args: argparse.Namespace) -> int:
+    resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     sign = dominant_sign(args.polarity)
     window = args.window or brs_window(
         args.nominal,
@@ -939,7 +941,7 @@ def segments(args: argparse.Namespace) -> int:
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
-    with KeysightMSO.at(args.resource) as scope:
+    with KeysightMSO.at(resource) as scope:
         if scope.mask_test_on():
             print(
                 "mask test is on: turn it off on the front panel "
@@ -968,7 +970,7 @@ def segments(args: argparse.Namespace) -> int:
         "data": args.data,
         "sp": args.sp,
         "dsp": args.dsp,
-        "resource": args.resource,
+        "resource": resource,
         "channel": args.channel,
         "note": args.note,
     }
@@ -1024,7 +1026,10 @@ def main() -> int:
         metavar="S",
         help="capture timeout, s",
     )
-    cli.add_resource_argument(sg, "--resource", section=None, whose="the scope")
+    cli.add_config_argument(sg)
+    cli.add_resource_argument(
+        sg, "--resource", section=CONFIG_SECTION, whose="the scope"
+    )
     sg.add_argument("--note", default="", help="saved with the data")
     sg.add_argument("-o", "--outdir", default=".")
     an = sub.add_parser("analyze", help="classify a saved capture")
