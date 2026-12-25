@@ -37,14 +37,16 @@ meter also loses, with the power off (service guide E4418-90059, 4-6):
                                  10 are empty (MEM:CAT:STAT?)
 
 SERV:VERS:SYST? answers "2".  The DSP is A.01.11 and the gate array
-A.01.03, read over GPIB.
+A.01.03 (`hp_e4418b version`).
 
-E4418B_SNGB40206828_20261225_ram_header.bin, 126 bytes, is the start of that RAM: the
-strings above, display brightness 56, contrast 45 and GPIB address 14.
-Read twice over GPIB, identical.
+E4418B_SNGB40206828_20261225_ram_header.bin, 126 bytes, is the start of
+that RAM, 0xE05000: the strings above, display brightness 56, service
+contrast 45 and GPIB address 14.  Read twice, identical, with
+:DIAG:PEEK:BLOCK? 14700544,63, which is not in the guide: 63 words, high
+byte first, then a newline, left out here.
 SHA-256 de5b006327bceb075101510261a2881921244424d016eb0c7a087a0b86f4f260
-DISP:CONT? answers 0.61.  The meter's own scale for calibrating a D type
-sensor reads 0.9984.
+DISP:CONT?, the user's contrast, answers 0.61.  The scale for calibrating
+a D type sensor (:DIAG:RCAL:SFAC:DTYP?) is its default, 0.9984.
 
 No other calibration constant is stored in the meter, from its firmware's
 code (A1.09.01; A1.07.00 taken to be the same).  The POWER REF's level and
