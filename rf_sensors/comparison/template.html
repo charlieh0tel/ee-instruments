@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>RF sensor comparison</title>
-<meta name="description" content="A measurement report comparing RF power sensors on two signal generators and two power meters, by frequency and level. Shows error curves, differences between meters and generators, zero drift, the sensors beside the average sensor of a model, and a table of every reading. Pick a level to redraw the charts; hover to read a point. A calibration comparison or bench report.">
+<meta name="description" content="A measurement report comparing RF power sensors on two signal generators and two power meters, by frequency and level. Shows error curves, differences between meters and generators, zero drift, the 8482A beside the average 8482A, the two 8481H labels, and a table of every reading. Pick a level to redraw the charts; hover to read a point. A calibration comparison or bench report.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
 <style>
@@ -74,14 +74,15 @@ footer{border-top:1px solid var(--rule);padding:26px 0 60px}
 <p>To 13 GHz the sensor agrees with the others.</p>
 </div>
 <div><h3>8481H &rsquo;13236 on three connections to the SMB100A</h3><p class="mut small">Error at 0 dBm, dB. The gray line is 8481H &rsquo;09730 on the same port.</p><ul class="key" id="k4"></ul><svg id="con" height="350" tabindex="0" role="img" aria-label="Error of 8481H 13236 above 8 GHz on three connections"></svg></div></section>
-<section><div class="two"><div><h2>The 8482A departs from the average 8482A above 1 GHz</h2>
+<section class="two"><div><h2>The 8482A departs from the average 8482A above 1 GHz</h2>
 <p>The E4418B comes with a cal factor table for each common model, averaged over many sensors. To 1 GHz this 8482A&rsquo;s label is within {{average_low_points}} points of it. At 3 GHz the label says {{label_3}}% and the average {{average_3}}%; at 4.2 GHz, {{label_4}}% and {{average_4}}%.</p>
 <p>The runs side with the label. Corrected by it, the sensor reads the SMB100A {{label_error_3}} dB off at 3 GHz and {{label_error_4}} dB at 4.2 GHz; by the average table it would be {{average_error_3}} and {{average_error_4}} dB. The other three read {{others_3}} dB at 3 GHz and {{others_4}} dB at 4 GHz, in step with the label.</p>
 <p>So use each sensor&rsquo;s own cal factors, not the meter&rsquo;s table for its model.</p></div>
-<div><h3>8482A: its label and the average sensor</h3><p class="mut small">Cal factor, %, against frequency (log scale).</p><ul class="key" id="a0"></ul><svg id="v0" height="320" tabindex="0" role="img" aria-label="Cal factor of the 8482A and of the average 8482A"></svg></div></div>
-<p style="margin-top:36px">The meter has no table for the 8481H or the 8484A. These set them beside the nearest models it has, which are different sensors, so a gap here is not a fault. The fall of &rsquo;13236 above 15 GHz is on its label, along with a rise in its reflection.</p>
-<div class="panels"><div><h3>8481H, beside the average 8481A</h3><ul class="key" id="a1"></ul><svg id="v1" height="300" tabindex="0" role="img" aria-label="Cal factors of both 8481H and of the average 8481A"></svg></div>
-<div><h3>8484A, beside the average 8481D</h3><ul class="key" id="a2"></ul><svg id="v2" height="300" tabindex="0" role="img" aria-label="Cal factor of the 8484A and of the average 8481D"></svg></div></div></section>
+<div><h3>8482A: its label and the average sensor</h3><p class="mut small">Cal factor, %, against frequency (log scale).</p><ul class="key" id="a0"></ul><svg id="v0" height="320" tabindex="0" role="img" aria-label="Cal factor of the 8482A and of the average 8482A"></svg></div></section>
+<section class="two"><div><h2>The two 8481H labels part above 15 GHz</h2>
+<p>To 15 GHz the labels are within {{labels_apart}} points of each other. At 16 GHz &rsquo;13236 falls to {{second_16}}%, where &rsquo;09730 has {{first_16}}%; at 17 GHz they say {{second_17}}% and {{first_17}}%.</p>
+<p>The readings on this page are already corrected for that fall. The low readings of &rsquo;13236 at 17 GHz are on top of it.</p></div>
+<div><h3>Both 8481H, by their labels</h3><p class="mut small">Cal factor, %, against frequency.</p><ul class="key" id="a1"></ul><svg id="v1" height="320" tabindex="0" role="img" aria-label="Cal factors of the two 8481H, by their labels"></svg></div></section>
 <section><h2>Every sensor on every setup</h2>
 <p>The same three setups for each sensor. The level choice redraws the four charts and the table. The scale is wider for &rsquo;13236 than for the others, and the 8482A has a log frequency axis.</p>
 <div class="bar"><label for="lev">Levels<select id="lev"><option value="far">Free of zero drift, averaged</option><option value="low">Lowest level only</option><option value="all">All levels, averaged</option></select></label></div>
@@ -139,8 +140,8 @@ D.drift.forEach((r,i)=>{const y=T+i*rh+rh/2+(N?10:0);s+=N?`<text class="lab" x="
 s+=`<text x="${X(Math.max(r.a,r.b))+11}" y="${y+4}">${Math.max(r.a,r.b).toFixed(2)}</text>`+(X(Math.min(r.a,r.b))-L>44?`<text x="${X(Math.min(r.a,r.b))-11}" y="${y+4}" text-anchor="end">${Math.min(r.a,r.b).toFixed(2)}</text>`:'');h.push({x:X(r.a),y,t:`${r.n}\nOne zero for the level: ${r.a.toFixed(2)} dB`},{x:X(r.b),y,t:`${r.n}\nA zero before each reading: ${r.b.toFixed(2)} dB`})});svg.innerHTML=s;hits.set(svg,h)};
 const cons=[{n:'2025-05-13',c:'var(--s)',m:'s'},{n:'2026-12-24, afternoon',c:'var(--h)',m:'t'},{n:'2026-12-24, evening',c:'var(--e)',m:'c'},{n:'8481H \u201909730, evening',c:'var(--g)',m:'d'}];
 const con=()=>plot($('con'),{x:[8,18.2],xt:[8,9,10,11,12,13,14,15,16,17,18],y:[-2,.5],ys:.5,series:[3,0,1,2].map(i=>({...cons[i],pts:D.con[i]}))});
-const avgs=D.avg.map(a=>[{n:'Average '+a.n,c:'var(--g)',m:'d',pts:a.p},...a.s.map((s,i)=>({n:s.n+', label',c:['var(--e)','var(--h)'][i],m:'ct'[i],pts:s.p}))]);
-const avg=()=>avgs.forEach((q,i)=>plot($('v'+i),{pct:1,log:!i,x:i?[0,18.3]:[.0001,5],xt:i?LIN:LOG,y:[84,102],ys:i?6:3,series:q}));
+const cals=D.cal.map((q,i)=>q.map((s,k)=>({n:s.n,...[{c:'var(--g)',m:'d'},{c:['var(--e)','var(--h)'][i],m:'ct'[i]}][k],pts:s.p})));
+const cal=()=>cals.forEach((q,i)=>plot($('v'+i),{pct:1,log:!i,x:i?[0,18.3]:[.0001,5],xt:i?LIN:LOG,y:[84,102],ys:3,series:q}));
 $('panels').innerHTML=D.sensors.map((S,i)=>`<div><h3>${S.n}</h3><p class="mut small" id="pl${i}" style="margin-bottom:4px"></p><svg id="p${i}" height="290" tabindex="0" role="img" aria-label="${S.n}: error by setup"></svg></div>`).join('');
 const lv=(S,m)=>{const a=[...new Set(Object.values(S.p).flat().map(r=>r[0]))].filter(l=>P[m](l,S)).sort((a,b)=>a-b).map(l=>String(l).replace('-','\u2212'));return(a.length>1?a.slice(0,-1).join(', ')+' and ':'')+a.at(-1)+' dBm'};
 const panels=()=>{const m=$('lev').value;D.sensors.forEach((S,i)=>{$('pl'+i).textContent=lv(S,m);const big=S.id==='13236';plot($('p'+i),{log:S.id==='12432',x:S.id==='12432'?[.0001,5]:[0,18.3],xt:S.id==='12432'?LOG:LIN,y:big?[-2,.5]:[-.8,.4],ys:big?.5:.2,series:[C.h,C.s,C.e].map(c=>({...c,t:c.n,pts:by(S,c.k,P[m])}))})})};
@@ -149,8 +150,8 @@ $('sen').innerHTML=D.sensors.map((S,i)=>`<option value="${i}">${S.n}</option>`).
 const pair=(S,m,f,a,b)=>{const at=k=>new Map(S.p[C[k].k].filter(r=>r[1]===f&&P[m](r[0],S)).map(r=>[r[0],r[2]])),x=at(a),y=at(b),d=[...x].filter(([l])=>y.has(l)).map(([l,v])=>v-y.get(l));return d.length?mean(d):undefined};
 const table=()=>{const S=D.sensors[$('sen').value],m=$('lev').value,q=['h','s','e'].map(c=>new Map(by(S,C[c].k,P[m]).map(p=>[p[0],p[1]]))),F=[...new Set(q.flatMap(x=>[...x.keys()]))].sort((a,b)=>a-b),td=v=>v===undefined||isNaN(v)?'<td class="off">\u2013</td>':`<td>${sg(v)}</td>`;
 $('tab').innerHTML=`<thead><tr><th>${S.n}, ${lv(S,m)}</th><th>8663A, 436A</th><th>SMB100A, 436A</th><th>SMB100A, E4418B</th><th>8663A less SMB100A</th><th>E4418B less 436A</th></tr></thead><tbody>`+F.map(f=>{const[a,b,c]=q.map(x=>x.get(f));return`<tr><td>${fr(f)}</td>${td(a)}${td(b)}${td(c)}${td(pair(S,m,f,'h','s'))}${td(pair(S,m,f,'e','s'))}</tr>`}).join('')+'</tbody>'};
-key('k0',[{...C.s,n:'436A, May 2025'},{...C.e,n:'E4418B, December 2026'}]);key('k2',[C.h,C.s].map(c=>({...c,n:c.n.split(',')[0]})));key('k3',[{n:'One zero for the level',c:'var(--g)',m:'d',line:0},{n:'A zero before each reading',c:'var(--e)',m:'c',line:0}]);key('k4',cons);avgs.forEach((q,i)=>key('a'+i,q));key('k5',[C.h,C.s,C.e]);
-const draw=()=>{hero();strip();gen();drift();con();avg();panels()};
+key('k0',[{...C.s,n:'436A, May 2025'},{...C.e,n:'E4418B, December 2026'}]);key('k2',[C.h,C.s].map(c=>({...c,n:c.n.split(',')[0]})));key('k3',[{n:'One zero for the level',c:'var(--g)',m:'d',line:0},{n:'A zero before each reading',c:'var(--e)',m:'c',line:0}]);key('k4',cons);cals.forEach((q,i)=>key('a'+i,q));key('k5',[C.h,C.s,C.e]);
+const draw=()=>{hero();strip();gen();drift();con();cal();panels()};
 $('lev').addEventListener('change',()=>{panels();table()});$('sen').addEventListener('change',table);
 document.querySelectorAll('svg[role=img]').forEach(wire);addEventListener('scroll',hide,{passive:true});
 table();let w0=0;const ro=new ResizeObserver(()=>{if(innerWidth!==w0||!$('hero').innerHTML){w0=innerWidth;draw()}});ro.observe($('hero'));draw();

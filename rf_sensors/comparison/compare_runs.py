@@ -55,15 +55,9 @@ E4418B_RUNS = {
     S8481H_13236: ("20261224", "20261224T183420"),
 }
 
-# The E4418B's standard tables, averages over many sensors of a model, as
-# read from the meter, and the sensors each is set beside.  It has none for
-# the 8481H or the 8484A: theirs is the nearest model's.
-AVERAGE_TABLE = "E4418B_SNGB40206828_20261225_table_HP{model}.json"
-AVERAGES = {
-    "8482A": (S8482A,),
-    "8481A": (S8481H_09730, S8481H_13236),
-    "8481D": (S8484A,),
-}
+# The E4418B's standard table for the 8482A, an average over many sensors, as
+# read from the meter.  It has none for the 8481H or the 8484A.
+AVERAGE_8482A = "E4418B_SNGB40206828_20261225_table_HP8482A.json"
 
 # 8481H SN2703A13236 does not repeat between connections above this.
 SUSPECT_ABOVE_HZ = 13e9
@@ -132,9 +126,9 @@ def load(stem: str) -> Sensor:
     )
 
 
-def average(model: str) -> dict[float, float]:
-    """The average sensor's cal factors, %, by frequency in Hz."""
-    path = CAL_BACKUPS / AVERAGE_TABLE.format(model=model)
+def average_8482a_table() -> dict[float, float]:
+    """The average 8482A's cal factors, %, by frequency in Hz."""
+    path = CAL_BACKUPS / AVERAGE_8482A
     return dict(SavedTable.parse(path.read_text(encoding="ascii")).table.points)
 
 
@@ -196,6 +190,10 @@ def _at_0_dBm(sensor: Sensor, setup: str) -> dict[float, float]:
 
 def _cal_factors(points: dict[float, float]) -> list[list[float]]:
     return [[_ghz(hz), percent] for hz, percent in points.items()]
+
+
+def _label(sensor: Sensor) -> dict[str, object]:
+    return {"n": f"{sensor.name}, label", "p": _cal_factors(sensor.label)}
 
 
 def _coverage(sensors: list[Sensor]) -> str:
@@ -284,16 +282,14 @@ def values(sensors: dict[str, Sensor]) -> dict[str, str]:
         ],
         "con": [[[_ghz(hz), round(e, 3)] for hz, e in c.items()] for c in connections],
         "dip": dip_text,
-        "avg": [
-            {
-                "n": model,
-                "p": _cal_factors(average(model)),
-                "s": [
-                    {"n": sensors[stem].name, "p": _cal_factors(sensors[stem].label)}
-                    for stem in stems
-                ],
-            }
-            for model, stems in AVERAGES.items()
+        # The charts of cal factors: the 8482A and the average one, then both
+        # 8481H.
+        "cal": [
+            [
+                {"n": "Average 8482A", "p": _cal_factors(average_8482a_table())},
+                _label(sensors[S8482A]),
+            ],
+            [_label(sensors[S8481H_09730]), _label(sensors[S8481H_13236])],
         ],
     }
 
@@ -339,7 +335,7 @@ def values(sensors: dict[str, Sensor]) -> dict[str, str]:
     for stem, key in ((S8481H_09730, "09730"), (S8481H_13236, "13236")):
         once, zeroed = drifts[sensors[stem].name]
         result[f"once_{key}"], result[f"zeroed_{key}"] = f"{once:.2f}", f"{zeroed:.2f}"
-    average_8482a, label_8482a = average("8482A"), sensors[S8482A].label
+    average_8482a, label_8482a = average_8482a_table(), sensors[S8482A].label
     if average_8482a.keys() != label_8482a.keys():
         raise ValueError("the average 8482A's frequencies are not the label's")
     # What a reading corrected by the average table is over one by the label.
@@ -368,6 +364,14 @@ def values(sensors: dict[str, Sensor]) -> dict[str, str]:
         result[f"average_error_{key}"] = _signed(
             float(error.replace(MINUS, "-")) + shift[hz]
         )
+    first, second = sensors[S8481H_09730].label, sensors[S8481H_13236].label
+    if first.keys() != second.keys():
+        raise ValueError("the two 8481H labels' frequencies differ")
+    apart = max(abs(first[hz] - second[hz]) for hz in first if hz <= 15e9)
+    result["labels_apart"] = f"{apart:.1f}"
+    for ghz in (16, 17):
+        result[f"first_{ghz}"] = f"{first[ghz * 1e9]:.1f}"
+        result[f"second_{ghz}"] = f"{second[ghz * 1e9]:.1f}"
     for ghz in (15, 17, 18):
         for i, connection in enumerate(connections[:3], start=1):
             result[f"con{i}_{ghz}"] = _signed(connection[ghz * 1e9])
