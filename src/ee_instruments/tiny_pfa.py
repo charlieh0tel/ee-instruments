@@ -488,14 +488,15 @@ def _open_configured(
 
 def _log(args: argparse.Namespace) -> None:
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    path = args.out_dir / LOG_NAME.format(datetime.datetime.now(datetime.UTC))
     clock = LineClock(args.tau)
-    with path.open("x", newline="") as out:
-        pfa = _open_configured(args, start=False)
-        # The port is lost, and `pfa` closed.
-        lost = False
-        try:
-            unit = identity(pfa, args.port)
+    # Before the file is made: a port refused leaves none.
+    pfa = _open_configured(args, start=False)
+    # The port is lost, and `pfa` closed.
+    lost = False
+    try:
+        unit = identity(pfa, args.port)
+        path = args.out_dir / LOG_NAME.format(datetime.datetime.now(datetime.UTC))
+        with path.open("x", newline="") as out:
             begin(pfa, out, path=args.port)
             writer = csv.DictWriter(out, COLUMNS)
             writer.writeheader()
@@ -510,15 +511,15 @@ def _log(args: argparse.Namespace) -> None:
                     clock.resume()
                     pfa = _reopen(args, unit)
                     lost = False
-        except KeyboardInterrupt:
-            logger.info("interrupted")
-        finally:
-            if not lost:
-                try:
-                    pfa.stop_log()
-                except (TinyPfaError, serial.SerialException) as error:
-                    logger.error("log not turned off: %s; run log-off", error)
-                pfa.close()
+    except KeyboardInterrupt:
+        logger.info("interrupted")
+    finally:
+        if not lost:
+            try:
+                pfa.stop_log()
+            except (TinyPfaError, serial.SerialException) as error:
+                logger.error("log not turned off: %s; run log-off", error)
+            pfa.close()
 
 
 def _reopen(args: argparse.Namespace, unit: Identity) -> TinyPfa:

@@ -66,7 +66,6 @@ hardware)
   constants in tic and tiny_gtc; a range check and `CHANNELS` in
   keysight_mso, units and canfd; `shown()` twice in labjack_t7; the
   short form in dmm and scpi.
-- `tiny_pfa log` creates its CSV before it opens the port (415).
 - `units.arguments()` joins a negative number to a flag before it
   (90-110); no command has one today.
 - `except BaseException` at `hp_8560e.py:1143`, 1368, 1832.

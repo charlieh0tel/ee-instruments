@@ -12,7 +12,7 @@ from typing import ClassVar
 import pytest
 import serial
 
-from ee_instruments import cli, tiny_pfa
+from ee_instruments import cli, serial_port, tiny_pfa
 from ee_instruments.config import Config, ConfigError
 from ee_instruments.tiny_pfa import (
     BadLine,
@@ -549,6 +549,41 @@ def test_log_ends_when_the_port_comes_back_as_another_unit(
     assert first.sent[-1] != "log off"
     (log,) = tmp_path.glob("tiny_pfa_*.csv")
     assert "# version: v1.2.00-234-g8d2dc65\n" in log.read_text()
+
+
+def test_log_of_a_port_in_use_makes_no_file(
+    ports: list[FakePort], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(serial_port, "holders", lambda path: [42])
+    ports.append(FakePort(REPLIES))
+    with pytest.raises(serial_port.PortInUse, match="held by process 42"):
+        tiny_pfa._log(log_arguments(tmp_path))
+    # Nor is the port opened.
+    assert len(ports) == 1
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_log_of_a_unit_that_does_not_answer_makes_no_file(
+    ports: list[FakePort], tmp_path: Path
+) -> None:
+    port = FakePort({})
+    ports.append(port)
+    with pytest.raises(TinyPfaError):
+        tiny_pfa._log(log_arguments(tmp_path))
+    assert port.closed
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_log_whose_file_cannot_be_made_closes_the_port(
+    ports: list[FakePort], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    port = FakePort(REPLIES)
+    ports.append(port)
+    monkeypatch.setattr(tiny_pfa, "LOG_NAME", "missing/log.csv")
+    with pytest.raises(FileNotFoundError):
+        tiny_pfa._log(log_arguments(tmp_path))
+    assert port.closed
+    assert "log usb" not in port.sent
 
 
 class Opened:
