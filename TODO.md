@@ -116,9 +116,6 @@ hardware)
 
 - siglent_ssa3000x: the "Not tried" and "To check" lists of
   docs/testing/siglent_ssa3000x.md.
-- spectrum_analyzer_cli: `store-thru`, its sweep after storing, on the
-  8560E and the SSA3000X Plus; `normalize on`, its warning of a trace past
-  the top of the screen, on the 8560E, and none on the SSA3000X Plus.
 - noise_marker: `marker HZ --noise --count N`: a failure midway, on the
   8560E and the SSA3000X Plus; an average type other than log power, on
   the SSA3000X Plus.

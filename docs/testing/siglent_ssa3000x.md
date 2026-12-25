@@ -44,6 +44,10 @@ the input.
   `store-thru` and `normalize on`, 0.02 dB; after `normalize on
   --reference-level -10`, on already, 0.02 dB; after `normalize off`,
   -10.23 dBm; a second `normalize off` was taken.
+- `store-thru`, the verb taking a sweep after (#449), the same setup, then
+  `normalize on --reference-level -10`: `marker 300e6` 0.02 dB, with no
+  warning; after `normalize off --reference-level 0`, -10.26 dBm.  No
+  error was listed.
 - `preamp on` and `off` (commit 85f963d): `status` showed each.  At
   100 MHz, span 10 MHz, reference level -50 dBm, attenuation 0 dB, the
   bandwidths coupled, the trace's mean was -97.56 dBm with the
@@ -124,8 +128,8 @@ the input.
 
 - `marker HZ --noise --count N`: a failure midway; an average type other
   than log power.
-- The sweep the `store-thru` verb takes after storing, and the one
-  `normalize on --reference-level` takes with normalization on already.
+- The sweep `normalize on --reference-level` takes with normalization on
+  already.
 - That a second `normalize off` takes no sweep.
 - That `--reference-position` moves the reference; `trace` after
   `normalize off`.
