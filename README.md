@@ -1193,6 +1193,11 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   - [8481H SN2703A13236](rf_sensors/runs/sensor_8481H_SN2703A13236_rssmb100a_20261224T183420_report.pdf)
   - [8482A SN2652A12432](rf_sensors/runs/sensor_8482A_SN2652A12432_rssmb100a_20261224T192348_report.pdf)
   - [8484A SN2237A11252](rf_sensors/runs/sensor_8484A_SN2237A11252_rssmb100a_20261224T194513_report.pdf)
+- **rf_sensors/comparison/** -- the sensors' runs compared across generators
+  and meters:
+  [the page](https://htmlpreview.github.io/?https://github.com/charlieh0tel/ee-instruments/blob/main/rf_sensors/comparison/index.html).
+  `uv run python rf_sensors/comparison/compare_runs.py` writes it again; the
+  runs it takes are named in the script, the prose is in `template.html`.
 
 ## License
 

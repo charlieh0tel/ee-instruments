@@ -90,13 +90,13 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# The scripts in bench are top-level modules, not part of the package.
-pythonpath = ["bench"]
+# The scripts in these are top-level modules, not part of the package.
+pythonpath = ["bench", "rf_sensors/comparison"]
 testpaths = ["tests"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", "bench", ".claude/skills", ".github"]
+files = ["src", "tests", "bench", "rf_sensors", ".claude/skills", ".github"]
 # pyvisa-py and others ship no type hints.
 ignore_missing_imports = true
 
