@@ -30,9 +30,7 @@ hardware)
 - hp_8560e_flatness:
   - `measure()` (489-552) reads the marker at 10 dB a division, steps of
     0.167 dB, while a DAC count is 0.0105 dB.
-  - `measure-flatness` (`hp_8560e.py:2648-2692`) writes the EEROM dump
-    first and the readings last: a failed run loses its readings and
-    blocks its rerun.  `reduce-flatness` (2581-2622) writes the table
+  - `reduce-flatness` (`hp_8560e.py:2581-2622`) writes the table
     before `verify()`.  Outputs are checked with `exists()`, not opened
     with "x" (2560-2566).
 - tiny_pfa `LineClock` (`tiny_pfa.py:232-277`): one lost line is never
