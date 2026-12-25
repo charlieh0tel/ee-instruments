@@ -92,6 +92,10 @@ Opening sends a device clear, which ends a measurement and changes no
 setting (1-92), and reads nothing unasked: the meter queues -420 for such a
 read, and it leaves an E5810A busy for 8.5 s.
 
+`versions()` reads the DSP's and the gate array's revisions, which *IDN?
+leaves out, from the DSP's memory with DIAG:DSP?, which is not in the guide.
+DIAG:DSP without the ? writes that memory, and is not used here.
+
 The command, `hp_e4418b`, does each of these from the shell; `--help`
 lists its verbs.
 
@@ -274,6 +278,13 @@ DEVICE_CONDITION = "STAT:DEV:COND?"
 POWER_CONDITION = "STAT:QUES:POW:COND?"
 CALIBRATION_CONDITION = "STAT:QUES:CAL:COND?"
 
+# Reads a word of the DSP's data memory, by its address.
+DSP_WORD_QUERY = "DIAG:DSP?"
+# Where the revisions are, two characters a word, the first in the high byte.
+DSP_VERSION_ADDRESSES = range(0x3807, 0x380C)
+# The DSP's, then the gate array's: a0111a0103 is A.01.11 and A.01.03.
+DSP_VERSIONS = re.compile(r"([a-z])(\d\d)(\d\d)([a-z])(\d\d)(\d\d)", re.ASCII)
+
 
 class DeviceBit(IntFlag):
     """Of the device status register, channel A's (10-8)."""
@@ -307,6 +318,15 @@ class Status:
     please_zero: bool
     # The last zero or calibration failed.
     calibration_failed: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class Versions:
+    """The revisions of what runs in the meter, as its front panel has them."""
+
+    firmware: str
+    dsp: str
+    gate_array: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -735,7 +755,33 @@ class HPE4418B(ScpiInstrument):
             calibration_failed=bool(calibration & CalibrationBit.FAILED),
         )
 
+    def versions(self) -> Versions:
+        """The firmware's, the DSP's and the gate array's revisions.  Raises
+        ValueError if the DSP's memory does not hold them where expected."""
+        firmware = parse_idn(self.identity()).firmware
+        words = [
+            self._integer(f"{DSP_WORD_QUERY} {address}")
+            for address in DSP_VERSION_ADDRESSES
+        ]
+        # A word is 16 bits; masked, in case one is answered signed.
+        text = b"".join((word & 0xFFFF).to_bytes(2, "big") for word in words)
+        match = DSP_VERSIONS.fullmatch(text.decode("latin-1"))
+        if match is None:
+            raise ValueError(
+                f"{self.resource_name}: the DSP's memory holds {text!r}, not its"
+                " and the gate array's revisions"
+            )
+        letter, major, minor, *gate_array = match.groups()
+        return Versions(
+            firmware=firmware,
+            dsp=f"{letter.upper()}.{major}.{minor}",
+            gate_array=".".join(gate_array).upper(),
+        )
+
     def _condition(self, query: str) -> int:
+        return self._integer(query)
+
+    def _integer(self, query: str) -> int:
         answer = self.query(query)
         try:
             return INT.parse(answer)
@@ -770,6 +816,13 @@ def _on(state: bool) -> str:
 
 def _use(table: str | None, on: bool) -> str:
     return "none selected" if table is None else f"{table}, {_on(on)}"
+
+
+def _version(meter: HPE4418B, args: argparse.Namespace) -> None:
+    versions = meter.versions()
+    print(f"firmware: {versions.firmware}")
+    print(f"DSP: {versions.dsp}")
+    print(f"gate array: {versions.gate_array}")
 
 
 def _status(meter: HPE4418B, args: argparse.Namespace) -> None:
@@ -998,6 +1051,10 @@ def main(argv: list[str] | None = None) -> int:
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     verb = verbs.add_parser("identify", help="print the meter's *IDN? answer")
     verb.set_defaults(act=cli.print_identity)
+    verb = verbs.add_parser(
+        "version", help="print the firmware's, the DSP's and the gate array's revisions"
+    )
+    verb.set_defaults(act=_version)
     verb = verbs.add_parser("errors", help="print and empty the error queue")
     verb.set_defaults(act=cli.print_errors)
     verb = verbs.add_parser(
