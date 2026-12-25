@@ -1,19 +1,29 @@
 """Calibrate an RF power sensor on a power meter against a signal generator.
 
     cal_rf_sensor --sensor rf_sensors/sensors/<model>_SN<serial>.toml --siggen NAME
+        [--levels DBM,...] [--frequencies HZ,...]
         [--meter-model hp436a|hpe4418b] [--notes TEXT] [--config FILE]
 
+Measures at each of the levels and frequencies, both rising: the sensor
+file's `levels_dBm` and its label's points, or --levels and --frequencies.
+A frequency between label points is corrected by the cal factor linear
+between theirs (`SensorInfo.cf_at()`); one outside them is an error.
+
 Writes the readings to `sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` in
-rf_sensors/runs (or --out-dir), and the run's settings (the levels it sets
-among them, not those left out) and the revision that took it beside it, in
-a .toml of the same name.  The settings are
+rf_sensors/runs (or --out-dir), and the run's settings and the revision that
+took it beside it, in a .toml of the same name: `levels_dBm` are the levels
+it sets, `asked_levels_dBm` and `asked_frequencies_hz` what it was asked for,
+those left out among them.  The settings are
 written once POWER REF is read and each reading as it is taken, so a run
 that fails keeps what it measured.
 
-Before anything is sent, every level in the sensor file is checked against
-the sensor's range (one outside it is an error), and the levels and
-frequencies the generator cannot make (outside its range, or a level
-between its steps) are listed and left out.
+Before anything is sent, every level is checked against the sensor's range
+(one outside it is an error), and what the generator cannot make is listed
+and left out: a frequency outside its range, a level outside it or between
+its steps, and, at that frequency only, a level above the one specified
+there (`SignalGenerator.max_power_dBm()`).  From one level to the next the
+frequency is set first, at the lower level, so that the generator is never
+set above the level specified at the frequency it is at.
 
 The generator and the meter are at their resources in the site's settings
 (ee_instruments.config, or --config).
@@ -30,9 +40,9 @@ import csv
 import datetime
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TextIO
+from typing import NamedTuple, TextIO
 
 from ee_instruments import cli, csv_comments, power_meters, provenance
 from ee_instruments.config import Config
@@ -42,7 +52,6 @@ from ee_instruments.power_meter import InvalidReading, PowerMeter, ReferenceSwit
 from ee_instruments.rf_sensor import (
     POWER_REF_DBM,
     RF_SENSORS,
-    CalPoint,
     SensorInfo,
     check_power,
     corrected_dBm,
@@ -53,6 +62,7 @@ from ee_instruments.rf_sensor import (
     toml_text,
 )
 from ee_instruments.signal_generator import SignalGenerator
+from ee_instruments.units import SI_EPILOG, arguments, numbers, si_numbers
 
 # The columns of a run's CSV.
 COLUMNS = ("hz", "cf", "power_level_dBm", "measured_dBm", "corrected_measured_dBm")
@@ -62,53 +72,85 @@ SETTLE_S = 1.0
 Row = dict[str, float]
 
 
-def _check_levels(sensor_info: SensorInfo) -> None:
-    """Raises ValueError if a level the run would set is outside the
-    sensor's range, or POWER REF through the sensor's pad is above it."""
+class Asked(NamedTuple):
+    """What a run is asked to measure at, each rising."""
+
+    levels_dBm: list[float]
+    frequencies_hz: list[float]
+
+
+class Step(NamedTuple):
+    """A level and the frequencies it is measured at, rising."""
+
+    level_dBm: float
+    frequencies_hz: list[float]
+
+
+def _asked(
+    sensor_info: SensorInfo,
+    levels_dBm: Sequence[float] | None,
+    frequencies_hz: Sequence[float] | None,
+) -> Asked:
+    """The levels and frequencies given, once each; for None, the sensor
+    file's levels and its label's points.  Raises ValueError if a level is
+    outside the sensor's range or a frequency outside its label's, or POWER
+    REF through the sensor's pad is above the range."""
+    levels = sensor_info.levels_dBm if levels_dBm is None else levels_dBm
+    frequencies = (
+        [point.hz for point in sensor_info.cal_points]
+        if frequencies_hz is None
+        else frequencies_hz
+    )
     check_power(
         sensor_info,
         POWER_REF_DBM - sensor_info.reference_pad_dB,
         f"POWER REF through {sensor_info.reference_pad_dB:g} dB",
     )
     low, high = sensor_info.min_dBm, sensor_info.max_dBm
-    if beyond := [
-        level for level in sensor_info.levels_dBm if not low <= level <= high
-    ]:
+    if beyond := [level for level in levels if not low <= level <= high]:
         raise ValueError(
             f"levels {beyond} dBm are outside the sensor's {low:g} to {high:g} dBm"
         )
+    for hz in frequencies:
+        sensor_info.bracket(hz)
+    return Asked(sorted(set(levels)), sorted(set(frequencies)))
 
 
-def _plan(
-    sensor_info: SensorInfo, siggen: SignalGenerator
-) -> tuple[list[float], list[CalPoint]]:
-    """The levels and label points a run on `siggen` measures: the points in
-    its range, and the levels it makes and is specified for at each of them
-    (`check_power_at()`), the rest named on stdout.  Nothing is sent.  Raises
-    ValueError as _check_levels() does, and if no level or no point is
-    left."""
-    _check_levels(sensor_info)
+def _plan(asked: Asked, siggen: SignalGenerator) -> list[Step]:
+    """The steps of a run on `siggen`, by rising level: each level it makes,
+    at the frequencies in its range it is specified for that level at
+    (`check_power_at()`), the rest named on stdout.  Nothing is sent.
+    Raises ValueError if nothing is left."""
     low_hz, high_hz = siggen.FREQUENCY_RANGE_HZ
-    levels, points = [], []
-    for point in sensor_info.cal_points:
-        if low_hz <= point.hz <= high_hz:
-            points.append(point)
+    frequencies = []
+    for hz in asked.frequencies_hz:
+        if low_hz <= hz <= high_hz:
+            frequencies.append(hz)
         else:
-            print(f"{point.hz} Hz is out of the generator's range")
-    for level in sensor_info.levels_dBm:
+            print(f"left out: {hz} Hz is out of the generator's range")
+    steps = []
+    for level in asked.levels_dBm:
         try:
-            for point in points:
-                siggen.check_power_at(power_dBm=level, frequency_hz=point.hz)
+            siggen.check_power(level)
         except ValueError as error:
-            print(f"{level} dBm is not a level the generator makes: {error}")
-        else:
-            levels.append(level)
-    if not levels or not points:
+            print(f"left out: {level} dBm, which the generator does not make: {error}")
+            continue
+        made = []
+        for hz in frequencies:
+            try:
+                siggen.check_power_at(power_dBm=level, frequency_hz=hz)
+            except ValueError as error:
+                print(f"left out: {level} dBm at {hz} Hz: {error}")
+            else:
+                made.append(hz)
+        if made:
+            steps.append(Step(level, made))
+    if not steps:
         raise ValueError(
-            f"nothing to measure: {len(levels)} levels and {len(points)} points"
-            " in the generator's range"
+            f"nothing to measure: none of {len(asked.levels_dBm)} levels at"
+            f" {len(asked.frequencies_hz)} frequencies is one the generator makes"
         )
-    return levels, points
+    return steps
 
 
 def _row_writer(file: TextIO) -> Callable[[Row], None]:
@@ -182,20 +224,22 @@ def _run_record(
     sensor_name: str,
     siggen_name: str,
     meter_name: str,
-    levels_dBm: list[float],
+    asked: Asked,
+    steps: Sequence[Step],
     reference_dBm: float,
     notes: str,
 ) -> dict[str, object]:
     """A run's settings, for the file beside its readings, and the revision
-    that took it.  `levels_dBm` are those the run sets, not every level of
-    the sensor file."""
+    that took it."""
     record: dict[str, object] = {
         provenance.NAME: provenance.revision(),
         "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "sensor": sensor_name,
         "generator": siggen_name,
         "meter": meter_name,
-        "levels_dBm": levels_dBm,
+        "levels_dBm": [step.level_dBm for step in steps],
+        "asked_levels_dBm": asked.levels_dBm,
+        "asked_frequencies_hz": asked.frequencies_hz,
         "reference_dBm": reference_dBm,
     }
     if (expected := expected_reference_dBm(sensor_info)) is not None:
@@ -206,28 +250,31 @@ def _run_record(
     return record
 
 
-def _measure_levels(
+def _measure_steps(
     siggen: SignalGenerator,
     pm: PowerMeter,
-    levels_dBm: list[float],
-    points: list[CalPoint],
+    sensor_info: SensorInfo,
+    steps: Sequence[Step],
     keep: Callable[[Row], None],
 ) -> None:
-    """At each level, zero the meter with the output off, set the first
-    point's frequency and then the level, which on a generator whose level
-    turns the output on (hp_8662a) is the output on, then turn the output
-    on and read each point; `keep` takes each reading's row as it is
-    made."""
-    for power_level_dBm in levels_dBm:
+    """At each step, by rising level, zero the meter with the output off,
+    set the first frequency and then the level, then turn the output on and
+    read each frequency; `keep` takes each reading's row as it is made.
+
+    The level comes last since on a generator whose level turns the output
+    on (hp_8662a) it is the output on, and since the first frequency is then
+    set at the level before, or the preset's: the lower, so within what is
+    specified there if the step's is."""
+    for power_level_dBm, frequencies_hz in steps:
         siggen.set_output(False)
         print("zeroing....")
         pm.zero_meter()
-        siggen.set_frequency(points[0].hz)
+        siggen.set_frequency(frequencies_hz[0])
         siggen.set_power(power_level_dBm)
         siggen.set_output(True)
 
-        for point in points:
-            hz, cf = point.hz, point.cf_percent
+        for hz in frequencies_hz:
+            cf = sensor_info.cf_at(hz)
             print(f"frequency set to {hz} Hz")
             siggen.set_frequency(hz)
             time.sleep(SETTLE_S)
@@ -257,9 +304,15 @@ def run(
     notes: str,
     out_dir: Path,
     *,
+    levels_dBm: Sequence[float] | None = None,
+    frequencies_hz: Sequence[float] | None = None,
     meter: str = power_meters.DEFAULT_METER,
     settings: Config,
 ) -> int:
+    """A run at the levels and frequencies given, by default the sensor
+    file's and its label's.  Raises ValueError, before anything is opened,
+    as `_asked()` and `_plan()` do."""
+    asked = _asked(sensor_info, levels_dBm, frequencies_hz)
     yyyymmdd = datetime.datetime.now().astimezone().strftime("%Y%m%d")
     stem = f"sensor_{sensor_info.model}_SN{sensor_info.serial}_{siggy_name}_{yyyymmdd}"
     # Not with_suffix(): a dot in the stem would be taken for one.
@@ -267,7 +320,7 @@ def run(
     if there := [str(path) for path in (toml_path, csv_path) if path.exists()]:
         raise FileExistsError(f"not written over: {', '.join(there)}")
     siggy = generator(siggy_name, settings)
-    levels_dBm, points = _plan(sensor_info, siggy)
+    steps = _plan(asked, siggy)
     resource = settings.resource(power_meters.SECTIONS[meter])
 
     with siggy as siggen:
@@ -283,7 +336,8 @@ def run(
                     sensor_name,
                     siggy_name,
                     meter,
-                    levels_dBm,
+                    asked,
+                    steps,
                     reference_dBm,
                     notes,
                 )
@@ -291,8 +345,8 @@ def run(
                     file.write(toml_text(record))
                 with csv_path.open("x", newline="") as file:
                     try:
-                        _measure_levels(
-                            siggen, pm, levels_dBm, points, _row_writer(file)
+                        _measure_steps(
+                            siggen, pm, sensor_info, steps, _row_writer(file)
                         )
                     finally:
                         print(f"the readings taken are in {file.name}, by its .toml")
@@ -304,7 +358,9 @@ def run(
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=__doc__,
+        epilog=SI_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument(
         "--sensor",
@@ -313,6 +369,19 @@ def main(argv: list[str] | None = None) -> int:
         help="the sensor's file, in rf_sensors/sensors/",
     )
     p.add_argument("--siggen", choices=GENERATORS, required=True, help="the generator")
+    p.add_argument(
+        "--levels",
+        type=numbers,
+        metavar="DBM,...",
+        help="the levels to set (default: the sensor file's)",
+    )
+    p.add_argument(
+        "--frequencies",
+        type=si_numbers,
+        metavar="HZ,...",
+        help="the frequencies to measure at, within the label's (default: the"
+        " label's points)",
+    )
     power_meters.add_meter_model_argument(p)
     cli.add_config_argument(p)
     p.add_argument(
@@ -326,10 +395,10 @@ def main(argv: list[str] | None = None) -> int:
         default=RF_SENSORS / "runs",
         help="where the run's files go (default: rf_sensors/runs)",
     )
-    args = p.parse_args(argv)
+    args = p.parse_args(arguments(argv))
     sensor_info = load_sensor(args.sensor)
     try:
-        _check_levels(sensor_info)
+        _asked(sensor_info, args.levels, args.frequencies)
     except ValueError as error:
         p.error(f"{args.sensor}: {error}")
     return run(
@@ -338,6 +407,8 @@ def main(argv: list[str] | None = None) -> int:
         args.siggen,
         args.notes,
         args.out_dir,
+        levels_dBm=args.levels,
+        frequencies_hz=args.frequencies,
         meter=args.meter_model,
         settings=Config.load(args.config),
     )

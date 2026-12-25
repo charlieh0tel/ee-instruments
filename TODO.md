@@ -98,6 +98,9 @@ hardware)
   on 2025-05-13, up to 0.40 dB, and within 0.02 dB at 0 and 10 dBm
   (means): it would fit a zero that drifted some 9 uW, which was not
   measured.
+- cal_rf_sensor: more generators.  hp_33120a and keysight_33500b: their
+  level into 50 ohm, and their lowest frequency against the sensor's.  The
+  tracking generators of the 8560E and the SSA3000X Plus.
 - siglent_ssa3000x: the vector network analyzer, distance to fault, modulation analysis, the real-time and EMI modes,
   limit lines, the measurements of the guide's 4.9 (channel power and
   the like), and the analyzer's noise for `danl` and `phase_noise`
@@ -132,6 +135,8 @@ hardware)
   reference guide prints.
 - hp_8662a: that an 8663A's answer to MS has the manual's form,
   "SS,HHH,M" (`status()`).
+- cal_rf_sensor: `--levels` and `--frequencies`, and 10 dBm on the SMB100A
+  where it is specified for it, the 8482A on it.
 - hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
   averaging, resolution and preset.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the

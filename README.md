@@ -1086,7 +1086,12 @@ With normalization on, `peak`, `marker` and `trace` give dB.
 - **cal_rf_sensor** -- calibrates a sensor on a power meter
   (`--meter-model`: `hp436a`, the default, or `hpe4418b`) against a
   generator, and writes the readings (CSV) and the run's settings (TOML)
-  to `rf_sensors/runs/`, named by the sensor, generator and day; it
+  to `rf_sensors/runs/`, named by the sensor, generator and day.  It
+  measures at the sensor file's levels and label's points, or at
+  `--levels DBM,...` and `--frequencies HZ,...` (within the label's; between
+  its points the cal factor is linear); what the generator cannot make is
+  printed and left out, a level above the one it is specified for at a
+  frequency at that frequency only, and the TOML has what was asked.  It
   refuses to run if either file is there, a level is outside the
   sensor's range, or POWER REF less the sensor's `reference_pad_dB` is
   above its `max_dBm`.  Set the 436A's CAL ADJ first, as the sensor's
@@ -1094,7 +1099,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   label's REF CF.  The meter reads at a cal factor of 100%, as for
   measure_power.
   Not run on a 436A or an 8663A since their drivers moved to pyvisa:
-  `uv run cal_rf_sensor --sensor rf_sensors/sensors/<file>.toml --siggen NAME`
+  `uv run cal_rf_sensor --sensor rf_sensors/sensors/<file>.toml --siggen NAME`,
+  or with `--levels -20,-10,0,10 --frequencies 100k,1M,50M,4.2G`
 - **hp_e4418b** -- an HP E4418B power meter with an 8480 series sensor
   (`--resource RESOURCE`, by default the settings'): `identify`, `errors`,
   `status` (what the meter flags, its settings and what it corrects its

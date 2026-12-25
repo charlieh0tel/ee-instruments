@@ -3,6 +3,7 @@ import dataclasses
 import datetime
 import time
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import ClassVar, Self
 
@@ -16,9 +17,11 @@ from fake_signal_generator import FakeGenerator
 from ee_instruments import cal_rf_sensor, csv_comments, hp_436a
 from ee_instruments.cal_rf_sensor import (
     COLUMNS,
-    _check_levels,
-    _measure_levels,
+    Asked,
+    Step,
+    _asked,
     _measure_point,
+    _measure_steps,
     _plan,
     _row_writer,
     _run_record,
@@ -33,6 +36,7 @@ from ee_instruments.hp_436a import (
 )
 from ee_instruments.power_meter import NoReading
 from ee_instruments.rf_sensor import CalPoint, SensorInfo, load_sensor, toml_text
+from ee_instruments.rs_smb100a import RhodeSchwarzSMB100A
 
 SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"
 
@@ -47,13 +51,16 @@ def test_a_run_record_is_toml() -> None:
         "8484A_SN2237A11252",
         "rssmb100a",
         "hp436a",
-        [-55.0, -45.0],
+        Asked([-55.0, -45.0, -20.0], [50e6, 1e9]),
+        [Step(-55.0, [50e6, 1e9]), Step(-45.0, [1e9])],
         -30.15,
         'a "note"',
     )
     parsed = tomllib.loads(toml_text(record))
     assert parsed == record
     assert parsed["levels_dBm"] == [-55.0, -45.0]
+    assert parsed["asked_levels_dBm"] == [-55.0, -45.0, -20.0]
+    assert parsed["asked_frequencies_hz"] == [50e6, 1e9]
     assert parsed["revision"] == "abc1234"
     assert parsed["expected_reference_dBm"] == pytest.approx(-30.132, abs=1e-3)
     assert parsed["reference_pad_dB"] == 30
@@ -64,6 +71,7 @@ def test_main_runs_the_sensor_file(
 ) -> None:
     # The arguments of each run() call.
     calls: list[tuple[SensorInfo, str, str, str, Path, Config]] = []
+    asked: list[tuple[Sequence[float] | None, Sequence[float] | None]] = []
 
     def run(
         sensor: SensorInfo,
@@ -72,10 +80,13 @@ def test_main_runs_the_sensor_file(
         notes: str,
         out_dir: Path,
         *,
+        levels_dBm: Sequence[float] | None,
+        frequencies_hz: Sequence[float] | None,
         meter: str,
         settings: Config,
     ) -> int:
         assert meter == "hp436a"
+        asked.append((levels_dBm, frequencies_hz))
         calls.append((sensor, name, siggen, notes, out_dir, settings))
         return 0
 
@@ -94,6 +105,9 @@ def test_main_runs_the_sensor_file(
         "rssmb100a",
         "direct",
     )
+    lists = ["--levels", "-20,-10", "--frequencies", "100k,1.5G"]
+    assert cal_rf_sensor.main([*argv, *lists, "--config", str(config_path)]) == 0
+    assert asked == [(None, None), ((-20.0, -10.0), (100e3, 1.5e9))]
 
 
 @pytest.mark.parametrize(
@@ -170,15 +184,37 @@ def a_sensor(**changes: object) -> SensorInfo:
 @pytest.mark.parametrize("levels", [[0.0, 20.5], [-30.1], [float("nan")]])
 def test_a_level_outside_the_sensors_range_is_refused(levels: list[float]) -> None:
     with pytest.raises(ValueError, match="outside the sensor's -30 to 20 dBm"):
-        _check_levels(a_sensor(levels_dBm=levels))
-    _check_levels(a_sensor(levels_dBm=[-30.0, 20.0]))
+        _asked(a_sensor(levels_dBm=levels), None, None)
+    with pytest.raises(ValueError, match="outside the sensor's -30 to 20 dBm"):
+        _asked(a_sensor(), levels, None)
+    assert _asked(a_sensor(), [-30.0, 20.0], None).levels_dBm == [-30.0, 20.0]
+
+
+@pytest.mark.parametrize("hz", [49e6, 1.1e9, float("nan")])
+def test_a_frequency_outside_the_label_is_refused(hz: float) -> None:
+    with pytest.raises(ValueError, match="outside the label's 50 to 1000 MHz"):
+        _asked(a_sensor(), None, [100e6, hz])
+
+
+def test_what_is_asked_is_by_default_the_sensor_files() -> None:
+    assert _asked(a_sensor(), None, None) == ([-20.0, 0.0], [50e6, 1e9])
+
+
+def test_what_is_asked_rises_once_each() -> None:
+    asked = _asked(a_sensor(), [0.0, -10.0, 0.0], [1e9, 525e6, 1e9])
+    assert asked == ([-10.0, 0.0], [525e6, 1e9])
 
 
 def test_power_ref_above_the_sensors_maximum_is_refused() -> None:
     low = {"min_dBm": -65.0, "max_dBm": -20.0, "levels_dBm": [-25.0]}
     with pytest.raises(ValueError, match="POWER REF through 0 dB, 0 dBm, is above"):
-        _check_levels(a_sensor(**low))
-    _check_levels(a_sensor(**low, reference_pad_dB=30.0))
+        _asked(a_sensor(**low), None, None)
+    _asked(a_sensor(**low, reference_pad_dB=30.0), None, None)
+
+
+def plan(sensor: SensorInfo, generator: FakeGenerator) -> list[Step]:
+    """The steps of a run at the sensor file's levels and points."""
+    return _plan(_asked(sensor, None, None), generator)
 
 
 def test_main_refuses_such_a_level_before_anything_is_opened(
@@ -196,6 +232,31 @@ def test_main_refuses_such_a_level_before_anything_is_opened(
     assert "[25.0] dBm are outside the sensor's" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("option", "message"),
+    [
+        ("--levels=-20,21", "[21.0] dBm are outside the sensor's"),
+        ("--frequencies=50M,2G", "2000 MHz is outside the label's"),
+        ("--frequencies=50MHz", "at most one SI prefix"),
+        ("--levels=0,", "argument --levels: invalid numbers value: '0,'"),
+    ],
+)
+def test_main_refuses_what_it_is_asked_before_anything_is_opened(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    option: str,
+    message: str,
+) -> None:
+    def run(*args: object) -> int:
+        raise AssertionError("run() was called")
+
+    monkeypatch.setattr(cal_rf_sensor, "run", run)
+    monkeypatch.setattr(cal_rf_sensor, "load_sensor", lambda path: a_sensor())
+    with pytest.raises(SystemExit):
+        cal_rf_sensor.main(["--sensor", "s.toml", "--siggen", "rssmb100a", option])
+    assert message in " ".join(capsys.readouterr().err.split())
+
+
 def test_a_plan_leaves_out_what_the_generator_cannot_make_and_sends_nothing(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -204,19 +265,14 @@ def test_a_plan_leaves_out_what_the_generator_cannot_make_and_sends_nothing(
         levels_dBm=[-20.0, 15.0],
         cal_points=[CalPoint(50e6, 100.0, 0.01), CalPoint(18e9, 90.0, 0.1)],
     )
-    levels, points = _plan(sensor, generator)
-    assert levels == [-20.0]
-    assert [point.hz for point in points] == [50e6]
+    assert plan(sensor, generator) == [Step(-20.0, [50e6])]
     assert generator.calls == []
     out = capsys.readouterr().out
     assert (
-        "15.0 dBm is not a level the generator makes:"
+        "left out: 15.0 dBm, which the generator does not make:"
         " power 15.0 dBm not from -100.0 to 10.0" in out
     )
     assert "18000000000.0 Hz is out of the generator's range" in out
-    with pytest.raises(ValueError, match="outside the sensor's"):
-        _plan(a_sensor(levels_dBm=[21.0]), generator)
-    assert generator.calls == []
 
 
 class LowTopGenerator(FakeGenerator):
@@ -227,17 +283,65 @@ class LowTopGenerator(FakeGenerator):
         return 0.0 if frequency_hz > 500e6 else super().max_power_dBm(frequency_hz)
 
 
-def test_a_plan_leaves_out_a_level_above_the_specified_maximum_at_a_point(
+def test_a_plan_leaves_out_a_level_above_the_specified_maximum_at_that_point_only(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    levels, points = _plan(a_sensor(levels_dBm=[-20.0, 5.0]), LowTopGenerator())
-    assert levels == [-20.0]
-    assert len(points) == 2
-    assert (
-        "5.0 dBm is not a level the generator makes:"
-        " power 5.0 dBm above the 0.0 dBm specified at 1000000000.0 Hz"
-        in capsys.readouterr().out
+    steps = plan(a_sensor(levels_dBm=[-20.0, 5.0]), LowTopGenerator())
+    assert steps == [Step(-20.0, [50e6, 1e9]), Step(5.0, [50e6])]
+    assert capsys.readouterr().out == (
+        "left out: 5.0 dBm at 1000000000.0 Hz:"
+        " power 5.0 dBm above the 0.0 dBm specified at 1000000000.0 Hz\n"
     )
+
+
+def test_the_smb100a_makes_10_dBm_where_it_is_specified_for_it() -> None:
+    sensor = load_sensor(SENSORS / "8482A_SN2652A12432.toml")
+    # Never opened: a plan sends nothing.
+    generator = RhodeSchwarzSMB100A.at("GPIB0::28::INSTR")
+    steps = _plan(_asked(sensor, None, None), generator)
+    assert [step.level_dBm for step in steps] == [-20.0, -10.0, 0.0, 10.0]
+    assert len(steps[2].frequencies_hz) == len(sensor.cal_points)
+    assert steps[3].frequencies_hz[0] == 30e6
+    assert len(steps[3].frequencies_hz) == 7
+
+
+class Watched(LowTopGenerator):
+    """Raises if what it is set to is ever above what it is specified for."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.frequency_hz, self.power_dBm = 1e9, -30.0
+
+    def _set_frequency(self, frequency_hz: float) -> None:
+        super()._set_frequency(frequency_hz)
+        self.frequency_hz = frequency_hz
+        self.check_power_at(power_dBm=self.power_dBm, frequency_hz=frequency_hz)
+
+    def _set_power(self, power_dBm: float) -> None:
+        super()._set_power(power_dBm)
+        self.power_dBm = power_dBm
+        self.check_power_at(power_dBm=power_dBm, frequency_hz=self.frequency_hz)
+
+
+def test_stepping_never_sets_a_level_above_the_specified_maximum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    generator, sensor = Watched(), a_sensor()
+    # As asked, the level falls: the steps rise all the same.
+    asked = _asked(sensor, [5.0, 0.0, -20.0], [1e9, 100e6, 50e6])
+    steps = _plan(asked, generator)
+    RunMeter.readings = [0.0] * 8
+    rows: list[dict[str, float]] = []
+    meter: HP436A = RunMeter(None, "")  # type: ignore[assignment]
+    _measure_steps(generator, meter, sensor, steps, rows.append)
+    assert [(row["power_level_dBm"], row["hz"]) for row in rows] == [
+        *((-20.0, hz) for hz in (50e6, 100e6, 1e9)),
+        *((0.0, hz) for hz in (50e6, 100e6, 1e9)),
+        *((5.0, hz) for hz in (50e6, 100e6)),
+    ]
+    # Between label points the cal factor is linear between theirs.
+    assert rows[1]["cf"] == pytest.approx(100 - 3 * 50 / 950)
 
 
 @pytest.mark.parametrize(
@@ -248,7 +352,7 @@ def test_a_plan_with_nothing_the_generator_can_make_is_refused(
     changes: dict[str, object],
 ) -> None:
     with pytest.raises(ValueError, match="nothing to measure"):
-        _plan(a_sensor(**changes), FakeGenerator())
+        plan(a_sensor(**changes), FakeGenerator())
 
 
 class NoReset(FakeGenerator):
@@ -286,7 +390,8 @@ def test_each_level_is_zeroed_with_the_output_off_then_read_at_each_point(
     RunMeter.readings = [-20.0, -20.2, 0.0, TimeoutError()]
     rows: list[dict[str, float]] = []
     meter: HP436A = RunMeter(None, "")  # type: ignore[assignment]
-    _measure_levels(generator, meter, sensor.levels_dBm, sensor.cal_points, rows.append)
+    steps = plan(sensor, generator)
+    _measure_steps(generator, meter, sensor, steps, rows.append)
     assert generator.calls == [
         ("output", False),
         ("frequency", 50e6),
@@ -406,7 +511,10 @@ def test_a_run_records_the_levels_it_sets_not_those_left_out(
     )
     (record_path,) = tmp_path.glob("*.toml")
     with record_path.open("rb") as file:
-        assert tomllib.load(file)["levels_dBm"] == [-20.0]
+        record = tomllib.load(file)
+    assert record["levels_dBm"] == [-20.0]
+    assert record["asked_levels_dBm"] == [-20.0, 15.0]
+    assert record["asked_frequencies_hz"] == [50e6, 1e9]
     assert [call[1] for call in generator.calls if call[0] == "power"] == [-20.0]
 
 
@@ -420,13 +528,12 @@ def test_a_plan_leaves_out_a_level_between_the_generators_steps(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     sensor = a_sensor(levels_dBm=[-20.0, -0.25, 0.3])
-    levels, _ = _plan(sensor, Stepped())
-    assert levels == [-20.0, 0.3]
+    assert [step.level_dBm for step in plan(sensor, Stepped())] == [-20.0, 0.3]
     assert (
-        "-0.25 dBm is not a level the generator makes:"
+        "left out: -0.25 dBm, which the generator does not make:"
         " power -0.25 dBm not a multiple of 0.1 dB" in capsys.readouterr().out
     )
-    assert _plan(sensor, FakeGenerator())[0] == [-20.0, -0.25, 0.3]
+    assert len(plan(sensor, FakeGenerator())) == 3
 
 
 class SteppedLowTop(LowTopGenerator):
@@ -435,7 +542,11 @@ class SteppedLowTop(LowTopGenerator):
 
 def test_a_plan_checks_the_steps_and_the_specified_maximum_together() -> None:
     sensor = a_sensor(levels_dBm=[-20.0, -0.25, 0.3, -0.3])
-    assert _plan(sensor, SteppedLowTop())[0] == [-20.0, -0.3]
+    assert plan(sensor, SteppedLowTop()) == [
+        Step(-20.0, [50e6, 1e9]),
+        Step(-0.3, [50e6, 1e9]),
+        Step(0.3, [50e6]),
+    ]
 
 
 def test_a_run_on_an_e4418b_switches_power_ref_itself_and_names_the_meter(
