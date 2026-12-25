@@ -1093,7 +1093,7 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   label says; calibrate an E4418B first, its reference cal factor the
   label's REF CF.  The meter reads at a cal factor of 100%, as for
   measure_power.
-  Not run since the 436A and 8662A drivers moved to pyvisa:
+  Not run on a 436A or an 8663A since their drivers moved to pyvisa:
   `uv run cal_rf_sensor --sensor rf_sensors/sensors/<file>.toml --siggen NAME`
 - **hp_e4418b** -- an HP E4418B power meter with an 8480 series sensor
   (`--resource RESOURCE`, by default the settings'): `identify`, `errors`,
