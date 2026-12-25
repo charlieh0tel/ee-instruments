@@ -408,4 +408,7 @@ def test_cli_prints_the_versions(
         "firmware: A1.07.00",
         "DSP: A.01.11",
         "gate array: A.01.03",
+        "options: none",
+        "processor board version: C",
+        "system version: 2",
     ]
