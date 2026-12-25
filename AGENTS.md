@@ -10,6 +10,7 @@
 - Use built-in tools for file operations.
 - Read code before modifying it.
 - Always list unresolved questions at end.
+- Anything large goes in `./work` (gitignored), not `/tmp`.
 - US English only, everywhere, except text quoted from another source.
 - Keep the docs (`README.md`, `docs/`, `skills/`, tool READMEs) up to
   date with code changes, in the same commit.
