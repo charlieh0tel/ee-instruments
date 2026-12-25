@@ -7,6 +7,8 @@ residual is the mean over levels of the reading, corrected by the sensor
 file's cal factor there, less the level set.  The cal factor comes from the
 sensor file as it is now, not the run's CSV, so a corrected label value
 reaches the check.
+A run on a generator with no file in rf_sensors/generators/ is left out, and
+named on stderr.
 A factory point is:
 
     suspect    if a run's residual exceeds the generator's level error plus the
@@ -232,11 +234,13 @@ def main(argv: list[str] | None = None) -> int:
     generators = {
         g.name: g for g in map(load_generator, sorted(args.generators.glob("*.toml")))
     }
-    residuals = [
-        r
-        for path in sorted(args.runs.glob("*.toml"))
-        for r in _run_residuals(path, sensors)
-    ]
+    residuals: list[Residual] = []
+    for path in sorted(args.runs.glob("*.toml")):
+        found = _run_residuals(path, sensors)
+        if missing := {r.generator for r in found} - set(generators):
+            print(f"left out {path}: no file of {missing.pop()}", file=sys.stderr)
+        else:
+            residuals += found
     checks_dir = args.sensors / CHECKS_DIRECTORY
     checks_dir.mkdir(exist_ok=True)
     for name, points in check(sensors, generators, residuals).items():

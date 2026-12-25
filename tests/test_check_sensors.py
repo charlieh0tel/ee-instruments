@@ -204,3 +204,22 @@ def test_a_run_with_levels_missing_at_a_frequency_is_checked_by_those_there(
     # 5 GHz has no verdict: it is no point of the label.
     checked = check(sensors, {"source": SOURCE}, found)["a"]
     assert [p["verdict"] for p in checked] == [TRUSTED, UNCHECKED, UNCHECKED]
+
+
+def test_a_run_on_a_generator_with_no_file_is_left_out_and_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sensors, runs = tmp_path / "sensors", tmp_path / "runs"
+    for directory in (sensors, runs):
+        directory.mkdir()
+    name = "8482A_SN2652A12432"
+    for path in (ROOT / "rf_sensors" / "sensors").glob(f"{name}.toml"):
+        (sensors / path.name).write_text(path.read_text())
+    (runs / "run.toml").write_text(f'sensor = "{name}"\ngenerator = "my-gen"\n')
+    (runs / "run.csv").write_text("hz,power_level_dBm,measured_dBm\n1e6,0,5\n")
+    argv = ["--sensors", str(sensors), "--runs", str(runs)]
+    assert check_sensors.main(argv) == 0
+    assert f"left out {runs / 'run.toml'}: no file of my-gen" in capsys.readouterr().err
+    checked = load_checks(sensors / "checks" / f"{name}.toml")
+    assert checked is not None
+    assert set(checked.values()) == {UNCHECKED}

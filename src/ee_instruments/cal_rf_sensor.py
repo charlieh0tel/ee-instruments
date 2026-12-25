@@ -1,7 +1,7 @@
 """Calibrate an RF power sensor on a power meter against a signal generator.
 
     cal_rf_sensor --sensor rf_sensors/sensors/<model>_SN<serial>.toml --siggen NAME
-        [--levels DBM,...] [--frequencies HZ,...] [--no-reference]
+        [--siggen-name NAME] [--levels DBM,...] [--frequencies HZ,...] [--no-reference]
         [--meter-model hp436a|hpe4418b] [--notes TEXT] [--config FILE]
 
 Measures at each of the levels and frequencies, both rising: the sensor
@@ -27,8 +27,16 @@ there (`SignalGenerator.max_power_dBm()`).  From one level to the next the
 frequency is set first, at the lower level, so that the generator is never
 set above the level specified at the frequency it is at.
 
+With --siggen manual the generator is set by hand, for one with no driver.
+--siggen-name NAME is its name, for the files.  The command asks for the
+output off before each zero, and at each point prints the frequency and the
+level to set and waits for Enter, or `s` to skip the point.  What the
+generator can make is not known, so nothing is left out.  The steps are of
+one level or of one frequency, whichever there are fewer of, which means
+fewer changes by hand and fewer zeros.
+
 POWER REF is read first, the sensor on it, and recorded as `reference_dBm`.
-With --no-reference it is not, and nothing is asked: the meter is calibrated
+With --no-reference it is not, nor asked for: the meter is calibrated
 already and the sensor on the generator.  `reference_read` says which.
 
 The generator and the meter are at their resources in the site's settings
@@ -44,12 +52,13 @@ REF is turned on and off here, not by hand.
 import argparse
 import csv
 import datetime
+import re
 import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
-from typing import NamedTuple, TextIO
+from typing import NamedTuple, Protocol, TextIO
 
 from ee_instruments import cli, csv_comments, power_meters, provenance
 from ee_instruments.config import Config
@@ -69,8 +78,15 @@ from ee_instruments.rf_sensor import (
     toml_text,
 )
 from ee_instruments.signal_generator import SignalGenerator
-from ee_instruments.units import SI_EPILOG, arguments, numbers, si_numbers
+from ee_instruments.units import HZ_PER_MHZ, SI_EPILOG, arguments, numbers, si_numbers
 
+# The --siggen of a generator set by hand.
+MANUAL = "manual"
+# What a generator set by hand may be named: a part of a file's name, whose
+# parts underscores separate.
+SIGGEN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
+# What is typed at a point's prompt to read it, and to skip it.
+READ, SKIP = "", "s"
 # The columns of a run's CSV.
 COLUMNS = ("hz", "cf", "power_level_dBm", "measured_dBm", "corrected_measured_dBm")
 # How long the generator is given at a new frequency before a reading.
@@ -162,6 +178,19 @@ def _plan(asked: Asked, siggen: SignalGenerator) -> list[Step]:
             f" {len(asked.frequencies_hz)} frequencies is one the generator makes"
         )
     return steps
+
+
+def _plan_by_hand(asked: Asked) -> list[Step]:
+    """The steps of a run on a generator set by hand, all that is asked for:
+    one for each level or one for each frequency, whichever are fewer."""
+    if len(asked.levels_dBm) <= len(asked.frequencies_hz):
+        return [
+            [Point(hz, level) for hz in asked.frequencies_hz]
+            for level in asked.levels_dBm
+        ]
+    return [
+        [Point(hz, level) for level in asked.levels_dBm] for hz in asked.frequencies_hz
+    ]
 
 
 def _row_writer(file: TextIO) -> Callable[[Row], None]:
@@ -264,6 +293,45 @@ def _run_record(
     return record
 
 
+class _Source(Protocol):
+    """The generator of a run."""
+
+    def output_off(self) -> None: ...
+
+    def points(self, step: Step) -> Iterator[Point]:
+        """The points of a step, each once the generator is at it with its
+        output on; one may be left out."""
+        ...
+
+
+class _ByHand:
+    """A generator the operator sets, as asked."""
+
+    def output_off(self) -> None:
+        input("Generator's output off; press Enter to zero.")
+
+    def points(self, step: Step) -> Iterator[Point]:
+        for point in step:
+            where = f"{point.hz / HZ_PER_MHZ:.12g} MHz, {point.level_dBm:g} dBm"
+            prompt = f"Set {where}, output on; press Enter to read, {SKIP} to skip: "
+            while (answer := input(prompt).strip().lower()) not in (READ, SKIP):
+                print(f"not Enter or {SKIP}: {answer!r}")
+            if answer == SKIP:
+                print(f"skipped {where}: as told", file=sys.stderr)
+            else:
+                yield point
+
+
+@contextmanager
+def _by_hand() -> Iterator[_ByHand]:
+    """Asks for the output off after, whatever is raised within."""
+    print("Keep the generator's output off until told to turn it on.")
+    try:
+        yield _ByHand()
+    finally:
+        print("Turn the generator's output off.")
+
+
 class _Driven:
     """A generator set through its driver, each step at one level, rising
     from step to step."""
@@ -307,7 +375,7 @@ def _driven(siggen: SignalGenerator) -> Iterator[_Driven]:
 
 
 def _measure_steps(
-    source: _Driven,
+    source: _Source,
     pm: PowerMeter,
     sensor_info: SensorInfo,
     steps: Sequence[Step],
@@ -350,12 +418,14 @@ def run(
     *,
     levels_dBm: Sequence[float] | None = None,
     frequencies_hz: Sequence[float] | None = None,
+    by_hand: bool = False,
     read_reference: bool = True,
     meter: str = power_meters.DEFAULT_METER,
     settings: Config,
 ) -> int:
     """A run at the levels and frequencies given, by default the sensor
-    file's and its label's; without `read_reference`, POWER REF is not read
+    file's and its label's; `by_hand`, on a generator of any name that the
+    operator sets, and without `read_reference`, POWER REF is not read
     and nothing asked, the sensor on the generator already.  Raises
     ValueError, before anything is opened, as `_asked()` and `_plan()` do."""
     asked = _asked(sensor_info, levels_dBm, frequencies_hz)
@@ -366,12 +436,18 @@ def run(
     toml_path, csv_path = (out_dir / f"{stem}{suffix}" for suffix in (".toml", ".csv"))
     if there := [str(path) for path in (toml_path, csv_path) if path.exists()]:
         raise FileExistsError(f"not written over: {', '.join(there)}")
-    siggy = generator(siggy_name, settings)
-    steps = _plan(asked, siggy)
+    source_context: AbstractContextManager[_Source]
+    if by_hand:
+        steps = _plan_by_hand(asked)
+        source_context = _by_hand()
+    else:
+        siggy = generator(siggy_name, settings)
+        steps = _plan(asked, siggy)
+        source_context = _driven(siggy)
     resource = settings.resource(power_meters.SECTIONS[meter])
 
     with (
-        _driven(siggy) as source,
+        source_context as source,
         power_meters.power_meter(meter, resource) as pm,
         uncorrected(pm),
     ):
@@ -411,7 +487,18 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="the sensor's file, in rf_sensors/sensors/",
     )
-    p.add_argument("--siggen", choices=GENERATORS, required=True, help="the generator")
+    p.add_argument(
+        "--siggen",
+        choices=(*GENERATORS, MANUAL),
+        required=True,
+        help=f"the generator; {MANUAL}: one set by hand, as asked",
+    )
+    p.add_argument(
+        "--siggen-name",
+        metavar="NAME",
+        help=f"with --siggen {MANUAL}, the generator's name, for the run's files:"
+        " letters, digits and hyphens",
+    )
     p.add_argument(
         "--levels",
         type=numbers,
@@ -445,6 +532,11 @@ def main(argv: list[str] | None = None) -> int:
         help="where the run's files go (default: rf_sensors/runs)",
     )
     args = p.parse_args(arguments(argv))
+    by_hand = args.siggen == MANUAL
+    if by_hand != (args.siggen_name is not None):
+        p.error(f"--siggen {MANUAL} and --siggen-name go together")
+    if by_hand and not SIGGEN_NAME.fullmatch(args.siggen_name):
+        p.error(f"--siggen-name {args.siggen_name!r}: not letters, digits and hyphens")
     sensor_info = load_sensor(args.sensor)
     try:
         _asked(sensor_info, args.levels, args.frequencies)
@@ -453,11 +545,12 @@ def main(argv: list[str] | None = None) -> int:
     return run(
         sensor_info,
         args.sensor.stem,
-        args.siggen,
+        args.siggen_name if by_hand else args.siggen,
         args.notes,
         args.out_dir,
         levels_dBm=args.levels,
         frequencies_hz=args.frequencies,
+        by_hand=by_hand,
         read_reference=not args.no_reference,
         meter=args.meter_model,
         settings=Config.load(args.config),
