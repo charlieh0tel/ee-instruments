@@ -21,7 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeAlias
 
+from ee_instruments.cal_backups import CAL_BACKUPS
 from ee_instruments.cal_rf_sensor import NEAR_MINIMUM_DB
+from ee_instruments.correction_table import SavedTable
 from ee_instruments.rf_sensor import load_sensor
 
 HERE = Path(__file__).parent
@@ -53,6 +55,16 @@ E4418B_RUNS = {
     S8481H_13236: ("20261224", "20261224T183420"),
 }
 
+# The E4418B's standard tables, averages over many sensors of a model, as
+# read from the meter, and the sensors each is set beside.  It has none for
+# the 8481H or the 8484A: theirs is the nearest model's.
+AVERAGE_TABLE = "E4418B_SNGB40206828_20261225_table_HP{model}.json"
+AVERAGES = {
+    "8482A": (S8482A,),
+    "8481A": (S8481H_09730, S8481H_13236),
+    "8481D": (S8484A,),
+}
+
 # 8481H SN2703A13236 does not repeat between connections above this.
 SUSPECT_ABOVE_HZ = 13e9
 # The meters' difference is averaged below and above this, the 8482A's top.
@@ -76,6 +88,8 @@ class Sensor:
     min_dBm: float
     # By setup, and ZEROED_ONCE.
     errors: dict[str, Errors]
+    # The label's cal factors, %, by frequency in Hz.
+    label: dict[float, float]
 
     def is_near_minimum(self, level_dBm: float) -> bool:
         return level_dBm <= self.min_dBm + NEAR_MINIMUM_DB
@@ -114,7 +128,14 @@ def load(stem: str) -> Sensor:
             setup: _read_run(RUNS / f"sensor_{stem}_{run}.csv", info.cf_at)
             for setup, run in runs.items()
         },
+        label={point.hz: point.cf_percent for point in sorted(info.cal_points)},
     )
+
+
+def average(model: str) -> dict[float, float]:
+    """The average sensor's cal factors, %, by frequency in Hz."""
+    path = CAL_BACKUPS / AVERAGE_TABLE.format(model=model)
+    return dict(SavedTable.parse(path.read_text(encoding="ascii")).table.points)
 
 
 def differences(sensor: Sensor, setup: str, less: str) -> list[Difference]:
@@ -171,6 +192,10 @@ def _points(values: Iterable[Difference]) -> list[list[float]]:
 def _at_0_dBm(sensor: Sensor, setup: str) -> dict[float, float]:
     errors = sensor.errors[setup].items()
     return {hz: error for (level, hz), error in sorted(errors) if level == 0}
+
+
+def _cal_factors(points: dict[float, float]) -> list[list[float]]:
+    return [[_ghz(hz), percent] for hz, percent in points.items()]
 
 
 def _coverage(sensors: list[Sensor]) -> str:
@@ -259,6 +284,17 @@ def values(sensors: dict[str, Sensor]) -> dict[str, str]:
         ],
         "con": [[[_ghz(hz), round(e, 3)] for hz, e in c.items()] for c in connections],
         "dip": dip_text,
+        "avg": [
+            {
+                "n": model,
+                "p": _cal_factors(average(model)),
+                "s": [
+                    {"n": sensors[stem].name, "p": _cal_factors(sensors[stem].label)}
+                    for stem in stems
+                ],
+            }
+            for model, stems in AVERAGES.items()
+        ],
     }
 
     def mean_error(sensor: Sensor, setup: str, hz: float) -> str:
@@ -303,6 +339,35 @@ def values(sensors: dict[str, Sensor]) -> dict[str, str]:
     for stem, key in ((S8481H_09730, "09730"), (S8481H_13236, "13236")):
         once, zeroed = drifts[sensors[stem].name]
         result[f"once_{key}"], result[f"zeroed_{key}"] = f"{once:.2f}", f"{zeroed:.2f}"
+    average_8482a, label_8482a = average("8482A"), sensors[S8482A].label
+    if average_8482a.keys() != label_8482a.keys():
+        raise ValueError("the average 8482A's frequencies are not the label's")
+    # What a reading corrected by the average table is over one by the label.
+    shift = {
+        hz: 10 * math.log10(label_8482a[hz] / percent)
+        for hz, percent in average_8482a.items()
+    }
+    largest_low = max(
+        abs(label_8482a[hz] - average_8482a[hz]) for hz in shift if hz <= 1e9
+    )
+    result["average_low_points"] = f"{largest_low:.1f}"
+    # The other sensors have no point at 4.2 GHz.
+    for whole_ghz in (3, 4):
+        result[f"others_{whole_ghz}"] = _range(
+            float(mean_error(s, SMB_E4418B, whole_ghz * 1e9).replace(MINUS, "-"))
+            for s in ordered
+            if s is not sensors[S8482A]
+        )
+    for ghz, key in ((3, "3"), (4.2, "4")):
+        hz = ghz * 1e9
+        result[f"average_{key}"] = f"{average_8482a[hz]:g}"
+        result[f"label_{key}"] = f"{label_8482a[hz]:g}"
+        result[f"shift_{key}"] = _signed(shift[hz])
+        error = mean_error(sensors[S8482A], SMB_E4418B, hz)
+        result[f"label_error_{key}"] = error
+        result[f"average_error_{key}"] = _signed(
+            float(error.replace(MINUS, "-")) + shift[hz]
+        )
     for ghz in (15, 17, 18):
         for i, connection in enumerate(connections[:3], start=1):
             result[f"con{i}_{ghz}"] = _signed(connection[ghz * 1e9])
