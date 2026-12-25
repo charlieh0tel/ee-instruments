@@ -987,10 +987,14 @@ def _save_held(
 
 
 def _replace_table(meter: HPE4418B, table: CorrectionTable, out_dir: Path) -> None:
-    """Write a table, what the meter's held saved to a file first."""
+    """Write a table, what the meter's held saved to a file first; one that
+    holds the same is left alone."""
+    held = meter.read_table(table.name)
+    if held == table:
+        print(f"{table.name}: the same; left alone")
+        return
     # Refused before the save too, which else leaves a file for nothing.
     check_table(table)
-    held = meter.read_table(table.name)
     if held is not None and _kind(held) != _kind(table):
         raise ValueError(f"{table.name} is {_kind(held)}, not {_kind(table)}")
     _save_held(meter, table.name, held, out_dir)
@@ -1119,9 +1123,6 @@ def _restore_tables(meter: HPE4418B, args: argparse.Namespace) -> None:
             raise ValueError(f"{table.name} is {_kind(there)}, not {_kind(table)}")
     spares = _spare_tables(meter, changed, in_memory)
     for table in tables:
-        if table not in changed:
-            print(f"{table.name}: the same; left alone")
-            continue
         if spare := spares.get(table.name):
             meter.rename_table(spare, table.name)
             print(f"{spare} renamed {table.name}")
