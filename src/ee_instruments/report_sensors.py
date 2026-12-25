@@ -382,6 +382,11 @@ def _stated(run: Reported) -> list[str]:
         reference = f"POWER REF: {record['reference_dBm']:.3f} dBm"
         if "expected_reference_dBm" in record:
             reference += f", {record['expected_reference_dBm']:.3f} expected"
+    if "zeros" in record:
+        reference += "; zeros, by level: " + ", ".join(
+            f"{count} at {level:g} dBm"
+            for level, count in zip(record["levels_dBm"], record["zeros"], strict=True)
+        )
     notes = [f"Notes: {record['notes']}"] if record.get("notes") else []
     return [f"{run.letter}: {source}", label, reference, *notes]
 

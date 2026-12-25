@@ -27,6 +27,11 @@ there (`SignalGenerator.max_power_dBm()`).  From one level to the next the
 frequency is set first, at the lower level, so that the generator is never
 set above the level specified at the frequency it is at.
 
+The meter is zeroed, with the output off, before each level, and at a level
+`NEAR_MINIMUM_DB` or less above the sensor's minimum before each point.
+`zeros`, written to the .toml at the end, is how many zeros came before a
+point at each of `levels_dBm`.
+
 With --siggen manual the generator is set by hand, for one with no driver.
 --siggen-name NAME is its name, for the files.  The command asks for the
 output off before each zero, and at each point prints the frequency and the
@@ -55,6 +60,7 @@ import datetime
 import re
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
@@ -80,6 +86,11 @@ from ee_instruments.rf_sensor import (
 from ee_instruments.signal_generator import SignalGenerator
 from ee_instruments.units import HZ_PER_MHZ, SI_EPILOG, arguments, numbers, si_numbers
 
+# At a level this much or less above the sensor's minimum the meter is zeroed
+# before each point.  Zeroed once, an 8481H at -5 dBm, 5 dB above its minimum,
+# drifted by about 0.2 dB against 0 dBm over the level's 18 points
+# (docs/testing/hp_e4418b.md).
+NEAR_MINIMUM_DB = 10.0
 # The --siggen of a generator set by hand.
 MANUAL = "manual"
 # What a generator set by hand may be named: a part of a file's name, whose
@@ -259,6 +270,11 @@ def _measure_point(pm: PowerMeter, power_level_dBm: float, hz: float) -> float |
     return None
 
 
+def _step_levels(steps: Sequence[Step]) -> list[float]:
+    """The levels a run sets, rising."""
+    return sorted({point.level_dBm for step in steps for point in step})
+
+
 def _run_record(
     started: datetime.datetime,
     sensor_info: SensorInfo,
@@ -278,7 +294,7 @@ def _run_record(
         "sensor": sensor_name,
         "generator": siggen_name,
         "meter": meter_name,
-        "levels_dBm": sorted({point.level_dBm for step in steps for point in step}),
+        "levels_dBm": _step_levels(steps),
         "asked_levels_dBm": asked.levels_dBm,
         "asked_frequencies_hz": asked.frequencies_hz,
         "reference_read": reference_dBm is not None,
@@ -381,14 +397,20 @@ def _measure_steps(
     sensor_info: SensorInfo,
     steps: Sequence[Step],
     keep: Callable[[Row], None],
+    zeros: Counter[float],
 ) -> None:
     """At each step, zero the meter with the output off, then read each
-    point; `keep` takes each reading's row as it is made."""
+    point, at a level near the sensor's minimum after a zero of its own.
+    `keep` takes each reading's row as it is made, and `zeros` counts the
+    zeros by the level of the point after each."""
+    near_dBm = sensor_info.min_dBm + NEAR_MINIMUM_DB
     for step in steps:
-        source.output_off()
-        print("zeroing....")
-        pm.zero_meter()
         for point in step:
+            if point is step[0] or point.level_dBm <= near_dBm:
+                source.output_off()
+                print("zeroing....")
+                pm.zero_meter()
+                zeros[point.level_dBm] += 1
             if not source.set_point(point):
                 continue
             hz, power_level_dBm = point
@@ -470,10 +492,14 @@ def run(
         )
         with toml_path.open("x") as file:
             file.write(toml_text(record))
+        zeros: Counter[float] = Counter()
         with csv_path.open("x", newline="") as file:
             try:
-                _measure_steps(source, pm, sensor_info, steps, _row_writer(file))
+                _measure_steps(source, pm, sensor_info, steps, _row_writer(file), zeros)
             finally:
+                with toml_path.open("a") as record_file:
+                    counts = [zeros[level] for level in _step_levels(steps)]
+                    record_file.write(toml_text({"zeros": counts}))
                 print(f"the readings taken are in {file.name}, by its .toml")
 
     return 0

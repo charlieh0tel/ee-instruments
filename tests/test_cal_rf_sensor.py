@@ -3,6 +3,7 @@ import dataclasses
 import datetime
 import time
 import tomllib
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from typing import ClassVar, Self
@@ -17,10 +18,12 @@ from fake_signal_generator import FakeGenerator
 from ee_instruments import cal_rf_sensor, csv_comments, hp_436a
 from ee_instruments.cal_rf_sensor import (
     COLUMNS,
+    NEAR_MINIMUM_DB,
     Asked,
     Point,
     Step,
     _asked,
+    _ByHand,
     _Driven,
     _measure_point,
     _measure_steps,
@@ -181,7 +184,7 @@ def a_sensor(**changes: object) -> SensorInfo:
     sensor = SensorInfo(
         model="8482A",
         serial="1",
-        min_dBm=-30.0,
+        min_dBm=-40.0,
         max_dBm=20.0,
         cal_points=[CalPoint(50e6, 100.0, 0.01), CalPoint(1e9, 97.0, 0.02)],
         ref_cf_percent=100.0,
@@ -190,13 +193,13 @@ def a_sensor(**changes: object) -> SensorInfo:
     return dataclasses.replace(sensor, **changes)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("levels", [[0.0, 20.5], [-30.1], [float("nan")]])
+@pytest.mark.parametrize("levels", [[0.0, 20.5], [-40.1], [float("nan")]])
 def test_a_level_outside_the_sensors_range_is_refused(levels: list[float]) -> None:
-    with pytest.raises(ValueError, match="outside the sensor's -30 to 20 dBm"):
+    with pytest.raises(ValueError, match="outside the sensor's -40 to 20 dBm"):
         _asked(a_sensor(levels_dBm=levels), None, None)
-    with pytest.raises(ValueError, match="outside the sensor's -30 to 20 dBm"):
+    with pytest.raises(ValueError, match="outside the sensor's -40 to 20 dBm"):
         _asked(a_sensor(), levels, None)
-    assert _asked(a_sensor(), [-30.0, 20.0], None).levels_dBm == [-30.0, 20.0]
+    assert _asked(a_sensor(), [-40.0, 20.0], None).levels_dBm == [-40.0, 20.0]
 
 
 @pytest.mark.parametrize("hz", [49e6, 1.1e9, float("nan")])
@@ -347,7 +350,7 @@ def test_stepping_never_sets_a_level_above_the_specified_maximum(
     RunMeter.readings = [0.0] * 8
     rows: list[dict[str, float]] = []
     meter: HP436A = RunMeter(None, "")  # type: ignore[assignment]
-    _measure_steps(_Driven(generator), meter, sensor, steps, rows.append)
+    _measure_steps(_Driven(generator), meter, sensor, steps, rows.append, Counter())
     assert [(row["power_level_dBm"], row["hz"]) for row in rows] == [
         *((-20.0, hz) for hz in (50e6, 100e6, 1e9)),
         *((0.0, hz) for hz in (50e6, 100e6, 1e9)),
@@ -404,7 +407,7 @@ def test_each_level_is_zeroed_with_the_output_off_then_read_at_each_point(
     rows: list[dict[str, float]] = []
     meter: HP436A = RunMeter(None, "")  # type: ignore[assignment]
     steps = plan(sensor, generator)
-    _measure_steps(_Driven(generator), meter, sensor, steps, rows.append)
+    _measure_steps(_Driven(generator), meter, sensor, steps, rows.append, Counter())
     assert generator.calls == [
         ("output", False),
         ("frequency", 50e6),
@@ -450,6 +453,7 @@ def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
     with record_path.open("rb") as file:
         record = tomllib.load(file)
     assert record["reference_read"] is True
+    assert record["zeros"] == [1, 1]
     assert record["reference_dBm"] == 0.01
     assert record["sensor"] == "8482A_SN1"
     assert record["levels_dBm"] == [-20.0, 0.0]
@@ -761,3 +765,91 @@ def test_a_generator_by_hand_and_its_name_go_together(
     with pytest.raises(SystemExit):
         cal_rf_sensor.main(["--sensor", "sensor.toml", *argv])
     assert message in capsys.readouterr().err
+
+
+def measured(
+    monkeypatch: pytest.MonkeyPatch, generator: FakeGenerator, sensor: SensorInfo
+) -> Counter[float]:
+    """The zeros of a run at the sensor file's levels and points."""
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    steps = plan(sensor, generator)
+    points = sum(len(each) for each in steps)
+    RunMeter.readings = [0.0 for _ in range(points)]
+    rows: list[dict[str, float]] = []
+    zeros: Counter[float] = Counter()
+    meter = RunMeter(None, "")
+    _measure_steps(_Driven(generator), meter, sensor, steps, rows.append, zeros)
+    assert len(rows) == points
+    return zeros
+
+
+def test_near_the_sensors_minimum_it_zeroes_before_each_point(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    generator = FakeGenerator()
+    # The margin itself is near; a tenth above it is not.
+    level = a_sensor().min_dBm + NEAR_MINIMUM_DB
+    zeros = measured(monkeypatch, generator, a_sensor(levels_dBm=[level, level + 0.1]))
+    assert zeros == {level: 2, level + 0.1: 1}
+    # The output off, the next frequency set, and then the level.
+    assert generator.calls == [
+        ("output", False),
+        ("frequency", 50e6),
+        ("power", level),
+        ("output", True),
+        ("output", False),
+        ("frequency", 1e9),
+        ("power", level),
+        ("output", True),
+        ("output", False),
+        ("frequency", 50e6),
+        ("power", level + 0.1),
+        ("output", True),
+        ("frequency", 1e9),
+    ]
+
+
+def test_zeroing_within_a_level_never_sets_one_above_the_specified_maximum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sensor = a_sensor(min_dBm=0.0, levels_dBm=[0.0, 5.0])
+    assert measured(monkeypatch, Watched(), sensor) == {0.0: 2, 5.0: 1}
+
+
+@pytest.mark.parametrize(
+    ("name", "near"),
+    [
+        ("8481H_SN2703A09730", [-5.0, 0.0]),
+        ("8482A_SN2652A12432", [-20.0]),
+        ("8484A_SN2237A11252", [-55.0]),
+    ],
+)
+def test_the_sensors_levels_near_their_minimum(
+    monkeypatch: pytest.MonkeyPatch, name: str, near: list[float]
+) -> None:
+    sensor = load_sensor(SENSORS / f"{name}.toml")
+    zeros = measured(monkeypatch, FakeGenerator(), sensor)
+    assert [level for level, count in sorted(zeros.items()) if count > 1] == near
+
+
+def test_by_hand_the_output_is_asked_off_and_on_again_for_each_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prompts: list[str] = []
+
+    def prompted(prompt: str) -> str:
+        prompts.append(prompt.partition(";")[0])
+        return ""
+
+    monkeypatch.setattr("builtins.input", prompted)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    RunMeter.readings = [0.0, 0.0]
+    steps = [step(-35.0, [50e6, 1e9])]
+    meter = RunMeter(None, "")
+    _measure_steps(_ByHand(), meter, a_sensor(), steps, lambda row: None, Counter())
+    assert prompts == [
+        "Generator's output off",
+        "Set 50 MHz, -35 dBm, output on",
+        "Generator's output off",
+        "Set 1000 MHz, -35 dBm, output on",
+    ]

@@ -86,10 +86,6 @@ hardware)
   keysight_mso's setups and masks.
 - HP 34970A.
 - hp_e4418b: the channel and window limits, and the duty cycle.
-- cal_rf_sensor: whether to zero again within a level near the sensor's
-  minimum, where it zeroes once, at the level's start, and the zero drifts:
-  by about 0.2 dB over one level's run, 5 dB above an 8481H's minimum
-  (docs/testing/hp_e4418b.md).  Undecided.
 - cal_rf_sensor: more generators.  hp_33120a and keysight_33500b: their
   level into 50 ohm, and their lowest frequency against the sensor's.  The
   tracking generators of the 8560E and the SSA3000X Plus.
