@@ -7,7 +7,8 @@ followed at once by one of `SI_EXPONENTS`' letters.  Case matters, as in
 SI: `1m` is 0.001 and `1M` is 1e6.  No unit follows the prefix: `300MHz`
 and `10ms` are refused, since `m` alone could be milli or meters.  The
 value is `float`'s of the number with the prefix's exponent, so `1.5M` is
-exactly `1.5e6`.
+exactly `1.5e6`.  `si_numbers` takes a list of them, and `numbers` one of
+numbers without prefixes, separated by commas.
 
 `arguments` is what a command gives its parser: the command line, with
 a negative number joined to the option before it, `--start -10n` as
@@ -85,6 +86,17 @@ def si_number(text: str) -> float:
                 f" prefix after it ({' '.join(SI_EXPONENTS)}; case matters, no"
                 " space, no unit)"
             ) from None
+
+
+def numbers(text: str) -> tuple[float, ...]:
+    """Numbers separated by commas, as `-60,-50`."""
+    return tuple(float(number) for number in text.split(","))
+
+
+def si_numbers(text: str) -> tuple[float, ...]:
+    """Numbers separated by commas, as `10,1k`, each as `si_number`
+    takes."""
+    return tuple(si_number(number) for number in text.split(","))
 
 
 def arguments(argv: Sequence[str] | None = None) -> list[str]:
