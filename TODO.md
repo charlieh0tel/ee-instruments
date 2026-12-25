@@ -144,7 +144,9 @@ hardware)
   the 8482A on port 1, the 8560E's input on port 2.
 - hp_8560e: `measure-flatness`: how far the peak is read from the
   generator's frequency, at 2 MHz and at 2.89 GHz, against
-  `PEAK_OFFSET_HZ` (15 kHz).
+  `PEAK_OFFSET_HZ` (15 kHz); that the marker reads in steps of 1/60 dB at
+  1 dB a division, as firmware 971024 has it (level_to_trace_value, 0x32A2:
+  60 units a division), and that every peak is within the 10 dB shown.
 - hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
   averaging, resolution and preset.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
