@@ -501,24 +501,31 @@ def test_segments_refuses_a_trigger_before_opening_the_scope(
     assert "sample point 20 % not in 30..90 %" in capsys.readouterr().err
 
 
-def test_segments_takes_the_scope_by_resource_and_needs_it(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("given", "opened"),
+    [
+        ([], "TCPIP::settings-scope::5025::SOCKET"),
+        (["--resource", "TCPIP::scope::5025::SOCKET"], "TCPIP::scope::5025::SOCKET"),
+    ],
+)
+def test_segments_opens_the_scope_given_else_the_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, given: list[str], opened: str
 ) -> None:
-    given: list[str] = []
+    class Opened(Exception):
+        """Raised in place of opening the scope."""
 
-    def segments(args: argparse.Namespace) -> int:
-        given.append(args.resource)
-        return 0
+    def at(resource_name: str) -> None:
+        raise Opened(resource_name)
 
-    monkeypatch.setattr(canfd_trigger_check, "segments", segments)
-    argv = ["canfd_trigger_check", "segments", "1M", "2M"]
-    monkeypatch.setattr("sys.argv", [*argv, "--resource", "scope"])
-    assert canfd_trigger_check.main() == 0
-    assert given == ["scope"]
-    monkeypatch.setattr("sys.argv", argv)
-    with pytest.raises(SystemExit):
+    monkeypatch.setattr(KeysightMSO, "at", at)
+    config = tmp_path / "instruments.toml"
+    config.write_text(
+        '[keysight_mso]\nresource = "TCPIP::settings-scope::5025::SOCKET"\n'
+    )
+    argv = ["canfd_trigger_check", "segments", "1M", "2M", "--config", str(config)]
+    monkeypatch.setattr("sys.argv", [*argv, *given])
+    with pytest.raises(Opened, match=f"^{opened}$"):
         canfd_trigger_check.main()
-    assert "--resource" in capsys.readouterr().err
 
 
 # A capture's metadata, as segments() saves it.
