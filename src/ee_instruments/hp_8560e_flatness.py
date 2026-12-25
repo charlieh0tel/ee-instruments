@@ -22,19 +22,21 @@ word plus `round(slope * e / 1000)` (Python's `round()`, half to even),
 clamped to 0 to 4095 (`corrected_dac()`, which logs a clamp).
 
 `measure()`: a signal generator into a power splitter, one arm to a power
-sensor on a power meter, the other to the analyzer's input.  It checks the
-generator, the level against it and the sensor's maximum, and the sweeps
-first, and has the meter not correct its readings, or refuses it if it
-cannot (`meter_correction.uncorrected()`); presets the analyzer and the
-generator, whose output the preset turns off; zeroes the meter; turns the
-output on at the generator's level; then at each frequency sets the
-generator, waits `SETTLE_S`, sweeps `SPAN_HZ` about it with 10 dB of
-attenuation, a `RESOLUTION_BANDWIDTH_HZ` resolution bandwidth, the log
-display at `DIVISION_DB` dB a division and the reference level given, reads
-the peak marker, then the meter (settled, its cal factor at 100%).  It
-raises if the peak is above the reference level or not above the bottom of
-the display, `DIVISION_DB * DIVISIONS` dB below it.
-REF LVL CAL is not touched.  The generator's output is turned off after.
+sensor on a power meter, the other to the analyzer's input. First it checks
+the generator, the level against it and the sensor's maximum, the sweeps, and
+that no more than the reference level can reach the analyzer's input
+(`check_input()`: the splitter is passive, so its arms carry no more between
+them than the generator gives), and has the meter not correct its readings, or
+refuses it if it cannot (`meter_correction.uncorrected()`); presets the
+analyzer and the generator, whose output the preset turns off; zeroes the
+meter; turns the output on at the generator's level; then at each frequency
+sets the generator, waits `SETTLE_S`, sweeps `SPAN_HZ` about it with 10 dB of
+attenuation, a `RESOLUTION_BANDWIDTH_HZ` resolution bandwidth, the log display
+at `DIVISION_DB` dB a division and the reference level given, reads the peak
+marker, then the meter (settled, its cal factor at 100%). It raises if the
+peak is above the reference level or not above the bottom of the display,
+`DIVISION_DB * DIVISIONS` dB below it. REF LVL CAL is not touched. The
+generator's output is turned off after.
 
 `reduce()` corrects each meter reading by the sensor's cal factor at the
 frequency (`cal_factor()`: linear between the label's points; outside them
@@ -86,6 +88,7 @@ import contextlib
 import csv
 import io
 import logging
+import math
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
@@ -510,18 +513,55 @@ def verify(old: bytes, new: bytes) -> None:
         )
 
 
+def most_at_input_dBm(*, power_dBm: float, ratio_dB: float) -> float:
+    """The most that can reach the analyzer's input, the generator at a
+    level into a passive splitter of an arm ratio (`splitter_dB()`): the
+    two arms carry no more between them than the generator gives."""
+    return power_dBm - 10 * math.log10(1 + 10 ** (-ratio_dB / 10))
+
+
+def check_input(
+    *,
+    splitter: Sequence[tuple[float, float]],
+    power_dBm: float,
+    reference_level_dBm: float,
+) -> None:
+    """Raises ValueError unless what can reach the analyzer's input
+    (`most_at_input_dBm()`) is at most the reference level at each of
+    FREQUENCIES_HZ, or for a frequency outside the splitter's table.
+    Nothing is sent."""
+    most = [
+        (most_at_input_dBm(power_dBm=power_dBm, ratio_dB=splitter_dB(splitter, f)), f)
+        for f in FREQUENCIES_HZ
+    ]
+    if over := [each for each in most if not each[0] <= reference_level_dBm]:
+        most_dBm, frequency_hz = max(over)
+        raise ValueError(
+            f"{frequency_hz:g} Hz: the generator at {power_dBm:g} dBm can put"
+            f" {most_dBm:.2f} dBm at the analyzer's input, above the reference"
+            f" level, {reference_level_dBm:g} dBm"
+        )
+
+
 def check(
     analyzer: SpectrumAnalyzer,
     generator: SignalGenerator,
     *,
     sensor: SensorInfo,
+    splitter: Sequence[tuple[float, float]],
     power_dBm: float,
     reference_level_dBm: float,
 ) -> None:
     """Raises ValueError for a frequency or a level the generator cannot
     make, a level above the sensor's maximum (the splitter's loss is not
-    counted), or a sweep the analyzer cannot.  Nothing is sent."""
+    counted), a level `check_input()` refuses, or a sweep the analyzer
+    cannot.  Nothing is sent."""
     check_generator(generator, sensor=sensor, power_dBm=power_dBm)
+    check_input(
+        splitter=splitter,
+        power_dBm=power_dBm,
+        reference_level_dBm=reference_level_dBm,
+    )
     for frequency_hz in FREQUENCIES_HZ:
         analyzer.check_sweep(
             sweep(frequency_hz=frequency_hz, reference_level_dBm=reference_level_dBm)
@@ -593,6 +633,7 @@ def measure(
     meter: PowerMeter,
     *,
     sensor: SensorInfo,
+    splitter: Sequence[tuple[float, float]],
     power_dBm: float = POWER_DBM,
     reference_level_dBm: float = REFERENCE_LEVEL_DBM,
     report: Callable[[Reading], None] | None = None,
@@ -610,6 +651,7 @@ def measure(
         analyzer,
         generator,
         sensor=sensor,
+        splitter=splitter,
         power_dBm=power_dBm,
         reference_level_dBm=reference_level_dBm,
     )

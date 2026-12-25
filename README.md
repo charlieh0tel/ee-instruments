@@ -965,8 +965,11 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     measure_power, through a power
     splitter (`--splitter DB` or `--splitter-table FILE`, the analyzer
     arm less the meter arm) with the display at 1 dB a division, so the
-    level at the input has to be within 10 dB below `--reference-level`,
-    and writes the memory read, the readings, a
+    level at the input has to be within 10 dB below `--reference-level`.
+    The splitter being passive, `--power` and the splitter's ratio bound
+    the level at the input: a bound above `--reference-level` is refused
+    before anything is sent (0 dBm and a ratio of -10 dB: -10.41 dBm).  It
+    writes the memory read, the readings, a
     table, a new 8 KiB image with the flatness entries corrected for
     each error less the error at 300 MHz (whose entry stays), and its
     diff.  An error is the level at the input less the analyzer's

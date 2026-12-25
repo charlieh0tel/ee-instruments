@@ -12,8 +12,6 @@ state, as the code reads
 
 - firmware_update: ready and verified are substring tests
   (`firmware_update.py:215`, 232).  Needs the instrument's exact answers.
-- hp_8560e_flatness `measure()`: the peak is checked against the
-  reference level only after RF is on (537).
 - hp_8560e: `take_sweep()` (1272) handles only `TimeoutError`.
 
 ### 2. Safety: the same, if the instrument does what is feared (needs

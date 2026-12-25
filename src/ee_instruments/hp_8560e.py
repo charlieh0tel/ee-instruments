@@ -2944,6 +2944,7 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
         analyzer,
         args.generator,
         sensor=args.sensor_info,
+        splitter=args.ratios,
         power_dBm=args.power,
         reference_level_dBm=args.reference_level,
     )
@@ -2967,6 +2968,7 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
             generator,
             meter,
             sensor=args.sensor_info,
+            splitter=args.ratios,
             power_dBm=args.power,
             reference_level_dBm=args.reference_level,
             report=_print_reading,
@@ -3578,7 +3580,9 @@ def main(argv: list[str] | None = None) -> int:
         default=hp_8560e_flatness.REFERENCE_LEVEL_DBM,
         metavar="DBM",
         help="above the level at the input, by less than"
-        f" {hp_8560e_flatness.DIVISION_DB * hp_8560e_flatness.DIVISIONS} dB"
+        f" {hp_8560e_flatness.DIVISION_DB * hp_8560e_flatness.DIVISIONS} dB, and"
+        " at least the most the generator's level can put there through the"
+        " splitter, or it is refused"
         " (default %(default)g)",
     )
     _flatness_arguments(verb)

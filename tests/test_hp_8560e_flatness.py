@@ -45,6 +45,7 @@ from ee_instruments.hp_8560e_flatness import (
     flatness_image,
     measure,
     measure_arm,
+    most_at_input_dBm,
     off,
     parse_arm,
     parse_readings,
@@ -123,6 +124,8 @@ def a_sensor(*points: tuple[float, float]) -> SensorInfo:
 
 
 FLAT_SENSOR = a_sensor((100, 100.0), (3000, 100.0))
+# A splitter whose arms are the same.
+EVEN = [(0.0, 0.0)]
 
 
 def readings(
@@ -616,7 +619,12 @@ def test_measure_sweeps_each_frequency_and_reads_the_meter(
     monkeypatch.setattr(generator, "set_power", power)
     reported: list[Reading] = []
     measured = measure(
-        analyzer, generator, Meter(), sensor=FLAT_SENSOR, report=reported.append
+        analyzer,
+        generator,
+        Meter(),
+        sensor=FLAT_SENSOR,
+        splitter=EVEN,
+        report=reported.append,
     )
     (sent,) = sent_by_level
     assert "AT 10DB;" in sent[sent.index("IP;") :]
@@ -657,7 +665,7 @@ def test_measure_refuses_a_generator_short_of_the_frequencies() -> None:
     sent = len(resource.written)
     generator = ShortGenerator()
     with pytest.raises(ValueError, match="2560 MHz, not 2575, 2610"):
-        measure(analyzer, generator, Meter(), sensor=FLAT_SENSOR)
+        measure(analyzer, generator, Meter(), sensor=FLAT_SENSOR, splitter=EVEN)
     assert len(resource.written) == sent
     assert generator.calls == []
 
@@ -669,9 +677,16 @@ def test_measure_refuses_a_level_above_the_sensor_s_maximum() -> None:
     generator = Generator()
     sensor = dataclasses.replace(FLAT_SENSOR, max_dBm=-20.0)
     with pytest.raises(ValueError, match="-4 dBm, is above the sensor's maximum, -20"):
-        measure(analyzer, generator, Meter(), sensor=sensor)
+        measure(analyzer, generator, Meter(), sensor=sensor, splitter=EVEN)
     with pytest.raises(ValueError, match="nan dBm, is above"):
-        measure(analyzer, generator, Meter(), sensor=sensor, power_dBm=float("nan"))
+        measure(
+            analyzer,
+            generator,
+            Meter(),
+            sensor=sensor,
+            splitter=EVEN,
+            power_dBm=float("nan"),
+        )
     assert len(resource.written) == sent
     assert generator.calls == []
 
@@ -689,9 +704,57 @@ def test_measure_refuses_a_peak_above_the_reference_level(
             generator,
             Meter(),
             sensor=FLAT_SENSOR,
+            splitter=EVEN,
+            power_dBm=-20.0,
             reference_level_dBm=-12.0,
         )
     assert generator.calls[-1] == ("output", False)
+
+
+@pytest.mark.parametrize(
+    ("ratio_dB", "most_dBm"),
+    # Even arms have half each; an arm 10 dB below the other an eleventh; one
+    # far above the other all of it.
+    [(0.0, -3.01), (-10.0, -10.41), (10.0, -0.41), (100.0, 0.0)],
+)
+def test_the_most_at_the_input_is_a_passive_splitter_s(
+    ratio_dB: float, most_dBm: float
+) -> None:
+    assert most_at_input_dBm(power_dBm=0.0, ratio_dB=ratio_dB) == pytest.approx(
+        most_dBm, abs=0.005
+    )
+
+
+@pytest.mark.parametrize(
+    ("splitter", "refused"),
+    [
+        (EVEN, "2.89e.09 Hz: the generator at 0 dBm can put -3.01 dBm"),
+        # The arm's loss least at 3 GHz, so the most is at the last frequency.
+        ([(1e6, -20.0), (3e9, -5.0)], "2.89e.09 Hz: .* above the reference level, -7"),
+        ([(0.0, float("nan"))], "nan dBm at the analyzer's input"),
+        ([(1e6, -20.0), (1e9, float("nan")), (3e9, -20.0)], "nan dBm at the"),
+        ([(1e6, -20.0), (2e9, -20.0)], "outside the splitter's"),
+    ],
+)
+def test_measure_refuses_what_could_pass_the_reference_level_before_sending(
+    splitter: list[tuple[float, float]], refused: str
+) -> None:
+    resource = Swept8560E()
+    analyzer = HP8560E(FakeManager(resource), RESOURCE).open()
+    sent = len(resource.written)
+    generator = Generator()
+    with pytest.raises(ValueError, match=refused):
+        measure(
+            analyzer,
+            generator,
+            Meter(),
+            sensor=FLAT_SENSOR,
+            splitter=splitter,
+            power_dBm=0.0,
+            reference_level_dBm=-7.0,
+        )
+    assert len(resource.written) == sent
+    assert generator.calls == []
 
 
 @pytest.mark.parametrize("reference_level_dBm", [0.0, -0.05])
@@ -708,6 +771,7 @@ def test_measure_refuses_a_peak_not_above_the_bottom_of_the_display(
             generator,
             Meter(),
             sensor=FLAT_SENSOR,
+            splitter=EVEN,
             reference_level_dBm=reference_level_dBm,
         )
     assert generator.calls[-1] == ("output", False)
@@ -1419,7 +1483,7 @@ def test_a_meter_that_corrects_is_refused_before_anything_is_sent() -> None:
     sent = len(resource.written)
     generator = Generator()
     with pytest.raises(CorrectionOn):
-        measure(analyzer, generator, Correcting(), sensor=FLAT_SENSOR)
+        measure(analyzer, generator, Correcting(), sensor=FLAT_SENSOR, splitter=EVEN)
     with pytest.raises(CorrectionOn):
         measure_arm(generator, Correcting(), sensor=FLAT_SENSOR)
     assert len(resource.written) == sent
