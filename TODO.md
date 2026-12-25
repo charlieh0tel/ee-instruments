@@ -108,6 +108,10 @@ hardware)
 - vxi11_link: whether `has_listener()` should lock the gateway: another
   client using the bus between its commands could change the answer, or be
   disturbed.
+- measure_power: warn of a reading at 10 dB or less above the sensor's
+  `min_dBm`, cal_rf_sensor's margin, taken without `--zero`; it cannot know
+  of a zero made from the front panel.  `--zero` zeroes once, however many
+  `--readings`.
 
 ## Bench
 
@@ -127,6 +131,8 @@ hardware)
   30 MHz on the SMB100A, the 8482A on it; the POWER REF step;
   `--siggen manual` with a person setting the generator, with the POWER REF
   step, and with fewer frequencies than levels.
+- cal_rf_sensor: the four sensors on the HP 8663A read by the E4418B, the one
+  pair of generator and meter with no runs.  The 8663A is away for repair.
 - hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
   averaging, resolution and preset.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
