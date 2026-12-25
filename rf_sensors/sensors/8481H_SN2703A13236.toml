@@ -6,12 +6,18 @@ label_photo = "labels/8481H_SN2703A13236.jpg"
 # Asset tag on its barrel: Branson/IPC (a SmithKline company) CA0106-0673.
 min_dBm = -10
 max_dBm = 35
-# On the 2025-05-13 run, 0.3-1.45 dB from the other sensors above 14 GHz,
-# zigzagging with frequency at every level, and not where the label's own dips
-# are; its label Rho there (0.06-0.12) is already high.  Likely a poor input
-# match: check the connector, or measure its return loss.
-suspect_above_mhz = 14000
-suspect_why = "zigzags 0.3-1.45 dB from the other sensors; poor match?"
+# Above 13 GHz its error on the SMB100A changes from one connection to the
+# next.  At 0 dBm, dB, 2025-05-13, 2026-12-24 and 2026-12-24 connected again:
+#     14 GHz  -0.24  -0.41  -0.09
+#     15 GHz  -0.95  -0.92  -0.26
+#     16 GHz  +0.03  +0.09  +0.10
+#     17 GHz  -1.70  -1.61  -1.81
+#     18 GHz  -0.52  -0.35  -0.85
+# 8481H 2703A09730's there, on the first two days, are within 0.11 dB.  A cal
+# factor would not change so.  Its connector is the likely cause, not
+# inspected.  At 17 GHz it is over 1.4 dB from the other sensors each time.
+suspect_above_mhz = 13000
+suspect_why = "up to 0.7 dB between connections, and to 1.6 dB from the other sensors; its connector?"
 # The levels a run measures at.
 levels_dBm = [-5, 0, 10, 15, 20, 25, 30]
 

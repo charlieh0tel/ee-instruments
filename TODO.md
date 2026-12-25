@@ -131,6 +131,9 @@ hardware)
   30 MHz on the SMB100A, the 8482A on it; the POWER REF step;
   `--siggen manual` with a person setting the generator, with the POWER REF
   step, and with fewer frequencies than levels.
+- 8481H SN2703A13236: inspect its connector.  Its error above 13 GHz changes
+  by up to 0.7 dB from one connection to the next
+  (`rf_sensors/sensors/8481H_SN2703A13236.toml`).
 - cal_rf_sensor: the four sensors on the HP 8663A read by the E4418B, the one
   pair of generator and meter with no runs.  The 8663A is away for repair.
 - hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
