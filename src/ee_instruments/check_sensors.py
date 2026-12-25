@@ -31,7 +31,6 @@ prints the suspect points.
 """
 
 import argparse
-import csv
 import math
 import statistics
 import sys
@@ -40,14 +39,19 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from ee_instruments import cli, csv_comments
+from ee_instruments import cli
 from ee_instruments.rf_sensor import (
     RF_SENSORS,
     SensorInfo,
-    corrected_dBm,
     load_sensor,
     toml_text,
     toml_value,
+)
+from ee_instruments.sensor_runs import (
+    Generator,
+    load_generator,
+    load_run,
+    mismatch_dB,
 )
 from ee_instruments.units import HZ_PER_MHZ
 
@@ -72,26 +76,6 @@ SUSPECT, TRUSTED, CONSISTENT, UNCHECKED = (
 
 
 @dataclass(frozen=True)
-class Generator:
-    name: str
-    vswr: float
-    # (max Hz, level error dB), by rising frequency.
-    level_error: list[tuple[float, float]]
-
-    @property
-    def rho(self) -> float:
-        return (self.vswr - 1) / (self.vswr + 1)
-
-    def level_error_dB(self, hz: float) -> float:
-        for max_hz, error_dB in self.level_error:
-            if hz <= max_hz:
-                return error_dB
-        raise ValueError(
-            f"{self.name}: no level error given at {hz / HZ_PER_MHZ:g} MHz"
-        )
-
-
-@dataclass(frozen=True)
 class Residual:
     """One run's mean residual at one frequency."""
 
@@ -102,42 +86,18 @@ class Residual:
     dB: float
 
 
-def _load_generator(path: Path) -> Generator:
-    with path.open("rb") as file:
-        data = tomllib.load(file)
-    bands = sorted(
-        (band["max_mhz"] * HZ_PER_MHZ, float(band["dB"]))
-        for band in data["level_error"]
-    )
-    return Generator(data["name"], float(data["vswr"]), bands)
-
-
 def _mismatch_dB(generator: Generator, rho: float) -> float:
-    """The mismatch limit between generator and sensor, as a magnitude:
-    the larger of its two sides, the reading low by 1 - rho*rho."""
-    if math.isnan(rho):
-        rho = UNKNOWN_RHO
-    return -20 * math.log10(1 - generator.rho * rho)
+    """`mismatch_dB()`, at UNKNOWN_RHO for a label that gives no Rho."""
+    return mismatch_dB(generator, UNKNOWN_RHO if math.isnan(rho) else rho)
 
 
 def _run_residuals(record_path: Path, sensors: dict[str, SensorInfo]) -> list[Residual]:
-    with record_path.open("rb") as file:
-        record = tomllib.load(file)
-    sensor = sensors[record["sensor"]]
+    run = load_run(record_path)
     errors: dict[float, list[float]] = defaultdict(list)
-    with record_path.with_suffix(".csv").open() as file:
-        for row in csv.DictReader(csv_comments.uncommented(file)):
-            hz = float(row["hz"])
-            reading = corrected_dBm(float(row["measured_dBm"]), sensor.cf_at(hz))
-            errors[hz].append(reading - float(row["power_level_dBm"]))
+    for error in run.errors(sensors[run.sensor]):
+        errors[error.hz].append(error.dB)
     return [
-        Residual(
-            record_path.stem,
-            record["sensor"],
-            record["generator"],
-            hz,
-            statistics.fmean(values),
-        )
+        Residual(run.name, run.sensor, run.generator, hz, statistics.fmean(values))
         for hz, values in errors.items()
     ]
 
@@ -270,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
         path.stem: load_sensor(path) for path in sorted(args.sensors.glob("*.toml"))
     }
     generators = {
-        g.name: g for g in map(_load_generator, sorted(args.generators.glob("*.toml")))
+        g.name: g for g in map(load_generator, sorted(args.generators.glob("*.toml")))
     }
     residuals = [
         r

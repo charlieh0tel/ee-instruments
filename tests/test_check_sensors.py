@@ -9,14 +9,13 @@ from ee_instruments.check_sensors import (
     SUSPECT,
     TRUSTED,
     UNCHECKED,
-    Generator,
     Residual,
     _check_text,
-    _load_generator,
     check,
     load_checks,
 )
 from ee_instruments.rf_sensor import CalPoint, SensorInfo
+from ee_instruments.sensor_runs import Generator, load_generator
 
 ROOT = Path(__file__).parent.parent
 GHZ = 1e9
@@ -143,7 +142,7 @@ def test_a_residual_that_is_not_a_number_is_suspect(dB: float) -> None:
     "path", sorted((ROOT / "rf_sensors" / "generators").glob("*.toml"))
 )
 def test_every_generator_file_loads(path: Path) -> None:
-    generator = _load_generator(path)
+    generator = load_generator(path)
     assert generator.name == path.stem
     assert generator.level_error
 

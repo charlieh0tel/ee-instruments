@@ -193,6 +193,7 @@ to check is in `docs/testing/<module>.md`.
   deviation
 - **oscilloscope_cli** -- the oscilloscopes' core verb, `acquire`, which
   each one's command adds by `add_acquire()`, and its CSV
+- **pdf_report** -- the pages of a report as a PDF: titles, charts and tables
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
   `SpectrumAnalyzer`: HP's direct spectrum method
 - **phase_noise_file** -- a phase noise measurement as a JSON file
@@ -204,6 +205,8 @@ to check is in `docs/testing/<module>.md`.
   command `rs_smb100a`
 - **sampled** -- what the sampling instruments share: an array of
   samples, and a channel's record of them (`Waveform`)
+- **sensor_runs** -- the power sensors' calibration runs and the generator
+  files, read for check_sensors and report_sensors
 - **siglent_ssa3000x** -- Siglent SSA3000X Plus spectrum analyzers
   (SSA3015X Plus, 3021X Plus, 3032X Plus, 3075X Plus), by SCPI; command
   `siglent_ssa3000x`
