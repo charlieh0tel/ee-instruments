@@ -701,24 +701,19 @@ ROM_CHUNK = 4096
 # cal_backups/ names a backup: the model, the serial number and the date,
 # then the kind of file.  "flatness" keeps the names off dump-cal's.
 FLATNESS_PREFIX = "8560E_SN{serial_number}_{day:%Y%m%d}"
-# The kinds: the configuration memory read and the readings; then the
-# table, the new image and its diff, after MEASURED from measure-flatness
-# and after REDUCED from reduce-flatness, so that the one's files do not
-# stop the other's.
-DUMP_SUFFIX = "_flatness_before_eerom.bin"
-READINGS_SUFFIX = "_flatness_readings.csv"
+# The kinds, after MEASURED from measure-flatness and after REDUCED from
+# reduce-flatness, so that the one's files do not stop the other's: the
+# configuration memory read and the readings, measure-flatness's alone; the
+# table, the new image and its diff.
 MEASURED = "_flatness"
 REDUCED = "_flatness_reduced"
+DUMP_SUFFIX = "_before_eerom.bin"
+READINGS_SUFFIX = "_readings.csv"
 TABLE_SUFFIX = "_table.csv"
 IMAGE_SUFFIX = "_eerom.bin"
 DIFF_SUFFIX = "_diff.csv"
 REDUCTION_SUFFIXES = (TABLE_SUFFIX, IMAGE_SUFFIX, DIFF_SUFFIX)
-MEASUREMENT_SUFFIXES = (
-    DUMP_SUFFIX,
-    READINGS_SUFFIX,
-    *(MEASURED + suffix for suffix in REDUCTION_SUFFIXES),
-)
-REDUCED_SUFFIXES = tuple(REDUCED + suffix for suffix in REDUCTION_SUFFIXES)
+MEASUREMENT_SUFFIXES = (DUMP_SUFFIX, READINGS_SUFFIX, *REDUCTION_SUFFIXES)
 # report-flatness's file unless told: the table's name, this in place of
 # TABLE_SUFFIX.
 REPORT_SUFFIX = "_report" + pdf_report.SUFFIX
@@ -2297,6 +2292,12 @@ def _setclock(analyzer: HP8560E, args: argparse.Namespace) -> None:
     analyzer.set_clock(when=args.when or datetime.now().astimezone())
 
 
+def _write_new(path: Path, data: bytes) -> None:
+    """Write a file.  Raises FileExistsError for one there already."""
+    with path.open("xb") as file:
+        file.write(data)
+
+
 def _check_apart(outputs: Iterable[Path | None], inputs: Iterable[Path | None]) -> None:
     """Raises ValueError for an output that is an input, or another output:
     the same path, or, where both are there, the same file (a link to it,
@@ -2549,8 +2550,7 @@ def _measurephasenoise(analyzer: HP8560E, args: argparse.Namespace) -> None:
         measured_noise=measured_noise,
     )
     text = phase_noise_file.as_json(run)
-    with args.file.open("x", encoding="ascii") as file:
-        file.write(text)
+    _write_new(args.file, text.encode("ascii"))
     if args.csv is not None:
         args.csv.write_text(phase_noise.as_csv(measurement), encoding="ascii")
     if args.plot is not None:
@@ -2756,8 +2756,7 @@ def _measurefloor(analyzer: HP8560E, args: argparse.Namespace) -> None:
         points=tuple(points),
     )
     text = noise_floor_file.as_json(floor)
-    with args.out.open("x", encoding="ascii") as file:
-        file.write(text)
+    _write_new(args.out, text.encode("ascii"))
 
 
 def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
@@ -2801,8 +2800,7 @@ def _measuredanl(analyzer: HP8560E, args: argparse.Namespace) -> None:
         points=tuple(points),
     )
     text = danl_file.as_json(measured)
-    with args.file.open("x", encoding="ascii") as file:
-        file.write(text)
+    _write_new(args.file, text.encode("ascii"))
 
 
 def _printed(
@@ -2951,7 +2949,7 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
         reference_level_dBm=args.reference_level,
     )
     serial_number = analyzer.serial_number()
-    prefix = _flatness_prefix(args.out_dir, serial_number)
+    prefix = _output(_flatness_prefix(args.out_dir, serial_number), MEASURED)
     _check_outputs(prefix, MEASUREMENT_SUFFIXES)
     image = analyzer.read_memory(CONFIGURATION_MEMORY)
     _output(prefix, DUMP_SUFFIX).write_bytes(image)
@@ -2981,7 +2979,7 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
         encoding="ascii",
     )
     _reduce_flatness(
-        _output(prefix, MEASURED),
+        prefix,
         readings,
         image,
         args,
@@ -3000,10 +2998,10 @@ def _reduceflatness(args: argparse.Namespace) -> None:
         )
     except ValueError as error:
         raise ValueError(f"{args.readings}: {error}") from error
-    prefix = _flatness_prefix(args.out_dir, serial_number)
-    _check_outputs(prefix, REDUCED_SUFFIXES)
+    prefix = _output(_flatness_prefix(args.out_dir, serial_number), REDUCED)
+    _check_outputs(prefix, REDUCTION_SUFFIXES)
     _reduce_flatness(
-        _output(prefix, REDUCED),
+        prefix,
         readings,
         args.dump.read_bytes(),
         args,
@@ -3573,8 +3571,8 @@ def main(argv: list[str] | None = None) -> int:
         default=CAL_BACKUPS,
         metavar="DIR",
         help="where it writes 8560E_SN<serial>_<yyyymmdd> followed by"
-        f" {', '.join(MEASUREMENT_SUFFIXES)}, none over a file there (default:"
-        " cal_backups/)",
+        f" {', '.join(MEASURED + s for s in MEASUREMENT_SUFFIXES)},"
+        " none over a file there (default: cal_backups/)",
     )
     _source_arguments(verb)
     verb.add_argument(
@@ -3605,8 +3603,9 @@ def main(argv: list[str] | None = None) -> int:
         default=CAL_BACKUPS,
         metavar="DIR",
         help="where it writes 8560E_SN<serial>_<yyyymmdd> followed by"
-        f" {', '.join(REDUCED_SUFFIXES)}, the readings' serial number and"
-        " today's date, none over a file there (default: cal_backups/)",
+        f" {', '.join(REDUCED + s for s in REDUCTION_SUFFIXES)},"
+        " the readings' serial number and today's date, none over a file there"
+        " (default: cal_backups/)",
     )
     _flatness_arguments(verb)
     verb.set_defaults(offline=_reduceflatness)
