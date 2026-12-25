@@ -385,7 +385,9 @@ from ee_instruments.units import (
     SI_EPILOG,
     arguments,
     check_range,
+    numbers,
     si_number,
+    si_numbers,
 )
 
 logger = logging.getLogger(__name__)
@@ -2682,16 +2684,6 @@ def _floored(
     return flagged
 
 
-def _levels(text: str) -> tuple[float, ...]:
-    """Levels separated by commas, as `-60,-50`."""
-    return tuple(float(level) for level in text.split(","))
-
-
-def _bandwidths(text: str) -> tuple[float, ...]:
-    """Frequencies separated by commas, as `10,1k`."""
-    return tuple(si_number(bandwidth) for bandwidth in text.split(","))
-
-
 def _plotdanl(args: argparse.Namespace) -> None:
     """Draw a saved measurement, with the specified displayed noise of its
     analyzer, by its serial number; no analyzer is opened."""
@@ -3520,7 +3512,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument(
         "--rbws",
-        type=_bandwidths,
+        type=si_numbers,
         metavar="HZ,...",
         help="each frequency is measured through each, in a span"
         f" {danl.SPAN_PER_RESOLUTION_BANDWIDTH:g} times it (default: those"
@@ -3528,7 +3520,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument(
         "--reference-levels",
-        type=_levels,
+        type=numbers,
         default=danl.DEFAULT_REFERENCE_LEVELS_DBM,
         metavar="DBM,...",
         help="each frequency is measured at each; a reading with a trace point"

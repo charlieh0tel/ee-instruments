@@ -11,7 +11,9 @@ from ee_instruments.units import (
     SINumberError,
     arguments,
     check_range,
+    numbers,
     si_number,
+    si_numbers,
 )
 
 
@@ -192,3 +194,21 @@ def test_check_range_takes_the_ends(value: float) -> None:
 def test_check_range_refuses_beyond_them(value: float, unit: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         check_range("x", value, (1.0, 2.0), unit=unit)
+
+
+def test_a_list_is_separated_by_commas() -> None:
+    assert numbers("-60,-50.5") == (-60.0, -50.5)
+    assert si_numbers("10,1k,2.5M") == (10.0, 1e3, 2.5e6)
+    assert si_numbers("50M") == (50e6,)
+
+
+@pytest.mark.parametrize("text", ["", "1,", "1;2", "1k"])
+def test_a_list_of_what_is_no_number_is_refused(text: str) -> None:
+    with pytest.raises(ValueError, match="could not convert"):
+        numbers(text)
+
+
+@pytest.mark.parametrize("text", ["", "10M,", "10 M", "10MHz"])
+def test_a_list_of_what_is_no_si_number_is_refused(text: str) -> None:
+    with pytest.raises(SINumberError):
+        si_numbers(text)
