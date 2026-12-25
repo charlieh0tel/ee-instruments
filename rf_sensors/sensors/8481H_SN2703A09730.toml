@@ -25,7 +25,7 @@ points = [
     { mhz = 9000, cf_percent = 98, rho = 0.005 },
     { mhz = 10000, cf_percent = 97.3, rho = 0.011 },
     { mhz = 11000, cf_percent = 96.9, rho = 0.008 },
-    { mhz = 12000, cf_percent = 97.6, rho = 0.011 },
+    { mhz = 12400, cf_percent = 97.6, rho = 0.011 },
     { mhz = 13000, cf_percent = 97.5, rho = 0.019 },
     { mhz = 14000, cf_percent = 95.8, rho = 0.023 },
     { mhz = 15000, cf_percent = 94.9, rho = 0.016, cf_confidence = "partial", cf_legible = "?4.9" },

@@ -12,7 +12,7 @@ points = [
     { mhz = 9000.0, verdict = "trusted", residuals_dB = [-0.422], runs = ["sensor_8481H_SN2703A09730_rssmb100a_20250513"] },
     { mhz = 10000.0, verdict = "trusted", residuals_dB = [-0.374], runs = ["sensor_8481H_SN2703A09730_rssmb100a_20250513"] },
     { mhz = 11000.0, verdict = "trusted", residuals_dB = [-0.497], runs = ["sensor_8481H_SN2703A09730_rssmb100a_20250513"] },
-    { mhz = 12000.0, verdict = "trusted", residuals_dB = [-0.641], runs = ["sensor_8481H_SN2703A09730_rssmb100a_20250513"] },
+    { mhz = 12400.0, verdict = "unchecked" },
     { mhz = 13000.0, verdict = "trusted", residuals_dB = [-0.273], runs = ["sensor_8481H_SN2703A09730_rssmb100a_20250513"] },
     { mhz = 14000.0, verdict = "trusted", residuals_dB = [-0.224], runs = ["sensor_8481H_SN2703A09730_rssmb100a_20250513"] },
     { mhz = 15000.0, verdict = "consistent", residuals_dB = [-0.329], runs = ["sensor_8481H_SN2703A09730_rssmb100a_20250513"] },
