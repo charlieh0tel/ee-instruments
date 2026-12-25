@@ -28,8 +28,6 @@ hardware)
   nothing to mark them.  The mask counters are three queries of a
   running test (1269).
 - hp_8560e_flatness:
-  - `reduce()` (358-362, 383-399) binds readings to an image by serial
-    number only: reduced twice, the correction is applied twice.
   - `measure()` (489-552) reads the marker at 10 dB a division, steps of
     0.167 dB, while a DAC count is 0.0105 dB.
   - The RF gain slope (245, 383) is outside the checksum and unchecked.

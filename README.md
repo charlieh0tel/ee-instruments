@@ -990,8 +990,11 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     `_flatness_reduced_table.csv`, `_flatness_reduced_eerom.bin` and
     `_flatness_reduced_diff.csv`, so a measurement's files of the same
     day do not stop it; the
-    readings carry the analyzer's serial number, and a dump holding
-    another is refused
+    readings carry the analyzer's serial number and the DAC words they
+    were taken with, and a dump holding another serial number or other
+    words is refused, so an image with the correction is not corrected
+    twice.  READINGS may be a measurement's table as well, which holds the
+    same
   - `report-flatness TABLE` writes a report of a table as a PDF beside
     it, `_report.pdf` in place of `_table.csv` (`--out FILE` for another
     place), over no file and without the analyzer: the figures in words,

@@ -126,7 +126,9 @@ today's date, with `_flatness_reduced` before the kind
 (`_flatness_reduced_table.csv`, `_flatness_reduced_eerom.bin`,
 `_flatness_reduced_diff.csv`) so that a measurement's files of the same
 day do not stop it, and opens no analyzer; it refuses a dump whose serial
-number is not the readings'.
+number is not the readings', and one whose DAC words are not those the
+readings were taken with, which both files hold: the correction would be
+applied twice to an image that has it.
 `report-flatness TABLE` writes a table's report
 (`hp_8560e_flatness_report`), a PDF beside it named `_report.pdf` in place
 of `_table.csv` unless told (`--out`), never over a file there: the
@@ -2897,10 +2899,10 @@ def _reduce_flatness(
             + hp_8560e_flatness.reads(
                 error_dB=point.error_dB, relative_error_dB=point.relative_error_dB
             )
-            + f", DAC {point.old_dac} -> {point.new_dac}"
+            + f", DAC {point.reading.old_dac} -> {point.new_dac}"
             f" (cal factor {point.cal_factor.source})"
         )
-    changed = sum(p.new_dac != p.old_dac for p in points)
+    changed = sum(p.new_dac != p.reading.old_dac for p in points)
     print(
         f"{changed} of {len(points)} DAC words changed, {len(changes)} bytes;"
         f" written to {_output(prefix, IMAGE_SUFFIX)}, nothing to the analyzer"
@@ -2969,6 +2971,7 @@ def _measureflatness(analyzer: HP8560E, args: argparse.Namespace) -> None:
             meter,
             sensor=args.sensor_info,
             splitter=args.ratios,
+            image=image,
             power_dBm=args.power,
             reference_level_dBm=args.reference_level,
             report=_print_reading,
