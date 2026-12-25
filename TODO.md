@@ -87,11 +87,9 @@ hardware)
 - HP 34970A.
 - hp_e4418b: the channel and window limits, and the duty cycle.
 - cal_rf_sensor: whether to zero again within a level near the sensor's
-  minimum, where it zeroes once, at the level's start.  Undecided.  An 8481H
-  at -5 dBm, 5 dB above its minimum, read 0.13 dB lower on 2026-12-24 than
-  on 2025-05-13, up to 0.40 dB, and within 0.02 dB at 0 and 10 dBm
-  (means): it would fit a zero that drifted some 9 uW, which was not
-  measured.
+  minimum, where it zeroes once, at the level's start, and the zero drifts:
+  by about 0.2 dB over one level's run, 5 dB above an 8481H's minimum
+  (docs/testing/hp_e4418b.md).  Undecided.
 - cal_rf_sensor: more generators.  hp_33120a and keysight_33500b: their
   level into 50 ohm, and their lowest frequency against the sensor's.  The
   tracking generators of the 8560E and the SSA3000X Plus.
@@ -129,8 +127,8 @@ hardware)
   reference guide prints.
 - hp_8662a: that an 8663A's answer to MS has the manual's form,
   "SS,HHH,M" (`status()`).
-- cal_rf_sensor: `--levels` and `--frequencies`, and 10 dBm on the SMB100A
-  where it is specified for it, the 8482A on it; `--no-reference`.
+- cal_rf_sensor: a level left out at some frequencies only, as 10 dBm below
+  30 MHz on the SMB100A, the 8482A on it; the POWER REF step.
 - hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
   averaging, resolution and preset.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
