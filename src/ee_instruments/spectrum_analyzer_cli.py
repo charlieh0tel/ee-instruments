@@ -50,7 +50,8 @@ without a tracking generator refuses the verb (`NoTrackingGenerator`).
 
 `add_power_offset()` adds the verb that offsets the generator's displayed
 level, and `add_normalization()` those of the normalization: `store-thru`
-stores the trace as the thru, and `normalize` shows the trace less it, the
+stores the trace as the thru, then takes a sweep, as the 8560E's manual does
+(`store_thru()` takes none), and `normalize` shows the trace less it, the
 reference set after off and before on, its position in the model's measure.
 Where `normalize` changes the state it takes a sweep right after, so that the
 trace held is of that state; where it is already so, it takes none.
@@ -358,7 +359,9 @@ def add_power_offset(
 
 
 def store_thru(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    """Store the trace held, then take a sweep."""
     analyzer.store_thru()
+    analyzer.take_sweep()
 
 
 def check_normalize(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
@@ -393,7 +396,7 @@ def add_normalization(
     model: type[SpectrumAnalyzer],
     *,
     store_thru_help: str = "store the trace as the thru normalization subtracts,"
-    " over the one stored",
+    " over the one stored, then take a sweep",
 ) -> dict[str, argparse.ArgumentParser]:
     """The store-thru and normalize verbs, each with its `act`, normalize
     with its `check_analyzer`; `--reference-position` is in the measure of

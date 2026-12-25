@@ -1085,7 +1085,14 @@ def test_a_normalized_reference_out_of_range_sends_nothing(
             [":OUTPut OFF", ":SOURce:POWer -20.0"],
         ),
         (("power-offset", "-3"), [":SOURce:CORRection:OFFSet -3.0"]),
-        (("store-thru",), [":TRACe:COPY:REF"]),
+        (
+            ("store-thru",),
+            [
+                ":TRACe:COPY:REF",
+                ":INITiate:CONTinuous OFF",
+                ":INITiate:IMMediate",
+            ],
+        ),
         (
             ("normalize", "on", "--reference-level", "5", "--reference-position", "50"),
             [

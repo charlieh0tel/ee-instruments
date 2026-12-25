@@ -134,7 +134,8 @@ From 4.10, "TG Subsystem" (pp. 85 to 88).  `set_tracking_generator()` is
 -20 to 0 dBm, and from -40 on the SSA3075X Plus (data sheet, p. 12), and
 `tracking_generator()` reads both.  `set_tracking_generator_offset()` is
 `:SOURce:CORRection:OFFSet`, -200 to 200 dB.  `store_thru()` saves trace A
-as the reference trace (`:TRACe:COPY:REF`), `set_normalization()` is
+as the reference trace (`:TRACe:COPY:REF`), taking no sweep, where the
+`store-thru` verb takes one after; `set_normalization()` is
 `:CALCulate:NTData`, and `set_normalized_reference()` its level
 (`...:Y:NRLevel`, -200 to 200 dB) and its position, a whole percent of the
 display from the bottom (`...:Y:NRPosition`, 0 to 100).  Whether the

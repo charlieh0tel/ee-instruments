@@ -492,7 +492,7 @@ class SpectrumAnalyzer(ABC):
 
     def store_thru(self) -> None:
         """Store the trace as the thru normalization subtracts, over the
-        one stored."""
+        one stored.  No sweep is taken."""
         self.require_normalization()
         self._store_thru()
 
