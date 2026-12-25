@@ -127,10 +127,9 @@ hardware)
   reference guide prints.
 - hp_8662a: that an 8663A's answer to MS has the manual's form,
   "SS,HHH,M" (`status()`).
-- cal_rf_sensor: a level left out at some frequencies only, as 10 dBm below
-  30 MHz on the SMB100A, the 8482A on it; the POWER REF step;
-  `--siggen manual` with a person setting the generator, with the POWER REF
-  step, and with fewer frequencies than levels.
+- cal_rf_sensor: the POWER REF step; `--siggen manual` with a person setting
+  the generator, with the POWER REF step, and with fewer frequencies than
+  levels.
 - 8481H SN2703A13236: inspect its connector.  Its error above 13 GHz changes
   by up to 0.7 dB from one connection to the next
   (`rf_sensors/sensors/8481H_SN2703A13236.toml`).
