@@ -9,9 +9,11 @@ file's `levels_dBm` and its label's points, or --levels and --frequencies.
 A frequency between label points is corrected by the cal factor linear
 between theirs (`SensorInfo.cf_at()`); one outside them is an error.
 
-Writes the readings to `sensor_<model>_SN<serial>_<siggen>_<yyyymmdd>.csv` in
-rf_sensors/runs (or --out-dir), and the run's settings and the revision that
-took it beside it, in a .toml of the same name: `levels_dBm` are the levels
+Writes the readings to
+`sensor_<model>_SN<serial>_<siggen>_<yyyymmddThhmmss>.csv`, the day and time
+the run was started, its `date` in the .toml, in rf_sensors/runs (or
+--out-dir), and the run's settings and the revision that took it beside it,
+in a .toml of the same name: `levels_dBm` are the levels
 it sets, `asked_levels_dBm` and `asked_frequencies_hz` what it was asked for,
 those left out among them.  The settings are
 written before the first level and each reading as it is taken, so a run
@@ -224,6 +226,7 @@ def _measure_point(pm: PowerMeter, power_level_dBm: float, hz: float) -> float |
 
 
 def _run_record(
+    started: datetime.datetime,
     sensor_info: SensorInfo,
     sensor_name: str,
     siggen_name: str,
@@ -237,7 +240,7 @@ def _run_record(
     that took it.  `reference_dBm` is None where POWER REF was not read."""
     record: dict[str, object] = {
         provenance.NAME: provenance.revision(),
-        "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "date": started.isoformat(timespec="seconds"),
         "sensor": sensor_name,
         "generator": siggen_name,
         "meter": meter_name,
@@ -321,8 +324,9 @@ def run(
     and nothing asked, the sensor on the generator already.  Raises
     ValueError, before anything is opened, as `_asked()` and `_plan()` do."""
     asked = _asked(sensor_info, levels_dBm, frequencies_hz)
-    yyyymmdd = datetime.datetime.now().astimezone().strftime("%Y%m%d")
-    stem = f"sensor_{sensor_info.model}_SN{sensor_info.serial}_{siggy_name}_{yyyymmdd}"
+    started = datetime.datetime.now().astimezone()
+    sensor = f"{sensor_info.model}_SN{sensor_info.serial}"
+    stem = f"sensor_{sensor}_{siggy_name}_{started:%Y%m%dT%H%M%S}"
     # Not with_suffix(): a dot in the stem would be taken for one.
     toml_path, csv_path = (out_dir / f"{stem}{suffix}" for suffix in (".toml", ".csv"))
     if there := [str(path) for path in (toml_path, csv_path) if path.exists()]:
@@ -342,6 +346,7 @@ def run(
                     _read_reference(pm, sensor_info) if read_reference else None
                 )
                 record = _run_record(
+                    started,
                     sensor_info,
                     sensor_name,
                     siggy_name,

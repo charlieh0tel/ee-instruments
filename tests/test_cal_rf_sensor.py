@@ -47,6 +47,7 @@ MEASUREMENTS = Path(__file__).parent.parent / "rf_sensors" / "runs"
 def test_a_run_record_is_toml() -> None:
     sensor = load_sensor(SENSORS / "8484A_SN2237A11252.toml")
     record = _run_record(
+        datetime.datetime(2026, 12, 24, 17, 14, 4, tzinfo=datetime.UTC),
         sensor,
         "8484A_SN2237A11252",
         "rssmb100a",
@@ -62,6 +63,7 @@ def test_a_run_record_is_toml() -> None:
     assert parsed["asked_levels_dBm"] == [-55.0, -45.0, -20.0]
     assert parsed["asked_frequencies_hz"] == [50e6, 1e9]
     assert parsed["revision"] == "abc1234"
+    assert parsed["date"] == "2026-12-24T17:14:04+00:00"
     assert parsed["expected_reference_dBm"] == pytest.approx(-30.132, abs=1e-3)
     assert parsed["reference_pad_dB"] == 30
 
@@ -454,23 +456,22 @@ def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
 
 
 @pytest.mark.parametrize("suffix", [".toml", ".csv"])
-def test_a_run_of_the_same_day_is_not_written_over_and_nothing_is_opened(
+def test_a_run_of_the_same_second_is_not_written_over_and_nothing_is_opened(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, suffix: str
 ) -> None:
     def generator(name: str, settings: Config) -> None:
         raise AssertionError("the generator was opened")
 
-    class Day(datetime.datetime):
+    class Then(datetime.datetime):
         @classmethod
         def now(cls, tz: datetime.tzinfo | None = None) -> Self:
             return cls(2026, 12, 14, 23, 59, 59, tzinfo=datetime.UTC)
 
     monkeypatch.setattr(cal_rf_sensor, "generator", generator)
-    monkeypatch.setattr(datetime, "datetime", Day)
+    monkeypatch.setattr(datetime, "datetime", Then)
     sensor = a_sensor()
-    there = (
-        tmp_path / f"sensor_{sensor.model}_SN{sensor.serial}_hp8663a_20261214{suffix}"
-    )
+    started = f"{Then.now().astimezone():%Y%m%dT%H%M%S}"
+    there = tmp_path / f"sensor_8482A_SN1_hp8663a_{started}{suffix}"
     there.write_text("before")
     with pytest.raises(FileExistsError, match="not written over"):
         cal_rf_sensor.run(
