@@ -1,0 +1,12 @@
+revision = "516c9ea"
+date = "2026-12-24T19:23:48-08:00"
+sensor = "8482A_SN2652A12432"
+generator = "rssmb100a"
+meter = "hpe4418b"
+levels_dBm = [-20.0, -10.0, 0.0, 10.0]
+asked_levels_dBm = [-20.0, -10.0, 0.0, 10.0]
+asked_frequencies_hz = [100000.0, 300000.0, 1000000.0, 3000000.0, 10000000.0, 30000000.0, 100000000.0, 300000000.0, 1000000000.0, 2000000000.0, 3000000000.0, 4200000000.0]
+reference_read = false
+expected_reference_dBm = -0.0877392430750515
+notes = "Sensor directly on the generator for some 20 minutes. Meter zeroed and calibrated just before that, after the sensor had been on POWER REF for some 5 minutes, at a reference cal factor of 98%. POWER REF then read -0.008 to -0.011 dBm with the meter's table on, at 98.2%; -0.009 expected."
+zeros = [12, 1, 1, 1]
