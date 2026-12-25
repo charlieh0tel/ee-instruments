@@ -465,3 +465,105 @@ def test_cli_uses_an_offset_table(
     assert "offset table: OFFSETS, on\noffset by the table: 99%\n" in out
     run(monkeypatch, resource, "offset-table-use", "off")
     assert resource.answers["SENS1:CORR:CSET2:STAT?"] == "0"
+
+
+def dumped(
+    monkeypatch: pytest.MonkeyPatch, resource: FakeE4418B, directory: Path
+) -> list[str]:
+    """The table files of a dump."""
+    run(monkeypatch, resource, "dump-cal", str(directory))
+    return [str(path) for path in sorted(directory.glob("*_table_*.json"))]
+
+
+def test_cli_dumps_every_table_that_holds_factors(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = FakeE4418B()
+    files = [Path(file) for file in dumped(monkeypatch, resource, tmp_path)]
+    assert [file.name.split("_table_")[1] for file in files] == [
+        "DEFAULT.json",
+        "HP8482A.json",
+        "OFFSETS.json",
+    ]
+    assert SavedTable.parse(files[1].read_text()).table == HELD
+    (summary,) = tmp_path.glob("E4418B_SN0_*_calibration.txt")
+    text = summary.read_text()
+    assert "options: none (SERV:OPT?)" in text
+    assert "processor board version: C (SERV:VERS:PROC?)" in text
+    assert f"HP8482A: reference cal factor 98%, 2 points; {files[1].name}" in text
+    assert {command.split(" ")[0] for command in commands(resource)} == {"MEM:TABL:SEL"}
+
+
+def test_cli_dumps_nothing_over_a_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    files = dumped(monkeypatch, FakeE4418B(), tmp_path)
+    Path(files[0]).unlink()
+    before = sorted(tmp_path.iterdir())
+    with pytest.raises(FileExistsError, match="nothing written"):
+        run(monkeypatch, FakeE4418B(), "dump-cal", str(tmp_path))
+    assert sorted(tmp_path.iterdir()) == before
+
+
+def restore(
+    monkeypatch: pytest.MonkeyPatch,
+    resource: FakeE4418B,
+    files: list[str],
+    out_dir: Path,
+) -> None:
+    out_dir.mkdir()
+    run(monkeypatch, resource, "restore-tables", *files, "--out-dir", str(out_dir))
+
+
+def test_cli_restores_only_the_tables_that_differ(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resource = FakeE4418B()
+    files = dumped(monkeypatch, resource, tmp_path)
+    resource.tables["HP8482A"] = (["1000"], ["90", "91"])
+    capsys.readouterr()
+    restore(monkeypatch, resource, files, tmp_path / "held")
+    assert opened(resource).read_table("HP8482A") == HELD
+    (saved,) = (tmp_path / "held").iterdir()
+    assert SavedTable.parse(saved.read_text()).table.points == ((1000.0, 91.0),)
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "DEFAULT: the same; left alone"
+    assert lines[-1] == "OFFSETS: the same; left alone"
+
+
+def test_cli_restores_renamed_tables_to_empty_ones_of_their_kind(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = FakeE4418B()
+    resource.tables["8482A_12432"] = (["100000"], ["98", "97.5"])
+    files = dumped(monkeypatch, resource, tmp_path)
+    # As with the battery failed: the names as shipped, the tables empty.
+    del resource.tables["8482A_12432"], resource.tables["OFFSETS"]
+    restore(monkeypatch, resource, files, tmp_path / "held")
+    meter = opened(resource)
+    table = meter.read_table("8482A_12432")
+    assert table is not None
+    assert (table.reference_cal_factor_percent, table.points) == (98.0, ((1e5, 97.5),))
+    offsets = meter.read_table("OFFSETS")
+    assert offsets is not None
+    assert offsets.reference_cal_factor_percent is None
+    assert not {"CUSTOM_0", "CUSTOM_A"} & set(resource.tables)
+
+
+def test_cli_restores_nothing_if_not_all_can_be(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    resource = FakeE4418B()
+    files = dumped(monkeypatch, resource, tmp_path)
+    resource.tables["HP8482A"] = (["1000"], ["90", "91"])
+    del resource.tables["OFFSETS"]
+    resource.tables["CUSTOM_A"] = (["1000"], ["50"])
+    before = dict(resource.tables)
+    with pytest.raises(ValueError, match="OFFSETS is not in the meter"):
+        restore(monkeypatch, resource, files, tmp_path / "held")
+    with pytest.raises(ValueError, match="more than one file of HP8482A"):
+        restore(monkeypatch, resource, [files[1], files[1]], tmp_path / "again")
+    assert resource.tables == before
+    assert list((tmp_path / "held").iterdir()) == []

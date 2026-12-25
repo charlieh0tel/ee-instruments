@@ -88,6 +88,15 @@ The command's `table-load`, `offset-table-load`, `table-restore` and
 `E4418B_<yyyymmdd>T<hhmmss>_table_<name>.json`, and change nothing if that
 fails.
 
+`dump-cal DIR` saves every table that holds factors, each to a file as
+`table-save` does, and what else the guide's queries read of the
+battery-backed memory: the serial number, the options and the processor
+board's and the system's versions.  `restore-tables FILE...` writes such
+files' tables back.  A table that holds the same is left alone.  One not in
+memory, as a renamed one is not once the battery has failed, takes an empty
+table of its kind, renamed.  All of it is settled before anything is
+written.
+
 Opening sends a device clear, which ends a measurement and changes no
 setting (1-92), and reads nothing unasked: the meter queues -420 for such a
 read, and it leaves an E5810A busy for 8.5 s.
@@ -277,6 +286,15 @@ DISPLAY_OFFSET_ON = Parameter(header="CALC1:GAIN:STAT", codec=BOOL)
 DEVICE_CONDITION = "STAT:DEV:COND?"
 POWER_CONDITION = "STAT:QUES:POW:COND?"
 CALIBRATION_CONDITION = "STAT:QUES:CAL:COND?"
+
+# What the battery-backed memory holds besides tables and saved states, with
+# the queries (chapter 14).
+SERVICE_QUERIES = {
+    "serial number": "SERV:SNUM?",
+    "options": "SERV:OPT?",
+    "processor board version": "SERV:VERS:PROC?",
+    "system version": "SERV:VERS:SYST?",
+}
 
 # Reads a word of the DSP's data memory, by its address.
 DSP_WORD_QUERY = "DIAG:DSP?"
@@ -755,6 +773,14 @@ class HPE4418B(ScpiInstrument):
             calibration_failed=bool(calibration & CalibrationBit.FAILED),
         )
 
+    def service_data(self) -> dict[str, str]:
+        """What the meter was given at the factory or in service, by
+        SERVICE_QUERIES' names; an empty string for none."""
+        return {
+            name: _unquoted(self.query(query))
+            for name, query in SERVICE_QUERIES.items()
+        }
+
     def versions(self) -> Versions:
         """The firmware's, the DSP's and the gate array's revisions.  Raises
         ValueError if the DSP's memory does not hold them where expected."""
@@ -992,11 +1018,112 @@ def _offset_table_load(meter: HPE4418B, args: argparse.Namespace) -> None:
     _replace_table(meter, table, args.out_dir)
 
 
-def _table_restore(meter: HPE4418B, args: argparse.Namespace) -> None:
+def _saved_table(file: Path) -> CorrectionTable:
     try:
-        table = SavedTable.parse(args.file.read_text(encoding="ascii")).table
+        return SavedTable.parse(file.read_text(encoding="ascii")).table
     except ValueError as error:
-        raise ValueError(f"{args.file}: not a table's file: {error}") from error
+        raise ValueError(f"{file}: not a table's file: {error}") from error
+
+
+def _dump_cal(meter: HPE4418B, args: argparse.Namespace) -> None:
+    serial = parse_idn(meter.identity()).serial
+    prefix = f"E4418B_SN{serial}_{_now():%Y%m%d}"
+    tables = [
+        table
+        for entry in meter.tables()
+        if (table := meter.read_table(entry.name)) is not None
+    ]
+    files = [args.dir / f"{prefix}_table_{table.name}.json" for table in tables]
+    summary = args.dir / f"{prefix}_calibration.txt"
+    # Refused before any is written, which else leaves a part of a dump.
+    for file in (*files, summary):
+        if file.exists():
+            raise FileExistsError(f"{file} is there already; nothing written")
+    lines = [
+        "HP E4418B calibration backup",
+        "",
+        f"Instrument:   {meter.identity().strip()} (*IDN?)",
+        f"Read:         {_now().isoformat(timespec='seconds')}, `hp_e4418b dump-cal`",
+        "",
+        *(
+            f"{name}: {value or 'none'} ({SERVICE_QUERIES[name]})"
+            for name, value in meter.service_data().items()
+        ),
+        "",
+        "Tables, each with its file; those not listed are empty:",
+        "",
+    ]
+    for table, file in zip(tables, files, strict=True):
+        _save_table(meter, table, file)
+        lines.append(f"  {table.name}: {_summary(table)}; {file.name}")
+        print(f"{table.name}: {_summary(table)}; saved to {file}")
+    lines += [
+        "",
+        "Restore the tables: `hp_e4418b restore-tables FILE...`.  The saved states",
+        "are not here.",
+    ]
+    with summary.open("x", encoding="ascii") as text:
+        text.write("\n".join(lines) + "\n")
+    print(f"what else it holds: saved to {summary}")
+
+
+def _spare_tables(
+    meter: HPE4418B, tables: list[CorrectionTable], in_memory: list[str]
+) -> dict[str, str]:
+    """For each of `tables` not in memory, by its name, the empty table that
+    is to take it.  Raises ValueError if there are too few."""
+    wanted = {table.name for table in tables}
+    spares: dict[str, str] = {}
+    for shipped, is_sensor in ((SENSOR_TABLES, True), (OFFSET_TABLES, False)):
+        missing = [
+            table.name
+            for table in tables
+            if table.name not in in_memory
+            and (table.reference_cal_factor_percent is not None) == is_sensor
+        ]
+        # Read only as many as are needed.
+        empty = (
+            name
+            for name in in_memory
+            if name in shipped and name not in wanted and meter.read_table(name) is None
+        )
+        for name in missing:
+            spare = next(empty, None)
+            if spare is None:
+                raise ValueError(
+                    f"{name} is not in the meter, nor an empty table to take it;"
+                    " nothing written"
+                )
+            spares[name] = spare
+    return spares
+
+
+def _restore_tables(meter: HPE4418B, args: argparse.Namespace) -> None:
+    tables = [_saved_table(file) for file in args.files]
+    names = [table.name for table in tables]
+    if repeated := sorted({name for name in names if names.count(name) > 1}):
+        raise ValueError(f"more than one file of {', '.join(repeated)}")
+    in_memory = [entry.name for entry in meter.tables()]
+    held = {name: meter.read_table(name) for name in names if name in in_memory}
+    changed = [table for table in tables if held.get(table.name) != table]
+    for table in changed:
+        check_table(table)
+        there = held.get(table.name)
+        if there is not None and _kind(there) != _kind(table):
+            raise ValueError(f"{table.name} is {_kind(there)}, not {_kind(table)}")
+    spares = _spare_tables(meter, changed, in_memory)
+    for table in tables:
+        if table not in changed:
+            print(f"{table.name}: the same; left alone")
+            continue
+        if spare := spares.get(table.name):
+            meter.rename_table(spare, table.name)
+            print(f"{spare} renamed {table.name}")
+        _replace_table(meter, table, args.out_dir)
+
+
+def _table_restore(meter: HPE4418B, args: argparse.Namespace) -> None:
+    table = _saved_table(args.file)
     if args.name is not None:
         table = replace(table, name=args.name)
     _replace_table(meter, table, args.out_dir)
@@ -1171,6 +1298,28 @@ def main(argv: list[str] | None = None) -> int:
     )
     _add_out_dir_argument(verb)
     verb.set_defaults(act=_table_restore)
+    verb = verbs.add_parser(
+        "dump-cal",
+        help="save every table that holds factors, and the serial number, options and"
+        " versions the meter's battery keeps",
+    )
+    verb.add_argument(
+        "dir",
+        type=Path,
+        nargs="?",
+        default=CAL_BACKUPS,
+        metavar="DIR",
+        help="default: cal_backups/",
+    )
+    verb.set_defaults(act=_dump_cal)
+    verb = verbs.add_parser(
+        "restore-tables",
+        help="write tables dump-cal or table-save saved, what each held saved first;"
+        " one not in the meter takes an empty table, renamed",
+    )
+    verb.add_argument("files", type=Path, nargs="+", metavar="FILE")
+    _add_out_dir_argument(verb)
+    verb.set_defaults(act=_restore_tables)
     verb = verbs.add_parser("table-rename", help="rename a table")
     verb.add_argument("name", metavar="NAME")
     verb.add_argument("new_name", metavar="NEW", help="up to 12 of A-Z a-z 0-9 _")

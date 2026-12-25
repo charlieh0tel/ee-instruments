@@ -31,6 +31,10 @@ PRESET = {
     "STAT:DEV:COND?": "+2",
     "STAT:QUES:POW:COND?": "+0",
     "STAT:QUES:CAL:COND?": "+0",
+    "SERV:SNUM?": "0",
+    "SERV:OPT?": '""',
+    "SERV:VERS:PROC?": '"C"',
+    "SERV:VERS:SYST?": '"2"',
     # a0111a0103, as an A1.07.00 meter answers.
     "DIAG:DSP? 14343": "+24880",
     "DIAG:DSP? 14344": "+12593",
