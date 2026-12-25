@@ -766,7 +766,7 @@ these verbs (spectrum_analyzer_cli):
 |---|---|
 | `tracking-generator on\|off` | `--level DBM`, in the model's range: set before the output is turned on, or after it is turned off.  Refused on an analyzer without a tracking generator |
 | `power-offset DB` | none: offsets the generator's displayed level, for a loss or a gain after it |
-| `store-thru` | none: stores the trace as the thru normalization subtracts, over the one stored |
+| `store-thru` | none: stores the trace as the thru normalization subtracts, over the one stored, then takes a sweep (`store_thru()` takes none), leaving the analyzer in single sweep |
 | `normalize on\|off` | `--reference-level DB`; `--reference-position`, from the bottom of the display, in the model's measure: set before normalization is turned on, or after it is turned off.  On, the trace shown is the trace less the thru.  Where it changes normalization the verb takes a sweep after (`set_normalization()` takes none), leaving the analyzer in single sweep, so that the trace is of that state |
 
 Its `status` prints the generator's state and offset, then the

@@ -178,7 +178,8 @@ trace B from trace A at the normalized reference, which
 `set_normalized_reference()` places (`NRPOS`, 0 to 10 divisions from the
 bottom, then `NRL`, -100 to +100 dB); `normalization()` reads the three.
 The manual's examples take a sweep before `STORETHRU` and after it, and
-again after `NORMLIZE ON`; on the 8560E tried on, the trace held could stay
+again after `NORMLIZE ON`; `store_thru()` takes none, and the `store-thru`
+verb takes the one after.  On the 8560E tried on, the trace held could stay
 not normalized after `NORMLIZE ON`, and stayed normalized after
 `NORMLIZE OFF`, until the next sweep, which `set_normalization()` does not
 take; the `normalize` verb takes one where it changes the state, leaving
@@ -3221,7 +3222,7 @@ def main(argv: list[str] | None = None) -> int:
         verbs,
         HP8560E,
         store_thru_help="store the trace as the thru normalization subtracts,"
-        " over the one stored and state register 9",
+        " over the one stored and state register 9, then take a sweep",
     )
     spectrum_analyzer_cli.add_verbs(verbs, HP8560E)["sweep"].set_defaults(act=_sweep)
     verb = verbs.add_parser(

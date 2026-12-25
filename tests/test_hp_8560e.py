@@ -2649,7 +2649,7 @@ def test_cli_tracking_generator_is_refused_without_option_002(
         (("power-offset", "-3"), ["SRCPOFS -3.0DB;"]),
         (("leveling", "external"), ["SRCALC EXT;"]),
         (("leveling", "internal"), ["SRCALC INT;"]),
-        (("store-thru",), ["STORETHRU;"]),
+        (("store-thru",), ["STORETHRU;", "SNGLS;", "TS;"]),
         (("normalize", "on"), ["NORMLIZE ON;", "SNGLS;", "TS;"]),
         (
             (

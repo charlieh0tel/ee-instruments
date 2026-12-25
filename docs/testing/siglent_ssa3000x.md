@@ -121,6 +121,7 @@ the input.
 
 - `marker HZ --noise --count N`: a failure midway; an average type other
   than log power.
+- The sweep the `store-thru` verb takes after storing.
 - That a second `normalize off` takes no sweep.
 - That `--reference-position` moves the reference; `trace` after
   `normalize off`.

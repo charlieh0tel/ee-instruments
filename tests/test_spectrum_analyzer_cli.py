@@ -379,11 +379,11 @@ def test_power_offset_sets_the_offset_checked_before_opening() -> None:
         args.check_analyzer(Tracking(fitted=True), args)
 
 
-def test_store_thru_stores_the_trace() -> None:
+def test_store_thru_stores_the_trace_then_sweeps() -> None:
     analyzer = Normalizing(fitted=True)
     args = more("store-thru")
     args.act(analyzer, args)
-    assert analyzer.sent == [("thru", None)]
+    assert analyzer.sent == [("thru", None), ("sweep", None)]
     assert "check_analyzer" not in vars(args)
 
 
