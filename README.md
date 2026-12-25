@@ -385,7 +385,8 @@ help says.
   characters at most (`MAX_FAILURE_LENGTH`), or `nothing listens`: a
   gateway is asked first whether anything listens at a GPIB address, and
   one where nothing does is not opened.  It exits 1 if any failed.
-  `[tiny_pfa]` fails while the unit streams its log.  Tables that
+  `[tiny_pfa]` fails while the unit streams its log, and takes lines from
+  a `tiny_pfa log` that is running: name the other tables then.  Tables that
   share an address are named in a warning on stderr first, and checked.
   After a timeout behind a gateway, the next table behind it waits out
   the gateway's 10 s of being busy (`scpi.GATEWAY_BUSY_S`).  Only the addresses in the file are contacted, nothing is

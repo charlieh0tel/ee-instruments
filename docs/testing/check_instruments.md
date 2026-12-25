@@ -50,6 +50,9 @@ behind a gateway, which it now has.
   with characters missing (`vesion\r` for `version\r\n`), then whole
   lines.  The command ended there in a traceback, with no line for the
   table; it is now the line `failed: 'version': no echo, got ...`.
+- `[tiny_pfa]` while a `tiny_pfa log` ran on the same port: each took bytes
+  from the other, so the log lost samples, or had a false one.  Name the
+  tables to check, without it, while a log runs.
 
 ## Not tried
 
@@ -78,8 +81,5 @@ behind a gateway, which it now has.
 - The scope while a mask test runs, on LAN and on USB.
 - `[analog_discovery_3]` named, and that it is not opened when not.
 - `[labjack_t7]` with a host.
-- `[tiny_pfa]` while a `tiny_pfa log` runs: whether the characters
-  missing above went to that command, which reads the same port, and so
-  whether its log has a gap or a bad line; and whether `version` alone,
-  sent to a unit streaming its log with no other reader, is answered and
-  leaves the stream whole.
+- `version` sent to a unit streaming its log with no other reader: whether
+  it is answered and leaves the stream whole.

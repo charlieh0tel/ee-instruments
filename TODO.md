@@ -42,7 +42,14 @@ hardware)
     before `verify()`.  Outputs are checked with `exists()`, not opened
     with "x" (2560-2566).
 - tiny_pfa `LineClock` (`tiny_pfa.py:232-277`): one lost line is never
-  reported; a device slow against the host gives a false gap.
+  reported (two or more are: two gaps of 0.30 s at 0.1 s a line, 0.3 s
+  apart, gave one gap row of 4); a device slow against the host gives a
+  false gap.
+- tiny_pfa: a line run together from two parses as a valid sample: a phase
+  of 9246.12344 s was logged among readings near -9.25e-05 s.
+- check_instruments opens a serial port that a `tiny_pfa log` has open, and
+  each takes bytes from the other: samples are lost from the log, or a false
+  one is written.  Until fixed, name the tables to check while a log runs.
 - phase_noise: `AnalyzerNoise.clipped()` (664-671) misses a level held
   a few trace steps above the bottom edge; six such readings are in
   `noise_floors/8560E_SN3517A01898_20261214_danl.json` as unbounded.
@@ -166,7 +173,7 @@ hardware)
   updates and `*OPC?` answers while it measures.
 - check_instruments: the "Not tried" list of
   docs/testing/check_instruments.md.  First: a GPIB instrument cabled but
-  switched off; `[tiny_pfa]` while a `tiny_pfa log` runs; the 33512B at
+  switched off; the 33512B at
   its driver's own timeout; the table after a timeout behind the gateway, now waited
   for; two tables with one address.
 - hp_34401a: `statistics`, not tried on the meter: on, off, printed
