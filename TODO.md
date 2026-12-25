@@ -108,6 +108,21 @@ hardware)
 - vxi11_link: whether `has_listener()` should lock the gateway: another
   client using the bus between its commands could change the answer, or be
   disturbed.
+- check_instruments: whether it returns GPIB instruments to local at the end,
+  and whether a table of the settings it does not know fails or is skipped.
+  Undecided.
+- hp_34401a: whether `statistics` prints when the math is off.  Undecided.
+- hp_5334: `overflow` against `none`, one word for both.  Undecided.
+- tiny_gtc: the setting options moved to a `configure` verb, and `--timeout`
+  covering all the readings.  hp_53132a and keysight_53230a: `configure`.
+  Undecided.
+- hp_8662a: whether `output on` is refused after opening, when the level is
+  not known.  Undecided.
+- hp_8753a: a noise-floor verb: both ports loaded, A and B in dBm for each IF
+  bandwidth, the source on and at minimum.
+- labjack_t7: the stream rate check with settling set.
+- PyPI: not published.  First: the scripts' names, versions from tags, a
+  wheel of src/ only.
 - measure_power: warn of a reading at 10 dB or less above the sensor's
   `min_dBm`, cal_rf_sensor's margin, taken without `--zero`; it cannot know
   of a zero made from the front panel.  `--zero` zeroes once, however many
@@ -135,6 +150,13 @@ hardware)
   (`rf_sensors/sensors/8481H_SN2703A13236.toml`).
 - cal_rf_sensor: the four sensors on the HP 8663A read by the E4418B, the one
   pair of generator and meter with no runs.  The 8663A is away for repair.
+- The SMB100A's level: above 4.2 GHz the E4418B's runs of December 2026 read
+  0.10 dB higher than the 436A's of May 2025
+  (`rf_sensors/comparison/`).  A run on the 436A now tells the meter from the
+  generator and the sensors.
+- hp_8560e: flatness with the E4418B: the SMB100A into the splitter's port S,
+  the 8482A on port 1, the 8560E's input on port 2.  First: the findings on
+  hp_8560e_flatness, section 3 above.
 - hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
   averaging, resolution and preset.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
