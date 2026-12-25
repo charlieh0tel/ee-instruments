@@ -32,6 +32,44 @@
 - All checks must pass before committing.
 - Never use -a to commit; always enumerate the files.
 
+## Drivers and commands
+
+- Driver arguments are typed and keyword-only; one typed positional
+  argument is fine (`set_output(on)`).
+- A setter sends, waits and checks the error queue; it does not read the
+  setting back.  Exceptions: EEPROM writes, and a one-time setting that all
+  after it depends on (a counter's timebase).
+- A verb of more than one word is hyphenated: `dump-cal`.
+- No confirmation flags.  Ask before writing a verb that overwrites
+  calibration memory or erases stored data.
+- A format, CLI or API still being created changes in place: no readers of
+  the old form.
+- A decode of an instrument's dump is committed with the script that did it.
+- Keep manuals and support for related models, owned or not.
+
+## Bench
+
+- Never connect to an instrument the user is using, not even to read.  Ask.
+- Never scan the network.  Browse mDNS, or ask.
+- Never run sudo, or anything as root, without asking.
+- Tried on one transport (USB/GPIB adapter or LAN gateway) is enough.
+- There is no calibration kit for the VNA, only standards with no
+  definitions.  The splitter is a Mini-Circuits ZFRSC-42.
+- Calibration and EEPROM backups go in `cal_backups/`, as
+  `<MODEL>_SN<serial>_<yyyymmdd>_<what>`, with a `.txt` that says how it was
+  read and how to restore it.
+- A report gives the result, the setup and the method, not what went wrong
+  on the way.
+
+## Files and backlog
+
+- The backlog, bench items and findings are in `TODO.md`, changed by PR.
+  Never create, close or comment on a GitHub issue unasked.
+- `incoming/` is the user's inbox: never write there, and never delete from
+  it without a yes for each file.
+- Remove a worktree and its branch once merged; one with unmerged work needs
+  a yes.
+
 ## Python
 
 - Use `uv` for dependencies and environments; run tools with `uv run`.
