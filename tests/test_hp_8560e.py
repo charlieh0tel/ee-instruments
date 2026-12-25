@@ -2279,6 +2279,8 @@ SOURCE_ANSWERS = {
     "NRL?": "0",
     "NRPOS?": "10.00",
 }
+# A trace in measurement units, all of it below the analyzer's limit.
+LOW_TRACE = ",".join(["609"] * 601)
 # What status reads of the sweep.
 SWEEP_ANSWERS = {
     "FA?": "290000000",
@@ -2538,7 +2540,7 @@ def source_cli(
     resource = Fake8560E()
     if idn is not None:
         resource.idn = idn
-    resource.answers.update({**SWEEP_ANSWERS, **SOURCE_ANSWERS})
+    resource.answers.update({**SWEEP_ANSWERS, **SOURCE_ANSWERS, "TRA?": LOW_TRACE})
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
@@ -2650,7 +2652,7 @@ def test_cli_tracking_generator_is_refused_without_option_002(
         (("leveling", "external"), ["SRCALC EXT;"]),
         (("leveling", "internal"), ["SRCALC INT;"]),
         (("store-thru",), ["STORETHRU;", "SNGLS;", "TS;"]),
-        (("normalize", "on"), ["NORMLIZE ON;", "SNGLS;", "TS;"]),
+        (("normalize", "on"), ["NORMLIZE ON;", "SNGLS;", "TS;", "TDF M;"]),
         (
             (
                 "normalize",
@@ -2660,7 +2662,14 @@ def test_cli_tracking_generator_is_refused_without_option_002(
                 "--reference-position",
                 "5",
             ),
-            ["NRPOS 5.0;", "NRL -10.0DB;", "NORMLIZE ON;", "SNGLS;", "TS;"],
+            [
+                "NRPOS 5.0;",
+                "NRL -10.0DB;",
+                "NORMLIZE ON;",
+                "SNGLS;",
+                "TS;",
+                "TDF M;",
+            ],
         ),
         (
             ("normalize", "off", "--reference-position", "10"),
@@ -2675,6 +2684,41 @@ def test_cli_tracking_generator_s_other_verbs(
     resource, opened = source_cli(monkeypatch, *argv)
     sent = resource.written[opened:]
     assert [message for message in sent if not message.endswith("?;")] == commands
+
+
+@pytest.mark.parametrize(
+    ("highest", "at_limit"),
+    [(0, False), (600, False), (609, False), (610, True)],
+)
+def test_a_normalized_trace_at_the_limit_is_read_in_measurement_units(
+    highest: int, at_limit: bool
+) -> None:
+    spectrum, resource = analyzer()
+    resource.answers["TRA?"] = ",".join(["0"] * 300 + [str(highest)] + ["0"] * 300)
+    sent = len(resource.written)
+    assert spectrum.normalized_trace_at_limit() is at_limit
+    assert resource.written[sent:] == ["TDF M;", *CHECKED, "TRA?;"]
+
+
+def test_cli_normalize_warns_of_a_trace_at_the_limit(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = Fake8560E()
+    resource.answers.update({**SWEEP_ANSWERS, **SOURCE_ANSWERS})
+    resource.answers["NORMLIZE?"] = "1"
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    argv = ["normalize", "on", "--reference-level"]
+    resource.answers["TRA?"] = ",".join(["610"] * 601)
+    assert hp_8560e.main([*argv, "-7"]) == 0
+    assert capsys.readouterr().err.startswith("warning: the normalized trace")
+    resource.answers["TRA?"] = LOW_TRACE
+    assert hp_8560e.main([*argv, "5"]) == 0
+    assert capsys.readouterr().err == ""
+    sent = [message for message in resource.written if not message.endswith("?;")]
+    sweep = ["SNGLS;", "TS;", "TDF M;"]
+    assert sent == ["NRL -7.0DB;", *sweep, "NRL 5.0DB;", *sweep]
 
 
 def test_cli_normalize_off_sweeps_before_the_reference(

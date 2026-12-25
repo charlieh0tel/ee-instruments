@@ -37,6 +37,8 @@ another) and the hooks; on any other each raises `NoNormalization`.
 With normalization on, a trace and a marker are a ratio, `AmplitudeUnit.DB`;
 the unit follows the state at once, and the trace held may not until the
 next sweep (`take_sweep()`), which `set_normalization()` does not take.
+`normalized_trace_at_limit()` says whether the trace held is at the highest
+value the model holds, on one that reads a normalized trace low above it.
 """
 
 from abc import ABC, abstractmethod
@@ -466,6 +468,9 @@ class SpectrumAnalyzer(ABC):
     def _normalization(self) -> Normalization:
         raise NotImplementedError
 
+    def _normalized_trace_at_limit(self) -> bool:
+        return False
+
     def require_normalization(self) -> None:
         """Raises NoNormalization on a model that does not normalize."""
         if self.NORMALIZED_REFERENCE_LEVEL_RANGE_DB is None:
@@ -521,3 +526,11 @@ class SpectrumAnalyzer(ABC):
         """The normalization as the analyzer has it."""
         self.require_normalization()
         return self._normalization()
+
+    def normalized_trace_at_limit(self) -> bool:
+        """Whether the trace held, normalized, is at the highest value the
+        model holds, past the top of the screen, above which it reads low,
+        with no error.  False on a model that does not read it low there.
+        No sweep is taken."""
+        self.require_normalization()
+        return self._normalized_trace_at_limit()

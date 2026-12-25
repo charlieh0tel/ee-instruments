@@ -182,12 +182,15 @@ again after `NORMLIZE ON`; `store_thru()` takes none, and the `store-thru`
 verb takes the one after.  On the 8560E tried on, the trace held could stay
 not normalized after `NORMLIZE ON`, and stayed normalized after
 `NORMLIZE OFF`, until the next sweep, which `set_normalization()` does not
-take; the `normalize` verb takes one where it changes the state, leaving
-single sweep.  `NRL` is the level at the reference position, by default
-the top of the screen (inferred from readings; the manual says it is added
-to the trace): a marker's values do not move with it, but a trace more than
-1.67 dB above the top reads as the top plus 1.67 dB, with no error.  So
-`NRL` must be at or above the highest normalized level, or `NRPOS` lower.
+take; the `normalize` verb takes one where it changes the state or the
+reference, leaving single sweep.  `NRL` is the level at the reference
+position (p. 550), by default the top of the screen: a marker's values do
+not move with it, but a trace is held to 610 at most, 60 to a division with
+600 the top graticule line (p. 305), so one more than a sixth of a division
+above the top (1.67 dB at 10 dB a division) reads as that, with no error.
+So `NRL` must be at or above the highest normalized level, or `NRPOS`
+lower: `normalized_trace_at_limit()` reads whether the trace held reaches
+610, in those units (`TDF M`, p. 308), and the `normalize` verb warns of it.
 A normalized trace is in dB
 (pp. 91 and 217), so with Option 002 listed `trace()` and the markers ask
 `NORMLIZE?` and give dB when it is on, the amplitude unit (`AUNITS?`)
@@ -527,6 +530,11 @@ TAKE_SWEEP = "TS;"
 PEAK_SEARCH = "MKPK HI;"
 # Trace data as numbers in the amplitude unit.
 PARAMETER_FORMAT = "TDF P;"
+# Trace data as the analyzer holds it, integers from 0 at the bottom
+# graticule line to 600 at the top one, and TRACE_LIMIT at most (user's
+# guide, p. 305).
+MEASUREMENT_FORMAT = "TDF M;"
+TRACE_LIMIT = 610
 # Plot the display between the plotter's scaling points, as an HP 7475A has
 # them for A-size paper; the analyzer then talks HP-GL when addressed.
 PLOT = "PLOT 250,279,10250,7479;"
@@ -1590,6 +1598,12 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
             reference_level_dB=self.get(NORMALIZED_REFERENCE_LEVEL_DB),
             reference_position=self.get(NORMALIZED_REFERENCE_POSITION),
         )
+
+    def _normalized_trace_at_limit(self) -> bool:
+        """From trace A in the units the analyzer holds it in."""
+        self.set(MEASUREMENT_FORMAT)
+        points = self.get(TRACE_A)
+        return max(points) >= TRACE_LIMIT
 
     def plot(self) -> str:
         """The display as HP-GL, for a plotter: the analyzer has no bitmap

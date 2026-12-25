@@ -390,11 +390,16 @@ def test_store_thru_stores_the_trace_then_sweeps() -> None:
 @pytest.mark.parametrize(
     ("argv", "sent"),
     [
-        (("on",), [("normalize", True), ("sweep", None)]),
+        (("on",), [("normalize", True), ("sweep", None), ("at limit", None)]),
         (("off",), [("normalize", False), ("sweep", None)]),
         (
             ("on", "--reference-level", "-10", "--reference-position", "50"),
-            [("reference", (-10.0, 50.0)), ("normalize", True), ("sweep", None)],
+            [
+                ("reference", (-10.0, 50.0)),
+                ("normalize", True),
+                ("sweep", None),
+                ("at limit", None),
+            ],
         ),
         (
             ("off", "--reference-position", "100"),
@@ -420,7 +425,47 @@ def test_normalize_already_so_sets_nothing_and_takes_no_sweep(state: str) -> Non
     analyzer.normalized = state == "on"
     args = more("normalize", state)
     args.act(analyzer, args)
-    assert analyzer.sent == []
+    assert analyzer.sent == ([("at limit", None)] if state == "on" else [])
+
+
+@pytest.mark.parametrize(
+    ("option", "reference"),
+    [
+        (("--reference-level", "0"), (0.0, None)),
+        (("--reference-position", "0"), (None, 0.0)),
+    ],
+)
+def test_normalize_sweeps_after_a_reference_set_while_on(
+    option: tuple[str, ...], reference: tuple[float | None, float | None]
+) -> None:
+    analyzer = Normalizing(fitted=True)
+    analyzer.normalized = True
+    args = more("normalize", "on", *option)
+    args.act(analyzer, args)
+    assert analyzer.sent == [
+        ("reference", reference),
+        ("sweep", None),
+        ("at limit", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("state", "at_limit", "warned"),
+    [("on", True, True), ("on", False, False), ("off", True, False)],
+)
+def test_normalize_on_warns_of_a_trace_at_the_limit_and_leaves_it(
+    capsys: pytest.CaptureFixture[str], state: str, at_limit: bool, warned: bool
+) -> None:
+    analyzer = Normalizing(fitted=True)
+    analyzer.normalized = state == "off"
+    analyzer.at_limit = at_limit
+    args = more("normalize", state)
+    args.act(analyzer, args)
+    assert analyzer.normalized is (state == "on")
+    printed = capsys.readouterr()
+    assert printed.out == ""
+    warning = f"warning: {spectrum_analyzer_cli.AT_LIMIT}\n"
+    assert printed.err == (warning if warned else "")
 
 
 def test_normalize_refuses_a_reference_out_of_range_before_opening(

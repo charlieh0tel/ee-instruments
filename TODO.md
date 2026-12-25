@@ -96,9 +96,6 @@ hardware)
   limit lines, the measurements of the guide's 4.9 (channel power and
   the like), and the analyzer's noise for `danl` and `phase_noise`
   (an `AnalyzerNoise`, with commands for them as hp_8560e's).
-- hp_8560e: whether `normalize` should warn or refuse where the trace
-  would pass the top of the screen, above which it reads low with no
-  error (docs/testing/hp_8560e.md).  Undecided.
 - ci: when the `audit-ignores` job fails, pillow has a fixed release:
   `uv lock --upgrade-package pillow`, then drop `--ignore-vuln
   GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.
@@ -120,7 +117,8 @@ hardware)
 - siglent_ssa3000x: the "Not tried" and "To check" lists of
   docs/testing/siglent_ssa3000x.md.
 - spectrum_analyzer_cli: `store-thru`, its sweep after storing, on the
-  8560E and the SSA3000X Plus.
+  8560E and the SSA3000X Plus; `normalize on`, its warning of a trace past
+  the top of the screen, on the 8560E, and none on the SSA3000X Plus.
 - noise_marker: `marker HZ --noise --count N`: a failure midway, on the
   8560E and the SSA3000X Plus; an average type other than log power, on
   the SSA3000X Plus.

@@ -1141,6 +1141,15 @@ def test_cli_normalize_off_sweeps_before_the_reference(
     assert not resource.trace_normalized
 
 
+def test_cli_normalize_on_does_not_warn(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = normalized(monkeypatch)
+    assert siglent_ssa3000x.main(["normalize", "on", "--reference-level", "-10"]) == 0
+    assert capsys.readouterr().err == ""
+    assert not [m for m in resource.written if m.startswith(":TRACe")]
+
+
 def test_cli_normalize_raises_if_its_sweep_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
