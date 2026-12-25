@@ -1,0 +1,14 @@
+{
+ "format": "ee-instruments power meter table",
+ "version": 1,
+ "revision": "9e38fdc",
+ "model": "E4418B",
+ "firmware": "A1.07.00",
+ "date": "2026-12-25T10:18:48-08:00",
+ "name": "DEFAULT",
+ "reference_cal_factor_percent": 100.0,
+ "points": [
+  [100000.0, 100.0],
+  [110000000000.0, 100.0]
+ ]
+}

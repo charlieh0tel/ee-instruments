@@ -1,0 +1,58 @@
+HP E4418B calibration backup: sensor tables and RAM header
+
+Instrument:   HEWLETT-PACKARD,E4418B,GB40206828,A1.07.00 (*IDN?), no
+              options (SERV:OPT? answers "")
+Interface:    GPIB address 14 through an E5810A LAN/GPIB gateway
+Read:         2026-12-25 with `hp_e4418b table-save NAME FILE`, for each
+              table MEM:CAT? lists with points.  CUSTOM_4 to CUSTOM_9 and
+              the offset tables CUSTOM_A to CUSTOM_J are empty.
+Files:        E4418B_SNGB40206828_20261225_table_<NAME>.json.  Name,
+              reference cal factor, points, SHA-256:
+
+  DEFAULT        100%   2  a95851199f1a6d7060438201fb1219a0c2630ce18a878919f93a7e0004150373
+  HP8481A        100%  19  741b5e1ea7e0c2dcca25d74c334c25347426330608a49582d3a6cf38ac23960f
+  HP8482A         98%  12  2e1281a9ddc2b9fbbfbc577345a7d1c70d908de78f6eb558573f599e7fbcbf7e
+  HP8483A       94.6%  10  9b693e8e05ad014ed403b814b15e65e10d682571fe4e6e5c539428b62cd4063a
+  HP8481D         99%  21  9e60946f71e67cc73b14d74ec21fd2e540930ec542c0130172ed616898e41fa7
+  HP8485A        100%  22  728e44d2de5ba1d22897e5cfa9c1d8765af2674083c88c7bb88e62da055431e8
+  R8486A         100%  17  2e1448b9b043ca4ec056581a1d4098fe5ccaed6cde3ba8dd6ca50b2479903604
+  Q8486A         100%  19  b953cf860977428f4967ad0f8fd1574f827b5b52d34877ebf34178f10b03c3c7
+  R8486D        97.6%  17  b4e2b21b7c8548f6b02ae9cb601720943c4927b7677f5dfd2714715c8223b21e
+  HP8487A        100%  54  afada957ecf52505c06228d2f6602fce9bcfc98d9fdb0f8badc7a219ee7268cd
+  8482A_12432     98%  12  a0c80fb5cc04368f946fe5fd4d812acb87f94239f5d691659570dde5838d8262
+  8481H_09730    100%  18  21b4c87f0e43b256edf0bd24d6dec38370b002f466ea0e24dc108b466284b55d
+  8481H_13236     99%  18  bd61931320e397706a2fe87f4e34e5dde70331a66d1bcbdbcb6ded9014b13a85
+  8484A_11252     97%  20  d5bf186bcb637f8064446821d78197e05424a950f62a6cf94135ce21088b9056
+
+The first ten are the meter's shipped tables; the last four are this
+bench's sensors, from their labels (rf_sensors/sensors/).
+
+The tables are in battery-backed RAM.  When the battery (A2BT1) fails the
+meter also loses, with the power off (service guide E4418-90059, 4-6):
+
+  serial number                  GB40206828  (SERV:SNUM?)
+  processor board revision       C           (SERV:VERS:PROC?)
+  options                        none        (SERV:OPT?)
+  user setups                    not saved here; register 1 holds one, 2 to
+                                 10 are empty (MEM:CAT:STAT?)
+
+SERV:VERS:SYST? answers "2".  The DSP is A.01.11 and the gate array
+A.01.03, read over GPIB.
+
+E4418B_SNGB40206828_20261225_ram_header.bin, 126 bytes, is the start of that RAM: the
+strings above, display brightness 56, contrast 45 and GPIB address 14.
+Read twice over GPIB, identical.
+SHA-256 de5b006327bceb075101510261a2881921244424d016eb0c7a087a0b86f4f260
+DISP:CONT? answers 0.61.  The meter's own scale for calibrating a D type
+sensor reads 0.9984.
+
+No other calibration constant is stored in the meter, from its firmware's
+code (A1.09.01; A1.07.00 taken to be the same).  The POWER REF's level and
+frequency are set by A2R90 and A2L9 (service guide, chapter 3).  The
+results of the last zero and calibration are not saved: zero and calibrate
+again.
+
+Restore: `hp_e4418b table-restore FILE` writes one table back, saving what
+the meter's held first.  SERV:SNUM, SERV:VERS:PROC and SERV:OPT with a
+value write the others (programming guide E4418-90029, chapter 14); not
+tried.
