@@ -75,6 +75,52 @@ In `hp/`.
                              PROG.pdf"), an unofficial mirror.  SCPI
                              commands for the E4418B.
                              SHA-256 436483bc574534f17e2a1cd8e7ad110071082ca9d4857b601ec717e7257580c6.
+  E4418-90029-2013.pdf       "Agilent E4418B/E4419B Power Meters
+                             Programming Guide", manual part number
+                             E4418-90029, third edition, April 5, 2013,
+                             as keysight.com serves it (asset
+                             9018-01176).  A later edition of
+                             E4418-90029.pdf, whose page numbers
+                             hp_e4418b cites.
+                             SHA-256 77340137efc10101515507e4bf78798dd5829f863479832801ef8a178b11ea2c.
+  E4418-90032.pdf            "Agilent E4418B Power Meter User's Guide",
+                             manual part number E4418-90032, eighth
+                             edition, April 5, 2013, as keysight.com
+                             serves it (asset 9018-01177).
+                             SHA-256 6f4cd0dcfc4586ff374aa5cc3b53b76bf73b25a469aac360d83b666dcbf5aaf7.
+  E4418-90059.pdf            "Keysight E4418B/E4419B Power Meters
+                             Service Guide", manual part number
+                             E4418-90059, revision M, September 9, 2025,
+                             as keysight.com serves it (asset
+                             9018-01316).  The block diagram chapter 4
+                             names is not in it: page 4-13 reads "Remove
+                             this page and replace with pullout.fm."
+                             SHA-256 956b79386ca84a4c911bc6909df86213f5b656ca6b30845e914d543c452e1c2b.
+  E4418-90043.pdf            "Agilent EPM Series Power Meters: E4418A/B
+                             and E4419A/B Installation Note", for the
+                             firmware, part number E4418-90043, August
+                             2001, as keysight.com serves it (asset
+                             9018-06483).
+                             SHA-256 6e51a8c848e84542a875d52a694c8c99c25ccb3f8a5791c7c43c198531a5a3c9.
+  E4418-90047.pdf            "Agilent E4418B Single Channel Power Meter
+                             Update Information for Firmware Release
+                             A1.05.00 or later", part number
+                             E4418-90047, as keysight.com serves it
+                             (asset 9018-06500).  The HP 436A emulation.
+                             SHA-256 023e9fb33481f61cd786a351bc2de9067ff7f6daf60d7506495fdcbf4242f7fd.
+  9018-06681.pdf             "EPM Power Meter Firmware Upgrade
+                             Process", November 2008, as keysight.com
+                             serves it (asset 9018-06681).
+                             SHA-256 5d8e1eef838dccfc1af4e11aaf0580e83608302fe33c5dd4c4c9b953a0c37fc3.
+  9018-18920.doc             "EPM: E4418/19B Power Meter Firmware
+                             Revision Information", A1.03.00 to
+                             A1.09.01, September 2009, as keysight.com
+                             serves it (asset 9018-18920).
+                             SHA-256 f9096b69d8169464779e1d8b312297b932f6fccdb91eca57c68fb08fe5a4cad5.
+  5968-4519E.pdf             "Agilent EPM Series 437B and 438A
+                             Compatibility", 5968-4519E, May 2000, from
+                             keysight.com.
+                             SHA-256 e9e036812caeba3d07155e6def1bf40f855b1689e57b1bba0f3006f6e57a2a7a.
   08481-90049.pdf            "HP 8481A, 8482A, 8483A Power Sensor
                              Operating and Service Manual", manual part
                              number 08481-90049, copyright 1975-1990,
