@@ -21,7 +21,9 @@ checksum covers it, so `check_image()` refuses one outside
 `RF_GAIN_SLOPES`; a wrong one within them is not caught.  An error
 e, the true level less the analyzer's in 0.01 dB, takes a DAC word to the
 word plus `round(slope * e / 1000)` (Python's `round()`, half to even),
-clamped to 0 to 4095 (`corrected_dac()`, which logs a clamp).
+which `corrected_dac()` refuses outside `DAC_RANGE`.  The firmware (971024)
+steps the word the same way in its own adjustment (ta_rf_gain_converge,
+0x10DCE2), but truncates toward zero: one count apart at most.
 
 `measure()`: a signal generator into a power splitter, one arm to a power
 sensor on a power meter, the other to the analyzer's input.  First it checks
@@ -93,7 +95,6 @@ byte and the new.
 import contextlib
 import csv
 import io
-import logging
 import math
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -113,8 +114,6 @@ from ee_instruments.spectrum_analyzer import (
     Sweep,
 )
 from ee_instruments.units import HZ_PER_MHZ
-
-logger = logging.getLogger(__name__)
 
 # The configuration memory, as the processor addresses it: the serial
 # number, the model and options, and the calibration constants (the
@@ -144,8 +143,9 @@ SERIAL_END = b"\x00"
 # per 0.01 dB of level.
 RF_GAIN_SLOPE = range(0xFF1062, 0xFF1064)
 SLOPE_SCALE = 1000
-# What the slope can be: the firmware's limits
-# (cal_backups/8560E_SN3517A01898_20261202_eerom.txt, ee_rf_gain_slope).
+# What the slope can be: what the firmware (971024) takes when it measures
+# one (rf_gain_slope_cal, 0x28EB0; the limits, cal_limits_8560e, 0x765C).  It
+# does not check one it loads.
 # About -1000 is expected: a count is about 0.01 dB (service guide,
 # 08560-90157, p. 100).
 RF_GAIN_SLOPES = range(-1600, -530 + 1)
@@ -165,8 +165,9 @@ REFERENCE_ENTRY = FREQUENCIES_HZ.index(REFERENCE_HZ)
 USED = range(TABLE_ADDRESS, TABLE_ADDRESS + len(FREQUENCIES_HZ) * ENTRY_BYTES)
 # What a new image may differ from the old in.
 CHANGEABLE = (USED, CHECKSUM)
-# What a DAC word can be.
-DAC_RANGE = range(4096)
+# What a corrected DAC word may be: what the firmware's own adjustment keeps
+# to (971024: ta_rf_gain_converge, 0x10DCE2), of the DAC's 0 to 4095.
+DAC_RANGE = range(0x50, 0xFAF + 1)
 # An error less the error at REFERENCE_HZ larger than this, dB, is taken
 # for a fault of the setup.
 MAX_ERROR_DB = 3.0
@@ -356,18 +357,15 @@ def dac_words(image: bytes) -> list[int]:
 
 def corrected_dac(*, old_dac: int, slope: int, error_dB: float) -> int:
     """The DAC word that corrects an error, the true level less the
-    analyzer's, clamped to DAC_RANGE; a clamp is logged."""
-    error = error_dB * ERROR_UNITS_PER_DB
-    wanted = old_dac + round(slope * error / SLOPE_SCALE)
-    clamped = min(max(wanted, DAC_RANGE.start), DAC_RANGE[-1])
-    if clamped != wanted:
-        logger.warning(
-            "DAC word %d for an error of %+.2f dB clamped to %d",
-            wanted,
-            error_dB,
-            clamped,
+    analyzer's.  Raises ValueError for one outside DAC_RANGE, which would
+    leave part of the error."""
+    dac = old_dac + round(slope * error_dB * ERROR_UNITS_PER_DB / SLOPE_SCALE)
+    if dac not in DAC_RANGE:
+        raise ValueError(
+            f"DAC word {dac} for an error of {error_dB:+.2f} dB, not from"
+            f" {DAC_RANGE[0]} to {DAC_RANGE[-1]}"
         )
-    return clamped
+    return dac
 
 
 def cal_factor(sensor: SensorInfo, frequency_hz: float) -> CalFactor:
@@ -453,8 +451,8 @@ def reduce(
     Raises ImageError as check_image() or dump_serial() does; ValueError
     for an image of another serial number than the readings', readings not
     at FREQUENCIES_HZ, in order, an image whose DAC words are not those the
-    readings were taken with, or an error less the error at REFERENCE_HZ
-    beyond MAX_ERROR_DB."""
+    readings were taken with, an error less the error at REFERENCE_HZ
+    beyond MAX_ERROR_DB, or a DAC word corrected_dac() refuses."""
     check_image(image)
     if (dumped := dump_serial(image)) != serial_number:
         raise ValueError(
@@ -517,7 +515,9 @@ def flatness_image(image: bytes, dacs: Sequence[int]) -> bytes:
     if len(dacs) != len(FREQUENCIES_HZ):
         raise ValueError(f"{len(dacs)} DAC words, not {len(FREQUENCIES_HZ)}")
     if outside := [dac for dac in dacs if dac not in DAC_RANGE]:
-        raise ValueError(f"DAC words outside 0 to {DAC_RANGE[-1]}: {outside}")
+        raise ValueError(
+            f"DAC words outside {DAC_RANGE[0]} to {DAC_RANGE[-1]}: {outside}"
+        )
     new = bytearray(image)
     for address, dac in zip(USED[::ENTRY_BYTES], dacs, strict=True):
         offset = address - CONFIGURATION_MEMORY.start

@@ -1,5 +1,4 @@
 import dataclasses
-import logging
 import re
 import time
 from datetime import date
@@ -210,21 +209,21 @@ def test_checksum_carries_into_the_next_byte_and_not_past_the_last() -> None:
         # -952 * 100 / 1000 is -95.2.
         (2586, 1.0, 2586 - 95),
         (2586, -1.0, 2586 + 95),
-        # Clamped.
-        (10, 1.0, 0),
-        (4090, -1.0, 4095),
-        (0, 0.0, 0),
-        (4095, 0.0, 4095),
+        # The ends of DAC_RANGE.
+        (0x50 + 95, 1.0, 0x50),
+        (0xFAF - 95, -1.0, 0xFAF),
     ],
 )
 def test_corrected_dac(old: int, error_dB: float, new: int) -> None:
     assert corrected_dac(old_dac=old, slope=DUMP_SLOPE, error_dB=error_dB) == new
 
 
-def test_a_clamp_is_logged(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.WARNING):
-        corrected_dac(old_dac=10, slope=DUMP_SLOPE, error_dB=1.0)
-    assert "DAC word -85 for an error of +1.00 dB clamped to 0" in caplog.text
+@pytest.mark.parametrize(("old", "error_dB"), [(0x50 + 94, 1.0), (0xFAF - 94, -1.0)])
+def test_a_corrected_word_past_the_firmware_s_range_is_refused(
+    old: int, error_dB: float
+) -> None:
+    with pytest.raises(ValueError, match="dB, not from 80 to 4015"):
+        corrected_dac(old_dac=old, slope=DUMP_SLOPE, error_dB=error_dB)
 
 
 @pytest.mark.parametrize(
@@ -324,11 +323,11 @@ def test_a_new_image_keeps_the_aux_bytes_and_stores_its_checksum() -> None:
     )
 
 
-@pytest.mark.parametrize("bad", [-1, 4096])
+@pytest.mark.parametrize("bad", [0x50 - 1, 0xFAF + 1])
 def test_a_word_outside_the_dac_s_range_is_refused(bad: int) -> None:
     words = dac_words(DUMP)
     words[5] = bad
-    with pytest.raises(ValueError, match="DAC words outside 0 to 4095"):
+    with pytest.raises(ValueError, match="DAC words outside 80 to 4015"):
         flatness_image(DUMP, words)
 
 
