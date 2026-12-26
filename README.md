@@ -435,15 +435,18 @@ help says.
   description: `uv run firmware_update --usb /media/usb 33500.upd`
 - **hp_e4418b_flash** -- writes an HP E4418B's firmware from Keysight's
   `.dload` file, which is not in the repository, over GPIB, as Keysight's
-  Dload 2.1 does.  Not tried on a meter.  The meter has to be at GPIB
-  address 13 behind a LAN gateway, and nothing else on its GPIB in use.
-  `check FILE` checks a file and sends nothing.  `flash FILE --backup DIR`
-  saves the calibration tables, the service data and the RAM to a new
-  directory, then writes the firmware, which empties the tables, the saved
-  states and the settings; turn the meter off and on after, look at
-  `hp_e4418b version`, and write the tables back with `hp_e4418b
-  restore-tables`.  `recover FILE` sends the file to a meter whose download
-  stopped part way, turned on with the top softkey held:
+  Dload 2.1 does.  Not tried on a meter.  The meter's GPIB has to be
+  behind a LAN gateway, and nothing else on it in use.  `check FILE` checks a
+  file and sends nothing.  `flash FILE --backup DIR` saves the calibration
+  tables, the service data and the RAM to a new directory, writes the
+  firmware, which empties the tables, the saved states and the settings, asks
+  for the meter to be turned off and on, checks its version, and writes the
+  tables back, and the service data if any of it was lost.  It refuses a boot
+  ROM other than A.02.00 without `--force-run-on-old-bootloader`, which
+  requires GPIB address 13.  `restore FILE --backup DIR` does the part after
+  the download again.  `recover FILE` sends the file to a meter whose
+  download stopped part way, turned on with the top softkey held, at address
+  13:
   `uv run hp_e4418b_flash flash E4418-A1-09-01.dload --backup work/e4418b`
 
 ### Agilent 82357 USB/GPIB adapter
