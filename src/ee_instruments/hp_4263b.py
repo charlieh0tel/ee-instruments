@@ -1311,14 +1311,6 @@ def _cal_restore(meter: HP4263B, args: argparse.Namespace) -> None:
     print(_restore(meter, path, args))
 
 
-def _ask(message: str) -> None:
-    """Ask the operator on standard error, and wait for Enter.  Raises
-    EOFError if standard input has ended: nobody is there."""
-    print(f"{message}, then press Enter: ", end="", file=sys.stderr, flush=True)
-    if not sys.stdin.readline():
-        raise EOFError("standard input has ended: no operator")
-
-
 def _calibrate(meter: HP4263B, args: argparse.Namespace) -> None:
     if args.load is None:
         method = CorrectionMethod.OPEN_SHORT
@@ -1338,7 +1330,7 @@ def _calibrate(meter: HP4263B, args: argparse.Namespace) -> None:
         with file:
             saved = meter.calibrate(
                 method=method,
-                prompt=_ask,
+                prompt=cli.ask,
                 when=datetime.now(UTC),
                 fixture=cli.fixture(args, section=CONFIG_SECTION),
                 load_reference_ohm=reference,

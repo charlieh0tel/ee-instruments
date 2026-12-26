@@ -1,11 +1,9 @@
 """The HP 8753A's calibration kits, calibrations and their files."""
 
 import dataclasses
-import io
 import json
 import logging
 import re
-import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -681,7 +679,7 @@ def test_cli_cal_asks_the_operator_and_calibrates(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     asked: list[str] = []
-    monkeypatch.setattr(hp_8753a, "_ask", asked.append)
+    monkeypatch.setattr("ee_instruments.cli.ask", asked.append)
     resource = cli(
         monkeypatch,
         *("cal", "s11-1-port", "--timeout", "5"),
@@ -720,7 +718,7 @@ def test_cli_cal_that_stops_part_way_says_how_the_analyzer_is_left(
     silent: str | None,
     reason: str,
 ) -> None:
-    monkeypatch.setattr(hp_8753a, "_ask", ask or (lambda message: None))
+    monkeypatch.setattr("ee_instruments.cli.ask", ask or (lambda message: None))
     resource = calibrated()
     if silent is not None:
         resource.silent.add(silent)
@@ -736,7 +734,7 @@ def test_cli_cal_that_stops_part_way_says_how_the_analyzer_is_left(
 def test_cli_cal_that_leaves_correction_off_is_not_called_unfinished(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(hp_8753a, "_ask", lambda message: None)
+    monkeypatch.setattr("ee_instruments.cli.ask", lambda message: None)
     resource = calibrated()
     resource.effects.clear()
     with pytest.raises(SettingsMismatch, match="CORR"):
@@ -746,7 +744,7 @@ def test_cli_cal_that_leaves_correction_off_is_not_called_unfinished(
 def test_cli_cal_passes_the_sexes_the_standard_and_isolation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(hp_8753a, "_ask", lambda message: None)
+    monkeypatch.setattr("ee_instruments.cli.ask", lambda message: None)
     resource = calibrated()
     resource.answers.update({"CALK7MM": "0", "CALKN50": "1", "TESS": "1"})
     resource.effects["SAV2"] = {"CORR": "1"}
@@ -774,22 +772,6 @@ def test_cli_cal_does_not_offer_response_and_isolation(
 ) -> None:
     with pytest.raises(SystemExit):
         cli(monkeypatch, "cal", "response-isolation")
-
-
-def test_ask_prompts_on_standard_error_and_waits_for_enter(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
-    hp_8753a._ask("connect the open to port 1")
-    captured = capsys.readouterr()
-    assert captured.err == "connect the open to port 1, then press Enter: "
-    assert captured.out == ""
-
-
-def test_ask_with_nobody_there_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
-    with pytest.raises(EOFError, match="no operator"):
-        hp_8753a._ask("connect the open to port 1")
 
 
 # SAVED's arrays as the analyzer outputs them, a point a line.
