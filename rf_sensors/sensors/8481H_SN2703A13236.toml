@@ -15,8 +15,18 @@ max_dBm = 35
 #     18 GHz  -0.52  -0.35  -0.85
 # 8481H 2703A09730's there, on the first two days, are within 0.11 dB, and
 # 8484A 2237A11252's, taken off and put back on 2026-12-24, within 0.04 dB at
-# -45 to -25 dBm.  A cal factor would not change so.  Its connector is the likely cause, not
-# inspected.  At 17 GHz it is over 1.4 dB from the other sensors each time.
+# -45 to -25 dBm.
+#
+# Its error less 2703A09730's, by the runs of both on the SMB100A with the
+# same meter (436A, 2025-05-13; E4418B, 2026-12-24, twice), at 0 and 10 dBm:
+#     to 13 GHz  within 0.04 dB on average, 0.13 dB at most
+#     17 GHz     -1.43, -1.43 and -1.60 dB: it repeats
+#     15, 18 GHz -0.07 to -0.70 and -0.20 to -0.70 dB: it does not
+# At 16 GHz the two read alike uncorrected (-0.04 dB), though the labels'
+# CF% are 86.0 and 95.6: the fall on its label is not seen.
+#
+# Not to be used above 13 GHz.  Not repaired; its connector is not inspected.
+# The cause is not known: the connector, or the attenuator and element.
 suspect_above_mhz = 13000
 suspect_why = "up to 0.7 dB between connections, and to 1.6 dB from the other sensors; its connector?"
 # The levels a run measures at.
