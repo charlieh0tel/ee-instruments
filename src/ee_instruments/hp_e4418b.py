@@ -826,9 +826,12 @@ class HPE4418B(ScpiInstrument):
         """What the meter was given at the factory or in service, by
         SERVICE_QUERIES' names; an empty string for none."""
         return {
-            name: _unquoted(self.query(query))
-            for name, query in SERVICE_QUERIES.items()
+            name: _unquoted(answer) for name, answer in self.service_answers().items()
         }
+
+    def service_answers(self) -> dict[str, str]:
+        """service_data() as the meter answers it, quotes and all."""
+        return {name: self.query(query) for name, query in SERVICE_QUERIES.items()}
 
     def versions(self) -> Versions:
         """The firmware's, the DSP's, the gate array's and the boot ROM's
@@ -852,9 +855,13 @@ class HPE4418B(ScpiInstrument):
             firmware=firmware,
             dsp=f"{letter.upper()}.{major}.{minor}",
             gate_array=".".join(gate_array).upper(),
-            boot_rom=self._optional(BOOT_VERSION_QUERY),
+            boot_rom=self.boot_rom_version(),
             firmware_built=self._optional(BUILD_QUERY),
         )
+
+    def boot_rom_version(self) -> str | None:
+        """The boot ROM's revision; None of a firmware that does not tell."""
+        return self._optional(BOOT_VERSION_QUERY)
 
     def _optional(self, query: str) -> str | None:
         """The answer without its quotes; None of a query the meter refuses,
@@ -1126,7 +1133,7 @@ def _offset_table_load(meter: HPE4418B, args: argparse.Namespace) -> None:
     _replace_table(meter, table, args.out_dir)
 
 
-def _saved_table(file: Path) -> CorrectionTable:
+def load_table(file: Path) -> CorrectionTable:
     try:
         return SavedTable.parse(file.read_text(encoding="ascii")).table
     except ValueError as error:
@@ -1255,11 +1262,16 @@ def _rename_spare(
         print(f"{spare} renamed {table.name}")
 
 
-def _restore_tables(meter: HPE4418B, args: argparse.Namespace) -> None:
-    tables = [_saved_table(file) for file in args.files]
+def restore_tables(
+    meter: HPE4418B, tables: list[CorrectionTable], out_dir: Path
+) -> None:
+    """Write the tables, what each held saved to `out_dir` first; one the
+    meter does not have takes an empty table, renamed.  Raises ValueError,
+    with nothing written, if one cannot be.  What ends it after that, an
+    interrupt included, is logged with the tables done and not."""
     names = [table.name for table in tables]
     if repeated := sorted({name for name in names if names.count(name) > 1}):
-        raise ValueError(f"more than one file of {', '.join(repeated)}")
+        raise ValueError(f"more than one of {', '.join(repeated)}")
     in_memory = [entry.name for entry in meter.tables()]
     held = {name: meter.read_table(name) for name in names if name in in_memory}
     changed = [table for table in tables if held.get(table.name) != table]
@@ -1269,13 +1281,27 @@ def _restore_tables(meter: HPE4418B, args: argparse.Namespace) -> None:
         if there is not None and _kind(there) != _kind(table):
             raise ValueError(f"{table.name} is {_kind(there)}, not {_kind(table)}")
     spares = _spare_tables(meter, changed, in_memory)
-    for table in tables:
-        _rename_spare(meter, table, spares)
-        _replace_table(meter, table, args.out_dir)
+    done: list[str] = []
+    try:
+        for table in tables:
+            _rename_spare(meter, table, spares)
+            _replace_table(meter, table, out_dir)
+            done.append(table.name)
+    except BaseException:
+        logger.error(
+            "tables as in their files: %s; not known to be: %s",
+            ", ".join(done) or "none",
+            ", ".join(names[len(done) :]),
+        )
+        raise
+
+
+def _restore_tables(meter: HPE4418B, args: argparse.Namespace) -> None:
+    restore_tables(meter, [load_table(file) for file in args.files], args.out_dir)
 
 
 def _table_restore(meter: HPE4418B, args: argparse.Namespace) -> None:
-    table = _saved_table(args.file)
+    table = load_table(args.file)
     if args.name is not None:
         table = replace(table, name=args.name)
     _replace_table(meter, table, args.out_dir)
