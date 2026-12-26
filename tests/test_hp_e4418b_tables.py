@@ -617,7 +617,7 @@ def test_cli_restores_nothing_if_not_all_can_be(
     before = dict(resource.tables)
     with pytest.raises(ValueError, match="OFFSETS is not in the meter"):
         restore(monkeypatch, resource, files, tmp_path / "held")
-    with pytest.raises(ValueError, match="more than one file of HP8482A"):
+    with pytest.raises(ValueError, match="more than one of HP8482A"):
         restore(monkeypatch, resource, [files[1], files[1]], tmp_path / "again")
     assert resource.tables == before
     assert list((tmp_path / "held").iterdir()) == []
