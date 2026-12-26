@@ -1242,7 +1242,7 @@ def test_cli_calibrate_makes_the_file_before_the_first_standard(
     def ask(message: str) -> None:
         seen.append(out.exists())
 
-    monkeypatch.setattr(hp_4263b, "_ask", ask)
+    monkeypatch.setattr("ee_instruments.cli.ask", ask)
     run(monkeypatch, "calibrate", str(out))
     assert seen == [True, True]
     assert SavedCorrection.parse(out.read_text(encoding="ascii")).open

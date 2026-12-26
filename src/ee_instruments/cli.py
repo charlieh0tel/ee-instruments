@@ -43,7 +43,7 @@ from ee_instruments.scpi import MessageInstrument
 
 # The failures reported in a line; the domain's own errors derive from
 # these (InstrumentError and TimeoutError among them).
-REPORTED = (ValueError, OSError, RuntimeError, pyvisa.errors.Error)
+REPORTED = (ValueError, OSError, EOFError, RuntimeError, pyvisa.errors.Error)
 # Within REPORTED, but a fault of the program.
 UNREPORTED = (NotImplementedError, RecursionError)
 # Set (to anything), a reported failure keeps its traceback.
@@ -209,6 +209,14 @@ def print_errors(instrument: MessageInstrument, args: argparse.Namespace) -> Non
     opened, then those queued since, each once."""
     for error in dict.fromkeys([*instrument.errors_at_open, *instrument.errors()]):
         print(error)
+
+
+def ask(message: str) -> None:
+    """Ask the operator on standard error, and wait for Enter.  Raises
+    EOFError if standard input has ended: nobody is there."""
+    print(f"{message}, then press Enter: ", end="", file=sys.stderr, flush=True)
+    if not sys.stdin.readline():
+        raise EOFError("standard input has ended: no operator")
 
 
 def describe(error: BaseException) -> str:

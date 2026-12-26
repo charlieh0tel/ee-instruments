@@ -2889,14 +2889,6 @@ CAL_UNFINISHED = (
 )
 
 
-def _ask(message: str) -> None:
-    """Ask the operator on standard error, and wait for Enter.  Raises
-    EOFError if standard input has ended: nobody is there."""
-    print(f"{message}, then press Enter: ", end="", file=sys.stderr, flush=True)
-    if not sys.stdin.readline():
-        raise EOFError("standard input has ended: no operator")
-
-
 def _cal(vna: HP8753A, args: argparse.Namespace) -> None:
     """Print the stimulus and the kit the calibration is made with, then
     make it."""
@@ -2905,7 +2897,7 @@ def _cal(vna: HP8753A, args: argparse.Namespace) -> None:
     try:
         vna.calibrate(
             args.type,
-            prompt=_ask,
+            prompt=cli.ask,
             timeout_s=args.timeout,
             sex=args.sex,
             port2_sex=args.port2_sex,

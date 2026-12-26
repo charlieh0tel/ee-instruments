@@ -1,5 +1,6 @@
 """Tests for cli.run, every command's entry point and error policy."""
 
+import io
 import sys
 from collections.abc import Callable
 
@@ -84,3 +85,19 @@ def test_without_a_main_the_command_s_module_s_runs(
     monkeypatch.setattr(sys, "argv", ["/venv/bin/units"])
     monkeypatch.setattr("ee_instruments.units.main", lambda: 7, raising=False)
     assert cli.run() == 7
+
+
+def test_ask_prompts_on_standard_error_and_waits_for_enter(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+    cli.ask("connect the open to port 1")
+    captured = capsys.readouterr()
+    assert captured.err == "connect the open to port 1, then press Enter: "
+    assert captured.out == ""
+
+
+def test_ask_with_nobody_there_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    with pytest.raises(EOFError, match="no operator"):
+        cli.ask("connect the open to port 1")
