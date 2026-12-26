@@ -23,8 +23,8 @@ download at address 13, and `recover` sends it one.
 
 The new firmware's first start empties the sensor calibration and offset
 tables, the saved states and the settings.  So `flash` first saves the
-tables, the service data (`hp_e4418b dump-cal`) and the RAM (`hp_e4418b
-dump-ram`), and after it, the meter turned off and on by the operator,
+tables and the service data, by SCPI queries as Keysight's updater does
+(`hp_e4418b dump-cal`), and after it, the meter turned off and on by the operator,
 writes back what differs; `restore` does that part alone, as after `recover`
 or a restore that stopped.  By that code the serial number, the options and
 the board versions are kept; `restore` compares them too, and writes back,
@@ -72,7 +72,6 @@ from ee_instruments.hp_e4418b import (
     HPE4418B,
     SERVICE_QUERIES,
     dump_cal,
-    dump_ram,
     load_table,
     restore_tables,
 )
@@ -340,7 +339,7 @@ def _check_boot_rom(meter: HPE4418B, resource_name: str, *, any_boot_rom: bool) 
 
 
 def _back_up(resource_name: str, directory: Path, *, any_boot_rom: bool) -> None:
-    """The meter's calibration, service data and RAM to a new `directory`.
+    """The meter's calibration and service data to a new `directory`.
     Raises ValueError for another model or boot ROM, before the directory is
     made."""
     with HPE4418B.at(resource_name) as meter:
@@ -355,7 +354,6 @@ def _back_up(resource_name: str, directory: Path, *, any_boot_rom: bool) -> None
         with (directory / SERVICE_FILE).open("x", encoding="ascii") as text:
             text.write(json.dumps(service, indent=2) + "\n")
         dump_cal(meter, directory)
-        dump_ram(meter, directory / "ram.bin")
         meter.check_errors("the backup")
 
 
@@ -532,7 +530,7 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("file", type=Path, metavar="FILE")
     verb = verbs.add_parser(
         "flash",
-        help="save the meter's calibration and RAM, write the firmware, and once"
+        help="save the meter's calibration, write the firmware, and once"
         " the meter is turned off and on write the tables back; its saved states"
         " and settings are lost",
     )
@@ -542,7 +540,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         metavar="DIR",
         required=True,
-        help="where the calibration and the RAM are saved first, made new",
+        help="where the calibration is saved first, made new",
     )
     verb.add_argument(
         OLD_BOOT_ROM_OPTION,

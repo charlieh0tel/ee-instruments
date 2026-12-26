@@ -194,7 +194,8 @@ def test_flash_saves_then_sends_and_nothing_else(meter: Meter, file: Path) -> No
     ]
     assert meter.download_timeout == BLOCK_TIMEOUT_S * 1000
     names = sorted(path.name for path in (file.parent / "backup").iterdir())
-    assert names[-4:] == ["ram.bin", "ram.bin.txt", "replaced", "service_data.json"]
+    assert names[-2:] == ["replaced", "service_data.json"]
+    assert not any(line.startswith("DIAG:PEEK") for line in meter.written)
     assert sum("_table_" in name for name in names) == 3
 
 
