@@ -1059,7 +1059,10 @@ def _saved_table(file: Path) -> CorrectionTable:
         raise ValueError(f"{file}: not a table's file: {error}") from error
 
 
-def _dump_cal(meter: HPE4418B, args: argparse.Namespace) -> None:
+def dump_cal(meter: HPE4418B, directory: Path) -> None:
+    """Every table that holds factors, each to a file in `directory`, and a
+    summary with what else SERVICE_QUERIES read.  Raises FileExistsError,
+    with nothing written, if one of them is there."""
     serial = parse_idn(meter.identity()).serial
     prefix = f"E4418B_SN{serial}_{_now():%Y%m%d}"
     tables = [
@@ -1067,8 +1070,8 @@ def _dump_cal(meter: HPE4418B, args: argparse.Namespace) -> None:
         for entry in meter.tables()
         if (table := meter.read_table(entry.name)) is not None
     ]
-    files = [args.dir / f"{prefix}_table_{table.name}.json" for table in tables]
-    summary = args.dir / f"{prefix}_calibration.txt"
+    files = [directory / f"{prefix}_table_{table.name}.json" for table in tables]
+    summary = directory / f"{prefix}_calibration.txt"
     # Refused before any is written, which else leaves a part of a dump.
     for file in (*files, summary):
         if file.exists():
@@ -1099,6 +1102,10 @@ def _dump_cal(meter: HPE4418B, args: argparse.Namespace) -> None:
     with summary.open("x", encoding="ascii") as text:
         text.write("\n".join(lines) + "\n")
     print(f"what else it holds: saved to {summary}")
+
+
+def _dump_cal(meter: HPE4418B, args: argparse.Namespace) -> None:
+    dump_cal(meter, args.dir)
 
 
 def _spare_tables(
