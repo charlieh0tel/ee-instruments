@@ -1,6 +1,8 @@
+import json
 import logging
 import struct
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -15,8 +17,10 @@ from ee_instruments.hp_e4418b_flash import (
     FLASH_START,
     FLASH_STOP,
     HANDOVER_S,
+    OLD_BOOT_ROM_OPTION,
     START_DOWNLOAD,
     DownloadError,
+    Release,
     main,
     parse_dload,
     send_firmware,
@@ -56,6 +60,10 @@ DLOAD = (
 )
 
 
+NEW_IDN = "Agilent Technologies,E4418B,0,A1.09.01"
+RELEASE = Release(firmware="A1.09.01", built="May 12 2009 10:15:34")
+
+
 class Meter(FakeE4418B):
     """What is done to it, in order."""
 
@@ -63,6 +71,9 @@ class Meter(FakeE4418B):
         super().__init__()
         self.done: list[str] = []
         self.fails_with: BaseException | None = None
+        self.download_timeout = 0.0
+        # What the firmware's first start does besides emptying the tables.
+        self.on_restart: Callable[[Meter], None] = lambda meter: None
 
     def write(self, message: str) -> int:
         self.done.append("write")
@@ -76,6 +87,14 @@ class Meter(FakeE4418B):
         if message == DLOAD and self.fails_with is not None:
             raise self.fails_with
         self.done.append("raw")
+        if message == DLOAD:
+            self.download_timeout = self.timeout
+            self.idn = NEW_IDN
+            self.tables = {
+                "DEFAULT": ([], ["100"]),
+                **{name: ([], []) for name in ("HP8482A", "CUSTOM_0", "CUSTOM_A")},
+            }
+            self.on_restart(self)
         return super().write_raw(message)
 
     def close(self) -> None:
@@ -134,6 +153,10 @@ def meter(monkeypatch: pytest.MonkeyPatch, site_settings: object) -> Meter:
     monkeypatch.setattr(scpi, "resource_manager", lambda _: manager)
     monkeypatch.setattr(hp_e4418b_flash, "resource_manager", lambda _: manager)
     monkeypatch.setattr(time, "sleep", lambda s: fake.done.append(f"sleep {s}"))
+    monkeypatch.setattr("ee_instruments.cli.ask", lambda _: fake.done.append("ask"))
+    monkeypatch.setattr(
+        hp_e4418b_flash, "RELEASES", {parse_dload(DLOAD).sha256: RELEASE}
+    )
     return fake
 
 
@@ -144,19 +167,34 @@ def file(tmp_path: Path) -> Path:
     return path
 
 
-def flash(file: Path, resource: str = RESOURCE) -> int:
+def flash(file: Path, *options: str, resource: str = RESOURCE) -> int:
     backup = str(file.parent / "backup")
-    return main(["--resource", resource, "flash", str(file), "--backup", backup])
+    argv = ["--resource", resource, "flash", str(file), "--backup", backup]
+    return main([*argv, *options])
+
+
+def restore(file: Path) -> int:
+    backup = str(file.parent / "backup")
+    return main(["--resource", RESOURCE, "restore", str(file), "--backup", backup])
 
 
 def test_flash_saves_then_sends_and_nothing_else(meter: Meter, file: Path) -> None:
     assert flash(file) == 0
     assert meter.written_raw == [START_DOWNLOAD, DLOAD]
-    # From the command on: no clear, no query, only the wait and the file.
-    assert meter.done[-5:] == ["raw", "close", f"sleep {HANDOVER_S}", "raw", "close"]
-    assert meter.timeout == BLOCK_TIMEOUT_S * 1000
+    # From the command on: no clear, no query, only the wait and the file,
+    # until the operator has turned the meter off and on.
+    start = meter.done.index("raw")
+    assert meter.done[start : start + 6] == [
+        "raw",
+        "close",
+        f"sleep {HANDOVER_S}",
+        "raw",
+        "close",
+        "ask",
+    ]
+    assert meter.download_timeout == BLOCK_TIMEOUT_S * 1000
     names = sorted(path.name for path in (file.parent / "backup").iterdir())
-    assert names[-2:] == ["ram.bin", "ram.bin.txt"]
+    assert names[-4:] == ["ram.bin", "ram.bin.txt", "replaced", "service_data.json"]
     assert sum("_table_" in name for name in names) == 3
 
 
@@ -178,7 +216,6 @@ def test_check_opens_nothing(
 @pytest.mark.parametrize(
     "resource",
     [
-        "TCPIP::127.0.0.1::gpib0,14::INSTR",
         "TCPIP::127.0.0.1::inst0::INSTR",
         "GPIB0::13::INSTR",
     ],
@@ -187,7 +224,7 @@ def test_another_address_is_refused_unopened(
     meter: Meter, file: Path, verb: str, resource: str
 ) -> None:
     backup = ["--backup", str(file.parent / "backup")] if verb == "flash" else []
-    with pytest.raises(ValueError, match="not at GPIB address 13"):
+    with pytest.raises(ValueError, match="not a GPIB device behind"):
         main(["--resource", resource, verb, str(file), *backup])
     assert meter.done == []
 
@@ -227,3 +264,134 @@ def test_an_interrupted_download_says_how_to_recover(
         send_firmware(FakeManager(meter), RESOURCE, parse_dload(DLOAD))
     assert "top softkey" in caplog.text
     assert meter.done == ["close"]
+
+
+def test_recover_is_at_address_13_only(meter: Meter, file: Path) -> None:
+    resource = "TCPIP::127.0.0.1::gpib0,14::INSTR"
+    with pytest.raises(ValueError, match="not at GPIB address 13"):
+        main(["--resource", resource, "recover", str(file)])
+    assert meter.done == []
+
+
+def test_flash_takes_the_meter_s_own_address_with_the_boot_rom_known(
+    meter: Meter, file: Path
+) -> None:
+    assert flash(file, resource="TCPIP::127.0.0.1::gpib0,14::INSTR") == 0
+    assert DLOAD in meter.written_raw
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_another_boot_rom_is_refused_unless_forced(
+    meter: Meter, file: Path, known: bool
+) -> None:
+    if known:
+        meter.answers["DIAG:VERS:BOOT?"] = '"A.01.00"'
+    else:
+        meter.unsupported.add("DIAG:VERS:BOOT?")
+    with pytest.raises(ValueError, match="not A.02.00; nothing sent"):
+        flash(file)
+    with pytest.raises(ValueError, match="not at GPIB address 13"):
+        flash(file, OLD_BOOT_ROM_OPTION, resource="TCPIP::127.0.0.1::gpib0,14::INSTR")
+    assert meter.written_raw == []
+    assert not (file.parent / "backup").exists()
+    assert flash(file, OLD_BOOT_ROM_OPTION) == 0
+    assert DLOAD in meter.written_raw
+
+
+def service_writes(meter: Meter) -> list[str]:
+    return [m for m in meter.written if m.startswith("SERV:") and "?" not in m]
+
+
+def test_flash_restores_the_tables_and_no_more(
+    meter: Meter, file: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = dict(meter.tables)
+    assert flash(file) == 0
+    held = {name: table for name, table in meter.tables.items() if table[1]}
+    assert held.keys() == {name for name, table in before.items() if table[1]}
+    assert service_writes(meter) == []
+    out = capsys.readouterr().out
+    assert "tables: 4 of 4 as in the backup" in out
+    assert "off and on once more" in out
+
+
+def test_service_data_that_was_lost_is_written_as_it_was_answered(
+    meter: Meter, file: Path
+) -> None:
+    meter.answers["SERV:OPT?"] = '"002"'
+    meter.on_restart = lambda m: m.answers.update({"SERV:OPT?": '""'})
+    assert flash(file) == 0
+    assert service_writes(meter) == ['SERV:OPT "002"']
+    # A serial number is not asked about: it is the same.
+    assert meter.done.count("ask") == 1
+
+
+def test_another_serial_number_is_asked_about_before_it_is_written(
+    meter: Meter, file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert flash(file) == 0
+    meter.answers["SERV:SNUM?"] = "1"
+
+    def nobody(message: str) -> None:
+        raise EOFError("no operator")
+
+    monkeypatch.setattr("ee_instruments.cli.ask", nobody)
+    with pytest.raises(EOFError):
+        restore(file)
+    assert service_writes(meter) == []
+
+
+def test_the_wrong_firmware_after_stops_before_anything_is_written(
+    meter: Meter, file: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    def old(meter: Meter) -> None:
+        meter.idn = "Agilent Technologies,E4418B,0,A1.07.00"
+        meter.written.clear()
+
+    meter.on_restart = old
+    with pytest.raises(ValueError, match="with A1.07.00, not an E4418B with A1.09.01"):
+        flash(file)
+    assert "done: nothing; not done: firmware checked" in caplog.text
+    assert not any(line.startswith("MEM:TABL:GAIN ") for line in meter.written)
+    # The rest by itself, once the meter is right.
+    meter.idn = NEW_IDN
+    assert restore(file) == 0
+    assert meter.tables["HP8482A"][1]
+
+
+def test_a_table_that_was_empty_and_is_not_is_reported(
+    meter: Meter, file: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    meter.on_restart = lambda m: m.tables.update({"EXTRA": ([], ["99"])})
+    assert flash(file) == 0
+    assert "table EXTRA: holds factors, and was empty" in caplog.text
+
+
+def test_nobody_to_turn_the_meter_off_is_told_how_to_restore(
+    meter: Meter,
+    file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def nobody(message: str) -> None:
+        raise EOFError("no operator")
+
+    monkeypatch.setattr("ee_instruments.cli.ask", nobody)
+    with pytest.raises(EOFError):
+        flash(file)
+    assert "nothing restored yet" in caplog.text
+    assert restore(file) == 0
+
+
+def test_a_backup_that_is_not_whole_is_refused_unopened(
+    meter: Meter, file: Path
+) -> None:
+    assert flash(file) == 0
+    meter.done.clear()
+    service = file.parent / "backup" / "service_data.json"
+    saved = json.loads(service.read_text())
+    del saved["answers"]["options"]
+    service.write_text(json.dumps(saved))
+    with pytest.raises(ValueError, match="lacks options"):
+        restore(file)
+    assert meter.done == []
