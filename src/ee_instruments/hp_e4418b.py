@@ -102,6 +102,11 @@ memory, as a renamed one is not once the battery has failed, takes an empty
 table of its kind, renamed.  All of it is settled before anything is
 written.
 
+`dump-ram FILE` writes the whole battery-backed RAM, the serial number and
+the options in it, to a file, by DIAG:PEEK:BLOCK?, which is not in the guide.
+The meter's program goes on writing its variables meanwhile, so two dumps
+differ.  Nothing here writes that RAM back.
+
 Opening sends a device clear, which ends a measurement and changes no
 setting (1-92), and reads nothing unasked: the meter queues -420 for such a
 read, and it leaves an E5810A busy for 8.5 s.
@@ -125,6 +130,7 @@ sensors' ranges and 200 readings a second.
 
 import argparse
 import csv
+import hashlib
 import logging
 import re
 import sys
@@ -140,7 +146,7 @@ from typing import ClassVar, TypeVar
 
 import pyvisa
 
-from ee_instruments import cli, power_meter
+from ee_instruments import cli, memory_dump, power_meter
 from ee_instruments.cal_backups import CAL_BACKUPS
 from ee_instruments.cli import ON_OFF, add_resource_argument
 from ee_instruments.correction_table import (
@@ -315,6 +321,16 @@ DSP_VERSION_ADDRESSES = range(0x3807, 0x380C)
 # The DSP's, then the gate array's: a0111a0103 is A.01.11 and A.01.03.
 DSP_VERSIONS = re.compile(r"([a-z])(\d\d)(\d\d)([a-z])(\d\d)(\d\d)", re.ASCII)
 
+# Reads words of the processor's memory, by their address and count: two
+# bytes each, high first, then a newline, with no block header.
+PEEK_QUERY = "DIAG:PEEK:BLOCK?"
+PEEK_END = b"\n"
+WORD_BYTES = 2
+PEEK_WORDS = 256
+# The battery-backed RAM: its address and size, bytes.
+RAM_ADDRESS = 0xE00000
+RAM_BYTES = 512 * 1024
+
 
 class DeviceBit(IntFlag):
     """Of the device status register, channel A's (10-8)."""
@@ -471,7 +487,7 @@ class HPE4418B(ScpiInstrument):
         self.write(UNIT.command(Unit.DBM))
         try:
             if query == TRIGGERED_QUERY:
-                with self._free_run_off():
+                with self.free_run_off():
                     answer = self._answer(query, timeout_s)
             else:
                 answer = self._answer(query, timeout_s)
@@ -507,7 +523,7 @@ class HPE4418B(ScpiInstrument):
             return []
 
     @contextmanager
-    def _free_run_off(self) -> Iterator[None]:
+    def free_run_off(self) -> Iterator[None]:
         """Free run off within, then on again if it was on; left off by
         what raises within."""
         free_running = self.free_run()
@@ -532,7 +548,7 @@ class HPE4418B(ScpiInstrument):
 
     def _calibration(self, command: str, *, timeout_s: float) -> None:
         try:
-            with self._free_run_off(), self._timeout(timeout_s, settle=True):
+            with self.free_run_off(), self._timeout(timeout_s, settle=True):
                 self.write(command)
                 self.query("*OPC?")
         except TimeoutError as error:
@@ -824,6 +840,31 @@ class HPE4418B(ScpiInstrument):
             gate_array=".".join(gate_array).upper(),
         )
 
+    def read_ram(self, words: range) -> bytes:
+        """Words `words` of the battery-backed RAM, counted from 0, two
+        bytes each, high first; PEEK_WORDS at most.  Raises ValueError for
+        others, before anything is sent, and for an answer that does not end
+        where it should; ScpiError if the meter queues an error."""
+        if (
+            words.step != 1
+            or not 0 <= words.start < words.stop <= RAM_BYTES // WORD_BYTES
+            or len(words) > PEEK_WORDS
+        ):
+            raise ValueError(f"words {words}: not up to {PEEK_WORDS} of the RAM's")
+        address = RAM_ADDRESS + words.start * WORD_BYTES
+        query = f"{PEEK_QUERY} {address},{len(words)}"
+        self.write(query)
+        size = len(words) * WORD_BYTES
+        answer = self.read_bytes(size + len(PEEK_END))
+        # More left unread queues an error at the next query.
+        self.check_errors(f"{query} refused")
+        if answer[size:] != PEEK_END:
+            raise ValueError(
+                f"{self.resource_name}: {query} answered {size} bytes, then"
+                f" {answer[size:]!r}, not {PEEK_END!r}"
+            )
+        return answer[:size]
+
     def _condition(self, query: str) -> int:
         return self._integer(query)
 
@@ -1108,6 +1149,37 @@ def _dump_cal(meter: HPE4418B, args: argparse.Namespace) -> None:
     dump_cal(meter, args.dir)
 
 
+def dump_ram(meter: HPE4418B, file: Path) -> None:
+    """The battery-backed RAM to `file`, free run off meanwhile, and what it
+    is to a text file beside it.  Raises FileExistsError, with nothing read,
+    if either is there."""
+    note = file.with_name(f"{file.name}.txt")
+    if note.exists():
+        raise FileExistsError(f"{note}: there already, not written over")
+    idn = parse_idn(meter.identity())
+    with meter.free_run_off():
+        data = memory_dump.dump(
+            file,
+            meter.read_ram,
+            name="RAM",
+            units=RAM_BYTES // WORD_BYTES,
+            chunk=PEEK_WORDS,
+            unit="word",
+            unit_bytes=WORD_BYTES,
+        )
+    with note.open("x", encoding="ascii") as text:
+        text.write(
+            f"HP {idn.model} battery-backed RAM, firmware {idn.firmware}\n"
+            f"Read: {_now().isoformat(timespec='seconds')}, `hp_e4418b dump-ram`,"
+            f" {len(data)} bytes from 0x{RAM_ADDRESS:X}, high byte first\n"
+            f"SHA-256 {hashlib.sha256(data).hexdigest()}\n"
+        )
+
+
+def _dump_ram(meter: HPE4418B, args: argparse.Namespace) -> None:
+    dump_ram(meter, args.file)
+
+
 def _spare_tables(
     meter: HPE4418B, tables: list[CorrectionTable], in_memory: list[str]
 ) -> dict[str, str]:
@@ -1363,6 +1435,13 @@ def main(argv: list[str] | None = None) -> int:
         help="default: cal_backups/",
     )
     verb.set_defaults(act=_dump_cal)
+    verb = verbs.add_parser(
+        "dump-ram",
+        help="write the battery-backed RAM, 512 KiB, to a new file, and its"
+        " SHA-256 to FILE.txt; it cannot be written back",
+    )
+    verb.add_argument("file", type=Path, metavar="FILE")
+    verb.set_defaults(act=_dump_ram)
     verb = verbs.add_parser(
         "restore-tables",
         help="write tables dump-cal or table-save saved, what each held saved first;"
