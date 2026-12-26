@@ -105,7 +105,7 @@ written.
 `dump-ram FILE` writes the whole battery-backed RAM, the serial number and
 the options in it, to a file, by DIAG:PEEK:BLOCK?, which is not in the guide.
 The meter's program goes on writing its variables meanwhile, so two dumps
-differ.  Nothing here writes that RAM back.
+differ.  It takes half an hour.  Nothing here writes that RAM back.
 
 Opening sends a device clear, which ends a measurement and changes no
 setting (1-92), and reads nothing unasked: the meter queues -420 for such a
