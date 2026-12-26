@@ -113,7 +113,10 @@ read, and it leaves an E5810A busy for 8.5 s.
 
 `versions()` reads the DSP's and the gate array's revisions, which *IDN?
 leaves out, from the DSP's memory with DIAG:DSP?, which is not in the guide.
-DIAG:DSP without the ? writes that memory, and is not used here.
+DIAG:DSP without the ? writes that memory, and is not used here.  The boot
+ROM's revision and the firmware's date are by queries not in the guide
+either, DIAG:VERS:BOOT? and DIAG:VERS:FW?, in firmware A1.08.04 and A1.09.01
+by their code; None of a firmware that refuses them.
 
 The command, `hp_e4418b`, does each of these from the shell; `--help`
 lists its verbs.
@@ -314,6 +317,13 @@ SERVICE_QUERIES = {
 # Those of them `version` prints: the serial number is `identify`'s.
 VERSION_ITEMS = ("options", "processor board version", "system version")
 
+# The boot ROM's revision, and when the firmware was built: not in the guide,
+# and not known of every firmware.
+BOOT_VERSION_QUERY = "DIAG:VERS:BOOT?"
+BUILD_QUERY = "DIAG:VERS:FW?"
+# How long one the meter may not have is waited for.
+OPTIONAL_TIMEOUT_S = 2.0
+
 # Reads a word of the DSP's data memory, by its address.
 DSP_WORD_QUERY = "DIAG:DSP?"
 # Where the revisions are, two characters a word, the first in the high byte.
@@ -373,6 +383,9 @@ class Versions:
     firmware: str
     dsp: str
     gate_array: str
+    # None of a firmware that does not have the query.
+    boot_rom: str | None
+    firmware_built: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -818,8 +831,9 @@ class HPE4418B(ScpiInstrument):
         }
 
     def versions(self) -> Versions:
-        """The firmware's, the DSP's and the gate array's revisions.  Raises
-        ValueError if the DSP's memory does not hold them where expected."""
+        """The firmware's, the DSP's, the gate array's and the boot ROM's
+        revisions, and the firmware's date.  Raises ValueError if the DSP's
+        memory does not hold them where expected."""
         firmware = parse_idn(self.identity()).firmware
         words = [
             self._integer(f"{DSP_WORD_QUERY} {address}")
@@ -838,7 +852,20 @@ class HPE4418B(ScpiInstrument):
             firmware=firmware,
             dsp=f"{letter.upper()}.{major}.{minor}",
             gate_array=".".join(gate_array).upper(),
+            boot_rom=self._optional(BOOT_VERSION_QUERY),
+            firmware_built=self._optional(BUILD_QUERY),
         )
+
+    def _optional(self, query: str) -> str | None:
+        """The answer without its quotes; None of a query the meter refuses,
+        its errors read.  Raises TimeoutError for no answer and no error."""
+        try:
+            with self._timeout(OPTIONAL_TIMEOUT_S, settle=True):
+                return self.query(query).replace('"', "")
+        except TimeoutError:
+            if not self.errors():
+                raise
+            return None
 
     def read_ram(self, words: range) -> bytes:
         """Words `words` of the battery-backed RAM, counted from 0, two
@@ -905,11 +932,17 @@ def _use(table: str | None, on: bool) -> str:
     return "none selected" if table is None else f"{table}, {_on(on)}"
 
 
+# What `version` prints of a query the firmware does not have.
+UNSUPPORTED = "not supported by this firmware"
+
+
 def _version(meter: HPE4418B, args: argparse.Namespace) -> None:
     versions = meter.versions()
     print(f"firmware: {versions.firmware}")
     print(f"DSP: {versions.dsp}")
     print(f"gate array: {versions.gate_array}")
+    print(f"boot ROM: {versions.boot_rom or UNSUPPORTED}")
+    print(f"firmware built: {versions.firmware_built or UNSUPPORTED}")
     service_data = meter.service_data()
     for name in VERSION_ITEMS:
         print(f"{name}: {service_data[name] or 'none'}")
@@ -1299,8 +1332,9 @@ def main(argv: list[str] | None = None) -> int:
     verb.set_defaults(act=cli.print_identity)
     verb = verbs.add_parser(
         "version",
-        help="print the firmware's, the DSP's and the gate array's revisions, the"
-        " options, and the processor board's and the system's versions",
+        help="print the firmware's, the DSP's, the gate array's and the boot ROM's"
+        " revisions, the firmware's date, the options, and the processor board's"
+        " and the system's versions",
     )
     verb.set_defaults(act=_version)
     verb = verbs.add_parser("errors", help="print and empty the error queue")

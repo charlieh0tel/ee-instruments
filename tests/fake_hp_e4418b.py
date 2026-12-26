@@ -2,7 +2,7 @@
 in turn, and its tables."""
 
 import numpy as np
-from fake_scpi import FakeResource, like_a_counter
+from fake_scpi import UNDEFINED_HEADER, FakeResource, like_a_counter
 
 from ee_instruments.hp_e4418b import PEEK_QUERY, RAM_ADDRESS, RAM_BYTES
 
@@ -37,6 +37,8 @@ PRESET = {
     "SERV:OPT?": '""',
     "SERV:VERS:PROC?": '"C"',
     "SERV:VERS:SYST?": '"2"',
+    "DIAG:VERS:BOOT?": '"A.02.00"',
+    "DIAG:VERS:FW?": '"May 12 2009" "10:15:34"',
     # a0111a0103, as an A1.07.00 meter answers.
     "DIAG:DSP? 14343": "+24880",
     "DIAG:DSP? 14344": "+12593",
@@ -95,6 +97,8 @@ class FakeE4418B(FakeResource):
         self.offset_tables = {"CUSTOM_A", "OFFSETS"}
         self.edited = ""
         self.fails: dict[str, str] = {}
+        # Queries it refuses: an error, and no answer.
+        self.unsupported: set[str] = set()
         # What DIAG:PEEK:BLOCK? answers from, by address from RAM_ADDRESS,
         # and what ends each answer.
         self.ram = bytes(index * 7 % 251 for index in range(RAM_BYTES))
@@ -181,6 +185,10 @@ class FakeE4418B(FakeResource):
             self.written.append(message)
             if error := self._table_command(header, value):
                 self.errors.append(error)
+            return
+        if message in self.unsupported:
+            self.written.append(message)
+            self.errors.append(UNDEFINED_HEADER)
             return
         if header == PEEK_QUERY:
             self.written.append(message)
