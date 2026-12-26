@@ -386,10 +386,34 @@ def test_cli_status_prints_the_flags_and_the_settings(
 def test_the_versions_are_read_by_queries_alone() -> None:
     resource = FakeE4418B()
     assert opened(resource).versions() == Versions(
-        firmware="A1.07.00", dsp="A.01.11", gate_array="A.01.03"
+        firmware="A1.07.00",
+        dsp="A.01.11",
+        gate_array="A.01.03",
+        boot_rom="A.02.00",
+        firmware_built="May 12 2009 10:15:34",
     )
     asked = [m for m in resource.written if m.startswith("DIAG:")]
-    assert asked == [f"DIAG:DSP? {address}" for address in range(14343, 14348)]
+    assert asked == [
+        *(f"DIAG:DSP? {address}" for address in range(14343, 14348)),
+        "DIAG:VERS:BOOT?",
+        "DIAG:VERS:FW?",
+    ]
+
+
+def test_a_firmware_without_the_boot_rom_s_query_is_asked_the_rest() -> None:
+    resource = FakeE4418B()
+    resource.unsupported.add("DIAG:VERS:BOOT?")
+    versions = opened(resource).versions()
+    assert versions.boot_rom is None
+    assert versions.firmware_built == "May 12 2009 10:15:34"
+    assert not resource.errors
+
+
+def test_no_answer_and_no_error_for_a_version_raises() -> None:
+    resource = FakeE4418B()
+    resource.silent.add("DIAG:VERS:BOOT?")
+    with pytest.raises(TimeoutError, match="BOOT"):
+        opened(resource).versions()
 
 
 @pytest.mark.parametrize("word", ["+14464", "+1", "-1"])
@@ -403,11 +427,15 @@ def test_words_that_are_not_versions_raise(word: str) -> None:
 def test_cli_prints_the_versions(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    run(monkeypatch, FakeE4418B(), "version")
+    resource = FakeE4418B()
+    resource.unsupported.add("DIAG:VERS:FW?")
+    run(monkeypatch, resource, "version")
     assert capsys.readouterr().out.splitlines() == [
         "firmware: A1.07.00",
         "DSP: A.01.11",
         "gate array: A.01.03",
+        "boot ROM: A.02.00",
+        "firmware built: not supported by this firmware",
         "options: none",
         "processor board version: C",
         "system version: 2",
