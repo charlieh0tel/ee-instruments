@@ -4,6 +4,8 @@ in turn, and its tables."""
 import numpy as np
 from fake_scpi import FakeResource, like_a_counter
 
+from ee_instruments.hp_e4418b import PEEK_QUERY, RAM_ADDRESS, RAM_BYTES
+
 IDN = "HEWLETT-PACKARD,E4418B,0,A1.07.00"
 # After a preset, with a sensor and no table on.
 PRESET = {
@@ -93,6 +95,10 @@ class FakeE4418B(FakeResource):
         self.offset_tables = {"CUSTOM_A", "OFFSETS"}
         self.edited = ""
         self.fails: dict[str, str] = {}
+        # What DIAG:PEEK:BLOCK? answers from, by address from RAM_ADDRESS,
+        # and what ends each answer.
+        self.ram = bytes(index * 7 % 251 for index in range(RAM_BYTES))
+        self.peek_end = b"\n"
 
     def _table_command(self, header: str, value: str) -> str | None:
         """Do a command to the tables; the error it queues, if any."""
@@ -175,6 +181,12 @@ class FakeE4418B(FakeResource):
             self.written.append(message)
             if error := self._table_command(header, value):
                 self.errors.append(error)
+            return
+        if header == PEEK_QUERY:
+            self.written.append(message)
+            address, words = map(int, value.split(","))
+            start = address - RAM_ADDRESS
+            self.raw += self.ram[start : start + 2 * words] + self.peek_end
             return
         free_running = self.answers["INIT1:CONT?"] == "1"
         if message in ("READ1?", "*OPC?") and free_running:
