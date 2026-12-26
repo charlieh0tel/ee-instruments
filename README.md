@@ -438,7 +438,7 @@ help says.
   Dload 2.1 does.  Not tried on a meter.  The meter's GPIB has to be
   behind a LAN gateway, and nothing else on it in use.  `check FILE` checks a
   file and sends nothing.  `flash FILE --backup DIR` saves the calibration
-  tables, the service data and the RAM to a new directory, writes the
+  tables and the service data to a new directory, writes the
   firmware, which empties the tables, the saved states and the settings, asks
   for the meter to be turned off and on, checks its version, and writes the
   tables back, and the service data if any of it was lost.  It refuses a boot
