@@ -138,6 +138,8 @@ to check is in `docs/testing/<module>.md`.
   `hp_e3631a`
 - **hp_e4418b** -- HP E4418B single-channel power meter, by SCPI; command
   `hp_e4418b`
+- **hp_e4418b_flash** -- an HP E4418B's firmware written from Keysight's
+  `.dload` file; command `hp_e4418b_flash`
 - **idn** -- the fields of an identity answer (`*IDN?`): manufacturer,
   model, serial number and firmware revision
 - **json_fields** -- checks of the values read from a JSON or TOML file,
@@ -431,6 +433,18 @@ help says.
   (`335xx`, `336xxA`, `DAQ970A`, `34461A`, or a 53200A counter's model)
   holding `Nk.bin`, the image decompressed, and `build.xml`, the
   description: `uv run firmware_update --usb /media/usb 33500.upd`
+- **hp_e4418b_flash** -- writes an HP E4418B's firmware from Keysight's
+  `.dload` file, which is not in the repository, over GPIB, as Keysight's
+  Dload 2.1 does.  Not tried on a meter.  The meter has to be at GPIB
+  address 13 behind a LAN gateway, and nothing else on its GPIB in use.
+  `check FILE` checks a file and sends nothing.  `flash FILE --backup DIR`
+  saves the calibration tables, the service data and the RAM to a new
+  directory, then writes the firmware, which empties the tables, the saved
+  states and the settings; turn the meter off and on after, look at
+  `hp_e4418b version`, and write the tables back with `hp_e4418b
+  restore-tables`.  `recover FILE` sends the file to a meter whose download
+  stopped part way, turned on with the top softkey held:
+  `uv run hp_e4418b_flash flash E4418-A1-09-01.dload --backup work/e4418b`
 
 ### Agilent 82357 USB/GPIB adapter
 
