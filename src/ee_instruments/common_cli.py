@@ -3,38 +3,75 @@ once, here.
 
     COMMAND ... identify
     COMMAND ... errors
+    COMMAND ... query QUERY...
+    COMMAND ... send MESSAGE...
+    COMMAND ... clear
     COMMAND ... reset
     COMMAND ... preset
 
 `add_verbs()` adds them to a command's verbs.  `identify` prints the
 instrument's identity; `errors` prints the errors read, and so cleared,
-when the connection opened, then those queued since.  `reset` sends `*RST`,
-and an instrument without it has no `reset`.  `preset` sends `SYST:PRES`, or
+when the connection opened, then those queued since.
+
+`query` sends each QUERY as given, in the instrument's own language, and
+prints its answer on a line; one that gets no answer times out.  `send`
+sends each MESSAGE and prints nothing; one with a `?` outside quotes is
+refused, nothing sent, as its answer would be taken for the next one's.
+Each then reads the errors, and fails if there are any.  Nothing is checked
+against the instrument's ranges.
+
+`clear` sends `*CLS`, which empties the status registers and the error
+queue; `reset` sends `*RST`; an instrument with a language of its own has
+neither.  `preset` sends `SYST:PRES`, or
 what an instrument with a language of its own has for it, and one with
 neither has no `preset`.  Every command has `status` too, but what it prints
 is the model's, or its class's builder's.
 """
 
 import argparse
+import re
 from collections.abc import Callable
 from typing import Any, Protocol
 
 from ee_instruments.cli import print_errors, print_identity
-from ee_instruments.scpi import ScpiInstrument
+from ee_instruments.scpi import MessageInstrument, ScpiInstrument
 
 # The verbs every command has, as add_verbs() adds them.
-VERBS = ("identify", "errors")
+VERBS = ("identify", "errors", "query", "send")
 # Those an instrument has if it takes the command.
+CLEAR_VERB = "clear"
 RESET_VERB = "reset"
 PRESET_VERB = "preset"
 IDENTIFY_HELP = "print the *IDN? answer"
 ERRORS_HELP = "print and empty the error queue"
+CLEAR_HELP = "empty the status registers and the error queue (*CLS)"
 RESET_HELP = "the default settings (*RST)"
 PRESET_HELP = "the preset settings (SYST:PRES)"
+# A quoted string in a message.
+_QUOTED = re.compile(r"""(['"]).*?\1""")
 
 
 class _Presettable(Protocol):
     def preset(self) -> None: ...
+
+
+def _query(instrument: MessageInstrument, args: argparse.Namespace) -> None:
+    for query in args.queries:
+        print(instrument.query(query))
+    instrument.check_errors("query refused")
+
+
+def _send(instrument: MessageInstrument, args: argparse.Namespace) -> None:
+    for message in args.messages:
+        if "?" in _QUOTED.sub("", message):
+            raise ValueError(f"send: {message} is a query; use the query verb")
+    for message in args.messages:
+        instrument.write(message)
+    instrument.check_errors("message refused")
+
+
+def _clear(instrument: ScpiInstrument, args: argparse.Namespace) -> None:
+    instrument.clear_status()
 
 
 def _reset(instrument: ScpiInstrument, args: argparse.Namespace) -> None:
@@ -52,6 +89,7 @@ def add_verbs(
     identify: Callable[[Any, argparse.Namespace], None] = print_identity,
     identify_help: str = IDENTIFY_HELP,
     errors_help: str = ERRORS_HELP,
+    clear_help: str | None = CLEAR_HELP,
     reset_help: str | None = RESET_HELP,
     preset_help: str | None = None,
 ) -> None:
@@ -59,10 +97,14 @@ def add_verbs(
     and the arguments.  `run` is their `run` default, for a command whose
     verbs open the instrument themselves; `identify` is what the identify
     verb does.  The helps are for a model whose verb does something of its
-    own; `reset_help` or `preset_help` None leaves that verb out."""
+    own; `clear_help`, `reset_help` or `preset_help` None leaves that verb
+    out."""
     added: list[tuple[str, Callable[[Any, argparse.Namespace], None], str | None]] = [
         ("identify", identify, identify_help),
         ("errors", print_errors, errors_help),
+        ("query", _query, "send queries and print each answer on a line"),
+        ("send", _send, "send messages that have no answer"),
+        (CLEAR_VERB, _clear, clear_help),
         (RESET_VERB, _reset, reset_help),
         (PRESET_VERB, _preset, preset_help),
     ]
@@ -70,6 +112,10 @@ def add_verbs(
         if summary is None:
             continue
         verb = verbs.add_parser(name, help=summary)
+        if name == "query":
+            verb.add_argument("queries", nargs="+", metavar="QUERY")
+        elif name == "send":
+            verb.add_argument("messages", nargs="+", metavar="MESSAGE")
         verb.set_defaults(act=act)
         if run is not None:
             verb.set_defaults(run=run)

@@ -3215,6 +3215,7 @@ def main(argv: list[str] | None = None) -> int:
         identify=_identify,
         identify_help="print the model, serial and firmware",
         errors_help="print the error codes listed, which reading clears",
+        clear_help=None,
         reset_help=None,
         preset_help="the preset state (IP)",
     )
