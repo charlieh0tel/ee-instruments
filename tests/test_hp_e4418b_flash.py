@@ -61,7 +61,7 @@ DLOAD = (
 
 
 NEW_IDN = "Agilent Technologies,E4418B,0,A1.09.01"
-RELEASE = Release(firmware="A1.09.01", built="May 12 2009 10:15:34")
+RELEASE = Release(firmware="A1.09.01", built="May 12 2009 10:15:44")
 
 
 class Meter(FakeE4418B):
