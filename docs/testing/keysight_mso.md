@@ -36,6 +36,7 @@ tools with the waveform generator's frames.
 
 ## Not tried
 
+- The verbs `reset` and `preset`.
 - `wgen_arb()` with the levels in that order, and the waveform
   generator's range of levels.
 - The CAN FD eye test against real traffic.

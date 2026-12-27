@@ -372,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    common_cli.add_verbs(verbs)
+    common_cli.add_verbs(verbs, reset_help=None)
     verb = verbs.add_parser(
         "status", help="print each counter's settings, the lock and the filter"
     )

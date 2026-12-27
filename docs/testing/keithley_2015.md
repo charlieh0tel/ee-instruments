@@ -19,6 +19,7 @@ Tried on a 2015 (firmware B15).
 
 ## Not tried
 
+- The verbs `reset` and `preset`.
 - The highest harmonic.
 - A shaping filter other than none.
 - What the meter queues when an acquisition finds no signal.

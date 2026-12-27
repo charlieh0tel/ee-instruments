@@ -198,7 +198,7 @@ from ee_instruments.scpi import (
     INT,
     InstrumentError,
     Parameter,
-    ScpiInstrument,
+    PresetInstrument,
     keyword,
     reading,
     readings,
@@ -1021,7 +1021,7 @@ def measurements(answer: str, *, count: int | None = None) -> list[Measurement]:
     ]
 
 
-class KeysightB2901A(ScpiInstrument):
+class KeysightB2901A(PresetInstrument):
     def set_source(self, *, source: Source) -> None:
         """Source a fixed level with its limit.  Raises ValueError, before
         anything is sent, for a value outside its range, and ScpiError if
@@ -1496,7 +1496,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    common_cli.add_verbs(verbs)
+    common_cli.add_verbs(verbs, preset_help=common_cli.PRESET_HELP)
     verb = verbs.add_parser("status", help="print every setting, read back")
     verb.set_defaults(act=_status)
     verb = verbs.add_parser("output", help="turn the output on or off")

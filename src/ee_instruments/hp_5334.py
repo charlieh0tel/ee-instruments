@@ -997,6 +997,7 @@ def main(argv: list[str] | None = None) -> int:
         identify_help="print what ID answers",
         errors_help="print the error the counter was in when opened, if any; opening"
         " clears errors 1.0 to 4.4",
+        reset_help=None,
     )
     verb = verbs.add_parser("status", help="print the status byte's bits")
     verb.set_defaults(act=_status)

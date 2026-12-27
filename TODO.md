@@ -119,6 +119,8 @@ hardware)
 
 ## Bench
 
+- The verbs `reset` and `preset`, on each instrument that has them, with
+  nothing connected that depends on its settings.
 - siglent_ssa3000x: the "Not tried" and "To check" lists of
   docs/testing/siglent_ssa3000x.md.
 - noise_marker: `marker HZ --noise --count N`: a failure midway, on the

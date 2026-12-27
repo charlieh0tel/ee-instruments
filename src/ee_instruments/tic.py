@@ -44,6 +44,7 @@ from ee_instruments.scpi import (
     INT,
     Codec,
     Parameter,
+    PresetInstrument,
     ScpiError,
     ScpiInstrument,
     keyword,
@@ -578,7 +579,12 @@ def command(
     cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=section)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    common_cli.add_verbs(verbs)
+    common_cli.add_verbs(
+        verbs,
+        preset_help=(
+            common_cli.PRESET_HELP if issubclass(model, PresetInstrument) else None
+        ),
+    )
     verb = verbs.add_parser(
         "status",
         help="print the function, each input's settings, the arming and the"

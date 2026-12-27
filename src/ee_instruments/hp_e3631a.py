@@ -221,7 +221,9 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    common_cli.add_verbs(verbs)
+    common_cli.add_verbs(
+        verbs, reset_help="the default settings, the outputs off at 0 V (*RST)"
+    )
     verb = verbs.add_parser(
         "status",
         help="print whether the outputs are on, and each output's limits and"
