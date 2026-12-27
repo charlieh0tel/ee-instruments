@@ -119,7 +119,7 @@ class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
                 found.append(error)
         return found
 
-    def system_preset(self) -> None:
+    def preset(self) -> None:
         self.write(":SYST:PRES")
         self.wait()
 

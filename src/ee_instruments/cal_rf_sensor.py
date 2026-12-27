@@ -384,7 +384,7 @@ def _driven(siggen: SignalGenerator) -> Iterator[_Driven]:
     with siggen:
         try:
             siggen.reset()
-            siggen.system_preset()
+            siggen.preset()
             siggen.set_output(False)
             yield _Driven(siggen)
         finally:

@@ -81,7 +81,7 @@ def test_hp_8662a_opening_sends_nothing_and_closing_goes_to_local(hp: FakeHp) ->
         assert hp.timeout == HP8662A.TIMEOUT_S * 1000
         siggen.reset()
         assert hp.events == ["clear"]
-        siggen.system_preset()
+        siggen.preset()
     assert hp.codes == ["SP00\n", "AO\n"]
     assert hp.events == ["clear", "local", "close"]
 
@@ -163,7 +163,7 @@ def test_hp_8662a_a_level_is_sent_at_once_whatever_the_output(hp: FakeHp) -> Non
         # one that on sends again.
         siggen.set_output(False)
         siggen.set_power(-40.0)
-        siggen.system_preset()
+        siggen.preset()
         siggen.set_power(-50.0)
         siggen.set_output(False)
         siggen.set_output(True)

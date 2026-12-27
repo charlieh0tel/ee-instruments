@@ -19,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
 
     with HP8662A.at(resource_name) as siggen:
         siggen.reset()
-        siggen.system_preset()
+        siggen.preset()
         freq_hz = 150e6
         power_dBm = -22.0
         print(f"setting siggen for {freq_hz} Hz @ {power_dBm} dBm")
