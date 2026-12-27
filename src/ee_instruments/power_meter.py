@@ -9,7 +9,7 @@ gives them; `corrections()` says what it corrects them by, and
 from dataclasses import dataclass
 from typing import ClassVar, Protocol, Self, runtime_checkable
 
-from ee_instruments.rf_sensor import PERCENT
+from ee_instruments.units import PERCENT
 
 
 class NoReading(RuntimeError):

@@ -31,8 +31,8 @@ from typing import ClassVar, Self
 
 from ee_instruments import power_meter
 from ee_instruments.power_meter import Corrections, NoReading
-from ee_instruments.rf_sensor import PERCENT
 from ee_instruments.scpi import Connection
+from ee_instruments.units import PERCENT
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "hp_436a"

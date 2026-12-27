@@ -14,11 +14,10 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from ee_instruments import json_fields
-from ee_instruments.units import HZ_PER_MHZ
+from ee_instruments.units import HZ_PER_MHZ, PERCENT
 
 # Sensor and generator files, and the calibration runs.
 RF_SENSORS = Path(__file__).resolve().parents[2] / "rf_sensors"
-PERCENT = 100.0
 # The meters' POWER REF output: 1 mW at 50 MHz.
 POWER_REF_DBM = 0.0
 # A POWER REF reading further than this from the expected one is warned about.

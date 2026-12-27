@@ -32,7 +32,7 @@ from ee_instruments.power_meter import (
     Corrections,
     PowerMeter,
 )
-from ee_instruments.rf_sensor import PERCENT
+from ee_instruments.units import PERCENT
 
 # What a meter that cannot be put back raises.
 RESTORE_ERRORS = (OSError, RuntimeError, ValueError, pyvisa.errors.Error)

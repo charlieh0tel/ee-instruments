@@ -33,6 +33,7 @@ PS_PER_NS = 1e3
 PS_PER_US = 1e6
 S_PER_DAY = 86400.0
 HZ_PER_MHZ = 1e6
+PERCENT = 100.0
 
 
 def check_range(
