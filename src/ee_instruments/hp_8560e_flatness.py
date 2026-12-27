@@ -649,7 +649,7 @@ def _source(generator: SignalGenerator, meter: PowerMeter) -> Iterator[None]:
     output on (`_start()`); the output is off after it, whatever happens.
     No level is set here: on a generator whose level turns the output on
     (hp_8662a) that would be the output on."""
-    generator.system_preset()
+    generator.preset()
     meter.zero_meter()
     try:
         generator.set_frequency(FREQUENCIES_HZ[0])

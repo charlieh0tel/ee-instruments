@@ -44,6 +44,6 @@ The same on each:
 
 ## Not tried
 
-- `system_preset()` and `reset()`.
+- `preset()` and `reset()`.
 - `set_fm_off()`.
 - The command, `rs_smb100a`.

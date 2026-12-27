@@ -53,7 +53,7 @@ class SignalGenerator(ABC):
         """Clear the instrument's interface or state."""
 
     @abstractmethod
-    def system_preset(self) -> None:
+    def preset(self) -> None:
         """The instrument's preset settings, output off."""
 
     @abstractmethod

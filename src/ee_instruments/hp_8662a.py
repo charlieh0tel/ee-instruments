@@ -97,7 +97,7 @@ class HP8662A(Connection, SignalGenerator):
     def reset(self) -> None:
         self.clear()
 
-    def system_preset(self) -> None:
+    def preset(self) -> None:
         self._write_string("SP00\n")
         time.sleep(0.1)
         self.set_output(False)

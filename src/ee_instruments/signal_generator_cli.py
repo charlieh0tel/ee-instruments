@@ -86,7 +86,7 @@ def _fm(generator: SignalGenerator, args: argparse.Namespace) -> None:
 
 
 def _preset(generator: SignalGenerator, args: argparse.Namespace) -> None:
-    generator.system_preset()
+    generator.preset()
 
 
 def _unchecked(generator: SignalGenerator, args: argparse.Namespace) -> None:

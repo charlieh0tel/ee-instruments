@@ -26,7 +26,7 @@ class FakeGenerator(SignalGenerator):
     def reset(self) -> None:
         self.calls.append(("reset",))
 
-    def system_preset(self) -> None:
+    def preset(self) -> None:
         self.calls.append(("preset",))
 
     def set_output(self, on: bool) -> None:

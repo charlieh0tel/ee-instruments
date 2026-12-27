@@ -19,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
 
     with RhodeSchwarzSMB100A.at(resource_name) as siggen:
         siggen.reset()
-        siggen.system_preset()
+        siggen.preset()
         freq_hz = 15e6
         power_dbm = -40.0
         print(f"setting siggen for {freq_hz} Hz @ {power_dbm} dBm")
