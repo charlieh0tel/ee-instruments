@@ -435,7 +435,7 @@ help says.
   description: `uv run firmware_update --usb /media/usb 33500.upd`
 - **hp_e4418b_flash** -- writes an HP E4418B's firmware from Keysight's
   `.dload` file, which is not in the repository, over GPIB, as Keysight's
-  Dload 2.1 does.  Not tried on a meter.  The meter's GPIB has to be
+  Dload 2.1 does.  `recover` is not tried on a meter.  The meter's GPIB has to be
   behind a LAN gateway, and nothing else on it in use.  `check FILE` checks a
   file and sends nothing.  `flash FILE --backup DIR` saves the calibration
   tables and the service data to a new directory, writes the
