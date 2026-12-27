@@ -208,7 +208,9 @@ def test_output_on_and_off() -> None:
 
 def test_measure_enables_the_three_functions_then_measures_once() -> None:
     instrument, resource = smu()
-    resource.answers[MEASURE] = "+1.000000E+00,+1.000000E-03,+1.000000E+03"
+    resource.answers[MEASURE] = (
+        "+1.000000E+00,+1.000000E-03,+1.000000E+03,+0.000000E+00"
+    )
     sent = sent_by(resource)
     assert instrument.measure() == Measurement(
         voltage_v=1.0, current_a=1e-3, resistance_ohm=1e3
@@ -235,7 +237,7 @@ def test_measure_waits_the_timeout_given_then_puts_the_connection_s_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     instrument, resource = smu()
-    resource.answers[MEASURE] = "1.0,1e-3,1e3"
+    resource.answers[MEASURE] = "1.0,1e-3,1e3,0"
     before = resource.timeout
     timeouts: list[float] = []
     monkeypatch.setattr(resource, "write", timeouts_at(resource, MEASURE, timeouts))
@@ -272,29 +274,50 @@ def test_the_measurement_timeout_adds_the_integrations_allowed(
 def test_measure_s_setup_is_v_i_and_r_in_the_mode_set() -> None:
     assert MEASUREMENT_SETUP == (
         ':SENS:FUNC "VOLT","CURR","RES"',
-        ":FORM:ELEM:SENS VOLT,CURR,RES",
+        ":FORM:ELEM:SENS VOLT,CURR,RES,STAT",
         ":FORM ASC",
     )
 
 
 def test_a_value_the_smu_has_not_is_none() -> None:
     instrument, resource = smu()
-    resource.answers[MEASURE] = f"+0.000000E+00,+0.000000E+00,{NOT_A_NUMBER}"
+    resource.answers[MEASURE] = f"+0.000000E+00,+0.000000E+00,{NOT_A_NUMBER},0"
     assert instrument.measure() == Measurement(
         voltage_v=0.0, current_a=0.0, resistance_ohm=None
     )
 
 
-@pytest.mark.parametrize("answer", ["", "1.0,2.0", "1.0,2.0,3.0,4.0", "1.0,x,3.0"])
-def test_a_measurement_that_is_not_three_numbers_raises(answer: str) -> None:
+@pytest.mark.parametrize("answer", ["", "1.0,2.0", "1.0,2.0,3.0", "1.0,x,3.0,0"])
+def test_a_measurement_that_is_not_four_numbers_raises(answer: str) -> None:
     instrument, resource = smu()
     resource.answers[MEASURE] = answer
     with pytest.raises(ValueError, match=r":MEAS\? answered"):
         instrument.measure()
 
 
+@pytest.mark.parametrize(
+    ("status", "limited", "overflow"),
+    [
+        ("0", False, False),
+        # The source's type alone.
+        ("+1.000000E+00", False, False),
+        ("2", True, False),
+        ("+4.000000E+00", True, False),
+        ("8192", False, True),
+        ("+8.199000E+03", True, True),
+        # Over voltage, high temperature and offset compensation.
+        ("16424", False, False),
+    ],
+)
+def test_a_measurement_says_if_it_was_limited_or_beyond_its_range(
+    status: str, limited: bool, overflow: bool
+) -> None:
+    [measurement] = measurements(f"1.0,1e-3,1e3,{status}")
+    assert (measurement.limited, measurement.overflow) == (limited, overflow)
+
+
 def test_measurements_are_grouped_by_point() -> None:
-    answer = "0.0,0.0,9.91e37,1.0,1e-3,1e3,2.0,2e-3,1e3"
+    answer = "0.0,0.0,9.91e37,0,1.0,1e-3,1e3,0,2.0,2e-3,1e3,0"
     assert measurements(answer, count=3) == [
         Measurement(voltage_v=0.0, current_a=0.0, resistance_ohm=None),
         Measurement(voltage_v=1.0, current_a=1e-3, resistance_ohm=1e3),
@@ -339,7 +362,7 @@ def test_a_current_sweep_is_limited_by_a_voltage() -> None:
 
 def test_sweep_sets_initiates_waits_then_fetches_each_point() -> None:
     instrument, resource = smu()
-    resource.answers[FETCH] = "0.0,0.0,9.91e37,1.0,1e-3,1e3,2.0,2e-3,1e3"
+    resource.answers[FETCH] = "0.0,0.0,9.91e37,0,1.0,1e-3,1e3,0,2.0,2e-3,1e3,0"
     sweep = Sweep(function=Function.VOLTAGE, start=0.0, stop=2.0, points=3, limit=0.1)
     sent = sent_by(resource)
     points = instrument.sweep(sweep=sweep)
@@ -359,7 +382,7 @@ def test_sweep_sets_initiates_waits_then_fetches_each_point() -> None:
 
 def test_a_sweep_is_armed_once_whatever_triggering_left() -> None:
     instrument, resource = smu()
-    resource.answers[FETCH] = "0.0,0.0,0.0,1.0,1e-3,1e3"
+    resource.answers[FETCH] = "0.0,0.0,0.0,0,1.0,1e-3,1e3,0"
     for action in Action:
         instrument.set_triggering(
             action=action,
@@ -384,11 +407,11 @@ def test_a_sweep_is_armed_once_whatever_triggering_left() -> None:
 
 def test_a_sweep_that_answers_too_few_points_raises_and_is_stopped() -> None:
     instrument, resource = smu()
-    resource.answers[FETCH] = "0.0,0.0,0.0"
+    resource.answers[FETCH] = "0.0,0.0,0.0,0"
     sweep = Sweep(function=Function.VOLTAGE, start=0.0, stop=1.0, points=2, limit=0.1)
     with pytest.raises(ValueError, match=r":FETC:ARR\? answered") as raised:
         instrument.sweep(sweep=sweep)
-    assert "not 3 for each of 2" in str(raised.value.__cause__)
+    assert "not 4 for each of 2" in str(raised.value.__cause__)
     assert resource.written[-len(SWEEP_STOPPED) :] == SWEEP_STOPPED
 
 
@@ -900,8 +923,8 @@ def test_limited_asks_whether_the_other_quantity_tripped(
 
 
 # What the CLI tests' SMU answers: a 12.5 ohm resistor at 1 mA.
-READING = "+1.250000E-02,+1.000000E-03,+1.250000E+01"
-SECOND_READING = "+1.250100E-02,+1.000000E-03,+1.250100E+01"
+READING = "+1.250000E-02,+1.000000E-03,+1.250000E+01,+0.0E+00"
+SECOND_READING = "+1.250100E-02,+1.000000E-03,+1.250100E+01,+0.0E+00"
 
 
 # The output settings the CLI tests' SMU has, *RST's, as it answers them.
@@ -1241,7 +1264,7 @@ def test_a_limited_reading_or_none_is_left_out_of_the_summary(
     resource = command_resource()
     del resource.answers[MEASURE]
     resource.sequences[MEASURE] = deque(
-        [READING, f"+2.0E+00,+1.0E-09,{NOT_A_NUMBER}", "+2.0E+00,+1.0E-09,+2.0E+09"]
+        [READING, f"+2.0E+00,+1.0E-09,{NOT_A_NUMBER},0", "+2.0E+00,+1.0E-09,+2.0E+09,6"]
     )
     resource.sequences[":SENS:VOLT:PROT:TRIP?"] = deque(["0", "0", "1"])
     run(monkeypatch, "measure-resistance", "--count", "3", resource=resource)
@@ -1525,17 +1548,17 @@ def test_initiate_trigger_and_abort_name_the_action(
 
 def test_fetch_returns_every_measurement() -> None:
     instrument, resource = smu()
-    resource.answers[FETCH] = "1.0,1e-3,1e3,2.0,2e-3,1e3"
+    resource.answers[FETCH] = "1.0,1e-3,1e3,0,2.0,2e-3,1e3,0"
     assert len(instrument.fetch()) == 2
     resource.answers[FETCH] = "1.0,1e-3"
     with pytest.raises(ValueError, match=r":FETC:ARR\? answered") as raised:
         instrument.fetch()
-    assert "2 numbers, not 3 each" in str(raised.value.__cause__)
+    assert "2 numbers, not 4 each" in str(raised.value.__cause__)
 
 
 def test_acquire_enables_the_functions_starts_the_measurement_then_fetches() -> None:
     instrument, resource = smu()
-    resource.answers[FETCH] = "1.0,1e-3,1e3,2.0,2e-3,1e3,3.0,3e-3,1e3"
+    resource.answers[FETCH] = "1.0,1e-3,1e3,0,2.0,2e-3,1e3,0,3.0,3e-3,1e3,0"
     sent = sent_by(resource)
     points = instrument.acquire()
     assert [point.voltage_v for point in points] == [1.0, 2.0, 3.0]
@@ -1616,7 +1639,7 @@ def test_a_logarithmic_double_sweep_down_triggers_twice_the_points() -> None:
 
 def test_a_double_sweep_fetches_twice_the_points() -> None:
     instrument, resource = smu()
-    resource.answers[FETCH] = ",".join(["1.0,1e-3,1e3"] * 4)
+    resource.answers[FETCH] = ",".join(["1.0,1e-3,1e3,0"] * 4)
     sweep = Sweep(
         function=Function.VOLTAGE,
         start=0.0,
@@ -1630,7 +1653,7 @@ def test_a_double_sweep_fetches_twice_the_points() -> None:
 
 def test_a_double_sweep_with_a_point_short_raises() -> None:
     instrument, resource = smu()
-    resource.answers[FETCH] = ",".join(["1.0,1e-3,1e3"] * 2)
+    resource.answers[FETCH] = ",".join(["1.0,1e-3,1e3,0"] * 2)
     sweep = Sweep(
         function=Function.VOLTAGE,
         start=0.0,
@@ -1680,7 +1703,7 @@ def test_a_negative_logarithmic_sweep_is_taken() -> None:
 
 def test_a_list_sweep_sends_its_levels_and_triggers_each() -> None:
     instrument, resource = smu()
-    resource.answers[FETCH] = "0.2,1e-3,200.0,0.4,1e-3,400.0,0.3,1e-3,300.0"
+    resource.answers[FETCH] = "0.2,1e-3,200.0,0,0.4,1e-3,400.0,0,0.3,1e-3,300.0,0"
     sweep = ListSweep(function=Function.VOLTAGE, levels=(0.2, 0.4, 0.3), limit=1e-3)
     sent = sent_by(resource)
     points = instrument.sweep(sweep=sweep)
@@ -1699,7 +1722,7 @@ def test_a_list_sweep_sends_its_levels_and_triggers_each() -> None:
 
 def test_a_current_list_is_limited_by_a_voltage() -> None:
     instrument, resource = smu()
-    resource.answers[FETCH] = "1.0,1e-3,1e3"
+    resource.answers[FETCH] = "1.0,1e-3,1e3,0"
     sent = sent_by(resource)
     instrument.sweep(
         sweep=ListSweep(function=Function.CURRENT, levels=(1e-3,), limit=2.0)

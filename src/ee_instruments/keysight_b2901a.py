@@ -125,7 +125,10 @@ reference gives (`SENSe:CURRent:PROTection`); the output's DC envelope,
 checked against it.  The minimum limits are the data sheet's: 1% of the
 range, 1 nA in the 100 nA range and 20 mV in the 200 mV range.
 
-A value the SMU has not, +9.91E+37, is None.
+A value the SMU has not, +9.91E+37, is None.  Each measurement says
+whether the source was at its limit and whether it was beyond its range,
+by the SMU's status of that measurement: `limited()` is the source as it
+is when asked, which after a pulse is its base.
 
 Opening sends a device clear and no reset: the output and the source stay
 as they are.
@@ -554,18 +557,22 @@ AUTOMATIC_TRIGGER = ":TRIG:SOUR AINT"
 AUTOMATIC_ARM = ":ARM:SOUR AINT"
 ARM_COUNT = Parameter(header=":ARM:COUN", codec=INT)
 SWEEP_ARM_COUNT = 1
-# What each measurement answers, in this order: the voltage, the current
-# and the resistance, in ASCII.
+# What each measurement answers, in this order: the voltage, the current,
+# the resistance and the status, in ASCII.
 MEASUREMENT_SETUP = (
     ':SENS:FUNC "VOLT","CURR","RES"',
-    ":FORM:ELEM:SENS VOLT,CURR,RES",
+    ":FORM:ELEM:SENS VOLT,CURR,RES,STAT",
     ":FORM ASC",
 )
 # What a sweep sets first: in the automatic mode, enabling the resistance
 # would set the source to a current of the SMU's own.
 MANUAL_RESISTANCE = RESISTANCE_MODE.command(ResistanceMode.MANUAL)
 # The numbers in each measurement MEASUREMENT_SETUP has answered.
-ELEMENTS = 3
+ELEMENTS = 4
+# The status's bits (reference, table 1-2): the source at its limit, and
+# the measurement beyond its range.
+STATUS_LIMITED = 0b110
+STATUS_OVERFLOW = 1 << 13
 MEASURE = ":MEAS?"
 INITIATE = ":INIT"
 FETCH = ":FETC:ARR?"
@@ -734,6 +741,10 @@ class Measurement:
     voltage_v: float | None
     current_a: float | None
     resistance_ohm: float | None
+    # The source was at its limit (in compliance) as it was measured.
+    limited: bool = False
+    # Beyond the measurement's range.
+    overflow: bool = False
 
 
 def _check_level(function: Function, name: str, level: float) -> None:
@@ -1006,7 +1017,7 @@ def measurements(answer: str, *, count: int | None = None) -> list[Measurement]:
     """`count` measurements, or with None as many as there are, in the
     order MEASUREMENT_SETUP gives.  Raises ValueError for an answer of
     another count of numbers."""
-    values = [reading(value) for value in readings(answer)]
+    values = readings(answer)
     if count is None and len(values) % ELEMENTS:
         raise ValueError(f"{len(values)} numbers, not {ELEMENTS} each: {answer!r}")
     if count is not None and len(values) != ELEMENTS * count:
@@ -1014,9 +1025,15 @@ def measurements(answer: str, *, count: int | None = None) -> list[Measurement]:
             f"{len(values)} numbers, not {ELEMENTS} for each of {count}: {answer!r}"
         )
     return [
-        Measurement(voltage_v=voltage, current_a=current, resistance_ohm=resistance)
-        for voltage, current, resistance in zip(
-            values[0::ELEMENTS], values[1::ELEMENTS], values[2::ELEMENTS], strict=True
+        Measurement(
+            voltage_v=reading(voltage),
+            current_a=reading(current),
+            resistance_ohm=reading(resistance),
+            limited=bool(int(status) & STATUS_LIMITED),
+            overflow=bool(int(status) & STATUS_OVERFLOW),
+        )
+        for voltage, current, resistance, status in zip(
+            *(values[element::ELEMENTS] for element in range(ELEMENTS)), strict=True
         )
     ]
 
@@ -1143,7 +1160,7 @@ class KeysightB2901A(PresetInstrument):
         resistance.  `timeout_s` is how long the answer is waited for,
         None for the connection's: give one that covers the integration
         time (`measurement_timeout_s()`).  Raises ValueError for an answer
-        that is not three numbers, and TimeoutError, after a device
+        that is not four numbers, and TimeoutError, after a device
         clear, if none comes in time."""
         self.enable_measurements()
         with self._timeout(timeout_s, settle=True):
@@ -1227,7 +1244,7 @@ class KeysightB2901A(PresetInstrument):
 
     def fetch(self) -> list[Measurement]:
         """Every measurement taken since the last start.  Raises
-        ValueError for an answer that is not three numbers each."""
+        ValueError for an answer that is not four numbers each."""
         return self._measurements(FETCH)
 
     def acquire(self, *, timeout_s: float = ACQUIRE_TIMEOUT_S) -> list[Measurement]:
