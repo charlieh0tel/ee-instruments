@@ -586,6 +586,30 @@ In `rohde-schwarz/`.
                              and output VSWR by frequency option.
                              SHA-256 975ac7447ec609c83fc8362465f99a3766def7baffcf03b43b0847cfa3a9cfdf.
 
+Siglent
+-------
+
+In `siglent/`.
+
+  SPD1000X_UserManual_E03B_0613.pdf
+                             "SPD1000X User Manual", EN_03B, June 2025.  Its
+                             chapter 3 has the SCPI commands of
+                             siglent_spd1000x.
+                             SHA-256 814e7c66699896ee173cacbf8e755f64358e9f2eeb03b174fb4facd4bc865c5f.
+  SPD1000X_DataSheet_DS0501X-E02D.pdf
+                             "SPD1000X Series Programmable Linear DC Power
+                             Supply", data sheet DS0501X-E02D, April 2021.
+                             The ranges and accuracy of siglent_spd1000x.
+                             SHA-256 e5f4ac2d6e442d8885eb2974693427727ea35165fb2d3bb34210ad18bdf3566f.
+  SPD1000X-Series-Service-Manual_E01B.pdf
+                             "SPD1000X Series Programmable Linear DC Power
+                             Supply Service Manual", E01B, April 2023.
+                             SHA-256 b4d24c062197594e8628e172e0442963e5603e16f4163fabe0ad030a755a2a5f.
+  SPD1000X_Quick-Start_EN03B.pdf
+                             "SPD1000X Programmable Linear DC Power Supply
+                             Quick Start", EN03B, March 2024.
+                             SHA-256 c8cbbbd2a3f7b1092b832cff00e805cb25a7c7938b0bc32221a256a77399b2f4.
+
 LabJack
 -------
 
