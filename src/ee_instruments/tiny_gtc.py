@@ -34,8 +34,8 @@ import sys
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ee_instruments import cli, counter_cli
-from ee_instruments.cli import add_resource_argument, print_errors, print_identity
+from ee_instruments import cli, common_cli, counter_cli
+from ee_instruments.cli import add_resource_argument
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -372,14 +372,11 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print *IDN?")
-    verb.set_defaults(act=print_identity)
+    common_cli.add_verbs(verbs)
     verb = verbs.add_parser(
         "status", help="print each counter's settings, the lock and the filter"
     )
     verb.set_defaults(act=_status)
-    verb = verbs.add_parser("errors", help="print and clear the error queue")
-    verb.set_defaults(act=print_errors)
     verb = counter_cli.add_read(
         verbs,
         summary="restart a counter, 1 (input A) or 2 (input B), and print its"

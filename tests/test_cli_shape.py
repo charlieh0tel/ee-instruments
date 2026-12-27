@@ -19,6 +19,7 @@ import pytest
 import ee_instruments
 from ee_instruments import (
     analog_discovery_3,
+    common_cli,
     counter_cli,
     function_generator_cli,
     hp_8560e,
@@ -47,7 +48,7 @@ RESOURCE_OPTION = "--resource"
 RESOURCE_METAVAR = "RESOURCE"
 # The verbs every instrument's command has, but where an exception below
 # says otherwise.
-UNIVERSAL_VERBS = frozenset({"identify", "errors", "status"})
+UNIVERSAL_VERBS = frozenset({*common_cli.VERBS, "status"})
 # Options and verbs the shape replaced.
 REPLACED_OPTIONS = frozenset(
     {"--analyzer", "--counter", "--meter", "--scope", "--supply"}
@@ -251,6 +252,17 @@ def test_a_command_has_the_universal_verbs(
     # An exception no longer needed is dropped.
     assert not lacking & found
     assert not REPLACED_VERBS & found
+
+
+@pytest.mark.parametrize("command", VERB_COMMANDS)
+def test_a_command_has_exactly_the_common_verbs(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = verb_parsers(parser_of(command, monkeypatch))
+    expected = argparse.ArgumentParser().add_subparsers()
+    common_cli.add_verbs(expected)
+    for verb in set(common_cli.VERBS) - LACKING.get(command, frozenset()):
+        assert signature(found[verb]) == signature(expected.choices[verb]), verb
 
 
 @pytest.mark.parametrize("command", sorted(ONE_ACTION))

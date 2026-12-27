@@ -50,7 +50,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar
 
-from ee_instruments import cli, multimeter_cli
+from ee_instruments import cli, common_cli, multimeter_cli
 from ee_instruments.dmm import FUNCTION, Dmm, Function, Terminals, TriggerSource
 from ee_instruments.scpi import (
     BOOL,
@@ -439,10 +439,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print the meter's *IDN? answer")
-    verb.set_defaults(run=_on_meter, act=cli.print_identity)
-    verb = verbs.add_parser("errors", help="print and empty the error queue")
-    verb.set_defaults(run=_on_meter, act=cli.print_errors)
+    common_cli.add_verbs(verbs, run=_on_meter)
     multimeter_cli.add_verbs(verbs, _meter, status=_status)
     verb = verbs.add_parser(
         "distortion",

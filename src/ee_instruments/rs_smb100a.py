@@ -39,7 +39,7 @@ import sys
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ee_instruments import cli, signal_generator_cli
+from ee_instruments import cli, common_cli, signal_generator_cli
 from ee_instruments.scpi import BOOL, FLOAT, Parameter, ScpiInstrument, keyword
 from ee_instruments.signal_generator import SignalGenerator
 from ee_instruments.units import SI_EPILOG, arguments
@@ -199,10 +199,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print the generator's *IDN? answer")
-    verb.set_defaults(run=_on_generator, act=cli.print_identity)
-    verb = verbs.add_parser("errors", help="print and empty the error queue")
-    verb.set_defaults(run=_on_generator, act=cli.print_errors)
+    common_cli.add_verbs(verbs, run=_on_generator)
     verb = verbs.add_parser(
         "status", help="print the frequency, the level, the output and FM, read back"
     )

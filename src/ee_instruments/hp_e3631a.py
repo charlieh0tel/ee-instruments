@@ -38,7 +38,7 @@ import sys
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ee_instruments import cli
+from ee_instruments import cli, common_cli
 from ee_instruments.cli import ON_OFF, add_resource_argument
 from ee_instruments.scpi import (
     BOOL,
@@ -221,10 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print the supply's *IDN? answer")
-    verb.set_defaults(act=cli.print_identity)
-    verb = verbs.add_parser("errors", help="print and empty the error queue")
-    verb.set_defaults(act=cli.print_errors)
+    common_cli.add_verbs(verbs)
     verb = verbs.add_parser(
         "status",
         help="print whether the outputs are on, and each output's limits and"

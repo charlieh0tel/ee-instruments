@@ -101,12 +101,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Self
 
-from ee_instruments import cli, counter_cli
+from ee_instruments import cli, common_cli, counter_cli
 from ee_instruments.cli import (
     ON_OFF,
     add_resource_argument,
-    print_errors,
-    print_identity,
 )
 from ee_instruments.scpi import MessageInstrument
 from ee_instruments.tic import (
@@ -994,16 +992,14 @@ def main(argv: list[str] | None = None) -> int:
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     parser.add_argument("--model", choices=sorted(MODELS), default=HP5334A.MODEL)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print what ID answers")
-    verb.set_defaults(act=print_identity)
-    verb = verbs.add_parser("status", help="print the status byte's bits")
-    verb.set_defaults(act=_status)
-    verb = verbs.add_parser(
-        "errors",
-        help="print the error the counter was in when opened, if any; opening"
+    common_cli.add_verbs(
+        verbs,
+        identify_help="print what ID answers",
+        errors_help="print the error the counter was in when opened, if any; opening"
         " clears errors 1.0 to 4.4",
     )
-    verb.set_defaults(act=print_errors)
+    verb = verbs.add_parser("status", help="print the status byte's bits")
+    verb.set_defaults(act=_status)
     verb = verbs.add_parser("initialize", help="the power-on state (IN)")
     verb.set_defaults(act=_initialize)
     _add_configure(verbs)

@@ -54,8 +54,8 @@ import numpy.typing as npt
 import pyvisa
 from pyvisa.resources import MessageBasedResource
 
-from ee_instruments import cli, oscilloscope_cli
-from ee_instruments.cli import add_resource_argument, print_errors, print_identity
+from ee_instruments import cli, common_cli, oscilloscope_cli
+from ee_instruments.cli import add_resource_argument
 from ee_instruments.sampled import FloatArray, Waveform
 from ee_instruments.scpi import (
     BOOL,
@@ -1665,10 +1665,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print the scope's *IDN? answer")
-    verb.set_defaults(act=print_identity)
-    verb = verbs.add_parser("errors", help="print and empty the error queue")
-    verb.set_defaults(act=print_errors)
+    common_cli.add_verbs(verbs)
     verb = verbs.add_parser(
         "status",
         help="print the run state, trigger mode, acquisition, timebase and each"

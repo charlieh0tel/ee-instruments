@@ -149,7 +149,7 @@ from typing import ClassVar, TypeVar
 
 import pyvisa
 
-from ee_instruments import cli, memory_dump, power_meter
+from ee_instruments import cli, common_cli, memory_dump, power_meter
 from ee_instruments.cal_backups import CAL_BACKUPS
 from ee_instruments.cli import ON_OFF, add_resource_argument
 from ee_instruments.correction_table import (
@@ -1354,8 +1354,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print the meter's *IDN? answer")
-    verb.set_defaults(act=cli.print_identity)
+    common_cli.add_verbs(verbs)
     verb = verbs.add_parser(
         "version",
         help="print the firmware's, the DSP's, the gate array's and the boot ROM's"
@@ -1363,8 +1362,6 @@ def main(argv: list[str] | None = None) -> int:
         " and the system's versions",
     )
     verb.set_defaults(act=_version)
-    verb = verbs.add_parser("errors", help="print and empty the error queue")
-    verb.set_defaults(act=cli.print_errors)
     verb = verbs.add_parser(
         "status",
         help="print whether a sensor is connected and what the meter flags, and"
