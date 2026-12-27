@@ -21,6 +21,11 @@ checked before sending is all that refuses one: opening reads the model
 from `*IDN?` and takes its range, and raises ValueError for a model not in
 `MODELS`.  The supply rounds to 1 mV and 1 mA.
 
+The supply applies a setting some time after it answers `*OPC?` for it, and
+an output turned on before then comes up at the voltage it had before.  So
+`set_limits()` returns `APPLY_S` after sending, when the output can be
+turned on.  With the output on, the voltage changes up to 0.7 s after.
+
 `measure()` is what the supply last sampled, some 0.2 s apart: the first
 reading after a change is of before it, and the first after the output is
 turned on is of when it was last on.  Off, it reads 0 V at once, while the
@@ -66,6 +71,7 @@ settings.
 
 import argparse
 import sys
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Self
@@ -78,6 +84,10 @@ from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "siglent_spd1000x"
+# How long after its settings are sent the output may be turned on.  Turned
+# on 10 ms after or less, it came up at the voltage before, at times; 20 ms
+# after or more, never (docs/testing/siglent_spd1000x.md).
+APPLY_S = 0.2
 # The one channel.
 CHANNEL = "CH1"
 
@@ -183,6 +193,7 @@ class SiglentSPD1000X(ScpiInstrument, PowerSupply):
 
     def _set_limits(self, limits: Limits, *, channel: str) -> None:
         self.set(CURRENT.command(limits.current_a), VOLTAGE.command(limits.voltage_v))
+        time.sleep(APPLY_S)
 
     def _limits(self, *, channel: str) -> Limits:
         return Limits(voltage_v=self.get(VOLTAGE), current_a=self.get(CURRENT))

@@ -93,6 +93,22 @@ def test_the_range_is_the_opened_model_s(
     assert resource.written[sent:] == []
 
 
+def test_set_limits_returns_once_they_are_applied(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    psu, resource = supply()
+    # What was sent last, and for how long, at each sleep.
+    slept: list[tuple[str, float]] = []
+    monkeypatch.setattr(
+        "time.sleep",
+        lambda seconds: slept.append((resource.written[-1], seconds)),
+    )
+    psu.set_limits(Limits(voltage_v=1.0, current_a=0.1))
+    psu.set_output(True)
+    assert slept == [("SYST:ERR?", siglent_spd1000x.APPLY_S)]
+    assert resource.written[-3:] == ["OUTP CH1,ON", *CHECKED]
+
+
 def test_a_refused_setting_raises() -> None:
     psu, resource = supply()
     resource.refused.add("CH1:VOLT")
