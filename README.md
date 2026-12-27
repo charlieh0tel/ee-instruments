@@ -81,8 +81,9 @@ to check is in `docs/testing/<module>.md`.
   `--config`, `--calibration`, `--no-calibration` and `--fixture` options,
   `setting()`, the `identify` verb, and the `errors` verb, which prints the
   errors opening cleared, then those since
-- **common_cli** -- the verbs the instruments' commands share, `identify`
-  and `errors`, and `reset` and `preset` where the instrument has them,
+- **common_cli** -- the verbs the instruments' commands share, `identify`,
+  `errors`, `query` and `send`, and `clear`, `reset` and `preset` where the
+  instrument has them,
   which each one adds by `add_verbs()`
 - **config** -- the site's settings file, below: each instrument's address,
   default calibration file and fixture
@@ -409,6 +410,21 @@ help says.
   in remote:
   `uv run check_instruments`, `uv run check_instruments hp_8560e hp_8753a`
 
+### Query, send and clear
+
+Every command of an instrument with an error queue or list has `query` and
+`send`, which take messages in the instrument's own language, sent as given,
+in order, with no check of their ranges:
+
+- `query QUERY...` prints each answer on a line:
+  `uv run hp_e4418b query "SENS:FREQ?" "OUTP:ROSC?"`
+- `send MESSAGE...` prints nothing, and refuses a query:
+  `uv run hp_e4418b send "SENS:FREQ 1GHZ"`
+
+Each fails if the instrument has an error after.  `clear`, every SCPI
+instrument's, sends `*CLS`: it empties the status registers and the error
+queue.
+
 ### Reset and preset
 
 `reset` sends `*RST`: every SCPI instrument's command has it but tiny_gtc.
@@ -430,7 +446,7 @@ Either sets a 4263B's cable length to 0 m.
 ### Any SCPI instrument
 
 - **scpi** -- any SCPI instrument (`--resource RESOURCE`, no default):
-  `identify`, `errors`, `reset`, `status` (the status byte, `*STB?`, and its bits
+  `identify`, `errors`, `query`, `send`, `clear`, `reset`, `status` (the status byte, `*STB?`, and its bits
   set).  Opening clears the device:
   `uv run scpi --resource TCPIP::generator.example::5025::SOCKET identify`
 

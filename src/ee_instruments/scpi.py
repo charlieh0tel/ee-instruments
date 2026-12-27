@@ -854,6 +854,10 @@ class ScpiInstrument(MessageInstrument):
     ERROR = ScpiError
 
     def _cleared(self) -> None:
+        self.clear_status()
+
+    def clear_status(self) -> None:
+        """*CLS: empty the status registers and the error queue."""
         self.write("*CLS")
 
     def errors(self) -> list[str]:

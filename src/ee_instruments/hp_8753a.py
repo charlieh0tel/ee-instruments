@@ -2960,6 +2960,7 @@ def main(argv: list[str] | None = None) -> int:
         identify_help="print the analyzer's IDN? answer",
         errors_help="print the errors queued when opened and since; reading empties"
         " the queue",
+        clear_help=None,
         reset_help=None,
         preset_help="the preset state",
     )

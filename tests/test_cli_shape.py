@@ -126,22 +126,25 @@ ONE_ACTION = frozenset(
         "measure_power",
     }
 )
+# The verbs that take messages in the instrument's language: a command with
+# no error queue to say whether one was refused lacks them.
+MESSAGE_VERBS = frozenset({"query", "send"})
 # The universal verbs a command lacks, each with why.
 LACKING = {
     # No error queue; and no status: the library reads back no waveform
     # a run before set.
     # Of the function generators' core verbs, it has set and output.
-    "analog_discovery_3": frozenset({"errors", "status"}),
+    "analog_discovery_3": frozenset({"errors", "status"}) | MESSAGE_VERBS,
     # HP-IB program codes: no identity query, no error queue.  status
     # prints its status message.
-    "hp_8662a": frozenset({"identify", "errors"}),
+    "hp_8662a": frozenset({"identify", "errors"}) | MESSAGE_VERBS,
     # Its web pages: no model or serial number to identify it by, no
     # error queue.  status prints its firmware revision.
-    "e5810a": frozenset({"identify", "errors"}),
+    "e5810a": frozenset({"identify", "errors"}) | MESSAGE_VERBS,
     # Modbus registers: no error queue.
-    "labjack_t7": frozenset({"errors"}),
+    "labjack_t7": frozenset({"errors"}) | MESSAGE_VERBS,
     # A serial console: no error queue.
-    "tiny_pfa": frozenset({"errors"}),
+    "tiny_pfa": frozenset({"errors"}) | MESSAGE_VERBS,
 }
 
 # The function generators' commands, each with the outputs `--channel`
@@ -306,6 +309,9 @@ def test_a_command_has_the_resets_its_instrument_does(
     command: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     found = verbs(parser_of(command, monkeypatch))
+    # The tinyGTC's notes give no *RST.
+    scpi = command in RESETTABLE or command == "tiny_gtc"
+    assert (common_cli.CLEAR_VERB in found) == scpi
     assert (common_cli.RESET_VERB in found) == (command in RESETTABLE)
     assert (common_cli.PRESET_VERB in found) == (command in PRESETTABLE)
 

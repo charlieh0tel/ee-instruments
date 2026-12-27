@@ -121,6 +121,8 @@ hardware)
 
 - The verbs `reset` and `preset`, on each instrument that has them, with
   nothing connected that depends on its settings.
+- The verbs `query`, `send` and `clear`, on a SCPI instrument, an 8560E, an
+  8753A and a 5334.
 - siglent_ssa3000x: the "Not tried" and "To check" lists of
   docs/testing/siglent_ssa3000x.md.
 - noise_marker: `marker HZ --noise --count N`: a failure midway, on the
