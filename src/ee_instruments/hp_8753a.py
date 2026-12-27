@@ -2516,10 +2516,6 @@ def comments(
     ]
 
 
-def _preset(vna: HP8753A, args: argparse.Namespace) -> None:
-    vna.preset()
-
-
 def _status(vna: HP8753A, args: argparse.Namespace) -> None:
     print(vna.stimulus())
     print(f"measurement {vna.measurement()}, format {vna.display_format()}")
@@ -2964,9 +2960,9 @@ def main(argv: list[str] | None = None) -> int:
         identify_help="print the analyzer's IDN? answer",
         errors_help="print the errors queued when opened and since; reading empties"
         " the queue",
+        reset_help=None,
+        preset_help="the preset state",
     )
-    verb = verbs.add_parser("preset", help="the preset state")
-    verb.set_defaults(act=_preset)
     verb = verbs.add_parser("status", help="print the settings read back")
     verb.set_defaults(act=_status)
 

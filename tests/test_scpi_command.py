@@ -53,6 +53,11 @@ def test_status_prints_the_status_byte_and_its_bits(
     assert capsys.readouterr().out == printed + "\n"
 
 
+def test_reset_sends_rst(resource: FakeResource) -> None:
+    assert scpi_command.main(["--resource", RESOURCE, "reset"]) == 0
+    assert resource.written[-2:] == ["*RST", "*OPC?"]
+
+
 def test_a_verb_is_needed(resource: FakeResource) -> None:
     with pytest.raises(SystemExit):
         scpi_command.main(["--resource", RESOURCE])

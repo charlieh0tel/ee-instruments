@@ -30,7 +30,7 @@ import sys
 from typing import Any
 
 from ee_instruments import cli
-from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, keyword
+from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, PresetInstrument, keyword
 from ee_instruments.tic import (
     MEASUREMENT_TIMEOUT_S,
     Arm,
@@ -72,7 +72,7 @@ def _probe(c: int) -> Parameter[int]:
     return input_parameter(c, "PROB", INT)
 
 
-class Keysight53230A(TimeIntervalCounter):
+class Keysight53230A(TimeIntervalCounter, PresetInstrument):
     MODEL = "53230A"
     EVENT_HEADER = "INP{c}"
     FUNCTION_QUERY = "CONF?"

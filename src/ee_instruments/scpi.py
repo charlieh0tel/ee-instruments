@@ -844,6 +844,10 @@ class MessageInstrument(Connection, ABC):
             raise SettingsMismatch(self.resource_name, [str(mismatch)])
 
 
+# The preset settings; how they differ from *RST's is the model's.
+SYSTEM_PRESET = "SYST:PRES"
+
+
 class ScpiInstrument(MessageInstrument):
     """A SCPI instrument."""
 
@@ -880,3 +884,15 @@ class ScpiInstrument(MessageInstrument):
         """*RST, the instrument's default settings, and wait for it."""
         self.write("*RST")
         self.wait()
+
+
+class PresetInstrument(ScpiInstrument):
+    """A SCPI instrument that has SYSTem:PRESet."""
+
+    def preset(self) -> None:
+        """SYST:PRES, the instrument's preset settings; raises ScpiError if
+        it was refused.  Not waited for by *OPC?: a preset can leave the
+        instrument measuring continuously, where that may never answer (a
+        2015's locks it up: 2015-900-01, *OPC?)."""
+        self.write(SYSTEM_PRESET)
+        self.check_errors("preset refused")

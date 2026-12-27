@@ -535,10 +535,12 @@ def test_a_preamplifier_refused_raises() -> None:
         spectrum.set_preamplifier(on=True)
 
 
-def test_preset_resets_and_waits() -> None:
+def test_reset_and_preset_are_waited_for() -> None:
     spectrum, resource = analyzer()
-    spectrum.preset()
+    spectrum.reset()
     assert resource.written == ["*RST", "*OPC?"]
+    spectrum.preset()
+    assert resource.written[2:4] == ["SYST:PRES", "*OPC?"]
 
 
 def test_take_sweep_is_a_single_sweep_waited_for_its_time_and_a_margin() -> None:
@@ -887,6 +889,7 @@ def test_nothing_is_sent_that_the_guide_does_not_give() -> None:
     spectrum.set_normalization(on=True)
     spectrum.set_normalized_reference(level_dB=0.0, position=50.0)
     spectrum.normalization()
+    spectrum.reset()
     spectrum.preset()
     spectrum.identity()
     headers = {sent.split(" ")[0].removesuffix("?") for sent in resource.written}
@@ -936,6 +939,7 @@ def test_nothing_is_sent_that_the_guide_does_not_give() -> None:
         ":TRACe:COPY:REF",
         ":TRACe:DATA",
         ":UNIT:POWer",
+        "SYST:PRES",
     }
 
 
@@ -1298,8 +1302,12 @@ def test_cli_preamp_needs_on_or_off(
     assert "invalid choice: 'auto'" in capsys.readouterr().err
 
 
+def test_cli_reset(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert cli(monkeypatch, "reset").written[-2:] == ["*RST", "*OPC?"]
+
+
 def test_cli_preset(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert cli(monkeypatch, "preset").written[-2:] == ["*RST", "*OPC?"]
+    assert "SYST:PRES" in cli(monkeypatch, "preset").written
 
 
 def test_cli_sweep_sets_takes_and_prints_the_peak(

@@ -49,6 +49,42 @@ RESOURCE_METAVAR = "RESOURCE"
 # The verbs every instrument's command has, but where an exception below
 # says otherwise.
 UNIVERSAL_VERBS = frozenset({*common_cli.VERBS, "status"})
+# The commands of the instruments that take `*RST`.
+RESETTABLE = frozenset(
+    {
+        "hp_33120a",
+        "hp_34401a",
+        "hp_4263b",
+        "hp_53132a",
+        "hp_e3631a",
+        "hp_e4418b",
+        "keithley_2015",
+        "keysight_33500b",
+        "keysight_53230a",
+        "keysight_b2901a",
+        "keysight_mso",
+        "rs_smb100a",
+        "scpi_command",
+        "siglent_ssa3000x",
+    }
+)
+# Those of the instruments that have a preset, `SYST:PRES` or their own.
+# A 4263B's is left out: it clears the correction data (9018-01378, 3-19).
+PRESETTABLE = frozenset(
+    {
+        "hp_34401a",
+        "hp_8560e",
+        "hp_8662a",
+        "hp_8753a",
+        "hp_e4418b",
+        "keithley_2015",
+        "keysight_53230a",
+        "keysight_b2901a",
+        "keysight_mso",
+        "rs_smb100a",
+        "siglent_ssa3000x",
+    }
+)
 # Options and verbs the shape replaced.
 REPLACED_OPTIONS = frozenset(
     {"--analyzer", "--counter", "--meter", "--scope", "--supply"}
@@ -263,6 +299,15 @@ def test_a_command_has_exactly_the_common_verbs(
     common_cli.add_verbs(expected)
     for verb in set(common_cli.VERBS) - LACKING.get(command, frozenset()):
         assert signature(found[verb]) == signature(expected.choices[verb]), verb
+
+
+@pytest.mark.parametrize("command", VERB_COMMANDS)
+def test_a_command_has_the_resets_its_instrument_does(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = verbs(parser_of(command, monkeypatch))
+    assert (common_cli.RESET_VERB in found) == (command in RESETTABLE)
+    assert (common_cli.PRESET_VERB in found) == (command in PRESETTABLE)
 
 
 @pytest.mark.parametrize("command", sorted(ONE_ACTION))

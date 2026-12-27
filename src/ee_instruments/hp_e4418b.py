@@ -170,8 +170,8 @@ from ee_instruments.scpi import (
     INT,
     Codec,
     Parameter,
+    PresetInstrument,
     ScpiError,
-    ScpiInstrument,
     keyword,
 )
 from ee_instruments.units import (
@@ -288,7 +288,6 @@ RENAME_TABLE_COMMAND = "MEM:TABL:MOVE"
 
 ZERO_COMMAND = "CAL1:ZERO:AUTO ONCE"
 CALIBRATE_COMMAND = "CAL1:AUTO ONCE"
-PRESET_COMMAND = "SYST:PRES"
 TRIGGERED_QUERY = "READ1?"
 LATEST_QUERY = "FETC1?"
 
@@ -450,7 +449,7 @@ class InvalidReading(ScpiError, power_meter.InvalidReading):
     is none; `errors` has them."""
 
 
-class HPE4418B(ScpiInstrument):
+class HPE4418B(PresetInstrument):
     # The device clear drops stale output; a read with nothing to say queues
     # -420 and costs 10 s behind an E5810A.
     FLUSH_ON_OPEN = False
@@ -639,10 +638,6 @@ class HPE4418B(ScpiInstrument):
     def free_run(self) -> bool:
         """Whether the meter measures without being triggered."""
         return self.get(FREE_RUN)
-
-    def preset(self) -> None:
-        """The preset settings, in free run (SYST:PRES)."""
-        self.set(PRESET_COMMAND)
 
     # The sensor calibration tables and the offset tables.
 
@@ -1021,10 +1016,6 @@ def _resolution(meter: HPE4418B, args: argparse.Namespace) -> None:
     meter.set_resolution(args.resolution)
 
 
-def _preset(meter: HPE4418B, args: argparse.Namespace) -> None:
-    meter.preset()
-
-
 def _tables(meter: HPE4418B, args: argparse.Namespace) -> None:
     for entry in meter.tables():
         print(f"{entry.name}: {entry.size_bytes} bytes")
@@ -1354,7 +1345,12 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    common_cli.add_verbs(verbs)
+    common_cli.add_verbs(
+        verbs,
+        reset_help="the preset settings, but idle, not in free run (*RST)",
+        preset_help="the preset settings: both cal factors 100%%, POWER REF off,"
+        " free run; tables stay as they are (SYST:PRES)",
+    )
     verb = verbs.add_parser(
         "version",
         help="print the firmware's, the DSP's, the gate array's and the boot ROM's"
@@ -1432,12 +1428,6 @@ def main(argv: list[str] | None = None) -> int:
         help="1, 0.1, 0.01 or 0.001 dB",
     )
     verb.set_defaults(act=_resolution)
-    verb = verbs.add_parser(
-        "preset",
-        help="the preset settings: both cal factors 100%%, POWER REF off, free run;"
-        " tables stay as they are",
-    )
-    verb.set_defaults(act=_preset)
     verb = verbs.add_parser(
         "tables", help="list the tables in memory, sensor and offset tables"
     )

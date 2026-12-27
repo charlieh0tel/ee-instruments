@@ -37,6 +37,7 @@ from ee_instruments.scpi import (
     EndlessOutput,
     HostNotFound,
     Parameter,
+    PresetInstrument,
     ScpiError,
     ScpiInstrument,
     SettingsMismatch,
@@ -310,6 +311,17 @@ def test_reset_waits_for_rst_to_finish() -> None:
     instrument = opened(resource)
     instrument.reset()
     assert resource.written[-2:] == ["*RST", "*OPC?"]
+
+
+def test_preset_checks_for_errors_and_does_not_wait_by_opc() -> None:
+    resource = FakeResource()
+    instrument = PresetInstrument(FakeManager(resource), RESOURCE).open()
+    sent = len(resource.written)
+    instrument.preset()
+    assert resource.written[sent:] == ["SYST:PRES", "SYST:ERR?"]
+    resource.refused.add("SYST:PRES")
+    with pytest.raises(ScpiError, match="preset refused"):
+        instrument.preset()
 
 
 def test_open_through_a_gateway_that_stalls_after_a_timeout(

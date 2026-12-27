@@ -66,7 +66,7 @@ from ee_instruments.scpi import (
     Codec,
     Mismatch,
     Parameter,
-    ScpiInstrument,
+    PresetInstrument,
     SettingsMismatch,
     keyword,
     same_keyword,
@@ -883,7 +883,7 @@ WGEN_INTERPOLATE = Parameter(header=":WGEN:ARBitrary:INTerpolate", codec=BOOL)
 WGEN_POINTS = Parameter(header=":WGEN:ARBitrary:DATA:ATTRibute:POINts", codec=INT)
 
 
-class KeysightMSO(ScpiInstrument):
+class KeysightMSO(PresetInstrument):
     # pyvisa's 2 s default is tight for slow replies (a screenshot while a
     # mask test runs), and over USB a timed-out query leaves the scope's USB
     # interface dead until it is rebooted.
@@ -1004,12 +1004,19 @@ class KeysightMSO(ScpiInstrument):
             raise RuntimeError(f"{self.resource_name}: mask test still on")
 
     def reset(self) -> None:
-        """*RST, Default Setup, the mask test turned off first
+        """*RST, Factory Default, the mask test turned off first
         (stop_mask_test()): *RST during a running eye test has wedged the
         scope.  Raises RuntimeError, and sends no *RST, if the test cannot
         be turned off."""
         self.stop_mask_test()
         super().reset()
+
+    def preset(self) -> None:
+        """SYST:PRES, Default Setup, which keeps some user settings
+        (preferences) that *RST does not.  The mask test is turned off
+        first, as for reset()."""
+        self.stop_mask_test()
+        super().preset()
 
     def mask_test_on(self) -> bool:
         """Whether mask testing is on, as it is throughout a CAN FD eye test;
@@ -1665,7 +1672,11 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    common_cli.add_verbs(verbs)
+    common_cli.add_verbs(
+        verbs,
+        reset_help="the factory's settings, preferences too (*RST)",
+        preset_help="Default Setup, which keeps the preferences (SYST:PRES)",
+    )
     verb = verbs.add_parser(
         "status",
         help="print the run state, trigger mode, acquisition, timebase and each"

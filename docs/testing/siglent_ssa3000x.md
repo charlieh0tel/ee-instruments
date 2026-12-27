@@ -12,7 +12,7 @@ the input.
 - `identify`.
 - `errors`: printed nothing.
 - `status`: printed every line.
-- `preset`: returned, and `errors` printed nothing after.
+- `reset`: returned, and `errors` printed nothing after.
 - `sweep --center 100e6 --span 10e6 --reference-level -20`: printed a
   peak; the analyzer was left in single sweep (`:INITiate:CONTinuous?`
   answered 0).
@@ -30,9 +30,9 @@ the input.
 - `store-thru`, `normalize on` and a sweep: 0.0 dB at 300 MHz, a peak of
   0.05 dB, and `trace` wrote the column `amplitude_dB`.
 - `normalize on --reference-level 5 --reference-position 50`: `status`
-  read back 5.0 and 50.0.  50 is also the position after a preset, so
+  read back 5.0 and 50.0.  50 is also the position after a reset, so
   that the position was set is not shown.
-- `preset` with the generator on at -10 dBm: `status` then showed it off,
+- `reset` with the generator on at -10 dBm: `status` then showed it off,
   its level -20 dBm, its offset 0 and normalization off, and 300 MHz read
   -62.78 dBm.
 - At commit 2efc617, the generator at -10 dBm: a sweep, `store-thru`
@@ -126,6 +126,7 @@ the input.
 
 ## Not tried
 
+- The verb `preset`.
 - `marker HZ --noise --count N`: a failure midway; an average type other
   than log power.
 - The sweep `normalize on --reference-level` takes with normalization on

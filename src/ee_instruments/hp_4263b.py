@@ -1388,7 +1388,11 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     cli.add_calibration_arguments(parser, section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    common_cli.add_verbs(verbs)
+    common_cli.add_verbs(
+        verbs,
+        reset_help="the default settings, cable length 0 m, correction off;"
+        " correction data is kept (*RST)",
+    )
     verb = verbs.add_parser(
         "status", help="print the settings, the options and the correction's state"
     )

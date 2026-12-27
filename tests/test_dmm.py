@@ -1305,3 +1305,13 @@ def test_keithley_2015_cli_fundamental_refuses_a_frequency_before_opening_the_me
 def test_keithley_2015_cli_fundamental_takes_a_frequency_or_a_choice_only() -> None:
     with pytest.raises(SystemExit):
         keithley_2015.main(["--resource", RESOURCE, "fundamental", "soon"])
+
+
+def test_a_34461a_is_preset_and_a_34401a_refused() -> None:
+    resource = FakeResource("Keysight Technologies,34461A,MY1,A.03.03")
+    HP34401A(FakeManager(resource), "GPIB0::22::INSTR").open().preset()
+    assert "SYST:PRES" in resource.written
+    resource = FakeResource("HEWLETT-PACKARD,34401A,0,10-5-2")
+    with pytest.raises(ValueError, match="no SYSTem:PRESet"):
+        HP34401A(FakeManager(resource), "GPIB0::22::INSTR").open().preset()
+    assert "SYST:PRES" not in resource.written

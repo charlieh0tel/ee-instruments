@@ -159,9 +159,9 @@ Plus whose `:SYSTem:OPTions?` listed no `TG` answered `:OUTPut?` and
 `:SOURce:POWer?` all the same, so the options are not asked:
 `has_tracking_generator()` is whether the model is one of `MODELS`.
 
-`preset()` is `*RST` (p. 14), the factory's settings.  `:SYSTem:PRESet`
-(p. 19) is not sent: what it sets depends on the preset type set at the
-front panel.
+`reset()` is `*RST` (p. 14), the factory's settings.  What `preset()`,
+`:SYSTem:PRESet` (p. 19), sets depends on the preset type set at the front
+panel.
 
 # What the documents leave open
 
@@ -206,9 +206,10 @@ from ee_instruments.scpi import (
     BOOL,
     FLOAT,
     INT,
+    SYSTEM_PRESET,
     Codec,
     Parameter,
-    ScpiInstrument,
+    PresetInstrument,
     in_unit,
     keyword,
     on_off,
@@ -576,7 +577,7 @@ def parse_trace(answer: str) -> tuple[float, ...]:
     return points
 
 
-class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
+class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
     # The widest model's, until open() finds which model it is.
     FREQUENCY_RANGE_HZ = MODELS[WIDEST_MODEL].frequency_range_hz
     # Data sheet, p. 8; the guide's SPAN takes 0 Hz and from 100 Hz.
@@ -736,8 +737,11 @@ class SiglentSSA3000X(ScpiInstrument, SpectrumAnalyzer):
             time.sleep(POLL_S)
 
     def preset(self) -> None:
-        """`*RST`, the factory's settings (guide, p. 14), and wait for it."""
-        self.reset()
+        """`:SYSTem:PRESet`, the settings of the preset type set at the front
+        panel (guide, p. 19), and wait for it."""
+        self.write(SYSTEM_PRESET)
+        self.wait()
+        self.check_errors("preset refused")
 
     def _set_sweep(self, sweep: Sweep) -> None:
         self.set(*commands(sweep))
@@ -978,10 +982,6 @@ def _status(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
     spectrum_analyzer_cli.print_normalization(analyzer)
 
 
-def _preset(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
-    analyzer.preset()
-
-
 def _preamp(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
     analyzer.set_preamplifier(on=cli.ON_OFF[args.state])
 
@@ -998,6 +998,9 @@ def main(argv: list[str] | None = None) -> int:
         verbs,
         errors_help="print the errors the event status register shows, which reading"
         " clears",
+        reset_help="the factory's settings (*RST)",
+        preset_help="the settings of the preset type set at the front panel"
+        " (SYST:PRES)",
     )
     verb = verbs.add_parser(
         "status",
@@ -1005,8 +1008,6 @@ def main(argv: list[str] | None = None) -> int:
         " normalization's after the sweep's",
     )
     verb.set_defaults(act=_status)
-    verb = verbs.add_parser("preset", help="the factory's settings (*RST)")
-    verb.set_defaults(act=_preset)
     verb = verbs.add_parser(
         "preamp",
         help="turn the internal preamplifier on or off; on, the analyzer lowers"

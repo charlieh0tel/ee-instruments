@@ -57,6 +57,7 @@ from ee_instruments.scpi import (
     FLOAT,
     INT,
     Parameter,
+    PresetInstrument,
     keyword,
     same_boolean,
     same_keyword,
@@ -157,7 +158,7 @@ class DistortionState:
     high_cutoff_hz: float | None
 
 
-class Keithley2015(Dmm):
+class Keithley2015(Dmm, PresetInstrument):
     TIMEOUT_S = TIMEOUT_S
     MAX_TRIGGER_COUNT = 9999
     MAX_SAMPLE_COUNT = 1024
@@ -439,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    common_cli.add_verbs(verbs, run=_on_meter)
+    common_cli.add_verbs(verbs, run=_on_meter, preset_help=common_cli.PRESET_HELP)
     multimeter_cli.add_verbs(verbs, _meter, status=_status)
     verb = verbs.add_parser(
         "distortion",

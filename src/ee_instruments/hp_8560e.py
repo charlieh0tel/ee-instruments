@@ -2124,10 +2124,6 @@ def _preset_after(analyzer: HP8560E) -> Iterator[None]:
     analyzer.preset()
 
 
-def _preset(analyzer: HP8560E, args: argparse.Namespace) -> None:
-    analyzer.preset()
-
-
 def _status(analyzer: HP8560E, args: argparse.Namespace) -> None:
     """The sweep, and with Option 002 the tracking generator and the
     normalization."""
@@ -3219,6 +3215,8 @@ def main(argv: list[str] | None = None) -> int:
         identify=_identify,
         identify_help="print the model, serial and firmware",
         errors_help="print the error codes listed, which reading clears",
+        reset_help=None,
+        preset_help="the preset state (IP)",
     )
     verb = verbs.add_parser(
         "drain",
@@ -3226,8 +3224,6 @@ def main(argv: list[str] | None = None) -> int:
         " when they put the answers out of step",
     )
     verb.set_defaults(act=_drain)
-    verb = verbs.add_parser("preset", help="the preset state")
-    verb.set_defaults(act=_preset)
     verb = verbs.add_parser(
         "status",
         help="print the sweep's settings read back, and with Option 002 the"

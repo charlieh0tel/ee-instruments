@@ -81,8 +81,9 @@ to check is in `docs/testing/<module>.md`.
   `--config`, `--calibration`, `--no-calibration` and `--fixture` options,
   `setting()`, the `identify` verb, and the `errors` verb, which prints the
   errors opening cleared, then those since
-- **common_cli** -- the verbs every instrument's command has, `identify`
-  and `errors`, which each one adds by `add_verbs()`
+- **common_cli** -- the verbs the instruments' commands share, `identify`
+  and `errors`, and `reset` and `preset` where the instrument has them,
+  which each one adds by `add_verbs()`
 - **config** -- the site's settings file, below: each instrument's address,
   default calibration file and fixture
 - **counter_cli** -- the counters' core verb, `read`, which each one's
@@ -408,10 +409,28 @@ help says.
   in remote:
   `uv run check_instruments`, `uv run check_instruments hp_8560e hp_8753a`
 
+### Reset and preset
+
+`reset` sends `*RST`: every SCPI instrument's command has it but tiny_gtc.
+`preset` sends `SYST:PRES`, or an older instrument's own preset (8560E,
+8662A, 8753A); a 34401A, 33120A, 33500B, 53132A and E3631A have none.  Where
+they differ:
+
+| Instrument | `reset` | `preset` |
+|---|---|---|
+| E4418B | idle | free run |
+| 2015 | idle | measuring continuously |
+| 34461A | histogram and statistics off | on |
+| MSO | factory default, preferences too | Default Setup, preferences kept |
+| SSA3000X | the factory's settings | the preset type's, set at the front panel |
+
+A 4263B's `SYST:PRES` also clears its stored correction data, so its command
+has no `preset`; its `reset` keeps the data and sets the cable length to 0 m.
+
 ### Any SCPI instrument
 
 - **scpi** -- any SCPI instrument (`--resource RESOURCE`, no default):
-  `identify`, `errors`, `status` (the status byte, `*STB?`, and its bits
+  `identify`, `errors`, `reset`, `status` (the status byte, `*STB?`, and its bits
   set).  Opening clears the device:
   `uv run scpi --resource TCPIP::generator.example::5025::SOCKET identify`
 
@@ -1051,7 +1070,7 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     and span, the reference level, the attenuation, bandwidths and sweep
     time with whether each is coupled, the preamplifier, single or
     continuous sweep and its count, the detector, the trace mode, the
-    averaging, the scale and the unit, read back); `preset` (`*RST`);
+    averaging, the scale and the unit, read back); `reset`; `preset`;
     `preamp on|off`, the internal preamplifier, 20 dB: turned on, the
     analyzer lowers a reference level above the attenuation less 40 dB,
     or raises a coupled attenuation, with no error

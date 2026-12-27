@@ -47,7 +47,7 @@ from typing import ClassVar
 from ee_instruments import cli, common_cli, multimeter_cli
 from ee_instruments.dmm import SAMPLE_COUNT, TRIGGER_COUNT, Dmm, Function
 from ee_instruments.idn import parse_idn
-from ee_instruments.scpi import BOOL, Parameter, same_keyword
+from ee_instruments.scpi import BOOL, Parameter, PresetInstrument, same_keyword
 from ee_instruments.units import SI_EPILOG, arguments
 
 # Its table in the site's settings (ee_instruments.config).
@@ -61,6 +61,8 @@ HIGH_IMPEDANCE_MAX_RANGE_V = 10.0
 # The readings each model stores after INITiate, by the model in its
 # identity.
 STORED_READINGS = {"34401A": 512, "34461A": 10000}
+# The model that lacks SYSTem:PRESet, as its identity gives it.
+NO_PRESET = "34401A"
 # The math function, on or off.
 MATH = Parameter(header=":CALC:STAT", codec=BOOL)
 # Which math function, and the min-max one, as it is sent and answered.
@@ -78,7 +80,7 @@ class Statistics:
     count: int
 
 
-class HP34401A(Dmm):
+class HP34401A(Dmm, PresetInstrument):
     MAX_TRIGGER_COUNT = 50000
     MAX_SAMPLE_COUNT = 50000
     MAX_TRIGGER_DELAY_S = 3600.0
@@ -130,6 +132,14 @@ class HP34401A(Dmm):
                     " after INITiate; use read_values()"
                 )
         super().initiate()
+
+    def preset(self) -> None:
+        """As PresetInstrument's: *RST's settings, but the histogram and
+        statistics on (34460-90901).  Raises ValueError, nothing sent, for a
+        34401A, which has none."""
+        if parse_idn(self.identity()).model == NO_PRESET:
+            raise ValueError(f"a {NO_PRESET} has no SYSTem:PRESet; use reset()")
+        super().preset()
 
     def set_high_impedance(self, on: bool) -> None:
         """DC volts' input resistance: above 10 Gohm on the ranges up to
@@ -219,7 +229,11 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    common_cli.add_verbs(verbs, run=_on_meter)
+    common_cli.add_verbs(
+        verbs,
+        run=_on_meter,
+        preset_help=f"{common_cli.PRESET_HELP}; a 34461A alone",
+    )
     multimeter_cli.add_verbs(verbs, _meter, status=_status)
     verb = verbs.add_parser(
         "statistics",

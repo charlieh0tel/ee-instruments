@@ -312,6 +312,13 @@ def test_stop_mask_test_over_usb_raises_without_sending() -> None:
     assert resource.written == [":MTESt:ENABle?"]
 
 
+def test_preset_turns_the_mask_test_off_first() -> None:
+    scope, resource = opened()
+    resource.answers[":MTESt:ENABle?"] = "1"
+    scope.preset()
+    assert commands(resource) == [":MTESt:ENABle OFF", "SYST:PRES"]
+
+
 def test_reset_turns_the_mask_test_off_first() -> None:
     scope, resource = opened()
     resource.answers[":MTESt:ENABle?"] = "1"
