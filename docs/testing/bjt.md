@@ -1,5 +1,11 @@
 # bjt
 
+Wiring for an NPN device in TO-3, with the base driven through four 470 ohm
+resistors in parallel and read by a 34461A.  The pins are as in the NTE53
+and 2N6308 data sheets; check the device's own.
+
+![Wiring for an NPN device](bjt_wiring_npn.png)
+
 Tried on a simulated circuit (tests/fake_bjt.py), and on 2026-12-27 with a
 B2901A, an SPD1305X behind 117 ohm and a 34461A:
 
