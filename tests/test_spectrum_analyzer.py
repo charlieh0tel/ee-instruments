@@ -49,7 +49,7 @@ class Analyzer(SpectrumAnalyzer):
     def close(self) -> None:
         pass
 
-    def preset(self) -> None:
+    def reset(self) -> None:
         pass
 
     def _set_sweep(self, sweep: Sweep) -> None:

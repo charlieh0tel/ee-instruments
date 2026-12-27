@@ -706,7 +706,7 @@ def measure(
     check_image(image)
     readings = []
     with uncorrected(meter):
-        analyzer.preset()
+        analyzer.reset()
         with _source(generator, meter):
             # The attenuation set before the level, which is the output on on
             # a generator whose level turns it on.

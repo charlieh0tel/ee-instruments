@@ -11,7 +11,7 @@ on a PC: KE5FX's PN, http://www.ke5fx.com/gpib/pn.htm.
 
 # Method
 
-`measure()` presets the analyzer, which leaves a 10 dB per division log scale
+`measure()` resets the analyzer, which leaves a 10 dB per division log scale
 and dBm.  It finds the carrier near the frequency given with positive-peak
 sweeps over narrowing spans (`SEARCH_SPANS_HZ`), the first at the highest
 reference level, and takes the last one's peak as the carrier's frequency and
@@ -1734,7 +1734,7 @@ def measure(
         carrier_offscreen_dB=carrier_offscreen_dB,
         attenuation_dB=attenuation_dB,
     )
-    analyzer.preset()
+    analyzer.reset()
     first, fixed = find_carrier(
         analyzer, near_hz=carrier_hz, attenuation_dB=attenuation_dB
     )

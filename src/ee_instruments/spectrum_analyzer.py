@@ -272,8 +272,9 @@ class SpectrumAnalyzer(ABC):
     def close(self) -> None: ...
 
     @abstractmethod
-    def preset(self) -> None:
-        """The analyzer's preset settings."""
+    def reset(self) -> None:
+        """The analyzer's default settings, whatever is chosen at its front
+        panel."""
 
     @abstractmethod
     def _set_sweep(self, sweep: Sweep) -> None: ...
