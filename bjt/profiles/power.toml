@@ -1,0 +1,32 @@
+# Power devices, IC to 2 A.
+
+[pulse]
+width_s = 5e-3
+delay_s = 2.5e-3
+aperture_s = 1e-3
+duty = 0.01
+
+[base]
+ohm = 100
+power_w = 10
+
+[hfe]
+vce_v = 5
+ib_start_a = 1e-3
+ib_stop_a = 0.2
+points = 16
+ic_points_a = [0.1, 0.2, 0.5, 1, 2]
+
+[saturation]
+beta = 10
+vce_limit_v = 2
+ic_points_a = [0.5, 1, 2]
+
+[curves]
+ib_a = [0.01, 0.02, 0.05, 0.1]
+vce_stop_v = 5
+points = 11
+
+[match]
+hfe_percent = 10
+vce_sat_v = 0.1

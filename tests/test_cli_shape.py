@@ -99,6 +99,7 @@ REPLACED_VERBS = frozenset({"state"})
 # Commands not checked, each with why: they drive no instrument, or more
 # than one, each by its role's option, or have verbs that need none.
 UNCHECKED = {
+    "bjt": "an SMU, a multimeter and a supply, each by its role's option",
     "cal_rf_sensor": "a generator and a power meter, both from the settings",
     "canfd_trigger_check": "a CAN FD tool: two of its verbs take files alone",
     "check_instruments": "every instrument of the settings, each by its table",

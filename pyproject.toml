@@ -34,6 +34,7 @@ plot = ["matplotlib"]
 adev = ["allantools>=2024.6", "matplotlib"]
 
 [project.scripts]
+bjt = "ee_instruments.cli:run"
 cal_rf_sensor = "ee_instruments.cli:run"
 check_instruments = "ee_instruments.cli:run"
 check_sensors = "ee_instruments.cli:run"
