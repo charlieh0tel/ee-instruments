@@ -29,6 +29,7 @@ from ee_instruments import (
     multimeter_cli,
     oscilloscope_cli,
     power_supply_cli,
+    siglent_spd1000x,
     siglent_ssa3000x,
     signal_generator_cli,
     spectrum_analyzer_cli,
@@ -68,6 +69,7 @@ RESETTABLE = frozenset(
         "keysight_mso",
         "rs_smb100a",
         "scpi_command",
+        "siglent_spd1000x",
         "siglent_ssa3000x",
     }
 )
@@ -182,7 +184,10 @@ SIGNAL_GENERATORS = ("hp_8662a", "rs_smb100a")
 
 # The power supplies' commands, each with its model, whose channels
 # `--channel` chooses among.
-POWER_SUPPLIES: dict[str, type[PowerSupply]] = {"hp_e3631a": hp_e3631a.HPE3631A}
+POWER_SUPPLIES: dict[str, type[PowerSupply]] = {
+    "hp_e3631a": hp_e3631a.HPE3631A,
+    "siglent_spd1000x": siglent_spd1000x.SiglentSPD1000X,
+}
 
 # The commands of the spectrum analyzers that can have a tracking
 # generator.

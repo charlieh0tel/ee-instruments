@@ -56,6 +56,7 @@ DRIVERS = [
     "keysight_b2901a",
     "keysight_mso",
     "rs_smb100a",
+    "siglent_spd1000x",
     "siglent_ssa3000x",
     "tiny_gtc",
 ]

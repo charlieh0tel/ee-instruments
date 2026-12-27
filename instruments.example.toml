@@ -59,6 +59,9 @@ resource = "TCPIP::scope.example::5025::SOCKET"
 [rs_smb100a]
 resource = "TCPIP::siggen.example::INSTR"
 
+[siglent_spd1000x]
+resource = "TCPIP::supply.example::INSTR"
+
 [siglent_ssa3000x]
 resource = "TCPIP::analyzer.example::INSTR"
 
