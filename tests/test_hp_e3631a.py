@@ -5,12 +5,10 @@ from fake_scpi import FakeManager, FakeResource
 from ee_instruments import hp_e3631a
 from ee_instruments.hp_e3631a import (
     HPE3631A,
-    Limits,
-    Measurement,
-    Output,
-    apply_command,
+    Channel,
     parse_limits,
 )
+from ee_instruments.power_supply import Limits, Measurement
 from ee_instruments.scpi import ScpiError
 
 # The commands' instruments are at the example settings' resources.
@@ -31,51 +29,55 @@ def supply() -> tuple[HPE3631A, FakeResource]:
 def test_set_limits_is_one_apply_and_reads_nothing_back() -> None:
     psu, resource = supply()
     sent = len(resource.written)
-    psu.set_limits(Output.P6V, Limits(voltage_v=3.3, current_a=0.5))
+    psu.set_limits(Limits(voltage_v=3.3, current_a=0.5), channel=Channel.P6V)
     assert resource.written[sent:] == ["APPL P6V,3.3,0.5", *CHECKED]
 
 
 def test_the_negative_output_takes_a_negative_voltage() -> None:
-    limits = Limits(voltage_v=-12.0, current_a=0.1)
-    assert apply_command(Output.N25V, limits) == "APPL N25V,-12.0,0.1"
+    psu, resource = supply()
+    psu.set_limits(Limits(voltage_v=-12.0, current_a=0.1), channel=Channel.N25V)
+    assert "APPL N25V,-12.0,0.1" in resource.written
 
 
 @pytest.mark.parametrize(
-    ("output", "voltage_v", "current_a"),
+    ("channel", "voltage_v", "current_a"),
     [
-        (Output.P6V, 0.0, 0.0),
-        (Output.P6V, 6.18, 5.15),
-        (Output.P25V, 25.75, 1.03),
-        (Output.N25V, -25.75, 1.03),
+        (Channel.P6V, 0.0, 0.0),
+        (Channel.P6V, 6.18, 5.15),
+        (Channel.P25V, 25.75, 1.03),
+        (Channel.N25V, -25.75, 1.03),
     ],
 )
 def test_a_range_s_ends_are_taken(
-    output: Output, voltage_v: float, current_a: float
+    channel: Channel, voltage_v: float, current_a: float
 ) -> None:
-    apply_command(output, Limits(voltage_v=voltage_v, current_a=current_a))
+    psu, _ = supply()
+    psu.set_limits(Limits(voltage_v=voltage_v, current_a=current_a), channel=channel)
 
 
 @pytest.mark.parametrize(
-    ("output", "voltage_v", "current_a", "name"),
+    ("channel", "voltage_v", "current_a", "name"),
     [
-        (Output.P6V, 6.19, 1.0, "voltage"),
-        (Output.P6V, -0.1, 1.0, "voltage"),
-        (Output.P6V, 5.0, 5.16, "current"),
-        (Output.P25V, 25.76, 1.0, "voltage"),
-        (Output.P25V, -1.0, 1.0, "voltage"),
-        (Output.P25V, 12.0, 1.04, "current"),
-        (Output.N25V, 1.0, 1.0, "voltage"),
-        (Output.N25V, -25.76, 1.0, "voltage"),
-        (Output.N25V, -12.0, -0.1, "current"),
+        (Channel.P6V, 6.19, 1.0, "voltage"),
+        (Channel.P6V, -0.1, 1.0, "voltage"),
+        (Channel.P6V, 5.0, 5.16, "current"),
+        (Channel.P25V, 25.76, 1.0, "voltage"),
+        (Channel.P25V, -1.0, 1.0, "voltage"),
+        (Channel.P25V, 12.0, 1.04, "current"),
+        (Channel.N25V, 1.0, 1.0, "voltage"),
+        (Channel.N25V, -25.76, 1.0, "voltage"),
+        (Channel.N25V, -12.0, -0.1, "current"),
     ],
 )
 def test_a_value_out_of_range_raises_before_sending(
-    output: Output, voltage_v: float, current_a: float, name: str
+    channel: Channel, voltage_v: float, current_a: float, name: str
 ) -> None:
     psu, resource = supply()
     sent = len(resource.written)
     with pytest.raises(ValueError, match=name):
-        psu.set_limits(output, Limits(voltage_v=voltage_v, current_a=current_a))
+        psu.set_limits(
+            Limits(voltage_v=voltage_v, current_a=current_a), channel=channel
+        )
     assert resource.written[sent:] == []
 
 
@@ -83,13 +85,13 @@ def test_a_refused_setting_raises() -> None:
     psu, resource = supply()
     resource.refused.add("APPL")
     with pytest.raises(ScpiError):
-        psu.set_limits(Output.P25V, Limits(voltage_v=12.0, current_a=0.1))
+        psu.set_limits(Limits(voltage_v=12.0, current_a=0.1), channel=Channel.P25V)
 
 
 def test_limits_reads_the_quoted_pair_of_the_output_named() -> None:
     psu, resource = supply()
     resource.answers["APPL? P6V"] = APPLIED
-    assert psu.limits(Output.P6V) == Limits(voltage_v=5.0, current_a=1.0)
+    assert psu.limits(channel=Channel.P6V) == Limits(voltage_v=5.0, current_a=1.0)
     assert resource.written[-1] == "APPL? P6V"
 
 
@@ -103,7 +105,7 @@ def test_limits_names_the_query_whose_answer_is_no_pair() -> None:
     psu, resource = supply()
     resource.answers["APPL? N25V"] = "?"
     with pytest.raises(ValueError, match=r"APPL\? N25V answered '\?'"):
-        psu.limits(Output.N25V)
+        psu.limits(channel=Channel.N25V)
 
 
 def test_measure_asks_for_the_output_named() -> None:
@@ -112,7 +114,7 @@ def test_measure_asks_for_the_output_named() -> None:
         {"MEAS:VOLT? N25V": "-1.20012E+01", "MEAS:CURR? N25V": "-1.0E-04"}
     )
     sent = len(resource.written)
-    measured = psu.measure(Output.N25V)
+    measured = psu.measure(channel=Channel.N25V)
     assert measured == Measurement(voltage_v=-12.0012, current_a=-1e-4)
     assert resource.written[sent:] == ["MEAS:VOLT? N25V", "MEAS:CURR? N25V"]
 
@@ -121,17 +123,17 @@ def test_a_measurement_that_is_no_number_raises() -> None:
     psu, resource = supply()
     resource.answers["MEAS:VOLT? P6V"] = "volts"
     with pytest.raises(ValueError, match="answered 'volts'"):
-        psu.measure(Output.P6V)
+        psu.measure(channel=Channel.P6V)
 
 
 @pytest.mark.parametrize(("on", "word"), [(True, "ON"), (False, "OFF")])
 def test_the_outputs_switch_together(on: bool, word: str) -> None:
     psu, resource = supply()
     sent = len(resource.written)
-    psu.set_outputs_on(on)
+    psu.set_output(on)
     assert resource.written[sent:] == [f"OUTP {word}", *CHECKED]
     resource.answers["OUTP?"] = str(int(on))
-    assert psu.outputs_on() is on
+    assert psu.output() is on
 
 
 @pytest.mark.parametrize(("on", "word"), [(True, "ON"), (False, "OFF")])
@@ -154,12 +156,12 @@ def run(monkeypatch: pytest.MonkeyPatch, *argv: str) -> tuple[FakeResource, list
     after open."""
     _, opened = supply()
     resource = FakeResource(idn=opened.idn)
-    for output in Output:
+    for channel in Channel:
         resource.answers.update(
             {
-                f"APPL? {output}": APPLIED,
-                f"MEAS:VOLT? {output}": "+4.99970E+00",
-                f"MEAS:CURR? {output}": "+1.0E-03",
+                f"APPL? {channel}": APPLIED,
+                f"MEAS:VOLT? {channel}": "+4.99970E+00",
+                f"MEAS:CURR? {channel}": "+1.0E-03",
             }
         )
     resource.answers.update({"OUTP?": "1", "OUTP:TRAC?": "0"})
@@ -176,11 +178,11 @@ def test_cli_status(
 ) -> None:
     run(monkeypatch, "status")
     assert capsys.readouterr().out.splitlines() == [
-        "outputs: on",
-        "tracking: off",
+        "output: on",
         "p6v: set 5 V, 1 A; measured 4.9997 V, 0.001 A",
         "p25v: set 5 V, 1 A; measured 4.9997 V, 0.001 A",
         "n25v: set 5 V, 1 A; measured 4.9997 V, 0.001 A",
+        "tracking: off",
     ]
 
 
@@ -200,32 +202,43 @@ def test_cli_errors(
 
 
 def test_cli_set_takes_si_prefixes(monkeypatch: pytest.MonkeyPatch) -> None:
-    _, sent = run(monkeypatch, "set", "p6v", "--voltage", "3300m", "--current", "250m")
+    _, sent = run(
+        monkeypatch,
+        "set",
+        "--channel",
+        "p6v",
+        "--voltage",
+        "3300m",
+        "--current",
+        "250m",
+    )
     assert sent == ["APPL P6V,3.3,0.25", *CHECKED]
 
 
 def test_cli_set(monkeypatch: pytest.MonkeyPatch) -> None:
-    _, sent = run(monkeypatch, "set", "n25v", "--voltage", "-12", "--current", "0.25")
+    _, sent = run(
+        monkeypatch, "set", "--channel", "n25v", "--voltage", "-12", "--current", "0.25"
+    )
     assert sent == ["APPL N25V,-12.0,0.25", *CHECKED]
 
 
 def test_cli_set_out_of_range_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match="voltage"):
-        run(monkeypatch, "set", "p6v", "--voltage", "7", "--current", "1")
+        run(monkeypatch, "set", "--channel", "p6v", "--voltage", "7", "--current", "1")
 
 
 def test_cli_measure(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    run(monkeypatch, "measure", "p25v")
+    run(monkeypatch, "measure", "--channel", "p25v")
     assert capsys.readouterr().out == "4.9997 0.001\n"
 
 
 @pytest.mark.parametrize(
     ("verb", "state", "command"),
     [
-        ("outputs", "on", "OUTP ON"),
-        ("outputs", "off", "OUTP OFF"),
+        ("output", "on", "OUTP ON"),
+        ("output", "off", "OUTP OFF"),
         ("track", "on", "OUTP:TRAC ON"),
         ("track", "off", "OUTP:TRAC OFF"),
     ],

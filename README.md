@@ -203,6 +203,11 @@ to check is in `docs/testing/<module>.md`.
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
   `SpectrumAnalyzer`: HP's direct spectrum method
 - **phase_noise_file** -- a phase noise measurement as a JSON file
+- **power_supply** -- `PowerSupply`, the interface of the power supplies, of
+  one channel or several: the voltage and current limit, the measured
+  voltage and current, and the output on or off
+- **power_supply_cli** -- the power supplies' core verbs, which each one's
+  command adds by `add_verbs()`
 - **power_meter** -- `PowerMeter`, what the sensor calibration,
   measure_power and hp_8560e_flatness use of a power meter
 - **power_meters** -- the bench's power meters by name (`hp436a`,
@@ -732,12 +737,20 @@ driver before anything is sent.
 
 ### Power supply
 
-- **hp_e3631a** -- an HP E3631A: `identify`, `errors`, `status`,
-  `measure OUTPUT`,
-  `set OUTPUT --voltage V --current A`, `outputs on|off` (all three) and
-  `track on|off`; an output is `p6v`, `p25v` or `n25v`.  Opening it
-  changes no output and no limit:
-  `uv run hp_e3631a --resource GPIB1::5::INSTR status`
+A power supply's command has these verbs (power_supply_cli), `--channel`
+required on a supply of several channels:
+
+| Verb | Options |
+|---|---|
+| `set` | `--voltage V --current A` (required), `--channel NAME`: the output stays on or off |
+| `measure` | `--channel NAME`: the measured voltage, V, and current, A |
+| `output on\|off` | `--channel NAME`; none where the channels switch together |
+| `status` | none: whether the output is on, and each channel's limits and measured voltage and current |
+
+- **hp_e3631a** -- an HP E3631A: `identify`, `errors`, the verbs above and
+  `track on|off`; a channel is `p6v`, `p25v` or `n25v`, and `output`
+  switches all three.  Opening it changes no output and no limit:
+  `uv run hp_e3631a set --channel p6v --voltage 3.3 --current 0.5`
 
 ### Source/measure unit
 

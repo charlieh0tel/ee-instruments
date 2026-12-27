@@ -23,15 +23,18 @@ from ee_instruments import (
     counter_cli,
     function_generator_cli,
     hp_8560e,
+    hp_e3631a,
     keysight_33500b,
     keysight_mso,
     multimeter_cli,
     oscilloscope_cli,
+    power_supply_cli,
     siglent_ssa3000x,
     signal_generator_cli,
     spectrum_analyzer_cli,
     tiny_gtc,
 )
+from ee_instruments.power_supply import PowerSupply
 from ee_instruments.spectrum_analyzer import SpectrumAnalyzer
 
 # Every module of the package with a `main`: the commands.
@@ -176,6 +179,10 @@ COUNTERS: dict[str, Sequence[int]] = {
 
 # The signal generators' commands.
 SIGNAL_GENERATORS = ("hp_8662a", "rs_smb100a")
+
+# The power supplies' commands, each with its model, whose channels
+# `--channel` chooses among.
+POWER_SUPPLIES: dict[str, type[PowerSupply]] = {"hp_e3631a": hp_e3631a.HPE3631A}
 
 # The commands of the spectrum analyzers that can have a tracking
 # generator.
@@ -373,6 +380,17 @@ def test_a_signal_generator_has_exactly_the_core_verbs(
     expected = argparse.ArgumentParser().add_subparsers()
     signal_generator_cli.add_verbs(expected, never_opened)
     for verb in signal_generator_cli.VERBS:
+        assert signature(found[verb]) == signature(expected.choices[verb]), verb
+
+
+@pytest.mark.parametrize("command", sorted(POWER_SUPPLIES))
+def test_a_power_supply_has_exactly_the_core_verbs(
+    command: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = verb_parsers(parser_of(command, monkeypatch))
+    expected = argparse.ArgumentParser().add_subparsers()
+    power_supply_cli.add_verbs(expected, POWER_SUPPLIES[command])
+    for verb in power_supply_cli.VERBS:
         assert signature(found[verb]) == signature(expected.choices[verb]), verb
 
 
