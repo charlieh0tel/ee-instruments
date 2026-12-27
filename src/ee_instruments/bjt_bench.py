@@ -717,7 +717,7 @@ class BjtBench:
                     vce_v = step_v * (at + 1)
                     if at == 0:
                         reading = self._read_at(
-                            collector, vce_v, ib_a=ib_a, tolerance=SWEEP_TOLERANCE
+                            collector, vce_v, ib_a=ib_a, tolerance=FORCED_TOLERANCE
                         )
                     else:
                         reading = self._read(collector, vce_v, ib_set_a=ib_a)

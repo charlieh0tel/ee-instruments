@@ -9,16 +9,19 @@ B2901A, an SPD1305X behind 117 ohm and a 34461A:
 - An NPN power device with its base's lead not on the base: 1.3 uA at 1 V, and
   reversed 10 mA at 0.605 V, none of it in the base's lead.
 
+- All three tests on a 2N6308, the power profile: hFE 20.7 at 0.1 A, 24.7 at
+  1 A and 24.2 at 2 A; VCE(sat) 0.140 V at 2 A.
+- The 34461A through a 5 ms pulse: IB 2.836 mA between pulses and 1.990 mA
+  in them, about five readings in each pulse, 1 uA of noise.
+- The same reading from 0.5 to 7 ms into the pulse: hFE within 0.1% at
+  36 mA, and 0.7% higher at 1.14 A, 5 V.
+
 ## Not tried
 
-- `measure` past the polarity check on a transistor.
-- The polarity check on an NPN and a PNP device, and with a lead off.
-- IB read by the meter through a pulse: that the 34461A's readings show the
-  pulse at 5 ms, and that they settle within it.
+- The polarity check on a PNP device.
 - The SMU's measurement ranges held below its current limit: whether a
   current beyond the range reads as `overflow`, `limited` or neither.
-- IC and VCE settled 2.5 ms into the pulse: the same with a longer delay.
-- Self-heating: hFE at 2 A, 5 V with a 5 ms pulse against a shorter one.
+- Self-heating above 1.2 A.
 - Oscillation of a power device at the end of its leads (needs a scope; a
   ferrite bead at the base is the usual cure).
 - `--no-meter` against the meter on the same device.
