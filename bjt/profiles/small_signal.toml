@@ -1,0 +1,29 @@
+# Small-signal devices, IC to 10 mA.  A meter whose least range is 10 mA
+# (34401A) reads no IB below 0.1 mA well; a 34461A has 100 uA.
+
+[pulse]
+width_s = 20e-3
+delay_s = 5e-3
+aperture_s = 5e-3
+duty = 0.2
+
+[base]
+ohm = 10e3
+power_w = 0.25
+
+[hfe]
+vce_v = 5
+ib_start_a = 1e-6
+ib_stop_a = 200e-6
+points = 16
+ic_points_a = [0.5e-3, 1e-3, 5e-3, 10e-3]
+
+[saturation]
+beta = 10
+vce_limit_v = 2
+ic_points_a = [1e-3, 10e-3]
+
+[curves]
+ib_a = [5e-6, 10e-6, 20e-6, 40e-6]
+vce_stop_v = 5
+points = 11

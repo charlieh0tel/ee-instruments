@@ -1,0 +1,28 @@
+# Medium-power devices, IC to 0.5 A.
+
+[pulse]
+width_s = 5e-3
+delay_s = 2.5e-3
+aperture_s = 1e-3
+duty = 0.02
+
+[base]
+ohm = 390
+power_w = 2
+
+[hfe]
+vce_v = 5
+ib_start_a = 50e-6
+ib_stop_a = 50e-3
+points = 16
+ic_points_a = [0.01, 0.05, 0.1, 0.2, 0.5]
+
+[saturation]
+beta = 10
+vce_limit_v = 2
+ic_points_a = [0.1, 0.5]
+
+[curves]
+ib_a = [0.5e-3, 1e-3, 2e-3, 4e-3]
+vce_stop_v = 5
+points = 11

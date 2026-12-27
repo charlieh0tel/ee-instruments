@@ -1,0 +1,42 @@
+# Transistors for the bjt command, a table each: the ratings are continuous,
+# at a case of 25 C; hfe and saturation are the data sheet's limits.
+
+[NTE53]
+polarity = "NPN"
+package = "TO-3"
+ic_max_a = 15
+vceo_v = 400
+p_max_w = 175
+source = "NTE data sheet, NTE53"
+hfe = [
+    { ic_a = 5, vce_v = 2, least = 12, most = 60 },
+    { ic_a = 10, vce_v = 2, least = 6, most = 30 },
+]
+saturation = [
+    { ic_a = 10, ib_a = 2, most_v = 1.5 },
+    { ic_a = 15, ib_a = 3, most_v = 5.0 },
+]
+
+[2N6308]
+polarity = "NPN"
+package = "TO-3"
+ic_max_a = 8
+vceo_v = 350
+p_max_w = 125
+source = "Motorola data sheet, 2N6306, 2N6307, 2N6308"
+hfe = [
+    { ic_a = 3, vce_v = 5, least = 12, most = 60 },
+    { ic_a = 8, vce_v = 5, least = 3 },
+]
+saturation = [
+    { ic_a = 3, ib_a = 0.6, most_v = 1.5 },
+    { ic_a = 8, ib_a = 2.67, most_v = 5.0 },
+]
+
+[1854-0657]
+polarity = "NPN"
+package = "TO-3"
+ic_max_a = 5
+vceo_v = 250
+p_max_w = 75
+source = "no data sheet: cautious guesses for an HP part whose maker's number is not known"

@@ -134,6 +134,11 @@ to check is in `docs/testing/<module>.md`.
   length, or a frequency the file's cable length lacks, refused while one
   is named, a dump of the calibration EEPROM, and Options 001 and 002
   enabled or disabled in it; command `hp_4263b`
+- **bjt_bench** -- pulsed tests of a bipolar transistor: a B2901A at the
+  collector, a supply and a resistor at the base, and optionally a multimeter;
+  command `bjt`
+- **bjt_data**, **bjt_plots**, **bjt_profile** -- its results and which pairs
+  match, its plots, and its devices, profiles and limits
 - **hp_5334** -- HP 5334A and 5334B counters, by HP-IB program codes; command
   `hp_5334`
 - **hp_8753a** -- HP 8753A vector network analyzer, by its HP-IB mnemonics;
@@ -351,7 +356,8 @@ serial number (by default the settings', else the only one connected),
 and scpi and firmware_update, which have no default.  canfd_eye_test and
 canfd_frame_gen have no default either: left out, they do without the
 scope.  tic_setup takes an option for each instrument's role
-(`--scope`, `--counter`); cal_rf_sensor takes its instruments from the settings, and check_instruments every instrument
+(`--scope`, `--counter`), as bjt does (`--smu`, `--meter`,
+`--supply-resource`), the settings' by default; cal_rf_sensor takes its instruments from the settings, and check_instruments every instrument
 there.
 
 An instrument's command has the universal verbs: `identify`; `errors`,
@@ -1173,6 +1179,33 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     so two 8753As are told apart by the fixture's ID only).  No other
     verb restores one: `--calibration FILE` with another verb is refused.  `cal-save`, `dump-state`,
     `dump-eeprom` and `dump-ram` refuse a file already there
+
+### Transistors
+
+- **bjt** -- tests bipolar transistors with pulses, hFE against IC, VCE(sat)
+  at a forced beta and output curves, to match pairs and qualify
+  substitutes.  Wiring: the B2901A 4-wire, High to the collector and Low to
+  the emitter; a supply's + through a resistor and the 34401A or 34461A,
+  reading current, to the base, its - to the emitter (reversed for PNP)
+  - `bjt plan --part NTE53 --profile power` prints a run's limits and opens
+    no instrument
+  - `bjt measure --part NTE53 --sample A1 --profile power --out DIR` checks
+    the device at 1 V, runs the profile's tests (`--test` names fewer) and
+    writes a CSV file each.  `--resistor OHM` and `--resistor-power W`
+    give the resistor used, `--supply` and `--channel` the supply
+  - `--no-meter` does without the multimeter: IB is computed from the
+    supply's voltage and the resistor, and may be off by 0.2 V over the
+    resistance (2 mA with 100 ohm), so hFE at low IC is poor
+  - `bjt report FILE... --profile power --out DIR` prints and writes each
+    device's results and which pairs of a part match, with plots (the `plot`
+    extra)
+- **bjt/devices.toml** -- the parts: polarity, ratings, and the data sheet's
+  hFE and VCE(sat).  The limits are by default half the rated IC, a tenth of
+  it for IB, and a quarter of VCEO and of the power; a profile's `[limits]`
+  overrides them
+- **bjt/profiles/** -- `small_signal`, `medium_power` and `power`: the pulse,
+  the base resistor, the tests' currents and voltages, and the matching
+  tolerances
 
 ### RF power sensors
 
