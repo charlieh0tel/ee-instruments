@@ -69,10 +69,10 @@ RESETTABLE = frozenset(
     }
 )
 # Those of the instruments that have a preset, `SYST:PRES` or their own.
-# A 4263B's is left out: it clears the correction data (9018-01378, 3-19).
 PRESETTABLE = frozenset(
     {
         "hp_34401a",
+        "hp_4263b",
         "hp_8560e",
         "hp_8662a",
         "hp_8753a",

@@ -420,12 +420,12 @@ they differ:
 |---|---|---|
 | E4418B | idle | free run |
 | 2015 | idle | measuring continuously |
+| 4263B | correction data kept, correction off | correction data cleared, correction on |
 | 34461A | histogram and statistics off | on |
 | MSO | factory default, preferences too | Default Setup, preferences kept |
 | SSA3000X | the factory's settings | the preset type's, set at the front panel |
 
-A 4263B's `SYST:PRES` also clears its stored correction data, so its command
-has no `preset`; its `reset` keeps the data and sets the cable length to 0 m.
+Either sets a 4263B's cable length to 0 m.
 
 ### Any SCPI instrument
 

@@ -179,7 +179,7 @@ from ee_instruments.scpi import (
     Codec,
     Mismatch,
     Parameter,
-    ScpiInstrument,
+    PresetInstrument,
     SettingsMismatch,
     keyword,
 )
@@ -788,7 +788,7 @@ def parse_reading(answer: str) -> Reading:
     )
 
 
-class HP4263B(ScpiInstrument):
+class HP4263B(PresetInstrument):
     def set_settings(self, *, settings: Settings) -> None:
         """Set what a measurement is made with.  Raises ValueError, before
         anything is sent, for a setting check_settings() refuses, and
@@ -1392,6 +1392,8 @@ def main(argv: list[str] | None = None) -> int:
         verbs,
         reset_help="the default settings, cable length 0 m, correction off;"
         " correction data is kept (*RST)",
+        preset_help="the preset settings, cable length 0 m; clears the stored"
+        " correction data (SYST:PRES)",
     )
     verb = verbs.add_parser(
         "status", help="print the settings, the options and the correction's state"
