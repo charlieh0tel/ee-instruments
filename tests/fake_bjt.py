@@ -41,8 +41,14 @@ class Circuit:
         self.hfe = hfe
         self.knee_a = knee_a
         self.resistor_ohm = resistor_ohm
-        # The supply's leads reversed, for a PNP device: here both signs.
-        self.sign = 1
+        # The device's own polarity.
+        self.device_sign = 1
+        # The base's and emitter's leads swapped.
+        self.swapped = False
+        # What the base's lead carried in the last pulse, if reversed.
+        self.reversed_ib: float | None = None
+        # The collector's lead off.
+        self.open = False
         # A collector shorted to the emitter by this, ohms.
         self.short_ohm: float | None = None
         self.supply_v = 0.0
@@ -80,6 +86,16 @@ class Circuit:
     def pulse(self, function: Function, level: float, limit: float) -> Measurement:
         size, ib = abs(level), self.ib(pulsed=True)
         ic = self.ic(ib)
+        if level * self.device_sign < 0:
+            # Its base-collector junction, through the base's resistor.
+            self.reversed_ib = max(0.0, size - 0.6) / self.resistor_ohm
+            ic = self.reversed_ib
+            if self.swapped:
+                self.reversed_ib, ic = 0.0, max(0.0, size - 0.6) / 0.1
+        else:
+            self.reversed_ib = None
+        if self.open:
+            ic = 0.0
         if self.short_ohm is not None:
             ic += size / self.short_ohm
         if function is Function.VOLTAGE:
@@ -223,6 +239,8 @@ class FakeMeter(HP34401A):
         """The current through the last pulse, which was 5 readings, with
         a ripple of one part in a thousand."""
         idle, pulsed = (self.circuit.ib(pulsed=each) for each in (False, True))
+        if self.circuit.reversed_ib is not None:
+            pulsed = self.circuit.reversed_ib
         middle = self.samples // 4
         return [
             (pulsed if middle <= at < middle + 5 else idle) * (1 + 1e-3 * (at % 2))

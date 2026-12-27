@@ -220,6 +220,7 @@ def test_a_device_not_saturated_reads_at_the_limit(circuit: Circuit) -> None:
 def test_a_pnp_device_is_pulsed_negative_and_read_as_magnitudes(
     circuit: Circuit,
 ) -> None:
+    circuit.device_sign = -1
     with bench(circuit, device=part(Polarity.PNP)) as tester:
         readings = list(tester.hfe(HFE))
     assert all(level < 0 for level, _ in pulses(circuit))
@@ -266,13 +267,41 @@ def test_the_preflight_passes_a_good_device(circuit: Circuit) -> None:
     assert max(level for level, _ in pulses(circuit)) == bjt_bench.PREFLIGHT_VCE_V
 
 
-def test_the_preflight_stops_a_short_before_the_base_is_driven(
-    circuit: Circuit,
+@pytest.mark.parametrize("polarity", list(Polarity))
+def test_a_device_of_its_polarity_passes_at_low_power(
+    circuit: Circuit, polarity: Polarity
 ) -> None:
-    circuit.short_ohm = 1.0
-    with bench(circuit) as tester, pytest.raises(RuntimeError, match="base off"):
-        tester.preflight(ib_a=0.014, ic_a=2.0)
-    assert [ic for _, ic in pulses(circuit)] == [pytest.approx(0.02)]
+    circuit.device_sign = polarity.sign
+    with bench(circuit, device=part(polarity)) as tester:
+        found = tester.check_polarity(ic_a=2.0)
+    assert found.forward_a == 0.0
+    assert found.reverse_a == pytest.approx(0.4 / RESISTOR.ohm)
+    assert found.base_a == pytest.approx(found.reverse_a, rel=1e-2)
+    assert [level for level, _ in pulses(circuit)] == [polarity.sign, -polarity.sign]
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "message"),
+    [
+        ("device_sign", -1, "conducts as PNP, not NPN"),
+        ("short_ohm", 10.0, "both ways"),
+        ("open", True, "neither way"),
+        ("swapped", True, "base and emitter swapped"),
+    ],
+)
+def test_a_wrong_device_is_stopped_before_the_base_is_driven(
+    circuit: Circuit, setting: str, value: object, message: str
+) -> None:
+    setattr(circuit, setting, value)
+    tester = bench(circuit)
+    assert isinstance(tester.base, ResistorDrive)
+    supply = tester.base.supply
+    assert isinstance(supply, FakeSupply)
+    with tester, pytest.raises(RuntimeError, match=message):
+        tester.check_polarity(ic_a=2.0)
+    assert {each.voltage_v for each in supply.set} == {0.0}
+    assert max(ic for _, ic in pulses(circuit)) <= 0.02
+    assert switches(circuit)[-2:] == OFF_IN_ORDER
 
 
 def test_the_preflight_stops_a_device_with_no_gain(circuit: Circuit) -> None:
@@ -330,8 +359,28 @@ def test_a_pulse_too_short_for_the_meter_is_refused(circuit: Circuit) -> None:
         tester.base.read_during(lambda: None, width_s=1e-3)
 
 
-def test_pulsed_current_is_the_least_run_of_readings() -> None:
-    assert pulsed_current([5.0, 5.0, 4.0, 2.0, 2.0, 2.0, 5.0], 3) == 2.0
+def test_with_no_base_current_the_supply_goes_no_higher(circuit: Circuit) -> None:
+    circuit.resistor_ohm = 1e9
+    tester = bench(circuit)
+    assert isinstance(tester.base, ResistorDrive)
+    supply = tester.base.supply
+    assert isinstance(supply, FakeSupply)
+    with tester, pytest.raises(RuntimeError, match="IB is"):
+        tester.preflight(ib_a=0.014, ic_a=2.0)
+    most_v = 0.014 * RESISTOR.ohm + bjt_bench.MOST_VBE_V
+    assert max(each.voltage_v for each in supply.set) <= most_v
+
+
+def test_without_a_meter_the_polarity_is_checked_by_the_collector_alone(
+    circuit: Circuit,
+) -> None:
+    with bench(circuit, model=None) as tester:
+        assert tester.check_polarity(ic_a=2.0).base_a is None
+
+
+def test_pulsed_current_is_the_run_farthest_from_the_usual() -> None:
+    assert pulsed_current([5.0, 5.0, 5.0, 4.0, 2.0, 2.0, 2.0, 5.0, 5.0], 3) == 2.0
+    assert pulsed_current([0.0, 0.0, 0.0, 0.0, 3.0, 3.0, 0.0], 2) == 3.0
     with pytest.raises(ValueError, match="2 readings"):
         pulsed_current([1.0, 1.0], 3)
 

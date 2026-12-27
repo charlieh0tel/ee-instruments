@@ -3,7 +3,8 @@ and at the base a drive of its own (`BaseDrive`).
 
     with BjtBench(smu=smu, base=ResistorDrive(...), device=device,
                   limits=limits, pulse=profile.pulse) as bench:
-        bench.preflight(profile.hfe)
+        bench.check_polarity(ic_a=2.0)
+        bench.preflight(ib_a=0.01, ic_a=2.0)
         bench.hfe(profile.hfe)
 
 The B2901A's High is the collector and its Low, floating, the emitter; the
@@ -28,6 +29,7 @@ of the run is passed, whatever the base does.
 
 import logging
 import math
+import statistics
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
@@ -41,6 +43,7 @@ from ee_instruments.bjt_profile import (
     CurvesTest,
     Device,
     HfeTest,
+    Polarity,
     Profile,
     PulseTiming,
     RunLimits,
@@ -109,6 +112,10 @@ SUPPLY_MARGIN_A = 0.05
 FIRST_VBE_V = 0.6
 JUNCTION_V = 0.03
 JUNCTION_STEPS = 3.0
+# The most the base's voltage, its leads and the meter's shunt are taken to
+# need: with no current found the supply goes no higher, since a base and
+# emitter swapped are reverse biased by it.
+MOST_VBE_V = 2.0
 # VBE without a meter to tell it, and how far it may be from that.
 ASSUMED_VBE_V = 0.8
 VBE_ERROR_V = 0.2
@@ -120,6 +127,11 @@ TRIES = 8
 # the largest current wanted.
 PREFLIGHT_VCE_V = 1.0
 LEAKAGE_FRACTION = 0.01
+# With the base at the emitter's voltage a device blocks one way and the
+# other way conducts by its base-collector junction, through the base's
+# resistance: at PREFLIGHT_VCE_V, about 0.4 V over it, or more.  Over this
+# voltage it is taken to conduct.
+CONDUCTING_V = 0.1
 # A device passes the preflight with an hFE over this.
 LEAST_HFE = 1.0
 
@@ -145,8 +157,64 @@ class Reading:
         return self.ic_a / self.ib_a if self.ib_a > 0 and self.ic_a > 0 else None
 
 
+@dataclass(frozen=True, kw_only=True)
+class Conduction:
+    """What the collector took at `vce_v` each way, the base at the
+    emitter's voltage; magnitudes.  Forward is the way the device's
+    polarity is used."""
+
+    vce_v: float
+    forward_a: float
+    reverse_a: float
+    # The base's part of the reversed current; None if there is no meter.
+    base_a: float | None
+    # From this up it conducts.
+    least_a: float
+
+    def __str__(self) -> str:
+        return (
+            f"base off, {self.vce_v:g} V: {self.forward_a:.2g} A forward,"
+            f" {self.reverse_a:.2g} A reversed"
+            + ("" if self.base_a is None else f", {self.base_a:.2g} A in the base")
+        )
+
+    def fault(self, polarity: Polarity) -> str | None:
+        """What is wrong with a device that is to be of `polarity`; None if
+        nothing."""
+        other = Polarity.PNP if polarity is Polarity.NPN else Polarity.NPN
+        match self.forward_a >= self.least_a, self.reverse_a >= self.least_a:
+            case False, True if (
+                self.base_a is not None and self.base_a < self.least_a / 2
+            ):
+                return (
+                    "the base's lead does not carry the reversed current: base and"
+                    " emitter swapped, or that lead or the meter's input open"
+                )
+            case False, True:
+                return None
+            case True, False:
+                return f"it conducts as {other}, not {polarity}"
+            case True, True:
+                return (
+                    "the collector conducts both ways: a shorted device, or the wiring"
+                )
+            case _:
+                return "the collector conducts neither way: an open lead or device"
+
+
 class BaseDrive(ABC):
     """What drives the base with a current, and reads it in a pulse."""
+
+    @property
+    @abstractmethod
+    def reads(self) -> bool:
+        """Whether read_during() measures the current, not computes it."""
+
+    @property
+    @abstractmethod
+    def resistance_ohm(self) -> float:
+        """From the base to the emitter through the drive, on at no
+        current."""
 
     @abstractmethod
     def turn_on(self, *, most_a: float) -> None:
@@ -197,6 +265,14 @@ class ResistorDrive(BaseDrive):
         self._found_a: float | None = None
 
     @property
+    def reads(self) -> bool:
+        return self.meter is not None
+
+    @property
+    def resistance_ohm(self) -> float:
+        return self.resistor.ohm
+
+    @property
     def most_v(self) -> float:
         """The largest voltage the supply has."""
         return self.supply.RANGES[self._channel_name()].voltage_v[1]
@@ -230,6 +306,8 @@ class ResistorDrive(BaseDrive):
         self._range_a = None
         self._vbe_v = FIRST_VBE_V
         self._found_a = None
+        if self.meter is not None:
+            self._take_range(self.meter, most_a)
         self._switch(True)
 
     def turn_off(self) -> None:
@@ -253,7 +331,7 @@ class ResistorDrive(BaseDrive):
                 math.log(ib_a / self._found_a) if self._found_a > 0 else JUNCTION_STEPS
             )
         steps = min(max(steps, -JUNCTION_STEPS), JUNCTION_STEPS)
-        vbe_v = self._vbe_v + JUNCTION_V * steps
+        vbe_v = min(self._vbe_v + JUNCTION_V * steps, MOST_VBE_V)
         self._set_voltage(vbe_v + ib_a * self.resistor.ohm)
 
     def _take_range(self, meter: HP34401A, ib_a: float) -> None:
@@ -261,8 +339,6 @@ class ResistorDrive(BaseDrive):
             (each for each in self._ranges_a if ib_a <= each * RANGE_FILL),
             self._ranges_a[-1],
         )
-        if range_a == self._range_a:
-            return
         if ib_a < range_a * LEAST_OF_RANGE:
             logger.warning(
                 "IB %.3g A is under %g of the meter's %g A range: read poorly",
@@ -270,6 +346,8 @@ class ResistorDrive(BaseDrive):
                 LEAST_OF_RANGE,
                 range_a,
             )
+        if range_a == self._range_a:
+            return
         meter.configure(MeterFunction.DC_CURRENT, range_=range_a, nplc=METER_NPLC)
         meter.set_autozero(False)
         meter.configure_trigger(delay_s=0, samples=METER_READINGS)
@@ -307,16 +385,18 @@ def ib_error_a(resistor: BaseResistor) -> float:
 
 
 def pulsed_current(readings: list[float], within: int) -> float:
-    """The current in the pulse, of readings through it: the least mean of
-    `within` in a row, the count that fit in the pulse.  IB is lower in the
-    pulse, for VBE is higher; where it is not, by so little that the
-    readings do not show it, any of them serve."""
+    """The current in the pulse, of readings through it: the mean of
+    `within` in a row, the count that fit in the pulse, that is farthest
+    from the median, the current between pulses.  Where the pulse does not
+    move the current by as much as the readings vary, any of them serve."""
     if len(readings) < within:
         raise ValueError(f"{len(readings)} readings, not {within} or more")
-    return min(
-        sum(readings[at : at + within]) / within
+    usual = statistics.median(readings)
+    means = (
+        statistics.fmean(readings[at : at + within])
         for at in range(len(readings) - within + 1)
     )
+    return max(means, key=lambda mean: abs(mean - usual))
 
 
 def source_current_a(voltage_v: float) -> float:
@@ -510,21 +590,45 @@ class BjtBench:
         logger.warning("IB %.4g A wanted, %.4g A had", ib_a, nearest.ib_a)
         return nearest
 
-    def preflight(self, *, ib_a: float, ic_a: float) -> None:
-        """Pulse a low VCE with the base off, then with `ib_a`.  Raises
-        RuntimeError for a collector that conducts with the base off, or a
-        device with no gain.  `ic_a` is the largest current of the run."""
+    def check_polarity(self, *, ic_a: float) -> Conduction:
+        """Pulse a low VCE each way with the base at the emitter's voltage,
+        its current limited to a small part of `ic_a`, the largest of the
+        run.  Raises RuntimeError unless the device blocks one way and
+        conducts the other as its polarity does."""
         vce_v = min(PREFLIGHT_VCE_V, self.limits.vce_v)
         leakage_a = ic_a * LEAKAGE_FRACTION
         with self._on(
-            Function.VOLTAGE, level=vce_v, limit=leakage_a, most_ib_a=ib_a
+            Function.VOLTAGE,
+            level=vce_v,
+            limit=leakage_a,
+            most_ib_a=vce_v / self.base.resistance_ohm,
         ) as collector:
             self._rest()
-            if self._pulse_once(collector, vce_v).limited:
-                raise RuntimeError(
-                    f"the collector takes {leakage_a:.3g} A at {vce_v:g} V with the"
-                    " base off: a shorted device, or the wiring"
-                )
+            forward = self._pulse_once(collector, vce_v)
+            self._rest()
+            reverse, base_a = self.base.read_during(
+                lambda: self._pulse_once(collector, -vce_v), width_s=self.pulse.width_s
+            )
+        found = []
+        for pulsed in (forward, reverse):
+            if pulsed.current_a is None:
+                raise RuntimeError(f"the B2901A read no current: {pulsed}")
+            found.append(leakage_a if pulsed.limited else abs(pulsed.current_a))
+        conduction = Conduction(
+            vce_v=vce_v,
+            forward_a=found[0],
+            reverse_a=found[1],
+            base_a=base_a if self.base.reads else None,
+            least_a=min(CONDUCTING_V / self.base.resistance_ohm, leakage_a / 2),
+        )
+        if fault := conduction.fault(self.device.polarity):
+            raise RuntimeError(f"{fault} ({conduction})")
+        return conduction
+
+    def preflight(self, *, ib_a: float, ic_a: float) -> None:
+        """Pulse a low VCE with `ib_a`.  Raises RuntimeError for a device
+        with no gain.  `ic_a` is the largest current of the run."""
+        vce_v = min(PREFLIGHT_VCE_V, self.limits.vce_v)
         clamp = clamp_a(
             self.limits, vce_v=vce_v, ic_a=ic_a, source_a=source_current_a(vce_v)
         )

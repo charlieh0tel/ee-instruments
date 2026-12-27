@@ -1,11 +1,18 @@
 # bjt
 
-Tried on a simulated circuit only (tests/fake_bjt.py): no instrument.
+Tried on a simulated circuit (tests/fake_bjt.py), and on 2026-12-27 with a
+B2901A, an SPD1305X behind 117 ohm and a 34461A:
+
+- 10 ohm from collector to emitter, the base open: refused as a short at
+  20 mA and 1 V, the base not driven, both outputs off.  The B2901A read the
+  resistor as 10.059 ohm, 4-wire.
+- An NPN power device with its base's lead not on the base: 1.3 uA at 1 V, and
+  reversed 10 mA at 0.605 V, none of it in the base's lead.
 
 ## Not tried
 
-- Each verb on instruments.  First a power resistor of 10 ohm from collector
-  to emitter with the base open: the preflight is to refuse it.
+- `measure` past the polarity check on a transistor.
+- The polarity check on an NPN and a PNP device, and with a lead off.
 - IB read by the meter through a pulse: that the 34461A's readings show the
   pulse at 5 ms, and that they settle within it.
 - The SMU's measurement ranges held below its current limit: whether a

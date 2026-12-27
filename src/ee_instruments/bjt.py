@@ -15,8 +15,9 @@ multimeter's current input to the base, its - to the emitter.  For a PNP
 device the supply's leads are reversed.  Nothing else is grounded.
 
 `plan` prints a run's limits, and refuses one that would pass them; it
-opens no instrument.  `measure` does the same, then checks the device at a
-low VCE and runs the profile's tests, or those of --test, a CSV file each.
+opens no instrument.  `measure` does the same, then checks the device's
+polarity, with the base off, and its gain, both at a low VCE, and runs the
+profile's tests, or those of --test, a CSV file each.
 `report` reads such files, prints each device's results and which pairs of
 a part match, and writes them as summary.csv and matching.csv, with the
 plots; it needs matplotlib (the plot extra).
@@ -222,6 +223,9 @@ def _measure(args: argparse.Namespace) -> None:
             smu=smu, base=base, device=part, limits=run, pulse=profile.pulse
         ) as bench:
             ib_a, ic_a = _preflight(profile)
+            print(
+                f"polarity checked: {bench.check_polarity(ic_a=ic_a)}", file=sys.stderr
+            )
             bench.preflight(ib_a=ib_a, ic_a=ic_a)
             for test, readings in _tests(bench, profile, chosen):
                 started = datetime.now().astimezone()
