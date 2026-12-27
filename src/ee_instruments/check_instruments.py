@@ -61,6 +61,9 @@ query:
     siglent_ssa3000x                     as those, but `*ESR?` once for
                                          `SYST:ERR?`, and `*IDN?` twice,
                                          the first for the model's limits
+    siglent_spd1000x                     a device clear; `SYST:ERR?` until
+                                         empty; `*CLS`; then `*IDN?` twice, the
+                                         first for the model's ranges
     keysight_mso                         `*IDN?` alone
     hp_8753a                             a device clear; `OUTPERRO` until
                                          empty; `ESR?`; `CLES`; then `IDN?`
@@ -133,6 +136,7 @@ from ee_instruments import (
     keysight_mso,
     labjack_t7,
     rs_smb100a,
+    siglent_spd1000x,
     siglent_ssa3000x,
     tiny_gtc,
     tiny_pfa,
@@ -297,6 +301,7 @@ KINDS: dict[str, Kind] = {
     keysight_mso.CONFIG_SECTION: _visa(keysight_mso.KeysightMSO),
     labjack_t7.CONFIG_SECTION: Kind(HOST, _labjack),
     rs_smb100a.CONFIG_SECTION: _visa(rs_smb100a.RhodeSchwarzSMB100A),
+    siglent_spd1000x.CONFIG_SECTION: _visa(siglent_spd1000x.SiglentSPD1000X),
     siglent_ssa3000x.CONFIG_SECTION: _visa(siglent_ssa3000x.SiglentSSA3000X),
     tiny_gtc.CONFIG_SECTION: _visa(tiny_gtc.TinyGtc),
     tiny_pfa.CONFIG_SECTION: Kind(PORT, _phase_analyzer),

@@ -218,6 +218,8 @@ to check is in `docs/testing/<module>.md`.
   samples, and a channel's record of them (`Waveform`)
 - **sensor_runs** -- the power sensors' calibration runs and the generator
   files, read for check_sensors and report_sensors
+- **siglent_spd1000x** -- Siglent SPD1000X linear DC power supplies
+  (SPD1168X, SPD1305X), by SCPI; command `siglent_spd1000x`
 - **siglent_ssa3000x** -- Siglent SSA3000X Plus spectrum analyzers
   (SSA3015X Plus, 3021X Plus, 3032X Plus, 3075X Plus), by SCPI; command
   `siglent_ssa3000x`
@@ -432,9 +434,10 @@ queue.
 
 ### Reset and preset
 
-`reset` sends `*RST`: every SCPI instrument's command has it but tiny_gtc.
+`reset` sends `*RST`: every SCPI instrument's command has it but tiny_gtc;
+an SPD1000X takes it from firmware 2.1.2.12R3.
 `preset` sends `SYST:PRES`, or an older instrument's own preset (8560E,
-8662A, 8753A); a 34401A, 33120A, 33500B, 53132A and E3631A have none.  Where
+8662A, 8753A); a 34401A, 33120A, 33500B, 53132A, E3631A and SPD1000X have none.  Where
 they differ:
 
 | Instrument | `reset` | `preset` |
@@ -751,6 +754,15 @@ required on a supply of several channels:
   `track on|off`; a channel is `p6v`, `p25v` or `n25v`, and `output`
   switches all three.  Opening it changes no output and no limit:
   `uv run hp_e3631a set --channel p6v --voltage 3.3 --current 0.5`
+
+- **siglent_spd1000x** -- a Siglent SPD1168X or SPD1305X: `identify`,
+  `errors`, the verbs above, `remote-sense on|off` (4-wire or 2-wire),
+  `current-protection A` and `voltage-protection V` (what turns the output
+  off; the voltage's from firmware 2.1.2.12R2).  `status` prints the
+  regulation, the sense, the timer and the current protection too.  By LAN,
+  `TCPIP::<host>::INSTR`, not the socket.  A measurement is up to about
+  0.2 s old: `uv run siglent_spd1000x set --voltage 5 --current 0.5`, then
+  `uv run siglent_spd1000x output on`
 
 ### Source/measure unit
 
