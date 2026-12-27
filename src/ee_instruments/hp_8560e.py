@@ -341,6 +341,7 @@ import pyvisa
 
 from ee_instruments import (
     cli,
+    common_cli,
     danl,
     danl_file,
     generators,
@@ -357,7 +358,7 @@ from ee_instruments import (
     spectrum_analyzer_cli,
 )
 from ee_instruments.cal_backups import CAL_BACKUPS
-from ee_instruments.cli import add_resource_argument, print_errors
+from ee_instruments.cli import add_resource_argument
 from ee_instruments.config import Config
 from ee_instruments.hp_8560e_flatness import CONFIGURATION_MEMORY
 from ee_instruments.hpgl import add_grab_arguments, grab
@@ -3209,12 +3210,12 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print the model, serial and firmware")
-    verb.set_defaults(act=_identify)
-    verb = verbs.add_parser(
-        "errors", help="print the error codes listed, which reading clears"
+    common_cli.add_verbs(
+        verbs,
+        identify=_identify,
+        identify_help="print the model, serial and firmware",
+        errors_help="print the error codes listed, which reading clears",
     )
-    verb.set_defaults(act=print_errors)
     verb = verbs.add_parser(
         "drain",
         help="print the answers left unread from before, which opening reads"

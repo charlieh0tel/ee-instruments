@@ -11,8 +11,7 @@ aborts a measurement in progress, and reads the error queue.
 import argparse
 import sys
 
-from ee_instruments import cli
-from ee_instruments.cli import print_errors, print_identity
+from ee_instruments import cli, common_cli
 from ee_instruments.scpi import ScpiInstrument
 
 # The status byte's bits IEEE 488.2 (MAV, ESB, MSS) and SCPI (EAV, the
@@ -39,10 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     cli.add_resource_argument(parser, "--resource", section=None)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print the *IDN? answer")
-    verb.set_defaults(act=print_identity)
-    verb = verbs.add_parser("errors", help="print and empty the error queue")
-    verb.set_defaults(act=print_errors)
+    common_cli.add_verbs(verbs)
     verb = verbs.add_parser("status", help="print the status byte and its bits set")
     verb.set_defaults(act=_status)
     args = parser.parse_args(argv)

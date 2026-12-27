@@ -66,7 +66,12 @@ from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Self
 
-from ee_instruments import cli, function_generator_cli, scpi_function_generator
+from ee_instruments import (
+    cli,
+    common_cli,
+    function_generator_cli,
+    scpi_function_generator,
+)
 from ee_instruments.function_generator import (
     Function,
     FunctionGenerator,
@@ -309,10 +314,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print the generator's *IDN? answer")
-    verb.set_defaults(run=_on_generator, act=cli.print_identity)
-    verb = verbs.add_parser("errors", help="print and empty the error queue")
-    verb.set_defaults(run=_on_generator, act=cli.print_errors)
+    common_cli.add_verbs(verbs, run=_on_generator)
     function_generator_cli.add_verbs(verbs, _channel, channels=CHANNELS)
     args = parser.parse_args(arguments(argv))
     args.run(args)

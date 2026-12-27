@@ -169,7 +169,7 @@ from enum import Enum, IntEnum, StrEnum
 from pathlib import Path
 from typing import Any, NamedTuple, Self, TypedDict, Unpack
 
-from ee_instruments import cli, json_fields, memory_dump
+from ee_instruments import cli, common_cli, json_fields, memory_dump
 from ee_instruments.calibration import CalibrationMismatch, check_fixture
 from ee_instruments.idn import parse_idn
 from ee_instruments.scpi import (
@@ -1388,10 +1388,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     cli.add_calibration_arguments(parser, section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print the meter's *IDN? answer")
-    verb.set_defaults(act=cli.print_identity)
-    verb = verbs.add_parser("errors", help="print the errors queued")
-    verb.set_defaults(act=cli.print_errors)
+    common_cli.add_verbs(verbs)
     verb = verbs.add_parser(
         "status", help="print the settings, the options and the correction's state"
     )

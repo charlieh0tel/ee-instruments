@@ -243,7 +243,7 @@ from typing import Self
 
 import pyvisa
 
-from ee_instruments import cli, memory_dump
+from ee_instruments import cli, common_cli, memory_dump
 from ee_instruments.calibration import CalibrationMismatch, check_fixture
 from ee_instruments.calibration_file import SavedCalibration
 from ee_instruments.calibration_kit import Kit, StandardType
@@ -251,8 +251,6 @@ from ee_instruments.calibration_kit import parse as parse_kit
 from ee_instruments.cli import (
     ON_OFF,
     add_resource_argument,
-    print_errors,
-    print_identity,
 )
 from ee_instruments.hpgl import add_grab_arguments, grab
 from ee_instruments.idn import parse_idn
@@ -2961,13 +2959,12 @@ def main(argv: list[str] | None = None) -> int:
     add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     cli.add_calibration_arguments(parser, section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print the analyzer's IDN? answer")
-    verb.set_defaults(act=print_identity)
-    verb = verbs.add_parser(
-        "errors",
-        help="print the errors queued when opened and since; reading empties the queue",
+    common_cli.add_verbs(
+        verbs,
+        identify_help="print the analyzer's IDN? answer",
+        errors_help="print the errors queued when opened and since; reading empties"
+        " the queue",
     )
-    verb.set_defaults(act=print_errors)
     verb = verbs.add_parser("preset", help="the preset state")
     verb.set_defaults(act=_preset)
     verb = verbs.add_parser("status", help="print the settings read back")

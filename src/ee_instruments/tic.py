@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from enum import IntEnum, StrEnum
 from typing import Any, ClassVar, Generic, TypeVar
 
-from ee_instruments import cli, counter_cli
+from ee_instruments import cli, common_cli, counter_cli
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -578,10 +578,7 @@ def command(
     cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=section)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    verb = verbs.add_parser("identify", help="print the counter's *IDN? answer")
-    verb.set_defaults(act=cli.print_identity)
-    verb = verbs.add_parser("errors", help="print and empty the error queue")
-    verb.set_defaults(act=cli.print_errors)
+    common_cli.add_verbs(verbs)
     verb = verbs.add_parser(
         "status",
         help="print the function, each input's settings, the arming and the"

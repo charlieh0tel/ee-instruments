@@ -81,6 +81,8 @@ to check is in `docs/testing/<module>.md`.
   `--config`, `--calibration`, `--no-calibration` and `--fixture` options,
   `setting()`, the `identify` verb, and the `errors` verb, which prints the
   errors opening cleared, then those since
+- **common_cli** -- the verbs every instrument's command has, `identify`
+  and `errors`, which each one adds by `add_verbs()`
 - **config** -- the site's settings file, below: each instrument's address,
   default calibration file and fixture
 - **counter_cli** -- the counters' core verb, `read`, which each one's
