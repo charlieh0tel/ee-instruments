@@ -38,7 +38,7 @@ PRESET = {
     "SERV:VERS:PROC?": '"C"',
     "SERV:VERS:SYST?": '"2"',
     "DIAG:VERS:BOOT?": '"A.02.00"',
-    "DIAG:VERS:FW?": '"May 12 2009" "10:15:34"',
+    "DIAG:VERS:FW?": '"May 12 2009" "10:15:44"',
     # a0111a0103, as an A1.07.00 meter answers.
     "DIAG:DSP? 14343": "+24880",
     "DIAG:DSP? 14344": "+12593",

@@ -144,7 +144,7 @@ class Release:
 # The files known, by their SHA-256.
 RELEASES = {
     "52e9b201a5056aa09f7e0f26870a783f69245d1cdba735acdd54f16b8b8325d5": Release(
-        firmware="A1.09.01", built="May 12 2009 10:15:34"
+        firmware="A1.09.01", built="May 12 2009 10:15:44"
     ),
 }
 

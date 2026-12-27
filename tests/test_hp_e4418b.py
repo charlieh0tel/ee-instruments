@@ -390,7 +390,7 @@ def test_the_versions_are_read_by_queries_alone() -> None:
         dsp="A.01.11",
         gate_array="A.01.03",
         boot_rom="A.02.00",
-        firmware_built="May 12 2009 10:15:34",
+        firmware_built="May 12 2009 10:15:44",
     )
     asked = [m for m in resource.written if m.startswith("DIAG:")]
     assert asked == [
@@ -405,7 +405,7 @@ def test_a_firmware_without_the_boot_rom_s_query_is_asked_the_rest() -> None:
     resource.unsupported.add("DIAG:VERS:BOOT?")
     versions = opened(resource).versions()
     assert versions.boot_rom is None
-    assert versions.firmware_built == "May 12 2009 10:15:34"
+    assert versions.firmware_built == "May 12 2009 10:15:44"
     assert not resource.errors
 
 
