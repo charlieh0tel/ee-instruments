@@ -3,7 +3,7 @@ run's sweeps taken again with the analyzer's input terminated.
 
 # Method
 
-`measure()` presets the analyzer and takes each decade's sweeps again as
+`measure()` resets the analyzer and takes each decade's sweeps again as
 the run's file has them (`sweep()`): the span its traces were of, the
 resolution and video bandwidths, the reference level, the detector, the
 sweep time, the run's attenuation, and as many sweeps as the run took.  It
@@ -219,13 +219,13 @@ def measure(
     terminated, yielding the floor at each point of the run a decade at a
     time; the analyzer is left as the last sweep set it, in single sweep.
     Raises ValueError, before anything is sent, for what `check()` refuses;
-    after the preset, before a sweep is set, for an attenuation below
+    after the reset, before a sweep is set, for an attenuation below
     `phase_noise.MIN_ATTENUATION_DB` that `phase_noise.check_band()`
     refuses; and for what `reduce()` refuses."""
     check(analyzer, run)
     measurement = run.measurement
     attenuation_dB = measurement.attenuation_dB
-    analyzer.preset()
+    analyzer.reset()
     if attenuation_dB < phase_noise.MIN_ATTENUATION_DB:
         phase_noise.check_band(analyzer, attenuation_dB)
     for decade in measurement.decades:

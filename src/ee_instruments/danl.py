@@ -5,7 +5,7 @@ a set of resolution bandwidths and at each of a grid of reference levels.
 
 # Method
 
-`measure()` presets the analyzer and, at each frequency of `grid()`
+`measure()` resets the analyzer and, at each frequency of `grid()`
 kept clear of the frequency reference's harmonics
 (`clear_of_harmonics()`), each resolution bandwidth and each reference
 level, the lowest first, takes a sweep of
@@ -496,14 +496,14 @@ def measure(
     point a frequency as it is read; the
     analyzer is left as the last sweep set it, in single sweep.  Raises
     ValueError, before anything is sent, for what `check()` refuses; after
-    the preset, before the attenuation is set, for one below
+    the reset, before the attenuation is set, for one below
     `phase_noise.MIN_ATTENUATION_DB` that `phase_noise.check_band()`
     refuses; while measuring, for a trace point at the reference level by
     the marker.  A reading with a trace point by it pinned at the display's
     bottom edge, clipped, is a bound; one with a line by it, read again off
     it, is flagged if one is there too; each has where it was read."""
     check(analyzer, settings)
-    analyzer.preset()
+    analyzer.reset()
     if settings.attenuation_dB < phase_noise.MIN_ATTENUATION_DB:
         phase_noise.check_band(analyzer, settings.attenuation_dB)
     for frequency_hz in _frequencies(settings):

@@ -47,8 +47,8 @@ class Analyzer(SpectrumAnalyzer):
     def close(self) -> None:
         self.calls.append(("close",))
 
-    def preset(self) -> None:
-        self.calls.append(("preset",))
+    def reset(self) -> None:
+        self.calls.append(("reset",))
 
     def _set_sweep(self, sweep: Sweep) -> None:
         self.calls.append(("sweep", sweep))

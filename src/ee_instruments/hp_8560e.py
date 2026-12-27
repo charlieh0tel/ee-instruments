@@ -1422,6 +1422,10 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         self.write(PRESET)
         self.wait()
 
+    def reset(self) -> None:
+        """preset(): it has no other."""
+        self.preset()
+
     def _set_sweep(self, sweep: Sweep) -> None:
         self.set(*commands(sweep))
 
