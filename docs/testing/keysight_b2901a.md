@@ -106,6 +106,7 @@ reference's, B2910-90030, edition 8.
   the output on (needs a scope).
 - What the SMU does with the output on at a level and limit outside its
   DC envelope, such as 20 V at a 3 A limit.
+- Each measurement's status, `limited` and `overflow`.
 - The timeout of a long sweep.
 - A sweep stopped part way by Ctrl-C, and by `ABORt` or a device clear
   alone.
