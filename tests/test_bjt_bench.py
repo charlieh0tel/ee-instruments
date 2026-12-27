@@ -239,6 +239,12 @@ def test_curves_stop_at_what_the_limits_allow(circuit: Circuit) -> None:
     assert [each.limited for each in high] == [True]
 
 
+def test_curves_are_at_the_ib_wanted(circuit: Circuit) -> None:
+    with bench(circuit) as tester:
+        for each in tester.curves(CURVES):
+            assert each.ib_a == pytest.approx(each.ib_set_a, rel=0.021)
+
+
 def test_low_currents_are_read_in_a_low_range(circuit: Circuit) -> None:
     tester = bench(circuit)
     assert isinstance(tester.smu, FakeSmu)
