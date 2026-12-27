@@ -124,6 +124,8 @@ hardware)
 - The verbs `query`, `send` and `clear`, on a SCPI instrument, an 8560E, an
   8753A and a 5334.
 - bjt: the "Not tried" list of docs/testing/bjt.md.
+- bjt: NPN or PNP chosen on the command line, once some devices are
+  measured.
 - siglent_spd1000x: the "Not tried" list of
   docs/testing/siglent_spd1000x.md.
 - siglent_ssa3000x: the "Not tried" and "To check" lists of

@@ -1190,8 +1190,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   - `bjt plan --part NTE53 --profile power` prints a run's limits and opens
     no instrument
   - `bjt measure --part NTE53 --sample A1 --profile power --out DIR` checks
-    the device at 1 V, runs the profile's tests (`--test` names fewer) and
-    writes a CSV file each.  `--resistor OHM` and `--resistor-power W`
+    the device at 1 V, its polarity with the base off and then its gain,
+    runs the profile's tests (`--test` names fewer) and writes a CSV file
+    each.  `--resistor OHM` and `--resistor-power W`
     give the resistor used, `--supply` and `--channel` the supply
   - `--no-meter` does without the multimeter: IB is computed from the
     supply's voltage and the resistor, and may be off by 0.2 V over the
