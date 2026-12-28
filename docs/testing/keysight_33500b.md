@@ -21,6 +21,9 @@ queue.
   unit VPP, through 0 to 1 V, 2 to 3, 0 to 1, -3 to -2, 0 to 1, -4 to 4
   and 1 to 2 V in turn.  Each read back as sent with no error queued,
   the levels in between never outside the old and the new together.
+- `SOUR1:PHAS:SYNC`, which `synchronize_phases()` sends: no error queued;
+  both outputs, in parallel, then drove a transistor's base through 1 ohm
+  with 50 us pulses at 100 Hz.
 
 ## Worth knowing
 

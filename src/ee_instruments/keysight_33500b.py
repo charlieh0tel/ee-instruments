@@ -8,7 +8,8 @@ Commands are from the Trueform Series Operating and Service Guide,
 33500-90901 (third_party/agilent/).  The limits are the 20 MHz models'
 (33509B to 33512B); the 30 MHz ones (33519B to 33522B) are held to them.
 
-`channel()` gives each output, 1 or 2, as a `FunctionGenerator`.
+`channel()` gives each output, 1 or 2, as a `FunctionGenerator`, and
+`synchronize_phases()` starts the waveforms of both together.
 `set_waveform()` checks the waveform against the limits below, then sends
 each setting alone: APPLy, which sets them together, also turns the output
 on.  Set alone, a value valid only with the others queues -221, "Settings
@@ -96,6 +97,8 @@ DUTY_CYCLE_DIGITS = 2
 LEVEL_DIGITS = 7
 # The shortest part of a square wave's period, seconds.
 MIN_PULSE_S = 16e-9
+# Resets every phase generator, whichever output it is sent to.
+PHASE_SYNCHRONIZE = "SOUR1:PHAS:SYNC"
 # The duty cycle and ramp symmetry APPLy sets, percent.
 DEFAULT_DUTY_PCT = 50.0
 RAMP_SYMMETRY_PCT = 100.0
@@ -164,6 +167,10 @@ class Keysight33500B(ScpiInstrument):
         """Output `channel`.  Raises ValueError for one the generator
         lacks."""
         return Channel(self, channel=channel)
+
+    def synchronize_phases(self) -> None:
+        """Start both outputs' waveforms together, each at its own phase."""
+        self.set(PHASE_SYNCHRONIZE)
 
 
 class Channel(FunctionGenerator):
