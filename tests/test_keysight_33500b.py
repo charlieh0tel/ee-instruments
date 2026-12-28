@@ -279,6 +279,13 @@ def test_an_error_the_generator_queues_raises() -> None:
     assert UNDEFINED_HEADER not in resource.errors
 
 
+def test_the_outputs_start_together() -> None:
+    output, resource = channel()
+    start = len(resource.written)
+    output.generator.synchronize_phases()
+    assert sent(resource, start) == ["SOUR1:PHAS:SYNC"]
+
+
 def test_the_waveform_is_read_from_the_generator() -> None:
     output, resource = channel(2)
     resource.answers.update(
