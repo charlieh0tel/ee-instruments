@@ -55,13 +55,13 @@ collector's, 10% to 90%.
   before the pulse, and the base 0.65 V in it.
 - The drive's noise, about 1 V, triggers the scope on channel 1; on the
   collector it does not.
+- `bjt storage` on 2N6308 R1, after the scripts: 1.62 and 1.63 us at 1 A,
+  1.04 us twice at 2 A.  Both outputs were off at the end.
 - The two 1854-0657 were measured with the grounds joined at the emitter,
   the others as drawn above.
 
 ## Not tried
 
-- `bjt storage` on instruments: the figures above are from the scripts it
-  was made from, and its analysis gives the same from their records.
 - The polarity check on a PNP device.
 - The SMU's measurement ranges held below its current limit: whether a
   current beyond the range reads as `overflow`, `limited` or neither.
