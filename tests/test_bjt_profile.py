@@ -52,11 +52,11 @@ def written(tmp_path: Path, text: str) -> Path:
 
 def test_the_devices_here_load() -> None:
     devices = load_devices()
-    assert {"NTE53", "2N6308", "1854-0657"} <= set(devices)
+    assert {"NTE53", "2N6308", "1854-0657", "MJ16012"} <= set(devices)
     assert devices["2N6308"].hfe_references[1].most is None
 
 
-@pytest.mark.parametrize("name", ["NTE53", "2N6308", "1854-0657"])
+@pytest.mark.parametrize("name", ["NTE53", "2N6308", "1854-0657", "MJ16012"])
 def test_the_power_profile_suits_each_of_them(name: str) -> None:
     profile = load_profile(profile_path("power"))
     check(limits(load_devices()[name], profile), profile, most_v=30.0)

@@ -40,3 +40,12 @@ ic_max_a = 5
 vceo_v = 250
 p_max_w = 75
 source = "no data sheet: cautious guesses for an HP part whose maker's number is not known"
+
+[MJ16012]
+polarity = "NPN"
+package = "TO-3"
+ic_max_a = 15
+vceo_v = 450
+vebo_v = 6
+p_max_w = 175
+source = "Motorola data sheet, MJ16010, MJ16012, MJW16010, MJW16012"
