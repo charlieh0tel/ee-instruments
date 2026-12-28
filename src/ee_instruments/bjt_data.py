@@ -57,8 +57,25 @@ class Run:
         return f"{self.part}_{self.sample}_{self.test}_{stamp}.csv"
 
 
-def _shown(value: float | None) -> str:
+def shown(value: float | None) -> str:
+    """A cell; empty for None."""
     return "" if value is None else NUMBER.format(value)
+
+
+def write_rows(
+    path: Path,
+    notes: Mapping[str, str],
+    columns: Sequence[str],
+    rows: Iterable[Sequence[object]],
+) -> None:
+    """Write a file of comments and rows, not over one there."""
+    with path.open("x", newline="") as file:
+        file.write(csv_comments.revision())
+        for name, value in notes.items():
+            file.write(csv_comments.line(f"{name}: {value}"))
+        table = csv.writer(file, lineterminator="\n")
+        table.writerow(columns)
+        table.writerows(rows)
 
 
 def write(run: Run, directory: Path) -> Path:
@@ -70,26 +87,25 @@ def write(run: Run, directory: Path) -> Path:
         TEST: run.test.value,
         STARTED: run.started.isoformat(),
     }
-    with path.open("x", newline="") as file:
-        file.write(csv_comments.revision())
-        for name, value in {**known, **run.notes}.items():
-            file.write(csv_comments.line(f"{name}: {value}"))
-        rows = csv.writer(file, lineterminator="\n")
-        rows.writerow(COLUMNS)
-        for each in run.readings:
-            rows.writerow(
-                (
-                    each.time.isoformat(timespec="milliseconds"),
-                    _shown(each.ib_set_a),
-                    _shown(each.ib_a),
-                    _shown(each.vce_set_v),
-                    _shown(each.ic_set_a),
-                    _shown(each.vce_v),
-                    _shown(each.ic_a),
-                    int(each.limited),
-                    _shown(each.hfe),
-                )
+    write_rows(
+        path,
+        {**known, **run.notes},
+        COLUMNS,
+        (
+            (
+                each.time.isoformat(timespec="milliseconds"),
+                shown(each.ib_set_a),
+                shown(each.ib_a),
+                shown(each.vce_set_v),
+                shown(each.ic_set_a),
+                shown(each.vce_v),
+                shown(each.ic_a),
+                int(each.limited),
+                shown(each.hfe),
             )
+            for each in run.readings
+        ),
+    )
     return path
 
 
@@ -97,14 +113,20 @@ def _optional(text: str) -> float | None:
     return float(text) if text else None
 
 
-def load(path: Path) -> Run:
-    """A run from its file.  Raises ValueError for one that is not."""
-    lines = path.read_text().splitlines()
+def _notes(lines: Iterable[str]) -> dict[str, str]:
+    """What the comment lines say, by name."""
     notes = {}
     for each in lines:
         if each.startswith(csv_comments.COMMENT):
             name, _, value = each.removeprefix(csv_comments.COMMENT).partition(":")
             notes[name.strip()] = value.strip()
+    return notes
+
+
+def load(path: Path) -> Run:
+    """A run from its file.  Raises ValueError for one that is not."""
+    lines = path.read_text().splitlines()
+    notes = _notes(lines)
     try:
         rows = csv.DictReader(csv_comments.uncommented(lines))
         return Run(
