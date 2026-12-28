@@ -137,6 +137,8 @@ to check is in `docs/testing/<module>.md`.
 - **bjt_bench** -- pulsed tests of a bipolar transistor: a B2901A at the
   collector, a supply and a resistor at the base, and optionally a multimeter;
   command `bjt`
+- **bjt_storage** -- the storage time of an NPN transistor: a supply at the
+  collector, a 33500B at the base and a Keysight scope; command `bjt`
 - **bjt_data**, **bjt_plots**, **bjt_profile** -- its results and which pairs
   match, its plots, and its devices, profiles and limits
 - **hp_5334** -- HP 5334A and 5334B counters, by HP-IB program codes; command
@@ -1200,13 +1202,21 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   - `bjt report FILE... --profile power --out DIR` prints and writes each
     device's results and which pairs of a part match, with plots (the `plot`
     extra)
+  - `bjt storage --part NTE53 --sample A1 --profile power --out DIR` measures
+    an NPN device's storage time and collector rise at the ICs of the
+    profile's `[storage]`, in a circuit of its own
+    (`docs/testing/bjt_storage_wiring_npn.png`), after checking its leads at
+    2 V; it writes a CSV file, which `report` passes over, and a `.npz` of
+    each record.  `--load OHM` gives the collector's resistance as measured.
+    It changes the scope's settings and leaves them so
 - **bjt/devices.toml** -- the parts: polarity, ratings, and the data sheet's
-  hFE and VCE(sat).  The limits are by default half the rated IC, a tenth of
+  hFE and VCE(sat).  `vebo_v`, taken as 5 V if left out, limits the reversed
+  base of `bjt storage`.  The limits are by default half the rated IC, a tenth of
   it for IB, and a quarter of VCEO and of the power; a profile's `[limits]`
   overrides them
 - **bjt/profiles/** -- `small_signal`, `medium_power` and `power`: the pulse,
   the base resistor, the tests' currents and voltages, and the matching
-  tolerances
+  tolerances; `power` has the storage time's circuit too
 
 ### RF power sensors
 

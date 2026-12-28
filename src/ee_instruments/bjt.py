@@ -4,6 +4,7 @@ forced beta and output curves, to match pairs and qualify substitutes.
     bjt plan --part PART --profile PROFILE
     bjt measure --part PART --sample ID --profile PROFILE --out DIR
     bjt report FILE... --profile PROFILE --out DIR
+    bjt storage --part PART --sample ID --profile PROFILE --out DIR
 
 PROFILE is one of bjt/profiles/, or a TOML file; PART is an entry of
 bjt/devices.toml, or of --devices.
@@ -22,14 +23,20 @@ profile's tests, or those of --test, a CSV file each.
 a part match, and writes them as summary.csv and matching.csv, with the
 plots; it needs matplotlib (the plot extra).
 
+`storage` measures the storage time of an NPN device, in a circuit of its
+own (docs/testing/bjt_storage_wiring_npn.png, ee_instruments.bjt_storage):
+the supply through the load to the collector, a Keysight 33500B's two
+outputs in parallel to the base, and a Keysight scope.  It checks the leads
+at 2 V, then runs the profile's [storage], and writes a CSV file of the
+results and a .npz of each record.
+
 The multimeter is optional: with --no-meter, the resistor goes straight to
 the base, and IB is computed from the supply's voltage and the resistance,
 so give --resistor its measured value.  The error in IB, printed and kept in
 the files, is the same in amperes at every IB: hFE at low IC is poor, though
 devices of a part, whose VBE is alike, still compare.
 
-The B2901A, the multimeter and the supply are the settings', by their
-drivers' tables.
+The instruments are the settings', by their drivers' tables.
 """
 
 import argparse
@@ -46,10 +53,13 @@ from pathlib import Path
 from ee_instruments import (
     bjt_data,
     bjt_plots,
+    bjt_storage,
     cli,
     hp_34401a,
     hp_e3631a,
+    keysight_33500b,
     keysight_b2901a,
+    keysight_mso,
     siglent_spd1000x,
 )
 from ee_instruments.bjt_bench import (
@@ -76,7 +86,9 @@ from ee_instruments.bjt_profile import (
 )
 from ee_instruments.hp_34401a import HP34401A
 from ee_instruments.hp_e3631a import HPE3631A
+from ee_instruments.keysight_33500b import Keysight33500B
 from ee_instruments.keysight_b2901a import KeysightB2901A
+from ee_instruments.keysight_mso import KeysightMSO
 from ee_instruments.siglent_spd1000x import SiglentSPD1000X
 from ee_instruments.units import SI_EPILOG, arguments, si_number
 
@@ -251,6 +263,81 @@ def _measure(args: argparse.Namespace) -> None:
     _print_samples(bjt_data.samples(runs, profile))
 
 
+def _storage(args: argparse.Namespace) -> None:
+    part_name = _asked(args.part, "part")
+    part = device(part_name, args.devices)
+    profile = load_profile(profile_path(args.profile))
+    sample = _asked(args.sample, "sample")
+    if (test := profile.storage) is None:
+        raise ValueError(f"profile {profile.name}: no {bjt_storage.TEST}")
+    if args.load is not None:
+        test = dataclasses.replace(test, load_ohm=args.load)
+    run = limits(part, profile)
+    supply = SiglentSPD1000X.at(
+        cli.resource(
+            args.supply_resource, args, section=siglent_spd1000x.CONFIG_SECTION
+        )
+    )
+    generator = Keysight33500B.at(
+        cli.resource(args.generator, args, section=keysight_33500b.CONFIG_SECTION)
+    )
+    scope = KeysightMSO.at(
+        cli.resource(args.scope, args, section=keysight_mso.CONFIG_SECTION)
+    )
+    bench = bjt_storage.StorageBench(
+        supply=supply,
+        generator=generator,
+        scope=scope,
+        device=part,
+        limits=run,
+        test=test,
+    )
+    settings = dataclasses.asdict(test)
+    args.out.mkdir(parents=True, exist_ok=True)
+    started = datetime.now().astimezone()
+    stem = f"{part.name}_{sample}_{bjt_storage.TEST}_{started.strftime(bjt_data.STAMP)}"
+    found: list[tuple[bjt_storage.Record, bjt_storage.StorageTimes, str]] = []
+    with (
+        bjt_storage.connected(supply),
+        bjt_storage.connected(generator),
+        scope,
+        bench,
+    ):
+        notes = {
+            bjt_data.PART: part.name,
+            bjt_data.SAMPLE: sample,
+            bjt_data.TEST: bjt_storage.TEST,
+            bjt_data.STARTED: started.isoformat(),
+            **{name: _listed(value) for name, value in settings.items()},
+            "collector supply": supply.identity(),
+            "base generator": generator.identity(),
+            "scope": scope.identity(),
+        }
+        print(f"leads checked: {bench.check_leads()}", file=sys.stderr)
+        try:
+            for number, record in enumerate(bench.records(), 1):
+                path = args.out / f"{stem}_{number}.npz"
+                bjt_storage.write_waveforms(record, path)
+                print(path)
+                times = bjt_storage.storage_times(record, load_ohm=test.load_ohm)
+                found.append((record, times, path.name))
+                print(_storage_line(times), file=sys.stderr)
+        finally:
+            # What a run cut short has read is kept.
+            if found:
+                path = args.out / f"{stem}.csv"
+                bjt_storage.write_times(path, notes, found)
+                print(path)
+
+
+def _storage_line(found: bjt_storage.StorageTimes) -> str:
+    return (
+        f"IC {found.ic_a:.3f} A, IB {found.ib_on_a * 1e3:.1f} mA on,"
+        f" {found.ib_off_a * 1e3:.1f} mA off: storage {found.storage_s * 1e6:.3f} us,"
+        f" rise {found.rise_s * 1e6:.3f} us, collector peak {found.peak_v:.1f} V"
+    )
+
+
 def _reading_line(test: Kind, reading: Reading) -> str:
     hfe = NO_VALUE if reading.hfe is None else f"{reading.hfe:.1f}"
     return (
@@ -325,7 +412,12 @@ def _write(path: Path, rows: Iterable[Sequence[str]]) -> None:
 def _report(args: argparse.Namespace) -> None:
     profile = load_profile(profile_path(args.profile))
     devices = load_devices(args.devices)
-    runs = [bjt_data.load(path) for path in args.files]
+    runs = []
+    for path in args.files:
+        if bjt_data.named_test(path) == bjt_storage.TEST:
+            print(f"{path}: storage times, not reported", file=sys.stderr)
+        else:
+            runs.append(bjt_data.load(path))
     found = bjt_data.ranked(bjt_data.samples(runs, profile))
     args.out.mkdir(parents=True, exist_ok=True)
     _print_samples(found)
@@ -374,9 +466,12 @@ def main(argv: list[str] | None = None) -> int:
     plan = add("plan", _plan, "print a run's limits and settings")
     plan.add_argument("--part", required=True)
     measure = add("measure", _measure, "test a device")
-    measure.add_argument("--part", help="its entry in the devices (asked if left out)")
-    measure.add_argument("--sample", metavar="ID", help="asked if left out")
-    measure.add_argument("--out", type=Path, required=True, metavar="DIR")
+    storage = add("storage", _storage, "measure an NPN device's storage time")
+    for verb in (measure, storage):
+        verb.add_argument("--part", help="its entry in the devices (asked if left out)")
+        verb.add_argument("--sample", metavar="ID", help="asked if left out")
+        verb.add_argument("--out", type=Path, required=True, metavar="DIR")
+        cli.add_config_argument(verb)
     measure.add_argument(
         "--test",
         type=Kind,
@@ -394,7 +489,6 @@ def main(argv: list[str] | None = None) -> int:
         verb.add_argument(
             "--resistor-power", type=si_number, metavar="W", help="its rating"
         )
-    cli.add_config_argument(measure)
     for option, section, whose in (
         ("--smu", keysight_b2901a.CONFIG_SECTION, "the B2901A"),
         ("--meter", hp_34401a.CONFIG_SECTION, "the multimeter"),
@@ -419,6 +513,18 @@ def main(argv: list[str] | None = None) -> int:
     measure.add_argument(
         "--channel", help="the supply's channel; needed where it has several"
     )
+    storage.add_argument(
+        "--load",
+        type=si_number,
+        metavar="OHM",
+        help="from the supply to the collector, measured (default: the profile's)",
+    )
+    for option, section, whose in (
+        ("--supply-resource", siglent_spd1000x.CONFIG_SECTION, "the supply"),
+        ("--generator", keysight_33500b.CONFIG_SECTION, "the 33500B"),
+        ("--scope", keysight_mso.CONFIG_SECTION, "the scope"),
+    ):
+        cli.add_resource_argument(storage, option, section=section, whose=whose)
     report = add("report", _report, "compare the devices tested")
     report.add_argument("files", nargs="+", type=Path, metavar="FILE")
     report.add_argument("--out", type=Path, required=True, metavar="DIR")
