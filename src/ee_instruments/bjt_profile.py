@@ -85,6 +85,9 @@ class Device:
     p_max_w: float
     # Where the ratings are from.
     source: str
+    # The base-emitter junction's reverse voltage, the collector open; None
+    # where the data sheet is not at hand.
+    vebo_v: float | None = None
     hfe_references: tuple[HfeReference, ...] = ()
     saturation_references: tuple[SaturationReference, ...] = ()
 
@@ -162,6 +165,26 @@ class CurvesTest:
 
 
 @dataclass(frozen=True, kw_only=True)
+class StorageTest:
+    """The storage time at each IC, the base driven with IC / beta to turn
+    on and as much, reversed, to turn off (ee_instruments.bjt_storage).  A
+    setup of its own, not one of `Kind`."""
+
+    ic_points_a: tuple[float, ...]
+    beta: float
+    # From the supply to the collector, and from the generator to the base,
+    # as measured.
+    load_ohm: float
+    base_ohm: float
+    # The base's pulse, and how many a second.
+    width_s: float
+    rate_hz: float
+    # Pulses averaged by the scope for a record, and the records of an IC.
+    averages: int
+    repeats: int
+
+
+@dataclass(frozen=True, kw_only=True)
 class Tolerances:
     """How far apart a matched pair may be."""
 
@@ -180,6 +203,7 @@ class Profile:
     hfe: HfeTest | None = None
     saturation: SaturationTest | None = None
     curves: CurvesTest | None = None
+    storage: StorageTest | None = None
     match: Tolerances = field(default_factory=Tolerances)
 
     def tests(self) -> list[Kind]:
@@ -295,6 +319,7 @@ TABLES: dict[str, type] = {
     "hfe": HfeTest,
     "saturation": SaturationTest,
     "curves": CurvesTest,
+    "storage": StorageTest,
     "match": Tolerances,
 }
 

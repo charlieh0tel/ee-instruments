@@ -123,6 +123,11 @@ def _notes(lines: Iterable[str]) -> dict[str, str]:
     return notes
 
 
+def named_test(path: Path) -> str | None:
+    """The test a file says it is of; None if it says none."""
+    return _notes(path.read_text().splitlines()).get(TEST)
+
+
 def load(path: Path) -> Run:
     """A run from its file.  Raises ValueError for one that is not."""
     lines = path.read_text().splitlines()

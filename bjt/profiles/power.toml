@@ -27,6 +27,17 @@ ib_a = [0.01, 0.02, 0.05, 0.1]
 vce_stop_v = 5
 points = 11
 
+# A circuit of its own: docs/testing/bjt_storage_wiring_npn.png.
+[storage]
+ic_points_a = [1, 2]
+beta = 10
+load_ohm = 8.14
+base_ohm = 1
+width_s = 50e-6
+rate_hz = 100
+averages = 64
+repeats = 2
+
 [match]
 hfe_percent = 10
 vce_sat_v = 0.1
