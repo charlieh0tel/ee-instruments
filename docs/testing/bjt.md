@@ -6,6 +6,14 @@ and 2N6308 data sheets; check the device's own.
 
 ![Wiring for an NPN device](bjt_wiring_npn.png)
 
+Wiring for the storage time of an NPN device in TO-3, driven by both outputs
+of a 33512B in parallel, 25 ohm together, and seen by an MSO-X 4054A.  The
+supply's -, the generator's shells and the probes' ground clips meet at one
+point, joined to the emitter by one short lead.  The voltages are for a
+forced beta of 10 each way.
+
+![Wiring for storage time, an NPN device](bjt_storage_wiring_npn.png)
+
 Tried on a simulated circuit (tests/fake_bjt.py), and on 2026-12-27 with a
 B2901A, an SPD1305X behind 117 ohm and a 34461A:
 
