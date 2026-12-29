@@ -69,6 +69,15 @@ def sent(resource: FakeResource, start: int) -> list[str]:
     return [w for w in resource.written[start:] if w not in CHECKED]
 
 
+def test_open_clears_with_no_serial_poll(monkeypatch: pytest.MonkeyPatch) -> None:
+    def polled(resource: FakeResource) -> int:
+        raise AssertionError("open() polled")
+
+    monkeypatch.setattr(FakeResource, "read_stb", polled)
+    _, resource = meter()
+    assert resource.clears == 1
+
+
 def test_settings_commands_auto_range() -> None:
     assert settings_commands(Settings(mode=Mode.CS_RS, frequency_hz=100.0)) == [
         "SENS:FIMP:RANG:AUTO ON",

@@ -789,6 +789,11 @@ def parse_reading(answer: str) -> Reading:
 
 
 class HP4263B(PresetInstrument):
+    # The device clear drops stale output.  The serial polls flush() makes
+    # behind a gateway are now and then not answered, and then hold the bus
+    # about 10 s; elsewhere its read queues -420.
+    FLUSH_ON_OPEN = False
+
     def set_settings(self, *, settings: Settings) -> None:
         """Set what a measurement is made with.  Raises ValueError, before
         anything is sent, for a setting check_settings() refuses, and
