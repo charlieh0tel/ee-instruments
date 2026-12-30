@@ -1,0 +1,30 @@
+# HP 4263B SG40101818, firmware 01.06, Option 001: check against known parts, 2026-12-30.
+# Read by `hp_4263b measure`: fixture 0001, cable length 1 m, measurement time LONG, auto range; correction on, 4263B_SNSG40101818_20261219_fixture0001_correction.json: OPEN, SHORT and LOAD at 1 kHz, OPEN and SHORT at the other frequencies.
+# DMMCheck Plus: serial number WDG6/544, certificate of 4/18/2023, at 21.3 C: resistors at DC by a 3458A, capacitors and inductors at 10 kHz by a BK 891 (test level not given).  The certificate gives no uncertainty.
+# The other resistors' reference is the value marked on them.
+# frequency in hertz, level in volts; value and reference in `unit`; difference_percent: value less reference, of the reference; value: the mean of the readings.
+# The error queue was empty after each part.  The room's temperature was not recorded.
+part,reference_source,frequency_hz,level_v,quantity,unit,reference,value,difference_percent,second_quantity,second_value,readings,note
+100R,DMMCheck Plus,1000,1,Rs,ohm,100.076,100.12,+0.044,,,100.12 100.12 100.12 100.12 100.12,
+502R51,"RCL 502R51, marked, 0.01%",1000,1,Rs,ohm,502.51,502.586,+0.015,,,502.582 502.591 502.586 502.587 502.585,
+1K,DMMCheck Plus,1000,1,Rs,ohm,1000,1000.3,+0.030,,,1000.3 1000.3 1000.3 1000.3 1000.29,
+10K,DMMCheck Plus,1000,1,Rs,ohm,10002.3,10005.4,+0.031,,,10005.4 10005.4 10005.4 10005.4 10005.4,
+14K,"Vishay 14K000, marked, 0.01%",1000,1,Rs,ohm,14000,14002.7,+0.019,,,14002.7 14002.7 14002.7 14002.7 14002.8,
+100K,DMMCheck Plus,1000,1,Rs,ohm,100060,100096,+0.036,,,100096 100096 100096 100096 100095,
+100R,DMMCheck Plus,10000,1,Rs,ohm,100.076,100.094,+0.018,,,100.094 100.093 100.094 100.094 100.094,the reference is at DC
+0.001uF,DMMCheck Plus,10000,1,Cs,F,9.82e-10,9.82465e-10,+0.047,D,0.00025,9.82467e-10 9.82475e-10 9.82456e-10 9.82469e-10 9.82459e-10,
+0.01uF,DMMCheck Plus,10000,1,Cs,F,1.015e-08,1.01413e-08,-0.086,D,8e-05,1.01413e-08 1.01413e-08 1.01412e-08 1.01412e-08 1.01414e-08,
+0.1uF,DMMCheck Plus,10000,1,Cs,F,1.024e-07,1.02196e-07,-0.199,D,5e-05,1.02197e-07 1.02196e-07 1.02195e-07 1.02197e-07 1.02196e-07,
+1uF,DMMCheck Plus,10000,1,Cs,F,1.016e-06,1.02952e-06,+1.331,D,0.007,1.02954e-06 1.02953e-06 1.0295e-06 1.02952e-06 1.0295e-06,first time on
+1uF,DMMCheck Plus,10000,1,Cs,F,1.016e-06,1.03038e-06,+1.415,D,0.007,1.03037e-06 1.0304e-06 1.03037e-06,second time on
+1uF,DMMCheck Plus,10000,0.5,Cs,F,1.016e-06,1.0304e-06,+1.417,D,0.007,1.0304e-06 1.0304e-06 1.0304e-06,second time on
+1uF,DMMCheck Plus,10000,0.25,Cs,F,1.016e-06,1.03041e-06,+1.418,D,0.007,1.03041e-06 1.03041e-06 1.0304e-06,second time on
+1uF,DMMCheck Plus,10000,0.1,Cs,F,1.016e-06,1.03046e-06,+1.423,D,0.007,1.03046e-06 1.03045e-06 1.03047e-06,second time on
+1uF,DMMCheck Plus,1000,1,Cs,F,,1.03964e-06,,D,0.0055,1.03964e-06 1.03964e-06 1.03964e-06,no reference at 1 kHz
+1uH,DMMCheck Plus,10000,1,Ls,H,1.058e-06,9.80178e-07,-7.356,Rs ohm,0.0855,9.80429e-07 9.80004e-07 9.80012e-07 9.80448e-07 9.79999e-07,"as read; less the short's Ls it is 1.024e-06"
+1uH,DMMCheck Plus,100000,1,Ls,H,,9.85945e-07,,Rs ohm,0.0914,9.85984e-07 9.8597e-07 9.85928e-07 9.85929e-07 9.85916e-07,no reference at 100 kHz
+10uH,DMMCheck Plus,10000,1,Ls,H,1.051e-05,1.06912e-05,+1.724,Rs ohm,0.41,1.06879e-05 1.06916e-05 1.06921e-05 1.06926e-05 1.06917e-05,leads twisted
+10uH,DMMCheck Plus,10000,1,Ls,H,1.051e-05,1.07319e-05,+2.111,Rs ohm,0.41,1.07289e-05 1.0732e-05 1.07327e-05 1.07325e-05 1.07332e-05,"leads apart, as read; less the short's Ls it is 1.078e-05"
+100uH,DMMCheck Plus,10000,1,Ls,H,0.0001036,0.000104693,+1.055,Rs ohm,3.43,0.000104695 0.000104691 0.000104691 0.000104694 0.000104692,
+1mH,DMMCheck Plus,10000,1,Ls,H,0.001036,0.00106921,+3.206,Rs ohm,28.8,0.0010692 0.00106921 0.00106923 0.00106922 0.00106919,
+short,the leads clipped together,10000,1,Ls,H,0,-4.36752e-08,,Rs ohm,-0.0074,-4.36989e-08 -4.36789e-08 -4.36683e-08 -4.36693e-08 -4.36606e-08,"leads apart, as for the 1uH and the second 10uH"
