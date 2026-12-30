@@ -9,6 +9,8 @@
         [--scope-channels 1,2] [--fraction 0.5] --impedance Z1,Z2
     tic_setup --channel 1|2 --levels V1,V2 --counter RESOURCE --impedance Z1,Z2
 
+--scope and --counter take a VISA resource, or the instrument's name in the
+settings (--config; ee_instruments.config).
 An option with a value per counter channel takes channel 1's, then 2's.
 
 Reads each counter channel's top, base and 10-90% rise time from the Keysight
@@ -302,8 +304,12 @@ def main(argv: list[str] | None = None) -> int:
         epilog=SI_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    cli.add_config_argument(p)
     source = p.add_mutually_exclusive_group(required=True)
-    source.add_argument("--scope", help="VISA resource of the scope seeing both lines")
+    source.add_argument(
+        "--scope",
+        help="VISA resource of the scope seeing both lines, or its name in --config",
+    )
     source.add_argument(
         "--levels", type=parse_levels, help="channel 1's and 2's levels, V1,V2"
     )
@@ -313,7 +319,11 @@ def main(argv: list[str] | None = None) -> int:
         default=dict(zip(CHANNELS, CHANNELS, strict=True)),
         help="the scope channels showing counter channels 1 and 2, S1,S2",
     )
-    p.add_argument("--counter", required=True, help="VISA resource of the counter")
+    p.add_argument(
+        "--counter",
+        required=True,
+        help="VISA resource of the counter, or its name in --config",
+    )
     p.add_argument("--model", choices=sorted(COUNTERS), default=Keysight53230A.MODEL)
     p.add_argument(
         "--fraction",
@@ -352,6 +362,10 @@ def main(argv: list[str] | None = None) -> int:
         args.readings = DEFAULT_READINGS
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
+    # Both looked up before either is opened.
+    args.counter = cli.named_resource(args.counter, args)
+    if args.scope:
+        args.scope = cli.named_resource(args.scope, args)
     selected = CHANNELS if args.channel is None else (args.channel,)
     levels = args.levels
     if levels is None:

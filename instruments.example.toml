@@ -2,6 +2,8 @@
 # ~/.config/ee-instruments/instruments.toml (or $XDG_CONFIG_HOME's) and
 # give each instrument's address.  The values here are placeholders; a GPIB
 # address is the one the model ships at where its module says so.
+# Where a command takes a VISA resource, it also takes a table's name or one
+# of its nicknames.
 
 [hp_33120a]
 resource = "TCPIP::gateway.example::gpib0,10::INSTR"
@@ -52,12 +54,14 @@ resource = "TCPIP::generator.example::5025::SOCKET"
 
 [keysight_53230a]
 resource = "TCPIP::counter.example::INSTR"
+nicknames = ["53230a"]
 
 [keysight_b2901a]
 resource = "TCPIP::smu.example::hislip0::INSTR"
 
 [keysight_mso]
 resource = "TCPIP::scope.example::5025::SOCKET"
+nicknames = ["mso"]
 
 [rs_smb100a]
 resource = "TCPIP::siggen.example::INSTR"

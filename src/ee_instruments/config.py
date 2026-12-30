@@ -10,6 +10,14 @@ name, with that instrument's `resource` (a VISA resource name), or `host`,
     [hp_8560e]
     resource = "TCPIP::gateway.example::gpib0,18::INSTR"
 
+A table with a `resource` may also have `nicknames`, a list of short names:
+where a command takes a VISA resource, it also takes a table's name or a
+nickname (`Config.named_resource()`):
+
+    [keysight_53230a]
+    resource = "TCPIP::counter.example::INSTR"
+    nicknames = ["53230a"]
+
 A table may also name the instrument's default calibration or correction
 file, `calibration`, a path relative to the settings file's directory
 (`~` expanded) or absolute, and the ID of its default fixture, `fixture`
@@ -37,6 +45,7 @@ DIRECTORY = "ee-instruments"
 FILE_NAME = "instruments.toml"
 # The keys of a table.
 RESOURCE = "resource"
+NICKNAMES = "nicknames"
 HOST = "host"
 PORT = "port"
 SERIAL = "serial"
@@ -146,3 +155,30 @@ class Config:
     def resource(self, section: str) -> str:
         """The VISA resource name of the instrument of table `section`."""
         return self.string(section, RESOURCE)
+
+    def _names(self) -> list[tuple[str, str]]:
+        """Each name of an instrument with a `resource`, and its table: the
+        table's own name, then its nicknames."""
+        return [
+            (name, section)
+            for section in self.tables
+            if self.optional_string(section, RESOURCE) is not None
+            for name in (
+                section,
+                *(self._optional(section, NICKNAMES, json_fields.texts) or ()),
+            )
+        ]
+
+    def named_resource(self, name: str) -> str:
+        """The VISA resource name of the instrument `name`, a table's name or
+        a nickname, as written.  Raises ConfigError for a name of no
+        instrument, or of more than one."""
+        names = self._names()
+        sections = list(dict.fromkeys(at for known, at in names if known == name))
+        if not sections:
+            known = ", ".join(dict.fromkeys(known for known, _ in names)) or "none"
+            raise self.missing(f"instrument named {name!r} (names: {known})")
+        if len(sections) > 1:
+            tables = ", ".join(f"[{section}]" for section in sections)
+            raise ConfigError(f"{self.path}: {name!r} names more than one: {tables}")
+        return self.resource(sections[0])

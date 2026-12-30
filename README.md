@@ -303,11 +303,17 @@ command needs that is neither given nor in the file is refused, naming the
 key and the file: `hp_8560e: no [hp_8560e] resource in
 /home/USER/.config/ee-instruments/instruments.toml`.
 
-The file has a table for each driver module, by the module's name, with a
-string:
+An option that takes a VISA resource also takes the name of an instrument in
+the file: its table's name, or one of its `nicknames`.  What has `::` is a
+resource, anything else a name; a name not there, or of two instruments, is
+refused.
+
+The file has a table for each driver module, by the module's name, with:
 
 - `resource` -- the VISA resource name of the module's instrument, as its
   command's `--resource` takes it
+- `nicknames` -- a list of short names for that instrument, as `["53230a"]`:
+  `uv run tic_setup --counter 53230a --scope mso --impedance 1M,1M`
 - `host` -- a host name or address, where the command takes `--host`
 - `port` -- a serial port, where the command takes `--port`
 - `serial` -- a serial number, where the command takes `--serial`: an

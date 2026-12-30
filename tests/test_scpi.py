@@ -94,8 +94,8 @@ def test_the_resource_option_names_its_setting(
     parser.print_help()
     help_text = " ".join(capsys.readouterr().out.split())
     assert (
-        "--meter RESOURCE the 436A's VISA resource (default: [hp_436a] resource in"
-        " --config)" in help_text
+        "--meter RESOURCE the 436A's VISA resource, or its name in --config"
+        " (default: [hp_436a] resource in --config)" in help_text
     )
 
 

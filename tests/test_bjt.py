@@ -191,7 +191,7 @@ def measure(out: Path, sample: str, *more: str) -> int:
         [
             *("measure", "--part", "2N6308", "--sample", sample),
             *("--profile", "power", "--out", str(out)),
-            *("--smu", "A", "--meter", "B", "--supply-resource", "C"),
+            *("--smu", "A::", "--meter", "B::", "--supply-resource", "C::"),
             *more,
         ]
     )
