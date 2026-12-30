@@ -226,7 +226,7 @@ import logging
 import math
 import re
 import struct
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -1426,6 +1426,9 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
     # The calibration kits, and what selects each: reads as 1 for the one
     # selected.
     KITS: ClassVar[Mapping[CalKit, str]]
+    # Those whose standards calibration_steps() calls as the model takes
+    # them; a response calibration calls none of a kit's reflection classes.
+    GUIDED_KITS: ClassVar[Collection[CalKit]]
     # The memories read_memory() reads: what is at other addresses is not
     # known, and a read there may do something.
     MEMORIES: ClassVar[tuple[Memory, ...]]
@@ -1786,7 +1789,9 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
         """Raises ValueError for a frequency list outside the analyzer's
         limits (p. 3-10)."""
         check_range("segments", len(segments), (1, MAX_LIST_SEGMENTS))
-        low, high = self.FREQUENCY_RANGE_HZ
+        low, high = self.frequency_range_hz(
+            highest_hz=max(segment.stop_hz for segment in segments)
+        )
         for segment in segments:
             if not low <= segment.start_hz <= segment.stop_hz <= high:
                 raise ValueError(
@@ -1830,7 +1835,9 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
     ) -> None:
         """Raises ValueError for what a sweep at one frequency has outside
         appendix A's ranges."""
-        check_range("CW frequency", cw_hz, self.FREQUENCY_RANGE_HZ, unit="Hz")
+        check_range(
+            "CW frequency", cw_hz, self.frequency_range_hz(highest_hz=cw_hz), unit="Hz"
+        )
         self.check_source(
             powers_dbm=powers_dbm,
             points=points,
@@ -2221,11 +2228,12 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
         calibration is of the measurement selected (p. 5-9).
 
         Raises ValueError, before anything is sent, for arguments that do
-        not go together, a type N kit with no sex or a 7 mm or 3.5 mm kit
-        with one; RuntimeError for a calibration that takes an S-parameter
-        test set with none; TimeoutError or InstrumentError if a step does
-        not finish or is refused, the analyzer then left part way through;
-        SettingsMismatch if correction is not on at the end."""
+        not go together, a kit not of GUIDED_KITS, a type N kit with no sex
+        or a 7 mm or 3.5 mm kit with one; RuntimeError for a calibration
+        that takes an S-parameter test set with none; TimeoutError or
+        InstrumentError if a step does not finish or is refused, the
+        analyzer then left part way through; SettingsMismatch if correction
+        is not on at the end."""
         steps = calibration_steps(
             calibration,
             sex=sex,
@@ -2237,6 +2245,11 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
             raise ValueError(f"a timeout of {timeout_s} s: not positive")
         if calibration is not CalibrationType.RESPONSE:
             kit = self.kit()
+            if kit not in self.GUIDED_KITS:
+                raise ValueError(
+                    f"the {kit} kit: no sequence for it on this model; calibrate"
+                    " from the front panel"
+                )
             if kit in SEXED_KITS and sex is None:
                 raise ValueError(f"the {kit} kit: needs the test port's sex")
             if kit in UNSEXED_KITS and sex is not None:
@@ -2478,7 +2491,7 @@ def comments(
     ]
 
 
-def _status(vna: HP8753, args: argparse.Namespace) -> None:
+def print_status(vna: HP8753, args: argparse.Namespace) -> None:
     print(vna.stimulus())
     print(f"measurement {vna.measurement()}, format {vna.display_format()}")
     print(vna.averaging())
@@ -2899,7 +2912,7 @@ def run_command(
     add_verbs: "Callable[[argparse._SubParsersAction[argparse.ArgumentParser]], None]",
 ) -> int:
     """A model's command: the verbs the models share and those
-    `add_verbs` adds, each with its `act`.  `section` is its table in the
+    `add_verbs` adds or gives another `act`.  `section` is its table in the
     site's settings."""
     parser = argparse.ArgumentParser(
         description=description,
@@ -2920,7 +2933,7 @@ def run_command(
         preset_help="the preset state",
     )
     verb = verbs.add_parser("status", help="print the settings read back")
-    verb.set_defaults(act=_status)
+    verb.set_defaults(act=print_status)
 
     verb = verbs.add_parser(
         "stimulus", help="set a frequency sweep, by its ends or center and span"

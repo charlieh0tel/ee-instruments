@@ -70,6 +70,7 @@ class HP8753A(HP8753):
         CalKit.N_75: "CALKN75",
         CalKit.USER: "CALKUSED",
     }
+    GUIDED_KITS = tuple(KITS)
     MEMORIES = (EEPROM, CMOS_RAM)
 
 
