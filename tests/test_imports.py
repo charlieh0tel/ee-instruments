@@ -48,6 +48,7 @@ DRIVERS = [
     "hp_8560e",
     "hp_8662a",
     "hp_8753a",
+    "hp_8753d",
     "hp_e3631a",
     "hp_e4418b",
     "keithley_2015",

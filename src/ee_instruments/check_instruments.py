@@ -67,6 +67,8 @@ query:
     keysight_mso                         `*IDN?` alone
     hp_8753a                             a device clear; `OUTPERRO` until
                                          empty; `ESR?`; `CLES`; then `IDN?`
+    hp_8753d                             as that, but `IDN?` twice, the first
+                                         for the model
     hp_8560e                             `ID?`; `ERR?`; then `ID?`
     hp_5334                              a serial poll; `TE` if it shows an
                                          error; a device clear; a serial
@@ -124,6 +126,7 @@ from ee_instruments import (
     hp_8560e,
     hp_8662a,
     hp_8753a,
+    hp_8753d,
     hp_33120a,
     hp_34401a,
     hp_53132a,
@@ -292,6 +295,7 @@ KINDS: dict[str, Kind] = {
     hp_8560e.CONFIG_SECTION: _visa(hp_8560e.HP8560E),
     hp_8662a.CONFIG_SECTION: _visa(hp_8662a.MODELS[hp_8662a.DEFAULT_MODEL]),
     hp_8753a.CONFIG_SECTION: _visa(hp_8753a.HP8753A),
+    hp_8753d.CONFIG_SECTION: _visa(hp_8753d.HP8753D),
     hp_e3631a.CONFIG_SECTION: _visa(hp_e3631a.HPE3631A),
     hp_e4418b.CONFIG_SECTION: _visa(hp_e4418b.HPE4418B),
     keithley_2015.CONFIG_SECTION: _visa(keithley_2015.Keithley2015),

@@ -1,0 +1,181 @@
+"""HP 8753D 30 kHz to 3 GHz (6 GHz with Option 006) vector network analyzer,
+with its test set built in, by its HP-IB mnemonics: its limits, kits and
+memory.  The language and the class are `ee_instruments.hp_8753`'s.
+
+Written from the Programmer's Guide, 08753-90256, July 1997, and the User's
+Guide, 08753-90257, December 1997 (third_party/hp/): P and U below, by PDF
+page.  F is 8753D V6.14 firmware analysis.  Not tried on an analyzer: see
+Testing.
+
+- `open()` refuses an analyzer whose `IDN?` answer is of another model: an
+  8753A has the same address when shipped, 16 (P 28).
+- `options()` is OUTPOPTS and `serial_number()` OUTPSERN (P 31), each the
+  answer as it comes, its blanks and quotes stripped; the guide gives the
+  form of neither.  `IDN?` answers 0 for the serial number (P 31).  OUTPSERN
+  is of firmware 5.34 and later (third_party/hp/8753-firmware-history.pdf);
+  from which OUTPOPTS is, nothing says, so it is sent only by `options()`
+  and for a frequency above 3 GHz, which is refused unless the answer has
+  Option 006.
+- `calibrate()` makes a response calibration only.  For the others the
+  guide's examples send STANA after CLASS11C for the load (P 135), which
+  an 8753A's sequence does not, so a kit's is refused (`GUIDED_KITS` is
+  empty) until it is known.
+- `read_memory()` reads the EEPROM (F): 8192 bytes, byte n the low byte of
+  the word at 0x500000 + 2n; bytes 3 to 12 are the serial number.  PEEL
+  moves an address in no memory to the nearest one, with no error (F), so
+  only `MEMORIES` are read.  Revisions other than 6.14 may have it
+  elsewhere: `dump-eeprom` first compares the serial number there with
+  OUTPSERN's, and reads no more if they differ.
+
+As a command, `hp_8753d VERB`: the verbs of `hp_8753.run_command()`, with
+the options and the serial number in `status`, and `dump-eeprom`.
+
+# Testing
+
+.. include:: ../../docs/testing/hp_8753d.md
+   :start-line: 2
+"""
+
+import argparse
+import re
+import sys
+from pathlib import Path
+from typing import Self
+
+from ee_instruments import cli
+from ee_instruments.hp_8753 import (
+    HP8753,
+    CalKit,
+    Memory,
+    dump_memory,
+    print_status,
+    run_command,
+)
+from ee_instruments.idn import parse_idn
+
+# Its table in the site's settings (ee_instruments.config).
+CONFIG_SECTION = "hp_8753d"
+# The model its IDN? answer has (P 31: 87NND).
+MODEL = "8753D"
+OUTPUT_OPTIONS = "OUTPOPTS"
+OUTPUT_SERIAL = "OUTPSERN"
+# The option for 6 GHz, and the highest frequency with it (U 49).
+OPTION_6_GHZ = "006"
+OPTION_6_GHZ_STOP_HZ = 6e9
+# An option's number in OUTPOPTS's answer: 006, 1D5.
+_OPTION = re.compile(r"[0-9][0-9A-Z][0-9]")
+
+# The EEPROM (F).
+EEPROM = Memory(name="EEPROM", addresses=range(0x500000, 0x504000, 2), word_bytes=1)
+# The bytes of the EEPROM that are the serial number, ASCII (F).
+EEPROM_SERIAL = range(3, 13)
+
+
+class HP8753D(HP8753):
+    # U 49; with Option 006 to OPTION_6_GHZ_STOP_HZ.
+    FREQUENCY_RANGE_HZ = (30e3, 3e9)
+    # U 49.  P 62 has +20, which is not the standard analyzer's.
+    POWER_RANGE_DBM = (-85.0, 10.0)
+    POINTS = (3, 11, 26, 51, 101, 201, 401, 801, 1601)
+    # P 50.
+    IF_BANDWIDTHS_HZ = (10, 30, 100, 300, 1000, 3000, 3700)
+    # P 62.
+    SWEEP_TIME_RANGE_S = (0.01, 86400.0)
+    # P 50.
+    AVERAGING_FACTOR_RANGE = (0, 999)
+    # P 71.
+    MAX_LIMIT_SEGMENTS = 18
+    # P 66: SAVE1 to SAVE5.  It has 31, by SAVEREG, which is not made.
+    REGISTERS = range(1, 6)
+    # P 52, 81.  CALK35MM is CALK35MC, the 85033C, on an 8753D.
+    KITS = {
+        CalKit.MM_7: "CALK7MM",
+        CalKit.MM_3_5: "CALK35MC",
+        CalKit.MM_3_5_D: "CALK35MD",
+        CalKit.N_50: "CALKN50",
+        CalKit.N_75: "CALKN75",
+        CalKit.MM_2_4: "CALK24MM",
+        CalKit.MM_2_92: "CALK292MM",
+        CalKit.MM_2_92_K: "CALK292S",
+        CalKit.TRL_3_5: "CALKTRLK",
+        CalKit.USER: "CALKUSED",
+    }
+    GUIDED_KITS = ()
+    MEMORIES = (EEPROM,)
+
+    def open(self) -> Self:
+        """As HP8753's.  Raises ValueError for an analyzer of another
+        model, the connection closed again."""
+        super().open()
+        with self._closed_on_failure():
+            identity = self.identity()
+            if parse_idn(identity).model != MODEL:
+                raise ValueError(f"{self.resource_name}: {identity!r}: not an {MODEL}")
+        return self
+
+    def _text(self, command: str) -> str:
+        return self.query(command).strip().strip('"').strip()
+
+    def options(self) -> str:
+        """The options installed, as OUTPOPTS answers."""
+        return self._text(OUTPUT_OPTIONS)
+
+    def serial_number(self) -> str:
+        return self._text(OUTPUT_SERIAL)
+
+    def frequency_range_hz(self, *, highest_hz: float) -> tuple[float, float]:
+        """To 6 GHz with Option 006.  The options are asked for only when
+        `highest_hz` is above 3 GHz."""
+        low, high = self.FREQUENCY_RANGE_HZ
+        if highest_hz > high and OPTION_6_GHZ in _OPTION.findall(self.options()):
+            high = OPTION_6_GHZ_STOP_HZ
+        return low, high
+
+
+def _status(vna: HP8753D, args: argparse.Namespace) -> None:
+    print_status(vna, args)
+    print(f"options: {vna.options() or 'none'}")
+    print(f"serial number: {vna.serial_number()}")
+
+
+def _dump_eeprom(vna: HP8753D, args: argparse.Namespace) -> None:
+    """The EEPROM, if the serial number is where V6.14 has it."""
+    serial = vna.serial_number()
+    words = range(EEPROM_SERIAL.start, EEPROM_SERIAL.stop)
+    found = vna.read_memory(EEPROM, words=words)
+    if not serial or found != serial.encode("ascii"):
+        raise SystemExit(
+            f"dump-eeprom: bytes {words.start} to {words[-1]} are {found!r}, and"
+            f" {OUTPUT_SERIAL} answers {serial!r}: the EEPROM is not where firmware"
+            " 6.14 has it; nothing more read, nothing written"
+        )
+    dump_memory(vna, args.file, EEPROM)
+    print(f"serial number: {serial}")
+
+
+def _add_verbs(
+    verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> None:
+    verbs.choices["status"].set_defaults(act=_status)
+    verb = verbs.add_parser(
+        "dump-eeprom",
+        help="write the EEPROM, 8 KiB, read a byte at a time, once the serial"
+        " number in it is the analyzer's (8192 messages and answers)",
+    )
+    verb.add_argument("file", type=Path)
+    verb.set_defaults(act=_dump_eeprom)
+
+
+def main(argv: list[str] | None = None) -> int:
+    return run_command(
+        argv,
+        analyzer=HP8753D,
+        section=CONFIG_SECTION,
+        description="An HP 8753D network analyzer, by HP-IB.  Settings are"
+        " of the active channel.",
+        add_verbs=_add_verbs,
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))

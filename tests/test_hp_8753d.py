@@ -1,0 +1,167 @@
+"""What the HP 8753D has of its own; the rest is test_hp_8753a's."""
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+import pyvisa
+from fake_hp_8753a import Fake8753A
+from fake_scpi import FakeManager
+
+from ee_instruments import hp_8753d
+from ee_instruments.hp_8753 import CalibrationType, CalKit, CwTimeSweep, ListSegment
+from ee_instruments.hp_8753d import EEPROM, HP8753D
+from ee_instruments.network_analyzer import Stimulus
+
+# The commands' instruments are at the example settings' resources.
+pytestmark = pytest.mark.usefixtures("site_settings")
+
+RESOURCE = "TCPIP::gateway::gpib0,18::INSTR"
+IDENTITY = "HEWLETT PACKARD,8753D,0,5.48"
+# Made up.
+SERIAL = "0000A00000"
+# Where the EEPROM starts, and what a word there has above its byte.
+EEPROM_START = 0x500000
+ABOVE_THE_BYTE = 0xAB00
+# The preset sweep, but for its span.
+SWEEP: dict[str, Any] = {"points": 201, "power_dbm": 0.0, "if_bandwidth_hz": 3000}
+SIX_GHZ = Stimulus(start_hz=30e3, stop_hz=6e9, **SWEEP)
+
+
+def fake(
+    *, identity: str = IDENTITY, options: str = "010", serial: str = SERIAL
+) -> Fake8753A:
+    """A fake 8753D, the EEPROM's serial number SERIAL."""
+    resource = Fake8753A()
+    resource.answers["IDN"] = identity
+    resource.outputs["OUTPOPTS"] = [options]
+    resource.outputs["OUTPSERN"] = [serial]
+    for index, byte in enumerate(image()):
+        resource.memory[EEPROM_START + 2 * index] = ABOVE_THE_BYTE | byte
+    return resource
+
+
+def image() -> bytes:
+    """An EEPROM's 8192 bytes, SERIAL at bytes 3 to 12."""
+    data = bytearray((7 * n + 3) % 256 for n in range(8192))
+    data[3:13] = SERIAL.encode("ascii")
+    return bytes(data)
+
+
+def opened(resource: Fake8753A) -> HP8753D:
+    return HP8753D(FakeManager(resource), RESOURCE).open()
+
+
+def run(monkeypatch: pytest.MonkeyPatch, resource: Fake8753A, *argv: str) -> None:
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert hp_8753d.main(list(argv)) == 0
+
+
+def test_open_asks_the_model_and_no_options() -> None:
+    opened(resource := fake())
+    assert resource.written == ["OUTPERRO;", "ESR?;", "CLES;", "IDN?;"]
+
+
+@pytest.mark.parametrize(
+    "identity", ["HEWLETT PACKARD,8753A,0,1.00", "HEWLETT PACKARD,8753C,0,4.13"]
+)
+def test_open_refuses_another_model_and_closes(identity: str) -> None:
+    resource = fake(identity=identity)
+    with pytest.raises(ValueError, match="not an 8753D"):
+        opened(resource)
+    assert resource.closed
+
+
+@pytest.mark.parametrize("answer", ["006 010", '"006,010"', "OPT 002 006 1D5"])
+def test_6_ghz_is_taken_with_option_006(answer: str) -> None:
+    vna = opened(resource := fake(options=answer))
+    vna.check_stimulus(SIX_GHZ)
+    assert resource.written[-1] == "OUTPOPTS;"
+
+
+@pytest.mark.parametrize("answer", ["", "010", "002 010", "1006"])
+def test_6_ghz_is_refused_without_option_006(answer: str) -> None:
+    vna = opened(resource := fake(options=answer))
+    since = len(resource.written)
+    refused: list[Callable[[], None]] = [
+        lambda: vna.set_stimulus(SIX_GHZ),
+        lambda: vna.set_frequency_list([ListSegment.cw(5e9)]),
+        lambda: vna.set_cw_time_sweep(CwTimeSweep(cw_hz=5e9, **SWEEP)),
+    ]
+    for check in refused:
+        with pytest.raises(ValueError, match="3000000000.0|3e\\+09"):
+            check()
+    assert set(resource.written[since:]) == {"OUTPOPTS;"}
+
+
+def test_to_3_ghz_the_options_are_not_asked_for() -> None:
+    vna = opened(resource := fake())
+    since = len(resource.written)
+    vna.check_stimulus(
+        Stimulus(start_hz=30e3, stop_hz=3e9, **(SWEEP | {"if_bandwidth_hz": 3700}))
+    )
+    assert resource.written[since:] == []
+
+
+@pytest.mark.parametrize("power_dbm", [-85.1, 10.1])
+def test_a_power_beyond_the_test_ports_is_refused(power_dbm: float) -> None:
+    with pytest.raises(ValueError, match="power"):
+        opened(fake()).check_stimulus(
+            Stimulus(start_hz=1e6, stop_hz=2e6, **(SWEEP | {"power_dbm": power_dbm}))
+        )
+
+
+def test_the_3_5_mm_kits_are_told_apart() -> None:
+    vna = opened(resource := fake())
+    resource.answers["CALK35MC"] = "1"
+    vna.select_kit(CalKit.MM_3_5)
+    assert "CALK35MC;" in resource.written
+
+
+def test_a_one_port_calibration_is_refused_before_it_begins() -> None:
+    vna = opened(resource := fake())
+    resource.answers.update(dict.fromkeys(HP8753D.KITS.values(), "0"))
+    resource.answers["CALK7MM"] = "1"
+    with pytest.raises(ValueError, match="7mm kit: no sequence"):
+        vna.calibrate(
+            CalibrationType.S11_ONE_PORT, prompt=lambda message: None, timeout_s=1
+        )
+    assert "CALIS111;" not in resource.written
+
+
+def test_dump_eeprom_writes_the_low_bytes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = tmp_path / "eeprom.bin"
+    run(monkeypatch, resource := fake(serial=f'"{SERIAL}"'), "dump-eeprom", str(file))
+    assert file.read_bytes() == image()
+    assert capsys.readouterr().out.endswith(f"serial number: {SERIAL}\n")
+    asked = {
+        int(message.split(";")[0].split()[1])
+        for message in resource.written
+        if message.startswith("PEEL")
+    }
+    assert asked == set(EEPROM.addresses)
+
+
+@pytest.mark.parametrize("serial", ["0000A00001", ""])
+def test_dump_eeprom_stops_if_the_serial_number_is_not_there(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, serial: str
+) -> None:
+    file = tmp_path / "eeprom.bin"
+    resource = fake(serial=serial)
+    with pytest.raises(SystemExit, match="not where firmware 6.14 has it"):
+        run(monkeypatch, resource, "dump-eeprom", str(file))
+    assert not file.exists()
+    assert sum(message.startswith("PEEL") for message in resource.written) == 10
+
+
+def test_status_has_the_options_and_the_serial_number(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(hp_8753d, "print_status", lambda vna, args: None)
+    run(monkeypatch, fake(), "status")
+    assert capsys.readouterr().out == f"options: 010\nserial number: {SERIAL}\n"

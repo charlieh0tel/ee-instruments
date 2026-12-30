@@ -1,7 +1,7 @@
 """The HP 8753 vector network analyzers, by their HP-IB mnemonics: what the
 models share.  A model's module has its class, a `HP8753` with its limits,
 kits, registers and memories, and its command, `run_command()` with what
-the model adds: `ee_instruments.hp_8753a`.
+the model adds: `ee_instruments.hp_8753a`, `ee_instruments.hp_8753d`.
 
 Written from the 8753A's Operating and Programming Manual, 08753-99001,
 July 1988 (third_party/hp/), chapter 11 and its appendixes A (key select
@@ -1087,6 +1087,11 @@ class CalKit(StrEnum):
     MM_3_5 = "3.5mm"
     N_50 = "n50"
     N_75 = "n75"
+    MM_3_5_D = "3.5mm-d"
+    MM_2_4 = "2.4mm"
+    MM_2_92 = "2.92mm"
+    MM_2_92_K = "2.92mm-k"
+    TRL_3_5 = "trl-3.5mm"
     USER = "user"
 
 
