@@ -117,6 +117,53 @@ hardware)
   of a zero made from the front panel.  `--zero` zeroes once, however many
   `--readings`.
 
+## hp_8753d: the HP 8753D
+
+Planned; the analyzer is not on the bench yet.  P is the Programmer's
+Guide (08753-90256), U the User's Guide (08753-90257), S the Service Guide
+of Option 011 (08753-90406), by PDF page.  P lists every mnemonic
+hp_8753a sends but `PEEK` and `PEEL`, which are in S (275).
+
+Each a PR:
+
+1. Refactor: hp_8753a's language, class and verbs to a shared `hp_8753`,
+   the limits that differ made class data (the most limit segments, the
+   kits, the registers, the memories, now module constants), hp_8753a
+   what is left.  No change in what is sent.
+2. `hp_8753d`, a command and settings table of its own, since both
+   analyzers may be on one bus:
+   - 30 kHz to 3 GHz, 6 GHz with Option 006 (U 459), by `OUTPOPTS` (P 31);
+     power -85 to +10 dBm (U 49), where P 62 has +20; IF bandwidth to
+     3700 Hz (P 50); 18 limit segments (P 71), not 15.
+   - `status`: `OUTPOPTS` and `OUTPSERN` (P 31).  The serial number, where
+     the firmware has it, is checked by `cal-restore`; `IDN?` answers 0
+     for it, as an 8753A's does.
+   - opening refuses another model's `IDN?` answer.
+   - no `dump-eeprom` or `dump-ram`: S has other addresses (120), and no
+     map.  The EEPROM's backup is the analyzer's own, to its disk (S 102).
+3. Kits: 3.5 mm C and D, 2.4 mm, 2.92 mm and TRL (P 52, 81).  `CALK35MM`
+   is the 85033C on an 8753D (P 81).  A calibration sequence is valid for
+   one kit (P 44), so `cal` takes only kits whose classes are known.
+4. Learn strings: the model and firmware revision kept beside a state
+   saved, and `restore-state` of another's refused unless `SELL` (P 73)
+   selects that revision.
+5. Then, as wanted: registers 1 to 31 (`SAVEREG`, P 66), port power and
+   ranges (P 62), interpolated correction (`CORI`, P 50), the fast
+   transfers (`OUTPDATF`, P 75), TRL.
+
+At the analyzer, first:
+
+- its options, serial number and firmware revision, from the display at
+  power on;
+- its HP-IB address, not the 8753A's: both are 16 when shipped;
+- the EEPROM backup to disk (S 102), before anything else;
+- `identify`, `errors`, `status`, then `trace` and `touchstone`, uncorrected.
+
+To find out there: from which revision `OUTPOPTS` is answered; `TESS?`
+with Option 011, which is 1 on a standard analyzer (P 111); whether
+error 11 is still the only caution that is no refusal; whether an unknown
+mnemonic queues an error; the classes of each built-in kit.
+
 ## Bench
 
 - The verbs `reset` and `preset`, on each instrument that has them, with
