@@ -251,9 +251,15 @@ class NetworkAnalyzer(ABC):
         if sweep_time_s is not None:
             check_range("sweep time", sweep_time_s, self.SWEEP_TIME_RANGE_S, unit="s")
 
+    def frequency_range_hz(self, *, highest_hz: float) -> tuple[float, float]:
+        """The lowest and highest frequency the analyzer has, for a check
+        of one up to `highest_hz`: a model with more by an option need ask
+        for its options only above FREQUENCY_RANGE_HZ."""
+        return self.FREQUENCY_RANGE_HZ
+
     def check_stimulus(self, stimulus: Stimulus) -> None:
-        """Raises ValueError for a stimulus outside the model's limits."""
-        low, high = self.FREQUENCY_RANGE_HZ
+        """Raises ValueError for a stimulus outside the analyzer's limits."""
+        low, high = self.frequency_range_hz(highest_hz=stimulus.stop_hz)
         if not low <= stimulus.start_hz < stimulus.stop_hz <= high:
             raise ValueError(
                 f"sweep from {stimulus.start_hz} to {stimulus.stop_hz} Hz not"
