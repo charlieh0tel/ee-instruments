@@ -11,14 +11,11 @@ import pyvisa
 from fake_hp_8753a import SYNTAX_ERROR, Fake8753A
 from fake_scpi import FakeManager
 
-from ee_instruments import hp_8753a
+from ee_instruments import hp_8753, hp_8753a
 from ee_instruments.config import Config, ConfigError
-from ee_instruments.hp_8753a import (
+from ee_instruments.hp_8753 import (
     ARRAY_TIMEOUT_S,
-    CMOS_RAM,
     DECIMAL,
-    EEPROM,
-    HP8753A,
     LEARN_TIMEOUT_S,
     MAX_LEARN_BYTES,
     PRESET_TIMEOUT_S,
@@ -56,6 +53,7 @@ from ee_instruments.hp_8753a import (
     numbers,
     verdict,
 )
+from ee_instruments.hp_8753a import CMOS_RAM, EEPROM, HP8753A
 from ee_instruments.hpgl import svg
 from ee_instruments.network_analyzer import (
     ONE_PORT,
@@ -1260,7 +1258,7 @@ def test_cli_touchstone_one_port_of_an_s_parameter_or_a_ratio_to_r(
         *("--measurement", measurement),
         resource=swept(),
     )
-    assert f"{hp_8753a.MEASUREMENTS[measurement]};" in resource.written
+    assert f"{hp_8753.MEASUREMENTS[measurement]};" in resource.written
     assert f"then {measurement}, each from" in file.read_text()
 
 
@@ -1352,7 +1350,7 @@ def test_cli_touchstone_leaves_the_analyzer_sweeping_if_it_was(
 
 def selections(resource: Fake8753A) -> list[str]:
     """The measurements and display formats written, in order."""
-    mnemonics = (*hp_8753a.MEASUREMENTS.values(), *hp_8753a.FORMATS.values())
+    mnemonics = (*hp_8753.MEASUREMENTS.values(), *hp_8753.FORMATS.values())
     selecting = {f"{mnemonic};" for mnemonic in mnemonics}
     return [message for message in resource.written if message in selecting]
 
@@ -1516,7 +1514,7 @@ def test_measure_columns_reads_correction_once_each_measurement_is_selected() ->
     assert columns[0].points == [0.5 - 0.25j, 0.25 + 0j, 0.125j]
     written = sent(resource, since)
     assert written.index("S21;") < written.index("CORR?;", written.index("S21;"))
-    with pytest.raises(hp_8753a.Uncorrected, match="off for S12"):
+    with pytest.raises(hp_8753.Uncorrected, match="off for S12"):
         vna.measure_columns([Measurement.S12], timeout_s=5.0)
     assert not vna.measure_columns([Measurement.S12], timeout_s=5.0, uncorrected=True)[
         0
@@ -3157,7 +3155,7 @@ def test_read_memory_with_no_answer_times_out_settles_and_reads_again() -> None:
 
 def test_read_memory_logs_how_far_it_is(caplog: pytest.LogCaptureFixture) -> None:
     vna = opened(holding(CMOS_RAM, ram_image()))
-    with caplog.at_level("INFO", logger=hp_8753a.__name__):
+    with caplog.at_level("INFO", logger=hp_8753.__name__):
         vna.read_memory(CMOS_RAM, words=range(600))
     assert [record.getMessage() for record in caplog.records] == [
         f"{RESOURCE}: CMOS RAM: 256 of 600 words read",

@@ -143,8 +143,10 @@ to check is in `docs/testing/<module>.md`.
   match, its plots, and its devices, profiles and limits
 - **hp_5334** -- HP 5334A and 5334B counters, by HP-IB program codes; command
   `hp_5334`
-- **hp_8753a** -- HP 8753A vector network analyzer, by its HP-IB mnemonics;
-  command `hp_8753a`
+- **hp_8753** -- what the HP 8753 vector network analyzers share: their HP-IB
+  mnemonics, the class and the command's verbs
+- **hp_8753a** -- HP 8753A vector network analyzer, on `hp_8753`; command
+  `hp_8753a`
 - **hp_e3631a** -- HP E3631A triple output power supply, by SCPI; command
   `hp_e3631a`
 - **hp_e4418b** -- HP E4418B single-channel power meter, by SCPI; command

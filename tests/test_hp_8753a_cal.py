@@ -15,14 +15,13 @@ from test_calibration_file import SAVED
 from test_calibration_kit import KIT
 from test_hp_8753a import CHECKED, PRESET_ANSWERS, analyzer, cli, sent
 
-from ee_instruments import hp_8753a
+from ee_instruments import hp_8753
 from ee_instruments.calibration import CalibrationMismatch
 from ee_instruments.calibration_file import SavedCalibration
 from ee_instruments.calibration_kit import Kit, Standard, StandardType, parse
 from ee_instruments.config import ConfigError
-from ee_instruments.hp_8753a import (
+from ee_instruments.hp_8753 import (
     ARRAY_TIMEOUT_S,
-    HP8753A,
     CalibrationType,
     CalKit,
     NotRestorable,
@@ -33,11 +32,18 @@ from ee_instruments.hp_8753a import (
     calibration_steps,
     kit_commands,
 )
+from ee_instruments.hp_8753a import HP8753A
 from ee_instruments.network_analyzer import Measurement, Sweep
 from ee_instruments.scpi import InstrumentError, SettingsMismatch
 
 # The commands' instruments are at the example settings' resources.
 pytestmark = pytest.mark.usefixtures("site_settings")
+
+
+def definition(kit: Kit) -> list[str]:
+    """What defines a kit on an 8753A."""
+    return kit_commands(kit, kits=HP8753A.KITS)
+
 
 # What KIT's definition is sent as.
 KIT_COMMANDS = [
@@ -89,7 +95,7 @@ def kit(
 
 
 def test_kit_commands_modify_the_base_kit_and_end_at_kit_done() -> None:
-    assert kit_commands(parse(KIT)) == KIT_COMMANDS
+    assert definition(parse(KIT)) == KIT_COMMANDS
 
 
 @pytest.mark.parametrize(
@@ -105,7 +111,7 @@ def test_kit_commands_give_each_standard_its_type(
     standard_type: StandardType, mnemonic: str
 ) -> None:
     terms = (0.0, 0.0, 0.0, 0.0) if standard_type is StandardType.OPEN else None
-    assert kit_commands(kit(type=standard_type, capacitance=terms))[:4] == [
+    assert definition(kit(type=standard_type, capacitance=terms))[:4] == [
         "CALK7MM",
         "MODI1",
         "DEFS 3",
@@ -114,9 +120,9 @@ def test_kit_commands_give_each_standard_its_type(
 
 
 def test_kit_commands_say_a_load_is_fixed_and_each_standard_coaxial() -> None:
-    assert kit_commands(kit(type=StandardType.LOAD))[-5:-2] == ["FIXE", "COAX", "STDD"]
-    assert kit_commands(kit(type=StandardType.SHORT))[-4:-2] == ["COAX", "STDD"]
-    assert "FIXE" not in kit_commands(kit(type=StandardType.SHORT))
+    assert definition(kit(type=StandardType.LOAD))[-5:-2] == ["FIXE", "COAX", "STDD"]
+    assert definition(kit(type=StandardType.SHORT))[-4:-2] == ["COAX", "STDD"]
+    assert "FIXE" not in definition(kit(type=StandardType.SHORT))
 
 
 @pytest.mark.parametrize(
@@ -130,7 +136,7 @@ def test_kit_commands_say_a_load_is_fixed_and_each_standard_coaxial() -> None:
     ],
 )
 def test_kit_commands_select_the_base_kit(base: str, mnemonic: str) -> None:
-    assert kit_commands(kit(base=base))[0] == mnemonic
+    assert definition(kit(base=base))[0] == mnemonic
 
 
 @pytest.mark.parametrize(
@@ -163,7 +169,7 @@ def test_a_kit_the_analyzer_would_not_take_raises(
     changes: dict[str, object], match: str
 ) -> None:
     with pytest.raises(ValueError, match=match):
-        kit_commands(kit(**changes))  # type: ignore[arg-type]
+        definition(kit(**changes))  # type: ignore[arg-type]
 
 
 def test_a_kit_at_its_limits_is_taken() -> None:
@@ -177,7 +183,7 @@ def test_a_kit_at_its_limits_is_taken() -> None:
         capacitance=(-10000.0, 0.0, 0.0, 0.0),
         label="TEN CHARS.",
     )
-    assert kit_commands(limits)[4:-2] == [
+    assert definition(limits)[4:-2] == [
         "C0 -10000.0",
         "C1 0.0",
         "C2 0.0",
@@ -486,7 +492,7 @@ def run(
         **arguments,  # type: ignore[arg-type]
     )
     log.extend(resource.written[cursor:])
-    return log[log.index(f"{hp_8753a.CALIBRATIONS[calibration]};") :]
+    return log[log.index(f"{hp_8753.CALIBRATIONS[calibration]};") :]
 
 
 # What is sent once a calibration is saved.
@@ -649,7 +655,7 @@ def test_a_reverse_calibration_needs_an_s_parameter_test_set(
     resource.answers["TESS"] = "0"
     with pytest.raises(RuntimeError, match="takes an S-parameter test set"):
         run(vna, resource, calibration)
-    assert f"{hp_8753a.CALIBRATIONS[calibration]};" not in resource.written
+    assert f"{hp_8753.CALIBRATIONS[calibration]};" not in resource.written
 
 
 def test_a_one_path_calibration_needs_no_test_set() -> None:

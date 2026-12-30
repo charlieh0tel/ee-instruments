@@ -13,7 +13,8 @@ uv run python bench/hp_8753a.py [RESOURCE]
 import sys
 
 from ee_instruments.config import Config
-from ee_instruments.hp_8753a import CONFIG_SECTION, HP8753A, Search
+from ee_instruments.hp_8753 import Search
+from ee_instruments.hp_8753a import CONFIG_SECTION, HP8753A
 
 # The longest to wait for the sweep.
 SWEEP_TIMEOUT_S = 30.0
