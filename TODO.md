@@ -125,8 +125,10 @@ of Option 011 (08753-90406), by PDF page; F is 8753D V6.14 firmware
 analysis.  P lists every mnemonic hp_8753a sends but `PEEK` and `PEEL`,
 which are in S (275).
 
-The analyzer to be tried is firmware 5.48 with Option 010, Option 002 to be
-added; there is none with Option 006.  P is of July 1997 and may list
+The analyzer to be tried is firmware 5.48, to be upgraded to 6.14
+(08753-90393), with Option 010, Option 002 to be added; there is none with
+Option 006.  Before the upgrade: the EEPROM backup to disk, `dump-eeprom`,
+and what is asked under "To find out there"; after it, the same again.  P is of July 1997 and may list
 commands 5.48 has not.
 
 Each a PR:
