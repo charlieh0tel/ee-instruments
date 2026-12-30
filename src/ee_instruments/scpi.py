@@ -205,7 +205,16 @@ def resource_manager(resource_name: str) -> pyvisa.ResourceManager:
     adapters' backend for a GPIB board's (`GPIB0::22::INSTR`), whose boards
     AGILENT_82357_BOARDS assigns, and pyvisa-py for any other.  pyvisa
     keeps one manager a backend until it is closed, so resources of one
-    backend share theirs."""
+    backend share theirs.  Raises ValueError for what is no VISA resource
+    name, which pyvisa would open with warnings, then refuse without naming
+    it."""
+    try:
+        pyvisa.rname.ResourceName.from_string(resource_name)
+    except pyvisa.rname.InvalidResourceName:
+        raise ValueError(
+            f"{resource_name!r}: not a VISA resource name, an interface and an"
+            " address as in instruments.example.toml"
+        ) from None
     if _GPIB_RESOURCE.match(resource_name):
         return pyvisa.ResourceManager(AGILENT_82357_BACKEND)
     return pyvisa.ResourceManager(PYVISA_PY_BACKEND)
