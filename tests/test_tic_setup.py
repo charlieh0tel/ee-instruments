@@ -8,6 +8,7 @@ import pyvisa
 from fake_scpi import FACTORY_TIMEBASE, FakeResource, like_a_counter
 
 from ee_instruments import tic_setup
+from ee_instruments.config import Config
 from ee_instruments.keysight_mso import Edge
 from ee_instruments.tic import Attenuation, Channel, ChannelState, Coupling, Slope
 
@@ -16,6 +17,8 @@ FAST = Edge(top=2.59, base=-0.02, rise_s=3.2e-9)
 SLOW = Edge(top=2.79, base=0.08, rise_s=20.8e-9)
 MIDPOINT = 0.5
 NS = 1e-9
+COUNTER = "TCPIP::counter::INSTR"
+SCOPE = "TCPIP::scope::INSTR"
 IMPEDANCE = ["--impedance", "1e6,1e6"]
 
 
@@ -135,9 +138,9 @@ def test_main_sets_given_levels_and_reads(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     counter = fake_counter()
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--readings", "2"]
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, "--readings", "2"]
     argv += IMPEDANCE
-    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    assert run(monkeypatch, {COUNTER: counter}, argv) == 0
     assert "INP1:LEV 1.25" in counter.written
     assert "INP2:LEV 1.5" in counter.written
     out = capsys.readouterr().out
@@ -153,8 +156,8 @@ def test_main_takes_levels_from_the_scope(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     counter = fake_counter()
-    argv = ["--scope", "scope", "--counter", "counter", *IMPEDANCE]
-    assert run(monkeypatch, {"scope": fake_scope(), "counter": counter}, argv) == 0
+    argv = ["--scope", SCOPE, "--counter", COUNTER, *IMPEDANCE]
+    assert run(monkeypatch, {SCOPE: fake_scope(), COUNTER: counter}, argv) == 0
     assert "INP1:LEV 1.285" in counter.written
     assert "INP2:LEV 1.435" in counter.written
     assert "reads -3.7" in capsys.readouterr().out
@@ -178,16 +181,16 @@ def test_main_opens_each_instrument_with_its_resources_manager(
 
 
 def test_there_is_no_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    argv = ["--scope", "scope", "--counter", "counter", "--dry-run", *IMPEDANCE]
+    argv = ["--scope", SCOPE, "--counter", COUNTER, "--dry-run", *IMPEDANCE]
     with pytest.raises(SystemExit):
-        run(monkeypatch, {"scope": fake_scope()}, argv)
+        run(monkeypatch, {SCOPE: fake_scope()}, argv)
 
 
 def test_main_logs_info_to_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
     configured: dict[str, object] = {}
     monkeypatch.setattr(logging, "basicConfig", configured.update)
-    argv = ["--scope", "scope", "--counter", "counter", *IMPEDANCE]
-    resources = {"scope": fake_scope(), "counter": fake_counter()}
+    argv = ["--scope", SCOPE, "--counter", COUNTER, *IMPEDANCE]
+    resources = {SCOPE: fake_scope(), COUNTER: fake_counter()}
     assert run(monkeypatch, resources, argv) == 0
     assert configured["level"] == logging.INFO
     assert "stream" not in configured
@@ -195,16 +198,16 @@ def test_main_logs_info_to_stderr(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_main_sets_each_channels_impedance(monkeypatch: pytest.MonkeyPatch) -> None:
     counter = fake_counter()
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--impedance", "50,1e6"]
-    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, "--impedance", "50,1e6"]
+    assert run(monkeypatch, {COUNTER: counter}, argv) == 0
     assert "INP1:IMP 50.0" in counter.written
     assert "INP2:IMP 1000000.0" in counter.written
 
 
 def test_main_takes_an_si_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     counter = fake_counter()
-    argv = ["--levels", "500m,1.5", "--counter", "counter", "--impedance", "50,1M"]
-    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    argv = ["--levels", "500m,1.5", "--counter", COUNTER, "--impedance", "50,1M"]
+    assert run(monkeypatch, {COUNTER: counter}, argv) == 0
     assert "INP1:LEV 0.5" in counter.written
     assert "INP1:IMP 50.0" in counter.written
     assert "INP2:IMP 1000000.0" in counter.written
@@ -214,8 +217,8 @@ def test_main_takes_a_negative_level_after_its_option(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     counter = fake_counter()
-    argv = ["--levels", "-1.5,-500m", "--counter", "counter", *IMPEDANCE]
-    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    argv = ["--levels", "-1.5,-500m", "--counter", COUNTER, *IMPEDANCE]
+    assert run(monkeypatch, {COUNTER: counter}, argv) == 0
     assert "INP1:LEV -1.5" in counter.written
     assert "INP2:LEV -0.5" in counter.written
 
@@ -228,17 +231,17 @@ def test_impedances_take_an_si_prefix_and_no_unit() -> None:
 
 
 def test_impedance_has_no_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    argv = ["--levels", "1.25,1.5", "--counter", "counter"]
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER]
     with pytest.raises(SystemExit):
-        run(monkeypatch, {"counter": fake_counter()}, argv)
+        run(monkeypatch, {COUNTER: fake_counter()}, argv)
 
 
 def test_main_leaves_the_timebase_without_reference(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     counter = fake_counter()
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--impedance", "50,50"]
-    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, "--impedance", "50,50"]
+    assert run(monkeypatch, {COUNTER: counter}, argv) == 0
     assert not any(w.startswith("ROSC") for w in counter.written)
     assert "timebase" not in capsys.readouterr().out
 
@@ -250,9 +253,9 @@ def test_main_sets_and_reports_the_timebase(
     reference: str,
 ) -> None:
     counter = fake_counter()
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--impedance", "50,50"]
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, "--impedance", "50,50"]
     argv += ["--reference", reference]
-    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    assert run(monkeypatch, {COUNTER: counter}, argv) == 0
     # Read back after it was set.
     read = max(i for i, w in enumerate(counter.written) if w == "ROSC:SOUR?")
     assert counter.written.index("ROSC:SOUR:AUTO OFF") < read
@@ -270,8 +273,8 @@ def test_main_prints_each_channels_settings_as_read_back(
             return f"{round(float(value) / 0.005) * 0.005:+.11E}"
         return like_a_counter(header, value)
 
-    argv = ["--levels", "1.252,1.5", "--counter", "counter", "--impedance", "50,1e6"]
-    assert run(monkeypatch, {"counter": fake_counter(rounding)}, argv) == 0
+    argv = ["--levels", "1.252,1.5", "--counter", COUNTER, "--impedance", "50,1e6"]
+    assert run(monkeypatch, {COUNTER: fake_counter(rounding)}, argv) == 0
     out = capsys.readouterr().out
     assert (
         "53230A has CH1 1.250 V, 50 ohm, positive edge, DC coupled,"
@@ -291,8 +294,8 @@ def test_main_warns_of_a_setting_the_counter_has_otherwise(
         answers = {"INP2:COUP": "AC", "INP2:LEV:AUTO": "1", "INP2:LEV": "+1.51E+00"}
         return answers.get(header) or like_a_counter(header, value)
 
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
-    assert run(monkeypatch, {"counter": fake_counter(stuck)}, argv) == 0
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, *IMPEDANCE]
+    assert run(monkeypatch, {COUNTER: fake_counter(stuck)}, argv) == 0
     assert (
         "CH2 1.510 V, 1e+06 ohm, positive edge, AC coupled" in capsys.readouterr().out
     )
@@ -312,10 +315,10 @@ def test_a_timebase_the_counter_has_otherwise_is_an_error_and_exit_1(
         answers = {"ROSC:SOUR": "INT", "ROSC:SOUR:AUTO": "1"}
         return answers.get(header) or like_a_counter(header, value)
 
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, *IMPEDANCE]
     argv += ["--reference", "external"]
     counter = fake_counter(stuck)
-    assert run(monkeypatch, {"counter": counter}, argv) == 1
+    assert run(monkeypatch, {COUNTER: counter}, argv) == 1
     (record,) = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert "ROSC:SOUR" in record.getMessage()
     assert "READ?" not in counter.written
@@ -327,8 +330,8 @@ def test_a_refused_setting_is_an_error_and_exit_1(
 ) -> None:
     counter = fake_counter()
     counter.refused.add("INP1:IMP")
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
-    assert run(monkeypatch, {"counter": counter}, argv) == 1
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, *IMPEDANCE]
+    assert run(monkeypatch, {COUNTER: counter}, argv) == 1
     assert "Undefined header" in caplog.text
 
 
@@ -338,9 +341,9 @@ def test_no_external_reference_is_an_error_and_exit_1(
     counter = fake_counter()
     # Stands in for +580, no valid external timebase.
     counter.refused.add("ROSC:EXT:CHEC")
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, *IMPEDANCE]
     argv += ["--reference", "external"]
-    assert run(monkeypatch, {"counter": counter}, argv) == 1
+    assert run(monkeypatch, {COUNTER: counter}, argv) == 1
     assert "no valid external reference" in caplog.text
 
 
@@ -348,8 +351,8 @@ def test_another_model_is_an_error_and_exit_1(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     counter = fake_counter()
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--model", "53132A"]
-    assert run(monkeypatch, {"counter": counter}, [*argv, *IMPEDANCE]) == 1
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, "--model", "53132A"]
+    assert run(monkeypatch, {COUNTER: counter}, [*argv, *IMPEDANCE]) == 1
     assert "not a 53132A" in caplog.text
     assert "*RST" not in counter.written
 
@@ -361,9 +364,9 @@ def test_a_scope_level_beyond_the_counters_range_is_an_error_before_the_counter(
     # A 12 V pulse: its midpoint is 6 V.
     scope.answers[":MEAS:vtop? CHAN2"] = "12.0"
     scope.answers[":MEAS:vbase? CHAN2"] = "0.0"
-    argv = ["--scope", "scope", "--counter", "counter", *IMPEDANCE]
+    argv = ["--scope", SCOPE, "--counter", COUNTER, *IMPEDANCE]
     # No counter to open: opening one would raise KeyError.
-    assert run(monkeypatch, {"scope": scope}, argv) == 1
+    assert run(monkeypatch, {SCOPE: scope}, argv) == 1
     assert "CH2: level 6.000 V is beyond the counter's +/-5.125 V" in caplog.text
 
 
@@ -402,8 +405,8 @@ def test_main_warns_of_another_function(
 ) -> None:
     counter = fake_counter()
     counter.answers["CONF?"] = '"FREQ +1.0E+07,(@1)"'
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
-    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, *IMPEDANCE]
+    assert run(monkeypatch, {COUNTER: counter}, argv) == 0
     assert [r.getMessage() for r in caplog.records] == [
         "53230A: function FREQ +1.0E+07,(@1)"
     ]
@@ -413,9 +416,9 @@ def test_main_reads_each_channel_from_its_scope_channel(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     counter = fake_counter()
-    argv = ["--scope", "scope", "--scope-channels", "1,3", "--counter", "counter"]
+    argv = ["--scope", SCOPE, "--scope-channels", "1,3", "--counter", COUNTER]
     argv += IMPEDANCE
-    resources = {"scope": fake_scope((1, 3)), "counter": counter}
+    resources = {SCOPE: fake_scope((1, 3)), COUNTER: counter}
     assert run(monkeypatch, resources, argv) == 0
     assert "INP1:LEV 1.285" in counter.written
     assert "INP2:LEV 1.435" in counter.written
@@ -426,11 +429,11 @@ def test_main_sets_one_channel_from_its_scope_channel(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     counter = fake_counter()
-    argv = ["--scope", "scope", "--counter", "counter", "--channel", "2"]
+    argv = ["--scope", SCOPE, "--counter", COUNTER, "--channel", "2"]
     argv += ["--scope-channels", "1,3", "--impedance", "50,1e6"]
     # Only scope channel 3 is measured.
     scope = fake_scope((4, 3))
-    assert run(monkeypatch, {"scope": scope, "counter": counter}, argv) == 0
+    assert run(monkeypatch, {SCOPE: scope, COUNTER: counter}, argv) == 0
     measured = [w for w in scope.written if w.startswith(":MEAS:") and "CHAN" in w]
     assert measured
     assert all(w.endswith(" CHAN3") for w in measured)
@@ -449,9 +452,9 @@ def test_main_sets_one_channel_at_a_given_level(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     counter = fake_counter()
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--channel", "1"]
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, "--channel", "1"]
     argv += IMPEDANCE
-    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    assert run(monkeypatch, {COUNTER: counter}, argv) == 0
     assert "INP1:LEV 1.25" in counter.written
     assert not any(w.startswith("INP2:") for w in counter.written)
 
@@ -465,9 +468,9 @@ def test_one_channel_takes_no_reference_or_readings(
     option: list[str],
 ) -> None:
     counter = fake_counter()
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--channel", "1"]
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, "--channel", "1"]
     with pytest.raises(SystemExit):
-        run(monkeypatch, {"counter": counter}, [*argv, *IMPEDANCE, *option])
+        run(monkeypatch, {COUNTER: counter}, [*argv, *IMPEDANCE, *option])
     assert f"it takes no {option[0]}" in capsys.readouterr().err
     assert counter.written == []
 
@@ -475,11 +478,11 @@ def test_one_channel_takes_no_reference_or_readings(
 def test_main_takes_three_readings_unless_told(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", *IMPEDANCE]
-    assert run(monkeypatch, {"counter": fake_counter()}, argv) == 0
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, *IMPEDANCE]
+    assert run(monkeypatch, {COUNTER: fake_counter()}, argv) == 0
     assert capsys.readouterr().out.count("TI ") == tic_setup.DEFAULT_READINGS
     argv += ["--readings", "0"]
-    assert run(monkeypatch, {"counter": fake_counter()}, argv) == 0
+    assert run(monkeypatch, {COUNTER: fake_counter()}, argv) == 0
     assert capsys.readouterr().out.count("TI ") == 0
 
 
@@ -496,8 +499,8 @@ def test_main_warns_of_an_input_whose_load_changes_after_the_scope_measured(
 ) -> None:
     counter = fake_counter()
     counter.answers["INP2:IMP?"] = "50"
-    argv = ["--scope", "scope", "--counter", "counter", "--impedance", "50,50"]
-    resources = {"scope": fake_scope(), "counter": counter}
+    argv = ["--scope", SCOPE, "--counter", COUNTER, "--impedance", "50,50"]
+    resources = {SCOPE: fake_scope(), COUNTER: counter}
     assert run(monkeypatch, resources, argv) == 0
     # Read before anything is sent that sets or resets.
     assert counter.written.index("INP1:IMP?") < counter.written.index("ABOR")
@@ -514,9 +517,9 @@ def test_main_warns_of_one_channels_load_alone(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     counter = fake_counter()
-    argv = ["--scope", "scope", "--counter", "counter", "--channel", "2"]
+    argv = ["--scope", SCOPE, "--counter", COUNTER, "--channel", "2"]
     argv += ["--scope-channels", "1,3", "--impedance", "50,50"]
-    resources = {"scope": fake_scope((4, 3)), "counter": counter}
+    resources = {SCOPE: fake_scope((4, 3)), COUNTER: counter}
     assert run(monkeypatch, resources, argv) == 0
     assert "INP1:IMP?" not in counter.written
     assert [r.getMessage() for r in caplog.records] == [LOAD_WARNING.format(c=2)]
@@ -524,7 +527,18 @@ def test_main_warns_of_one_channels_load_alone(
 
 def test_given_levels_read_no_load(monkeypatch: pytest.MonkeyPatch) -> None:
     counter = fake_counter()
-    argv = ["--levels", "1.25,1.5", "--counter", "counter", "--impedance", "50,50"]
-    assert run(monkeypatch, {"counter": counter}, argv) == 0
+    argv = ["--levels", "1.25,1.5", "--counter", COUNTER, "--impedance", "50,50"]
+    assert run(monkeypatch, {COUNTER: counter}, argv) == 0
     first = min(i for i, w in enumerate(counter.written) if w.startswith("INP"))
     assert counter.written.index("*RST") < first
+
+
+def test_the_scope_and_the_counter_are_found_by_name(
+    monkeypatch: pytest.MonkeyPatch, site_settings: Config
+) -> None:
+    scope = site_settings.resource("keysight_mso")
+    counter = site_settings.resource("keysight_53230a")
+    resources = {scope: fake_scope(), counter: fake_counter()}
+    argv = ["--scope", "mso", "--counter", "53230a", *IMPEDANCE]
+    assert run(monkeypatch, resources, argv) == 0
+    assert "INP1:LEV 1.285" in resources[counter].written

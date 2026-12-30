@@ -7,7 +7,8 @@ other exception is a fault of the program and keeps its traceback, as
 every exception does with `TRACEBACK_VARIABLE` set in the environment.
 
 An instrument's address left off the command line is the site's settings
-file's (`setting()`, ee_instruments.config).
+file's (`setting()`, ee_instruments.config).  One given may be a name
+from that file in place of a VISA resource name (`named_resource()`).
 
 An instrument whose readings depend on a calibration (or correction) file
 takes `--calibration FILE` or `--no-calibration`, and `--fixture ID`
@@ -46,6 +47,9 @@ from ee_instruments.scpi import MessageInstrument
 REPORTED = (ValueError, OSError, EOFError, RuntimeError, pyvisa.errors.Error)
 # Within REPORTED, but a fault of the program.
 UNREPORTED = (NotImplementedError, RecursionError)
+# What every VISA resource name of an instrument has, and no name in the
+# settings.
+RESOURCE_SEPARATOR = "::"
 # Set (to anything), a reported failure keeps its traceback.
 TRACEBACK_VARIABLE = "EE_INSTRUMENTS_TRACEBACK"
 # Exit statuses: a reported failure, and Ctrl-C (128 + SIGINT).
@@ -101,25 +105,37 @@ def add_resource_argument(
     whose: str = "",
     optional: bool = False,
 ) -> None:
-    """An option naming the VISA resource of an instrument, `whose` if
-    given; left out, None, and `resource()` reads it from the settings'
-    table `section`.  With no `section`, the option is required, but where
-    `optional`: then left out, None, the command does without the
-    instrument."""
+    """An option naming an instrument, `whose` if given, by its VISA
+    resource or its name in the settings (`named_resource()`).  Left out,
+    None, and `resource()` reads it from the settings' table `section`.
+    With no `section`, the option is required, but where `optional`: then
+    left out, None, the command does without the instrument."""
     owner = f"{whose}'s " if whose else ""
     default = f" (default: [{section}] {RESOURCE} in --config)" if section else ""
     parser.add_argument(
         option,
         metavar="RESOURCE",
         required=section is None and not optional,
-        help=f"{owner}VISA resource{default}",
+        help=f"{owner}VISA resource, or its name in --config{default}",
     )
 
 
+def named_resource(given: str, args: argparse.Namespace) -> str:
+    """The VISA resource name a resource option's value gives: `given` if it
+    has a RESOURCE_SEPARATOR, else that of the instrument of that name in the
+    settings file `--config` names (`Config.named_resource()`)."""
+    if RESOURCE_SEPARATOR in given:
+        return given
+    return Config.load(args.config).named_resource(given)
+
+
 def resource(given: str | None, args: argparse.Namespace, *, section: str) -> str:
-    """`given`, a resource option's value, or if that is None, the settings'
-    `resource` of the table `section`, as `setting()`."""
-    return setting(given, args, section=section, key=RESOURCE)
+    """`given`, a resource option's value, as `named_resource()`, or if that
+    is None, the settings' `resource` of the table `section`, as
+    `setting()`."""
+    if given is not None:
+        return named_resource(given, args)
+    return setting(None, args, section=section, key=RESOURCE)
 
 
 def add_host_argument(

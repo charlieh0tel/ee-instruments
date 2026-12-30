@@ -388,6 +388,7 @@ def main() -> int:
         "keys id, payload, sp, dsp, brs, edge, rise, dominant, esi (0/1); "
         "missing keys come from the options above",
     )
+    cli.add_config_argument(ap)
     cli.add_resource_argument(
         ap, "--resource", section=None, whose="the scope", optional=True
     )
@@ -402,6 +403,8 @@ def main() -> int:
         ap.error("--id must be 11 bits")
     if not (0 < args.sp < 100 and 0 < args.dsp < 100):
         ap.error("sample points must be between 0 and 100 %")
+    if args.resource:
+        args.resource = cli.named_resource(args.resource, args)
     if args.off and not args.resource:
         ap.error("--off needs --resource")
     if len(args.dip_at) != 2 or not 0 <= args.dip_at[0] < args.dip_at[1] <= 100:

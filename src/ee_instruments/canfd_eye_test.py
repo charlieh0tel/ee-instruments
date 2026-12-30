@@ -373,6 +373,7 @@ def main() -> int:
         f"(default {GLITCH_LEVEL:g})",
     )
     ap.add_argument("-o", "--outdir", default=".", help="output directory")
+    cli.add_config_argument(ap)
     cli.add_resource_argument(
         ap, "--resource", section=None, whose="the scope", optional=True
     )
@@ -441,6 +442,8 @@ def main() -> int:
         )
     if args.polarity is None:
         args.polarity = "L-H" if args.resource else "both"
+    if args.resource:
+        args.resource = cli.named_resource(args.resource, args)
     if args.resource and args.polarity == "both":
         ap.error("--resource needs --polarity L-H or H-L")
     if args.collect is not None:

@@ -289,3 +289,63 @@ def test_a_required_calibration_missing_is_refused(
     args = calibration_args(["--config", str(settings(tmp_path)), *argv])
     with pytest.raises(ConfigError, match=r"no calibration file: .*\[hp_4263b\]"):
         cli.required_calibration(None, args, section="hp_4263b")
+
+
+NAMED = f"""
+[keysight_53230a]
+resource = "{RESOURCE}"
+nicknames = ["53230a", "counter"]
+[keysight_mso]
+resource = "{GIVEN}"
+nicknames = ["counter"]
+[e5810a]
+host = "gateway.example"
+nicknames = ["gateway"]
+"""
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("keysight_53230a", RESOURCE), ("53230a", RESOURCE), ("keysight_mso", GIVEN)],
+)
+def test_a_resource_is_found_by_its_table_or_nickname(
+    tmp_path: Path, name: str, expected: str
+) -> None:
+    args = parsed(["--config", str(settings(tmp_path, NAMED)), "--analyzer", name])
+    assert cli.resource(args.analyzer, args, section="hp_8560e") == expected
+
+
+@pytest.mark.parametrize("name", ["53230A", "msox4054a", "gateway", "e5810a", ""])
+def test_a_name_of_no_resource_is_refused_with_those_there(
+    tmp_path: Path, name: str
+) -> None:
+    path = settings(tmp_path, NAMED)
+    with pytest.raises(ConfigError) as refused:
+        Config.load(path).named_resource(name)
+    assert str(refused.value) == (
+        f"no instrument named {name!r} (names: keysight_53230a, 53230a, counter,"
+        f" keysight_mso) in {path}"
+    )
+
+
+def test_a_name_of_two_instruments_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(
+        ConfigError,
+        match=r"'counter' names more than one: \[keysight_53230a\], \[keysight_mso\]",
+    ):
+        Config.load(settings(tmp_path, NAMED)).named_resource("counter")
+
+
+@pytest.mark.parametrize("nicknames", ['"53230a"', "[53230]"])
+def test_nicknames_not_a_list_of_strings_are_refused(
+    tmp_path: Path, nicknames: str
+) -> None:
+    text = f'[hp_8560e]\nresource = "{RESOURCE}"\nnicknames = {nicknames}\n'
+    with pytest.raises(ConfigError, match=r"\[hp_8560e\]: nicknames is not"):
+        Config.load(settings(tmp_path, text)).named_resource("53230a")
+
+
+def test_a_resource_given_is_used_and_the_file_not_read(tmp_path: Path) -> None:
+    path = settings(tmp_path, "not TOML")
+    args = parsed(["--config", str(path), "--analyzer", GIVEN])
+    assert cli.resource(args.analyzer, args, section="hp_8560e") == GIVEN

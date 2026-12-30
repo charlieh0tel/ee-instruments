@@ -36,13 +36,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Any SCPI instrument, by the commands every one takes."
     )
+    cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=None)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     common_cli.add_verbs(verbs)
     verb = verbs.add_parser("status", help="print the status byte and its bits set")
     verb.set_defaults(act=_status)
     args = parser.parse_args(argv)
-    with ScpiInstrument.at(args.resource) as instrument:
+    with ScpiInstrument.at(cli.named_resource(args.resource, args)) as instrument:
         args.act(instrument, args)
     return 0
 

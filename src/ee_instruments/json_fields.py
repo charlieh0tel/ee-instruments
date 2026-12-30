@@ -72,6 +72,14 @@ def rows(value: object, what: str) -> list[Any]:
     return value
 
 
+def texts(table: dict[str, Any], key: str, where: str = "") -> list[str]:
+    """`key`'s list of texts."""
+    values = rows(table[key], _name(where, key))
+    if not all(isinstance(value, str) for value in values):
+        raise ValueError(f"{_name(where, key)} is not all text: {values!r}")
+    return values
+
+
 def finite(value: object, what: str) -> float:
     """A finite number, not a boolean."""
     if isinstance(value, bool) or not isinstance(value, int | float):

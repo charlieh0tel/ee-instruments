@@ -292,8 +292,8 @@ def run(out: Path, *more: str) -> int:
     return bjt.main(
         [
             *("storage", "--part", "NTE53", "--sample", "2", "--profile", "power"),
-            *("--out", str(out), "--supply-resource", "A", "--generator", "B"),
-            *("--scope", "C", *more),
+            *("--out", str(out), "--supply-resource", "A::", "--generator", "B::"),
+            *("--scope", "C::", *more),
         ]
     )
 

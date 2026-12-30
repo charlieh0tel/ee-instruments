@@ -374,6 +374,7 @@ def main(argv: list[str] | None = None) -> int:
         " file, over SCPI, or prepare a USB drive for its front-panel update,"
         " as Keysight's utility does."
     )
+    cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=None, optional=True)
     parser.add_argument(
         "--usb",
@@ -399,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
         for path in write_usb(update, args.usb):
             print(f"wrote {path}")
         return 0
-    with Updatable.at(args.resource) as instrument:
+    with Updatable.at(cli.named_resource(args.resource, args)) as instrument:
         print(f"was: {instrument.identity()}")
         instrument.update(update, progress=print, code=args.code)
     print("restarting")
