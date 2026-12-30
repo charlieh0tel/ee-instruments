@@ -980,9 +980,6 @@ def test_a_gpib_boards_resource_is_the_82357_backends(
         "TCPIP::scope::5025::SOCKET",
         "USB0::0x0957::0x17B2::MY1::0::INSTR",
         "ASRL1::INSTR",
-        "GPIB0",
-        "counter",
-        "",
     ],
 )
 def test_any_other_resource_is_pyvisa_pys(managers: Managers, name: str) -> None:
@@ -1099,3 +1096,12 @@ def test_gateway_host_is_the_host_of_a_gateways_gpib_device(
     resource_name: str, host: str | None
 ) -> None:
     assert gateway_host(resource_name) == host
+
+
+@pytest.mark.parametrize("name", ["msox4054a", "53230a", "GPIB0", ""])
+def test_what_is_no_resource_name_is_refused_by_name(
+    managers: Managers, name: str
+) -> None:
+    with pytest.raises(ValueError, match=f"'{name}': not a VISA resource name"):
+        resource_manager(name)
+    assert not managers.made
