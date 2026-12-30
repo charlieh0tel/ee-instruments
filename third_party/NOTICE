@@ -204,6 +204,11 @@ In `hp/`.
                              1997, reprinted March 2000, as hosted by
                              archive.org (item manualsbase-id-236270).
                              SHA-256 366f615c4db1b577727decdae885e4a4811cfac039b6c91f50ac1e89d34afa65.
+  08753-90393.pdf            "8753D and 8753D Option 011 Network Analyzers
+                             Firmware Upgrade Kit Revision 6.14
+                             Installation Note", part number 08753-90393,
+                             December 1997, kit 08753-60185.
+                             SHA-256 b636bcb6f2763aaf637cd918d8473b025af052927bf6b7462d8a64367737aad5.
   08753-90406.pdf            "HP 8753D Network Analyzer Option 011
                              Service Guide", manual part number
                              08753-90406, December 1997, marked draft, as
@@ -230,6 +235,12 @@ In `hp/`.
                              211-213, 2000, as reprinted by Advanced
                              Test Equipment Rentals.
                              SHA-256 46988a5a065d2d3ae755562c84e1bb006e18fd279988092468b69573775aa5f0.
+  8753-firmware-history.pdf  "Agilent 8752/53 Firmware History", a web page
+                             of Agilent's network analyzer support, last
+                             reviewed August 26, 2002, printed January 29,
+                             2018.  8752A/B/C and 8753A/B/C/D, the 8753D to
+                             revision 5.48.
+                             SHA-256 dd535dce591184e54f4b6197d6cf7ca4fe68c541a8eebe6a0a34ad2df9d8b702.
   8753d-data-sheet.pdf       "Network Analyzers 8753D", HP catalog
                              pages: 8753D specifications, upgrade kits
                              for the 8753A/B/C/D, 85044A/B
