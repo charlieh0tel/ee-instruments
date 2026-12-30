@@ -38,6 +38,9 @@ resource = "TCPIP::gateway.example::gpib0,25::INSTR"
 [hp_8753a]
 resource = "TCPIP::gateway.example::gpib0,16::INSTR"
 
+[hp_8753d]
+resource = "TCPIP::gateway.example::gpib0,18::INSTR"
+
 [hp_e3631a]
 resource = "TCPIP::gateway.example::gpib0,5::INSTR"
 

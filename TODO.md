@@ -119,48 +119,30 @@ hardware)
 
 ## hp_8753d: the HP 8753D
 
-Planned; the analyzer is not on the bench yet.  P is the Programmer's
-Guide (08753-90256), U the User's Guide (08753-90257), S the Service Guide
-of Option 011 (08753-90406), by PDF page; F is 8753D V6.14 firmware
-analysis.  P lists every mnemonic hp_8753a sends but `PEEK` and `PEEL`,
-which are in S (275).
+`hp_8753d` is written, not tried; the analyzer is not on the bench yet. P is
+the Programmer's Guide (08753-90256), U the User's Guide (08753-90257), S
+the Service Guide of Option 011 (08753-90406), by PDF page; F is 8753D V6.14
+firmware analysis. P lists every mnemonic hp_8753a sends but `PEEK` and
+`PEEL`, which are in S (275).
 
 The analyzer to be tried is firmware 5.48, to be upgraded to 6.14
 (08753-90393), with Option 010, Option 002 to be added; there is none with
-Option 006.  Before the upgrade: the EEPROM backup to disk, `dump-eeprom`,
-and what is asked under "To find out there"; after it, the same again.  P is of July 1997 and may list
-commands 5.48 has not.
+Option 006. Before the upgrade: the EEPROM backup to disk, `dump-eeprom`,
+and what is asked under "To find out there"; after it, the same again. P is
+of July 1997 and may list commands 5.48 has not.
 
 Each a PR:
 
-1. `hp_8753d`, on `hp_8753`, a command and settings table of its own, since
-   both analyzers may be on one bus:
-   - 30 kHz to 3 GHz, 6 GHz with Option 006 (U 459), by `OUTPOPTS` (P 31),
-     so that 6 GHz needs no change here, only trying;
-     power -85 to +10 dBm (U 49), where P 62 has +20; IF bandwidth to
-     3700 Hz (P 50); 18 limit segments (P 71), not 15.
-   - `status`: `OUTPOPTS` and `OUTPSERN` (P 31).  The serial number, where
-     the firmware has it, is checked by `cal-restore`; `IDN?` answers 0
-     for it, as an 8753A's does.
-   - opening refuses another model's `IDN?` answer.
-2. `dump-eeprom`, by `PEEL`, `PEEK` and `OUTPACTI` as on the 8753A:
-   - 8192 bytes, byte n the low byte of the word at 0x500000 + 2n (F), some
-     15 minutes at the 8753A's 0.11 s a byte;
-   - first, that 5.48 has it there too: the option mask's three copies
-     (bytes 0 to 2) agree, and the serial number (bytes 3 to 12) is
-     `OUTPSERN`'s (5.34 and later); else nothing more is read.  The Service
-     Guide's option flags, 0x500172 and 0x500178 (S 120), are within it;
-   - only addresses in the table of memories are asked for: `PEEL` moves
-     one in a gap to the nearest range it takes and reads there, with no
-     error (F).  0x400000, 0x600000 and 0x700000 are I/O or not known;
-   - `POKE`, which writes, is never sent.
-   `dump-ram`: the CMOS RAM is at 0x200000, 512 KB, or 2 MB if EEPROM byte
-   0xDD is not 0 (F): 8 or 32 hours at that speed.  So a range of it, not
-   the whole, unless a faster read is found.  What changes as the firmware
-   runs is not known; the sweep is held, as on the 8753A.
-3. Kits: 3.5 mm C and D, 2.4 mm, 2.92 mm and TRL (P 52, 81).  `CALK35MM`
-   is the 85033C on an 8753D (P 81).  A calibration sequence is valid for
-   one kit (P 44), so `cal` takes only kits whose classes are known.
+1. The serial number, by `OUTPSERN` where the firmware has it, checked by
+   `cal-restore`: `IDN?` answers 0 for it.
+2. `dump-ram`: the CMOS RAM is at 0x200000, 512 KB, or 2 MB if EEPROM byte
+   0xDD is not 0 (F): 8 or 32 hours at the 8753A's 0.11 s a word.  So a
+   range of it, not the whole, unless a faster read is found.  What changes
+   as the firmware runs is not known; the sweep is held, as on the 8753A.
+3. `cal`, now a response calibration only: the load takes STANA after its
+   class (P 135), which an 8753A's sequence does not send.  A calibration
+   sequence is valid for one kit (P 44), so only for kits whose classes are
+   known.
 4. Learn strings: the model and firmware revision kept beside a state
    saved, and `restore-state` of another's refused unless `SELL` (P 73)
    selects that revision.
@@ -176,6 +158,7 @@ At the analyzer, first:
   power on;
 - its HP-IB address, not the 8753A's: both are 16 when shipped;
 - the EEPROM backup to disk (S 102), before anything else;
+- `dump-eeprom`, some 15 minutes, twice;
 - `identify`, `errors`, `status`, then `trace` and `touchstone`, uncorrected.
 
 To find out there: from which revision `OUTPOPTS` is answered; `TESS?`

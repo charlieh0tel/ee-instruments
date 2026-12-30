@@ -147,6 +147,8 @@ to check is in `docs/testing/<module>.md`.
   mnemonics, the class and the command's verbs
 - **hp_8753a** -- HP 8753A vector network analyzer, on `hp_8753`; command
   `hp_8753a`
+- **hp_8753d** -- HP 8753D vector network analyzer, on `hp_8753`; command
+  `hp_8753d`
 - **hp_e3631a** -- HP E3631A triple output power supply, by SCPI; command
   `hp_e3631a`
 - **hp_e4418b** -- HP E4418B single-channel power meter, by SCPI; command
@@ -1183,6 +1185,14 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     so two 8753As are told apart by the fixture's ID only).  No other
     verb restores one: `--calibration FILE` with another verb is refused.  `cal-save`, `dump-state`,
     `dump-eeprom` and `dump-ram` refuse a file already there
+- **hp_8753d** -- the HP 8753D, by the same verbs.  Not tried on an analyzer.
+  Its differences:
+  - 30 kHz to 3 GHz, 6 GHz if it answers that it has Option 006
+  - `status` prints its options and serial number too
+  - `cal` makes a response calibration only: calibrate from the front panel,
+    then `cal-save`
+  - `dump-eeprom` reads nothing but the serial number if that is not the
+    analyzer's; no `dump-ram`
 
 ### Transistors
 
