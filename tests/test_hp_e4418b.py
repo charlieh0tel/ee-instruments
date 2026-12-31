@@ -203,6 +203,8 @@ def test_a_zero_and_a_calibration_wait_out_of_free_run(
         (lambda m: m.set_resolution(4), "DISP:WIND1:RES 4"),
         (lambda m: m.set_channel_gain_dB(-10), "SENS1:CORR:GAIN2 -10.0"),
         (lambda m: m.set_channel_gain_on(False), "SENS1:CORR:GAIN2:STAT OFF"),
+        (lambda m: m.set_duty_cycle(0.001), "SENS1:CORR:DCYC 0.001"),
+        (lambda m: m.set_duty_cycle_on(False), "SENS1:CORR:DCYC:STAT OFF"),
         (lambda m: m.set_limits_on(LimitSet.CHANNEL, on=True), "SENS1:LIM:STAT ON"),
         (lambda m: m.set_limits_on(LimitSet.WINDOW, on=False), "CALC1:LIM:STAT OFF"),
         (
@@ -236,6 +238,8 @@ def test_a_setting_is_sent_and_its_errors_read_with_no_opc(
         lambda m: m.set_averaging(1025),
         lambda m: m.set_resolution(5),
         lambda m: m.set_channel_gain_dB(-100.1),
+        lambda m: m.set_duty_cycle(0.0009),
+        lambda m: m.set_duty_cycle(100),
         lambda m: m.set_limits(LimitSet.CHANNEL, lower=-150.1, upper=0),
         lambda m: m.set_limits(LimitSet.CHANNEL, lower=0, upper=230.1),
         lambda m: m.set_limits(LimitSet.CHANNEL, lower=float("nan"), upper=0),
@@ -249,6 +253,16 @@ def test_a_value_out_of_range_is_refused_before_sending(
     with pytest.raises(ValueError, match="not from"):
         act(meter)
     assert resource.written == []
+
+
+def test_a_duty_cycle_set_is_on_and_a_correction_until_turned_off() -> None:
+    meter = opened(FakeE4418B())
+    meter.set_duty_cycle(10)
+    assert (meter.duty_cycle(), meter.duty_cycle_on()) == (10, True)
+    assert meter.corrections().duty_cycle_percent == 10
+    meter.set_duty_cycle_on(False)
+    assert (meter.duty_cycle(), meter.duty_cycle_on()) == (10, False)
+    assert meter.corrections().described() == []
 
 
 def test_the_channel_limits_are_in_dbm_whatever_the_window_shows() -> None:
@@ -422,6 +436,8 @@ def run(monkeypatch: pytest.MonkeyPatch, resource: FakeE4418B, *argv: str) -> No
         (["preset"], "SYST:PRES"),
         (["channel-gain", "-10"], "SENS1:CORR:GAIN2 -10.0"),
         (["channel-gain-use", "off"], "SENS1:CORR:GAIN2:STAT OFF"),
+        (["duty-cycle", "10"], "SENS1:CORR:DCYC 10.0"),
+        (["duty-cycle-use", "off"], "SENS1:CORR:DCYC:STAT OFF"),
         (["limits", "channel", "-30", "-10"], "SENS1:LIM:LOW -30.0"),
         (["limits", "window", "-30", "-10"], "CALC1:LIM:UPP -10.0"),
         (["limits-use", "channel", "on"], "SENS1:LIM:STAT ON"),
@@ -461,6 +477,7 @@ def test_cli_status_prints_the_flags_and_the_settings(
         "sensor table: none selected",
         "offset table: none selected",
         "channel gain: 0 dB, off",
+        "duty cycle: 1%, off",
         "corrects its readings: no",
         "channel limits: -90 to 90 dBm, off, 0 failures, auto-clear on",
         "window limits: -90 to 90 dBm, off, 0 failures, auto-clear on",

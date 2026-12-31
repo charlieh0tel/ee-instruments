@@ -130,7 +130,12 @@ back to 0 at each reading triggered and each time free run is turned on,
 unless `set_limits_auto_clear()` turns that off: do so before counting over
 several readings of `triggered_dBm()`.
 
-Not here: setting the display offset or the duty cycle, relative readings,
+For a pulsed signal the meter divides the average power it reads by a duty
+cycle, 0.001 to 99.999% (1-58): `set_duty_cycle()`, 10 for 10%, which raises
+a reading by 10 dB.  Setting it turns it on (9-20).  With an E-series sensor
+the meter queues -310 for it (9-22), raised as `ScpiError`.
+
+Not here: setting the display offset, relative readings,
 clearing the limits' count once (CLE:AUTO ONCE), the recorder and TTL
 outputs, saved states, and the E-series sensors' ranges and 200 readings a
 second.
@@ -206,6 +211,8 @@ AVERAGING_RANGE = (1, 1024)
 RESOLUTION_RANGE = (1, 4)
 # The channel offset (9-27).
 CHANNEL_GAIN_RANGE_DB = (-100.0, 100.0)
+# The duty cycle (9-21).
+DUTY_CYCLE_RANGE_PERCENT = (0.001, 99.999)
 # The channel limits (9-46).
 CHANNEL_LIMIT_RANGE_DBM = (-150.0, 230.0)
 
@@ -876,6 +883,24 @@ class HPE4418B(PresetInstrument):
     def channel_gain_on(self) -> bool:
         return self.get(CHANNEL_GAIN_ON)
 
+    # The duty cycle.
+
+    def set_duty_cycle(self, percent: float) -> None:
+        """What each reading is divided by, for the power of a rectangular
+        pulse.  Setting it turns it on."""
+        check_range("duty cycle", percent, DUTY_CYCLE_RANGE_PERCENT, unit="%")
+        self.set(DUTY_CYCLE.command(percent))
+
+    def duty_cycle(self) -> float:
+        return self.get(DUTY_CYCLE)
+
+    def set_duty_cycle_on(self, on: bool) -> None:
+        """Whether the meter divides readings by the duty cycle."""
+        self.set(DUTY_CYCLE_ON.command(on))
+
+    def duty_cycle_on(self) -> bool:
+        return self.get(DUTY_CYCLE_ON)
+
     # The limits.
 
     def window_unit(self) -> WindowUnit:
@@ -1115,6 +1140,7 @@ def _status(meter: HPE4418B, args: argparse.Namespace) -> None:
     print(
         f"channel gain: {meter.channel_gain_dB():g} dB, {_on(meter.channel_gain_on())}"
     )
+    print(f"duty cycle: {meter.duty_cycle():g}%, {_on(meter.duty_cycle_on())}")
     print(
         f"corrects its readings: {'; '.join(meter.corrections().described()) or 'no'}"
     )
@@ -1478,6 +1504,14 @@ def _channel_gain_use(meter: HPE4418B, args: argparse.Namespace) -> None:
     meter.set_channel_gain_on(ON_OFF[args.state])
 
 
+def _duty_cycle(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.set_duty_cycle(args.percent)
+
+
+def _duty_cycle_use(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.set_duty_cycle_on(ON_OFF[args.state])
+
+
 def _limits(meter: HPE4418B, args: argparse.Namespace) -> None:
     meter.set_limits(LimitSet(args.which), lower=args.lower, upper=args.upper)
 
@@ -1752,6 +1786,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("state", choices=ON_OFF)
     verb.set_defaults(act=_channel_gain_use)
+    verb = verbs.add_parser(
+        "duty-cycle",
+        help="divide each reading by a duty cycle, for the power of a rectangular"
+        " pulse",
+    )
+    verb.add_argument(
+        "percent",
+        type=float,
+        metavar="PERCENT",
+        help="0.001 to 99.999; setting it turns it on",
+    )
+    verb.set_defaults(act=_duty_cycle)
+    verb = verbs.add_parser(
+        "duty-cycle-use",
+        help="have the meter divide by the duty cycle, or not; measure_power,"
+        " cal_rf_sensor and the flatness measurement refuse it on",
+    )
+    verb.add_argument("state", choices=ON_OFF)
+    verb.set_defaults(act=_duty_cycle_use)
     verb = _add_limits_verb(
         verbs,
         "limits",

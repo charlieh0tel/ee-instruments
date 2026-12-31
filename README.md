@@ -1332,8 +1332,10 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   `table-save`, `table-restore` and `table-rename` take it too.
   `channel-gain DB` adds one number to each reading at every frequency, -100
   to 100 dB, 10 for a 10 dB pad, and turns itself on; `channel-gain-use
-  on|off`. measure_power, cal_rf_sensor and the flatness measurement refuse a
-  meter with either on.
+  on|off`. `duty-cycle PERCENT`, 0.001 to 99.999, divides each reading by
+  it, for the power of a rectangular pulse, and turns itself on;
+  `duty-cycle-use on|off`. measure_power, cal_rf_sensor and the flatness
+  measurement refuse a meter with any of these on.
   Limits: `limits channel|window LOWER UPPER`, the channel's in dBm, the
   window's in the unit it shows; `limits-use channel|window on|off`, one set
   at a time; `status` prints the count of readings outside, which each
