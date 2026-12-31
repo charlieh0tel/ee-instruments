@@ -223,16 +223,10 @@ def trace(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
         args.file.write_text(text, encoding="ascii")
 
 
-def add_verbs(
-    verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
-    model: type[SpectrumAnalyzer],
-) -> dict[str, argparse.ArgumentParser]:
-    """The core verbs, each with its `act` default and, for `sweep` and
-    `marker`, its `check_analyzer`; `--detector` takes the detectors of
-    `model`.  Their parsers by verb, for a command that adds to one or
-    gives it another `act`."""
-    added = {}
-    verb = verbs.add_parser("sweep", help="set a sweep, take it, print its peak")
+def add_sweep_arguments(
+    verb: argparse.ArgumentParser, model: type[SpectrumAnalyzer]
+) -> None:
+    """The arguments `sweep_of()` reads, and `--timeout`."""
     for name in ("center", "span", "start", "stop"):
         verb.add_argument(f"--{name}", type=si_number, metavar="HZ")
     verb.add_argument(
@@ -257,6 +251,19 @@ def add_verbs(
         metavar="S",
         help="default: the sweep time and 10 s",
     )
+
+
+def add_verbs(
+    verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
+    model: type[SpectrumAnalyzer],
+) -> dict[str, argparse.ArgumentParser]:
+    """The core verbs, each with its `act` default and, for `sweep` and
+    `marker`, its `check_analyzer`; `--detector` takes the detectors of
+    `model`.  Their parsers by verb, for a command that adds to one or
+    gives it another `act`."""
+    added = {}
+    verb = verbs.add_parser("sweep", help="set a sweep, take it, print its peak")
+    add_sweep_arguments(verb, model)
     verb.set_defaults(act=sweep, check_analyzer=check_sweep)
     added["sweep"] = verb
     verb = verbs.add_parser("peak", help="print the highest point of the trace")
