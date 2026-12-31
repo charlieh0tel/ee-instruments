@@ -1,8 +1,9 @@
 version: 2
 
 updates:
-# The actions here are referenced by major-version tag, so what Dependabot
-# brings is the next major when one ships, grouped into one weekly PR.
+# Most actions here are referenced by major-version tag, so what Dependabot
+# brings is the next major when one ships, grouped into one weekly PR; one
+# pinned to a commit, its tag in a comment, it moves to a newer tag's.
 #
 # Actions only: advisories for the locked dependencies come from Dependabot
 # alerts and security updates, and version bumps alone are noise.

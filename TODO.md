@@ -59,7 +59,6 @@ hardware)
 
 ### 5. Documents and the repository
 
-- `ci.yml` calls a reusable workflow at a tag.
 - `rf_sensor.RF_SENSORS` and `hp_8560e.CAL_BACKUPS` are relative to the
   checkout: wrong from a wheel.
 
