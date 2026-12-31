@@ -48,7 +48,13 @@ bring it back is the change to the spectrum analyzer and into the mode again
 `read_result()` reads the numbers the screen shows (`:READ:ADEMod?`), or their
 averages (`:READ:ADEMod:AVG?`): the carrier's power, the modulation's rate,
 the FM deviation or the AM depth, the SINAD, and the carrier's offset from the
-center, its sign as the analyzer gives it.  It starts no measurement.
+center.  It starts no measurement.
+
+**The offset's sign is not to be relied on**: on an SSA3021X Plus it was
+reversed at times, and changed with the settings, the signal the same.  The
+size was right, so `modulation-measure` prints that alone.  Which way the
+carrier is off shows by the center moved by a known amount: the size shrinks
+if it was moved toward the carrier.
 
 # Filters
 
@@ -239,7 +245,8 @@ class DemodulationState:
 
 @dataclass(frozen=True, kw_only=True)
 class ModulationResult:
-    """What a measurement found."""
+    """What a measurement found.  The sign of `carrier_offset_hz` is
+    unreliable: the analyzer reverses it at some settings."""
 
     modulation: Modulation
     carrier_power_dBm: float
@@ -248,7 +255,8 @@ class ModulationResult:
     # The FM deviation, Hz, or the AM depth, percent.
     amount: float
     sinad_dB: float
-    # The carrier's from the center, its sign as the analyzer gives it.
+    # The carrier's from the center, as the analyzer gives it: the size is
+    # right, the sign unreliable.
     carrier_offset_hz: float
 
 
@@ -478,7 +486,8 @@ def _measure(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
     print(f"rate: {result.rate_hz:g} Hz")
     print(f"{amount}: {result.amount:g} {unit}")
     print(f"SINAD: {result.sinad_dB:g} dB")
-    print(f"carrier offset: {result.carrier_offset_hz:g} Hz")
+    # The analyzer's sign is unreliable.
+    print(f"carrier offset: +/-{abs(result.carrier_offset_hz):g} Hz")
 
 
 def _marker(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
@@ -522,7 +531,9 @@ def add_verbs(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> N
         " center.  The SINAD hides distortion with a low-pass under about three"
         " times the rate, which takes away the harmonics.  At the defaults, 1.2 MHz"
         " and 200 kHz, too little time is captured for a rate of 1 kHz:"
-        " --ifbw 60k --low-pass 3k.",
+        " --ifbw 60k --low-pass 3k.  The offset is printed without its sign,"
+        " which the analyzer reverses at some settings: to tell the direction, move"
+        " --center by a known amount and see whether the offset grows or shrinks.",
     )
     verb.add_argument("modulation", choices=MODULATIONS)
     verb.add_argument(
