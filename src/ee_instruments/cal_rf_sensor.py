@@ -23,7 +23,7 @@ Before anything is sent, every level is checked against the sensor's range
 (one outside it is an error), and what the generator cannot make is listed
 and left out: a frequency outside its range, a level outside it or between
 its steps, and, at that frequency only, a level above the one specified
-there (`SignalGenerator.max_power_dBm()`).  From one level to the next the
+there (`CwSource.max_power_dBm()`).  From one level to the next the
 frequency is set first, at the lower level, so that the generator is never
 set above the level specified at the frequency it is at.
 
@@ -83,7 +83,7 @@ from ee_instruments.rf_sensor import (
     reference_warning,
     toml_text,
 )
-from ee_instruments.signal_generator import SignalGenerator
+from ee_instruments.signal_generator import CwSource
 from ee_instruments.units import HZ_PER_MHZ, SI_EPILOG, arguments, numbers, si_numbers
 
 # At a level this much or less above the sensor's minimum the meter is zeroed
@@ -154,7 +154,7 @@ def _asked(
     return Asked(sorted(set(levels)), sorted(set(frequencies)))
 
 
-def _plan(asked: Asked, siggen: SignalGenerator) -> list[Step]:
+def _plan(asked: Asked, siggen: CwSource) -> list[Step]:
     """The steps of a run on `siggen`, one for each level it makes, rising,
     at the frequencies in its range it is specified for that level at
     (`check_power_at()`), the rest named on stdout.  Nothing is sent.
@@ -350,7 +350,7 @@ class _Driven:
     """A generator set through its driver, each step at one level, rising
     from step to step."""
 
-    def __init__(self, siggen: SignalGenerator) -> None:
+    def __init__(self, siggen: CwSource) -> None:
         """`siggen` preset, its output off."""
         self._siggen = siggen
         self._on = False
@@ -378,7 +378,7 @@ class _Driven:
 
 
 @contextmanager
-def _driven(siggen: SignalGenerator) -> Iterator[_Driven]:
+def _driven(siggen: CwSource) -> Iterator[_Driven]:
     """The generator opened and preset, its output off; off again after,
     whatever is raised within."""
     with siggen:
