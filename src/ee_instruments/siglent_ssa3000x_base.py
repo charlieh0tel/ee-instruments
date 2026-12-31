@@ -51,7 +51,8 @@ give, though the user manual has the mode under the front panel's Mode key
 answer that is none of the five raises ValueError with the answer.
 
 A mode that is an option (`MODE_OPTIONS`) is refused with `NoOption` unless
-`:SYSTem:OPTions?` (p. 21) lists it.
+`:SYSTem:OPTions?` (p. 21) lists it.  The modulation analyzer is taken for
+analog modulation, `AM`: with digital modulation alone, `DM`, it is refused.
 """
 
 import logging
@@ -252,6 +253,8 @@ class AnalyzerMode(StrEnum):
 # option's name (data sheet, p. 18).
 MODE_OPTIONS = {
     AnalyzerMode.EMI: ("EMI", "EMI Measurement Mode, SSA3000XP-EMI"),
+    # The code an SSA3021X Plus answered, not in the guide.
+    AnalyzerMode.MODULATION: ("AM", "Analog Modulation, SSA3000XP-AMA"),
 }
 
 # Each amplitude unit the analyzer names.

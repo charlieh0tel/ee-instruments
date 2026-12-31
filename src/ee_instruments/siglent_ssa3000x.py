@@ -5,7 +5,7 @@
     siglent_ssa3000x ... errors
     siglent_ssa3000x ... status
     siglent_ssa3000x ... preset
-    siglent_ssa3000x ... mode [spectrum|emi]
+    siglent_ssa3000x ... mode [spectrum|modulation|emi]
     siglent_ssa3000x ... preamp on|off
     siglent_ssa3000x ... sweep|peak|marker|trace ...
     siglent_ssa3000x ... tracking-generator|power-offset ...
@@ -22,6 +22,8 @@
     siglent_ssa3000x ... emi-scan|emi-trace|emi-status ...
     siglent_ssa3000x ... emi-limit-line|emi-limit-test ...
     siglent_ssa3000x ... emi-meters|emi-meter|emi-read-meters ...
+    siglent_ssa3000x ... modulation-measure|modulation-marker ...
+    siglent_ssa3000x ... modulation-status
     siglent_ssa3000x ... measure-phase-noise|plot-phase-noise ...
     siglent_ssa3000x ... measure-floor|measure-danl|plot-danl ...
 
@@ -53,7 +55,8 @@ measurement's, so `open()` raises `WrongMode`, and with it every verb but
 does.  Set the sweep again after `mode spectrum`: what was set before the
 change is not kept (ee_instruments.siglent_ssa3000x_base, "Modes").  The
 `emi-` verbs are of the EMI measurement mode, and refused in any other
-(ee_instruments.siglent_ssa3000x_emi).
+(ee_instruments.siglent_ssa3000x_emi), and the `modulation-` verbs of the
+modulation analyzer (ee_instruments.siglent_ssa3000x_modulation).
 
 # Errors and waiting
 
@@ -285,7 +288,7 @@ panel.
 - No command reads the screen: `:MMEMory:STORe` (p. 22) saves a picture
   in the analyzer's own memory, and nothing fetches it.  So no screenshot.
 
-Left out: modulation analysis, an option (data
+Left out: digital modulation analysis, an option (data
 sheet DS0703P_E04H, p. 18), the real-time mode, the SSA3000X-R's (guide,
 chapter 8), and the vector network analyzer and distance to fault, which
 that data sheet does not list for the SSA3000X Plus.  The SSA3000X-R and
@@ -310,6 +313,7 @@ from ee_instruments import (
     common_cli,
     noise_cli,
     siglent_ssa3000x_emi,
+    siglent_ssa3000x_modulation,
     spectrum_analyzer_cli,
 )
 from ee_instruments.idn import parse_idn
@@ -1321,7 +1325,10 @@ def _preamp(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
 
 
 # mode's choices.
-MODES = {member_name(mode): mode for mode in (AnalyzerMode.SPECTRUM, AnalyzerMode.EMI)}
+MODES = {
+    member_name(mode): mode
+    for mode in (AnalyzerMode.SPECTRUM, AnalyzerMode.MODULATION, AnalyzerMode.EMI)
+}
 
 
 def _mode(analyzer: SiglentAnalyzer, args: argparse.Namespace) -> None:
@@ -1720,6 +1727,7 @@ def main(argv: list[str] | None = None) -> int:
     _add_limits(verbs)
     _add_measurements(verbs)
     siglent_ssa3000x_emi.add_verbs(verbs)
+    siglent_ssa3000x_modulation.add_verbs(verbs)
     noise_cli.add_verbs(verbs, NOISE)
     args = parser.parse_args(arguments(argv))
     # A verb that needs no analyzer opens none.

@@ -30,9 +30,9 @@ hardware)
   of the write is under "Not tried" in docs/testing/hp_8560e.md.
 - hp_34970a: scanning, scaling, alarms and monitoring; closing and opening
   relays; the 34907A's digital ports, totalizer and DACs.
-- siglent_ssa3000x: modulation analysis, analog and digital, each an option
-  (SSA3000XP-AMA and -DMA) that the SSA3021X Plus on the bench has.  The
-  real-time mode is the SSA3000X-R's.
+- siglent_ssa3000x: digital modulation analysis, an option (SSA3000XP-DMA)
+  that the SSA3021X Plus on the bench has.  The real-time mode is the
+  SSA3000X-R's.
 - ci: when the `audit-ignores` job fails, pillow has a fixed release:
   `uv lock --upgrade-package pillow`, then drop `--ignore-vuln
   GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.

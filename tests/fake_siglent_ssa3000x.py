@@ -452,6 +452,30 @@ class FakeEmiSSA(FakeSSA):
         return super()._answer(query)
 
 
+# What the modulation analyzer's settings answer after a preset, AM selected
+# (user manual, table 8-6, p. 150; guide, chapter 7).
+MODULATION_PRESET = {
+    ":INSTrument?": "MA",
+    ":ADEMod:STYLe?": "AM",
+    ":FREQuency:CENTer?": "100000000",
+    ":FREQuency:SPAN?": "13080830",
+    ":BWIDth?": "100000",
+    ":AVERage?": "0",
+    ":AVERage:COUNt?": "10",
+    ":TRACe1:MARKer1:X?": "0",
+    ":TRACe1:MARKer1:Y?": "49.5",
+    ":TRACe2:MARKer1:X?": "0",
+    ":TRACe2:MARKer1:Y?": "-10.5",
+}
+
+
+def modulation_analyzer() -> FakeSSA:
+    """An SSA3000X Plus in the modulation analyzer mode."""
+    resource = FakeSSA()
+    resource.answers.update(MODULATION_PRESET)
+    return resource
+
+
 def analyzer(idn: str = IDN) -> tuple[SiglentSSA3000X, FakeSSA]:
     """An analyzer opened, and its resource, what opening wrote dropped."""
     resource = FakeSSA(idn)

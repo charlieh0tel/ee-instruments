@@ -144,15 +144,18 @@ def test_the_mode_there_already_is_not_sent(monkeypatch: pytest.MonkeyPatch) -> 
     assert SET_EMI not in resource.written
 
 
-@pytest.mark.parametrize("listed", ["Meas,,,REFL,,,,,,,", "", "Meas,EMIX"])
+@pytest.mark.parametrize("listed", ["Meas,,,REFL,,,,,,,", "", "Meas,EMIX,DM"])
+@pytest.mark.parametrize(
+    ("mode", "option"), [("emi", "SSA3000XP-EMI"), ("modulation", "SSA3000XP-AMA")]
+)
 def test_a_mode_without_its_option_is_refused_by_name(
-    monkeypatch: pytest.MonkeyPatch, listed: str
+    monkeypatch: pytest.MonkeyPatch, mode: str, option: str, listed: str
 ) -> None:
     resource = FakeSSA()
     resource.answers[":SYSTem:OPTions?"] = listed
-    with pytest.raises(NoOption, match="SSA3000XP-EMI"):
-        cli(monkeypatch, resource, "mode", "emi")
-    assert SET_EMI not in resource.written
+    with pytest.raises(NoOption, match=option):
+        cli(monkeypatch, resource, "mode", mode)
+    assert resource.answers[":INSTrument?"] == "SA"
 
 
 def test_a_mode_refused_or_not_reached_is_an_error(

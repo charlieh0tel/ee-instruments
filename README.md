@@ -253,6 +253,9 @@ to check is in `docs/testing/<module>.md`.
 - **siglent_ssa3000x_emi** -- an SSA3000X Plus's EMI measurement mode, an
   option: CISPR scans, limits and meters; the `emi-` verbs of
   `siglent_ssa3000x`
+- **siglent_ssa3000x_modulation** -- an SSA3000X Plus's analog modulation
+  analysis, an option: AM and FM; the `modulation-` verbs of
+  `siglent_ssa3000x`
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators, and `CwSource`, its frequency, level and output alone
 - **signal_generator_cli** -- the signal generators' core verbs, `set`,
@@ -1184,15 +1187,17 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     the meter arm at each frequency, over no file, and opens nothing;
     passes not at the same frequencies are refused:
     `uv run hp_8560e reduce-splitter meter_arm.csv analyzer_arm.csv splitter.csv`
-- **siglent_ssa3000x** -- a Siglent SSA3000X Plus, its spectrum analyzer and
-  EMI measurement modes, on its LAN port (`TCPIP::<host>::INSTR`, or
+- **siglent_ssa3000x** -- a Siglent SSA3000X Plus, its spectrum
+  analyzer, EMI measurement and modulation analyzer modes, on its LAN port (`TCPIP::<host>::INSTR`, or
   `TCPIP::<host>::5025::SOCKET`).  The limits are those of the model
   `*IDN?` names (data sheet), the widest model's before it is opened.
-  - `mode` prints the analyzer's mode, and `mode spectrum|emi` changes it;
+  - `mode` prints the analyzer's mode, and `mode spectrum|modulation|emi`
+    changes it;
     no other verb does.  A verb of one mode is refused in another, before
     it sets or reads anything; `identify`, `errors`, `query`, `send`,
     `clear`, `reset`, `preset` and `mode` are for any.  `mode emi` needs the
-    option EMI.  What was set in a mode is not kept when it is left: set the
+    option EMI and `mode modulation` the option AM, which is not tried on an
+    analyzer.  What was set in a mode is not kept when it is left: set the
     sweep again.  Each change takes a second more than the analyzer's answer,
     as two with no pause between crash it.  Example:
     `uv run siglent_ssa3000x mode`
@@ -1267,6 +1272,13 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     `--points-per-rbw 3` narrows the step.
     Example: `uv run siglent_ssa3000x emi-scan --band C --detector peak
     --detector quasi-peak`
+  - analog modulation, after `mode modulation`, not tried on an analyzer:
+    `modulation-measure am|fm --center HZ` takes a measurement, or averages
+    `--average N`, and prints the settings.  The depth or the deviation, the
+    rate and the distortion are on the screen alone: no command reads them,
+    nor sets the IFBW and EqLPF filters.  `modulation-marker X [--trace N]`
+    prints a trace at an X, and `modulation-status` the settings.  Example:
+    `uv run siglent_ssa3000x modulation-measure fm --center 100M`
   - no screenshot: the guide has no command that reads the screen
 
 ### Network analyzer

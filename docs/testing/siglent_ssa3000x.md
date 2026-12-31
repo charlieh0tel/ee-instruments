@@ -208,6 +208,24 @@ Each command after `uv run siglent_ssa3000x`.
 2. `mode emi`, `emi-limit-line 1 on --level 60`, `emi-meters 100M`, `emi-meter
    1 on --limit-line 1`: the meter's limit on the screen is 60 dBuV.
 
+Analog modulation, likewise.  A signal generator at 100 MHz, -10 dBm, is at
+the input; the tracking generator has no modulation, and serves for step 2
+alone, to show a carrier with none.
+
+1. `preset`, then `mode modulation`: the screen changes; `mode`: `modulation`.
+   `modulation-status`: every line.
+2. The generator with AM, 50 % at 1 kHz: `modulation-measure am --center
+   100M`.  It returns, and the screen holds a depth near 50 % and a rate near
+   1 kHz.
+3. The depth at 20 % and the same again: the screen follows.
+4. FM, 10 kHz deviation at 1 kHz: `modulation-measure fm --center 100M
+   --average 10`: the screen shows 10 kHz, and that it is an average of 10.
+5. `modulation-marker 1m` and `modulation-marker 2m`: marker 1 is on trace A,
+   and X and Y are what the screen shows; note the units.  Then `--trace 2`,
+   with an X within the spectrum.
+6. `sweep --center 100M --span 1M`: refused, naming the mode.  `mode
+   spectrum`, and the same: a peak at 100 MHz.
+
 ## Not tried
 
 - `emi-meter --limit-line`.
@@ -245,6 +263,18 @@ For the EMI measurement mode:
   command for it in this mode.
 - That the reference level is held to the attenuation less 20 dB, and 40
   with the preamplifier on, as in the spectrum analyzer.
+
+For analog modulation:
+
+- That `:INSTrument MA` with `:ADEMod:STYLe` leaves digital modulation, the
+  mode's own after a preset (user manual, table 8-6).
+- What `:ADEMod:STYLe?` answers with digital modulation or PM selected, which
+  `modulation-status` would fail on.
+- What `:READ:DDEMod?` answers with AM or FM selected, by the `query` verb:
+  the guide gives its answer for digital modulation alone.
+- That bit 0 of `*ESR?` after `*OPC` is set when a measurement is done.
+- That each single sweep adds one to the average, and does not start it anew.
+- What the X of a marker is in.
 
 For the limit lines:
 
