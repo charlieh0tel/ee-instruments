@@ -395,6 +395,14 @@ def test_a_sweep_not_done_in_time_raises_and_clears_the_device() -> None:
     spectrum.take_sweep(timeout_s=1.0)
 
 
+def test_open_failing_at_the_error_list_closes_the_resource() -> None:
+    resource = Fake8560E()
+    resource.persistent = ["not a code"]
+    with pytest.raises(ValueError, match="not a code"):
+        HP8560E(FakeManager(resource), RESOURCE).open()
+    assert resource.closed
+
+
 def test_peak_searches_then_reads_the_marker() -> None:
     spectrum, resource = analyzer()
     resource.answers.update({"MKF?": "300010000", "MKA?": "-10.17", "AUNITS?": "DBM"})

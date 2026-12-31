@@ -41,7 +41,7 @@ hardware)
   short form in dmm and scpi.
 - `units.arguments()` joins a negative number to a flag before it
   (90-110); no command has one today.
-- `except BaseException` at `hp_8560e.py:1143`, 1368, 1832.
+- `except BaseException` at `hp_8560e.py:1368`, 1832.
 - `scpi.FLOAT` parses with `float`: nan, inf and `1_0` pass (304).
 
 ### 5. Documents and the repository
