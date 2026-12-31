@@ -726,16 +726,21 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         """One time interval in seconds, as `reading()`."""
         return self.reading(timeout_s=timeout_s)
 
+    def read_query(self) -> str:
+        """The query that takes one reading of the function selected."""
+        return "READ?"
+
     def reading(self, *, timeout_s: float | None = None) -> float | None:
-        """One reading, in the function's units, by READ?; None for no
+        """One reading, in the function's units, by read_query(); None for no
         measurement in time.  `timeout_s` is the resource's for it, None as
         it is (TIMEOUT_S, or the one configure() set).
 
         It does not check for a lost external reference."""
+        query = self.read_query()
         started = time.monotonic()
         try:
             with self._timeout(timeout_s):
-                value = float(self.query("READ?"))
+                value = float(self.query(query))
         except TimeoutError:
             self.recover()
             # A gateway can stay busy well past the timeout; the time

@@ -214,7 +214,8 @@ def test_read_ti_waits_the_timeout_given_then_restores_it(
     answer = resource._answer
 
     def recording(query: str) -> str:
-        timeouts.append(resource.timeout)
+        if query == "READ?":
+            timeouts.append(resource.timeout)
         return answer(query)
 
     resource._answer = recording  # type: ignore[method-assign]
@@ -1204,3 +1205,22 @@ def test_the_command_s_status_prints_the_gate_time(
         "function: PER 1",
         "gate time: 0.5 s",
     ]
+
+
+@pytest.mark.parametrize(
+    ("function", "query"),
+    [
+        ("FREQ", "READ:FREQ?"),
+        ("PER 1", "READ:PER?"),
+        ("FREQ:RAT 1,2", "READ?"),
+        ("TINT", "READ?"),
+    ],
+)
+def test_the_53132a_is_asked_for_a_frequency_or_a_period_by_name(
+    function: str, query: str
+) -> None:
+    instrument, resource = counter(HP53132A)
+    resource.answers[":FUNC?"] = f'"{function}"'
+    resource.answers[query] = "+1.00000000380E-007"
+    assert instrument.reading() == 1.0000000038e-07
+    assert [w for w in resource.written if w.startswith("READ")] == [query]
