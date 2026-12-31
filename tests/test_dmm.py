@@ -195,6 +195,18 @@ def test_a_reading() -> None:
     assert dmm.read_value() == pytest.approx(1.23456)
 
 
+@pytest.mark.parametrize(
+    "answer", ["+9.90000000E+37", "-9.90000000E+37", "+9.91000000E+37"]
+)
+def test_an_overload_is_none(answer: str) -> None:
+    dmm, resource = meter()
+    resource.answers[":READ?"] = answer
+    assert dmm.read_value() is None
+    resource.answers[":READ?"] = resource.answers[":FETC?"] = f"+1.0E+00,{answer}"
+    assert dmm.read_values() == [1.0, None]
+    assert dmm.fetch_values() == [1.0, None]
+
+
 def test_triggering_by_default() -> None:
     dmm, resource = meter()
     dmm.configure_trigger()
@@ -696,6 +708,26 @@ def test_hp_34401a_statistics() -> None:
     )
     assert dmm.statistics() == Statistics(
         minimum=-1e-3, maximum=2e-3, mean=5e-4, count=109846
+    )
+
+
+@pytest.mark.parametrize(
+    ("minimum", "maximum"), [(-1e-3, None), (None, 2e-3), (None, None)]
+)
+def test_hp_34401a_statistics_with_an_overload_have_no_mean(
+    minimum: float | None, maximum: float | None
+) -> None:
+    dmm, resource = opened(HP34401A)
+    resource.answers.update(
+        {
+            ":CALC:AVER:MIN?": "-9.9E+37" if minimum is None else repr(minimum),
+            ":CALC:AVER:MAX?": "+9.9E+37" if maximum is None else repr(maximum),
+            ":CALC:AVER:AVER?": "+9.90000000E+36",
+            ":CALC:AVER:COUN?": "+1.00000000E+01",
+        }
+    )
+    assert dmm.statistics() == Statistics(
+        minimum=minimum, maximum=maximum, mean=None, count=10
     )
 
 

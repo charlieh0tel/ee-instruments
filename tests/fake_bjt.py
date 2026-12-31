@@ -235,7 +235,7 @@ class FakeMeter(HP34401A):
     def initiate(self) -> None:
         self.started = self.circuit.now
 
-    def fetch_values(self, *, timeout_s: float | None = None) -> list[float]:
+    def fetch_values(self, *, timeout_s: float | None = None) -> list[float | None]:
         """The current through the last pulse, which was 5 readings, with
         a ripple of one part in a thousand."""
         idle, pulsed = (self.circuit.ib(pulsed=each) for each in (False, True))

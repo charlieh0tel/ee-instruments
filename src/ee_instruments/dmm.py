@@ -11,6 +11,9 @@ A reading is waited for as long as the caller says (`timeout_s`), the
 class's `TIMEOUT_S` by default.  One that does not come raises `TimeoutError`,
 after `recover()`: the measurement is ended by a device clear and a late
 answer dropped.
+
+An overload is None: a meter answers it as 9.9E37 (34401-90004, "Overload";
+34460-90901; 2015-900-01).
 """
 
 import logging
@@ -27,6 +30,7 @@ from ee_instruments.scpi import (
     Parameter,
     ScpiInstrument,
     keyword,
+    reading,
     readings,
     same_keyword,
 )
@@ -302,17 +306,17 @@ class Dmm(ScpiInstrument):
         does)."""
         self.write("*TRG")
 
-    def fetch_values(self, *, timeout_s: float | None = None) -> list[float]:
+    def fetch_values(self, *, timeout_s: float | None = None) -> list[float | None]:
         """The readings initiate() took, once all are in; of several
         triggers, a meter may keep the last one's only (the Keithley 2015
-        does).  `timeout_s` and TimeoutError are as read_values() has
-        them."""
-        return readings(self._measured(":FETC?", timeout_s))
+        does).  None for an overload; `timeout_s` and TimeoutError are as
+        read_values() has them."""
+        return self._values(":FETC?", timeout_s)
 
-    def read_values(self, *, timeout_s: float | None = None) -> list[float]:
-        """Initiate and return every reading: the trigger count times the
-        sample count.  Not for TriggerSource.BUS: use initiate(), trigger()
-        and fetch_values().
+    def read_values(self, *, timeout_s: float | None = None) -> list[float | None]:
+        """Initiate and return every reading, None for an overload: the
+        trigger count times the sample count.  Not for TriggerSource.BUS:
+        use initiate(), trigger() and fetch_values().
 
         `timeout_s` is how long to wait for the answer, None for the
         class's TIMEOUT_S: give one that covers the measurement (the
@@ -320,12 +324,16 @@ class Dmm(ScpiInstrument):
         the trigger delays).  Raises TimeoutError if the answer does not
         come in time, after recover(), so a late answer is not taken for
         the next query's."""
-        return readings(self._measured(":READ?", timeout_s))
+        return self._values(":READ?", timeout_s)
 
-    def read_value(self, *, timeout_s: float | None = None) -> float:
-        """One reading, in the function's units; `timeout_s` and
-        TimeoutError are as read_values() has them."""
-        return float(self._measured(":READ?", timeout_s))
+    def read_value(self, *, timeout_s: float | None = None) -> float | None:
+        """One reading, in the function's units, None for an overload;
+        `timeout_s` and TimeoutError are as read_values() has them."""
+        return reading(float(self._measured(":READ?", timeout_s)))
+
+    def _values(self, query: str, timeout_s: float | None) -> list[float | None]:
+        """_measured()'s readings, None for an overload."""
+        return [reading(value) for value in readings(self._measured(query, timeout_s))]
 
     def _measured(self, query: str, timeout_s: float | None) -> str:
         """A measurement query's answer, waited for `timeout_s` (None: the

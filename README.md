@@ -681,7 +681,7 @@ A multimeter's command has these verbs (multimeter_cli):
 | Verb | Options |
 |---|---|
 | `configure FUNCTION` | FUNCTION `dc_volts`, `ac_volts`, `dc_current`, `ac_current`, `resistance`, `four_wire_resistance`, `frequency` or `period`; `--range R` (in the function's units; default auto range); `--nplc N` (integration time, power-line cycles); `--aperture S` (frequency's and period's gate time).  NPLC and aperture left out stay as the meter has them |
-| `read` | `--count N` (default 1); `--timeout S` (for all the readings; default the model's).  Sets the triggering, immediate, one trigger of N readings at the meter's automatic delay, then prints each reading on a line, in the function's units |
+| `read` | `--count N` (default 1); `--timeout S` (for all the readings; default the model's).  Sets the triggering, immediate, one trigger of N readings at the meter's automatic delay, then prints each reading on a line, in the function's units, `none` for an overload |
 | `status` | none: the function, its range and auto range, its NPLC (where it has one) or aperture (frequency, period), autozero, the input terminals and the triggering, read back |
 
 A setting the function or the model lacks (an NPLC or aperture it does
@@ -693,8 +693,9 @@ anything is sent.
   `uv run hp_34401a configure dc_volts --nplc 10`, then
   `uv run hp_34401a read --count 10`.  Its own: `statistics on` starts
   the minimum, maximum, mean and count of the readings (the min-max math,
-  cleared), `statistics off` stops them, `statistics` prints them, and
-  refuses when they are off.  `high-impedance on` makes DC volts' input
+  cleared), `statistics off` stops them, `statistics` prints them,
+  `none` for what an overload among them spoils, and refuses when they are
+  off.  `high-impedance on` makes DC volts' input
   above 10 Gohm on the 100 mV, 1 V and 10 V ranges (refused, DC volts'
   range read first, at a fixed range above 10 V), `off` 10 Mohm on every
   range.  `status` also prints both settings

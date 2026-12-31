@@ -24,7 +24,8 @@ The command has the multimeters' verbs (multimeter_cli) and its own:
 `statistics on` turns the min-max math function on, which clears it, and
 `off` turns the math off.  With neither, it prints the minimum, maximum,
 mean and count of the readings since it was turned on, and refuses if it
-is off.  The meter turns it off at a change of function.  `status` also
+is off.  With an overload among them the maximum (or minimum) and the mean
+are `none`.  The meter turns it off at a change of function.  `status` also
 prints whether it is on.
 
 `high-impedance on` makes DC volts' input resistance above 10 Gohm on the
@@ -47,7 +48,7 @@ from typing import ClassVar
 from ee_instruments import cli, common_cli, multimeter_cli
 from ee_instruments.dmm import SAMPLE_COUNT, TRIGGER_COUNT, Dmm, Function
 from ee_instruments.idn import parse_idn
-from ee_instruments.scpi import BOOL, Parameter, PresetInstrument, same_keyword
+from ee_instruments.scpi import BOOL, Parameter, PresetInstrument, reading, same_keyword
 from ee_instruments.units import SI_EPILOG, arguments
 
 # Its table in the site's settings (ee_instruments.config).
@@ -72,11 +73,13 @@ MIN_MAX = "AVERage"
 
 @dataclass(frozen=True)
 class Statistics:
-    """The readings since start_statistics(), in the function's units."""
+    """The readings since start_statistics(), in the function's units.  An
+    overload among them is None as the minimum or maximum, and then so is
+    the mean."""
 
-    minimum: float
-    maximum: float
-    mean: float
+    minimum: float | None
+    maximum: float | None
+    mean: float | None
     count: int
 
 
@@ -174,10 +177,14 @@ class HP34401A(Dmm, PresetInstrument):
         return self.get(MATH) and same_keyword(MIN_MAX, self.query(f"{MATH_FUNCTION}?"))
 
     def statistics(self) -> Statistics:
+        minimum, maximum, mean = (
+            reading(float(self.query(f":CALC:AVER:{node}?")))
+            for node in ("MIN", "MAX", "AVER")
+        )
         return Statistics(
-            minimum=float(self.query(":CALC:AVER:MIN?")),
-            maximum=float(self.query(":CALC:AVER:MAX?")),
-            mean=float(self.query(":CALC:AVER:AVER?")),
+            minimum=minimum,
+            maximum=maximum,
+            mean=None if minimum is None or maximum is None else mean,
             # In scientific form on a 34461A: +1.09846000E+05.
             count=int(float(self.query(":CALC:AVER:COUN?"))),
         )
@@ -204,9 +211,9 @@ def _statistics(meter: HP34401A, args: argparse.Namespace) -> None:
     if not meter.statistics_on():
         raise ValueError("statistics are off: `statistics on` starts them")
     statistics = meter.statistics()
-    print(f"minimum: {statistics.minimum!r}")
-    print(f"maximum: {statistics.maximum!r}")
-    print(f"mean: {statistics.mean!r}")
+    print(f"minimum: {multimeter_cli.shown(statistics.minimum)}")
+    print(f"maximum: {multimeter_cli.shown(statistics.maximum)}")
+    print(f"mean: {multimeter_cli.shown(statistics.mean)}")
     print(f"count: {statistics.count}")
 
 

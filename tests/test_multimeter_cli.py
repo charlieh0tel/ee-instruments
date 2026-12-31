@@ -81,6 +81,11 @@ def test_read_count_takes_that_many_readings(
     assert capsys.readouterr().out.splitlines() == ["1.0", "2.0", "3.0"]
 
 
+def test_read_prints_none_for_an_overload(capsys: pytest.CaptureFixture[str]) -> None:
+    run("read", "--count", "2", answers={":READ?": "+1.0E+00,+9.90000000E+37"})
+    assert capsys.readouterr().out.splitlines() == ["1.0", "none"]
+
+
 def test_read_passes_the_timeout() -> None:
     with pytest.raises(ValueError, match="Timeout 0.0 s"):
         run("read", "--timeout", "0", answers={":READ?": "+1.0E+00"})
