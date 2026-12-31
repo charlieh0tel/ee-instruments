@@ -92,7 +92,7 @@ def test_a_measurement_is_set_and_its_third_new_result_printed(
         "rate: 999.8 Hz",
         "depth: 50.2 %",
         "SINAD: 41.503 dB",
-        "carrier offset: -38.6 Hz",
+        "carrier offset: +/-38.6 Hz",
     ]
 
 

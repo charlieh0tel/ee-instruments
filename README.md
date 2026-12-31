@@ -1273,10 +1273,12 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     `--points-per-rbw 3` narrows the step.
     Example: `uv run siglent_ssa3000x emi-scan --band C --detector peak
     --detector quasi-peak`
-  - analog modulation, after `mode modulation`, the measuring verb not tried on
-    an analyzer: `modulation-measure am|fm --center HZ` waits for the third
-    new result after its settings, or averages `--average N`, and prints the carrier's power, the rate, the
-    depth or the deviation, the SINAD and the carrier's offset.  `--ifbw HZ`
+  - analog modulation, after `mode modulation`: `modulation-measure am|fm
+    --center HZ` waits for the third new result after its settings, or
+    averages `--average N`, and prints the carrier's power, the rate, the
+    depth or the deviation, the SINAD and the carrier's offset.  The offset is
+    without its sign, which the analyzer reverses at some settings: move
+    `--center` a known amount and see whether it grows or shrinks.  `--ifbw HZ`
     and `--low-pass off|HZ`, the IFBW over 6, 20, 60, 200, 600 or 2000, set
     the filters: the defaults, 1.2 MHz and 200 kHz, are too wide for a rate
     of 1 kHz, and with a low-pass under about three times the rate the SINAD
@@ -1288,7 +1290,7 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     --low-pass 3k`
   - `grab [FILE]` writes a screenshot, a PNG, in any mode.  Its command is
     not in the programming guide; it is in the V6.3R16 firmware's command
-    table, and tried in the spectrum and modulation modes
+    table, and tried in each of the three modes
 
 ### Network analyzer
 
