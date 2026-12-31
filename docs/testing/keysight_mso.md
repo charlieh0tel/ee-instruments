@@ -37,6 +37,10 @@ tools with the waveform generator's frames.
 ## Not tried
 
 - The verbs `reset` and `preset`.
+- `save-mask` and `restore-mask`: that a mask saved loads again and saves
+  the same.  Not known: whether one saved during a CAN FD eye test has a
+  `TSEQ` line, and in what form; `load_mask()` leaves out one that starts
+  its line.  Read the file before it is loaded.
 - `wgen_arb()` with the levels in that order, and the waveform
   generator's range of levels.
 - The CAN FD eye test against real traffic.

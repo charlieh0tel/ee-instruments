@@ -1507,6 +1507,7 @@ def cli(
         FakeSetups(block),
     )
     resource.answers[":MTESt:ENABle?"] = "0"
+    resource.answers[":MTESt:TITLe?"] = '"a mask"'
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
@@ -1595,6 +1596,67 @@ def test_load_mask_leaves_the_sequence_line_out(
     # Sent inside the mask, the line wedged the scope.
     assert block == b"setup\n:CHAN3:DISP ON\n:RUN\n"
     assert not any("TSEQ" in command for command in resource.written)
+
+
+@pytest.mark.parametrize(
+    "line", [":MTES:TSEQ:CAN:FD 2E+6", ":MTESt:TSEQ:CAN:FD 2000000", ":mtes:tseq 1"]
+)
+def test_load_mask_leaves_out_any_form_of_the_sequence_line(
+    monkeypatch: pytest.MonkeyPatch, line: str
+) -> None:
+    scope, _ = opened()
+    blocks = FakeSetups()
+    monkeypatch.setattr(scope, "message_based", lambda: blocks)
+    scope.load_mask(f"setup\n{line}\n:RUN\n")
+    assert blocks.written == [(":MTESt:DATA ", b"setup\n:RUN\n")]
+
+
+def test_cli_saves_and_restores_a_mask(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mask = b"MASK_FILE_548XX\n\nsetup\n:CHAN2:DISP ON\n"
+    file = tmp_path / "eye.msk"
+    cli(monkeypatch, "save-mask", str(file), block=mask)
+    assert file.read_bytes() == mask
+    resource, blocks = cli(monkeypatch, "restore-mask", str(file))
+    assert blocks.written == [(":MTESt:DATA ", mask)]
+    # The mask test off before, and the error queue checked after.
+    assert ":MTESt:ENABle?" in resource.written
+    assert resource.written[-2:] == ["*OPC?", "SYST:ERR?"]
+
+
+def test_cli_save_mask_writes_over_no_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "eye.msk"
+    file.write_bytes(b"kept")
+    with pytest.raises(FileExistsError):
+        cli(monkeypatch, "save-mask", str(file), block=b"new")
+    assert file.read_bytes() == b"kept"
+
+
+@pytest.mark.parametrize(
+    ("options", "channel"), [([], b"1"), (["--channel", "3"], b"3")]
+)
+def test_cli_restore_mask_fills_in_the_channel(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    options: list[str],
+    channel: bytes,
+) -> None:
+    file = tmp_path / "eye.msk"
+    file.write_bytes(b":CHAN%d:DISP ON\r\n")
+    _, blocks = cli(monkeypatch, "restore-mask", str(file), *options)
+    assert blocks.written == [(":MTESt:DATA ", b":CHAN" + channel + b":DISP ON\n")]
+
+
+def test_cli_restore_mask_refuses_a_channel_the_file_has_no_place_for(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "eye.msk"
+    file.write_bytes(b":CHAN2:DISP ON\n")
+    with pytest.raises(ValueError, match="has no %d"):
+        cli(monkeypatch, "restore-mask", str(file), "--channel", "3")
 
 
 def test_load_setup_raises_on_a_queued_error(monkeypatch: pytest.MonkeyPatch) -> None:
