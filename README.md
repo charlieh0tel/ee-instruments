@@ -117,6 +117,9 @@ to check is in `docs/testing/<module>.md`.
   command `hp_33120a`
 - **hp_34401a** -- HP 34401A and Keysight 34461A multimeters, by SCPI;
   command `hp_34401a`
+- **hp_34970a** -- HP 34970A data acquisition / switch unit, by SCPI: its
+  modules, scan state and relay cycle counts, read only; command
+  `hp_34970a`
 - **hp_8560e** -- HP 8560E spectrum analyzer, by its own commands; command
   `hp_8560e`
 - **hp_8560e_flatness** -- the 8560E's flatness table in its configuration
@@ -606,6 +609,14 @@ command's own.
   `--timeout S`:
   `uv run analog_discovery_3 acquire --rate 1M --samples 1000 --trigger 1 --level 1`.
   `set` and `output` drive the wavegen ([below](#function-generators))
+- **hp_34970a** -- an HP 34970A: `identify`, `errors`, `query`, `send`,
+  `status` (the modules, the internal DMM, the scan, the readings and
+  alarms held, the calibration's count, message and security) and `cycles
+  [RELAY...]` (the relays' cycle counts, by default all):
+  `uv run hp_34970a cycles 101 199`.  Read only; opening it sends no
+  device clear and no `*CLS`, so a scan goes on and queued alarms stay.
+  No `clear`, `reset` or `preset`: they erase the alarm queue or the
+  readings.  Never `query "CAL?"`: it performs a calibration
 - **labjack_t7** -- a LabJack T7 or T7-Pro by Modbus TCP, by `--host HOST`,
   `--serial N` (found by UDP broadcast) or both (the serial number
   checked); with neither, the settings' `[labjack_t7] host` and `serial`,

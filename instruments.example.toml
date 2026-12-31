@@ -11,6 +11,9 @@ resource = "TCPIP::gateway.example::gpib0,10::INSTR"
 [hp_34401a]
 resource = "TCPIP::dmm.example::INSTR"
 
+[hp_34970a]
+resource = "TCPIP::gateway.example::gpib0,9::INSTR"
+
 [hp_4263b]
 resource = "TCPIP::gateway.example::gpib0,17::INSTR"
 # The correction file cal-restore and measure restore, relative to this

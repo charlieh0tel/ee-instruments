@@ -53,7 +53,8 @@ RESOURCE_METAVAR = "RESOURCE"
 # The verbs every instrument's command has, but where an exception below
 # says otherwise.
 UNIVERSAL_VERBS = frozenset({*common_cli.VERBS, "status"})
-# The commands of the instruments that take `*RST`.
+# The commands of the instruments that take `*RST`, but the 34970A's: there
+# it erases the readings, and `*CLS` the alarms.
 RESETTABLE = frozenset(
     {
         "hp_33120a",
