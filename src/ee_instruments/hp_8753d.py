@@ -11,11 +11,15 @@ Testing.
   8753A has the same address when shipped, 16 (P 28).
 - `options()` is OUTPOPTS and `serial_number()` OUTPSERN (P 31), each the
   answer as it comes, its blanks and quotes stripped; the guide gives the
-  form of neither.  `IDN?` answers 0 for the serial number (P 31).  OUTPSERN
-  is of firmware 5.34 and later (third_party/hp/8753-firmware-history.pdf);
-  5.48 refuses OUTPOPTS as a syntax error, and `options()` is then None.  It
-  is sent only by `options()` and for a frequency above 3 GHz, which is
-  refused unless the answer has Option 006.
+  form of neither.  Each is None where the firmware refuses the command as a
+  syntax error: OUTPSERN is of 5.34 and later
+  (third_party/hp/8753-firmware-history.pdf), and 5.48 has no OUTPOPTS, which
+  is sent only by `options()` and for a frequency above 3 GHz, refused unless
+  the answer has Option 006.
+- `IDN?` answers 0 for the serial number (P 31).  `identity_with_serial()`
+  has OUTPSERN's in its place, where the firmware has it: what `cal-save`
+  writes and `cal-restore` compares, so that another 8753D's calibration is
+  refused.
 - `calibrate()` makes a response calibration only.  For the others the
   guide's examples send STANA after CLASS11C for the load (P 135), which
   an 8753A's sequence does not, so a kit's is refused (`GUIDED_KITS` is
@@ -121,22 +125,31 @@ class HP8753D(HP8753):
                 raise ValueError(f"{self.resource_name}: {identity!r}: not an {MODEL}")
         return self
 
-    def _text(self, command: str) -> str:
-        return self.query(command).strip().strip('"').strip()
-
-    def options(self) -> str | None:
-        """The options installed, as OUTPOPTS answers; None if the firmware
-        refuses it, which takes the read's timeout.  The errors it queues
-        are then read, and any queued before."""
+    def _text(self, command: str) -> str | None:
+        """What a command outputs, its blanks and quotes stripped; None if the
+        firmware refuses it, which takes the read's timeout.  The errors it
+        queues are then read, and any queued before."""
         try:
-            return self._text(OUTPUT_OPTIONS)
+            return self.query(command).strip().strip('"').strip()
         except TimeoutError:
             if not any(SYNTAX_ERROR in error for error in self.errors()):
                 raise
             return None
 
-    def serial_number(self) -> str:
+    def options(self) -> str | None:
+        """The options installed, as OUTPOPTS answers; None as _text()."""
+        return self._text(OUTPUT_OPTIONS)
+
+    def serial_number(self) -> str | None:
+        """As OUTPSERN answers; None as _text()."""
         return self._text(OUTPUT_SERIAL)
+
+    def identity_with_serial(self) -> str:
+        """IDN?'s answer, the serial number OUTPSERN's; IDN?'s, 0, where the
+        firmware gives none."""
+        identity = parse_idn(self.identity())
+        serial = self.serial_number() or identity.serial
+        return ",".join(identity._replace(serial=serial))
 
     def frequency_range_hz(self, *, highest_hz: float) -> tuple[float, float]:
         """To 6 GHz with Option 006.  The options are asked for only when
@@ -154,12 +167,21 @@ def _status(vna: HP8753D, args: argparse.Namespace) -> None:
         print(f"options: not known, the firmware has no {OUTPUT_OPTIONS}")
     else:
         print(f"options: {options or 'none'}")
-    print(f"serial number: {vna.serial_number()}")
+    serial = vna.serial_number()
+    if serial is None:
+        print(f"serial number: not known, the firmware has no {OUTPUT_SERIAL}")
+    else:
+        print(f"serial number: {serial}")
 
 
 def _dump_eeprom(vna: HP8753D, args: argparse.Namespace) -> None:
     """The EEPROM, if the serial number is where V6.14 has it."""
     serial = vna.serial_number()
+    if serial is None:
+        raise SystemExit(
+            f"dump-eeprom: the firmware has no {OUTPUT_SERIAL}, by which the EEPROM"
+            " is known; nothing read"
+        )
     words = range(EEPROM_SERIAL.start, EEPROM_SERIAL.stop)
     found = vna.read_memory(EEPROM, words=words)
     if not serial or found != serial.encode("ascii"):
