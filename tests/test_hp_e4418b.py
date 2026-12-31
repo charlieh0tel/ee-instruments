@@ -13,8 +13,11 @@ from ee_instruments.hp_e4418b import (
     HPE4418B,
     ZERO_COMMAND,
     InvalidReading,
+    Limits,
+    LimitSet,
     Status,
     Versions,
+    WindowUnit,
 )
 from ee_instruments.power_meter import Corrections, NoReading
 from ee_instruments.scpi import ScpiError
@@ -200,6 +203,13 @@ def test_a_zero_and_a_calibration_wait_out_of_free_run(
         (lambda m: m.set_resolution(4), "DISP:WIND1:RES 4"),
         (lambda m: m.set_channel_gain_dB(-10), "SENS1:CORR:GAIN2 -10.0"),
         (lambda m: m.set_channel_gain_on(False), "SENS1:CORR:GAIN2:STAT OFF"),
+        (lambda m: m.set_limits_on(LimitSet.CHANNEL, on=True), "SENS1:LIM:STAT ON"),
+        (lambda m: m.set_limits_on(LimitSet.WINDOW, on=False), "CALC1:LIM:STAT OFF"),
+        (
+            lambda m: m.set_limits_auto_clear(LimitSet.CHANNEL, on=False),
+            "SENS1:LIM:CLE:AUTO OFF",
+        ),
+        (lambda m: m.clear_limit_failures(LimitSet.WINDOW), "CALC1:LIM:CLE:IMM"),
         (lambda m: m.preset(), "SYST:PRES"),
     ],
 )
@@ -226,6 +236,9 @@ def test_a_setting_is_sent_and_its_errors_read_with_no_opc(
         lambda m: m.set_averaging(1025),
         lambda m: m.set_resolution(5),
         lambda m: m.set_channel_gain_dB(-100.1),
+        lambda m: m.set_limits(LimitSet.CHANNEL, lower=-150.1, upper=0),
+        lambda m: m.set_limits(LimitSet.CHANNEL, lower=0, upper=230.1),
+        lambda m: m.set_limits(LimitSet.CHANNEL, lower=float("nan"), upper=0),
     ],
 )
 def test_a_value_out_of_range_is_refused_before_sending(
@@ -236,6 +249,74 @@ def test_a_value_out_of_range_is_refused_before_sending(
     with pytest.raises(ValueError, match="not from"):
         act(meter)
     assert resource.written == []
+
+
+def test_the_channel_limits_are_in_dbm_whatever_the_window_shows() -> None:
+    resource = FakeE4418B()
+    resource.answers["UNIT1:POW?"] = "W"
+    meter = opened(resource)
+    meter.set_limits(LimitSet.CHANNEL, lower=-150, upper=230)
+    assert resource.written == ["SENS1:LIM:LOW -150.0", "SENS1:LIM:UPP 230.0", ERRORS]
+    assert meter.limits(LimitSet.CHANNEL) == Limits(
+        lower=-150,
+        upper=230,
+        unit=WindowUnit.DBM,
+        on=False,
+        auto_clear=True,
+        failures=0,
+    )
+
+
+@pytest.mark.parametrize(
+    ("unit", "relative", "shown", "taken", "refused"),
+    [
+        ("DBM", "0", WindowUnit.DBM, (-150, 230), (-150.1, 0)),
+        ("W", "0", WindowUnit.W, (1e-18, 1e20), (0, 1)),
+        ("DBM", "1", WindowUnit.DB, (-180, 200), (0, 200.1)),
+        ("W", "1", WindowUnit.PERCENT, (1e-16, 9.999e20), (-1, 1)),
+    ],
+)
+def test_the_window_limits_are_in_the_window_s_unit(
+    unit: str,
+    relative: str,
+    shown: WindowUnit,
+    taken: tuple[float, float],
+    refused: tuple[float, float],
+) -> None:
+    resource = FakeE4418B()
+    resource.answers |= {"UNIT1:POW?": unit, "CALC1:REL:STAT?": relative}
+    meter = opened(resource)
+    lower, upper = taken
+    meter.set_limits(LimitSet.WINDOW, lower=lower, upper=upper)
+    assert resource.written[2:] == [
+        f"CALC1:LIM:LOW {float(lower)}",
+        f"CALC1:LIM:UPP {float(upper)}",
+        ERRORS,
+    ]
+    limits = meter.limits(LimitSet.WINDOW)
+    assert (limits.lower, limits.upper, limits.unit) == (lower, upper, shown)
+    resource.written.clear()
+    lower, upper = refused
+    with pytest.raises(ValueError, match="window limit"):
+        meter.set_limits(LimitSet.WINDOW, lower=lower, upper=upper)
+    assert all(message.endswith("?") for message in resource.written)
+
+
+def test_a_lower_limit_above_the_upper_is_refused_and_an_equal_one_taken() -> None:
+    resource = FakeE4418B()
+    meter = opened(resource)
+    with pytest.raises(ValueError, match="above the upper"):
+        meter.set_limits(LimitSet.CHANNEL, lower=1, upper=0)
+    assert resource.written == []
+    meter.set_limits(LimitSet.CHANNEL, lower=0, upper=0)
+
+
+def test_the_limit_failures_are_counted_by_set() -> None:
+    resource = FakeE4418B()
+    resource.answers["SENS1:LIM:FCO?"] = "+2"
+    meter = opened(resource)
+    assert meter.limit_failures(LimitSet.CHANNEL) == 2
+    assert meter.limit_failures(LimitSet.WINDOW) == 0
 
 
 def test_averaging_is_auto_a_count_or_off() -> None:
@@ -341,6 +422,11 @@ def run(monkeypatch: pytest.MonkeyPatch, resource: FakeE4418B, *argv: str) -> No
         (["preset"], "SYST:PRES"),
         (["channel-gain", "-10"], "SENS1:CORR:GAIN2 -10.0"),
         (["channel-gain-use", "off"], "SENS1:CORR:GAIN2:STAT OFF"),
+        (["limits", "channel", "-30", "-10"], "SENS1:LIM:LOW -30.0"),
+        (["limits", "window", "-30", "-10"], "CALC1:LIM:UPP -10.0"),
+        (["limits-use", "channel", "on"], "SENS1:LIM:STAT ON"),
+        (["limits-auto-clear", "window", "off"], "CALC1:LIM:CLE:AUTO OFF"),
+        (["limits-clear", "channel"], "SENS1:LIM:CLE:IMM"),
     ],
 )
 def test_a_verb_sends_its_command(
@@ -376,6 +462,8 @@ def test_cli_status_prints_the_flags_and_the_settings(
         "offset table: none selected",
         "channel gain: 0 dB, off",
         "corrects its readings: no",
+        "channel limits: -90 to 90 dBm, off, 0 failures, auto-clear on",
+        "window limits: -90 to 90 dBm, off, 0 failures, auto-clear on",
         "averaging: auto",
         "resolution: 3",
         "POWER REF: off",

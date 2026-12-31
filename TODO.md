@@ -40,7 +40,7 @@ hardware)
   overwrites its calibration memory.  Undecided.  What is known of the
   write is under "Not tried" in docs/testing/hp_8560e.md.
 - HP 34970A.
-- hp_e4418b: the channel and window limits, and the duty cycle.
+- hp_e4418b: the duty cycle.
 - cal_rf_sensor: the tracking generators of the 8560E and the SSA3000X
   Plus as sources.  The 8560E's level is specified to +/-3.25 dB
   (08560-90171, p. 80), the SMB100A's to 0.5 dB up to 3 GHz.
