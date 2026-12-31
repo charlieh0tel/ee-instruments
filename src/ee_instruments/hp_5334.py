@@ -262,7 +262,7 @@ class Channel:
     level_v: float = 0.0
     slope: Slope = Slope.POSITIVE
     coupling: Coupling = Coupling.DC
-    impedance_ohm: float = 1e6
+    impedance_ohm: float = HIGH_IMPEDANCE_OHM
     attenuation: Attenuation = Attenuation.X1
 
 

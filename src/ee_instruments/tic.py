@@ -75,7 +75,7 @@ LEVEL_DECIMALS = 3
 TIME_INTERVAL = "TINT"
 # The highest level magnitude, at x1 attenuation, on both models.
 MAX_LEVEL_V = 5.125
-# The input impedances both models have.
+# The input impedances the counters have.
 FIFTY_OHM = 50.0
 HIGH_IMPEDANCE_OHM = 1e6
 IMPEDANCES_OHM = (FIFTY_OHM, HIGH_IMPEDANCE_OHM)

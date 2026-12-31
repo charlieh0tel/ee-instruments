@@ -29,7 +29,7 @@ hardware)
 - `SystemExit` with a message bypasses `cli.run()`: no command prefix,
   and Ctrl-C in `hp_8753a cal` exits 1, not 130 (`hp_8753a.py:2497`,
   2564, 2584, 2782-2874; `hpgl.py:502`).
-- The impedance constants in tic and tiny_gtc; a range check and `CHANNELS` in
+- A range check and `CHANNELS` in
   keysight_mso, units and canfd; `shown()` twice in labjack_t7; the
   short form in dmm and scpi.
 - `units.arguments()` joins a negative number to a flag before it

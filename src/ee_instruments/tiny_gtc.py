@@ -48,6 +48,7 @@ from ee_instruments.scpi import (
     reading,
     readings,
 )
+from ee_instruments.tic import IMPEDANCES_OHM
 from ee_instruments.units import SI_EPILOG, arguments, si_number
 
 logger = logging.getLogger(__name__)
@@ -153,11 +154,6 @@ class LockState(StrEnum):
     LOCKED = "LOCK"
 
 
-# Input impedances, ohms: anything but 50 sets 1 Mohm.
-FIFTY_OHM = 50.0
-HIGH_IMPEDANCE_OHM = 1e6
-IMPEDANCES_OHM = (FIFTY_OHM, HIGH_IMPEDANCE_OHM)
-
 LOCK = Parameter(header="tbas:conf:lock", codec=keyword(Lock))
 LOCK_STATE = Parameter(header="tbas:stat", codec=keyword(LockState))
 OUTLIER_FILTER = Parameter(header="calc:outl", codec=BOOL)
@@ -201,7 +197,8 @@ def _usb_log(c: int) -> Parameter[bool]:
 
 @dataclass(frozen=True, kw_only=True)
 class Input:
-    """An input's settings, as `set_input()` sends them."""
+    """An input's settings, as `set_input()` sends them.  The counter takes
+    any impedance but 50 ohm for 1 Mohm."""
 
     impedance_ohm: float
     level_v: float
