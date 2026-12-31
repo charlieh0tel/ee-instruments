@@ -374,6 +374,23 @@ def test_start_canfd_eye_raises_on_a_refused_rate() -> None:
         scope.start_canfd_eye(1.0)
 
 
+def test_mask_counts_reads_the_failed_before_the_tested() -> None:
+    scope, resource = opened()
+    resource.answers.update(
+        {
+            ":MTESt:COUNt:WAVeforms?": "1200",
+            ":MTESt:COUNt:FWAVeforms?": "3",
+            ":MTESt:COUNt:TIME?": "+1.5E+00",
+        }
+    )
+    assert scope.mask_counts() == (1200, 3, 1.5)
+    assert resource.written == [
+        ":MTESt:COUNt:FWAVeforms?",
+        ":MTESt:COUNt:WAVeforms?",
+        ":MTESt:COUNt:TIME?",
+    ]
+
+
 @pytest.mark.parametrize(
     ("reset", "command", "match"),
     [

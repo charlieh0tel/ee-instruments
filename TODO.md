@@ -19,9 +19,6 @@ hardware)
 
 ### 3. Measurement validity: wrong or lost data, with no sign
 
-- keysight_mso `mask_counts()`: the mask counters are three queries of a
-  running test.
-
 ### 4. Command line
 
 - `SystemExit` with a message bypasses `cli.run()`: no command prefix,
