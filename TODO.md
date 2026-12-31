@@ -35,7 +35,6 @@ hardware)
   a number.
 - hp_436a: `zero_meter()` (233-242) tests the mantissa only.  Needs
   hardware.
-- tiny_gtc: the flush stops at 0.5 s of quiet (310-315).
 
 ### 4. Command line
 
@@ -196,7 +195,8 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
   same level sent again changes nothing.
 - hp_53132a and keysight_53230a commands: `status`, `read --timeout`;
-  tiny_gtc `read --timeout`, which asks neither gate nor count.
+  tiny_gtc `read --gate 10 --timeout 2`, which fails only once the late
+  reading has come, and a `read` after it in step.
 - rs_smb100a: read its level limit over frequency and set
   `POWER_RANGE_DBM` from it; it refused +6 dBm where the driver allows
   14.

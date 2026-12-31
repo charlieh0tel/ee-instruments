@@ -144,7 +144,7 @@ def test_readings_wait_for_every_gate_then_restore_the_timeout() -> None:
     assert resource.timeout == saved
 
 
-def test_readings_wait_a_timeout_given_without_asking_the_gate() -> None:
+def test_readings_wait_a_timeout_given() -> None:
     counter, resource = gtc()
     resource.answers["read1?"] = "1"
     timeouts: list[float] = []
@@ -157,8 +157,8 @@ def test_readings_wait_a_timeout_given_without_asking_the_gate() -> None:
     resource._answer = recording  # type: ignore[method-assign]
     sent = len(resource.written)
     counter.readings(1, timeout_s=2.5)
-    assert timeouts == [2.5 * MS_PER_S]
-    assert resource.written[sent:] == ["read1?"]
+    assert timeouts[-1] == 2.5 * MS_PER_S
+    assert resource.written[sent:] == ["inp1:gate?", "samp1:coun?", "read1?"]
 
 
 def test_readings_not_in_time_drop_the_late_answer() -> None:
@@ -182,6 +182,38 @@ def test_readings_not_in_time_drop_the_late_answer() -> None:
     assert not resource.output
     resource.answers["read1?"] = "2.0e7"
     assert counter.readings(1) == [2e7]
+
+
+def test_readings_wait_for_an_answer_later_than_the_flush() -> None:
+    """A gate of 10 s and a timeout of 2: the answer comes only to a read
+    that waits the gate out."""
+    counter, resource = gtc()
+    resource.answers["inp1:gate?"] = "10"
+    resource.silent.add("read1?")
+    read = resource.read
+    saved = resource.timeout
+
+    def slow() -> str:
+        if "read1?" in resource.silent and resource.timeout > 20 * MS_PER_S:
+            resource.silent.discard("read1?")
+            resource.output.append(NO_READING)
+        return read()
+
+    resource.read = slow  # type: ignore[method-assign]
+    with pytest.raises(TimeoutError, match="read1"):
+        counter.readings(1, timeout_s=2.0)
+    assert resource.timeout == saved
+    assert not resource.output
+    resource.answers["read1?"] = "2.0e7"
+    assert counter.readings(1) == [2e7]
+
+
+def test_readings_that_never_come_are_logged(caplog: pytest.LogCaptureFixture) -> None:
+    counter, resource = gtc()
+    resource.silent.add("read1?")
+    with pytest.raises(TimeoutError, match="read1"):
+        counter.readings(1, timeout_s=2.0)
+    assert "the late answer did not come" in caplog.text
 
 
 @pytest.mark.parametrize("lock", [Lock.EXTERNAL_GPS, Lock.SWITCHING])
@@ -233,6 +265,7 @@ def test_read_sets_the_count_and_waits_the_timeout_given(
 ) -> None:
     resource = FakeResource(idn=IDN)
     resource.answers.update(FOUND)
+    resource.answers["inp2:gate?"] = "1"
     resource.answers["read2?"] = f"1.0e7,{NO_READING}"
     timeouts: list[float] = []
     answer = resource._answer

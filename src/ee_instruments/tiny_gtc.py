@@ -30,7 +30,9 @@ The serial port has no device clear: open() logs that.  The unit sends
 
 import argparse
 import dataclasses
+import logging
 import sys
+import time
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -47,6 +49,8 @@ from ee_instruments.scpi import (
     readings,
 )
 from ee_instruments.units import SI_EPILOG, arguments, si_number
+
+logger = logging.getLogger(__name__)
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "tiny_gtc"
@@ -301,22 +305,38 @@ class TinyGtc(ScpiInstrument):
     def readings(self, c: int, *, timeout_s: float | None = None) -> list[float | None]:
         """Restart counter c and return its next sample-count readings,
         waited for `timeout_s`, or if None, the gates and READ_MARGIN_S.
-        Raises TimeoutError if they do not come in time, after dropping
-        what the counter sends until it is quiet: a serial port has no
-        device clear, and a late answer would be taken by the next
-        query."""
+        Raises TimeoutError if they do not come in time, but only once the
+        late answer has come and been dropped, or the gates and
+        READ_MARGIN_S are over: a serial port has no device clear, and the
+        next query would take it."""
         _check_counter(c)
-        if timeout_s is None:
-            gate_s = self.get(_gate(c))
-            count = self.get(_sample_count(c))
-            timeout_s = gate_s * count + READ_MARGIN_S
+        longest_s = self.get(_gate(c)) * self.get(_sample_count(c)) + READ_MARGIN_S
+        asked_s = time.monotonic()
         try:
-            with self._timeout(timeout_s):
+            with self._timeout(longest_s if timeout_s is None else timeout_s):
                 answer = self.query(f"read{c}?")
         except TimeoutError:
-            self.flush()
+            self._drop_late(asked_s + longest_s - time.monotonic())
             raise
         return [reading(value) for value in readings(answer)]
+
+    def _drop_late(self, timeout_s: float) -> None:
+        """Wait up to `timeout_s` for the answer still to come, and drop it
+        and what follows."""
+        if timeout_s > 0:
+            try:
+                with self._timeout(timeout_s):
+                    late = self.read()
+            except TimeoutError:
+                logger.warning(
+                    "%s: the late answer did not come; a later query may take it",
+                    self.resource_name,
+                )
+            else:
+                logger.warning(
+                    "%s: dropped the late answer %r", self.resource_name, late
+                )
+        self.flush()
 
     def set_lock(self, lock: Lock) -> None:
         """A switch to or from the REF input takes effect 2 to 3 s later."""
@@ -382,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
         summary="restart a counter, 1 (input A) or 2 (input B), and print its"
         " next readings, one a line; none for no reading",
         timeout_help="for all the readings (default: their gates and"
-        f" {READ_MARGIN_S:g} s)",
+        f" {READ_MARGIN_S:g} s, which it waits for late ones, to drop them)",
         channels=COUNTERS,
     )
     verb.add_argument(

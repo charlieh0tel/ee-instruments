@@ -576,8 +576,8 @@ command's own.
   `read` above.  `read` sets the sample count, restarts a counter
   (`--channel 1|2`, input A or B) and prints its next `--count` readings,
   `none` for no reading; `--timeout` is for all of them, by default their
-  gates and 15 s; `--function`, `--frequency` and `--gate` configure it
-  first:
+  gates and 15 s, which `read` waits in any case for late ones, to drop
+  them; `--function`, `--frequency` and `--gate` configure it first:
   `uv run tiny_gtc read --function freq --frequency 10M --gate 1 --count 10`
 
 ### Data acquisition
