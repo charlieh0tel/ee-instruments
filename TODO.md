@@ -58,7 +58,6 @@ hardware)
 - check_instruments: whether it returns GPIB instruments to local at the end,
   and whether a table of the settings it does not know fails or is skipped.
   Undecided.
-- hp_34401a: whether `statistics` prints when the math is off.  Undecided.
 - hp_5334: `overflow` against `none`, one word for both.  Undecided.
 - tiny_gtc: the setting options moved to a `configure` verb, and `--timeout`
   covering all the readings.  hp_53132a and keysight_53230a: `configure`.
