@@ -1312,12 +1312,16 @@ class KeysightMSO(PresetInstrument):
         return self._query_block(":MTESt:DATA?").decode("ascii")
 
     def mask_counts(self) -> tuple[int, int, float]:
-        """(waveforms tested, waveforms failed, seconds tested) so far."""
-        return (
-            int(self.query(":MTESt:COUNt:WAVeforms?")),
-            int(self.query(":MTESt:COUNt:FWAVeforms?")),
-            float(self.query(":MTESt:COUNt:TIME?")),
-        )
+        """(waveforms tested, waveforms failed, seconds tested) so far.
+
+        Three queries, as the scope has none for all: a running test counts
+        on between them.  The failed are read first, so that they are never
+        more than the tested; the tested and the time are later by up to
+        two queries.
+        """
+        failed = int(self.query(":MTESt:COUNt:FWAVeforms?"))
+        tested = int(self.query(":MTESt:COUNt:WAVeforms?"))
+        return tested, failed, float(self.query(":MTESt:COUNt:TIME?"))
 
     def reset_mask_counts(self) -> None:
         # No query: the totals count on at once.
