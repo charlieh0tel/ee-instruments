@@ -6,8 +6,9 @@ rest is not tried.
 ## Seen
 
 These runs opened each instrument as its own command does, most with a
-device clear.  The command now sends its identity query alone, or a serial
-poll, and that is not tried.
+device clear, and left it in remote.  The command now sends its identity
+query alone, or a serial poll, then returns a GPIB instrument to local, and
+that is not tried.
 
 At commit 3bf692b, which asks a gateway for a listener before opening:
 
@@ -84,8 +85,11 @@ behind a gateway, which it now has.
   on each model; a 5334's totalize count, which is only polled.
 - An error queued before, still there after, and an answer left unread,
   dropped.
-- What each instrument shows after: left in remote, its settings as they
-  were.
+- What each instrument shows after: in local, its keys working, its
+  settings as they were; and that go to local does not end a measurement in
+  progress.
+- Go to local after a read that timed out behind the gateway: whether the
+  second attempt is taken.
 - The scope while a mask test runs, on LAN and on USB.
 - `[analog_discovery_3]` named, and that it is not opened when not.
 - `[labjack_t7]` with a host.

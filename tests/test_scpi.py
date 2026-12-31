@@ -45,6 +45,7 @@ from ee_instruments.scpi import (
     gateway_host,
     in_unit,
     keyword,
+    on_gpib,
     on_off,
     reading,
     readings,
@@ -183,6 +184,22 @@ def test_open_without_a_flush_or_a_clear() -> None:
     uncleared = Uncleared(FakeManager(resource), RESOURCE).open()
     assert (resource.clears, resource.written) == (0, [])
     assert uncleared.errors_at_open == []
+
+
+@pytest.mark.parametrize(
+    ("name", "gpib"),
+    [
+        ("GPIB0::22::INSTR", True),
+        ("gpib::22", True),
+        ("TCPIP::gateway.example::gpib0,22::INSTR", True),
+        ("TCPIP::meter.example::INSTR", False),
+        ("TCPIP::meter.example::5025::SOCKET", False),
+        ("ASRL/dev/ttyACM0::INSTR", False),
+        ("GPIB", False),
+    ],
+)
+def test_on_gpib(name: str, gpib: bool) -> None:
+    assert on_gpib(name) == gpib
 
 
 def test_connect_sends_nothing() -> None:

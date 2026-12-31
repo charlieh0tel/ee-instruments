@@ -51,8 +51,8 @@ broadcast.  A table no driver is named for, and a table without its
 address, fail.  A TABLE named that the file lacks is refused before
 anything is opened.
 
-Nothing is sent but the bus commands of the gateway's question, which leave
-the instrument in remote, and the identity query: no device clear, and no
+Nothing is sent but the bus commands of the gateway's question, the identity
+query, and go to local to a GPIB instrument: no device clear, and no
 read of the error queue.  A measurement in progress goes on, as far as the
 instrument lets it with a query sent it, and the errors queued stay.
 
@@ -62,8 +62,7 @@ instrument lets it with a query sent it, and the errors queued stay.
     hp_5334                              a serial poll: its identity query,
                                          `ID`, restarts the measurement and
                                          zeroes a totalize count
-    hp_436a, hp_8662a                    go to local on closing; no
-                                         identity query
+    hp_436a, hp_8662a                    none: no identity query
     e5810a                               an HTTP GET of its status page; no
                                          identity query
     tiny_pfa                             the port opened; `version`; `in use`,
@@ -80,8 +79,16 @@ instrument lets it with a query sent it, and the errors queued stay.
 An answer left unread from before is read in the identity's place: it is
 dropped, which a line on stderr says, and the next read, MAX_STALE_ANSWERS
 at most.  An IEEE 488.2 instrument may instead drop it itself, and queue a
-query error.  A GPIB instrument is left in remote, as after its own command,
-but the 436A, the E4418B and the 8662A, which go to local.
+query error.
+
+A GPIB instrument connected to, on a board or behind a gateway, is returned
+to local as its check ends, whether it answered or failed, within
+LOCAL_TIMEOUT_S an attempt: after a read that timed out an E5810A fails the
+first, so there are LOCAL_ATTEMPTS.  One that cannot be returned is a warning
+on stderr, and its line is what it was, but `failed` for a 436A or an 8662A,
+whose driver has it a failure.  Ctrl-C leaves the instrument it
+interrupts in remote.  One that the gateway says listens and refuses a
+connection to is left in remote too.
 
 Each driver has its own timeout (its `TIMEOUT_S`, scpi's 10 s unless it
 sets one; e5810a.HTTP_TIMEOUT_S; labjack_t7.TIMEOUT_S), as in its own
@@ -98,7 +105,7 @@ import socket
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from enum import Enum
 from typing import NoReturn
@@ -138,8 +145,9 @@ from ee_instruments import (
     vxi11_link,
 )
 from ee_instruments.config import HOST, PORT, RESOURCE, SERIAL, Config
-from ee_instruments.scpi import GATEWAY_BUSY_S, Connection, gateway_host
+from ee_instruments.scpi import GATEWAY_BUSY_S, Connection, gateway_host, on_gpib
 from ee_instruments.serial_port import PortInUse
+from ee_instruments.units import MS_PER_S
 
 logger = logging.getLogger(__name__)
 
@@ -175,6 +183,10 @@ TRUNCATED = " ..."
 IDN = re.compile(r"[A-Za-z][^,]*(,[^,]*){3}")
 # The most answers left unread from before that are dropped for an identity.
 MAX_STALE_ANSWERS = 10
+# How long an instrument's return to local may take, and how often it is
+# tried.
+LOCAL_TIMEOUT_S = 2.0
+LOCAL_ATTEMPTS = 2
 # What a driver raises for its instrument or its connection.  The drivers'
 # own errors share no base class but are each one of cli.REPORTED; the
 # rest are what the libraries under them raise that is none of those:
@@ -249,6 +261,44 @@ def _required(settings: Config, table: str, key: str, address: str | None) -> st
     return address
 
 
+def _return_to_local(instrument: Connection) -> None:
+    """A GPIB instrument back to its front panel, a failure logged; nothing
+    for any other."""
+    if not on_gpib(instrument.resource_name) or instrument.inst is None:
+        return
+    instrument.inst.timeout = LOCAL_TIMEOUT_S * MS_PER_S
+    for attempt in range(1, LOCAL_ATTEMPTS + 1):
+        try:
+            instrument.local()
+        except DRIVER_ERRORS as error:
+            if not _reported(error):
+                raise
+            if attempt == LOCAL_ATTEMPTS:
+                logger.warning(
+                    "%s: not returned to local: %s",
+                    instrument.resource_name,
+                    one_line(cli.describe(error)),
+                )
+        else:
+            return
+
+
+@contextmanager
+def _connected(
+    driver: type[Connection], settings: Config, table: str, address: str | None
+) -> Iterator[Connection]:
+    """The VISA instrument of `table`, connected to, and returned to local
+    and closed however what is within ends, but closed alone on Ctrl-C."""
+    instrument = driver.at(_required(settings, table, RESOURCE, address))
+    with closing(instrument.connect()):
+        try:
+            yield instrument
+        except Exception:
+            _return_to_local(instrument)
+            raise
+        _return_to_local(instrument)
+
+
 def _identity(instrument: Connection, pattern: re.Pattern[str]) -> str | None:
     """The instrument's identity, which `pattern` begins, the answers left
     unread from before dropped; None if the driver has no identity query.
@@ -275,17 +325,14 @@ def _visa(driver: type[Connection], *, pattern: re.Pattern[str] = IDN) -> Kind:
     """A VISA instrument of `driver`, whose identity `pattern` begins."""
 
     def identify(settings: Config, table: str, address: str | None) -> str | None:
-        instrument = driver.at(_required(settings, table, RESOURCE, address))
-        with closing(instrument.connect()):
+        with _connected(driver, settings, table, address) as instrument:
             return _identity(instrument, pattern)
 
     return Kind(RESOURCE, identify)
 
 
 def _polled(settings: Config, table: str, address: str | None) -> NoReturn:
-    with closing(
-        Connection.at(_required(settings, table, RESOURCE, address)).connect()
-    ) as instrument:
+    with _connected(Connection, settings, table, address) as instrument:
         instrument.serial_poll()
     raise NotIdentified(POLLED)
 

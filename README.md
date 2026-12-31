@@ -448,8 +448,8 @@ help says.
   is skipped, and `[analog_discovery_3]` is skipped unless named
   (libdwf probes every FTDI device of the machine).  Nothing is sent
   but the bus commands of that question and the identity query; the
-  module's docstring lists it for each table.  A GPIB instrument is left
-  in remote:
+  module's docstring lists it for each table.  A GPIB instrument is then
+  returned to local, also one that failed:
   `uv run check_instruments`, `uv run check_instruments hp_8560e hp_8753a`
 
 ### Query, send and clear
