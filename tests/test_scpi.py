@@ -855,6 +855,27 @@ def test_an_integer_is_parsed_exactly(answer: str, value: int) -> None:
     assert INT.parse(answer) == value
 
 
+NOT_FINITE = ["1_0", "", "inf", "-INF", "nan", "0x10", "1e999", "1.0 V"]
+
+
+@pytest.mark.parametrize("answer", NOT_FINITE)
+@pytest.mark.parametrize("parse", [FLOAT.parse, in_unit(" Hz").parse, FLOATS.parse])
+def test_an_answer_that_is_no_finite_number_is_refused(
+    parse: Callable[[str], object], answer: str
+) -> None:
+    with pytest.raises(ValueError, match="not a (finite )?number"):
+        parse(answer)
+
+
+@pytest.mark.parametrize(
+    ("answer", "value"),
+    [("+9.9E+37", 9.9e37), (" -.5 ", -0.5), ("3.", 3.0), ("1e-999", 0.0)],
+)
+def test_a_number_as_scpi_writes_one_is_read(answer: str, value: float) -> None:
+    assert FLOAT.parse(answer) == value
+    assert readings(f"{answer},{answer}") == [value, value]
+
+
 @pytest.mark.parametrize("answer", ["1_0", "", "inf", "nan", "0x10", "1.5", "1e-1"])
 def test_what_is_not_an_integer_is_refused(answer: str) -> None:
     with pytest.raises(ValueError, match="not a"):
