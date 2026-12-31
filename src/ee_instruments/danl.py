@@ -368,7 +368,7 @@ def sweep(
 
 
 def highest_hz(
-    model: type[SpectrumAnalyzer], *, resolution_bandwidth_hz: float
+    model: SpectrumAnalyzer | type[SpectrumAnalyzer], *, resolution_bandwidth_hz: float
 ) -> float:
     """The highest frequency whose sweep a model of analyzer has."""
     span_hz = resolution_bandwidth_hz * SPAN_PER_RESOLUTION_BANDWIDTH
@@ -383,7 +383,7 @@ def least_start_hz(bandwidths_hz: Sequence[float]) -> float:
 
 
 def decade_bandwidths_hz(
-    model: type[SpectrumAnalyzer], noise: AnalyzerNoise
+    model: SpectrumAnalyzer | type[SpectrumAnalyzer], noise: AnalyzerNoise
 ) -> tuple[float, ...]:
     """The resolution bandwidths `phase_noise` sweeps its decades with,
     from `phase_noise.MIN_OFFSET_HZ` to `phase_noise.MAX_OFFSET_HZ`, by
