@@ -2437,17 +2437,61 @@ def test_the_leveling_is_set_and_never_asked(leveling: Leveling, command: str) -
     assert resource.written[sent:] == ["ID?;", command, *CHECKED]
 
 
-def test_the_tracking_peak_is_waited_for_longer() -> None:
+def peaking_analyzer(**answers: str) -> tuple[HP8560E, Fake8560E]:
+    """An analyzer whose sweep the tracking peak is checked against."""
     spectrum, resource = analyzer()
+    resource.answers.update(
+        {**SWEEP_ANSWERS, **{f"{header}?": value for header, value in answers.items()}}
+    )
+    return spectrum, resource
+
+
+def test_the_tracking_peak_is_waited_for_longer() -> None:
+    spectrum, resource = peaking_analyzer()
     sent = len(resource.written)
     spectrum.peak_tracking()
-    assert resource.written[sent:] == ["ID?;", "SRCTKPK;", *CHECKED]
+    assert resource.written[sent:] == ["ID?;", "FB?;", "ST?;", "SRCTKPK;", *CHECKED]
     assert resource.done_timeouts == [hp_8560e.TRACKING_PEAK_TIMEOUT_S * MS_PER_S]
     assert resource.timeout == HP8560E.TIMEOUT_S * MS_PER_S
 
 
+@pytest.mark.parametrize(
+    ("answers", "match"),
+    [
+        ({"FB": "2.900000001E+9"}, "stop frequency"),
+        ({"ST": "30.00E-3"}, "sweep time 0.03 s, not above 0.03"),
+        ({"ST": "50.00E-6", "RB": "300"}, "sweep time"),
+    ],
+)
+def test_a_tracking_peak_the_analyzer_would_refuse_is_not_sent(
+    answers: dict[str, str], match: str
+) -> None:
+    spectrum, resource = peaking_analyzer(**answers)
+    with pytest.raises(ValueError, match=match):
+        spectrum.peak_tracking()
+    assert "SRCTKPK;" not in resource.written
+
+
+@pytest.mark.parametrize(
+    ("answers", "idn"),
+    [
+        ({"FB": "2.9E+9"}, "HP8560E,002"),
+        ({"ST": "31.00E-3"}, "HP8560E,002"),
+        ({"ST": "30.00E-3", "RB": "100"}, "HP8560E,002"),
+        ({"ST": "50.00E-6"}, "HP8560E,002,007"),
+    ],
+)
+def test_a_tracking_peak_the_analyzer_would_take_is_sent(
+    answers: dict[str, str], idn: str
+) -> None:
+    spectrum, resource = peaking_analyzer(**answers)
+    resource.idn = idn
+    spectrum.peak_tracking()
+    assert "SRCTKPK;" in resource.written
+
+
 def test_a_tracking_peak_not_done_in_time_raises_and_clears_the_device() -> None:
-    spectrum, resource = analyzer()
+    spectrum, resource = peaking_analyzer()
     resource.silent.add("DONE?")
     with pytest.raises(TimeoutError, match="SRCTKPK not done in 60 s"):
         spectrum.peak_tracking()
@@ -2455,7 +2499,7 @@ def test_a_tracking_peak_not_done_in_time_raises_and_clears_the_device() -> None
 
 
 def test_a_tracking_peak_that_lists_an_error_raises() -> None:
-    spectrum, resource = analyzer()
+    spectrum, resource = peaking_analyzer()
     resource.persistent = ["900"]
     with pytest.raises(InstrumentError, match="SRCTKPK refused"):
         spectrum.peak_tracking()
