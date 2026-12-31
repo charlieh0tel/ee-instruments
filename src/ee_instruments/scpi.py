@@ -439,8 +439,8 @@ FLOATS = Codec(_format_floats, _parse_floats)
 
 
 def reading(value: float) -> float | None:
-    """A reading, or None for INFINITY or more: no reading."""
-    return None if value >= INFINITY else value
+    """A reading, or None for INFINITY or more, of either sign: no reading."""
+    return None if abs(value) >= INFINITY else value
 
 
 def definite_block(data: bytes) -> bytes:

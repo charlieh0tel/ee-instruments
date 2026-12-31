@@ -1069,7 +1069,13 @@ def test_floats_raise_for_what_is_no_finite_number(values: tuple[float, ...]) ->
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(1.5, 1.5), (-INFINITY, -INFINITY), (INFINITY, None), (9.91e37, None)],
+    [
+        (1.5, 1.5),
+        (-9.8e37, -9.8e37),
+        (INFINITY, None),
+        (-INFINITY, None),
+        (9.91e37, None),
+    ],
 )
 def test_a_reading_of_infinity_or_more_is_none(
     value: float, expected: float | None
