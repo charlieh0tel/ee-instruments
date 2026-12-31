@@ -12,6 +12,7 @@ from ee_instruments.keysight_53230a import Keysight53230A
 from ee_instruments.scpi import ScpiError, SettingsMismatch
 from ee_instruments.tic import (
     FIFTY_OHM,
+    FUNCTION_QUERY,
     HIGH_IMPEDANCE_OHM,
     MEASUREMENT_TIMEOUT_S,
     TIME_INTERVAL,
@@ -71,8 +72,8 @@ def counter(
     echo: Callable[[str, str], str] = like_these_counters,
 ) -> tuple[C, Counter]:
     resource = Counter(idn=IDN[cls], echo=echo)
-    # The 53230A's CONF? describes the measurement CONF:TINT set up.
-    resource.answers["CONF?"] = '"TINT (@1),(@2)"'
+    # The 53230A's CONF:TINT selects the function.
+    resource.answers[":FUNC?"] = '"TINT"'
     resource.answers.update(FACTORY_TIMEBASE)
     return cls(FakeManager(resource), RESOURCE).open(), resource
 
@@ -145,7 +146,7 @@ def test_function_is_what_the_counter_measures(cls: type[TimeIntervalCounter]) -
     instrument, resource = counter(cls)
     instrument.configure(MEASUREMENT)
     assert instrument.function().startswith(TIME_INTERVAL)
-    assert resource.written[-1] == cls.FUNCTION_QUERY
+    assert resource.written[-1] == FUNCTION_QUERY
 
 
 def test_function_reads_another_function() -> None:
@@ -910,9 +911,8 @@ def test_the_command_s_status_prints_the_settings_read_back(
     run(cls, resource, monkeypatch, "status")
     # Opening clears the status; status itself only asks.
     assert [w for w in resource.written[sent:] if not w.endswith("?")] == ["*CLS"]
-    function = "TINT" if cls is HP53132A else "TINT (@1),(@2)"
     assert capsys.readouterr().out.splitlines() == [
-        f"function: {function}",
+        "function: TINT",
         (
             "CH1 1.285 V, 1e+06 ohm, positive edge, DC coupled, x1 attenuation,"
             " low-pass off, noise rejection off, auto level off"

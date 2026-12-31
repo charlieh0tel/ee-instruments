@@ -72,6 +72,8 @@ CHANNELS = (1, 2)
 LEVEL_TOLERANCE_V = 0.0025
 # A level is sent to the millivolt.
 LEVEL_DECIMALS = 3
+# The function selected, as the counter names it.
+FUNCTION_QUERY = ":FUNC?"
 # What function() starts with when the counter measures a time interval.
 TIME_INTERVAL = "TINT"
 # The highest level magnitude, at x1 attenuation, on both models.
@@ -359,8 +361,6 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
     # The subsystem holding input c's level, slope and auto level, for
     # str.format with c.
     EVENT_HEADER: ClassVar[str]
-    # The query function() sends.
-    FUNCTION_QUERY: ClassVar[str]
     # What starts a measurement, and the external arm edge.
     ARM_SOURCE: ClassVar[Parameter[ArmSource]]
     ARM_SLOPE: ClassVar[Parameter[Slope]]
@@ -592,7 +592,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
     def function(self) -> str:
         """The measurement function as the counter names it, unquoted; it
         starts with TIME_INTERVAL for a time interval."""
-        return self.query(self.FUNCTION_QUERY).strip('"')
+        return self.query(FUNCTION_QUERY).strip('"')
 
     def _check_channel(self, c: int) -> None:
         if c not in CHANNELS:

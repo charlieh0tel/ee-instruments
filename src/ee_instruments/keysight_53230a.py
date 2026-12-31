@@ -18,6 +18,10 @@ and `ROSC:SOUR:AUTO OFF` goes back to the source last set: with a reference
 connected it answered EXT, went to INT, and the check then queued -221,
 "Settings conflict".
 
+`function()` asks `FUNC?`, not `CONF?`, which answers only for the last
+`CONF` or `MEAS?` and is an error before the first (programmer's
+reference, p. 156).
+
 The command, `keysight_53230a`, is `tic.command()`'s; `--help` lists its verbs.
 
 # Testing
@@ -75,7 +79,6 @@ def _probe(c: int) -> Parameter[int]:
 class Keysight53230A(TimeIntervalCounter, PresetInstrument):
     MODEL = "53230A"
     EVENT_HEADER = "INP{c}"
-    FUNCTION_QUERY = "CONF?"
     # Arming is the time interval's gate: at once, or on Gate In/Out.
     ARM_SOURCE = Parameter(header="TINT:GATE:SOUR", codec=keyword(ArmSource))
     ARM_SLOPE = Parameter(header="TINT:GATE:POL", codec=keyword(Slope))

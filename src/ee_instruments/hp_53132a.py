@@ -82,8 +82,6 @@ def _noise_rejection_codec(inverted: bool) -> Codec[bool]:
 class HP53132A(TimeIntervalCounter):
     MODEL = "53132A"
     EVENT_HEADER = "EVEN{c}"
-    # It answers "TINT", without the channels.
-    FUNCTION_QUERY = ":FUNC?"
     ARM_SOURCE = Parameter(header="TINT:ARM:STAR:SOUR", codec=keyword(ArmSource))
     ARM_SLOPE = Parameter(header="TINT:ARM:STAR:SLOP", codec=keyword(Slope))
     # Set from *IDN?: this firmware inverts the hysteresis percentage.
