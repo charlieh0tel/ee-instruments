@@ -25,7 +25,7 @@ from test_phase_noise import (
 )
 from test_phase_noise import cli as phase_noise_cli
 
-from ee_instruments import danl, danl_file, hp_8560e, phase_noise_file
+from ee_instruments import danl, danl_file, hp_8560e, noise_cli, phase_noise_file
 from ee_instruments.danl import Danl, Point, Settings
 from ee_instruments.hp_8560e import HP8560E
 from ee_instruments.phase_noise import Flag, MeasuredNoise
@@ -75,7 +75,7 @@ NOW = datetime(2026, 12, 14, 21, 0, 0, tzinfo=UTC)
 @pytest.fixture(autouse=True)
 def clock(monkeypatch: pytest.MonkeyPatch) -> None:
     """The verbs' clock at NOW, not the computer's."""
-    monkeypatch.setattr(hp_8560e, "_now", lambda: NOW)
+    monkeypatch.setattr(noise_cli, "_now", lambda: NOW)
 
 
 def danl_model(frequency_hz: float) -> float:
