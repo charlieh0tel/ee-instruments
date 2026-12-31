@@ -114,6 +114,11 @@ class Status(IntEnum):
     ZERO_UNKNOWN_W = ord("W")
 
 
+# The statuses of a meter zeroing with no power applied (Table 3-4): with
+# any other, a display near 0 is not a zero.
+ZEROING = frozenset({Status.ZEROING_RANGE_1, Status.ZEROING_OTHER_RANGES})
+
+
 class RangeOutput(IntEnum):
     """An output message's range character."""
 
@@ -240,13 +245,15 @@ class HP436A(Connection):
         self.write_bytes(bytes(codes))
 
     def zero_meter(self, *, timeout_s: float = ZERO_TIMEOUT_S) -> None:
-        """Zero, as Figure 3-8 of the manual does.  Raises TimeoutError if
-        not done within `timeout_s`."""
+        """Zero, as Figure 3-8 of the manual does, taking a display near 0
+        only with a status in ZEROING.  Raises TimeoutError if not done
+        within `timeout_s`."""
         deadline = time.monotonic() + timeout_s
         while True:
             _check_time(deadline)
             self._send(*ZERO)
-            if abs(self._reading().mantissa) <= ZEROED_COUNTS:
+            zero = self._reading()
+            if zero.status in ZEROING and abs(zero.mantissa) <= ZEROED_COUNTS:
                 break
         while True:
             _check_time(deadline)
