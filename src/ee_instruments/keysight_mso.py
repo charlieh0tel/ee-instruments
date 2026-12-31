@@ -88,8 +88,11 @@ OPEN_RETRY_S = 2
 CHANNELS = range(1, 5)
 # The digital pods' numbers: D0-D7 and D8-D15.
 PODS = (1, 2)
-# A mask file's test-sequence line, e.g. ":MTES:TSEQ:CAN:FD 2000000".
-SEQUENCE_LINE = re.compile(r"^:MTES:TSEQ\S*\s.*\n?", re.MULTILINE)
+# A mask file's test-sequence line, e.g. ":MTES:TSEQ:CAN:FD 2000000"; the
+# header's long form and either case too.
+SEQUENCE_LINE = re.compile(r"^:MTEST?:TSEQ\S*\s.*\n?", re.MULTILINE | re.IGNORECASE)
+# What a mask file has for the channel it is loaded on.
+MASK_CHANNEL = "%d"
 # Between status polls while waiting for an acquisition.
 POLL_S = 0.25
 # After :STOP, before the status is polled: the scope has then begun to work
@@ -1284,7 +1287,7 @@ class KeysightMSO(PresetInstrument):
         """
         _check_channel(channel)
         body = SEQUENCE_LINE.sub("", mask_text.replace("\r\n", "\n"))
-        body = body.replace("%d", str(channel))
+        body = body.replace(MASK_CHANNEL, str(channel))
         self.clear_errors()
         self._write_block(":MTESt:DATA ", body.encode("ascii"))
         self.wait()
@@ -1667,6 +1670,20 @@ def _restore(scope: KeysightMSO, args: argparse.Namespace) -> None:
     scope.load_setup(args.file.read_bytes())
 
 
+def _save_mask(scope: KeysightMSO, args: argparse.Namespace) -> None:
+    mask = scope.get_mask().encode("ascii")
+    with args.file.open("xb") as file:
+        file.write(mask)
+
+
+def _restore_mask(scope: KeysightMSO, args: argparse.Namespace) -> None:
+    text = args.file.read_text(encoding="ascii")
+    if args.channel is not None and MASK_CHANNEL not in text:
+        raise ValueError(f"{args.file} has no {MASK_CHANNEL} for --channel to fill in")
+    scope.stop_mask_test()
+    scope.load_mask(text, channel=args.channel or CHANNELS[0])
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="A Keysight InfiniiVision 4000 X-Series oscilloscope, by SCPI."
@@ -1708,6 +1725,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_restore)
+    verb = verbs.add_parser(
+        "save-mask", help="write the mask loaded to a new file, as .msk text"
+    )
+    verb.add_argument("file", type=Path)
+    verb.set_defaults(act=_save_mask)
+    verb = verbs.add_parser(
+        "restore-mask",
+        help="load a save-mask or .msk file's mask and its settings, the mask test"
+        " off first; a CAN FD eye test's sequence is not started",
+    )
+    verb.add_argument("file", type=Path)
+    verb.add_argument(
+        "--channel",
+        type=int,
+        choices=CHANNELS,
+        help=f"the channel, for a file with %{MASK_CHANNEL} in its place, as"
+        f" Keysight's (default: {CHANNELS[0]})",
+    )
+    verb.set_defaults(act=_restore_mask)
     args = parser.parse_args(argv)
     resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with KeysightMSO.at(resource) as scope:

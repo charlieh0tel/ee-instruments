@@ -57,7 +57,6 @@ hardware)
 - hp_8560e: a verb that writes a flatness image to the analyzer, which
   overwrites its calibration memory.  Undecided.  What is known of the
   write is under "Not tried" in docs/testing/hp_8560e.md.
-- keysight_mso: masks saved to a file and loaded from one.
 - HP 34970A.
 - hp_e4418b: the channel and window limits, and the duty cycle.
 - cal_rf_sensor: more generators.  hp_33120a and keysight_33500b: their
@@ -208,6 +207,8 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
 - keysight_33500b: that the 33512B takes `VOLT:LOW` and `VOLT:HIGH` with
   7 decimal places (`LEVEL_DIGITS`) and queues no error.
 - keysight_mso: `acquire`.
+- keysight_mso: `save-mask` and `restore-mask`, as docs/testing/keysight_mso.md
+  lists.
 - tic_setup: the counter's input impedances set first, before the scope
   measures the lines.
 - keysight_b2901a: the transient of section 2 above, with a scope; how
