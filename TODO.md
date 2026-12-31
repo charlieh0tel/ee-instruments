@@ -98,17 +98,15 @@ Each a PR:
    class (P 135), which an 8753A's sequence does not send.  A calibration
    sequence is valid for one kit (P 44), so only for kits whose classes are
    known.
-3. Learn strings: the model and firmware revision kept beside a state
-   saved, and `restore-state` of another's refused unless `SELL` (P 73)
-   selects that revision.
 4. Harmonics, second and third, with Option 002 (`HARMSEC`, `HARMTHIR`,
    `HARMOFF`, P 30); without it, refused by name.
 5. Then, as wanted: registers 1 to 31 (`SAVEREG`, P 66), port power and
    ranges (P 62), interpolated correction (`CORI`, P 50), the fast
    transfers (`OUTPDATF`, P 75), TRL.
 
-At the analyzer: `touchstone`, uncorrected; after the upgrade, `dump-eeprom`, `dump-rom` and
-`dump-ram` again.
+At the analyzer: `touchstone`, uncorrected; after the upgrade, `restore-state`
+of the state dumped on 5.48, and `dump-eeprom`, `dump-rom` and `dump-ram`
+again.
 
 To find out there: from which revision `OUTPOPTS` is answered (5.48 has it
 not); `TESS?`, which is 1 on a standard analyzer (P 111); which kits 5.48

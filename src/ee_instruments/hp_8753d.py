@@ -20,6 +20,12 @@ Testing.
   has OUTPSERN's in its place, where the firmware has it: what `cal-save`
   writes and `cal-restore` compares, so that another 8753D's calibration is
   refused.
+- A learn string is of one firmware revision
+  (third_party/hp/8753-firmware-history.pdf).  `read_state()` keeps the
+  analyzer's identity with it, as `dump-state` writes (`hp_8753_state`), and
+  `restore_state()` takes one of the analyzer's own model and revision, or of
+  an older one that SELL selects (P 73), and refuses any other.  SELL has no
+  query.  Which older revisions 5.48 has of P's is not known.
 - `calibrate()` makes a response calibration only.  For the others the
   guide's examples send STANA after CLASS11C for the load (P 135), which
   an 8753A's sequence does not, so a kit's is refused (`GUIDED_KITS` is
@@ -33,8 +39,9 @@ Testing.
   OUTPSERN's, and reads no more if they differ.
 
 As a command, `hp_8753d VERB`: the verbs of `hp_8753.run_command()`, with
-the options and the serial number in `status`, and `dump-eeprom`,
-`dump-rom` and `dump-ram`.
+the options and the serial number in `status`, the state in `dump-state` and
+`restore-state` a JSON file with what it is of, and `dump-eeprom`, `dump-rom`
+and `dump-ram`.
 
 # Testing
 
@@ -45,12 +52,15 @@ the options and the serial number in `status`, and `dump-eeprom`,
 import argparse
 import re
 import sys
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self
 
 from ee_instruments import cli
 from ee_instruments.hp_8753 import (
     HP8753,
+    LEARN_TIMEOUT_S,
     SYNTAX_ERROR,
     CalKit,
     Memory,
@@ -58,7 +68,8 @@ from ee_instruments.hp_8753 import (
     print_status,
     run_command,
 )
-from ee_instruments.idn import parse_idn
+from ee_instruments.hp_8753_state import SavedState
+from ee_instruments.idn import Idn, parse_idn
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "hp_8753d"
@@ -72,6 +83,22 @@ OPTION_6_GHZ_STOP_HZ = 6e9
 # An option's number in OUTPOPTS's answer: 006, 1D5.
 _OPTION = re.compile(r"[0-9][0-9A-Z][0-9]")
 
+# Followed by the code of the revision learn strings are then of (P 73): the
+# revision without its point, or the analyzer's own.
+SELECT_LEARN = "SELL"
+OWN_LEARN_REVISION = 0
+# Model -> the firmware revisions SELL selects (P 73).
+LEARN_REVISIONS: Mapping[str, tuple[str, ...]] = {
+    "8753B": ("2.01", "3.00"),
+    "8753C": ("4.01", "4.02", "4.12", "4.13"),
+    "8753D": (
+        *("5.00", "5.20", "5.26", "5.34", "5.36", "5.38", "5.40", "5.42"),
+        *("5.46", "5.48", "6.12"),
+    ),
+}
+# A firmware revision in IDN?'s answer (P 31: X.XX).
+_REVISION = re.compile(r"(\d)\.(\d\d)")
+
 # The EEPROM (F).
 EEPROM = Memory(name="EEPROM", addresses=range(0x500000, 0x504000, 2), word_bytes=1)
 # The program ROM, four EPROMs (F): 1 MB, all of it read on 5.48 too.
@@ -81,6 +108,30 @@ ROM = Memory(name="ROM", addresses=range(0, 0x100000, 2), word_bytes=2)
 CMOS_RAM = Memory(name="CMOS RAM", addresses=range(0x200000, 0x280000, 2), word_bytes=2)
 # The bytes of the EEPROM that are the serial number, ASCII (F).
 EEPROM_SERIAL = range(3, 13)
+
+
+def _revision_code(firmware: str) -> int:
+    """A firmware revision as SELL has it.  Raises ValueError for one not of
+    the form X.XX."""
+    if (match := _REVISION.fullmatch(firmware)) is None:
+        raise ValueError(f"firmware revision {firmware!r}: not of the form X.XX")
+    return int("".join(match.groups()))
+
+
+def learn_revision(*, mine: Idn, theirs: Idn) -> int:
+    """What SELL selects for an analyzer to take another's learn string.
+    Raises ValueError for one it does not take: of a revision SELL does not
+    have, or of a later one than the analyzer's."""
+    if (mine.model, mine.firmware) == (theirs.model, theirs.firmware):
+        return OWN_LEARN_REVISION
+    if theirs.firmware in LEARN_REVISIONS.get(theirs.model, ()):
+        code = _revision_code(theirs.firmware)
+        if code < _revision_code(mine.firmware):
+            return code
+    raise ValueError(
+        f"a learn string of an {theirs.model}, firmware {theirs.firmware}: not one"
+        f" an {mine.model}, firmware {mine.firmware}, takes"
+    )
 
 
 class HP8753D(HP8753):
@@ -151,6 +202,36 @@ class HP8753D(HP8753):
         serial = self.serial_number() or identity.serial
         return ",".join(identity._replace(serial=serial))
 
+    def _select_learn_revision(self, code: int) -> None:
+        self.set(f"{SELECT_LEARN}{code}")
+
+    def read_state(self, *, when: datetime) -> SavedState:
+        """learn_string(), of the analyzer's own revision, and what it is
+        of.  Raises as learn_string() does."""
+        self._select_learn_revision(OWN_LEARN_REVISION)
+        return SavedState(
+            identity=self.identity_with_serial(),
+            when=when,
+            learn_string=self.learn_string(),
+        )
+
+    def restore_state(
+        self, saved: SavedState, *, timeout_s: float = LEARN_TIMEOUT_S
+    ) -> None:
+        """Make a state read by read_state() the analyzer's, SELL selecting
+        its revision and then the analyzer's own again.  Another analyzer's
+        serial number is no matter.  Raises ValueError, before anything is
+        set, as learn_revision() does, and as restore_learn_string()."""
+        code = learn_revision(
+            mine=parse_idn(self.identity()), theirs=parse_idn(saved.identity)
+        )
+        self._select_learn_revision(code)
+        try:
+            self.restore_learn_string(saved.learn_string, timeout_s=timeout_s)
+        finally:
+            if code != OWN_LEARN_REVISION:
+                self._select_learn_revision(OWN_LEARN_REVISION)
+
     def frequency_range_hz(self, *, highest_hz: float) -> tuple[float, float]:
         """To 6 GHz with Option 006.  The options are asked for only when
         `highest_hz` is above 3 GHz."""
@@ -172,6 +253,19 @@ def _status(vna: HP8753D, args: argparse.Namespace) -> None:
         print(f"serial number: not known, the firmware has no {OUTPUT_SERIAL}")
     else:
         print(f"serial number: {serial}")
+
+
+def _dump_state(vna: HP8753D, args: argparse.Namespace) -> None:
+    saved = vna.read_state(when=datetime.now(UTC))
+    with args.file.open("x", encoding="ascii") as file:
+        file.write(saved.json())
+    print(f"state of {saved.identity} written to {args.file}")
+
+
+def _restore_state(vna: HP8753D, args: argparse.Namespace) -> None:
+    saved = SavedState.parse(args.file.read_text(encoding="ascii"))
+    vna.restore_state(saved, timeout_s=args.timeout)
+    print(f"state of {saved.identity}, {saved.when.isoformat()}, restored")
 
 
 def _dump_eeprom(vna: HP8753D, args: argparse.Namespace) -> None:
@@ -213,6 +307,8 @@ def _add_verbs(
     verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
 ) -> None:
     verbs.choices["status"].set_defaults(act=_status)
+    verbs.choices["dump-state"].set_defaults(act=_dump_state)
+    verbs.choices["restore-state"].set_defaults(act=_restore_state)
     verb = verbs.add_parser(
         "dump-eeprom",
         help="write the EEPROM, 8 KiB, read a byte at a time, once the serial"

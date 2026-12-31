@@ -3100,7 +3100,7 @@ def run_command(
     for verb in registers:
         verb.add_argument("register", type=int, choices=analyzer.REGISTERS, metavar="N")
     verb = verbs.add_parser(
-        "dump-state", help="write the instrument state, the learn string as read"
+        "dump-state", help="write the instrument state, its learn string"
     )
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_dump_state)
