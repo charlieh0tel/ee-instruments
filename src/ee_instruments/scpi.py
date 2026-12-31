@@ -53,14 +53,16 @@ device clear, tried a second time if it fails.
 
 A resource can abort if it has an `abort()` (`Abortable`), or, for a driver
 whose `ABORT_CHANNEL` is true, is pyvisa-py's for a gateway's device, by
-VXI-11's abort channel (vxi11_link).  The VXI-11 abort is not tried on a
-gateway, so `ABORT_CHANNEL` is false until a driver is tried with it:
-docs/testing/vxi11_link.md says what to check.  A raw socket, a USB resource,
+VXI-11's abort channel (vxi11_link).  An E5810A does not answer the VXI-11
+abort (docs/testing/vxi11_link.md), so `ABORT_CHANNEL` is false until a
+driver is tried with a gateway that does.  A raw socket, a USB resource,
 an instrument's own LAN port and the 82357 adapter, which aborts a
 timed-out read itself, have none, and get the device clears alone.
 
 pyvisa-py's VXI-11 raises EBADF for a host whose name does not resolve;
-opening raises `HostNotFound` in its place.
+opening raises `HostNotFound` in its place.  It raises a bare Exception for
+a VXI-11 link that is refused, as an E5810A refuses one (error 3) while a
+read that was interrupted still waits; opening raises `ConnectionError`.
 
 pyvisa-py's USB instrument has no device clear, no serial poll and no go
 to local.  The last two are USB488 class requests (usb488_link).  There
@@ -503,6 +505,10 @@ class SettingsMismatch(InstrumentError):
     """Settings read back differently from how they were set."""
 
 
+# What a refused VXI-11 link may mean.
+LINK_REFUSED = "; a gateway refuses links while a read, even one given up, still waits"
+
+
 class EndlessOutput(RuntimeError):
     """The instrument answered every read of a flush()."""
 
@@ -514,8 +520,8 @@ class Connection:
 
     TIMEOUT_S: ClassVar[float] = 10.0
     # Look for a gateway's abort channel on open, for settle(): a second
-    # VXI-11 link, made and destroyed.  Not tried on a gateway: true only
-    # for a driver that has been tried with it.
+    # VXI-11 link, made and destroyed.  An E5810A does not answer it: true
+    # only for a driver that has been tried with a gateway that does.
     ABORT_CHANNEL: ClassVar[bool] = False
 
     def __init__(self, resource_manager: ResourceOpener, resource_name: str) -> None:
@@ -572,7 +578,17 @@ class Connection:
             kwargs = {"read_termination": "\n", "write_termination": "\n"}
         lan = lan_instrument(self.resource_name)
         with nullcontext() if lan is None else host_resolved(lan.host_address):
-            opened = self.resource_manager.open_resource(self.resource_name, **kwargs)
+            try:
+                opened = self.resource_manager.open_resource(
+                    self.resource_name, **kwargs
+                )
+            except Exception as error:
+                # pyvisa-py raises a bare Exception for a link refused.
+                if lan is None or type(error) is not Exception:
+                    raise
+                raise ConnectionError(
+                    f"{self.resource_name}: {error}{LINK_REFUSED}"
+                ) from error
         if not isinstance(opened, Resource):
             raise TypeError(f"{self.resource_name}: not a message-based instrument")
         if path is not None:

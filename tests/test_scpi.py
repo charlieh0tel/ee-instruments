@@ -516,6 +516,28 @@ def test_a_bad_descriptor_for_a_host_that_resolves_is_raised_as_it_is(
     assert not isinstance(raised.value, HostNotFound)
 
 
+class Refusing:
+    """A manager whose resource does not open."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def open_resource(self, resource_name: str, **kwargs: object) -> object:
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    ("error", "name"),
+    [(KeyError("fault"), RESOURCE), (Exception("fault"), "GPIB0::5::INSTR")],
+)
+def test_what_is_not_a_refused_link_is_raised_as_it_is(
+    error: Exception, name: str
+) -> None:
+    with pytest.raises(type(error)) as raised:
+        Connection(Refusing(error), name).open()
+    assert raised.value is error
+
+
 def test_open_without_clear() -> None:
     class Quiet(ScpiInstrument):
         CLEAR_ON_OPEN = False
