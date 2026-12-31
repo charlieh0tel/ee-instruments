@@ -193,6 +193,17 @@ def _burst_count(function: Function, frequency_hz: float) -> int:
     return max(1, math.ceil(frequency_hz / BURST_HZ_PER_CYCLE))
 
 
+def hold_commands(*, function: Function, frequency_hz: float) -> list[str]:
+    """What holds a waveform off, the burst enabled last, as the user's
+    guide says to.  Raises ValueError as _burst_count() does."""
+    return [
+        BURST_SOURCE.command(BurstSource.INTERNAL),
+        BURST_COUNT.command(_burst_count(function, frequency_hz)),
+        TRIGGER_SOURCE.command(TriggerSource.BUS),
+        BURST.command(True),
+    ]
+
+
 def commands(waveform: Waveform) -> list[str]:
     """The termination and unit first: the amplitude is in terms of both.
     APPLy sets a square wave's duty cycle to 50%, so the duty cycle goes
@@ -329,21 +340,19 @@ class HP33120A(ScpiInstrument, FunctionGenerator):
 
     def set_output(self, on: bool) -> None:
         """Off holds the waveform with a burst of the least count its
-        carrier takes, waiting for a bus trigger, the burst enabled last,
-        as the user's guide says to; on ends the burst.  Raises ValueError,
-        with nothing sent, for turning off a function that cannot be burst
-        or a frequency a burst's carrier cannot have."""
+        carrier takes, waiting for a bus trigger (`hold_commands()`); on
+        ends the burst.  Raises ValueError, with nothing sent, for turning
+        off a function that cannot be burst or a frequency a burst's
+        carrier cannot have."""
         if on:
             self.set(
                 BURST.command(False), TRIGGER_SOURCE.command(TriggerSource.IMMEDIATE)
             )
             return
-        count = _burst_count(self.get(FUNCTION), self.get(FREQUENCY_HZ))
         self.set(
-            BURST_SOURCE.command(BurstSource.INTERNAL),
-            BURST_COUNT.command(count),
-            TRIGGER_SOURCE.command(TriggerSource.BUS),
-            BURST.command(True),
+            *hold_commands(
+                function=self.get(FUNCTION), frequency_hz=self.get(FREQUENCY_HZ)
+            )
         )
 
     def output(self) -> bool:

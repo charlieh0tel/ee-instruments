@@ -235,7 +235,7 @@ to check is in `docs/testing/<module>.md`.
   (SSA3015X Plus, 3021X Plus, 3032X Plus, 3075X Plus), by SCPI; command
   `siglent_ssa3000x`
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
-  generators
+  generators, and `CwSource`, its frequency, level and output alone
 - **signal_generator_cli** -- the signal generators' core verbs, `set`,
   `output`, `fm` and `preset`, which each one's command adds by
   `add_verbs()`

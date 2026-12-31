@@ -1,5 +1,8 @@
 """A signal generator, whatever its command language.
 
+`CwSource` is what makes a sine at a frequency and a level, and
+`SignalGenerator` one that has FM as well.
+
 SCPI models (the SMB100A) build on `ScpiInstrument` as well; the HP 8662A and
 8663A speak HP-IB program codes.  Each model gives its frequency and power
 ranges, and its power step if its driver rounds to one, as class data,
@@ -25,8 +28,8 @@ from ee_instruments.units import check_range
 STEP_TOLERANCE = 1e-6
 
 
-class SignalGenerator(ABC):
-    """A CW source: frequency, power and output on or off."""
+class CwSource(ABC):
+    """A sine's source: frequency, power and output on or off."""
 
     # Lowest and highest settable frequency, Hz, and power, dBm.
     FREQUENCY_RANGE_HZ: ClassVar[tuple[float, float]]
@@ -58,15 +61,6 @@ class SignalGenerator(ABC):
 
     @abstractmethod
     def set_output(self, on: bool) -> None: ...
-
-    @abstractmethod
-    def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
-        """FM from the internal modulation source.  Raises ValueError for a
-        rate the model's source cannot make."""
-
-    @abstractmethod
-    def set_fm_off(self) -> None:
-        """FM off."""
 
     @abstractmethod
     def _set_frequency(self, frequency_hz: float) -> None: ...
@@ -114,3 +108,16 @@ class SignalGenerator(ABC):
         """Raises ValueError as check_power() does."""
         self.check_power(power_dBm)
         self._set_power(power_dBm)
+
+
+class SignalGenerator(CwSource):
+    """A CW source with FM."""
+
+    @abstractmethod
+    def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
+        """FM from the internal modulation source.  Raises ValueError for a
+        rate the model's source cannot make."""
+
+    @abstractmethod
+    def set_fm_off(self) -> None:
+        """FM off."""
