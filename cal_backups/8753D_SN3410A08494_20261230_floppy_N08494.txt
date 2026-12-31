@@ -1,0 +1,33 @@
+HP 8753D EEPROM backup disk
+
+Instrument:   HP 8753D, serial number 3410A08494, firmware 5.48
+Written:      2026-12-30, at the front panel, to a DOS 3.5-inch disk in the
+              analyzer's drive, by the EEPROM Backup Disk Procedure of the
+              Service Guide (08753-90406, p. 3-38): SYSTEM, SERVICE MENU,
+              SERVICE MODES, MORE, STORE EEPR ON; SAVE/RECALL, SELECT DISK,
+              INTERNAL DISK, RETURN, SAVE STATE
+Files:        the three of the state N08494, here with a prefix to the name
+              8753D_SN3410A08494_20261230_floppy_N08494.e
+              sha256 311c7e4b0139778018fc97074ce6621c891ceefd1ac36b73a8a61cc6ece9f77b
+              8753D_SN3410A08494_20261230_floppy_N08494.i
+              sha256 bc2fddd89a1d8b4ac3ab44fffdd50cd8a24f5429c67e0b7c14db857333a9d192
+              8753D_SN3410A08494_20261230_floppy_N08494.p
+              sha256 5c9f16f830b2217b8a2bfd57e4355bf20fc272f013fac62af388303f8a031761
+
+N08494.e, 16384 bytes, is the EEPROM: a big-endian word for each of its 8192
+bytes, the byte in the low half and 0x51 in the high.  The first 14 words are
+0: the option mask (bytes 0 to 2), the serial number (3 to 12) and byte 13 are
+not in it.  Every other byte is that of the dump by HP-IB,
+8753D_SN3410A08494_20261230_eeprom.bin (tests/test_8753d_backup.py).
+
+N08494.i, 2496 bytes, is the instrument state, and N08494.p, 462 bytes, starts
+with the IDN? answer.  Neither is decoded.
+
+Restore (Service Guide, p. 3-39; not tried):
+  1. Copy the three files to a DOS disk as N08494.e, N08494.i and N08494.p.
+  2. A9 CC jumper to ALTER.
+  3. SAVE/RECALL, SELECT DISK, INTERNAL DISK; highlight N08494; RETURN,
+     RECALL STATE.
+  4. Test 55, the serial number, and test 56, the options: Option 010.
+  5. PRESET, and a simple measurement to check it.
+  6. A9 CC jumper back to NORMAL.

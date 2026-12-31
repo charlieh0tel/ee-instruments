@@ -105,8 +105,7 @@ Each a PR:
    ranges (P 62), interpolated correction (`CORI`, P 50), the fast
    transfers (`OUTPDATF`, P 75), TRL.
 
-At the analyzer: the EEPROM backup to disk (S 102), before the upgrade;
-`touchstone`, uncorrected; after the upgrade, `dump-eeprom`, `dump-rom` and
+At the analyzer: `touchstone`, uncorrected; after the upgrade, `dump-eeprom`, `dump-rom` and
 `dump-ram` again.
 
 To find out there: from which revision `OUTPOPTS` is answered (5.48 has it
