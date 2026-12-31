@@ -1,6 +1,6 @@
 """HP 34970A data acquisition / switch unit, by SCPI: what is in it and what
-it is doing.  Nothing here changes a setting, starts or stops a scan, or
-closes a relay.
+it is doing; and its status cleared, reset and preset.  Nothing else here
+changes a setting, starts or stops a scan, or moves a relay.
 
 Pages are the User's Guide's, 34970-90003, edition 4.
 
@@ -11,7 +11,8 @@ empty.  An answer left unread from before stays in the output buffer, and the
 next query queues -410 in place of its own answer (p. 308); opening drops one
 such answer and logs it.
 
-The command has common_cli's `identify`, `errors`, `query` and `send`, and:
+The command has common_cli's verbs, `clear`, `reset` and `preset` among them,
+and:
 
     hp_34970a ... status
     hp_34970a ... cycles [RELAY...]
@@ -25,9 +26,24 @@ clear nothing: it reads condition registers, not event registers
 with none, of the internal DMM's three relays and every relay of the modules
 that `MODULES` lists.
 
-There is no `clear`, `reset` or `preset`: `*CLS` empties the alarm queue
-(p. 291), and `*RST` and `SYSTem:PRESet` erase the readings (pp. 160, 161).
-`send` can send them.
+`clear`, `reset` and `preset` erase what the instrument holds:
+
+- `clear` (`*CLS`): the event registers, the error queue and the alarm queue
+  (p. 291).  The queue is the only record of an alarm outside a scan
+  (p. 122).
+- `reset` (`*RST`): the stored readings, each channel's minimum, maximum and
+  average, and the scan list (p. 160); the scaling (p. 120) and the alarm
+  limits (p. 125).
+- `preset` (`SYSTem:PRESet`): the stored readings, and the minimum, maximum
+  and average.  The scan list, the scaling and the alarm limits stay
+  (p. 161).
+
+`reset` and `preset` both stop the monitor and reset the modules: channels
+open, an RF multiplexer's 11 and 21 selected, digital ports inputs, the
+totalizer 0, DACs 0 V (pp. 160, 161).  Neither clears the alarm queue
+(p. 126) or the error queue (p. 142), changes the stored states (pp. 160,
+161), or enables or disables the internal DMM (p. 145).  The guide does not
+say what either does while a scan runs.
 
 `CALibration?` performs a calibration (p. 292), though it has the form of a
 query.  Nothing here sends it, and `query` must not be given it.  No
@@ -60,7 +76,7 @@ from ee_instruments.scpi import (
     INT,
     Codec,
     Parameter,
-    ScpiInstrument,
+    PresetInstrument,
     keyword,
     reading,
 )
@@ -235,7 +251,7 @@ class ScanState:
     alarms: bool
 
 
-class HP34970A(ScpiInstrument):
+class HP34970A(PresetInstrument):
     CLEAR_ON_OPEN = False
 
     def open(self) -> Self:
@@ -251,6 +267,13 @@ class HP34970A(ScpiInstrument):
                 self.errors_at_open = [first]
             self.errors_at_open += self.clear_errors()
         return self
+
+    def reset(self) -> None:
+        """*RST, the factory's settings; raises ScpiError if it was refused.
+        Not waited for by *OPC?: *OPC waits for the end of a scan in progress,
+        which may never come (p. 295)."""
+        self.write("*RST")
+        self.check_errors("reset refused")
 
     def slots(self) -> list[Slot]:
         """What is in each slot, in order."""
@@ -390,12 +413,23 @@ def _cycles(instrument: HP34970A, args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="An HP 34970A data acquisition / switch unit, by SCPI: read only."
+        description="An HP 34970A data acquisition / switch unit, by SCPI."
     )
     cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
-    common_cli.add_verbs(verbs, run=_on_instrument, clear_help=None, reset_help=None)
+    common_cli.add_verbs(
+        verbs,
+        run=_on_instrument,
+        clear_help="erase the alarm queue; empty the event registers and the error"
+        " queue (*CLS)",
+        reset_help="the factory's settings: erases the stored readings, the scan"
+        " list, the scaling and the alarm limits, and resets the modules (channels"
+        " open, DACs 0 V); keeps the alarm queue (*RST)",
+        preset_help="erases the stored readings and resets the modules (channels"
+        " open, DACs 0 V); keeps the scan list, the scaling, the alarm limits and"
+        " the alarm queue (SYST:PRES)",
+    )
     verb = verbs.add_parser(
         "status",
         help="the modules, the internal DMM, the scan, the readings and alarms"

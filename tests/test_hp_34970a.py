@@ -13,6 +13,7 @@ from ee_instruments.hp_34970a import (
     ScanState,
     TriggerSource,
 )
+from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::gateway.example::gpib0,9::INSTR"
 ERROR = '-113,"Undefined header"'
@@ -227,6 +228,60 @@ def test_command_status_without_the_dmm(
     fake.answers.update(answers)
     command(monkeypatch, fake, "status")
     assert text in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("verb", "sent"),
+    [
+        ("clear", ["*CLS"]),
+        ("reset", ["*RST", "SYST:ERR?"]),
+        ("preset", ["SYST:PRES", "SYST:ERR?"]),
+    ],
+)
+def test_command_clear_reset_and_preset(
+    monkeypatch: pytest.MonkeyPatch, verb: str, sent: list[str]
+) -> None:
+    fake = command(monkeypatch, FakeHP34970A(), verb)
+    # Opening's one query, then the verb's: no device clear, and no *OPC?,
+    # which a scan in progress may leave unanswered.
+    assert fake.written == ["SYST:ERR?", "SYST:ERR?", *sent]
+    assert fake.clears == 0
+
+
+@pytest.mark.parametrize(("verb", "sent"), [("reset", "*RST"), ("preset", "SYST:PRES")])
+def test_command_reset_or_preset_refused(
+    monkeypatch: pytest.MonkeyPatch, verb: str, sent: str
+) -> None:
+    fake = FakeHP34970A()
+    fake.refused.add(sent)
+    with pytest.raises(ScpiError, match=f"{verb} refused"):
+        command(monkeypatch, fake, verb)
+    assert fake.closed
+
+
+@pytest.mark.parametrize(
+    ("verb", "erased"),
+    [
+        ("clear", "erase the alarm queue"),
+        ("reset", "erases the stored readings, the scan list"),
+        ("preset", "erases the stored readings and resets the modules"),
+    ],
+)
+def test_command_help_says_what_is_erased(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    verb: str,
+    erased: str,
+) -> None:
+    monkeypatch.setenv("COLUMNS", "500")
+    with pytest.raises(SystemExit):
+        hp_34970a.main(["--help"])
+    (line,) = (
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if line.split()[:1] == [verb]
+    )
+    assert erased in line
 
 
 def test_command_cycles_of_every_relay(
