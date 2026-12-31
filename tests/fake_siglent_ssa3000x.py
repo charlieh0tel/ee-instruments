@@ -1,6 +1,8 @@
 """A fake Siglent SSA3000X Plus behind a fake pyvisa resource, for tests."""
 
+import math
 from collections import deque
+from collections.abc import Callable
 
 from fake_scpi import FakeManager, FakeResource
 
@@ -165,6 +167,75 @@ class FakeSSA(FakeResource):
             self.complete_timeouts.append(self.timeout)
             return self.completions.popleft() if self.completions else "1"
         return super()._answer(query)
+
+
+# What a Gaussian filter's noise bandwidth is over its 3 dB bandwidth, dB,
+# and how low noise reads on the log display.
+GAUSSIAN_NOISE_BANDWIDTH_DB = 0.2718
+LOG_LOW_DB = 2.5
+
+
+class FakeNoiseSSA(FakeSSA):
+    """An SSA3000X Plus with a carrier at its input, or none, and noise of
+    `density_dBm_Hz` at a frequency: a sweep with the sample or the average
+    detector leaves the noise as the display reads it in the resolution
+    bandwidth set, one with another the carrier at its frequency; a peak
+    search finds the carrier.  The marker's noise function reads, after a
+    sweep, the trace point less 10 log of the resolution bandwidth, plus
+    2.5 dB (user manual, 2.3.3.2, p. 45)."""
+
+    def __init__(
+        self,
+        density_dBm_Hz: Callable[[float], float],
+        *,
+        carrier: tuple[float, float] | None = None,
+        idn: str = IDN,
+    ) -> None:
+        super().__init__(idn)
+        self.density_dBm_Hz = density_dBm_Hz
+        # Its frequency, Hz, and level, dBm.
+        self.carrier = carrier
+
+    def _number(self, header: str) -> float:
+        return float(self.answers[f"{header}?"])
+
+    def _display_dBm(self, frequency_hz: float) -> float:
+        over = 10 * math.log10(self._number(":BWIDth")) + GAUSSIAN_NOISE_BANDWIDTH_DB
+        return self.density_dBm_Hz(frequency_hz) + over - LOG_LOW_DB
+
+    def _swept(self) -> list[float]:
+        start, stop = self._number(":FREQuency:STARt"), self._number(":FREQuency:STOP")
+        step = (stop - start) / (TRACE_POINTS - 1)
+        frequencies = [start + at * step for at in range(TRACE_POINTS)]
+        if self.answers[f"{DETECTOR}?"].upper()[:4] in ("SAMP", "AVER"):
+            return [self._display_dBm(max(f, 1.0)) for f in frequencies]
+        levels = [-90.0] * TRACE_POINTS
+        if self.carrier is not None and start <= self.carrier[0] <= stop:
+            levels[round((self.carrier[0] - start) / step)] = self.carrier[1]
+        return levels
+
+    def _write(self, message: str) -> None:
+        super()._write(message)
+        header, _, _ = message.partition(" ")
+        if header in (":FREQuency:CENTer", ":FREQuency:SPAN") and {
+            ":FREQuency:CENTer?",
+            ":FREQuency:SPAN?",
+        } <= set(self.answers):
+            center = self._number(":FREQuency:CENTer")
+            half = self._number(":FREQuency:SPAN") / 2
+            self.answers[":FREQuency:STARt?"] = repr(center - half)
+            self.answers[":FREQuency:STOP?"] = repr(center + half)
+        if message == ":CALCulate:MARKer1:MAXimum" and self.carrier is not None:
+            self.answers[f"{MARKER_X}?"] = repr(self.carrier[0])
+            self.answers[":CALCulate:MARKer1:Y?"] = repr(self.carrier[1])
+        if message == ":INITiate:IMMediate":
+            self.answers[TRACE_DATA] = ",".join(f"{p:.4f}" for p in self._swept())
+            if self.answers.get(f"{MARKER_FUNCTION}?") == "NOISe":
+                bandwidth_dB = 10 * math.log10(self._number(":BWIDth"))
+                reading = self._display_dBm(self._number(MARKER_X))
+                self.answers[":CALCulate:MARKer1:Y?"] = repr(
+                    reading - bandwidth_dB + LOG_LOW_DB
+                )
 
 
 def analyzer(idn: str = IDN) -> tuple[SiglentSSA3000X, FakeSSA]:

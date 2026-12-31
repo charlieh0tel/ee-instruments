@@ -42,9 +42,8 @@ hardware)
   Plus as sources.  The 8560E's level is specified to +/-3.25 dB
   (08560-90171, p. 80), the SMB100A's to 0.5 dB up to 3 GHz.
 - siglent_ssa3000x: the vector network analyzer, distance to fault, modulation analysis, the real-time and EMI modes,
-  limit lines, the measurements of the guide's 4.9 (channel power and
-  the like), and the analyzer's noise for `danl` and `phase_noise`
-  (an `AnalyzerNoise`, with commands for them as hp_8560e's).
+  limit lines, and the measurements of the guide's 4.9 (channel power and
+  the like).
 - ci: when the `audit-ignores` job fails, pillow has a fixed release:
   `uv lock --upgrade-package pillow`, then drop `--ignore-vuln
   GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.

@@ -301,7 +301,7 @@ Instruments' calibration backups are in [cal_backups/](cal_backups/).
 Commands default to files there, in rf_sensors/ and in bjt/; installed from
 a wheel, which has none of the three, they need the option that names
 another.
-Analyzers' noise surveys, `hp_8560e measure-danl` files, are in
+Analyzers' noise surveys, `measure-danl` files, are in
 [noise_floors/](noise_floors/), named
 `<model>_SN<serial>_<yyyymmdd>_danl.json`, as
 `8560E_SN3517A01898_20261214_danl.json`.
@@ -1180,6 +1180,16 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     lay within 1.1 dB; or average with `--count N`.  Example:
     `uv run siglent_ssa3000x sweep --center 100M --span 1M --rbw 10k`,
     then `uv run siglent_ssa3000x trace trace.csv`
+  - `measure-phase-noise`, `plot-phase-noise`, `measure-floor`,
+    `measure-danl` and `plot-danl` as the hp_8560e's above, by the data
+    sheet's noise of the model, the preamplifier off: not tried on an
+    analyzer.  The carrier is held to -20 dBm at the mixer; each decade
+    is swept 8 times; `measure-danl`'s reference levels stop, unless told,
+    at the attenuation less 20 dB, and it takes two sweeps a reading,
+    each of one trace point.  Signals above -20 dBm in the band, the
+    first LO's feedthrough at 0 Hz among them, refuse 0 dB:
+    `--attenuation 10` checks none.  Example:
+    `uv run siglent_ssa3000x measure-danl danl.json --points-per-decade 1`
   - no screenshot: the guide has no command that reads the screen
 
 ### Network analyzer
