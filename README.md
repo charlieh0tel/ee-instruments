@@ -1180,6 +1180,18 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     lay within 1.1 dB; or average with `--count N`.  Example:
     `uv run siglent_ssa3000x sweep --center 100M --span 1M --rbw 10k`,
     then `uv run siglent_ssa3000x trace trace.csv`
+  - `channel-power`, `adjacent-channel-power`, `occupied-bandwidth`,
+    `time-power`, `intercept` and `carrier-to-noise`, the analyzer's
+    built-in measurements: each turns its measurement on, sets and takes
+    the sweep its arguments give, as `sweep`'s, and prints the results.
+    For power in noise or a signal like it, `--detector average
+    --average-type power`.  `reflection HZ` prints the return loss,
+    reflection coefficient and VSWR there, with the reflection measurement
+    on and calibrated by a bridge at the front panel.  `measurement`
+    prints the one that is on, and `measurement off` turns it off.  Not
+    tried on an analyzer.  Example:
+    `uv run siglent_ssa3000x channel-power --center 100M --span 10M
+    --bandwidth 1M --detector average --average-type power`
   - `measure-phase-noise`, `plot-phase-noise`, `measure-floor`,
     `measure-danl` and `plot-danl` as the hp_8560e's above, by the data
     sheet's noise of the model, the preamplifier off: not tried on an

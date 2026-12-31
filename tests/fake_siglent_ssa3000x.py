@@ -54,6 +54,7 @@ PRESET = {
     ":SOURce:POWer?": "-2.000000000E+01",
     ":SOURce:CORRection:OFFSet?": "0.000000000E+00",
     ":CALCulate:NTData?": "0",
+    ":INSTrument:MEASure?": "OFF",
     ":DISPlay:WINDow:TRACe:Y:NRLevel?": "0.000000000E+00",
     ":DISPlay:WINDow:TRACe:Y:NRPosition?": "100",
     TRACE_DATA: ",".join(["-50.00"] * TRACE_POINTS) + ",",
@@ -61,8 +62,9 @@ PRESET = {
 
 
 def like_an_ssa(header: str, value: str) -> str:
-    """A number answered without its unit, ON and OFF as 1 and 0."""
-    if value in ("ON", "OFF"):
+    """A number answered without its unit, ON and OFF as 1 and 0, but a
+    measurement's OFF as it is (guide, p. 69)."""
+    if value in ("ON", "OFF") and header != ":INSTrument:MEASure":
         return str(int(value == "ON"))
     for unit in UNITS:
         if value.endswith(unit):
