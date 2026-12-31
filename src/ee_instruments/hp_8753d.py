@@ -4,7 +4,7 @@ memory.  The language and the class are `ee_instruments.hp_8753`'s.
 
 Written from the Programmer's Guide, 08753-90256, July 1997, and the User's
 Guide, 08753-90257, December 1997 (third_party/hp/): P and U below, by PDF
-page.  F is 8753D V6.14 firmware analysis.  Not tried on an analyzer: see
+page.  F is 8753D V6.14 firmware analysis.  Tried on firmware 5.48: see
 Testing.
 
 - `open()` refuses an analyzer whose `IDN?` answer is of another model: an
@@ -13,9 +13,9 @@ Testing.
   answer as it comes, its blanks and quotes stripped; the guide gives the
   form of neither.  `IDN?` answers 0 for the serial number (P 31).  OUTPSERN
   is of firmware 5.34 and later (third_party/hp/8753-firmware-history.pdf);
-  from which OUTPOPTS is, nothing says, so it is sent only by `options()`
-  and for a frequency above 3 GHz, which is refused unless the answer has
-  Option 006.
+  5.48 refuses OUTPOPTS as a syntax error, and `options()` is then None.  It
+  is sent only by `options()` and for a frequency above 3 GHz, which is
+  refused unless the answer has Option 006.
 - `calibrate()` makes a response calibration only.  For the others the
   guide's examples send STANA after CLASS11C for the load (P 135), which
   an 8753A's sequence does not, so a kit's is refused (`GUIDED_KITS` is
@@ -23,8 +23,8 @@ Testing.
 - `read_memory()` reads the EEPROM (F): 8192 bytes, byte n the low byte of
   the word at 0x500000 + 2n; bytes 3 to 12 are the serial number.  PEEL
   moves an address in no memory to the nearest one, with no error (F), so
-  only `MEMORIES` are read.  Revisions other than 6.14 may have it
-  elsewhere: `dump-eeprom` first compares the serial number there with
+  only `MEMORIES` are read.  Revisions other than 5.48 and 6.14 may
+  have it elsewhere: `dump-eeprom` first compares the serial number there with
   OUTPSERN's, and reads no more if they differ.
 
 As a command, `hp_8753d VERB`: the verbs of `hp_8753.run_command()`, with
@@ -45,6 +45,7 @@ from typing import Self
 from ee_instruments import cli
 from ee_instruments.hp_8753 import (
     HP8753,
+    SYNTAX_ERROR,
     CalKit,
     Memory,
     dump_memory,
@@ -116,9 +117,16 @@ class HP8753D(HP8753):
     def _text(self, command: str) -> str:
         return self.query(command).strip().strip('"').strip()
 
-    def options(self) -> str:
-        """The options installed, as OUTPOPTS answers."""
-        return self._text(OUTPUT_OPTIONS)
+    def options(self) -> str | None:
+        """The options installed, as OUTPOPTS answers; None if the firmware
+        refuses it, which takes the read's timeout.  The errors it queues
+        are then read, and any queued before."""
+        try:
+            return self._text(OUTPUT_OPTIONS)
+        except TimeoutError:
+            if not any(SYNTAX_ERROR in error for error in self.errors()):
+                raise
+            return None
 
     def serial_number(self) -> str:
         return self._text(OUTPUT_SERIAL)
@@ -127,14 +135,18 @@ class HP8753D(HP8753):
         """To 6 GHz with Option 006.  The options are asked for only when
         `highest_hz` is above 3 GHz."""
         low, high = self.FREQUENCY_RANGE_HZ
-        if highest_hz > high and OPTION_6_GHZ in _OPTION.findall(self.options()):
+        if highest_hz > high and OPTION_6_GHZ in _OPTION.findall(self.options() or ""):
             high = OPTION_6_GHZ_STOP_HZ
         return low, high
 
 
 def _status(vna: HP8753D, args: argparse.Namespace) -> None:
     print_status(vna, args)
-    print(f"options: {vna.options() or 'none'}")
+    options = vna.options()
+    if options is None:
+        print(f"options: not known, the firmware has no {OUTPUT_OPTIONS}")
+    else:
+        print(f"options: {options or 'none'}")
     print(f"serial number: {vna.serial_number()}")
 
 

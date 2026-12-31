@@ -1191,10 +1191,10 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     so two 8753As are told apart by the fixture's ID only).  No other
     verb restores one: `--calibration FILE` with another verb is refused.  `cal-save`, `dump-state`,
     `dump-eeprom` and `dump-ram` refuse a file already there
-- **hp_8753d** -- the HP 8753D, by the same verbs.  Not tried on an analyzer.
-  Its differences:
+- **hp_8753d** -- the HP 8753D, by the same verbs.  Its differences:
   - 30 kHz to 3 GHz, 6 GHz if it answers that it has Option 006
-  - `status` prints its options and serial number too
+  - `status` prints its options, where the firmware answers them, and
+    serial number too
   - `cal` makes a response calibration only: calibrate from the front panel,
     then `cal-save`
   - `dump-eeprom` reads nothing but the serial number if that is not the

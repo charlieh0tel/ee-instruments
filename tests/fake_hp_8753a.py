@@ -192,7 +192,7 @@ class Fake8753A:
             self.form != ASCII_FORM or command == LEARN_STRING
         ):
             self.raw += self.blocks[command]
-        elif command.startswith("OUTP"):
+        elif command.startswith("OUTP") and command not in self.unknown:
             self.output.extend(self.outputs[command])
         else:
             if command.startswith("FORM"):
