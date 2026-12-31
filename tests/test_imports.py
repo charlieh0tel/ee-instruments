@@ -41,6 +41,7 @@ def test_import(module: str) -> None:
 DRIVERS = [
     "hp_33120a",
     "hp_34401a",
+    "hp_34970a",
     "hp_4263b",
     "hp_436a",
     "hp_53132a",

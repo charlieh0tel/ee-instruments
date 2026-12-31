@@ -65,6 +65,8 @@ query:
                                          empty; `*CLS`; then `*IDN?` twice, the
                                          first for the model's ranges
     keysight_mso                         `*IDN?` alone
+    hp_34970a                            `SYST:ERR?` until empty, twice at least;
+                                         then `*IDN?`: a scan goes on
     hp_8753a                             a device clear; `OUTPERRO` until
                                          empty; `ESR?`; `CLES`; then `IDN?`
     hp_8753d                             as that, but `IDN?` twice, the first
@@ -129,6 +131,7 @@ from ee_instruments import (
     hp_8753d,
     hp_33120a,
     hp_34401a,
+    hp_34970a,
     hp_53132a,
     hp_e3631a,
     hp_e4418b,
@@ -287,6 +290,7 @@ KINDS: dict[str, Kind] = {
     e5810a.CONFIG_SECTION: Kind(HOST, _gateway),
     hp_33120a.CONFIG_SECTION: _visa(hp_33120a.HP33120A),
     hp_34401a.CONFIG_SECTION: _visa(hp_34401a.HP34401A),
+    hp_34970a.CONFIG_SECTION: _visa(hp_34970a.HP34970A),
     hp_4263b.CONFIG_SECTION: _visa(hp_4263b.HP4263B),
     hp_436a.CONFIG_SECTION: _visa(hp_436a.HP436A),
     hp_53132a.CONFIG_SECTION: _visa(hp_53132a.HP53132A),

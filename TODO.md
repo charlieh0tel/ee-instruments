@@ -34,7 +34,10 @@ hardware)
 - hp_8560e: a verb that writes a flatness image to the analyzer, which
   overwrites its calibration memory.  Undecided.  What is known of the
   write is under "Not tried" in docs/testing/hp_8560e.md.
-- HP 34970A.
+- hp_34970a: scanning, scaling, alarms and monitoring; closing and opening
+  relays; the 34907A's digital ports, totalizer and DACs.  Whether it has
+  `clear`, `reset` and `preset`, which erase the alarm queue or the readings.
+  Undecided.
 - cal_rf_sensor: the tracking generators of the 8560E and the SSA3000X
   Plus as sources.  The 8560E's level is specified to +/-3.25 dB
   (08560-90171, p. 80), the SMB100A's to 0.5 dB up to 3 GHz.
@@ -130,6 +133,8 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
   the SSA3000X Plus.
 - hp_8560e: the mixer level check at 103 MHz.
 - fm off on the SMB100A and the 8662A/8663A.
+- hp_34970a: the "To check" list of docs/testing/hp_34970a.md.  First: with
+  a scan in progress, and an empty slot's answer.
 - hp_8662a: which code turns the modulation off on an 8662A, `M0`
   (zero), as `set_fm_off()` sends, or `MO` (letter), as the quick
   reference guide prints.
