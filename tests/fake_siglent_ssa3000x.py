@@ -1,9 +1,11 @@
 """A fake Siglent SSA3000X Plus behind a fake pyvisa resource, for tests."""
 
 import math
+import time
 from collections import deque
 from collections.abc import Callable
 
+import pytest
 from fake_scpi import FakeManager, FakeResource
 
 from ee_instruments.siglent_ssa3000x import (
@@ -74,6 +76,21 @@ PRESET = {
     ":DISPlay:WINDow:TRACe:Y:NRPosition?": "100",
     TRACE_DATA: ",".join(["-50.00"] * TRACE_POINTS) + ",",
 }
+
+
+class Clock:
+    """A clock that sleeping advances, in place of the time module's."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = 0.0
+        # Each sleep's length, in order.
+        self.slept: list[float] = []
+        monkeypatch.setattr(time, "monotonic", lambda: self.now)
+        monkeypatch.setattr(time, "sleep", self.sleep)
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
 
 
 def like_an_ssa(header: str, value: str) -> str:
