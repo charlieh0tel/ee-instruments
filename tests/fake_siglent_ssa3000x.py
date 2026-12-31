@@ -487,7 +487,6 @@ MODULATION_PRESET = {
     ":CALCulate:IFBW:INDEx?": "8",
     ":CALCulate:EQLPf:INDEx?": "6",
     # Carrier power, rate, depth, SINAD, carrier offset.
-    ":READ:ADEMod?": "-10.02,999.8,50.2,41.5,-38.6",
     ":READ:ADEMod:AVG?": "-10.01,1000.1,50.1,41.7,-38.5",
     ":AVERage?": "0",
     ":AVERage:COUNt?": "10",
@@ -498,11 +497,44 @@ MODULATION_PRESET = {
 }
 
 
-def modulation_analyzer() -> FakeSSA:
-    """An SSA3000X Plus in the modulation analyzer mode."""
-    resource = FakeSSA()
-    resource.answers.update(MODULATION_PRESET)
-    return resource
+class FakeModulationSSA(FakeSSA):
+    """An SSA3000X Plus in the modulation analyzer mode, as an SSA3021X Plus
+    did: while it measures, each capture gives a new result, here a SINAD
+    0.001 dB higher; entered with continuous off, or stopped, it repeats the
+    last until the mode is entered again with continuous on.  What stops it
+    fails the test."""
+
+    def __init__(self, idn: str = IDN) -> None:
+        super().__init__(idn)
+        self.answers.update(MODULATION_PRESET)
+        self.measuring = True
+        # The readings of the result to a capture.
+        self.reads_per_capture = 1
+        # The amount each capture finds, in turn; the last one repeats.
+        self.amounts = deque(["50.2"])
+        self._reads = 0
+        self._result = ""
+
+    def _write(self, message: str) -> None:
+        if self.answers[":INSTrument?"] == "MA":
+            assert message not in (":INITiate:CONTinuous OFF", ":INITiate:IMMediate")
+        super()._write(message)
+        if message.startswith(":INSTrument "):
+            self.measuring = (
+                message.endswith(" MA") and self.answers[":INITiate:CONTinuous?"] == "1"
+            )
+
+    def _answer(self, query: str) -> str:
+        if query != ":READ:ADEMod?" or query in self.answers:
+            return super()._answer(query)
+        if self.measuring or not self._result:
+            if self._reads % self.reads_per_capture == 0:
+                many = len(self.amounts) > 1
+                amount = self.amounts.popleft() if many else self.amounts[0]
+                sinad = 41.5 + self._reads / 1000
+                self._result = f"-10.02,999.8,{amount},{sinad:.3f},-38.6"
+            self._reads += 1
+        return self._result
 
 
 def analyzer(idn: str = IDN) -> tuple[SiglentSSA3000X, FakeSSA]:

@@ -1,6 +1,6 @@
 """Analog modulation analysis by a Siglent SSA3000X Plus, an option
 (SSA3000XP-AMA), by SCPI: the settings of its modulation analyzer mode for AM
-and FM, one measurement and its results, and the markers.
+and FM, the results, and the markers.
 
     siglent_ssa3000x ... mode modulation
     siglent_ssa3000x ... modulation-measure am|fm --center HZ [--attenuation DB]
@@ -30,11 +30,20 @@ attenuation, coupled or set (p. 129), and the averaging, off unless a count
 is given (p. 142); with one it starts the average anew
 (`:CALCulate:RESTart`).  The carrier is to be -30 to 20 dBm (data sheet).
 
-`take_measurement()` turns continuous sweep off, starts one
-(`:INITiate:IMMediate`, p. 132) and waits for it
-(ee_instruments.siglent_ssa3000x_base, "Errors and waiting").
-`modulation-measure` takes as many as it averages, and leaves the last on the
-screen.
+The analyzer measures continuously, each capture giving a new answer, and
+`take_measurement()` waits until the answer has changed `SETTLED_CHANGES`
+times and returns the last: after a change of the signal or of a filter the
+first new one can still be of before, the second was right.  With averaging
+`modulation-measure` waits for the count and 2 more, and reads the averages.
+By default the wait is by the low-pass filter's bandwidth
+(`settling_time_s()`), and `TIMEOUT_S`.
+
+**A single measurement is never asked for**: `:INITiate:CONTinuous OFF` stops
+the measuring for good.  No start, restart, change of modulation nor
+continuous on again brought it back on an SSA3021X Plus, and the results
+repeat the last.  Then `take_measurement()` raises TimeoutError.  What does
+bring it back is the change to the spectrum analyzer and into the mode again
+(`mode spectrum`, `mode modulation`), or a preset.
 
 `read_result()` reads the numbers the screen shows (`:READ:ADEMod?`), or their
 averages (`:READ:ADEMod:AVG?`): the carrier's power, the modulation's rate,
@@ -74,6 +83,7 @@ keyword for; the trigger, left as it is; the traces' data and format.
 
 import argparse
 import math
+import time
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -83,6 +93,7 @@ from ee_instruments.siglent_ssa3000x_base import (
     ATTENUATION_DB,
     CENTER_HZ,
     CONTINUOUS,
+    POLL_S,
     AnalyzerMode,
     SiglentAnalyzer,
     coupled,
@@ -151,6 +162,12 @@ RESULT = ":READ:ADEMod?"
 AVERAGED_RESULT = ":READ:ADEMod:AVG?"
 # The numbers either answers.
 RESULT_COUNT = 5
+# The new answers after a setting until one is of a capture begun after it.
+SETTLED_CHANGES = 3
+# How long a capture is, by the low-pass filter's bandwidth: 40 ms at 3 kHz.
+CAPTURE_S_HZ = 120.0
+# From one capture to the next, besides, a poll among it.
+CAPTURE_OVERHEAD_S = 0.2
 # 7.1 and 7.3, pp. 129 and 131.
 SPAN = ":FREQuency:SPAN?"
 EQUIVALENT_BANDWIDTH = ":BWIDth?"
@@ -314,21 +331,61 @@ class SiglentModulation(SiglentAnalyzer):
                 RESTART,
             )
 
-    def take_measurement(self, *, timeout_s: float | None = None) -> None:
-        """Take one measurement and wait for it, TIMEOUT_S by default; the
-        analyzer is left in single sweep.  After a TimeoutError, as when
-        its trigger never comes, the device is cleared.  Raises ScpiError if
-        the event status register shows an error."""
-        self.write(CONTINUOUS.command(False))
-        self._initiate(timeout_s=self.TIMEOUT_S if timeout_s is None else timeout_s)
+    def settling_time_s(self, *, changes: int) -> float:
+        """How long that many new answers take at the filters set."""
+        if_bandwidth_hz = self.get(IF_BANDWIDTH_HZ)
+        divider = self.get(LOW_PASS_DIVIDER)
+        bandwidth_hz = min(
+            if_bandwidth_hz,
+            low_pass_hz(if_bandwidth_hz=if_bandwidth_hz, divider=divider),
+        )
+        # And the capture there is as the wait begins.
+        return (changes + 1) * (CAPTURE_S_HZ / bandwidth_hz + CAPTURE_OVERHEAD_S)
+
+    def take_measurement(
+        self, *, changes: int = SETTLED_CHANGES, timeout_s: float | None = None
+    ) -> ModulationResult:
+        """Wait until the result has changed `changes` times and return it.
+        By default the wait is at most `settling_time_s()` and TIMEOUT_S.
+        Raises TimeoutError if the analyzer has stopped measuring."""
+        if not self.get(CONTINUOUS):
+            raise TimeoutError(self._stopped("continuous is off"))
+        if timeout_s is None:
+            timeout_s = self.settling_time_s(changes=changes) + self.TIMEOUT_S
+        modulation = self.get(MODULATION)
+        deadline = time.monotonic() + timeout_s
+        answer = self.query(RESULT)
+        seen = 0
+        while seen < changes:
+            if time.monotonic() + POLL_S >= deadline:
+                raise TimeoutError(
+                    self._stopped(
+                        f"{seen} new results of {changes} in {timeout_s:g} s"
+                        f"{self._waited_for()}"
+                    )
+                )
+            time.sleep(POLL_S)
+            if (latest := self.query(RESULT)) != answer:
+                answer = latest
+                seen += 1
+        return self._parsed(modulation, RESULT, answer)
+
+    def _stopped(self, found: str) -> str:
+        return (
+            f"{self.resource_name}: {found}: if the measurement is stopped, `mode"
+            " spectrum` then `mode modulation` starts it again"
+        )
 
     def read_result(self, *, averaged: bool = False) -> ModulationResult:
-        """What the last measurement found, or with `averaged` the averages;
-        starts none.  Raises ValueError for an answer of other than
-        RESULT_COUNT numbers."""
-        modulation = self.get(MODULATION)
+        """What the screen shows, or with `averaged` the averages, whether
+        or not of the last setting.  Raises ValueError for an answer of other
+        than RESULT_COUNT numbers."""
         query = AVERAGED_RESULT if averaged else RESULT
-        answer = self.query(query)
+        return self._parsed(self.get(MODULATION), query, self.query(query))
+
+    def _parsed(
+        self, modulation: Modulation, query: str, answer: str
+    ) -> ModulationResult:
         try:
             power, rate, amount, sinad, offset = parse_points(
                 answer, count=RESULT_COUNT
@@ -406,12 +463,16 @@ def _check_measure(analyzer: SiglentModulation, args: argparse.Namespace) -> Non
 
 
 def _measure(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
-    """Set a measurement, take it, once for each to average, and print what
-    it found."""
+    """Set a measurement, wait for its result, or for as many as it averages,
+    and print it."""
     analyzer.set_demodulation(_wanted(args))
-    for _ in range(args.average or 1):
-        analyzer.take_measurement(timeout_s=args.timeout)
-    result = analyzer.read_result(averaged=args.average is not None)
+    if args.average is None:
+        result = analyzer.take_measurement(timeout_s=args.timeout)
+    else:
+        # The first can be of before the settings.
+        changes = args.average + SETTLED_CHANGES - 1
+        analyzer.take_measurement(changes=changes, timeout_s=args.timeout)
+        result = analyzer.read_result(averaged=True)
     amount, unit = AMOUNTS[result.modulation]
     print(f"carrier power: {result.carrier_power_dBm:g} dBm")
     print(f"rate: {result.rate_hz:g} Hz")
@@ -443,7 +504,7 @@ def _status(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
         "attenuation": coupling(state.attenuation_dB, "dB", state.attenuation_auto),
         "averaging": on_or_off(state.averaging),
         "average count": str(state.average_count),
-        "sweep": "continuous" if state.continuous else "single",
+        "measuring": "continuous" if state.continuous else "stopped",
     }
     for name, value in lines.items():
         print(f"{name}: {value}")
@@ -489,13 +550,14 @@ def add_verbs(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> N
         "--average",
         type=int,
         metavar="N",
-        help="take and average N measurements (default: one, averaging off)",
+        help="average N measurements (default: averaging off)",
     )
     verb.add_argument(
         "--timeout",
         type=si_number,
         metavar="S",
-        help="for each measurement (default: 10 s)",
+        help="for the result (default: by the low-pass filter and the average, and"
+        " 10 s)",
     )
     verb.set_defaults(
         act=_measure, check_analyzer=_check_measure, driver=SiglentModulation
