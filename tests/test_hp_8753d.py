@@ -454,6 +454,22 @@ def test_a_harmonic_beyond_the_receiver_is_the_analyzers_error() -> None:
     assert not isinstance(raised.value, NotInstalled)
 
 
+@pytest.mark.parametrize(("register", "digits"), [(1, "01"), (6, "06"), (31, "31")])
+def test_a_register_is_of_two_digits(
+    monkeypatch: pytest.MonkeyPatch, register: int, digits: str
+) -> None:
+    run(monkeypatch, resource := fake(), "save-register", str(register))
+    assert f"OPC?;SAVEREG{digits};" in resource.written
+    run(monkeypatch, resource, "recall-register", str(register))
+    assert f"OPC?;RECAREG{digits};" in resource.written
+
+
+@pytest.mark.parametrize("register", [0, 32])
+def test_a_register_there_is_not_is_refused(register: int) -> None:
+    with pytest.raises(ValueError, match="not from 1 to 31"):
+        opened(fake()).save_register(register)
+
+
 def test_dump_rom_goes_on_from_a_file_that_is_there(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

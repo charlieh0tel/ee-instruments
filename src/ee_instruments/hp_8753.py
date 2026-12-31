@@ -705,9 +705,6 @@ def _cw_time_commands(sweep: CwTimeSweep) -> list[str]:
 
 # The internal save/recall registers (p. 11-33; appendix A, SAVE/RECALL),
 # whose numbers are a model's REGISTERS.
-# Each is followed by its register's number.
-SAVE_REGISTER = "SAVE"
-RECALL_REGISTER = "RECA"
 # How long a save or a recall may take.
 REGISTER_TIMEOUT_S = 30.0
 
@@ -1427,8 +1424,11 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
 
     # The most segments a channel's limit table has.
     MAX_LIMIT_SEGMENTS: ClassVar[int]
-    # The internal save/recall registers.
+    # The internal save/recall registers, and what saves and recalls one, its
+    # number put in.
     REGISTERS: ClassVar[range]
+    SAVE_REGISTER: ClassVar[str] = "SAVE{}"
+    RECALL_REGISTER: ClassVar[str] = "RECA{}"
     # The calibration kits, and what selects each: reads as 1 for the one
     # selected.
     KITS: ClassVar[Mapping[CalKit, str]]
@@ -1896,7 +1896,7 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
         what it held.  Raises InstrumentError if the analyzer reports an
         error, TimeoutError if it is not done in REGISTER_TIMEOUT_S."""
         self._check_register(register)
-        self._complete(f"{SAVE_REGISTER}{register}", REGISTER_TIMEOUT_S)
+        self._complete(self.SAVE_REGISTER.format(register), REGISTER_TIMEOUT_S)
         self.check_errors("save failed")
 
     def recall_register(self, register: int) -> None:
@@ -1904,7 +1904,7 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
         channel is then not known.  Raises as save_register() does."""
         self._check_register(register)
         self._channel = None
-        self._complete(f"{RECALL_REGISTER}{register}", REGISTER_TIMEOUT_S)
+        self._complete(self.RECALL_REGISTER.format(register), REGISTER_TIMEOUT_S)
         self.check_errors("recall failed")
 
     def learn_string(self) -> bytes:
