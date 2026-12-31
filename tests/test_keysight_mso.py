@@ -566,10 +566,28 @@ def test_edge() -> None:
     assert edge.level(0.5) == pytest.approx(1.435)
 
 
-def test_no_edge_raises() -> None:
-    scope, _ = scope_measuring("+9.9E+37", "+8.0E-02", "+9.9E+37")
-    with pytest.raises(ValueError, match="no edge"):
+@pytest.mark.parametrize(("mode", "zoomed"), [("MAIN", False), ("WIND", True)])
+def test_no_edge_raises_with_what_is_missing_and_the_screen(
+    mode: str, zoomed: bool
+) -> None:
+    scope, resource = scope_measuring("+9.9E+37", "+8.0E-02", "+9.9E+37")
+    resource.answers |= {
+        ":CHANnel2:SCALe?": "+1.0E+00",
+        ":CHANnel2:OFFSet?": "+2.0E+00",
+        ":CHANnel2:COUPling?": "DC",
+        ":CHANnel2:IMPedance?": "ONEM",
+        ":CHANnel2:BWLimit?": "0",
+        ":CHANnel2:PROBe?": "+1.0E+00",
+        ":CHANnel2:DISPlay?": "1",
+        ":TIMebase:MODE?": mode,
+        ":TIMebase:SCALe?": "+2.0E-07",
+        ":TIMebase:POSition?": "+0.0E+00",
+        ":TIMebase:REFerence?": "CENT",
+    }
+    with pytest.raises(ValueError, match="no top, rise time;") as raised:
         scope.edge(2)
+    assert "-2.00 to +6.00 V" in str(raised.value)
+    assert ("zoomed" in str(raised.value)) is zoomed
 
 
 def test_refused_thresholds_raise() -> None:
