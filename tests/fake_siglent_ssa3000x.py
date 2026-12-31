@@ -304,6 +304,8 @@ EMI_PRESET = {
             (f":METer{number}:DETector?", detector),
             (f":METer{number}:DETector:DWELl?", "0.01"),
             (f":DISPlay:METer{number}?", "1"),
+            # 60 dBuV, in dBm.
+            (f":CALCulate:METer{number}:LIMit?", "-4.698970000E+01"),
             (f":CALCulate:METer{number}:LIMit:STATe?", "0"),
             (f"{EMI_LIMIT_LINE}{number}:DISPlay?", "0"),
             (f"{EMI_LIMIT_LINE}{number}:DATA?", ""),
@@ -385,6 +387,9 @@ class FakeEmiSSA(FakeSSA):
                 )
             return
         super()._write(message)
+        if header.startswith(":CALCulate:METer") and header.endswith(":LIMit"):
+            level_dBm = float(value.removesuffix(" DBUV")) - 106.9897
+            self.answers[f"{header}?"] = f"{level_dBm:.9E}"
         if header == ":FSCan:SCAN:TIME":
             seconds = float(value.removesuffix(" s"))
             self.answers[f"{header}?"] = f"{seconds:.9E}s"

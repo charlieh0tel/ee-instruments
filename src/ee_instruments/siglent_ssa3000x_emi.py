@@ -239,8 +239,8 @@ def _dBm(level_dBuV: float) -> float:
 DBUV_AS_DBM = Codec(
     lambda level: FLOAT.format(_dBm(level)), lambda answer: _dBuV(FLOAT.parse(answer))
 )
-# A meter's limit, sent in dBuV.
-DBUV = in_unit(" DBUV")
+# A meter's limit, sent in dBuV and answered in dBm, as an SSA3021X Plus did.
+DBUV = Codec(in_unit(" DBUV").format, DBUV_AS_DBM.parse)
 # 9.1 and 9.2, pp. 168 and 169.
 RANGE = Parameter(header=":FSCan:RANGe", codec=keyword(CisprBand))
 REFERENCE_LEVEL = Parameter(
@@ -438,6 +438,7 @@ class MeterState:
     on: bool
     detector: EmiDetector
     dwell_s: float
+    limit_dBuV: float
     limit_on: bool
 
 
@@ -752,6 +753,7 @@ class SiglentEmi(SiglentAnalyzer):
                     on=self.get(parameters.on),
                     detector=self.get(parameters.detector),
                     dwell_s=self.get(parameters.dwell_s),
+                    limit_dBuV=self.get(parameters.limit_dBuV),
                     limit_on=self.get(parameters.limit_on),
                 )
                 for parameters in METER_PARAMETERS.values()
@@ -867,7 +869,8 @@ def _status(analyzer: SiglentEmi, args: argparse.Namespace) -> None:
     for number, meter in zip(METERS, meters.meters, strict=True):
         lines[f"meter {number}"] = (
             f"{on_or_off(meter.on)}, {member_name(meter.detector)},"
-            f" {meter.dwell_s:g} s, limit {on_or_off(meter.limit_on)}"
+            f" {meter.dwell_s:g} s, limit {meter.limit_dBuV:g} dBuV"
+            f" {on_or_off(meter.limit_on)}"
         )
     for name, value in lines.items():
         print(f"{name}: {value}")

@@ -87,6 +87,8 @@ the input.
     bit each time, though the points are set.
   - `:CALCulate:FSCan:LLINe:FAIL?` and `:CALCulate:LLINe:FAIL?` answered alike
     each time.
+- `:CALCulate:METer1:LIMit 60 DBUV` is taken, and a bare number is dBuV; the
+  query answers in dBm, -46.99.
 - Those levels are 6 dB under the 85.4 dBuV expected of -20 dBm after 1.6 dB
   of cable: the nearest of the 224 points is 4.5 kHz from 100 MHz, the 6 dB
   edge of the 9 kHz filter.
