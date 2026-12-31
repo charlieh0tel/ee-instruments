@@ -270,9 +270,11 @@ panel.
 - No command reads the screen: `:MMEMory:STORe` (p. 22) saves a picture
   in the analyzer's own memory, and nothing fetches it.  So no screenshot.
 
-Left out: the vector network analyzer, distance to fault, modulation
-analysis and the real-time and EMI modes. The SSA3000X-R and the
-SVA1000X share the guide; their limits are not in `MODELS`.
+Left out: modulation analysis and the EMI mode, which are options (data
+sheet DS0703P_E04H, p. 18), the real-time mode, the SSA3000X-R's (guide,
+chapter 8), and the vector network analyzer and distance to fault, which
+that data sheet does not list for the SSA3000X Plus.  The SSA3000X-R and
+the SVA1000X share the guide; their limits are not in `MODELS`.
 
 # Testing
 
