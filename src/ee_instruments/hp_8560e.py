@@ -343,6 +343,7 @@ from typing import Self, TypeVar
 import pyvisa
 
 from ee_instruments import (
+    checkout,
     cli,
     common_cli,
     danl,
@@ -360,7 +361,7 @@ from ee_instruments import (
     provenance,
     spectrum_analyzer_cli,
 )
-from ee_instruments.cal_backups import CAL_BACKUPS
+from ee_instruments.checkout import CAL_BACKUPS
 from ee_instruments.cli import add_resource_argument
 from ee_instruments.config import Config
 from ee_instruments.hp_8560e_flatness import CONFIGURATION_MEMORY
@@ -3628,8 +3629,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument(
         "--out-dir",
-        type=Path,
-        default=CAL_BACKUPS,
+        type=checkout.path,
+        default=str(CAL_BACKUPS),
         metavar="DIR",
         help="where it writes 8560E_SN<serial>_<yyyymmdd> followed by"
         f" {', '.join(MEASURED + s for s in MEASUREMENT_SUFFIXES)},"
@@ -3661,8 +3662,8 @@ def main(argv: list[str] | None = None) -> int:
     verb.add_argument("dump", type=Path, help="the configuration memory, as dump-cal")
     verb.add_argument(
         "--out-dir",
-        type=Path,
-        default=CAL_BACKUPS,
+        type=checkout.path,
+        default=str(CAL_BACKUPS),
         metavar="DIR",
         help="where it writes 8560E_SN<serial>_<yyyymmdd> followed by"
         f" {', '.join(REDUCED + s for s in REDUCTION_SUFFIXES)},"

@@ -21,8 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeAlias
 
-from ee_instruments.cal_backups import CAL_BACKUPS
 from ee_instruments.cal_rf_sensor import NEAR_MINIMUM_DB
+from ee_instruments.checkout import CAL_BACKUPS
 from ee_instruments.correction_table import SavedTable
 from ee_instruments.rf_sensor import load_sensor
 

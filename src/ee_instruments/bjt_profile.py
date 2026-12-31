@@ -14,9 +14,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, TypeVar
 
+from ee_instruments.checkout import BJT
 from ee_instruments.units import check_range
 
-BJT = Path(__file__).resolve().parents[2] / "bjt"
 DEVICES = BJT / "devices.toml"
 PROFILES = BJT / "profiles"
 SUFFIX = ".toml"

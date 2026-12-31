@@ -10,6 +10,7 @@ from fake_hp_e4418b import FakeE4418B
 from fake_scpi import FakeManager
 
 from ee_instruments import hp_e4418b
+from ee_instruments.checkout import RF_SENSORS
 from ee_instruments.correction_table import CorrectionTable, SavedTable, from_sensor
 from ee_instruments.hp_e4418b import (
     HPE4418B,
@@ -17,7 +18,7 @@ from ee_instruments.hp_e4418b import (
     check_table,
     sensor_table_name,
 )
-from ee_instruments.rf_sensor import RF_SENSORS, load_sensor
+from ee_instruments.rf_sensor import load_sensor
 from ee_instruments.scpi import ScpiError
 
 # The command's instrument is at the example settings' resource.

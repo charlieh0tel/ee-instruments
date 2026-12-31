@@ -149,8 +149,8 @@ from typing import ClassVar, TypeVar
 
 import pyvisa
 
-from ee_instruments import cli, common_cli, memory_dump, power_meter
-from ee_instruments.cal_backups import CAL_BACKUPS
+from ee_instruments import checkout, cli, common_cli, memory_dump, power_meter
+from ee_instruments.checkout import CAL_BACKUPS
 from ee_instruments.cli import ON_OFF, add_resource_argument
 from ee_instruments.correction_table import (
     OFFSET_COLUMNS,
@@ -1329,8 +1329,8 @@ def _channel_gain_use(meter: HPE4418B, args: argparse.Namespace) -> None:
 def _add_out_dir_argument(verb: argparse.ArgumentParser) -> None:
     verb.add_argument(
         "--out-dir",
-        type=Path,
-        default=CAL_BACKUPS,
+        type=checkout.path,
+        default=str(CAL_BACKUPS),
         metavar="DIR",
         help="where what the table held is saved first (default: cal_backups/)",
     )
@@ -1475,9 +1475,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument(
         "dir",
-        type=Path,
+        type=checkout.path,
         nargs="?",
-        default=CAL_BACKUPS,
+        default=str(CAL_BACKUPS),
         metavar="DIR",
         help="default: cal_backups/",
     )

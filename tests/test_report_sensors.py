@@ -11,6 +11,7 @@ import pytest
 from matplotlib.figure import Figure
 
 from ee_instruments import csv_comments, report_sensors
+from ee_instruments.checkout import RF_SENSORS
 from ee_instruments.report_sensors import (
     MAX_RUNS,
     READS_ABOVE,
@@ -22,7 +23,6 @@ from ee_instruments.report_sensors import (
     headlines,
     pages,
 )
-from ee_instruments.rf_sensor import RF_SENSORS
 
 # A sensor whose label needs no correction at 50 MHz, and 3 dB at 1 GHz.
 SENSOR = """\

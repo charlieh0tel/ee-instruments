@@ -20,7 +20,7 @@ from ee_instruments import (
     hp_8560e_flatness,
     hp_e4418b,
 )
-from ee_instruments.cal_backups import CAL_BACKUPS
+from ee_instruments.checkout import CAL_BACKUPS
 from ee_instruments.config import Config, ConfigError
 from ee_instruments.hp_8560e import HP8560E
 from ee_instruments.hp_8560e_flatness import (
