@@ -1,6 +1,7 @@
 """A fake Siglent SSA3000X Plus behind a fake pyvisa resource, for tests."""
 
 import math
+import struct
 import time
 from collections import deque
 from collections.abc import Callable
@@ -20,6 +21,8 @@ from ee_instruments.siglent_ssa3000x_base import (
     EVENT_STATUS,
     OPERATION_COMPLETE,
     OPERATION_COMPLETE_BIT,
+    SCREEN,
+    SCREEN_END,
     TRIGGER_SOURCE,
 )
 
@@ -93,6 +96,20 @@ class Clock:
         self.now += seconds
 
 
+def bitmap_file(rows: list[list[tuple[int, int, int]]]) -> bytes:
+    """A bitmap of 24 bits a pixel from rows of (red, green, blue), the top
+    one first."""
+    width, height = len(rows[0]), len(rows)
+    padding = bytes(-3 * width % 4)
+    pixels = b"".join(
+        b"".join(bytes(reversed(pixel)) for pixel in row) + padding
+        for row in reversed(rows)
+    )
+    file = struct.pack("<2sI4xI", b"BM", 54 + len(pixels), 54)
+    information = struct.pack("<IiiHHI20x", 40, width, height, 1, 24, 0)
+    return file + information + pixels
+
+
 def like_an_ssa(header: str, value: str) -> str:
     """A number answered without its unit, ON and OFF as 1 and 0, but a
     measurement's OFF as it is (guide, p. 69)."""
@@ -134,6 +151,8 @@ class FakeSSA(FakeResource):
         # Bits set since *ESR? was last read.
         self.register = 0
         self.snaps = False
+        # What the screen's query answers.
+        self.screen = bitmap_file([[(1, 2, 3), (10, 10, 10)]]) + SCREEN_END
         # The noise marker's reading after each sweep with it on.
         self.noise_readings: deque[str] = deque()
         # Whether the trace held was taken with normalization on: it
@@ -142,6 +161,10 @@ class FakeSSA(FakeResource):
 
     def _write(self, message: str) -> None:
         header, _, value = message.partition(" ")
+        if message == SCREEN and message not in self.silent:
+            self.written.append(message)
+            self.raw.extend(self.screen)
+            return
         if header == MARKER_X:
             if self.snaps:
                 start, stop = (

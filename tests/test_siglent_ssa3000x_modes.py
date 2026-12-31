@@ -1,13 +1,14 @@
 """The modes of an SSA3000X Plus: what is refused in another, and the change."""
 
 from collections import deque
+from pathlib import Path
 
 import pytest
 import pyvisa
 from fake_scpi import FakeManager
 from fake_siglent_ssa3000x import RESOURCE, Clock, FakeSSA
 
-from ee_instruments import siglent_ssa3000x
+from ee_instruments import bitmap, siglent_ssa3000x
 from ee_instruments.scpi import ScpiError, SettingsMismatch
 from ee_instruments.siglent_ssa3000x import SiglentSSA3000X
 from ee_instruments.siglent_ssa3000x_base import (
@@ -68,7 +69,10 @@ def test_a_spectrum_verb_is_refused_in_another_mode_with_nothing_sent(
     assert resource.closed
 
 
-@pytest.mark.parametrize("verb", ["identify", "errors", "clear", "reset", "preset"])
+@pytest.mark.parametrize(
+    "verb",
+    ["identify", "errors", "clear", "reset", "preset", "grab"],
+)
 def test_a_verb_of_every_mode_does_not_ask_the_mode(
     monkeypatch: pytest.MonkeyPatch, verb: str
 ) -> None:
@@ -179,3 +183,55 @@ def test_a_change_of_mode_is_waited_for() -> None:
     resource.sequences[":INSTrument?"] = deque(["SA", "SA", "EMI"])
     analyzer.select_mode(mode=AnalyzerMode.EMI)
     assert resource.written.count(":INSTrument?") >= 3
+
+
+def opened(resource: FakeSSA) -> SiglentAnalyzer:
+    driver = SiglentAnalyzer(FakeManager(resource), RESOURCE).open()
+    resource.written.clear()
+    return driver
+
+
+@pytest.mark.parametrize("mode", ["SA", "MA", "EMI"])
+def test_grab_writes_the_screen_as_a_png(
+    monkeypatch: pytest.MonkeyPatch,
+    capsysbinary: pytest.CaptureFixture[bytes],
+    tmp_path: Path,
+    mode: str,
+) -> None:
+    resource = in_mode(mode)
+    picture = bitmap.png(resource.screen.removesuffix(b"\n"))
+    cli(monkeypatch, resource, "grab", str(tmp_path / "screen.png"))
+    assert (tmp_path / "screen.png").read_bytes() == picture
+    cli(monkeypatch, resource, "grab")
+    assert capsysbinary.readouterr().out == picture
+
+
+def test_a_screenshot_leaves_nothing_unread_and_the_timeout_as_it_was() -> None:
+    resource = FakeSSA()
+    driver = opened(resource)
+    timeout = resource.timeout
+    driver.screenshot()
+    assert resource.written == [":HCOPy:SDUMp:DATA?"]
+    assert not resource.raw
+    assert resource.timeout == timeout
+
+
+@pytest.mark.parametrize("missing", [1, 10])
+def test_a_screenshot_cut_short_raises_and_clears_the_device(missing: int) -> None:
+    resource = FakeSSA()
+    driver = opened(resource)
+    clears = resource.clears
+    resource.screen = resource.screen[:-missing]
+    with pytest.raises(TimeoutError):
+        driver.screenshot()
+    assert resource.clears == clears + 1
+    assert not resource.raw
+
+
+def test_an_answer_that_is_no_bitmap_raises_and_is_dropped() -> None:
+    resource = FakeSSA()
+    driver = opened(resource)
+    resource.screen = b"#9001843254" + bytes(100)
+    with pytest.raises(ValueError, match="not a bitmap"):
+        driver.screenshot()
+    assert not resource.raw
