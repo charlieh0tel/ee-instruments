@@ -21,7 +21,7 @@ from types import FrameType
 from typing import TypeVar
 
 from ee_instruments import csv_comments
-from ee_instruments.keysight_mso import Input
+from ee_instruments.keysight_mso import CHANNELS, Input
 from ee_instruments.units import NS_PER_S
 
 # Default glitch trigger and decode level magnitude, V (Keysight's mask
@@ -31,8 +31,6 @@ GLITCH_LEVEL = 0.7
 POLARITIES = ("L-H", "H-L")
 # --impedance choices -> the scope's inputs, DC coupled.
 IMPEDANCES = {"50": Input.DC_FIFTY, "1M": Input.DC_ONE_MEG}
-# The scope's inputs.
-CHANNELS = range(1, 5)
 
 # Longest run of equal bits the stuff rule allows.
 MAX_RUN_BITS = 5

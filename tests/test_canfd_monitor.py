@@ -138,7 +138,7 @@ def test_monitor_refuses_a_sample_point_before_opening_the_scope(
 ) -> None:
     with pytest.raises(SystemExit):
         monitor(monkeypatch, tmp_path, "--dsp", "95")
-    assert "data sample point 95 % not in 30..90 %" in capsys.readouterr().err
+    assert "data sample point 95.0 % not from 30.0 to 90.0" in capsys.readouterr().err
     assert scope.written == []
 
 

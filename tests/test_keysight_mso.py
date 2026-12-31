@@ -403,11 +403,15 @@ def can_bus(**settings: float) -> CanFdBus:
 @pytest.mark.parametrize(
     ("setting", "value", "match"),
     [
-        ("nominal_bps", 5_000.0, "nominal bit rate 5000 bit/s not in"),
-        ("nominal_bps", 4.5e6, "nominal bit rate 4.5e\\+06 bit/s not in"),
-        ("data_bps", 12e6, "data bit rate 1.2e\\+07 bit/s not in"),
-        ("sample_point_pct", 20.0, "sample point 20 % not in 30..90 %"),
-        ("data_sample_point_pct", 95.0, "data sample point 95 % not in 30..90 %"),
+        ("nominal_bps", 5_000.0, "nominal bit rate 5000.0 bit/s not from"),
+        ("nominal_bps", 4.5e6, "nominal bit rate 4500000.0 bit/s not from"),
+        ("data_bps", 12e6, "data bit rate 12000000.0 bit/s not from"),
+        ("sample_point_pct", 20.0, "sample point 20.0 % not from 30.0 to 90.0"),
+        (
+            "data_sample_point_pct",
+            95.0,
+            "data sample point 95.0 % not from 30.0 to 90.0",
+        ),
     ],
 )
 def test_a_bus_the_decoder_would_not_take_raises(
@@ -1258,9 +1262,9 @@ def test_a_refused_glitch_setting_raises() -> None:
         (0, 1e-6, 2e-6, "no analog channel"),
         (1, 2e-6, 1e-6, "no pulse from"),
         (1, 0.0, 1e-6, "no pulse from"),
-        (1, 5e-9, 1e-6, "shortest pulse 5e-09 s not in 1e-08..9.99 s"),
-        (1, 10e-9, 12e-9, "longest pulse 1.2e-08 s not in 1.5e-08..10 s"),
-        (1, 1.0, 11.0, "longest pulse 11 s not in"),
+        (1, 5e-9, 1e-6, "shortest pulse 5e-09 s not from 1e-08 to 9.99"),
+        (1, 10e-9, 12e-9, "longest pulse 1.2e-08 s not from 1.5e-08 to 10.0"),
+        (1, 1.0, 11.0, "longest pulse 11.0 s not from"),
     ],
 )
 def test_a_glitch_trigger_the_scope_would_not_take_raises(

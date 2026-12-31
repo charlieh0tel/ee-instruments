@@ -498,7 +498,7 @@ def test_segments_refuses_a_trigger_before_opening_the_scope(
     args.sp_min, args.sp_max = 70.0, 80.0
     args.resource = "TCPIP::scope::5025::SOCKET"
     assert canfd_trigger_check.segments(args) == 2
-    assert "sample point 20 % not in 30..90 %" in capsys.readouterr().err
+    assert "sample point 20.0 % not from 30.0 to 90.0" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
