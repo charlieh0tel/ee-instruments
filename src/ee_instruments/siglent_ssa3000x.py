@@ -333,10 +333,13 @@ from ee_instruments.siglent_ssa3000x_base import (
     LimitPoint,
     Limits,
     SiglentAnalyzer,
+    TraceMode,
     check_limit_points,
     coupled,
+    coupling,
     limit_points,
     member_name,
+    on_or_off,
     parse_points,
 )
 from ee_instruments.spectrum_analyzer import (
@@ -450,17 +453,6 @@ class TraceDetector(StrEnum):
     # NORMAL in the guide; in this form an answer of NORM is taken too.
     NORMAL = "NORMal"
     QUASI_PEAK = "QUASi"
-
-
-class TraceMode(StrEnum):
-    """What a trace does with each sweep, as SCPI names it (guide, p. 43)."""
-
-    WRITE = "WRITe"
-    MAX_HOLD = "MAXHold"
-    MIN_HOLD = "MINHold"
-    VIEW = "VIEW"
-    BLANK = "BLANk"
-    AVERAGE = "AVERage"
 
 
 class AverageType(StrEnum):
@@ -1280,15 +1272,6 @@ class SiglentSSA3000X(SiglentAnalyzer, SpectrumAnalyzer):
         )
 
 
-def _on_off(on: bool) -> str:
-    return on_off(on).lower()
-
-
-def _coupling(value: float, unit: str, auto: bool) -> str:
-    """A value with whether it is coupled to the other settings."""
-    return f"{value:g} {unit} ({'auto' if auto else 'manual'})"
-
-
 def _status(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
     settings = analyzer.settings()
     sweep = settings.sweep
@@ -1298,15 +1281,15 @@ def _status(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
         "center": f"{sweep.center_hz:g} Hz",
         "span": f"{sweep.span_hz:g} Hz",
         "reference level": f"{sweep.reference_level:g} {sweep.unit}",
-        "attenuation": _coupling(sweep.attenuation_dB, "dB", settings.attenuation_auto),
-        "preamplifier": _on_off(settings.preamplifier),
-        "resolution bandwidth": _coupling(
+        "attenuation": coupling(sweep.attenuation_dB, "dB", settings.attenuation_auto),
+        "preamplifier": on_or_off(settings.preamplifier),
+        "resolution bandwidth": coupling(
             sweep.resolution_bandwidth_hz, "Hz", settings.resolution_bandwidth_auto
         ),
-        "video bandwidth": _coupling(
+        "video bandwidth": coupling(
             sweep.video_bandwidth_hz, "Hz", settings.video_bandwidth_auto
         ),
-        "sweep time": _coupling(sweep.sweep_time_s, "s", settings.sweep_time_auto),
+        "sweep time": coupling(sweep.sweep_time_s, "s", settings.sweep_time_auto),
         "sweep": "continuous" if settings.continuous else "single",
         "sweep count": str(settings.sweep_count),
         "points": f"{TRACE_POINTS} (the data sheet's; no query reads them)",

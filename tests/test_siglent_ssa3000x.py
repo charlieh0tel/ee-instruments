@@ -19,7 +19,6 @@ from ee_instruments.siglent_ssa3000x import (
     Settings,
     SiglentSSA3000X,
     TraceDetector,
-    TraceMode,
     commands,
     parse_trace,
 )
@@ -27,6 +26,7 @@ from ee_instruments.siglent_ssa3000x_base import (
     MODELS,
     POLL_S,
     WIDEST_MODEL,
+    TraceMode,
 )
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
