@@ -165,6 +165,8 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
   lists.
 - tic_setup: the counter's input impedances set first, before the scope
   measures the lines.
+- tic_setup: the scope stopped for its measurements and run again; the
+  errors for an edge off the screen and for a channel that is off.
 - keysight_b2901a: the transient of section 2 above, with a scope; how
   long a sweep and `MEASure?` take at 120 PLC.
 - keysight_mso: `wgen_arb()`'s level order, and the waveform generator's

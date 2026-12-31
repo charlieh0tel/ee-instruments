@@ -9,7 +9,7 @@ from fake_scpi import FACTORY_TIMEBASE, FakeResource, like_a_counter
 
 from ee_instruments import tic_setup
 from ee_instruments.config import Config
-from ee_instruments.keysight_mso import Edge
+from ee_instruments.keysight_mso import Edge, Impedance
 from ee_instruments.tic import Attenuation, Channel, ChannelState, Coupling, Slope
 
 # A fast edge and a slow one: 3.2 ns and 20.8 ns 10-90%.
@@ -47,8 +47,12 @@ def test_a_slow_channel_2_edge_makes_a_fixed_level_read_short() -> None:
 
 
 def test_report() -> None:
-    lines = tic_setup.report({1: FAST, 2: SLOW}, {1: 1, 2: 3}, MIDPOINT)
+    impedances = {1: Impedance.FIFTY, 2: Impedance.ONE_MEG}
+    edges = {1: FAST, 2: SLOW}
+    lines = tic_setup.report(edges, {1: 1, 2: 3}, impedances, MIDPOINT)
     assert len(lines) == 4
+    assert "CH1    50 " in lines[1]
+    assert "CH3    1M " in lines[2]
     assert "1.285" in lines[1]
     assert "CH2      CH3" in lines[2]
     assert "1.435" in lines[2]
@@ -74,7 +78,7 @@ def test_scope_channels_are_one_per_channel_and_on_the_scope() -> None:
 
 
 def test_report_on_one_channel_has_no_time_interval() -> None:
-    lines = tic_setup.report({2: SLOW}, {1: 1, 2: 3}, MIDPOINT)
+    lines = tic_setup.report({2: SLOW}, {1: 1, 2: 3}, {2: Impedance.FIFTY}, MIDPOINT)
     assert len(lines) == 2
     assert "CH2      CH3" in lines[1]
 
@@ -117,10 +121,36 @@ def fake_counter(echo: Callable[[str, str], str] = like_a_counter) -> FakeResour
     return resource
 
 
+# The scope's horizontal settings.
+MAIN_TIMEBASE = {
+    ":TIMebase:MODE?": "MAIN",
+    ":TIMebase:SCALe?": "+2.0E-07",
+    ":TIMebase:POSition?": "+8.1E-07",
+    ":TIMebase:REFerence?": "CENT",
+}
+
+
+def channel_answers(channel: int) -> dict[str, str]:
+    """A scope channel's settings: on, 50 ohm, -4.15 to +3.85 V."""
+    settings = {
+        "SCALe": "+1.0E+00",
+        "OFFSet": "-1.5E-01",
+        "COUPling": "DC",
+        "IMPedance": "FIFT",
+        "BWLimit": "0",
+        "PROBe": "+1.0E+00",
+        "DISPlay": "1",
+    }
+    return {f":CHANnel{channel}:{node}?": v for node, v in settings.items()}
+
+
 def fake_scope(scope_channels: tuple[int, ...] = (1, 2)) -> FakeResource:
     resource = FakeResource()
     resource.answers[":MEAS:DEF? THR"] = "THR,PERC,+90.0,+50.0,+10.0"
+    resource.answers[":RSTate?"] = "RUN"
+    resource.answers.update(MAIN_TIMEBASE)
     for c, edge in zip(scope_channels, (FAST, SLOW), strict=True):
+        resource.answers.update(channel_answers(c))
         resource.answers[f":MEAS:vtop? CHAN{c}"] = str(edge.top)
         resource.answers[f":MEAS:vbase? CHAN{c}"] = str(edge.base)
         resource.answers[f":MEAS:risetime? CHAN{c}"] = str(edge.rise_s)
@@ -161,6 +191,47 @@ def test_main_takes_levels_from_the_scope(
     assert "INP1:LEV 1.285" in counter.written
     assert "INP2:LEV 1.435" in counter.written
     assert "reads -3.7" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("state", "sent"), [("RUN", [":STOP", ":RUN"]), ("STOP", []), ("SING", [])]
+)
+def test_the_edges_are_of_one_acquisition(
+    monkeypatch: pytest.MonkeyPatch, state: str, sent: list[str]
+) -> None:
+    scope = fake_scope()
+    scope.answers[":RSTate?"] = state
+    argv = ["--scope", SCOPE, "--counter", COUNTER, *IMPEDANCE]
+    assert run(monkeypatch, {SCOPE: scope, COUNTER: fake_counter()}, argv) == 0
+    assert [w for w in scope.written if w in (":STOP", ":RUN")] == sent
+    if sent:
+        measured = [i for i, w in enumerate(scope.written) if " CHAN" in w]
+        assert len(measured) == 6
+        assert scope.written.index(":STOP") < measured[0]
+        assert measured[-1] < scope.written.index(":RUN")
+
+
+def test_an_edge_off_the_screen_is_an_error_and_the_scope_runs_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope = fake_scope()
+    scope.answers[":MEAS:vtop? CHAN1"] = "+99E+36"
+    argv = ["--scope", SCOPE, "--counter", COUNTER, *IMPEDANCE]
+    # No counter to open: opening one would raise KeyError.
+    with pytest.raises(ValueError, match=r"CHAN1: .* no top; .* -4.15 to \+3.85 V$"):
+        run(monkeypatch, {SCOPE: scope}, argv)
+    assert scope.written[-1] == ":RUN"
+
+
+def test_a_scope_channel_that_is_off_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope = fake_scope()
+    scope.answers[":CHANnel2:DISPlay?"] = "0"
+    argv = ["--scope", SCOPE, "--counter", COUNTER, *IMPEDANCE]
+    with pytest.raises(ValueError, match="CHAN2: off on the scope"):
+        run(monkeypatch, {SCOPE: scope}, argv)
+    assert ":STOP" not in scope.written
 
 
 def test_main_opens_each_instrument_with_its_resources_manager(
@@ -242,8 +313,8 @@ def test_main_leaves_the_timebase_without_reference(
     counter = fake_counter()
     argv = ["--levels", "1.25,1.5", "--counter", COUNTER, "--impedance", "50,50"]
     assert run(monkeypatch, {COUNTER: counter}, argv) == 0
-    assert not any(w.startswith("ROSC") for w in counter.written)
-    assert "timebase" not in capsys.readouterr().out
+    assert [w for w in counter.written if w.startswith("ROSC")] == ["ROSC:SOUR?"]
+    assert "53230A has timebase internal" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("reference", ["internal", "external"])

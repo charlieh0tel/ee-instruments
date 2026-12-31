@@ -575,7 +575,8 @@ command's own.
 - **tic_setup** -- sets a 53230A or 53132A up for a 1 PPS time interval
   from channel 1 to channel 2, each trigger level at the midpoint of its
   edge as a Keysight scope measures it (or at levels given), then reads
-  the settings back and takes a few readings.  `--impedance` has no
+  the settings and the timebase back and takes a few readings.  A running
+  scope is stopped while it measures, then run again.  `--impedance` has no
   default: it depends on the cabling.  `--channel C` sets one input
   alone, without resetting the counter, but opening it sends a device
   clear, which aborts a 53230A's measurement in progress:
