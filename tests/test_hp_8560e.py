@@ -9,6 +9,7 @@ import pytest
 import pyvisa
 from fake_hp_8560e import RESOURCE, UNRECOGNIZED, Fake8560E, analyzer
 from fake_scpi import FakeManager
+from pyvisa.constants import StatusCode
 
 from ee_instruments import hp_8560e, noise_marker, phase_noise
 from ee_instruments.hp_8560e import (
@@ -393,6 +394,80 @@ def test_a_sweep_not_done_in_time_raises_and_clears_the_device() -> None:
     assert resource.written[-1] == "ERR?;"
     resource.silent.clear()
     spectrum.take_sweep(timeout_s=1.0)
+
+
+class FailingSweep(Fake8560E):
+    """Raises `error`, once, as `at` is written or, for `READ`, as its
+    answer to `DONE?` is read, which then stays waiting."""
+
+    READ = "read"
+
+    def __init__(self, at: str, error: BaseException) -> None:
+        super().__init__()
+        self.at = at
+        self.error: BaseException | None = error
+
+    def _fail(self) -> None:
+        if self.error is not None:
+            error, self.error = self.error, None
+            raise error
+
+    def _write(self, message: str) -> None:
+        super()._write(message)
+        if message == self.at:
+            self._fail()
+
+    def read(self) -> str:
+        if self.at == self.READ and self.written[-1] == "DONE?;":
+            self._fail()
+        return super().read()
+
+
+@pytest.mark.parametrize("at", ["SNGLS;", "TS;", "DONE?;", FailingSweep.READ])
+@pytest.mark.parametrize(
+    "error",
+    [
+        KeyboardInterrupt(),
+        SystemExit(1),
+        TimeoutError("late"),
+        ConnectionResetError("gone"),
+        pyvisa.errors.VisaIOError(StatusCode.error_connection_lost),
+        ValueError("garbled"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+def test_a_sweep_not_finished_is_ended_by_a_device_clear(
+    at: str, error: BaseException
+) -> None:
+    resource = FailingSweep(at, error)
+    spectrum = HP8560E(FakeManager(resource), RESOURCE).open()
+    saved, clears = resource.timeout, resource.clears
+    with pytest.raises(type(error)):
+        spectrum.take_sweep(timeout_s=120.0)
+    assert resource.clears == clears + 1
+    assert resource.timeout == saved
+    assert resource.written[-1] == "ERR?;"
+    # Nothing waits, so the next query gets its own answer.
+    assert not resource.output
+    assert spectrum.identity() == resource.idn
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt(), TimeoutError("late")])
+def test_a_device_clear_that_fails_does_not_hide_why_the_sweep_ended(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: BaseException,
+) -> None:
+    resource = FailingSweep(FailingSweep.READ, error)
+    spectrum = HP8560E(FakeManager(resource), RESOURCE).open()
+
+    def clear() -> None:
+        raise pyvisa.errors.VisaIOError(StatusCode.error_connection_lost)
+
+    monkeypatch.setattr(resource, "clear", clear)
+    with pytest.raises(type(error)):
+        spectrum.take_sweep(timeout_s=1.0)
+    assert "not recovered after a failure" in caplog.text
 
 
 def test_open_failing_at_the_error_list_closes_the_resource() -> None:
@@ -1152,6 +1227,28 @@ def test_read_memory_reads_the_answers_waiting_after_one_that_is_no_number() -> 
         spectrum.read_memory(range(16))
     assert not resource.output
     assert not resource.clears
+
+
+def test_read_memory_interrupted_stays_so_where_the_answers_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    spectrum, resource = analyzer()
+    failures: list[BaseException] = [
+        pyvisa.errors.VisaIOError(StatusCode.error_connection_lost),
+        KeyboardInterrupt(),
+    ]
+    resource.memory = dict.fromkeys(range(16), 0)
+
+    def read() -> str:
+        raise failures.pop()
+
+    # The setting before the reads is sent and waited for as it is.
+    monkeypatch.setattr(spectrum, "set", lambda *commands: None)
+    monkeypatch.setattr(resource, "read", read)
+    with pytest.raises(KeyboardInterrupt):
+        spectrum.read_memory(range(16))
+    assert not failures
+    assert "not recovered after a failure" in caplog.text
 
 
 def test_drain_reads_what_waits_and_restores_the_timeout() -> None:
