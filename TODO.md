@@ -184,7 +184,7 @@ clears the CMOS RAM.
 - check_instruments: the "Not tried" list of
   docs/testing/check_instruments.md.  First: a GPIB instrument cabled but
   switched off; a measurement in progress as one is checked and returned to
-  local; every table at once, in parallel; Ctrl-C part way; the 33512B at
+  local; every table with each instrument on; Ctrl-C part way; the 33512B at
   its driver's own timeout; the table after a timeout behind the gateway,
   now waited for; two tables with one address.
 - hp_34401a, keithley_2015: an overload of either sign reads `none`, and

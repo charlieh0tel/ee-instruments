@@ -5,11 +5,22 @@ rest is not tried.
 
 ## Seen
 
-These runs opened each instrument as its own command does, most with a
-device clear, and left it in remote.  The command now sends its identity
-query alone, or a serial poll, then returns a GPIB instrument to local, and
-checks hosts in parallel, where these runs took one table after another.
-That is not tried.
+At commit 59d3d05, 2026-12-31, every table of the settings, hosts in
+parallel, an identity query or a serial poll alone sent and a GPIB
+instrument then returned to local: 22 tables in 19.5 s.
+
+- 8 answered: hp_53132a, hp_8560e, hp_4263b and the E5810A's page;
+  hp_e3631a, behind a GPIBEE; keysight_53230a, keysight_mso and
+  siglent_ssa3000x on the LAN.
+- `nothing listens`, behind the E5810A: the 33120A, 5334, 8662A, 8753A,
+  2015 and E4418B.
+- Host not found: the 34461A, 33512B, SMB100A, B2901A and SPD1305X.
+- On USB, not there: the tinyGTC and tiny_pfa.
+- hp_8753d, on the 82357B, probably off: a timeout, and a warning that it
+  was not returned to local.
+
+The runs below opened each instrument as its own command does, most with a
+device clear, left it in remote, and took one table after another.
 
 At commit 3bf692b, which asks a gateway for a listener before opening:
 
@@ -76,8 +87,8 @@ VXI-11 gateways at once (tests/test_vxi11_link.py):
 
 ## Not tried
 
-- Every table in parallel: that each answers as alone, and how long the run
-  takes.
+- Every table in parallel with each instrument on: that each answers as
+  alone.
 - Ctrl-C part way, with a read waiting behind the gateway, on the 82357 and
   on USB: how long it takes, and that each instrument answers after.
 - Every table of the site's settings, each instrument on: a line each
