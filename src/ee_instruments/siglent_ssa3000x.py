@@ -19,6 +19,9 @@
     siglent_ssa3000x ... limit-line 1|2 upper|lower --points HZ:DBM,...
     siglent_ssa3000x ... limit-line 1|2 off
     siglent_ssa3000x ... limit-test on|off|read
+    siglent_ssa3000x ... emi-scan|emi-trace|emi-status ...
+    siglent_ssa3000x ... emi-limit-line|emi-limit-test ...
+    siglent_ssa3000x ... emi-meters|emi-meter ...
     siglent_ssa3000x ... measure-phase-noise|plot-phase-noise ...
     siglent_ssa3000x ... measure-floor|measure-danl|plot-danl ...
 
@@ -48,7 +51,9 @@ measurement's, so `open()` raises `WrongMode`, and with it every verb but
 `identify`, `errors`, `query`, `send`, `clear`, `reset`, `preset` and
 `mode`.  `mode` prints the mode, or with a name changes it; nothing else
 does, and what `mode emi` found is not put back until `mode spectrum`
-(ee_instruments.siglent_ssa3000x_base, "Modes").
+(ee_instruments.siglent_ssa3000x_base, "Modes").  The `emi-` verbs are of the
+EMI measurement mode, and refused in any other
+(ee_instruments.siglent_ssa3000x_emi).
 
 # Errors and waiting
 
@@ -281,7 +286,7 @@ panel.
 - No command reads the screen: `:MMEMory:STORe` (p. 22) saves a picture
   in the analyzer's own memory, and nothing fetches it.  So no screenshot.
 
-Left out: modulation analysis and the EMI mode, which are options (data
+Left out: modulation analysis, an option (data
 sheet DS0703P_E04H, p. 18), the real-time mode, the SSA3000X-R's (guide,
 chapter 8), and the vector network analyzer and distance to fault, which
 that data sheet does not list for the SSA3000X Plus.  The SSA3000X-R and
@@ -301,7 +306,13 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from ee_instruments import cli, common_cli, noise_cli, spectrum_analyzer_cli
+from ee_instruments import (
+    cli,
+    common_cli,
+    noise_cli,
+    siglent_ssa3000x_emi,
+    spectrum_analyzer_cli,
+)
 from ee_instruments.idn import parse_idn
 from ee_instruments.phase_noise import AnalyzerNoise, Filter, Sideband
 from ee_instruments.scpi import (
@@ -1709,6 +1720,7 @@ def main(argv: list[str] | None = None) -> int:
     spectrum_analyzer_cli.add_normalization(verbs, SiglentSSA3000X)
     _add_limits(verbs)
     _add_measurements(verbs)
+    siglent_ssa3000x_emi.add_verbs(verbs)
     noise_cli.add_verbs(verbs, NOISE)
     args = parser.parse_args(arguments(argv))
     # A verb that needs no analyzer opens none.
