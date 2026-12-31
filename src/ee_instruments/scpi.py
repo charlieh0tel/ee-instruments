@@ -43,24 +43,15 @@ protocols/usbtmc.py, `USBRaw.write`), for a read too, which writes its
 request first.  So every I/O error is taken for a timeout.  pyvisa-py's VXI-11
 read answers an I/O error for any error of the server's but its timeout
 (pyvisa_py/tcpip.py, `TCPIPInstrVxi11.read`): a device locked by another
-link, a link the gateway no longer has after it restarted, an aborted
-read.  Those raise `TimeoutError` too, and a driver that then settles
-sends its device clear.
+link, a link the gateway no longer has after it restarted.  Those raise
+`TimeoutError` too, and a driver that then settles sends its device clear.
 
 Through an E5810A gateway (VXI-11), a timed-out read leaves the gateway busy
 until about 10 s after the read began; until then the next operation fails,
 even a write it delivers (GATEWAY_BUSY_S; `gateway_host()` is the gateway of
-a resource name).  So after a timed-out read (`settle()`) the pending
-operation is aborted, where the resource can, and the next operation is a
-device clear, tried a second time if it fails.
-
-A resource can abort if it has an `abort()` (`Abortable`), or, for a driver
-whose `ABORT_CHANNEL` is true, is pyvisa-py's for a gateway's device, by
-VXI-11's abort channel (vxi11_link).  An E5810A does not answer the VXI-11
-abort (docs/testing/vxi11_link.md), so `ABORT_CHANNEL` is false until a
-driver is tried with a gateway that does.  A raw socket, a USB resource,
-an instrument's own LAN port and the 82357 adapter, which aborts a
-timed-out read itself, have none, and get the device clears alone.
+a resource name).  So after a timed-out read (`settle()`) the next operation
+is a device clear, tried a second time if it fails.  VXI-11's abort does not
+end the wait: an E5810A does not answer it (docs/testing/vxi11_link.md).
 
 pyvisa-py's VXI-11 raises EBADF for a host whose name does not resolve;
 opening raises `HostNotFound` in its place.  It raises a bare Exception for
@@ -74,9 +65,8 @@ to be added: `clear()` logs that and sends nothing.
 
 vxi11_link and usb488_link are written against pyvisa-py's internals, so
 each is imported only when it is used; if one cannot be imported, that is
-logged and the resource gets nothing of it: no abort channel and no go to
-local for a VXI-11 resource, no go to local and no serial poll for a USB
-one.
+logged and the resource gets nothing of it: no go to local for a VXI-11
+resource, no go to local and no serial poll for a USB one.
 """
 
 import errno
@@ -187,14 +177,6 @@ class PolledResource(Protocol):
     """A resource that answers a serial poll, as a GPIB instrument's does."""
 
     def read_stb(self) -> int: ...
-
-
-@runtime_checkable
-class Abortable(Protocol):
-    """What ends the operation pending on a resource.  abort() raises
-    OSError or pyvisa.errors.VisaIOError when it cannot."""
-
-    def abort(self) -> None: ...
 
 
 @runtime_checkable
@@ -557,17 +539,11 @@ class Connection:
     context manager, or open() and close()."""
 
     TIMEOUT_S: ClassVar[float] = 10.0
-    # Look for a gateway's abort channel on open, for settle(): a second
-    # VXI-11 link, made and destroyed.  An E5810A does not answer it: true
-    # only for a driver that has been tried with a gateway that does.
-    ABORT_CHANNEL: ClassVar[bool] = False
 
     def __init__(self, resource_manager: ResourceOpener, resource_name: str) -> None:
         self.resource_manager = resource_manager
         self.resource_name = resource_name
         self.inst: Resource | None = None
-        # What aborts the resource's pending operation; None if nothing can.
-        self._aborter: Abortable | None = None
 
     @classmethod
     def at(cls, resource_name: str) -> Self:
@@ -601,11 +577,6 @@ class Connection:
         assert self.inst is None
         self.inst = self._open_resource()
         with self._closed_on_failure():
-            if isinstance(self.inst, Abortable):
-                self._aborter = self.inst
-            elif self.ABORT_CHANNEL and (link := _internals(VXI11_LINK)) is not None:
-                aborter: Abortable | None = link.gateway_link(self.inst)
-                self._aborter = aborter
             self.inst.timeout = self.TIMEOUT_S * MS_PER_S
         return self
 
@@ -644,7 +615,6 @@ class Connection:
         if self.inst:
             self.inst.close()
         self.inst = None
-        self._aborter = None
 
     def _resource(self) -> Resource:
         if self.inst is None:
@@ -775,22 +745,9 @@ class Connection:
                 self.resource_name,
             )
 
-    def _abort(self) -> None:
-        """End the pending operation, if the resource can; a failure is
-        logged and left to the device clears."""
-        if self._aborter is None:
-            return
-        try:
-            self._aborter.abort()
-        except (pyvisa.errors.VisaIOError, OSError) as error:
-            logger.warning(
-                "%s: abort after a timeout failed (%r)", self.resource_name, error
-            )
-
     def settle(self) -> None:
-        """After a read timed out: the pending operation aborted, if the
-        resource can, then a device clear, a second if the first fails."""
-        self._abort()
+        """After a read timed out: a device clear, a second if the first
+        fails."""
         try:
             self.clear()
         except (pyvisa.errors.VisaIOError, TimeoutError) as error:

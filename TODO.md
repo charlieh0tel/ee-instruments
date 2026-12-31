@@ -37,8 +37,6 @@ hardware)
 - ci: when the `audit-ignores` job fails, pillow has a fixed release:
   `uv lock --upgrade-package pillow`, then drop `--ignore-vuln
   GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.
-- vxi11_link: whether to keep the abort, which an E5810A does not answer.
-  Undecided.
 - hp_8560e: a long sweep waited for by service request, not by a read of
   `DONE?`, so that Ctrl-C does not leave a gateway busy.
 - vxi11_link: whether `has_listener()` should lock the gateway: another

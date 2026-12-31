@@ -262,9 +262,9 @@ to check is in `docs/testing/<module>.md`.
 - **scpi** -- `Connection`, `MessageInstrument` and `ScpiInstrument`, the
   bases of every driver; `Connection.at(RESOURCE)`, a driver at a resource
   name, with the manager `resource_manager()` gives
-- **vxi11_link** -- what pyvisa-py's VXI-11 session leaves out: go to local
-  and the abort channel, and `has_listener()`, whether anything listens at
-  a gateway's GPIB address
+- **vxi11_link** -- what pyvisa-py's VXI-11 session leaves out: go to local,
+  and `has_listener()`, whether anything listens at a gateway's GPIB
+  address
 - **usb488_link** -- what pyvisa-py's USB instrument leaves out: go to local
   and the status byte
 - **spectrum_analyzer** -- `SpectrumAnalyzer`, the interface of the swept

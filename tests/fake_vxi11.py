@@ -6,7 +6,7 @@ with those is checked against another reading.
 
 A read finds nothing to read and answers an I/O timeout at once; with
 `stalls`, the next core call on that link then fails with an I/O error, as
-through an E5810A, unless an abort for the link came first.
+through an E5810A.
 
 Its GPIB, driven by device_docmd on a link to `INTERFACE`, has a listener at
 each address of `listeners`; NDAC reads 0, as an E5810A's does, unless the
@@ -20,12 +20,10 @@ import threading
 from dataclasses import dataclass
 from typing import Self
 
-# RPC programs, version 1 each.
+# The core RPC program, version 1.
 CORE = 0x0607AF
-ASYNC = 0x0607B0
 VERSION = 1
 # Procedures.
-DEVICE_ABORT = 1
 CREATE_LINK = 10
 DEVICE_WRITE = 11
 DEVICE_READ = 12
@@ -69,10 +67,9 @@ LOOPBACK = "127.0.0.1"
 
 @dataclass(frozen=True)
 class Call:
-    """One RPC call received: its program, procedure and link (the client
-    ID for create_link)."""
+    """One RPC call received: its procedure and link (the client ID for
+    create_link)."""
 
-    program: int
     procedure: int
     link: int
 
@@ -101,14 +98,12 @@ def _opaque(data: bytes) -> bytes:
 
 
 class FakeGateway:
-    """Serves the core and async programs, each on a port of its own.
+    """Serves the core program; create_link answers abort port 0, for none.
     Use as a context manager."""
 
-    def __init__(self, *, stalls: bool = False, abort_channel: bool = True) -> None:
+    def __init__(self, *, stalls: bool = False) -> None:
         self.stalls = stalls
-        # False: create_link answers no abort port, and nothing listens.
-        self.abort_channel = abort_channel
-        # Every call received, in order, both programs.
+        # Every call received, in order.
         self.calls: list[Call] = []
         # The devices it refuses a link to, as while a read waits.
         self.busy: set[str] = set()
@@ -130,46 +125,35 @@ class FakeGateway:
         self.commands: list[tuple[int, bytes]] = []
         self._lock = threading.Lock()
         self._stop = threading.Event()
-        self._listeners = [self._listener()]
-        self.core_port: int = self._listeners[0].getsockname()[1]
-        self.abort_port = 0
-        if abort_channel:
-            self._listeners.append(self._listener())
-            self.abort_port = self._listeners[1].getsockname()[1]
+        self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._listener.bind((LOOPBACK, 0))
+        self._listener.listen()
+        self._listener.settimeout(ACCEPT_TIMEOUT_S)
+        self.core_port: int = self._listener.getsockname()[1]
         self._threads: list[threading.Thread] = []
-
-    @staticmethod
-    def _listener() -> socket.socket:
-        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        listener.bind((LOOPBACK, 0))
-        listener.listen()
-        listener.settimeout(ACCEPT_TIMEOUT_S)
-        return listener
 
     def resource_name(self, device: str) -> str:
         return f"TCPIP::{LOOPBACK},{self.core_port}::{device}::INSTR"
 
     def __enter__(self) -> Self:
-        for listener in self._listeners:
-            self._start(self._accept, listener)
+        self._start(self._accept)
         return self
 
     def __exit__(self, *args: object) -> None:
         self._stop.set()
         for thread in self._threads:
             thread.join()
-        for listener in self._listeners:
-            listener.close()
+        self._listener.close()
 
     def _start(self, target: object, *args: object) -> None:
         thread = threading.Thread(target=target, args=args, daemon=True)  # type: ignore[arg-type]
         self._threads.append(thread)
         thread.start()
 
-    def _accept(self, listener: socket.socket) -> None:
+    def _accept(self) -> None:
         while not self._stop.is_set():
             try:
-                connection, _ = listener.accept()
+                connection, _ = self._listener.accept()
             except TimeoutError:
                 continue
             connection.settimeout(None)
@@ -193,27 +177,19 @@ class FakeGateway:
         xid, kind, rpc_version, program, version, procedure = struct.unpack_from(
             ">6I", record
         )
-        assert (kind, rpc_version, version) == (CALL, RPC_VERSION, VERSION)
+        assert (kind, rpc_version) == (CALL, RPC_VERSION)
+        assert (program, version) == (CORE, VERSION)
         # Null credentials and verifier: a flavor and a length, twice.
         assert struct.unpack_from(">4I", record, 24) == (0, 0, 0, 0)
         arguments = record[40:]
         (first,) = struct.unpack_from(">i", arguments)
         with self._lock:
-            self.calls.append(Call(program, procedure, first))
-            results = self._results(program, procedure, first, arguments)
+            self.calls.append(Call(procedure, first))
+            results = self._results(procedure, first, arguments)
         # Accepted, a null verifier, success.
         return struct.pack(">6I", xid, REPLY, 0, 0, 0, 0) + results
 
-    def _results(
-        self, program: int, procedure: int, link: int, arguments: bytes
-    ) -> bytes:
-        if program == ASYNC:
-            assert procedure == DEVICE_ABORT and len(arguments) == 4
-            if link not in self.links:
-                return struct.pack(">i", INVALID_LINK)
-            self.stalled.discard(link)
-            return struct.pack(">i", NO_ERROR)
-        assert program == CORE
+    def _results(self, procedure: int, link: int, arguments: bytes) -> bytes:
         if procedure == CREATE_LINK:
             _, _, _, length = struct.unpack_from(">iIII", arguments)
             device = arguments[16 : 16 + length].decode("ascii")
@@ -221,7 +197,7 @@ class FakeGateway:
                 return struct.pack(">iiII", NOT_ACCESSIBLE, 0, 0, 0)
             link = max(self.links, default=0) + 1
             self.links[link] = device
-            return struct.pack(">iiII", NO_ERROR, link, self.abort_port, MAX_RECEIVE)
+            return struct.pack(">iiII", NO_ERROR, link, 0, MAX_RECEIVE)
         if link not in self.links:
             error = INVALID_LINK
         elif link in self.stalled:
@@ -287,7 +263,7 @@ class FakeGateway:
         held = self.talking == self.bus_address and self.listening & self.listeners
         return NO_ERROR, struct.pack(">H", bool(held))
 
-    def procedures(self, program: int = CORE) -> list[int]:
-        """The procedures called of one program, in order."""
+    def procedures(self) -> list[int]:
+        """The procedures called, in order."""
         with self._lock:
-            return [call.procedure for call in self.calls if call.program == program]
+            return [call.procedure for call in self.calls]

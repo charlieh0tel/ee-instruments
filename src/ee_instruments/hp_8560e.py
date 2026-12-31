@@ -1709,9 +1709,8 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
     def drain(self) -> list[str]:
         """Read the answers left waiting, DRAIN_TIMEOUT_S for each, until
         none comes, and return them.  No device clear follows, which would
-        preset: the read that timed out is aborted, where the resource
-        can, and a serial poll takes the gateway's refusal of the next
-        operation."""
+        preset: a serial poll takes the gateway's refusal of the
+        operation after the read that timed out."""
         answers = []
         with self._timeout(DRAIN_TIMEOUT_S):
             for _ in range(MAX_DRAINED):
@@ -1725,7 +1724,6 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
                     self.resource_name,
                     MAX_DRAINED,
                 )
-        self._abort()
         # Through an E5810A the operation after a read that timed out is
         # refused.  A serial poll sends the analyzer's parser nothing, so
         # it is the one to be refused.

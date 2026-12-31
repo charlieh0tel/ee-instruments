@@ -1,8 +1,5 @@
 # vxi11_link
 
-The abort does not work on an E5810A.  It has worked only against a fake
-server (`tests/fake_vxi11.py`).
-
 ## Seen on an E5810A
 
 `has_listener()`, by check_instruments: true for a 436A, an 8560E, a
@@ -23,15 +20,17 @@ Its bus commands, sent by a script, at ten addresses:
 - A GPIBEE: whether it answers the bus commands or refuses them.
 - Another client using the bus meanwhile: the commands take no lock.
 
-## The abort, on an E5810A
+## VXI-11's abort, which an E5810A does not answer
 
-With an 8560E at `gpib0,11`:
+`device_abort` (VXI-11 rev. 1.0: program 0x0607B0 version 1, procedure 1, on
+the TCP port `create_link` answers) is to end the operation in progress on a
+link.  Nothing here or in pyvisa-py sends it.  On an E5810A, with an 8560E at
+`gpib0,11`:
 
 - `create_link` answers an abort port, the same for every link of one core
   connection and another for each connection.
 - The port takes connections until the core connection it was given to is
-  closed, and refuses them after.  `gateway_link()` closes that connection
-  at once, so `abort()` is refused.
+  closed, and refuses them after.
 - With the port of the session's own connection, still open, `device_abort`
   gets no answer in 5 s: neither with a read pending nor with none, and
   neither from pyvisa-py's RPC client nor by a call built by hand.
