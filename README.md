@@ -1347,7 +1347,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   `hp_e4418b table-use on` puts right with a table on.  An E4418B with
   an offset or a duty cycle on is refused.  It warns of a cal factor that
   is suspect, not fully legible or without a verdict in the sensor's check
-  file (`--strict` refuses it) and of a reading outside the sensor's range, and exits 1
+  file (`--strict` refuses it) and of a reading outside the sensor's range, and once,
+  without `--zero`, of one 10 dB or less above its minimum; it exits 1
   if the meter marks a reading not valid:
   `uv run measure_power --sensor rf_sensors/sensors/<file>.toml --mhz 50`
 - **check_sensors** -- checks each sensor's factory cal factors against

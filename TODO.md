@@ -86,10 +86,6 @@ hardware)
   bandwidth, the source on and at minimum.
 - PyPI: not published.  First: the scripts' names, versions from tags, a
   wheel of src/ only.
-- measure_power: warn of a reading at 10 dB or less above the sensor's
-  `min_dBm`, cal_rf_sensor's margin, taken without `--zero`; it cannot know
-  of a zero made from the front panel.  `--zero` zeroes once, however many
-  `--readings`.
 
 ## hp_8753d: the HP 8753D
 

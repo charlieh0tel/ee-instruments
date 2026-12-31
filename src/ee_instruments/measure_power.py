@@ -15,8 +15,11 @@ when that cal factor comes from a point whose CF% was not fully legible,
 that check_sensors found suspect or that it has no verdict on (no check file
 for the sensor, one naming another sensor, or one without the point), or a
 reading is outside the sensor's range; with --strict, refuses such a cal
-factor.  A reading the meter marks as not
-valid (under or over range) is reported on stderr and the exit status is 1.
+factor.  Without --zero, it warns once of a reading
+`rf_sensor.NEAR_MINIMUM_DB` or less above the sensor's minimum, or below
+it: whether the meter was zeroed from its front panel it cannot tell.  A
+reading the meter marks as not valid (under or over range) is reported on
+stderr and the exit status is 1.
 """
 
 import argparse
@@ -28,8 +31,10 @@ from ee_instruments.check_sensors import SUSPECT, check_path, load_checks
 from ee_instruments.meter_correction import uncorrected
 from ee_instruments.power_meter import InvalidReading
 from ee_instruments.rf_sensor import (
+    NEAR_MINIMUM_DB,
     CalPoint,
     corrected_dBm,
+    is_near_minimum,
     load_sensor,
 )
 from ee_instruments.units import HZ_PER_MHZ
@@ -119,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
             input("RF off; press Enter to zero.")
             pm.zero_meter()
             input("RF on; press Enter to measure.")
+        zero_warned = args.zero
         for _ in range(args.readings):
             try:
                 measured_dBm = pm.read_with_settling_dBm()
@@ -131,6 +137,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"warning: outside the sensor's {sensor.min_dBm:g} to"
                     f" {sensor.max_dBm:g} dBm",
+                    file=sys.stderr,
+                )
+            if not zero_warned and is_near_minimum(power_dBm, min_dBm=sensor.min_dBm):
+                zero_warned = True
+                print(
+                    f"warning: {NEAR_MINIMUM_DB:g} dB or less above the sensor's"
+                    f" minimum, {sensor.min_dBm:g} dBm, and no --zero",
                     file=sys.stderr,
                 )
     return 0
