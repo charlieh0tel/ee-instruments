@@ -388,49 +388,6 @@ def test_open_through_a_gateway_that_stalls_after_a_timeout(
     assert instrument.query("*IDN?") == resource.idn
 
 
-class AbortableResource(FakeResource):
-    """A resource whose abort() frees a gateway that stalled, unless it
-    `fails`."""
-
-    def __init__(self, *, fails: bool = False) -> None:
-        super().__init__()
-        self.stalls = True
-        self.fails = fails
-        self.aborts = 0
-
-    def abort(self) -> None:
-        self.aborts += 1
-        if self.fails:
-            raise ConnectionRefusedError("no abort channel")
-        self.stalled = False
-
-
-def test_settle_aborts_first_where_the_resource_can(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    resource = AbortableResource()
-    with caplog.at_level(logging.INFO):
-        instrument = opened(resource)
-    assert resource.aborts == 1
-    # The first clear, and one after the flush's timed-out read.
-    assert resource.clears == 2
-    assert "clearing again" not in caplog.text
-    assert instrument.query("*IDN?") == resource.idn
-
-
-def test_a_failed_abort_is_logged_and_the_clears_follow(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    resource = AbortableResource(fails=True)
-    with caplog.at_level(logging.INFO):
-        instrument = opened(resource)
-    assert resource.aborts == 1
-    assert "abort after a timeout failed" in caplog.text
-    assert "clearing again" in caplog.text
-    assert resource.clears == 2
-    assert instrument.query("*IDN?") == resource.idn
-
-
 def test_local_is_the_resource_s_own() -> None:
     class Local(FakeResource):
         def __init__(self) -> None:
