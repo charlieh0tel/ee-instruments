@@ -14,6 +14,10 @@
     siglent_ssa3000x ... intercept|carrier-to-noise ...
     siglent_ssa3000x ... reflection HZ
     siglent_ssa3000x ... measurement [off]
+    siglent_ssa3000x ... limit-line 1|2 upper|lower --level DBM
+    siglent_ssa3000x ... limit-line 1|2 upper|lower --points HZ:DBM,...
+    siglent_ssa3000x ... limit-line 1|2 off
+    siglent_ssa3000x ... limit-test on|off|read
     siglent_ssa3000x ... measure-phase-noise|plot-phase-noise ...
     siglent_ssa3000x ... measure-floor|measure-danl|plot-danl ...
 
@@ -200,6 +204,21 @@ Left out, with no query for a result: harmonics, whose parameters alone
 have commands, the spectrogram, and what `:MEASure:TOI?` answers, which the
 guide does not say (`:MEASure:TOI:IP3?`, the lesser intercept, is read).
 
+# Limit lines
+
+The analyzer tests the trace against two lines (4.8, pp. 60 to 66), each the
+most or the least allowed: one level (`set_limit_level()`), or points of
+frequency and level (`set_limit_points()`), up to 100 (user manual, 2.2.6.2,
+p. 35), in place of those it had.  A level is sent in dBm.  Setting a line
+does not turn it on (`turn_limit_line()`), nor the test
+(`turn_limit_test()`), whose result is `limit_test_passed()`.
+
+Points are refused with the lines against time
+(`:CALCulate:LLINe:CONTrol:DOMain`): changing that deletes a line's points
+(user manual, 2.2.6.6, p. 36), so it is left to the front panel, as is
+deleting them (`:ALL:DELete`, `:DELete`).  The offsets of a line, `X` and
+`Y`, are left as they are.
+
 # The analyzer's noise
 
 The noise verbs (noise_cli) take `own_noise()`, a model's noise as specified,
@@ -251,10 +270,9 @@ panel.
 - No command reads the screen: `:MMEMory:STORe` (p. 22) saves a picture
   in the analyzer's own memory, and nothing fetches it.  So no screenshot.
 
-Left out: the vector network analyzer, distance
-to fault, modulation analysis, the real-time and EMI modes and limit
-lines.  The SSA3000X-R and the SVA1000X share the
-guide; their limits are not in `MODELS`.
+Left out: the vector network analyzer, distance to fault, modulation
+analysis and the real-time and EMI modes. The SSA3000X-R and the
+SVA1000X share the guide; their limits are not in `MODELS`.
 
 # Testing
 
@@ -267,9 +285,10 @@ import logging
 import math
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from itertools import pairwise
 from typing import Self, TypeVar
 
 from ee_instruments import cli, common_cli, noise_cli, spectrum_analyzer_cli
@@ -278,6 +297,7 @@ from ee_instruments.phase_noise import AnalyzerNoise, Filter, Sideband
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
+    FLOATS,
     INT,
     SYSTEM_PRESET,
     Codec,
@@ -569,6 +589,37 @@ class OccupiedBandwidthMethod(StrEnum):
     LEVEL = "DBC"
 
 
+class LimitType(StrEnum):
+    """What a limit line gives, as SCPI names it (guide, p. 62)."""
+
+    # The most allowed.
+    UPPER = "UPPer"
+    # The least allowed.
+    LOWER = "LOWer"
+
+
+class LimitMode(StrEnum):
+    """What a limit line is made of (guide, p. 62)."""
+
+    # One level.
+    LEVEL = "LINE"
+    POINTS = "POINt"
+
+
+class LimitDomain(StrEnum):
+    """What the limit lines are against (guide, p. 64)."""
+
+    FREQUENCY = "FREQuency"
+    TIME = "TIME"
+
+
+class LimitResult(StrEnum):
+    """What `:CALCulate:LLINe:FAIL?` answers (guide, p. 65)."""
+
+    PASS = "PASS"
+    FAIL = "FAIL"
+
+
 # Each detector of a Sweep, as the analyzer names it.
 DETECTORS = {
     Detector.NORMAL: TraceDetector.NORMAL,
@@ -659,6 +710,20 @@ NORMALIZED_REFERENCE_LEVEL_DB = Parameter(
 NORMALIZED_REFERENCE_POSITION = Parameter(
     header=":DISPlay:WINDow:TRACe:Y:NRPosition", codec=Codec(_format_whole, float)
 )
+# 4.8, pp. 60 to 66: the limit lines and the test against them.
+LIMIT_LINES = (1, 2)
+MAX_LIMIT_POINTS = 100
+LIMIT_LEVEL_RANGE_DBM = (-400.0, 330.0)
+LIMIT_TEST_START = ":CALCulate:LLINe:TEST:STARt"
+LIMIT_TEST_STOP = ":CALCulate:LLINe:TEST:STOP"
+LIMIT_TEST_STATE = ":CALCulate:LLINe:TEST:STATe?"
+LIMIT_TEST_RESULT = ":CALCulate:LLINe:FAIL?"
+LIMIT_DOMAIN = Parameter(
+    header=":CALCulate:LLINe:CONTrol:DOMain", codec=keyword(LimitDomain)
+)
+LIMIT_BEEP = Parameter(header=":CALCulate:LLINe:CONTrol:BEEP", codec=BOOL)
+# Whether a trace that fails stops the sweeps.
+LIMIT_FAIL_STOP = Parameter(header=":CALCulate:LLINe:FAIL:STOP", codec=BOOL)
 # 4.9, pp. 69 to 83: the built-in measurements.
 MEASUREMENT = Parameter(header=":INSTrument:MEASure", codec=keyword(Measurement))
 CHANNEL_BANDWIDTH_HZ = Parameter(header=":CHPower:BWIDth:INTegration", codec=HERTZ)
@@ -701,6 +766,41 @@ OCCUPIED_PERCENT_RANGE = (10.0, 99.99)
 OCCUPIED_LEVEL_RANGE_DB = (0.1, 100.0)
 # What the time-domain power's lines take, seconds (p. 79).
 TIME_RANGE_S = (0.0, 1000.0)
+
+
+@dataclass(frozen=True, kw_only=True)
+class LimitPoint:
+    """A point of a limit line."""
+
+    frequency_hz: float
+    level_dBm: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class LimitLineParameters:
+    """The settings of one limit line."""
+
+    on: Parameter[bool]
+    type: Parameter[LimitType]
+    mode: Parameter[LimitMode]
+    level_dBm: Parameter[float]
+    # Each point's frequency, Hz, and level, one after the other.
+    points: Parameter[tuple[float, ...]]
+
+
+def _limit_line(line: int) -> LimitLineParameters:
+    header = f":CALCulate:LLINe{line}"
+    return LimitLineParameters(
+        on=Parameter(header=f"{header}:STATe", codec=BOOL),
+        type=Parameter(header=f"{header}:TYPE", codec=keyword(LimitType)),
+        mode=Parameter(header=f"{header}:MODE", codec=keyword(LimitMode)),
+        level_dBm=Parameter(header=f"{header}:Y", codec=in_unit(" DBM")),
+        points=Parameter(header=f"{header}:DATA", codec=FLOATS),
+    )
+
+
+# Each limit line's settings, by its number.
+LIMIT_LINE_PARAMETERS = {line: _limit_line(line) for line in LIMIT_LINES}
 # 3.1, p. 14.
 EVENT_STATUS = "*ESR?"
 OPERATION_COMPLETE = "*OPC?"
@@ -837,6 +937,43 @@ def parse_trace(answer: str) -> tuple[float, ...]:
     if len(points) != TRACE_POINTS:
         raise ValueError(f"{len(points)} points, not {TRACE_POINTS}")
     return points
+
+
+def limit_line(line: int) -> LimitLineParameters:
+    """Raises ValueError for a line not in LIMIT_LINES."""
+    if line not in LIMIT_LINES:
+        raise ValueError(f"no limit line {line}: not 1 or 2")
+    return LIMIT_LINE_PARAMETERS[line]
+
+
+def check_limit_points(
+    points: Sequence[LimitPoint], *, frequency_range_hz: tuple[float, float]
+) -> None:
+    """Raises ValueError for no points or over MAX_LIMIT_POINTS, one out of
+    range, and frequencies that fall; two at one make a step."""
+    if not 1 <= len(points) <= MAX_LIMIT_POINTS:
+        raise ValueError(f"{len(points)} limit points not from 1 to {MAX_LIMIT_POINTS}")
+    for point in points:
+        check_range("limit point", point.frequency_hz, frequency_range_hz, unit="Hz")
+        check_range("limit", point.level_dBm, LIMIT_LEVEL_RANGE_DBM, unit="dBm")
+    for lower, upper in pairwise(points):
+        if upper.frequency_hz < lower.frequency_hz:
+            raise ValueError(
+                f"limit point {upper.frequency_hz} Hz below the one before it,"
+                f" {lower.frequency_hz} Hz"
+            )
+
+
+def limit_points(text: str) -> tuple[LimitPoint, ...]:
+    """Points separated by commas, each a frequency, which may end in an
+    SI prefix, a colon and dBm: `88M:-50,108M:-50`."""
+    points = []
+    for item in text.split(","):
+        frequency, _, level = item.partition(":")
+        points.append(
+            LimitPoint(frequency_hz=si_number(frequency), level_dBm=float(level))
+        )
+    return tuple(points)
 
 
 def check_time_power(*, start_s: float, stop_s: float) -> None:
@@ -1197,6 +1334,69 @@ class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
             unit=self._trace_unit(),
         )
 
+    def turn_limit_line(self, *, line: int, on: bool) -> None:
+        """Raises ValueError for a line that is not 1 or 2, as the other
+        methods of a limit line do."""
+        self.set(limit_line(line).on.command(on))
+
+    def set_limit_level(
+        self, *, line: int, limit_type: LimitType, level_dBm: float
+    ) -> None:
+        """Make a limit line one level.  Raises ValueError outside
+        LIMIT_LEVEL_RANGE_DBM."""
+        parameters = limit_line(line)
+        check_range("limit", level_dBm, LIMIT_LEVEL_RANGE_DBM, unit="dBm")
+        self.set(
+            parameters.type.command(limit_type),
+            parameters.mode.command(LimitMode.LEVEL),
+            parameters.level_dBm.command(level_dBm),
+        )
+
+    def set_limit_points(
+        self, *, line: int, limit_type: LimitType, points: Sequence[LimitPoint]
+    ) -> None:
+        """Make a limit line these points.  Raises ValueError as
+        `check_limit_points()` does, and with the lines against time."""
+        parameters = limit_line(line)
+        check_limit_points(points, frequency_range_hz=self.FREQUENCY_RANGE_HZ)
+        if self.get(LIMIT_DOMAIN) is not LimitDomain.FREQUENCY:
+            raise ValueError(
+                f"{self.resource_name}: the limit lines are against time, and"
+                " changing that deletes their points: change it at the front panel"
+            )
+        values = tuple(
+            value for point in points for value in (point.frequency_hz, point.level_dBm)
+        )
+        self.set(
+            parameters.type.command(limit_type),
+            parameters.mode.command(LimitMode.POINTS),
+            parameters.points.command(values),
+        )
+
+    def turn_limit_test(self, *, on: bool) -> None:
+        self.set(LIMIT_TEST_START if on else LIMIT_TEST_STOP)
+
+    def limit_test_on(self) -> bool:
+        return BOOL.parse(self.query(LIMIT_TEST_STATE))
+
+    def limit_test_passed(self) -> bool:
+        """Whether the trace is within the limit lines that are on.
+        Raises ValueError with the test off, or no line on."""
+        if not self.limit_test_on():
+            raise ValueError(f"{self.resource_name}: the limit test is off")
+        if not any(self.get(LIMIT_LINE_PARAMETERS[line].on) for line in LIMIT_LINES):
+            raise ValueError(f"{self.resource_name}: no limit line is on")
+        result = keyword(LimitResult).parse(self.query(LIMIT_TEST_RESULT))
+        return result is LimitResult.PASS
+
+    def set_limit_beep(self, *, on: bool) -> None:
+        """Whether the analyzer beeps at a trace that fails."""
+        self.set(LIMIT_BEEP.command(on))
+
+    def set_limit_fail_stop(self, *, on: bool) -> None:
+        """Whether a trace that fails stops the sweeps."""
+        self.set(LIMIT_FAIL_STOP.command(on))
+
     def set_average_type(self, *, average_type: AverageType) -> None:
         self.set(AVERAGE_TYPE.command(average_type))
 
@@ -1455,6 +1655,11 @@ def _preamp(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
     analyzer.set_preamplifier(on=cli.ON_OFF[args.state])
 
 
+# limit-line's choices besides off.
+LIMIT_TYPES = {_name(limit_type): limit_type for limit_type in LimitType}
+LIMIT_LINE_OFF = "off"
+# limit-test's choice besides on and off.
+LIMIT_TEST_READ = "read"
 # --average-type's choices.
 AVERAGE_TYPES = {_name(average_type): average_type for average_type in AverageType}
 
@@ -1611,6 +1816,62 @@ def _measurement(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
         print(_name(analyzer.measurement()))
     else:
         analyzer.select_measurement(measurement=Measurement.OFF)
+
+
+def _check_limit_line(args: argparse.Namespace) -> None:
+    given = args.level is not None or args.points is not None
+    if (args.state == LIMIT_LINE_OFF) == given:
+        raise ValueError("give --level or --points with upper or lower, not with off")
+
+
+def _limit_line_verb(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    """Set a line and turn it on, or turn it off."""
+    if args.state == LIMIT_LINE_OFF:
+        analyzer.turn_limit_line(line=args.line, on=False)
+        return
+    limit_type = LIMIT_TYPES[args.state]
+    if args.points is None:
+        analyzer.set_limit_level(
+            line=args.line, limit_type=limit_type, level_dBm=args.level
+        )
+    else:
+        analyzer.set_limit_points(
+            line=args.line, limit_type=limit_type, points=args.points
+        )
+    analyzer.turn_limit_line(line=args.line, on=True)
+
+
+def _limit_test(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    if args.state == LIMIT_TEST_READ:
+        print("pass" if analyzer.limit_test_passed() else "fail")
+    else:
+        analyzer.turn_limit_test(on=cli.ON_OFF[args.state])
+
+
+def _add_limits(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    verb = verbs.add_parser(
+        "limit-line",
+        help="set a limit line, the most or the least allowed, and turn it on, or"
+        " turn it off",
+    )
+    verb.add_argument("line", type=int, choices=LIMIT_LINES)
+    verb.add_argument("state", choices=[*LIMIT_TYPES, LIMIT_LINE_OFF])
+    shape = verb.add_mutually_exclusive_group()
+    shape.add_argument("--level", type=float, metavar="DBM", help="one level")
+    shape.add_argument(
+        "--points",
+        type=limit_points,
+        metavar="HZ:DBM,...",
+        help="points by rising frequency, in place of those the line has",
+    )
+    verb.set_defaults(act=_limit_line_verb, check=_check_limit_line)
+    verb = verbs.add_parser(
+        "limit-test",
+        help="turn the test against the limit lines on or off, or print whether the"
+        " trace passes",
+    )
+    verb.add_argument("state", choices=[*cli.ON_OFF, LIMIT_TEST_READ])
+    verb.set_defaults(act=_limit_test)
 
 
 def _add_measurements(
@@ -1770,6 +2031,7 @@ def main(argv: list[str] | None = None) -> int:
     spectrum_analyzer_cli.add_tracking_generator(verbs)
     spectrum_analyzer_cli.add_power_offset(verbs)
     spectrum_analyzer_cli.add_normalization(verbs, SiglentSSA3000X)
+    _add_limits(verbs)
     _add_measurements(verbs)
     noise_cli.add_verbs(verbs, NOISE)
     args = parser.parse_args(arguments(argv))

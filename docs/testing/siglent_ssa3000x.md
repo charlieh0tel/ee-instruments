@@ -127,6 +127,7 @@ the input.
 ## Not tried
 
 - The verb `preset`.
+- The limit lines and the test against them.
 - The built-in measurements, their results and their verbs, and
   `set_average_type()`.
 - `measure-danl`, `measure-phase-noise`, `measure-floor` and the plots:
@@ -144,6 +145,15 @@ the input.
   of a reference level too high among it.
 
 ## To check
+
+For the limit lines:
+
+- That `:DATA` takes the place of the points held, rather than adding to
+  them, and what it answers.
+- That the level of a line, sent in dBm, is taken so with the amplitude unit
+  another.
+- That the result is of the trace on the screen, after a single sweep too.
+- Whether a preset turns the lines and the test off, and keeps the points.
 
 For the built-in measurements:
 

@@ -8,6 +8,9 @@ from fake_scpi import FakeManager, FakeResource
 
 from ee_instruments.siglent_ssa3000x import (
     EVENT_STATUS,
+    LIMIT_TEST_START,
+    LIMIT_TEST_STATE,
+    LIMIT_TEST_STOP,
     OPERATION_COMPLETE,
     TRACE_DATA,
     TRACE_POINTS,
@@ -55,6 +58,10 @@ PRESET = {
     ":SOURce:CORRection:OFFSet?": "0.000000000E+00",
     ":CALCulate:NTData?": "0",
     ":INSTrument:MEASure?": "OFF",
+    ":CALCulate:LLINe1:STATe?": "0",
+    ":CALCulate:LLINe2:STATe?": "0",
+    ":CALCulate:LLINe:TEST:STATe?": "0",
+    ":CALCulate:LLINe:CONTrol:DOMain?": "FREQ",
     ":DISPlay:WINDow:TRACe:Y:NRLevel?": "0.000000000E+00",
     ":DISPlay:WINDow:TRACe:Y:NRPosition?": "100",
     TRACE_DATA: ",".join(["-50.00"] * TRACE_POINTS) + ",",
@@ -134,6 +141,8 @@ class FakeSSA(FakeResource):
             and self.noise_readings
         ):
             self.answers[":CALCulate:MARKer1:Y?"] = self.noise_readings.popleft()
+        if message in (LIMIT_TEST_START, LIMIT_TEST_STOP):
+            self.answers[LIMIT_TEST_STATE] = str(int(message == LIMIT_TEST_START))
         super()._write(message)
         if header in (":POWer:GAIN", ":POWer:ATTenuation"):
             self._fit()
