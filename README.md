@@ -1263,6 +1263,7 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   - `dump-state` writes the learn string as JSON with the model and firmware
     revision it is of; `restore-state` refuses another's, unless it is of an
     older revision the analyzer can be told to take (`SELL`)
+  - `save-register` and `recall-register` take registers 1 to 31
   - `harmonic second|third|off` measures a harmonic of the source's frequency,
     with Option 002; frequencies printed stay the source's
   - `dump-eeprom` reads nothing but the serial number if that is not the

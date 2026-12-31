@@ -176,8 +176,11 @@ class HP8753D(HP8753):
     AVERAGING_FACTOR_RANGE = (0, 999)
     # P 71.
     MAX_LIMIT_SEGMENTS = 18
-    # P 66: SAVE1 to SAVE5.  It has 31, by SAVEREG, which is not made.
-    REGISTERS = range(1, 6)
+    # P 66; 1 to 5 are SAVE1's to SAVE5's (P 105).  A number is of two digits
+    # (P 21).
+    REGISTERS = range(1, 32)
+    SAVE_REGISTER = "SAVEREG{:02d}"
+    RECALL_REGISTER = "RECAREG{:02d}"
     # P 52, 81.  CALK35MM is CALK35MC, the 85033C, on an 8753D.
     KITS = {
         CalKit.MM_7: "CALK7MM",
