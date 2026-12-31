@@ -2002,19 +2002,19 @@ def as_csv(measurement: PhaseNoise) -> str:
 
 
 def require_matplotlib() -> None:
-    """Raises ImportError, saying which extra has it, unless matplotlib
+    """Raises RuntimeError, saying which extra has it, unless matplotlib
     can be imported."""
     try:
         import matplotlib.figure  # noqa: F401, PLC0415
     except ImportError as error:
-        raise ImportError(
+        raise RuntimeError(
             "a plot needs matplotlib, which is in the plot extra:"
             " uv sync --extra plot, or pip install 'ee-instruments[plot]'"
         ) from error
 
 
 def check_plot(path: Path) -> None:
-    """Raises ValueError for a file `plot()` could not write, ImportError
+    """Raises ValueError for a file `plot()` could not write, RuntimeError
     without matplotlib."""
     if path.suffix.lower() not in PLOT_SUFFIXES:
         raise ValueError(f"{path}: a plot is one of {' '.join(PLOT_SUFFIXES)}")

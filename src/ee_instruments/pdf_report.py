@@ -53,7 +53,7 @@ TABLE_SIZE = 8
 
 
 def check(path: Path) -> None:
-    """Raises ValueError for a file `write()` could not write, ImportError
+    """Raises ValueError for a file `write()` could not write, RuntimeError
     without matplotlib."""
     if path.suffix.lower() != SUFFIX:
         raise ValueError(f"{path}: a report is a {SUFFIX} file")

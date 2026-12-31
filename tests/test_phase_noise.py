@@ -2604,7 +2604,7 @@ def test_without_matplotlib_a_plot_names_the_extra(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setitem(sys.modules, "matplotlib.figure", None)
-    with pytest.raises(ImportError, match="uv sync --extra plot"):
+    with pytest.raises(RuntimeError, match="uv sync --extra plot"):
         phase_noise.check_plot(tmp_path / "plot.png")
 
 
@@ -3188,11 +3188,10 @@ def test_cli_plot_without_matplotlib_names_the_extra(
     unopened(monkeypatch)
     monkeypatch.setitem(sys.modules, "matplotlib.figure", None)
     (tmp_path / "run.json").write_text(phase_noise_file.as_json(saved()))
-    with pytest.raises(SystemExit) as ended:
+    with pytest.raises(RuntimeError, match="uv sync --extra plot"):
         hp_8560e.main(
             ["plot-phase-noise", str(tmp_path / "run.json"), str(tmp_path / "p.png")]
         )
-    assert "uv sync --extra plot" in str(ended.value.code)
 
 
 def test_cli_without_matplotlib_ends_before_the_analyzer_is_opened(
@@ -3206,7 +3205,7 @@ def test_cli_without_matplotlib_ends_before_the_analyzer_is_opened(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
     file, picture = tmp_path / "noise.json", tmp_path / "noise.png"
-    with pytest.raises(SystemExit) as ended:
+    with pytest.raises(RuntimeError, match="uv sync --extra plot"):
         hp_8560e.main(
             [
                 "measure-phase-noise",
@@ -3217,8 +3216,6 @@ def test_cli_without_matplotlib_ends_before_the_analyzer_is_opened(
                 str(picture),
             ]
         )
-    assert "uv sync --extra plot" in str(ended.value.code)
-    assert "\n" not in str(ended.value.code)
     assert not resource.written
     assert not file.exists()
     assert not picture.exists()

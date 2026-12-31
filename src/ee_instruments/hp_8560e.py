@@ -2386,10 +2386,7 @@ def _checkphasenoise(args: argparse.Namespace) -> None:
                 " offsets measured"
             )
     if args.plot is not None:
-        try:
-            phase_noise.check_plot(args.plot)
-        except ImportError as error:
-            sys.exit(str(error))
+        phase_noise.check_plot(args.plot)
     args.measured = None if args.danl is None else _read_danl(args.danl)
 
 
@@ -2640,10 +2637,7 @@ def _plotphasenoise(args: argparse.Namespace) -> None:
     _check_apart([picture], [*files, args.danl, *(args.floor or ())])
     measured = None if args.danl is None else _read_danl(args.danl)
     floors = {path: _read(path, noise_floor_file.parse)[0] for path in args.floor or ()}
-    try:
-        phase_noise.check_plot(picture)
-    except ImportError as error:
-        sys.exit(str(error))
+    phase_noise.check_plot(picture)
     labels = args.label or [None] * len(files)
     if len(labels) != len(files):
         raise ValueError(f"{len(labels)} labels for {len(files)} runs")
@@ -2745,10 +2739,7 @@ def _plotdanl(args: argparse.Namespace) -> None:
     """Draw a saved measurement, with the specified displayed noise of its
     analyzer, by its serial number; no analyzer is opened."""
     _check_apart([args.picture], [args.file])
-    try:
-        phase_noise.check_plot(args.picture)
-    except ImportError as error:
-        sys.exit(str(error))
+    phase_noise.check_plot(args.picture)
     measured, _ = _read_danl(args.file)
     danl.plot(
         measured,
@@ -3109,10 +3100,7 @@ def _reportflatness(args: argparse.Namespace) -> None:
     no analyzer is opened."""
     report = args.out or _report_path(args.table)
     _check_apart([report], [args.table])
-    try:
-        pdf_report.check(report)
-    except ImportError as error:
-        sys.exit(str(error))
+    pdf_report.check(report)
     if report.exists():
         raise FileExistsError(f"{report}: there already, not written over")
     try:

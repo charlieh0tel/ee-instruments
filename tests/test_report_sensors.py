@@ -287,9 +287,8 @@ def test_without_matplotlib_the_extra_is_named(
     files: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setitem(sys.modules, "matplotlib.figure", None)
-    with pytest.raises(SystemExit) as ended:
+    with pytest.raises(RuntimeError, match="uv sync --extra plot"):
         report(files, a_run(files, "run", GRID))
-    assert "uv sync --extra plot" in str(ended.value.code)
 
 
 @pytest.mark.parametrize("record", sorted(RUNS.glob("*.toml")), ids=lambda p: p.stem)
