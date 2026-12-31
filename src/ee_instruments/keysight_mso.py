@@ -25,7 +25,9 @@ The command's `acquire` is the oscilloscopes'
 (ee_instruments.oscilloscope_cli): a single acquisition with the scope as
 it is set (its channels, timebase and trigger), waiting `--timeout` for
 the trigger, then each `--channel`'s record as CSV, of as near `--samples`
-points as the scope can, by default every point.  A record not taken in
+points as the scope can, by default every point: `nan` for one not
+acquired, `-inf` and `inf` for one clipped at the bottom and the top of the
+display.  A record not taken in
 time is a TimeoutError, the acquisition ended.
 
 Commands are from the Keysight InfiniiVision 4000 X-Series Oscilloscopes
@@ -191,8 +193,13 @@ class Edge:
 
 # (probe ID, attenuation, input impedance) as the scope reports them.
 ProbeInfo = tuple[str, float, str]
-# Samples as :WAVeform:DATA? sends them in WORD format, signed.
-WordArray = npt.NDArray[np.int16]
+# Samples as :WAVeform:DATA? sends them in WORD format, unsigned.
+WordArray = npt.NDArray[np.uint16]
+# The samples that are no voltage (guide, ":WAVeform:DATA"): not acquired,
+# and clipped at the bottom and the top of the display.
+HOLE = 0x0000
+CLIPPED_LOW = 0x0100
+CLIPPED_HIGH = 0xFF00
 
 
 def _check_channel(channel: int) -> None:
@@ -444,6 +451,10 @@ class RunState(StrEnum):
     SINGLE = "SING"
 
 
+# Preamble.format of WORD data.
+WORD_FORMAT = 1
+
+
 @dataclass(frozen=True)
 class Preamble:
     """:WAVeform:PREamble?: the record's format and scaling.  Sample i is at
@@ -491,14 +502,25 @@ class Preamble:
         )
 
     def volts(self, data: WordArray) -> FloatArray:
-        """The record's samples in volts; raises RuntimeError if it is not as
-        long as the preamble says."""
+        """The record's samples in volts, of unsigned WORD data: nan for a
+        HOLE, -inf for CLIPPED_LOW, inf for CLIPPED_HIGH.  Raises ValueError
+        for another format, RuntimeError if the record is not as long as the
+        preamble says."""
+        if self.format != WORD_FORMAT:
+            raise ValueError(f"waveform format {self.format}: not WORD")
         if len(data) != self.points:
             raise RuntimeError(f"{len(data)} points, preamble {self.points}")
         # As floats before the reference is taken off: a difference of
         # 16-bit values wraps.
         values = data.astype(np.float64)
-        return (values - self.y_reference) * self.y_increment + self.y_origin
+        volts = (values - self.y_reference) * self.y_increment + self.y_origin
+        for code, marked in (
+            (HOLE, np.nan),
+            (CLIPPED_LOW, -np.inf),
+            (CLIPPED_HIGH, np.inf),
+        ):
+            volts[data == code] = marked
+        return volts
 
 
 class TriggerMode(StrEnum):
@@ -932,7 +954,7 @@ class KeysightMSO(PresetInstrument):
         return cast(bytes, self._query_values(message, datatype="B", container=bytes))
 
     def _query_values(
-        self, message: str, *, datatype: Literal["B", "h"], container: Any
+        self, message: str, *, datatype: Literal["B", "H"], container: Any
     ) -> Any:
         """A query answered with a binary block, its values of pyvisa's
         `datatype` in `container`.  Raises TimeoutError for one left
@@ -1528,7 +1550,7 @@ class KeysightMSO(PresetInstrument):
             time.sleep(POLL_S)
 
     def setup_waveform(self, channel: int, *, points: int | None = None) -> None:
-        """Waveform transfers from an analog channel: signed 16-bit words,
+        """Waveform transfers from an analog channel: unsigned 16-bit words,
         least significant byte first, as many points as there are, or as
         near `points` as the scope can.  The full record needs the scope
         stopped and no peak detection; otherwise the transfer is the
@@ -1548,7 +1570,7 @@ class KeysightMSO(PresetInstrument):
             f":WAVeform:SOURce CHANnel{channel}",
             ":WAVeform:FORMat WORD",
             ":WAVeform:BYTeorder LSBFirst",
-            ":WAVeform:UNSigned OFF",
+            ":WAVeform:UNSigned ON",
             ":WAVeform:POINts:MODE RAW",
             f":WAVeform:POINts {'MAXimum' if points is None else points}",
         )
@@ -1562,12 +1584,13 @@ class KeysightMSO(PresetInstrument):
         # An ndarray container gets numpy's frombuffer.
         return cast(
             WordArray,
-            self._query_values(":WAVeform:DATA?", datatype="h", container=np.ndarray),
+            self._query_values(":WAVeform:DATA?", datatype="H", container=np.ndarray),
         )
 
     def waveform(self, channel: int, *, points: int | None = None) -> Waveform:
         """The channel's record from the last acquisition, scaled, of as
-        many points as there are or as near `points` as the scope can."""
+        many points as there are or as near `points` as the scope can.
+        Samples not acquired or clipped are as Preamble.volts() marks them."""
         self.setup_waveform(channel, points=points)
         preamble = self.waveform_preamble()
         return Waveform(preamble.times(), preamble.volts(self.waveform_data()))

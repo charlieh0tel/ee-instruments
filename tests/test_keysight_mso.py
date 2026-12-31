@@ -1,3 +1,4 @@
+import dataclasses
 import math
 import time
 from collections import deque
@@ -21,6 +22,9 @@ from pyvisa.constants import StatusCode
 from ee_instruments import keysight_mso
 from ee_instruments.config import Config
 from ee_instruments.keysight_mso import (
+    CLIPPED_HIGH,
+    CLIPPED_LOW,
+    HOLE,
     AcquireMode,
     AcquireType,
     CanDecodeState,
@@ -108,7 +112,7 @@ def queries(resource: FakeResource) -> list[str]:
 # What set() asks after its commands: nothing of the settings.
 SET_QUERIES = ["*OPC?", "SYST:ERR?"]
 # A waveform preamble of 3 points, 1 ns apart from -1 ns, 1 mV a count.
-PREAMBLE_OF_3 = "+1,+0,+3,+1,+1.0E-09,-1.0E-09,+0,+1.0E-03,+0.0E+00,+0"
+PREAMBLE_OF_3 = "+1,+0,+3,+1,+1.0E-09,-1.0E-09,+0,+1.0E-03,+0.0E+00,+32768"
 CONDITION = ":OPERegister:CONDition?"
 # What end_acquisition() writes to a scope stopped with its remote interface
 # enabled.
@@ -989,38 +993,54 @@ def test_a_short_preamble_raises() -> None:
 
 
 def word_preamble(points: int, x_origin: float = -1e-6) -> Preamble:
-    """WORD, signed: 1 ns and 1 mV a step, 0 V at value 0."""
-    return Preamble(1, 0, points, 1, 1e-9, x_origin, 0, 1e-3, 0.0, 0)
+    """WORD: 1 ns and 1 mV a step, 0 V at value 32768."""
+    return Preamble(1, 0, points, 1, 1e-9, x_origin, 0, 1e-3, 0.0, 32768)
 
 
 def test_preamble_scales_times_and_volts() -> None:
     preamble = Preamble(1, 0, 3, 1, 2e-9, 16e-9, 1, 0.5e-3, 0.1, 100)
     assert preamble.times() == pytest.approx([14e-9, 16e-9, 18e-9])
-    volts = preamble.volts(np.array([100, 300, -100], dtype=np.int16))
-    assert volts == pytest.approx([0.1, 0.2, 0.0])
+    volts = preamble.volts(np.array([100, 300, 50], dtype=np.uint16))
+    assert volts == pytest.approx([0.1, 0.2, 0.075])
 
 
 @pytest.mark.parametrize("y_reference", [128, 32768])
 def test_volts_do_not_wrap_at_the_ends_of_the_range(y_reference: int) -> None:
     preamble = Preamble(1, 0, 2, 1, 1e-9, 0.0, 0, 1e-3, 0.0, y_reference)
-    volts = preamble.volts(np.array([-32768, 32767], dtype=np.int16))
+    volts = preamble.volts(np.array([1, 65535], dtype=np.uint16))
     assert volts == pytest.approx(
-        [(-32768 - y_reference) * 1e-3, (32767 - y_reference) * 1e-3]
+        [(1 - y_reference) * 1e-3, (65535 - y_reference) * 1e-3]
     )
 
 
 def test_a_record_shorter_than_its_preamble_raises() -> None:
     with pytest.raises(RuntimeError, match="2 points, preamble 3"):
-        word_preamble(3).volts(np.array([1, 2], dtype=np.int16))
+        word_preamble(3).volts(np.array([1, 2], dtype=np.uint16))
+
+
+def test_volts_mark_holes_and_clipped_samples() -> None:
+    codes = [HOLE, CLIPPED_LOW, CLIPPED_HIGH, 0x0010, 0x0110, 0xFEF0, 0xFF10, 32768]
+    volts = word_preamble(len(codes)).volts(np.array(codes, dtype=np.uint16))
+    assert np.isnan(volts[0])
+    assert volts[1:3].tolist() == [-np.inf, np.inf]
+    # The codes alone: those next to them are samples.
+    assert volts[3:] == pytest.approx([(c - 32768) * 1e-3 for c in codes[3:]])
+
+
+@pytest.mark.parametrize("format_", [0, 4])
+def test_volts_of_another_format_raise(format_: int) -> None:
+    preamble = dataclasses.replace(word_preamble(1), format=format_)
+    with pytest.raises(ValueError, match=f"format {format_}: not WORD"):
+        preamble.volts(np.array([1], dtype=np.uint16))
 
 
 def test_waveform_sets_up_fetches_and_scales(monkeypatch: pytest.MonkeyPatch) -> None:
     scope, resource = opened()
-    blocks = FakeBlocks([-1000, 0, 2000])
+    blocks = FakeBlocks([31768, 32768, 34768])
     monkeypatch.setattr(scope, "message_based", lambda: blocks)
     resource.answers[":TIMebase:MODE?"] = "MAIN"
     resource.answers[":WAVeform:PREamble?"] = (
-        "+1,+0,+3,+1,+1.0E-09,-1.0E-09,+0,+1.0E-03,+0.0E+00,+0"
+        "+1,+0,+3,+1,+1.0E-09,-1.0E-09,+0,+1.0E-03,+0.0E+00,+32768"
     )
     waveform = scope.waveform(4)
     assert waveform.times == pytest.approx([-1e-9, 0.0, 1e-9])
@@ -1031,7 +1051,7 @@ def test_waveform_sets_up_fetches_and_scales(monkeypatch: pytest.MonkeyPatch) ->
         ":WAVeform:SOURce CHANnel4",
         ":WAVeform:FORMat WORD",
         ":WAVeform:BYTeorder LSBFirst",
-        ":WAVeform:UNSigned OFF",
+        ":WAVeform:UNSigned ON",
         ":WAVeform:POINts:MODE RAW",
         ":WAVeform:POINts MAXimum",
         *SET_QUERIES,
@@ -1766,7 +1786,7 @@ def acquire_cli(
     resource.answers[":WAVeform:PREamble?"] = PREAMBLE_OF_3
     resource.answers[":TER?"] = "+1" if triggers else "+0"
     resource.answers[CONDITION] = f"+{REMOTE}"
-    blocks = FakeBlocks([-1000, 0, 2000], [1000, 1000, 1000])
+    blocks = FakeBlocks([31768, 32768, 34768], [33768, HOLE, CLIPPED_HIGH])
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
@@ -1786,8 +1806,8 @@ def test_cli_acquire_takes_a_single_and_writes_csv(
         "# revision: abc1234",
         "time_s,channel1_v,channel4_v",
         "-1e-09,-1.0,1.0",
-        "0.0,0.0,1.0",
-        "1e-09,2.0,1.0",
+        "0.0,0.0,nan",
+        "1e-09,2.0,inf",
     ]
     written = resource.written
     single = written.index(":SING")

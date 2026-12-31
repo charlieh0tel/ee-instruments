@@ -14,7 +14,9 @@ FloatArray = npt.NDArray[np.floating[Any]]
 
 @dataclass(frozen=True, eq=False)
 class Waveform:
-    """An analog channel's record: each sample's time, s, and voltage."""
+    """An analog channel's record: each sample's time, s, and voltage.  Where
+    the instrument marks them, a sample not acquired is nan, and one clipped
+    is -inf or inf, the side it was clipped on."""
 
     times: FloatArray
     volts: FloatArray

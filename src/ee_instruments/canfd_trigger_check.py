@@ -247,9 +247,10 @@ def fetch(
     nseg: int,
     cancelled: Callable[[], bool] | None = None,
 ) -> tuple[FloatArray, FloatArray, FloatArray]:
-    """(times, volts per segment, time tags) for the completed acquisition.
-    Raises KeyboardInterrupt, between segments, once `cancelled` answers
-    True."""
+    """(times, volts per segment, time tags) for the completed acquisition;
+    a clipped sample is infinite.  Raises RuntimeError for a segment with
+    samples not acquired, and KeyboardInterrupt, between segments, once
+    `cancelled` answers True."""
     scope.setup_waveform(channel)
     segs: list[FloatArray] = []
     tags: list[float] = []
@@ -271,9 +272,12 @@ def fetch(
             raise RuntimeError(f"segment {i} preamble differs: {p} vs {first}")
         tags.append(scope.segment_time_tag())
         try:
-            segs.append(p.volts(scope.waveform_data()))
+            volts = p.volts(scope.waveform_data())
         except RuntimeError as error:
             raise RuntimeError(f"segment {i}: {error}") from error
+        if holes := np.count_nonzero(np.isnan(volts)):
+            raise RuntimeError(f"segment {i}: {holes} samples not acquired")
+        segs.append(volts)
     if first is None:
         raise ValueError("no segments to fetch")
     return first.times(), np.array(segs), np.array(tags)
@@ -292,7 +296,8 @@ def pulses(
     The level changes only once the signal is hysteresis volts past the
     threshold, so noise on a slow edge doesn't split it into runt pulses; the
     edge time is still where it last crossed the threshold itself,
-    interpolated. The first and last runs are open-ended (start or end at the
+    interpolated, or halfway between two samples of which one is clipped.
+    The first and last runs are open-ended (start or end at the
     record's edge).
     """
     s = sign * v
@@ -313,7 +318,11 @@ def pulses(
         k = np.searchsorted(cross, f, "right") - 1  # last crossing before f
         i = cross[k] if k >= 0 else f - 1
         v0, v1 = s[i] - threshold, s[i + 1] - threshold
-        edges.append(t[i] + (t[i + 1] - t[i]) * v0 / (v0 - v1) if v0 != v1 else t[i])
+        if not (np.isfinite(v0) and np.isfinite(v1)):
+            part = 0.5
+        else:
+            part = v0 / (v0 - v1) if v0 != v1 else 0.0
+        edges.append(t[i] + (t[i + 1] - t[i]) * part)
     out: list[Pulse] = []
     start = float(t[0])
     level = int(state[0])
@@ -686,7 +695,8 @@ def _dominant_levels(paths: Iterable[str]) -> dict[int, float]:
     """Median dominant level (V, magnitude) per CAN ID, from SOF captures.
 
     Measured where only the sender drives: the res bit before BRS and the
-    data-phase dominant bits after it, middle half of each pulse.
+    data-phase dominant bits after it, middle half of each pulse.  Infinite
+    where most of it is clipped.
     """
     by_id: dict[int, list[float]] = {}
     for path in paths:
@@ -723,7 +733,11 @@ def suggest(args: argparse.Namespace) -> int:
     print("dominant level, V (res and data-phase bits)")
     for k in sorted(doms):
         print(f"{f'0x{k:X}':>10} {doms[k]:7.2f}")
-    limit = LEVEL_FRACTION * min(doms.values())
+    weakest = min(doms.values())
+    if not math.isfinite(weakest):
+        print("the weakest dominant level is clipped: no usable level known")
+        return 1
+    limit = LEVEL_FRACTION * weakest
     print(
         f"highest usable level {limit:.2f} V "
         f"({LEVEL_FRACTION:.0%} of the weakest dominant level)"

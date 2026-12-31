@@ -243,15 +243,15 @@ class FakeManager:
 
 class FakeBlocks:
     """pyvisa's binary-block query, answering each query with the next of
-    `blocks`, int16 samples."""
+    `blocks`, uint16 samples."""
 
     def __init__(self, *blocks: list[int]) -> None:
-        self.blocks = deque(np.array(b, dtype=np.int16) for b in blocks)
+        self.blocks = deque(np.array(b, dtype=np.uint16) for b in blocks)
         # Every query sent, in order.
         self.queries: list[str] = []
 
     def query_binary_values(
         self, message: str, datatype: str, container: object
-    ) -> npt.NDArray[np.int16]:
+    ) -> npt.NDArray[np.uint16]:
         self.queries.append(message)
         return self.blocks.popleft()

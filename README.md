@@ -815,11 +815,12 @@ required on a supply of several channels:
   state, trigger mode, acquisition, timebase and each channel's settings,
   read back), `acquire [FILE]` (a single acquisition as the scope is
   set, each `--channel N`'s record as CSV, of `--samples N` points or
-  every one, waiting `--timeout S` for the trigger), `grab [FILE]` (a
-  screenshot, PNG), `save FILE` (every setting, to a new file) and
-  `restore FILE`, `save-mask FILE` (the mask loaded, as `.msk` text, to a
-  new file) and `restore-mask FILE` (it, or a `.msk` file on `--channel N`,
-  the mask test turned off first):
+  every one, `nan` for one not acquired and `-inf` or `inf` for one
+  clipped at the bottom or the top of the display, waiting `--timeout S`
+  for the trigger), `grab [FILE]` (a screenshot, PNG), `save FILE` (every
+  setting, to a new file) and `restore FILE`, `save-mask FILE` (the mask
+  loaded, as `.msk` text, to a new file) and `restore-mask FILE` (it, or a
+  `.msk` file on `--channel N`, the mask test turned off first):
   `uv run keysight_mso save setup.bin`
 - **keysight_mso_serial** -- the RX and TX packets in a serial decode the
   scope's Lister saved as CSV: `uv run keysight_mso_serial scope_0.csv`

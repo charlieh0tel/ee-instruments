@@ -38,7 +38,7 @@ from ee_instruments.canfd_trigger_check import (
     fetch,
     pulses,
 )
-from ee_instruments.keysight_mso import KeysightMSO
+from ee_instruments.keysight_mso import CLIPPED_LOW, HOLE, KeysightMSO
 from ee_instruments.sampled import FloatArray
 
 WINDOW = (807e-9, 913e-9)
@@ -206,7 +206,7 @@ def test_setup_capture_spans_follow_the_rates() -> None:
 
 
 # WORD, signed: 3 points, 1 ns and 1 mV a step, from -1 ns, 0 V at value 0.
-SEGMENT_PREAMBLE = "+1,+0,+3,+1,+1.0E-09,-1.0E-09,+0,+1.0E-03,+0.0E+00,+0"
+SEGMENT_PREAMBLE = "+1,+0,+3,+1,+1.0E-09,-1.0E-09,+0,+1.0E-03,+0.0E+00,+32768"
 
 
 def segmented_scope(
@@ -225,11 +225,11 @@ def segmented_scope(
 
 
 def test_fetch_scales_each_segment(monkeypatch: pytest.MonkeyPatch) -> None:
-    blocks = FakeBlocks([0, 1, 2], [-3, -4, -5])
+    blocks = FakeBlocks([32768, 32769, 32770], [32765, 32764, CLIPPED_LOW])
     scope, resource = segmented_scope(monkeypatch, blocks)
     t, segs, tags = fetch(scope, 1, 2)
     assert t == pytest.approx([-1e-9, 0.0, 1e-9])
-    assert segs == pytest.approx(np.array([[0.0, 1e-3, 2e-3], [-3e-3, -4e-3, -5e-3]]))
+    assert segs == pytest.approx(np.array([[0.0, 1e-3, 2e-3], [-3e-3, -4e-3, -np.inf]]))
     assert tags.tolist() == [1.5e-3, 1.5e-3]
     assert ":ACQuire:SEGMented:INDex 2" in resource.written
     assert blocks.queries == [":WAVeform:DATA?"] * 2
@@ -238,7 +238,7 @@ def test_fetch_scales_each_segment(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_fetch_raises_on_a_segment_timed_otherwise(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    scope, resource = segmented_scope(monkeypatch, FakeBlocks([0, 1, 2]))
+    scope, resource = segmented_scope(monkeypatch, FakeBlocks([1, 2, 3]))
     resource.sequences[":WAVeform:PREamble?"] = deque(
         [SEGMENT_PREAMBLE, SEGMENT_PREAMBLE.replace("-1.0E-09", "-2.0E-09")]
     )
@@ -247,8 +247,14 @@ def test_fetch_raises_on_a_segment_timed_otherwise(
 
 
 def test_fetch_raises_on_a_short_segment(monkeypatch: pytest.MonkeyPatch) -> None:
-    scope, _ = segmented_scope(monkeypatch, FakeBlocks([0, 1, 2], [0]))
+    scope, _ = segmented_scope(monkeypatch, FakeBlocks([1, 2, 3], [1]))
     with pytest.raises(RuntimeError, match="segment 2: 1 points, preamble 3"):
+        fetch(scope, 1, 2)
+
+
+def test_fetch_raises_on_a_segment_with_a_hole(monkeypatch: pytest.MonkeyPatch) -> None:
+    scope, _ = segmented_scope(monkeypatch, FakeBlocks([1, 2, 3], [1, HOLE, HOLE]))
+    with pytest.raises(RuntimeError, match="segment 2: 2 samples not acquired"):
         fetch(scope, 1, 2)
 
 
@@ -619,6 +625,15 @@ def test_pulses_time_each_edge_where_it_crosses_the_threshold() -> None:
     assert [edge for _, *ends in found for edge in ends] == pytest.approx(edges)
 
 
+@pytest.mark.parametrize("sign", [1, -1])
+def test_pulses_time_an_edge_to_a_clipped_sample_halfway(sign: int) -> None:
+    t = np.arange(7) * 1e-9
+    v = sign * np.array([-np.inf, -np.inf, 2.0, np.inf, np.inf, 0.0, 0.0])
+    found = pulses(t, v, sign, 0.7)
+    assert [level for level, _, _ in found] == [0, 1, 0]
+    assert [end for _, _, end in found] == pytest.approx([1.5e-9, 4.5e-9, 6e-9])
+
+
 def test_pulses_do_not_split_on_noise_within_the_hysteresis() -> None:
     t = np.arange(9) * 1e-9
     # Across the threshold and back by 20 mV, inside the 50 mV hysteresis.
@@ -798,6 +813,29 @@ def test_suggest_proposes_a_window_the_eye_test_takes(
     assert "margin 20 ns: window 854-895 ns" in out
     assert out.splitlines()[-1] == "--window 854-895"
     assert window_conflict(1e6, 2e6, 0.75, 0.75, 0.75, parse_window("854-895")) is None
+
+
+def test_suggest_refuses_clipped_dominant_levels(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = Path(
+        sof_capture(
+            tmp_path / "sof.npz",
+            0x123,
+            bytes(range(1, 9)),
+            nominal=1e6,
+            data=2e6,
+            sp=0.75,
+            dsp=0.75,
+        )
+    )
+    t, segs, tags, meta = _load_capture(file)
+    segs[np.abs(segs) > 1.5] *= np.inf
+    clipped = tmp_path / "clipped.npz"
+    _save_capture(clipped, t, segs, tags, meta)
+    assert _dominant_levels([str(clipped)]) == {0x123: np.inf}
+    assert canfd_trigger_check.suggest(suggest_arguments(str(clipped))) == 1
+    assert "the weakest dominant level is clipped" in capsys.readouterr().out
 
 
 def test_suggest_proposes_no_window_the_eye_test_refuses(

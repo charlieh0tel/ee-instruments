@@ -30,6 +30,7 @@ from ee_instruments.bjt_storage import (
 )
 from ee_instruments.keysight_33500b import Keysight33500B
 from ee_instruments.keysight_mso import KeysightMSO
+from ee_instruments.sampled import Waveform
 from ee_instruments.siglent_spd1000x import SiglentSPD1000X
 
 PROFILE = load_profile(profile_path("power"))
@@ -200,6 +201,43 @@ def test_an_ic_whose_peak_would_pass_vceo_is_not_run(circuit: Circuit) -> None:
     with made, pytest.raises(RuntimeError, match="not run at IC 2 A"):
         found.extend(record.levels.ic_a for record in made.records())
     assert found == [1, 1]
+
+
+def test_an_ic_after_a_peak_off_the_screen_is_not_run(circuit: Circuit) -> None:
+    circuit.peak = 20
+    found: list[Record] = []
+    with (
+        bench(circuit) as made,
+        pytest.raises(RuntimeError, match="2 A: the collector's peak was off"),
+    ):
+        found.extend(made.records())
+    assert [each.levels.ic_a for each in found] == [1, 1]
+    # The rest of the record is good.
+    assert measured(found[0]).peak_v == np.inf
+    assert measured(found[0]).ic_a == pytest.approx(1, rel=0.02)
+
+
+def test_a_rise_that_is_clipped_is_an_error(circuit: Circuit) -> None:
+    with bench(circuit) as made:
+        record = made.record(ic_a=1.0)
+    collector = record.collector.copy()
+    collector[record.times > TEST.width_s + circuit.storage_s] = np.inf
+    with pytest.raises(RuntimeError, match="rise by 10%: clipped"):
+        measured(replace(record, collector=collector))
+
+
+def test_a_record_with_a_hole_is_an_error(
+    circuit: Circuit, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def holed(self: FakeScope, channel: int) -> Waveform:
+        return Waveform(np.zeros(3), np.array([0.0, np.nan, 0.0]))
+
+    monkeypatch.setattr(FakeScope, "waveform", holed)
+    with (
+        bench(circuit) as made,
+        pytest.raises(RuntimeError, match="channel 1: 1 samples not acquired"),
+    ):
+        made.check_leads()
 
 
 @pytest.mark.parametrize(
