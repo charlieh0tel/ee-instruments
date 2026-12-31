@@ -46,11 +46,11 @@ detectors are the peak, the quasi-peak and the EMI average (p. 176).
 `take_scan()` turns continuous scans off (`:INITiate2:CONTinuous`, p. 172),
 sends `:INITiate:IMMediate`, "Restart the current sweep" (p. 172), and waits
 (ee_instruments.siglent_ssa3000x_base, "Errors and waiting").  By default the
-wait is the dwell time by the points, the traces
-shown and `:SWEep:COUNt`, and `TIMEOUT_S`.  **The guide also says that a scan
-"will not start until you manually initiate the scanning through the Start"
-key (p. 172)**: if the analyzer holds to that, the traces read are those of
-the last scan.  Not known until tried.
+wait is the dwell time by the points, the traces shown and `:SWEep:COUNt`, and
+`TIMEOUT_S`.  The guide also says that a scan "will not start until you
+manually initiate the scanning through the Start" key (p. 172); on an SSA3021X
+Plus the command started one.  Before any scan every point of a trace is
+-93.0103 dBuV, -200 dBm.
 
 It runs the sequence selected (`set_sequence()`, p. 187), which `emi-scan`
 sets to a scan alone.  The others search for peaks and measure them into the
@@ -58,7 +58,11 @@ signal list, which the guide has no query to read: it stays on the screen.
 
 `trace()` reads a trace of the last scan, as many points as
 `:FSCan:SCAN:POINts?` answers, taken to be evenly spaced and in the unit
-`:UNIT:POWer?` answers, dBuV after a preset.  `emi-scan` prints the highest
+`:UNIT:POWer?` answers, dBuV after a preset.  With one point in each
+bandwidth, a tone halfway between two points is half a bandwidth from each,
+the 6 dB edge of the filter, and reads up to 6 dB low: more points in each
+(`--points-per-rbw`), whose step is the bandwidth over their number, bring
+one nearer.  `emi-scan` prints the highest
 point of each trace, and `emi-trace` writes one as CSV.
 
 # Limits
@@ -94,7 +98,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from ee_instruments import cli, spectrum_analyzer_cli
-from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, in_unit, keyword
+from ee_instruments.scpi import BOOL, FLOAT, INT, Codec, Parameter, in_unit, keyword
 from ee_instruments.siglent_ssa3000x_base import (
     ATTENUATION_AUTO,
     ATTENUATION_DB,
@@ -186,7 +190,14 @@ POINTS_RANGE = (2, 20001)
 # Guide, p. 183.
 MARGIN_RANGE_DB = (-40.0, 0.0)
 
-SECONDS = in_unit(" s")
+
+def _parse_seconds(answer: str) -> float:
+    """With its unit, as an SSA3021X Plus answers `:FSCan:SCAN:TIME?`,
+    `1.000000000E-03s`, or without."""
+    return FLOAT.parse(answer.strip().removesuffix("s"))
+
+
+SECONDS = Codec(in_unit(" s").format, _parse_seconds)
 # Limits are sent in dBuV, whatever the unit.
 DBUV = in_unit(" DBUV")
 # 9.1 and 9.2, pp. 168 and 169.
@@ -458,8 +469,8 @@ class SiglentEmi(SiglentAnalyzer):
         if scan.dwell_s is not None:
             check_range("dwell time", scan.dwell_s, DWELL_RANGE_S, unit="s")
         if scan.resolution_bandwidth_hz is not None and density is not None:
-            points = ends.span_hz * density / scan.resolution_bandwidth_hz + 1
-            check_range("scan points", math.floor(points), POINTS_RANGE)
+            steps = ends.span_hz * density / scan.resolution_bandwidth_hz
+            check_range("scan points", math.ceil(steps) + 1, POINTS_RANGE)
 
     def _check_scan_reference(self, scan: Scan, *, preamplifier: bool) -> None:
         self.check_reference_over_attenuation(
@@ -859,6 +870,9 @@ def _add_scan(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> N
     verb = verbs.add_parser(
         "emi-scan",
         help="set a scan, take it, print each detector's highest point",
+        description="Set a scan, take it, print each detector's highest point.  A"
+        " tone between two points of the scan reads up to 6 dB low;"
+        " --points-per-rbw 2 or 3 puts the points nearer one another.",
     )
     verb.add_argument(
         "--band",

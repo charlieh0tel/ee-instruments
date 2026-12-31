@@ -280,7 +280,8 @@ EMI_PRESET = {
     ":FSCan:SCAN:BWIDth:AUTO?": "1",
     ":FSCan:SCAN:PRBW?": "1",
     ":FSCan:SCAN:PRBW:AUTO?": "1",
-    ":FSCan:SCAN:TIME?": "0.001",
+    # With its unit, as the SSA3021X Plus answered.
+    ":FSCan:SCAN:TIME?": "1.000000000E-03s",
     ":FSCan:SEQuence?": "SCAN",
     ":INITiate2:CONTinuous?": "1",
     ":BWIDth?": "9000",
@@ -320,7 +321,8 @@ SCAN_DATA = ":TRACe{}:FSCan:DATA?"
 class FakeEmiSSA(FakeSSA):
     """An SSA3000X Plus in the EMI measurement mode, as the guide's chapter 9
     has it: a band sets the ends, the scan has the span over the bandwidth by
-    the points in each and one, and a scan started leaves each trace shown
+    the points in each, rounded up as an SSA3021X Plus did, and one, and a
+    scan started leaves each trace shown
     with a tone of `tone`, its trace's number less 1 lower for each."""
 
     def __init__(self, idn: str = IDN) -> None:
@@ -335,12 +337,15 @@ class FakeEmiSSA(FakeSSA):
     def _points(self) -> int:
         span = self._number(":FREQuency:STOP") - self._number(":FREQuency:STARt")
         step = self._number(":FSCan:SCAN:BWIDth") / self._number(":FSCan:SCAN:PRBW")
-        return int(span / step) + 1
+        return math.ceil(span / step) + 1
 
     def _write(self, message: str) -> None:
         super()._write(message)
         header, _, value = message.partition(" ")
-        if header == ":FSCan:RANGe":
+        if header == ":FSCan:SCAN:TIME":
+            seconds = float(value.removesuffix(" s"))
+            self.answers[f"{header}?"] = f"{seconds:.9E}s"
+        elif header == ":FSCan:RANGe":
             start, stop = EMI_BANDS[value]
             self.answers[":FREQuency:STARt?"] = repr(start)
             self.answers[":FREQuency:STOP?"] = repr(stop)
