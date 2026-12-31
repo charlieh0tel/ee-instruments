@@ -286,6 +286,9 @@ Manuals are in [third_party/](third_party/); see its
 [NOTICE](third_party/NOTICE) for sources and licensing.
 
 Instruments' calibration backups are in [cal_backups/](cal_backups/).
+Commands default to files there, in rf_sensors/ and in bjt/; installed from
+a wheel, which has none of the three, they need the option that names
+another.
 Analyzers' noise surveys, `hp_8560e measure-danl` files, are in
 [noise_floors/](noise_floors/), named
 `<model>_SN<serial>_<yyyymmdd>_danl.json`, as

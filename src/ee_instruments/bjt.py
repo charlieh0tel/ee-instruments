@@ -54,6 +54,7 @@ from ee_instruments import (
     bjt_data,
     bjt_plots,
     bjt_storage,
+    checkout,
     cli,
     hp_34401a,
     hp_e3631a,
@@ -456,8 +457,8 @@ def main(argv: list[str] | None = None) -> int:
         verb.add_argument("--profile", required=True, help="its name, or a TOML file")
         verb.add_argument(
             "--devices",
-            type=Path,
-            default=DEVICES,
+            type=checkout.path,
+            default=str(DEVICES),
             metavar="FILE",
             help="the devices (default: bjt/devices.toml)",
         )

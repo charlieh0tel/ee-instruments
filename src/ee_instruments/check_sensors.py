@@ -41,9 +41,9 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from ee_instruments import cli
+from ee_instruments import checkout, cli
+from ee_instruments.checkout import RF_SENSORS
 from ee_instruments.rf_sensor import (
-    RF_SENSORS,
     SensorInfo,
     load_sensor,
     toml_text,
@@ -224,9 +224,11 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    p.add_argument("--sensors", type=Path, default=RF_SENSORS / "sensors")
-    p.add_argument("--generators", type=Path, default=RF_SENSORS / "generators")
-    p.add_argument("--runs", type=Path, default=RF_SENSORS / "runs")
+    p.add_argument("--sensors", type=checkout.path, default=str(RF_SENSORS / "sensors"))
+    p.add_argument(
+        "--generators", type=checkout.path, default=str(RF_SENSORS / "generators")
+    )
+    p.add_argument("--runs", type=checkout.path, default=str(RF_SENSORS / "runs"))
     args = p.parse_args(argv)
     sensors = {
         path.stem: load_sensor(path) for path in sorted(args.sensors.glob("*.toml"))

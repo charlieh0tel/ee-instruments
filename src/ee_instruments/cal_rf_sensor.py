@@ -66,14 +66,14 @@ from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import NamedTuple, Protocol, TextIO
 
-from ee_instruments import cli, csv_comments, power_meters, provenance
+from ee_instruments import checkout, cli, csv_comments, power_meters, provenance
+from ee_instruments.checkout import RF_SENSORS
 from ee_instruments.config import Config
 from ee_instruments.generators import GENERATORS, generator
 from ee_instruments.meter_correction import uncorrected
 from ee_instruments.power_meter import InvalidReading, PowerMeter, ReferenceSwitch
 from ee_instruments.rf_sensor import (
     POWER_REF_DBM,
-    RF_SENSORS,
     SensorInfo,
     check_power,
     corrected_dBm,
@@ -557,8 +557,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument(
         "--out-dir",
-        type=Path,
-        default=RF_SENSORS / "runs",
+        type=checkout.path,
+        default=str(RF_SENSORS / "runs"),
         help="where the run's files go (default: rf_sensors/runs)",
     )
     args = p.parse_args(arguments(argv))

@@ -36,8 +36,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ee_instruments import cli, pdf_report
-from ee_instruments.rf_sensor import RF_SENSORS, SensorInfo, load_sensor
+from ee_instruments import checkout, cli, pdf_report
+from ee_instruments.checkout import RF_SENSORS
+from ee_instruments.rf_sensor import SensorInfo, load_sensor
 from ee_instruments.sensor_runs import (
     Generator,
     Run,
@@ -607,8 +608,10 @@ def main(argv: list[str] | None = None) -> int:
         help="the report, not written over (default, with one run: beside it, its"
         f" name and {REPORT_SUFFIX})",
     )
-    p.add_argument("--sensors", type=Path, default=RF_SENSORS / "sensors")
-    p.add_argument("--generators", type=Path, default=RF_SENSORS / "generators")
+    p.add_argument("--sensors", type=checkout.path, default=str(RF_SENSORS / "sensors"))
+    p.add_argument(
+        "--generators", type=checkout.path, default=str(RF_SENSORS / "generators")
+    )
     args = p.parse_args(argv)
     if len(args.runs) > MAX_RUNS:
         p.error(f"{len(args.runs)} runs, more than {MAX_RUNS}")

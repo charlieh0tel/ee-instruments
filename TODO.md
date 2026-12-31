@@ -50,9 +50,6 @@ hardware)
 
 ### 5. Documents and the repository
 
-- `rf_sensor.RF_SENSORS` and `hp_8560e.CAL_BACKUPS` are relative to the
-  checkout: wrong from a wheel.
-
 ## Backlog
 
 - hp_4263b `verify-standard`: a known resistor across frequencies and

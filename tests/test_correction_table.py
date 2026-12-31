@@ -5,13 +5,14 @@ from pathlib import Path
 
 import pytest
 
+from ee_instruments.checkout import RF_SENSORS
 from ee_instruments.correction_table import (
     CorrectionTable,
     SavedTable,
     from_sensor,
     parse_offsets,
 )
-from ee_instruments.rf_sensor import RF_SENSORS, load_sensor
+from ee_instruments.rf_sensor import load_sensor
 
 TABLE = CorrectionTable(
     name="HP8482A",
