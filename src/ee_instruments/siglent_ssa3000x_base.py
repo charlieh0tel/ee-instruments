@@ -45,10 +45,10 @@ in that time crashes it, until its power is removed.  The settings of the
 mode left are not kept: back in the spectrum analyzer it had a center of
 100 MHz and a span of 200 MHz, sweeping continuously, whatever it had before.
 
-The modulation analyzer measures only if the spectrum analyzer was sweeping
-continuously as the mode was changed, which `take_sweep()` leaves off.  So
-`select_mode()` turns that on before it chooses the modulation analyzer, and
-from any mode but the spectrum analyzer goes through that one.
+The modulation analyzer keeps a continuous setting of its own, and measures
+only if that was on as the mode was entered.  So `select_mode()` reads it
+there, and if it is off turns it on, goes to the spectrum analyzer and comes
+back.
 
 The guide's modes are `SA`, `MA`, `DTF` and `VNA` (p. 24).  `EMI` it does not
 give, though the user manual has the mode under the front panel's Mode key
@@ -64,8 +64,8 @@ analog modulation, `AM`: with digital modulation alone, `DM`, it is refused.
 `screenshot()` reads the screen, a bitmap of 1024 x 600, and returns it as a
 PNG.  Its query, `:HCOPy:SDUMp:DATA?`, is not in the guide; it is in the
 command table of the V6.3R16 firmware, and was tried on an SSA3021X Plus in
-the spectrum and modulation modes.  The answer has no block header: its length
-is the one the bitmap's header gives, and a line feed follows.
+the three modes.  The answer has no block header: its length is the one the
+bitmap's header gives, and a line feed follows.
 """
 
 import logging
@@ -477,18 +477,17 @@ class SiglentAnalyzer(PresetInstrument):
     def select_mode(self, *, mode: AnalyzerMode) -> None:
         """Put the analyzer in a mode, if it is not in it, and read it back
         until it is, TIMEOUT_S at most; then wait MODE_SETTLE_S.  Raises
-        NoOption, and SettingsMismatch if it stays in another.  For the modulation
-        analyzer the spectrum analyzer is first left sweeping continuously,
-        without which it does not measure."""
+        NoOption, and SettingsMismatch if it stays in another.  The
+        modulation analyzer entered with its measuring off is entered again
+        with it on."""
         self.check_option(mode)
-        present = self.mode()
-        if present is mode:
+        if self.mode() is mode:
             return
-        if mode is AnalyzerMode.MODULATION:
-            if present is not AnalyzerMode.SPECTRUM:
-                self._change_mode(AnalyzerMode.SPECTRUM)
-            self.set(CONTINUOUS.command(True))
         self._change_mode(mode)
+        if mode is AnalyzerMode.MODULATION and not self.get(CONTINUOUS):
+            self.set(CONTINUOUS.command(True))
+            self._change_mode(AnalyzerMode.SPECTRUM)
+            self._change_mode(mode)
 
     def _change_mode(self, mode: AnalyzerMode) -> None:
         try:

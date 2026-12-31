@@ -300,14 +300,47 @@ def test_a_measurement_stopped_raises_and_the_mode_is_left(clock: Clock) -> None
     assert not [sent for sent in resource.written if not sent.endswith("?")]
 
 
-def test_the_mode_entered_after_a_sweep_measures(
+def modes_sent(resource: FakeSSA) -> list[str]:
+    """The changes of the mode, and of continuous."""
+    return [
+        sent
+        for sent in settings(resource)
+        if sent.startswith((":INSTrument", ":INITiate"))
+    ]
+
+
+@pytest.mark.parametrize("mode", ["spectrum", "emi"])
+def test_the_mode_entered_measuring_is_entered_once(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    resource = FakeModulationSSA()
+    cli(monkeypatch, resource, "mode", mode)
+    # As a sweep leaves it, which does not matter.
+    resource.answers[":INITiate:CONTinuous?"] = "0"
+    resource.written.clear()
+    cli(monkeypatch, resource, "mode", "modulation")
+    assert modes_sent(resource) == [":INSTrument MA"]
+    cli(monkeypatch, resource, *MEASURE)
+
+
+def test_the_mode_entered_stopped_is_entered_again_and_measures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     resource = FakeModulationSSA()
-    cli(monkeypatch, resource, "mode", "spectrum")
+    # As Single at the front panel does.
     resource.answers[":INITiate:CONTinuous?"] = "0"
+    resource.measuring = False
+    with pytest.raises(TimeoutError, match="continuous is off"):
+        cli(monkeypatch, resource, *MEASURE)
+    cli(monkeypatch, resource, "mode", "spectrum")
+    resource.written.clear()
     cli(monkeypatch, resource, "mode", "modulation")
-    assert settings(resource)[-2:] == [":INITiate:CONTinuous ON", ":INSTrument MA"]
+    assert modes_sent(resource) == [
+        ":INSTrument MA",
+        ":INITiate:CONTinuous ON",
+        ":INSTrument SA",
+        ":INSTrument MA",
+    ]
     cli(monkeypatch, resource, *MEASURE)
 
 

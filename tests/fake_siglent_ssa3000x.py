@@ -500,14 +500,16 @@ MODULATION_PRESET = {
 class FakeModulationSSA(FakeSSA):
     """An SSA3000X Plus in the modulation analyzer mode, as an SSA3021X Plus
     did: while it measures, each capture gives a new result, here a SINAD
-    0.001 dB higher; entered with continuous off, or stopped, it repeats the
-    last until the mode is entered again with continuous on.  What stops it
-    fails the test."""
+    0.001 dB higher; the mode has a continuous setting of its own, and entered
+    with that off, or stopped, it repeats the last until entered with it on.
+    What stops it fails the test."""
 
     def __init__(self, idn: str = IDN) -> None:
         super().__init__(idn)
         self.answers.update(MODULATION_PRESET)
         self.measuring = True
+        # Whether each mode is continuous, but for the present one's.
+        self.continuous = {"SA": "1", "MA": "1", "EMI": "1"}
         # The readings of the result to a capture.
         self.reads_per_capture = 1
         # The amount each capture finds, in turn; the last one repeats.
@@ -518,11 +520,13 @@ class FakeModulationSSA(FakeSSA):
     def _write(self, message: str) -> None:
         if self.answers[":INSTrument?"] == "MA":
             assert message not in (":INITiate:CONTinuous OFF", ":INITiate:IMMediate")
+        left = self.answers[":INSTrument?"]
         super()._write(message)
         if message.startswith(":INSTrument "):
-            self.measuring = (
-                message.endswith(" MA") and self.answers[":INITiate:CONTinuous?"] == "1"
-            )
+            entered = self.answers[":INSTrument?"]
+            self.continuous[left] = self.answers[":INITiate:CONTinuous?"]
+            self.answers[":INITiate:CONTinuous?"] = self.continuous[entered]
+            self.measuring = entered == "MA" and self.continuous["MA"] == "1"
 
     def _answer(self, query: str) -> str:
         if query != ":READ:ADEMod?" or query in self.answers:
