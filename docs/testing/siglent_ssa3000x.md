@@ -127,6 +127,8 @@ the input.
 ## Not tried
 
 - The verb `preset`.
+- The built-in measurements, their results and their verbs, and
+  `set_average_type()`.
 - `measure-danl`, `measure-phase-noise`, `measure-floor` and the plots:
   tested with a fake only.
 - `marker HZ --noise --count N`: a failure midway; an average type other
@@ -142,6 +144,14 @@ the input.
   of a reference level too high among it.
 
 ## To check
+
+For the built-in measurements:
+
+- That a result read after a single sweep is of that sweep.
+- That a sweep set after a measurement is turned on is kept.
+- What a result is with no signal, or fewer than two tones for `intercept`.
+- Whether `measurement off` turns off the tracking generator that the
+  reflection measurement turned on.
 
 For the noise verbs, which take it as said in "The analyzer's noise" of the
 module's documentation:

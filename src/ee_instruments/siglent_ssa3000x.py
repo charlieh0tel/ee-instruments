@@ -9,6 +9,11 @@
     siglent_ssa3000x ... sweep|peak|marker|trace ...
     siglent_ssa3000x ... tracking-generator|power-offset ...
     siglent_ssa3000x ... store-thru|normalize ...
+    siglent_ssa3000x ... channel-power|adjacent-channel-power ...
+    siglent_ssa3000x ... occupied-bandwidth|time-power ...
+    siglent_ssa3000x ... intercept|carrier-to-noise ...
+    siglent_ssa3000x ... reflection HZ
+    siglent_ssa3000x ... measurement [off]
     siglent_ssa3000x ... measure-phase-noise|plot-phase-noise ...
     siglent_ssa3000x ... measure-floor|measure-danl|plot-danl ...
 
@@ -164,6 +169,37 @@ Plus whose `:SYSTem:OPTions?` listed no `TG` answered `:OUTPut?` and
 `:SOURce:POWer?` all the same, so the options are not asked:
 `has_tracking_generator()` is whether the model is one of `MODELS`.
 
+# The built-in measurements
+
+Those of 4.9 (pp. 66 to 85) whose results the guide has a query for:
+channel power, adjacent channel power, occupied bandwidth, time-domain
+power, third-order intercept, carrier to noise and reflection.
+`select_measurement()` turns one on (`:INSTrument:MEASure`) or, `OFF`, all
+off; each has a `set_...()` for its parameters, which the guide gives with
+it on, and a method that reads its results, each result by its own query.
+None takes a sweep.  Turning one on changes the span and the resolution
+bandwidth (user manual, 2.4.1, p. 50), so a sweep is set after.
+
+Each verb turns its measurement on, sets the sweep its arguments ask for,
+then the parameters, takes the sweep and prints the results; the
+measurement stays on until `measurement off`.  A channel not all within the
+span is refused before anything is set.  The average type, log power
+after a preset, reads noise low, and a signal like it: `--average-type
+power` sets it first.  The data sheet has all but
+reflection as an option, the Advanced Measurement Kit, and reflection as
+another (p. 18); `:SYSTem:OPTions?` lists them as `Meas` and `REFL`.
+
+`reflection` reads the return loss, the reflection coefficient and the VSWR
+at marker 1 (`:MEASure:REFLction1:...?`).  It needs a bridge between the
+tracking generator, the input and the device (user manual, 2.4.2.1, p. 52),
+and the analyzer turns the tracking generator on by itself (2.4.1.1).  Its
+calibration is left to the front panel: the guide's commands write over the
+one held, and `:CAT:RST` clears it.
+
+Left out, with no query for a result: harmonics, whose parameters alone
+have commands, the spectrogram, and what `:MEASure:TOI?` answers, which the
+guide does not say (`:MEASure:TOI:IP3?`, the lesser intercept, is read).
+
 # The analyzer's noise
 
 The noise verbs (noise_cli) take `own_noise()`, a model's noise as specified,
@@ -216,8 +252,8 @@ panel.
   in the analyzer's own memory, and nothing fetches it.  So no screenshot.
 
 Left out: the vector network analyzer, distance
-to fault, modulation analysis, the real-time and EMI modes, limit lines
-and the measurements of 4.9.  The SSA3000X-R and the SVA1000X share the
+to fault, modulation analysis, the real-time and EMI modes and limit
+lines.  The SSA3000X-R and the SVA1000X share the
 guide; their limits are not in `MODELS`.
 
 # Testing
@@ -263,7 +299,7 @@ from ee_instruments.spectrum_analyzer import (
     Trace,
     TrackingGeneratorState,
 )
-from ee_instruments.units import SI_EPILOG, arguments
+from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
 logger = logging.getLogger(__name__)
 
@@ -509,6 +545,30 @@ class PowerUnit(StrEnum):
     WATT = "W"
 
 
+class Measurement(StrEnum):
+    """A built-in measurement, as SCPI names it (guide, p. 69)."""
+
+    OFF = "OFF"
+    REFLECTION = "REFLection"
+    ADJACENT_CHANNEL_POWER = "ACPR"
+    CHANNEL_POWER = "CHPower"
+    OCCUPIED_BANDWIDTH = "OBW"
+    TIME_POWER = "TPOWer"
+    SPECTROGRAM = "SPECtrogram"
+    INTERCEPT = "TOI"
+    HARMONICS = "HARMonics"
+    CARRIER_TO_NOISE = "CNR"
+
+
+class OccupiedBandwidthMethod(StrEnum):
+    """What bounds the occupied bandwidth (guide, p. 76)."""
+
+    # A share of the power in the span.
+    PERCENT = "PERCent"
+    # A level under the highest point.
+    LEVEL = "DBC"
+
+
 # Each detector of a Sweep, as the analyzer names it.
 DETECTORS = {
     Detector.NORMAL: TraceDetector.NORMAL,
@@ -599,6 +659,48 @@ NORMALIZED_REFERENCE_LEVEL_DB = Parameter(
 NORMALIZED_REFERENCE_POSITION = Parameter(
     header=":DISPlay:WINDow:TRACe:Y:NRPosition", codec=Codec(_format_whole, float)
 )
+# 4.9, pp. 69 to 83: the built-in measurements.
+MEASUREMENT = Parameter(header=":INSTrument:MEASure", codec=keyword(Measurement))
+CHANNEL_BANDWIDTH_HZ = Parameter(header=":CHPower:BWIDth:INTegration", codec=HERTZ)
+CHANNEL_POWER = ":MEASure:CHPower:CHPower?"
+CHANNEL_DENSITY = ":MEASure:CHPower:DENSity?"
+MAIN_BANDWIDTH_HZ = Parameter(header=":ACPRatio:BWIDth:INTegration", codec=HERTZ)
+ADJACENT_BANDWIDTH_HZ = Parameter(header=":ACPRatio:OFFSet:BWIDth", codec=HERTZ)
+ADJACENT_SPACING_HZ = Parameter(header=":ACPRatio:OFFSet", codec=HERTZ)
+MAIN_POWER = ":MEASure:ACPRatio:MAIN?"
+LOWER_POWER = ":MEASure:ACPRatio:LOWer:POWer?"
+LOWER_RATIO = ":MEASure:ACPRatio:LOWer?"
+UPPER_POWER = ":MEASure:ACPRatio:UPPer:POWer?"
+UPPER_RATIO = ":MEASure:ACPRatio:UPPer?"
+OCCUPIED_METHOD = Parameter(
+    header=":OBWidth:METHod", codec=keyword(OccupiedBandwidthMethod)
+)
+OCCUPIED_PERCENT = Parameter(header=":OBWidth:PERCent", codec=FLOAT)
+OCCUPIED_LEVEL_DB = Parameter(header=":OBWidth:XDB", codec=FLOAT)
+OCCUPIED_BANDWIDTH = ":MEASure:OBWidth:OBWidth?"
+OCCUPIED_CENTROID = ":MEASure:OBWidth:CENTroid?"
+OCCUPIED_FREQUENCY_ERROR = ":MEASure:OBWidth:OBWidth:FERRor?"
+TIME_CENTER_HZ = Parameter(header=":TPOWer:FREQuency:CENTer", codec=HERTZ)
+TIME_START_S = Parameter(header=":TPOWer:LLIMit", codec=FLOAT)
+TIME_STOP_S = Parameter(header=":TPOWer:RLIMit", codec=FLOAT)
+TIME_POWER = ":MEASure:TPOWer?"
+INTERCEPT = ":MEASure:TOI:IP3?"
+CARRIER_BANDWIDTH_HZ = Parameter(header=":CNRatio:BANDwidth:INTegration", codec=HERTZ)
+NOISE_BANDWIDTH_HZ = Parameter(header=":CNRatio:BANDwidth:NOISe", codec=HERTZ)
+NOISE_OFFSET_HZ = Parameter(header=":CNRatio:OFFSet", codec=HERTZ)
+CARRIER_TO_NOISE = ":MEASure:CNRatio?"
+CARRIER_POWER = ":MEASure:CNRatio:CARRier?"
+NOISE_POWER = ":MEASure:CNRatio:NOISe?"
+RETURN_LOSS = ":MEASure:REFLction1:RETUrnloss?"
+REFLECTION_COEFFICIENT = ":MEASure:REFLction1:COEFficient?"
+VSWR = ":MEASure:REFLction1:VSWR?"
+# The least width of a channel, Hz, and spacing of two (pp. 72 to 82).
+MIN_CHANNEL_HZ = 100.0
+# What the occupied bandwidth's bounds take (p. 77).
+OCCUPIED_PERCENT_RANGE = (10.0, 99.99)
+OCCUPIED_LEVEL_RANGE_DB = (0.1, 100.0)
+# What the time-domain power's lines take, seconds (p. 79).
+TIME_RANGE_S = (0.0, 1000.0)
 # 3.1, p. 14.
 EVENT_STATUS = "*ESR?"
 OPERATION_COMPLETE = "*OPC?"
@@ -611,6 +713,52 @@ _MARKER_SETUP = (
     MARKER_FUNCTION_OFF,
     MARKER_READS_FREQUENCY,
 )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ChannelPower:
+    """The power in the integration bandwidth."""
+
+    power_dBm: float
+    density_dBm_Hz: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class AdjacentChannelPower:
+    """The main channel's power and that of the one either side."""
+
+    main_dBm: float
+    lower_dBm: float
+    upper_dBm: float
+    # Against the main channel's.
+    lower_ratio_dB: float
+    upper_ratio_dB: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class OccupiedBandwidth:
+    """The bandwidth the signal takes in the span."""
+
+    bandwidth_hz: float
+    centroid_hz: float
+    # The channel's center less the analyzer's center frequency.
+    frequency_error_hz: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class CarrierToNoise:
+    ratio_dB: float
+    carrier_dBm: float
+    noise_dBm: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class Reflection:
+    """The reflection at marker 1."""
+
+    return_loss_dB: float
+    coefficient: float
+    vswr: float
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -689,6 +837,28 @@ def parse_trace(answer: str) -> tuple[float, ...]:
     if len(points) != TRACE_POINTS:
         raise ValueError(f"{len(points)} points, not {TRACE_POINTS}")
     return points
+
+
+def check_time_power(*, start_s: float, stop_s: float) -> None:
+    """Raises ValueError for times outside TIME_RANGE_S or not rising."""
+    check_range("start", start_s, TIME_RANGE_S, unit="s")
+    check_range("stop", stop_s, TIME_RANGE_S, unit="s")
+    if not start_s < stop_s:
+        raise ValueError(f"stop {stop_s} s not above start {start_s} s")
+
+
+def check_channel(
+    what: str, *, width_hz: float, span_hz: float, offset_hz: float = 0.0
+) -> None:
+    """Raises ValueError for a channel narrower than MIN_CHANNEL_HZ, or
+    `offset_hz` from the center and not all within a span about it."""
+    if width_hz < MIN_CHANNEL_HZ:
+        raise ValueError(f"{what} {width_hz:g} Hz below {MIN_CHANNEL_HZ:g}")
+    if abs(offset_hz) + width_hz / 2 > span_hz / 2:
+        raise ValueError(
+            f"{what} {width_hz:g} Hz wide, {offset_hz:g} Hz from the center, not"
+            f" within the span of {span_hz:g} Hz"
+        )
 
 
 def swept_time_s(
@@ -1027,6 +1197,157 @@ class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
             unit=self._trace_unit(),
         )
 
+    def set_average_type(self, *, average_type: AverageType) -> None:
+        self.set(AVERAGE_TYPE.command(average_type))
+
+    def select_measurement(self, *, measurement: Measurement) -> None:
+        """Turn a built-in measurement on, in place of another, or all off.
+        The analyzer changes the span and the resolution bandwidth;
+        `REFLECTION` turns the tracking generator's output on."""
+        self.set(MEASUREMENT.command(measurement))
+
+    def measurement(self) -> Measurement:
+        """The built-in measurement that is on."""
+        return self.get(MEASUREMENT)
+
+    def _result(self, query: str) -> float:
+        """A measurement's result.  Raises ValueError for no number."""
+        answer = self.query(query)
+        try:
+            value = FLOAT.parse(answer)
+        except ValueError as error:
+            raise ValueError(
+                f"{self.resource_name}: {query} answered {answer!r}"
+            ) from error
+        if not math.isfinite(value):
+            raise ValueError(f"{self.resource_name}: {query} answered {answer!r}")
+        return value
+
+    def set_channel_power(self, *, bandwidth_hz: float) -> None:
+        """The bandwidth `channel_power()` integrates over, about the
+        center.  Raises ValueError outside the model's range."""
+        self._check_channel("channel", bandwidth_hz)
+        self.set(CHANNEL_BANDWIDTH_HZ.command(bandwidth_hz))
+
+    def channel_power(self) -> ChannelPower:
+        """With `CHANNEL_POWER` on, of the last sweep."""
+        return ChannelPower(
+            power_dBm=self._result(CHANNEL_POWER),
+            density_dBm_Hz=self._result(CHANNEL_DENSITY),
+        )
+
+    def _check_channel(self, what: str, width_hz: float) -> None:
+        check_range(
+            what, width_hz, (MIN_CHANNEL_HZ, self.FREQUENCY_RANGE_HZ[1]), unit="Hz"
+        )
+
+    def set_adjacent_channel_power(
+        self, *, main_hz: float, adjacent_hz: float, spacing_hz: float
+    ) -> None:
+        """The bandwidths of the main channel, about the center, and of the
+        one either side, and what their centers are apart.  Raises
+        ValueError for one outside the model's range."""
+        self._check_channel("main channel", main_hz)
+        self._check_channel("adjacent channel", adjacent_hz)
+        self._check_channel("channel spacing", spacing_hz)
+        self.set(
+            MAIN_BANDWIDTH_HZ.command(main_hz),
+            ADJACENT_BANDWIDTH_HZ.command(adjacent_hz),
+            ADJACENT_SPACING_HZ.command(spacing_hz),
+        )
+
+    def adjacent_channel_power(self) -> AdjacentChannelPower:
+        """With `ADJACENT_CHANNEL_POWER` on, of the last sweep."""
+        return AdjacentChannelPower(
+            main_dBm=self._result(MAIN_POWER),
+            lower_dBm=self._result(LOWER_POWER),
+            upper_dBm=self._result(UPPER_POWER),
+            lower_ratio_dB=self._result(LOWER_RATIO),
+            upper_ratio_dB=self._result(UPPER_RATIO),
+        )
+
+    def set_occupied_bandwidth_percent(self, *, percent: float) -> None:
+        """Bound the occupied bandwidth by its share of the power in the
+        span.  Raises ValueError outside OCCUPIED_PERCENT_RANGE."""
+        check_range("share", percent, OCCUPIED_PERCENT_RANGE, unit="%")
+        self.set(
+            OCCUPIED_METHOD.command(OccupiedBandwidthMethod.PERCENT),
+            OCCUPIED_PERCENT.command(percent),
+        )
+
+    def set_occupied_bandwidth_level(self, *, down_dB: float) -> None:
+        """Bound the occupied bandwidth by a level under the highest point.
+        Raises ValueError outside OCCUPIED_LEVEL_RANGE_DB."""
+        check_range("level down", down_dB, OCCUPIED_LEVEL_RANGE_DB, unit="dB")
+        self.set(
+            OCCUPIED_METHOD.command(OccupiedBandwidthMethod.LEVEL),
+            OCCUPIED_LEVEL_DB.command(down_dB),
+        )
+
+    def occupied_bandwidth(self) -> OccupiedBandwidth:
+        """With `OCCUPIED_BANDWIDTH` on, of the last sweep."""
+        return OccupiedBandwidth(
+            bandwidth_hz=self._result(OCCUPIED_BANDWIDTH),
+            centroid_hz=self._result(OCCUPIED_CENTROID),
+            frequency_error_hz=self._result(OCCUPIED_FREQUENCY_ERROR),
+        )
+
+    def set_time_power(
+        self, *, center_hz: float, start_s: float, stop_s: float
+    ) -> None:
+        """The frequency and the part of a zero-span sweep
+        `time_power_dBm()` is of.  Raises ValueError for a frequency outside
+        the model's range, and times outside TIME_RANGE_S or not rising."""
+        check_range("center", center_hz, self.FREQUENCY_RANGE_HZ, unit="Hz")
+        check_time_power(start_s=start_s, stop_s=stop_s)
+        self.set(
+            TIME_CENTER_HZ.command(center_hz),
+            TIME_START_S.command(start_s),
+            TIME_STOP_S.command(stop_s),
+        )
+
+    def time_power_dBm(self) -> float:
+        """With `TIME_POWER` on, the power between the two times of the
+        last sweep, in zero span."""
+        return self._result(TIME_POWER)
+
+    def intercept_dBm(self) -> float:
+        """With `INTERCEPT` on and two tones in the span, the lesser of the
+        lower and the upper third-order intercept."""
+        return self._result(INTERCEPT)
+
+    def set_carrier_to_noise(
+        self, *, carrier_hz: float, noise_hz: float, offset_hz: float
+    ) -> None:
+        """The bandwidths of the carrier, about the center, and of the
+        noise, about `offset_hz` from the center.  Raises ValueError for one
+        outside the model's range."""
+        self._check_channel("carrier bandwidth", carrier_hz)
+        self._check_channel("noise bandwidth", noise_hz)
+        highest = self.FREQUENCY_RANGE_HZ[1]
+        check_range("noise offset", offset_hz, (-highest, highest), unit="Hz")
+        self.set(
+            CARRIER_BANDWIDTH_HZ.command(carrier_hz),
+            NOISE_BANDWIDTH_HZ.command(noise_hz),
+            NOISE_OFFSET_HZ.command(offset_hz),
+        )
+
+    def carrier_to_noise(self) -> CarrierToNoise:
+        """With `CARRIER_TO_NOISE` on, of the last sweep."""
+        return CarrierToNoise(
+            ratio_dB=self._result(CARRIER_TO_NOISE),
+            carrier_dBm=self._result(CARRIER_POWER),
+            noise_dBm=self._result(NOISE_POWER),
+        )
+
+    def reflection(self) -> Reflection:
+        """With `REFLECTION` on, at marker 1, of the last sweep."""
+        return Reflection(
+            return_loss_dB=self._result(RETURN_LOSS),
+            coefficient=self._result(REFLECTION_COEFFICIENT),
+            vswr=self._result(VSWR),
+        )
+
     def has_tracking_generator(self) -> bool:
         """Whether the model is one of MODELS, each of which has one as
         standard (data sheet, p. 2); the options are not asked."""
@@ -1134,6 +1455,271 @@ def _preamp(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
     analyzer.set_preamplifier(on=cli.ON_OFF[args.state])
 
 
+# --average-type's choices.
+AVERAGE_TYPES = {_name(average_type): average_type for average_type in AverageType}
+
+
+def _measure(
+    analyzer: SiglentSSA3000X, args: argparse.Namespace, measurement: Measurement
+) -> None:
+    """Turn a measurement on and set the sweep, which it changes."""
+    analyzer.select_measurement(measurement=measurement)
+    if args.average_type is not None:
+        analyzer.set_average_type(average_type=AVERAGE_TYPES[args.average_type])
+    analyzer.set_sweep(spectrum_analyzer_cli.sweep_of(args))
+
+
+def _check_channel_power(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    sweep = spectrum_analyzer_cli.sweep_of(args)
+    analyzer.check_sweep(sweep)
+    check_channel("channel", width_hz=args.bandwidth, span_hz=sweep.frequency.span_hz)
+
+
+def _channel_power(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    _measure(analyzer, args, Measurement.CHANNEL_POWER)
+    analyzer.set_channel_power(bandwidth_hz=args.bandwidth)
+    analyzer.take_sweep(timeout_s=args.timeout)
+    found = analyzer.channel_power()
+    print(f"channel power {found.power_dBm} dBm")
+    print(f"density {found.density_dBm_Hz} dBm/Hz")
+
+
+def _check_adjacent(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    sweep = spectrum_analyzer_cli.sweep_of(args)
+    analyzer.check_sweep(sweep)
+    span_hz = sweep.frequency.span_hz
+    check_range("spacing", args.spacing, (MIN_CHANNEL_HZ, span_hz), unit="Hz")
+    check_channel("main channel", width_hz=args.main, span_hz=span_hz)
+    check_channel(
+        "adjacent channel",
+        width_hz=args.adjacent,
+        span_hz=span_hz,
+        offset_hz=args.spacing,
+    )
+
+
+def _adjacent(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    _measure(analyzer, args, Measurement.ADJACENT_CHANNEL_POWER)
+    analyzer.set_adjacent_channel_power(
+        main_hz=args.main, adjacent_hz=args.adjacent, spacing_hz=args.spacing
+    )
+    analyzer.take_sweep(timeout_s=args.timeout)
+    found = analyzer.adjacent_channel_power()
+    print(f"main {found.main_dBm} dBm")
+    print(f"lower {found.lower_dBm} dBm, {found.lower_ratio_dB} dB")
+    print(f"upper {found.upper_dBm} dBm, {found.upper_ratio_dB} dB")
+
+
+def _check_occupied(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    analyzer.check_sweep(spectrum_analyzer_cli.sweep_of(args))
+    if args.down is None:
+        check_range("--percent", args.percent, OCCUPIED_PERCENT_RANGE)
+    else:
+        check_range("--down", args.down, OCCUPIED_LEVEL_RANGE_DB, unit="dB")
+
+
+def _occupied(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    _measure(analyzer, args, Measurement.OCCUPIED_BANDWIDTH)
+    if args.down is None:
+        analyzer.set_occupied_bandwidth_percent(percent=args.percent)
+    else:
+        analyzer.set_occupied_bandwidth_level(down_dB=args.down)
+    analyzer.take_sweep(timeout_s=args.timeout)
+    found = analyzer.occupied_bandwidth()
+    print(f"occupied bandwidth {found.bandwidth_hz} Hz")
+    print(f"centroid {found.centroid_hz} Hz")
+    print(f"frequency error {found.frequency_error_hz} Hz")
+
+
+def _check_time_power(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    sweep = spectrum_analyzer_cli.sweep_of(args)
+    if sweep.frequency.span_hz != 0:
+        raise ValueError("the power against time is in zero span: give --span 0")
+    if sweep.sweep_time_s is None:
+        raise ValueError("give --sweep-time, which --from and --to are within")
+    analyzer.check_sweep(sweep)
+    check_time_power(start_s=args.start_s, stop_s=args.stop_s)
+    if args.stop_s > sweep.sweep_time_s:
+        raise ValueError(
+            f"--to {args.stop_s} s after the sweep's end, {sweep.sweep_time_s} s"
+        )
+
+
+def _time_power(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    _measure(analyzer, args, Measurement.TIME_POWER)
+    analyzer.set_time_power(
+        center_hz=args.center, start_s=args.start_s, stop_s=args.stop_s
+    )
+    analyzer.take_sweep(timeout_s=args.timeout)
+    print(f"power {analyzer.time_power_dBm()} dBm")
+
+
+def _intercept(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    _measure(analyzer, args, Measurement.INTERCEPT)
+    analyzer.take_sweep(timeout_s=args.timeout)
+    print(f"third-order intercept {analyzer.intercept_dBm()} dBm")
+
+
+def _check_carrier(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    sweep = spectrum_analyzer_cli.sweep_of(args)
+    analyzer.check_sweep(sweep)
+    span_hz = sweep.frequency.span_hz
+    check_channel("carrier bandwidth", width_hz=args.carrier, span_hz=span_hz)
+    check_channel(
+        "noise bandwidth",
+        width_hz=args.noise,
+        span_hz=span_hz,
+        offset_hz=args.offset,
+    )
+
+
+def _carrier_to_noise(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    _measure(analyzer, args, Measurement.CARRIER_TO_NOISE)
+    analyzer.set_carrier_to_noise(
+        carrier_hz=args.carrier, noise_hz=args.noise, offset_hz=args.offset
+    )
+    analyzer.take_sweep(timeout_s=args.timeout)
+    found = analyzer.carrier_to_noise()
+    print(f"carrier to noise {found.ratio_dB} dB")
+    print(f"carrier {found.carrier_dBm} dBm")
+    print(f"noise {found.noise_dBm} dBm")
+
+
+def _check_reflection(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    analyzer.check_marker(args.frequency)
+
+
+def _reflection(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    """Read marker 1 of the reflection measurement on already: turning it
+    on would put the generator's output on."""
+    if (found := analyzer.measurement()) is not Measurement.REFLECTION:
+        raise ValueError(
+            f"the reflection measurement is not on ({_name(found)} is): turn it on"
+            " and calibrate it at the front panel"
+        )
+    analyzer.take_sweep()
+    marker = analyzer.read_marker(frequency_hz=args.frequency)
+    reflection = analyzer.reflection()
+    print(f"frequency {marker.frequency_hz:.1f} Hz")
+    print(f"return loss {reflection.return_loss_dB} dB")
+    print(f"reflection coefficient {reflection.coefficient}")
+    print(f"VSWR {reflection.vswr}")
+
+
+def _measurement(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
+    if args.state is None:
+        print(_name(analyzer.measurement()))
+    else:
+        analyzer.select_measurement(measurement=Measurement.OFF)
+
+
+def _add_measurements(
+    verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> None:
+    """The built-in measurements' verbs, each with a sweep's arguments but
+    `reflection` and `measurement`."""
+
+    def swept(
+        name: str,
+        act: Callable[[SiglentSSA3000X, argparse.Namespace], None],
+        check: spectrum_analyzer_cli.Check,
+        help: str,
+    ) -> argparse.ArgumentParser:
+        verb = verbs.add_parser(name, help=f"set a sweep, take it, print {help}")
+        spectrum_analyzer_cli.add_sweep_arguments(verb, SiglentSSA3000X)
+        verb.add_argument(
+            "--average-type",
+            choices=AVERAGE_TYPES,
+            help="set first (default: left as it is, log-power after a preset,"
+            " which reads noise low)",
+        )
+        verb.set_defaults(act=act, check_analyzer=check)
+        return verb
+
+    def width(verb: argparse.ArgumentParser, option: str, help: str) -> None:
+        verb.add_argument(
+            option, type=si_number, required=True, metavar="HZ", help=help
+        )
+
+    verb = swept(
+        "channel-power",
+        _channel_power,
+        _check_channel_power,
+        "the power in a channel about the center, and its density",
+    )
+    width(verb, "--bandwidth", "the channel's")
+    verb = swept(
+        "adjacent-channel-power",
+        _adjacent,
+        _check_adjacent,
+        "the power in a channel about the center and in the one either side",
+    )
+    width(verb, "--main", "the main channel's bandwidth")
+    width(verb, "--adjacent", "the adjacent channels' bandwidth")
+    width(verb, "--spacing", "from the main channel's center to an adjacent one's")
+    verb = swept(
+        "occupied-bandwidth",
+        _occupied,
+        _check_occupied,
+        "the bandwidth the signal takes, by a share of the power in the span",
+    )
+    bound = verb.add_mutually_exclusive_group()
+    bound.add_argument(
+        "--percent", type=float, default=99.0, help="the share (default %(default)g)"
+    )
+    bound.add_argument(
+        "--down",
+        type=float,
+        metavar="DB",
+        help="by the level this far under the highest point, in place of a share",
+    )
+    verb = swept(
+        "time-power",
+        _time_power,
+        _check_time_power,
+        "the power between two times of a sweep in zero span",
+    )
+    verb.add_argument(
+        "--from",
+        dest="start_s",
+        type=si_number,
+        default=0.0,
+        metavar="S",
+        help="default %(default)g",
+    )
+    verb.add_argument("--to", dest="stop_s", type=si_number, required=True, metavar="S")
+    swept(
+        "intercept",
+        _intercept,
+        spectrum_analyzer_cli.check_sweep,
+        "the third-order intercept of the two tones in it, the lesser of the"
+        " lower's and the upper's",
+    )
+    verb = swept(
+        "carrier-to-noise",
+        _carrier_to_noise,
+        _check_carrier,
+        "the power of a carrier about the center, of the noise beside it, and"
+        " their ratio",
+    )
+    width(verb, "--carrier", "the carrier's bandwidth")
+    width(verb, "--noise", "the noise's bandwidth")
+    width(verb, "--offset", "from the carrier's center to the noise's")
+    verb = verbs.add_parser(
+        "reflection",
+        help="take a sweep and print the return loss, reflection coefficient"
+        " and VSWR at a frequency: with the reflection measurement on and"
+        " calibrated at the front panel, by a bridge",
+    )
+    verb.add_argument("frequency", type=si_number, metavar="HZ")
+    verb.set_defaults(act=_reflection, check_analyzer=_check_reflection)
+    verb = verbs.add_parser(
+        "measurement", help="print the built-in measurement that is on, or turn it off"
+    )
+    verb.add_argument("state", nargs="?", choices=["off"])
+    verb.set_defaults(act=_measurement)
+
+
 def _describe(analyzer: SiglentSSA3000X) -> noise_cli.Described:
     """Raises ValueError for a model whose noise is not known."""
     idn = parse_idn(analyzer.identity())
@@ -1184,6 +1770,7 @@ def main(argv: list[str] | None = None) -> int:
     spectrum_analyzer_cli.add_tracking_generator(verbs)
     spectrum_analyzer_cli.add_power_offset(verbs)
     spectrum_analyzer_cli.add_normalization(verbs, SiglentSSA3000X)
+    _add_measurements(verbs)
     noise_cli.add_verbs(verbs, NOISE)
     args = parser.parse_args(arguments(argv))
     # A verb that needs no analyzer opens none.
