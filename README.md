@@ -75,8 +75,8 @@ to check is in `docs/testing/<module>.md`.
 - **calibration_file** -- a network analyzer's saved calibration, as a JSON
   file
 - **calibration_kit** -- a calibration kit definition, read from a TOML file
-- **check_instruments** -- each instrument of the settings opened by its
-  driver and asked for its identity; command `check_instruments`
+- **check_instruments** -- each instrument of the settings connected to by
+  its driver and asked for its identity; command `check_instruments`
 - **cli** -- what the command lines share: the `--RESOURCE`, `--host`,
   `--config`, `--calibration`, `--no-calibration` and `--fixture` options,
   `setting()`, the `identify` verb, and the `errors` verb, which prints the
@@ -425,12 +425,14 @@ help says.
 
 - **check_instruments** -- checks that the instruments of the settings
   are there (`--config FILE`, by default the settings; `TABLE ...`, the
-  tables to check, by default every one).  Each is opened by its driver
-  at the table's address and asked for its identity, as its own
-  `identify` does, at the driver's own timeout.  A line each: the
+  tables to check, by default every one).  Each is connected to by its
+  driver at the table's address and asked for its identity, at the driver's
+  own timeout, with no device clear and its error queue left as it is.  A line each: the
   table, the address, and the identity or `opened: no identity query`
   (hp_436a, hp_8662a, e5810a: the driver has none; `listening: no identity
-  query` where a gateway says something listens there), `skipped: WHY`,
+  query` where a gateway says something listens there), `polled: ...`
+  (hp_5334, a serial poll: `ID` would restart its measurement),
+  `skipped: WHY`,
   `in use: ...` (a serial port another program has open, not contacted), or
   a failure, `timeout:`, `refused:`,
   `no such resource:` (a host name that does not resolve among them) or
@@ -445,8 +447,7 @@ help says.
   scanned or broadcast: `[labjack_t7]` with a serial number and no host
   is skipped, and `[analog_discovery_3]` is skipped unless named
   (libdwf probes every FTDI device of the machine).  Nothing is sent
-  but the bus commands of that question, what each driver's opening sends, which for most is a device clear
-  and the error queue read and so emptied, and the identity query; the
+  but the bus commands of that question and the identity query; the
   module's docstring lists it for each table.  A GPIB instrument is left
   in remote:
   `uv run check_instruments`, `uv run check_instruments hp_8560e hp_8753a`
