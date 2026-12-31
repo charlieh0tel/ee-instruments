@@ -42,9 +42,6 @@ hardware)
 - vxi11_link: whether `has_listener()` should lock the gateway: another
   client using the bus between its commands could change the answer, or be
   disturbed.
-- tiny_gtc: the setting options moved to a `configure` verb, and `--timeout`
-  covering all the readings.  hp_53132a and keysight_53230a: `configure`.
-  Undecided.
 - hp_8662a: whether `output on` is refused after opening, when the level is
   not known.  Undecided.
 - hp_8753a: a noise-floor verb: both ports loaded, A and B in dBm for each IF
@@ -133,6 +130,8 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
   60 units a division), and that every peak is within the 10 dB shown.
 - hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
   averaging, resolution and preset.
+- hp_53132a and keysight_53230a: `configure`, by the lists in
+  docs/testing/hp_53132a.md and docs/testing/keysight_53230a.md.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
   same level sent again changes nothing.
 - hp_53132a and keysight_53230a commands: `status`, `read --timeout`;

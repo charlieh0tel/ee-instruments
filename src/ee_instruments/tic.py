@@ -1,7 +1,11 @@
 """Time-interval counters: a time interval from a start channel to a stop
-channel, one reading per pulse pair, for a 1 PPS logger.
+channel, one reading per pulse pair, for a 1 PPS logger; and the counters'
+other functions.
 
-`configure()` sets every setting the measurement depends on, after a reset.
+`configure()` sets every setting a time interval depends on, after a reset.
+`select()` selects any Function the model has, its channels and its gate
+time, and `change_channel()` changes the settings given of one input, both
+without a reset: what is not given stays as the counter has it.
 `set_channel()` and `set_reference()` set one input's settings or the timebase
 and nothing else, leaving the rest as it is.  A setter sends its commands and
 raises `ScpiError` if the counter queues an error; nothing is read back, so a
@@ -21,11 +25,13 @@ selected with automatic selection off is set again after it, as a
 measurement's own is.
 
 `command()` is each model's command (`hp_53132a`, `keysight_53230a`):
-`identify`, `errors`, `status`, which prints the function, each input's
-settings, the arming and the timebase as the counter has them, and
-counter_cli's `read`, `--count` readings by `read_ti()`, each waited for
-`--timeout`, by default the model's TIMEOUT_S.  tic_setup configures the
-counter.
+`identify`, `errors`, `status`, which prints the function, its gate time,
+each input's settings, the time interval's arming and the timebase as the
+counter has them, `configure FUNCTION`, which is `select()` then
+`change_channel()` of each input with an option given, and counter_cli's
+`read`, `--count` readings by `reading()`, each waited for `--timeout`, by
+default the model's TIMEOUT_S and the gate time.  tic_setup sets the
+counter up for a time interval at levels a scope measures.
 """
 
 import argparse
@@ -51,7 +57,7 @@ from ee_instruments.scpi import (
     keyword,
     on_off,
 )
-from ee_instruments.units import MS_PER_S, SI_EPILOG, arguments, si_number
+from ee_instruments.units import MS_PER_S, SI_EPILOG, arguments, check_range, si_number
 
 logger = logging.getLogger(__name__)
 
@@ -74,14 +80,42 @@ LEVEL_TOLERANCE_V = 0.0025
 LEVEL_DECIMALS = 3
 # The function selected, as the counter names it.
 FUNCTION_QUERY = ":FUNC?"
-# What function() starts with when the counter measures a time interval.
-TIME_INTERVAL = "TINT"
 # The highest level magnitude, at x1 attenuation, on both models.
 MAX_LEVEL_V = 5.125
 # The input impedances the counters have.
 FIFTY_OHM = 50.0
 HIGH_IMPEDANCE_OHM = 1e6
 IMPEDANCES_OHM = (FIFTY_OHM, HIGH_IMPEDANCE_OHM)
+
+
+class Function(StrEnum):
+    """What a counter measures, as `FUNC` names it.  Each model has some
+    (its FUNCTIONS)."""
+
+    FREQUENCY = "FREQ"
+    # The first channel's frequency over the second's.
+    FREQUENCY_RATIO = "FREQ:RAT"
+    # The average over the gate.
+    PERIOD = "PER"
+    SINGLE_PERIOD = "SPER"
+    TIME_INTERVAL = "TINT"
+    PHASE = "PHAS"
+    POSITIVE_WIDTH = "PWID"
+    NEGATIVE_WIDTH = "NWID"
+    POSITIVE_DUTY_CYCLE = "PDUT"
+    NEGATIVE_DUTY_CYCLE = "NDUT"
+    RISE_TIME = "RTIM"
+    FALL_TIME = "FTIM"
+    TOTALIZE = "TOT"
+
+
+# The functions that have a gate time, and the subsystem that holds it.
+GATED: Mapping[str, str] = {
+    Function.FREQUENCY: "FREQ",
+    Function.FREQUENCY_RATIO: "FREQ",
+    Function.PERIOD: "FREQ",
+    Function.TOTALIZE: "TOT",
+}
 
 
 class Slope(StrEnum):
@@ -343,6 +377,11 @@ def channel_settings(args: argparse.Namespace, suffix: str) -> dict[str, Any]:
     return settings
 
 
+def _listed(channels: tuple[int, ...]) -> str:
+    """Channels as `FUNC` and the command line have them."""
+    return ",".join(map(str, channels))
+
+
 class NoExternalReference(ScpiError):
     """The counter found no valid signal at its external reference input."""
 
@@ -358,6 +397,14 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
     TIMEOUT_S: ClassVar[float] = MEASUREMENT_TIMEOUT_S
     # The model number, as *IDN? gives it.
     MODEL: ClassVar[str]
+    # The functions select() takes, each with the channels it can measure,
+    # the default first.
+    FUNCTIONS: ClassVar[Mapping[Function, tuple[tuple[int, ...], ...]]]
+    # A gate ended by the gate time, and that time: str.format with node, a
+    # value of GATED; the times there are.
+    GATE_BY_TIME: ClassVar[str]
+    GATE_TIME: ClassVar[str]
+    GATE_TIMES_S: ClassVar[tuple[float, float]]
     # The subsystem holding input c's level, slope and auto level, for
     # str.format with c.
     EVENT_HEADER: ClassVar[str]
@@ -375,6 +422,67 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
     @abstractmethod
     def function_commands(self, measurement: Measurement) -> list[str]:
         """The measurement function, first: setting it may reset the inputs."""
+
+    @abstractmethod
+    def one_reading_commands(self) -> list[str]:
+        """What stops the counter, and makes READ? take one reading."""
+
+    def _gate_time(self, node: str) -> Parameter[float]:
+        return Parameter(header=self.GATE_TIME.format(node=node), codec=FLOAT)
+
+    def select_commands(
+        self,
+        function: Function,
+        *,
+        channels: tuple[int, ...] | None = None,
+        gate_time_s: float | None = None,
+    ) -> list[str]:
+        """The function on `channels` (None for the first it can measure),
+        then its gate time, None to leave it and what ends the gate.  Raises
+        ValueError for a function, channels or gate time the model lacks."""
+        if function not in self.FUNCTIONS:
+            raise ValueError(f"{self.MODEL}: no function {function.name}")
+        possible = self.FUNCTIONS[function]
+        if channels is None:
+            channels = possible[0]
+        elif channels not in possible:
+            raise ValueError(
+                f"{function.name}: channels {_listed(channels)}: not one of"
+                f" {' '.join(map(_listed, possible))}"
+            )
+        commands = [f':FUNC "{function} {_listed(channels)}"']
+        if gate_time_s is not None:
+            if function not in GATED:
+                raise ValueError(f"{function.name}: no gate time")
+            check_range("gate time", gate_time_s, self.GATE_TIMES_S, unit="s")
+            node = GATED[function]
+            commands += [
+                self.GATE_BY_TIME.format(node=node),
+                self._gate_time(node).command(gate_time_s),
+            ]
+        return commands
+
+    def select(
+        self,
+        function: Function,
+        *,
+        channels: tuple[int, ...] | None = None,
+        gate_time_s: float | None = None,
+    ) -> None:
+        """Stop the counter and send `select_commands()`, with no reset; one
+        READ? then takes one reading.  A function's own effect on the
+        inputs is the counter's."""
+        commands = self.select_commands(
+            function, channels=channels, gate_time_s=gate_time_s
+        )
+        self._check_model()
+        self.set(*self.one_reading_commands(), *commands)
+
+    def gate_time_s(self) -> float | None:
+        """The gate time of the function selected, None if it has none;
+        INFINITY or more for a totalize without end."""
+        node = GATED.get(self.function().split(" ")[0])
+        return None if node is None else self.get(self._gate_time(node))
 
     def resource_timeout_s(self, timeout_s: float) -> float:
         """How long the resource waits for a reading, given the measurement
@@ -559,6 +667,13 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         self._check_model()
         self.set(*self.channel_commands(c, channel))
 
+    def change_channel(self, c: int, change: ChannelChange) -> None:
+        """Set what `change` gives of input `c`, and nothing else, as
+        `set_channel()`."""
+        self._check_channel(c)
+        self._check_model()
+        self.set(*self.change_commands(c, change))
+
     def impedance_ohm(self, c: int) -> float:
         """Input `c`'s impedance as the counter has it.  Raises WrongModel
         for another model."""
@@ -591,7 +706,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
 
     def function(self) -> str:
         """The measurement function as the counter names it, unquoted; it
-        starts with TIME_INTERVAL for a time interval."""
+        starts with a Function's value for one of them."""
         return self.query(FUNCTION_QUERY).strip('"')
 
     def _check_channel(self, c: int) -> None:
@@ -654,18 +769,100 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
 
 def _status(counter: TimeIntervalCounter, args: argparse.Namespace) -> None:
     print(f"function: {counter.function()}")
+    if (gate_time_s := counter.gate_time_s()) is not None:
+        print(f"gate time: {gate_time_s:g} s")
     for c in CHANNELS:
         state = counter.channel_state(c)
         print(f"{describe(c, state)}, auto level {on_off(state.auto_level).lower()}")
     arm = counter.arm()
-    print(f"arm: {arm.source.name.lower()}, {arm.slope.name.lower()} edge")
+    print(
+        f"time interval arm: {arm.source.name.lower()}, {arm.slope.name.lower()} edge"
+    )
     auto = on_off(counter.reference_auto()).lower()
     print(f"timebase: {counter.reference().name.lower()}, automatic selection {auto}")
 
 
+# The on or off options of an input, `--auto-level-1` and so on, by
+# ChannelChange's fields, and what each is.
+ON_OFF_OPTIONS = {
+    "auto_level": "the counter picks the level",
+    "low_pass": "the 100 kHz low-pass filter",
+    "noise_rejection": "the most hysteresis",
+}
+
+
+def _configure(counter: TimeIntervalCounter, args: argparse.Namespace) -> None:
+    changes = {}
+    for c in CHANNELS:
+        settings = channel_settings(args, str(c))
+        for field in ON_OFF_OPTIONS:
+            if (state := getattr(args, f"{field}_{c}")) is not None:
+                settings[field] = cli.ON_OFF[state]
+        if settings:
+            changes[c] = ChannelChange(**settings)
+    counter.select(
+        function_choices(type(counter))[args.function],
+        channels=args.channels,
+        gate_time_s=args.gate_time,
+    )
+    # After the function, which may set the inputs.
+    for c, change in changes.items():
+        counter.change_channel(c, change)
+
+
 def _read(counter: TimeIntervalCounter, args: argparse.Namespace) -> None:
+    timeout_s = args.timeout
+    if timeout_s is None:
+        gate_time_s = counter.gate_time_s()
+        if gate_time_s is not None and gate_time_s < INFINITY:
+            timeout_s = counter.TIMEOUT_S + gate_time_s
     for _ in range(args.count):
-        counter_cli.print_reading(counter.read_ti(timeout_s=args.timeout))
+        counter_cli.print_reading(counter.reading(timeout_s=timeout_s))
+
+
+def function_choices(model: type[TimeIntervalCounter]) -> dict[str, Function]:
+    """The model's functions by their names on the command line."""
+    return {
+        function.name.lower().replace("_", "-"): function
+        for function in model.FUNCTIONS
+    }
+
+
+def _channels(text: str) -> tuple[int, ...]:
+    """An argparse type: `1`, or `1,2`."""
+    return tuple(int(c) for c in text.split(","))
+
+
+def _add_configure(
+    verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
+    model: type[TimeIntervalCounter],
+) -> None:
+    verb = verbs.add_parser(
+        "configure",
+        help="select a function, and set its channels, its gate time and the"
+        " inputs; an option left out leaves its setting as it is",
+        epilog=SI_EPILOG,
+    )
+    verb.add_argument("function", choices=function_choices(model))
+    verb.add_argument(
+        "--channels",
+        type=_channels,
+        metavar="C[,C]",
+        help="what it measures, for two from the first to the second, or the"
+        " first over the second (default 1, or 1,2)",
+    )
+    verb.add_argument(
+        "--gate-time",
+        type=si_number,
+        metavar="S",
+        help="of frequency, frequency-ratio, period and totalize",
+    )
+    for c in CHANNELS:
+        add_channel_options(verb, str(c), name=f"channel {c}")
+        for field, what in ON_OFF_OPTIONS.items():
+            option = f"--{field.replace('_', '-')}-{c}"
+            verb.add_argument(option, choices=cli.ON_OFF, help=what)
+    verb.set_defaults(act=_configure)
 
 
 def command(
@@ -675,7 +872,7 @@ def command(
     counter at `--resource`, by default the settings' table `section`."""
     parser = argparse.ArgumentParser(
         description=f"A {model.MODEL} counter, by SCPI.  tic_setup sets it up"
-        " for a time interval.",
+        " for a time interval at levels a scope measures.",
         epilog=SI_EPILOG,
     )
     cli.add_config_argument(parser)
@@ -689,14 +886,16 @@ def command(
     )
     verb = verbs.add_parser(
         "status",
-        help="print the function, each input's settings, the arming and the"
-        " timebase, read back",
+        help="print the function, its gate time, each input's settings, the time"
+        " interval's arming and the timebase, read back",
     )
     verb.set_defaults(act=_status)
+    _add_configure(verbs, model)
     verb = counter_cli.add_read(
         verbs,
         summary="take readings by READ?, one a line; none for no measurement",
-        timeout_help=f"for each reading (default {model.TIMEOUT_S:g})",
+        timeout_help=f"for each reading (default {model.TIMEOUT_S:g} and the gate"
+        " time)",
     )
     verb.set_defaults(act=_read)
     args = parser.parse_args(arguments(argv))

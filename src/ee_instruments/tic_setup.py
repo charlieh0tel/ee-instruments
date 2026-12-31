@@ -69,10 +69,10 @@ from ee_instruments.tic import (
     LEVEL_DECIMALS,
     LEVEL_TOLERANCE_V,
     MAX_LEVEL_V,
-    TIME_INTERVAL,
     Channel,
     ChannelState,
     Coupling,
+    Function,
     Measurement,
     Reference,
     Slope,
@@ -288,7 +288,7 @@ def _set_up(
     reference = None if args.reference is None else REFERENCES[args.reference]
     measurement = Measurement(start, stop, reference)
     counter.configure(measurement)
-    if not (function := counter.function()).startswith(TIME_INTERVAL):
+    if not (function := counter.function()).startswith(Function.TIME_INTERVAL):
         logger.warning("%s: function %s", counter.MODEL, function)
     if reference is not None:
         _report_reference(counter)
