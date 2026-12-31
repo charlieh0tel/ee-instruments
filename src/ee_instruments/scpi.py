@@ -368,6 +368,16 @@ def _format_int(value: int) -> str:
 _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")
 
 
+def _parse_float(answer: str) -> float:
+    """Finite numbers only, as SCPI writes one."""
+    if not _NUMBER.fullmatch(answer.strip()):
+        raise ValueError(f"not a number: {answer!r}")
+    number = float(answer)
+    if not math.isfinite(number):
+        raise ValueError(f"not a finite number: {answer!r}")
+    return number
+
+
 def _parse_int(answer: str) -> int:
     """A counter answers a count as +1.00000000000E+000.  Exact, however
     many digits."""
@@ -391,7 +401,7 @@ def _parse_bool(answer: str) -> bool:
     return value
 
 
-FLOAT = Codec(_format_float, float)
+FLOAT = Codec(_format_float, _parse_float)
 INT = Codec(_format_int, _parse_int)
 BOOL = Codec(_format_bool, _parse_bool)
 
@@ -418,12 +428,13 @@ def keyword(enum: type[E]) -> Codec[E]:
 def in_unit(unit: str, format: Callable[[float], str] = FLOAT.format) -> Codec[float]:
     """A number sent with its unit after it, a blank between if `unit`
     starts with one, and answered without."""
-    return Codec(lambda value: f"{format(value)}{unit}", float)
+    return Codec(lambda value: f"{format(value)}{unit}", FLOAT.parse)
 
 
 def readings(answer: str) -> list[float]:
-    """A measurement query's comma-separated numbers (READ?, FETCh?)."""
-    return [float(reading) for reading in answer.split(",")]
+    """A measurement query's comma-separated numbers (READ?, FETCh?),
+    each as FLOAT reads one."""
+    return [FLOAT.parse(number) for number in answer.split(",")]
 
 
 def _format_floats(values: tuple[float, ...]) -> str:
