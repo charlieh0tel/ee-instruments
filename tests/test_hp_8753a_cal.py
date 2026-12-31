@@ -143,7 +143,7 @@ def test_kit_commands_select_the_base_kit(base: str, mnemonic: str) -> None:
     ("changes", "match"),
     [
         ({"base": "sma"}, "base 'sma': not one of 7mm, 3.5mm, n50, n75, user"),
-        ({"number": 9}, "standard 9: not from 1 to 8"),
+        ({"number": 9}, "standard 9 not from 1 to 8"),
         ({"offset_delay_s": 1.1}, "offset_delay_s 1.1 not from -1.0 to 1.0"),
         ({"offset_loss_ohm_per_s": -1.0}, "offset_loss_ohm_per_s"),
         ({"offset_z0_ohm": 0.0}, "offset_z0_ohm 0.0 not from 0.1 to 500.0"),
