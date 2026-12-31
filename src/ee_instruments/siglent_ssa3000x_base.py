@@ -39,15 +39,14 @@ one changed at the front panel while the driver is open is not noticed.
 `select_mode()` is the only call that changes the mode, and `mode` the only
 verb.  It sends nothing if the analyzer is in the mode already; otherwise
 it sends the mode and reads it back until it is the one asked for, as all
-after it depends on it.  What a change does to the settings of the mode
-left the guide does not say.
+after it depends on it.  An SSA3021X Plus took under 4 s.  The settings of the
+mode left are not kept: back in the spectrum analyzer it had a center of
+100 MHz and a span of 200 MHz, sweeping continuously, whatever it had before.
 
-The guide's modes are `SA`, `MA`, `DTF` and `VNA` (p. 24).  **`EMI` is not
-among them**: the user manual has that mode only under the front panel's
-Mode key (UG0703P_E02E, 7.1, p. 115), and the keyword is taken from the
-option's name (p. 21).  It is the one thing sent that the guide does not
-give.  An answer that is none of the five raises ValueError with the
-answer.
+The guide's modes are `SA`, `MA`, `DTF` and `VNA` (p. 24).  `EMI` it does not
+give, though the user manual has the mode under the front panel's Mode key
+(UG0703P_E02E, 7.1, p. 115); an SSA3021X Plus took it and answered it.  An
+answer that is none of the five raises ValueError with the answer.
 
 A mode that is an option (`MODE_OPTIONS`) is refused with `NoOption` unless
 `:SYSTem:OPTions?` (p. 21) lists it.
@@ -238,7 +237,7 @@ class AnalyzerMode(StrEnum):
     MODULATION = "MA"
     DISTANCE_TO_FAULT = "DTF"
     NETWORK = "VNA"
-    # Not in the guide: the name of the option.
+    # Not in the guide; taken and answered by an SSA3021X Plus.
     EMI = "EMI"
 
 

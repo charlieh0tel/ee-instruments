@@ -63,8 +63,24 @@ the input.
   `normal` after, as before.
 - `marker 100e6 --count 3`, without `--noise`: refused, exit status 1.
 
+- `:INSTrument EMI` chose the EMI measurement mode, in under 4 s;
+  `:INSTrument?` then answered `EMI`, and `SA` in the spectrum analyzer.
+- In the EMI measurement mode, `:INITiate2:CONTinuous OFF` and
+  `:INITiate:IMMediate` started a single scan: 99 to 101 MHz, 9 kHz, 224
+  points, 0.58 s at a dwell of 1 ms and 2.55 s at 10 ms.  With a generator at
+  100 MHz the peak was 59.55 dBuV at -40 dBm and 79.40 at -20 dBm.
+
 ## Worth knowing
 
+- Those levels are 6 dB under the 85.4 dBuV expected of -20 dBm after 1.6 dB
+  of cable: the nearest of the 224 points is 4.5 kHz from 100 MHz, the 6 dB
+  edge of the 9 kHz filter.
+- In the EMI measurement mode, before any scan, every point of a trace is
+  -93.0103 dBuV, and with no scan started the trace stays the old one.
+- `:FSCan:SCAN:TIME?` answers `1.000000000E-03s`, with the unit.
+- After a change to the EMI measurement mode and back, the spectrum analyzer
+  had a center of 100 MHz and a span of 200 MHz and swept continuously, not
+  the 10 MHz span of before.
 - `*OPC?` holds its answer until the sweep is done, and never answers while
   a sweep waits for a trigger: with the trigger not in free run, or with
   continuous sweep off and no sweep since power up.  The analyzer then
@@ -137,22 +153,23 @@ the input.
 ## To try
 
 The modes and the EMI measurement mode, in this order, each command after
-`uv run siglent_ssa3000x`.  A signal generator at 100 MHz, -20 dBm (87 dBuV),
-unmodulated, is at the input from step 3.
+`uv run siglent_ssa3000x`.  A signal generator at 100 MHz, -20 dBm (87 dBuV
+less the cable's loss), unmodulated, is at the input from step 3.
 
-1. `mode`: `spectrum`.
-2. EMI measurement chosen at the front panel (Mode), then `mode`: `emi`.  If
-   it fails, the answer it shows is the mode's keyword.  Then `sweep --center
-   100M --span 10M`: refused, naming the mode.  `mode spectrum`, and `mode
-   emi`: the screen changes each time.
-3. `emi-status`: every line; the points 2251 after a preset.
-4. `emi-scan --band C`: the scan is seen to run, and `peak`, near 100 MHz,
-   87 dBuV.  Then the generator at -40 dBm and the same again: 67 dBuV.  If
-   it still reads 87, the command does not start a scan.
+1. `preset`, then `mode`: `spectrum`.
+2. `mode emi`, then `sweep --center 100M --span 10M`: refused, naming the
+   mode.  `mode spectrum`, and `mode emi`: the screen changes each time.
+3. `preset`, `mode`: which mode a preset leaves; `mode emi` if another.
+   `emi-status`: every line; the points 2251.
+4. `emi-scan --band C`: the scan is seen to run, and `peak`, near 100 MHz, 87
+   dBuV or up to 6 dB less.  Then the generator at -40 dBm and the same
+   again: 20 dB less.  Then `--points-per-rbw 3` added: within 1 dB of the
+   generator's level less the cable's loss.
 5. `emi-scan --start 99M --stop 101M --rbw 9k --dwell 10m --detector peak
    --detector quasi-peak --detector average`: three lines alike, the signal
-   being steady.
-6. `emi-trace scan.csv`, and `emi-trace --trace 2`: 223 or 224 points, as
+   being steady; note how long it takes, against 2.55 s for a
+   scan at that dwell.
+6. `emi-trace scan.csv`, and `emi-trace --trace 2`: 224 points, as
    `emi-status` has them, the highest where step 5 had it.
 7. `emi-limit-line 1 on --level 60 --margin -6 --trace 1`, `emi-limit-test
    on`, step 5 again, `emi-limit-test read`: `fail`, and with `--level 100`
@@ -163,17 +180,19 @@ unmodulated, is at the input from step 3.
 9. `emi-meters 100M --rbw 120k`, then `emi-meter 2 on --detector quasi-peak
    --dwell 50m --limit 60`: the meters on the screen read the generator's
    level, the second over its limit.  `emi-meter 2 off --no-limit`.
-10. `mode spectrum`, then `status`: the settings of before step 2, or not.
+10. `mode spectrum`, then `preset`.
+11. `sweep --center 100M --span 10M --timeout 3` with the trigger set to
+    external at the front panel: it fails after 3 s, naming the trigger's
+    source, and `status` answers right after.  `preset`.
 
-With no generator: before step 2, `tracking-generator on --level -20`, its
+With no generator: after step 1, `tracking-generator on --level -20`, its
 output cabled to the input.  Whether it stays on in the EMI measurement mode
 is not known.
 
 ## Not tried
 
 - The EMI measurement mode: the list above.
-- The verb `mode`, and the mode read as the analyzer is opened, which every
-  verb of the spectrum analyzer does since.
+- The verb `mode`.
 - The verb `preset`.
 - The limit lines and the test against them.
 - The built-in measurements, their results and their verbs, and
@@ -196,18 +215,10 @@ is not known.
 
 For the modes:
 
-- That `:INSTrument?` answers `SA`: any other answer refuses every verb of
-  the spectrum analyzer.
-- What `:INSTrument?` answers in the EMI measurement mode, chosen at the
-  front panel, and that `:INSTrument EMI` chooses it: the guide gives no
-  keyword for that mode, and `EMI` is taken from the option's name.
-- What a change of mode does to the settings of the mode left, and what
-  mode `reset` and `preset` leave.
+- What mode `reset` and `preset` leave.
 
 For the EMI measurement mode:
 
-- Whether `:INITiate:IMMediate` starts a scan, or the meters: the guide has
-  a scan start by the Start key alone (p. 172).
 - How long a scan takes, the detectors one after the other or together.
 - That a trace's points are evenly spaced, on a logarithmic axis too, and
   are in the unit `:UNIT:POWer?` answers.

@@ -1192,7 +1192,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     no other verb does.  A verb of one mode is refused in another, before
     it sets or reads anything; `identify`, `errors`, `query`, `send`,
     `clear`, `reset`, `preset` and `mode` are for any.  `mode emi` needs the
-    option EMI and is not tried on an analyzer.  Example:
+    option EMI.  What was set in a mode is not kept when it is left: set the
+    sweep again.  Example:
     `uv run siglent_ssa3000x mode`
   - `identify`; `errors` (the error bits of `*ESR?`: the programming
     guide has no error queue query); `status` (the start, stop, center
@@ -1257,6 +1258,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     trace, and `emi-limit-test on|off|read` tests against them; `emi-meters
     HZ` and `emi-meter 1|2|3 on|off` set the meters, whose readings, like
     the signal list, are on the screen alone: no command reads them.
+    A tone between two points of a scan reads up to 6 dB low;
+    `--points-per-rbw 3` narrows the step.
     Example: `uv run siglent_ssa3000x emi-scan --band C --detector peak
     --detector quasi-peak`
   - no screenshot: the guide has no command that reads the screen

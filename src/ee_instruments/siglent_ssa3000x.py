@@ -50,9 +50,9 @@ that mode: in another, one header is another setting and a trace another
 measurement's, so `open()` raises `WrongMode`, and with it every verb but
 `identify`, `errors`, `query`, `send`, `clear`, `reset`, `preset` and
 `mode`.  `mode` prints the mode, or with a name changes it; nothing else
-does, and what `mode emi` found is not put back until `mode spectrum`
-(ee_instruments.siglent_ssa3000x_base, "Modes").  The `emi-` verbs are of the
-EMI measurement mode, and refused in any other
+does.  Set the sweep again after `mode spectrum`: what was set before the
+change is not kept (ee_instruments.siglent_ssa3000x_base, "Modes").  The
+`emi-` verbs are of the EMI measurement mode, and refused in any other
 (ee_instruments.siglent_ssa3000x_emi).
 
 # Errors and waiting

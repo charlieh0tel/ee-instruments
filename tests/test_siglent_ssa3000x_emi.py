@@ -218,6 +218,33 @@ def test_the_wait_is_by_the_dwell_the_points_the_traces_and_the_count(
     assert waits == pytest.approx([23.506, 5.0])
 
 
+@pytest.mark.parametrize("answer", ["1.000000000E-02s", "0.01", "1E-2 s"])
+def test_a_dwell_time_is_read_with_its_unit_or_without(answer: str) -> None:
+    resource = FakeEmiSSA()
+    driver = opened(resource)
+    resource.answers[":FSCan:SCAN:TIME?"] = answer
+    assert driver.scan().dwell_s == 0.01
+
+
+@pytest.mark.parametrize("answer", ["10ms", "s", ""])
+def test_a_dwell_time_in_another_unit_is_refused(answer: str) -> None:
+    resource = FakeEmiSSA()
+    driver = opened(resource)
+    resource.answers[":FSCan:SCAN:TIME?"] = answer
+    with pytest.raises(ValueError, match="SCAN:TIME"):
+        driver.scan()
+
+
+def test_a_dwell_time_set_is_read_back_and_the_points_are_rounded_up() -> None:
+    resource = FakeEmiSSA()
+    driver = opened(resource)
+    ends = StartStop(start_hz=99e6, stop_hz=101e6)
+    driver.set_scan(scan(frequency=ends, resolution_bandwidth_hz=9e3, dwell_s=0.05))
+    state = driver.scan()
+    # As an SSA3021X Plus answered.
+    assert (state.dwell_s, state.points) == (0.05, 224)
+
+
 def test_a_scan_not_done_in_time_clears_the_device() -> None:
     resource = FakeEmiSSA()
     driver = opened(resource)
