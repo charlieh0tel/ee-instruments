@@ -30,7 +30,6 @@ hardware)
 - phase_noise: `AnalyzerNoise.clipped()` (664-671) misses a level held
   a few trace steps above the bottom edge; six such readings are in
   `noise_floors/8560E_SN3517A01898_20261214_danl.json` as unbounded.
-- tic_setup: the open's device clear can end a measurement (337).
 - dmm (`dmm.py:305-323`): an overload reading, 9.9e37, is returned as
   a number.
 - hp_436a: `zero_meter()` (233-242) tests the mantissa only.  Needs
@@ -78,9 +77,9 @@ hardware)
   GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.
 - scpi: whether opening an instrument should send a device clear and
   read the error queue, which empties it, at all.  Undecided.  The clear
-  ends a measurement in progress (tic_setup, section 3 above; hp_33120a,
-  Bench below), and check_instruments opens every instrument of the
-  settings.
+  ends a measurement in progress (`tic_setup --channel` on a 53230A;
+  hp_33120a, Bench below), and check_instruments opens every instrument of
+  the settings.
 - check_instruments: instruments checked in parallel, one at a time for
   each gateway or host, so that a run with several timeouts does not
   take their sum.  Undecided.  Instruments behind one E5810A share its

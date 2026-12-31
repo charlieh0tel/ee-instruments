@@ -550,7 +550,8 @@ command's own.
   edge as a Keysight scope measures it (or at levels given), then reads
   the settings back and takes a few readings.  `--impedance` has no
   default: it depends on the cabling.  `--channel C` sets one input
-  alone, without resetting the counter:
+  alone, without resetting the counter, but opening it sends a device
+  clear, which aborts a 53230A's measurement in progress:
   `uv run tic_setup --scope RESOURCE --scope-channels 1,3 --counter RESOURCE
   --model 53132A --impedance 50,1M --reference external`
 - **hp_5334** -- an HP 5334A or 5334B (`--model`, by default the 5334A):
