@@ -26,19 +26,15 @@ hardware)
 - hp_4263b `verify-standard`: a known resistor across frequencies and
   ranges against its DC value.
 - hp_8560e: a verb that writes a flatness image to the analyzer, which
-  overwrites its calibration memory.  Undecided.  What is known of the
-  write is under "Not tried" in docs/testing/hp_8560e.md.
+  overwrites its calibration memory.  Not to be made yet.  What is known
+  of the write is under "Not tried" in docs/testing/hp_8560e.md.
 - hp_34970a: scanning, scaling, alarms and monitoring; closing and opening
   relays; the 34907A's digital ports, totalizer and DACs.  Whether it has
   `clear`, `reset` and `preset`, which erase the alarm queue or the readings.
   Undecided.
-- cal_rf_sensor: the tracking generators of the 8560E and the SSA3000X
-  Plus as sources.  The 8560E's level is specified to +/-3.25 dB
-  (08560-90171, p. 80), the SMB100A's to 0.5 dB up to 3 GHz.
 - siglent_ssa3000x: modulation analysis and the EMI mode, each an option
   (SSA3000XP-AMA and -DMA, SSA3000XP-EMI).  The real-time mode is the
-  SSA3000X-R's.  The vector network analyzer and distance to fault are in
-  the guide, but the SSA3000X Plus's data sheet lists neither.
+  SSA3000X-R's.
 - ci: when the `audit-ignores` job fails, pillow has a fixed release:
   `uv lock --upgrade-package pillow`, then drop `--ignore-vuln
   GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.
@@ -193,12 +189,8 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
   range of levels.
 - hp_8560e: Ctrl-C in a long sweep and in a plot, on the 82357: whether
   the device clear is taken at once.
-- hp_8560e: `SRCTKPK` in zero span at 30 ms and at 31 ms: that the
-  analyzer refuses the first only, as `tracking-peak` does.
 - hp_8560e: of the tracking generator and normalization, the list
-  under "Not tried" in docs/testing/hp_8560e.md.  First: whether
-  `SRCPSWP` with a range turns the power sweep on, how long `SRCTKPK`
-  takes, and what `AUNITS?` answers with normalization on.
+  under "Not tried" in docs/testing/hp_8560e.md.
 - scpi: behind a gateway, stale output is read only if a serial poll shows
   MAV: that each instrument sets it with output waiting, and an old reading
   left unread by a 53132A is dropped.  Not known of any; opening the E3631A
