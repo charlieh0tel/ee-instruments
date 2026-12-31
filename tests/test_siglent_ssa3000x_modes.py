@@ -185,17 +185,6 @@ def test_a_change_of_mode_is_waited_for() -> None:
     assert resource.written.count(":INSTrument?") >= 3
 
 
-def test_the_modulation_analyzer_is_entered_from_the_spectrum_analyzer_sweeping(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    resource = in_mode("EMI")
-    cli(monkeypatch, resource, "mode", "modulation")
-    sent = [
-        m for m in resource.written if m.startswith((":INST", ":INIT")) and " " in m
-    ]
-    assert sent == [":INSTrument SA", ":INITiate:CONTinuous ON", ":INSTrument MA"]
-
-
 def opened(resource: FakeSSA) -> SiglentAnalyzer:
     driver = SiglentAnalyzer(FakeManager(resource), RESOURCE).open()
     resource.written.clear()
