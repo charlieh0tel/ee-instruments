@@ -42,8 +42,6 @@ hardware)
 - vxi11_link: whether `has_listener()` should lock the gateway: another
   client using the bus between its commands could change the answer, or be
   disturbed.
-- hp_8662a: whether `output on` is refused after opening, when the level is
-  not known.  Undecided.
 - hp_8753a: a noise-floor verb: both ports loaded, A and B in dBm for each IF
   bandwidth, the source on and at minimum.
 - PyPI: not published.  First: the scripts' names, versions from tags, a
@@ -101,9 +99,6 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
 - fm off on the SMB100A and the 8662A/8663A.
 - hp_34970a: the "To check" list of docs/testing/hp_34970a.md.  First: with
   a scan in progress, and an empty slot's answer.
-- hp_8662a: which code turns the modulation off on an 8662A, `M0`
-  (zero), as `set_fm_off()` sends, or `MO` (letter), as the quick
-  reference guide prints.
 - hp_8662a: that an 8663A's answer to MS has the manual's form,
   "SS,HHH,M" (`status()`).
 - cal_rf_sensor: the POWER REF step; `--siggen manual` with a person setting
@@ -133,7 +128,8 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
 - hp_53132a and keysight_53230a: `configure`, by the lists in
   docs/testing/hp_53132a.md and docs/testing/keysight_53230a.md.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
-  same level sent again changes nothing.
+  same level sent again changes nothing; on an 8663A, whether AP with no
+  level turns the output back on after AO, at the level from before.
 - hp_53132a and keysight_53230a commands: `status`, `read --timeout`;
   tiny_gtc `configure freq --gate 10`, then `read --timeout 2`, which
   fails only once the late reading has come, and a `read` after it in step.

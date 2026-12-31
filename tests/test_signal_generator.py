@@ -93,21 +93,24 @@ def test_hp_8662a_keeps_no_level_from_before_it_was_opened(hp: FakeHp) -> None:
     sent = len(hp.codes)
     # Set from the front panel since, say: the level is not known.
     siggen.open()
-    with pytest.raises(ValueError, match="no level set"):
-        siggen.set_output(True)
+    siggen.set_output(True)
     assert hp.codes[sent:] == []
     siggen.set_power(-30.0)
     siggen.set_output(True)
     assert hp.codes[sent:] == ["AP-30.0DM\n", "AP-30.0DM\n"]
 
 
-def test_hp_8662a_will_not_turn_on_without_a_level(hp: FakeHp) -> None:
-    with (
-        opened(HP8662A, hp) as siggen,
-        pytest.raises(ValueError, match="no level set"),
-    ):
+@pytest.mark.parametrize("model, level", [(HP8662A, "-139.9 dBm"), (HP8663A, "off")])
+def test_hp_8662a_on_without_a_level_warns_and_sends_nothing(
+    hp: FakeHp, caplog: pytest.LogCaptureFixture, model: type[HP8662A], level: str
+) -> None:
+    with opened(model, hp) as siggen:
+        siggen.set_output(False)
         siggen.set_output(True)
-    assert hp.codes == []
+    assert hp.codes == ["AO\n"]
+    [record] = caplog.records
+    assert record.levelname == "WARNING"
+    assert f"(after output off: {level}); set --level" in record.getMessage()
 
 
 def test_hp_8662a_off_needs_no_level(hp: FakeHp) -> None:
@@ -223,8 +226,7 @@ def test_a_level_between_tenths_is_refused_not_rounded(
     with opened(cls, hp) as siggen:
         with pytest.raises(ValueError, match="dBm not a multiple of 0.1 dB"):
             siggen.set_power(dBm)
-        with pytest.raises(ValueError, match="no level set"):
-            siggen.set_output(True)
+        siggen.set_output(True)
         assert hp.codes == []
 
 
@@ -572,11 +574,11 @@ def test_hp_8662a_cli_set_of_nothing_is_refused_before_opening(
     assert hp.codes == [] and hp.events == []
 
 
-def test_hp_8662a_cli_output_on_is_refused_and_sends_nothing(
-    monkeypatch: pytest.MonkeyPatch, hp: FakeHp
+def test_hp_8662a_cli_output_on_warns_and_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch, hp: FakeHp, caplog: pytest.LogCaptureFixture
 ) -> None:
-    with pytest.raises(ValueError, match="no level set since opening"):
-        hp_cli(monkeypatch, hp, "output", "on")
+    hp_cli(monkeypatch, hp, "output", "on")
+    assert "the level from before is not known" in caplog.text
     assert hp.codes == []
     assert hp.events == ["local", "close"]
 

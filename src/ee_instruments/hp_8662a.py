@@ -10,7 +10,7 @@ STATUS key message (`status()`), which reading clears of an entry error;
 the rest are the signal generators' core verbs (signal_generator_cli).
 `set --level` turns the output on, as the level's code does;
 `set --frequency` alone retunes and leaves the level and the output as
-they are; `output on` is refused (`ValueError`): a command opens the
+they are; `output on` sends nothing and warns: a command opens the
 generator anew, with no level set to send again.  It has no identify or
 errors: neither model answers an identity query or keeps an error queue.
 Opening sends nothing, so every verb but `set --level`, `output off` and
@@ -27,8 +27,9 @@ turns the output on: `set_power()` sends it at once, output on with it,
 so a caller that wants the output off after a level turns it off
 (`set_output(False)`, AO: the 8662A at -139.9 dBm, the 8663A below
 -150 dBm; each manual's "Amplitude").  `set_output(True)` sends the last
-level set since opening again, and raises `ValueError`, sending nothing,
-when there is none: there is no code for on alone.  `reset()` is a device
+level set since opening again; with none it logs a warning and sends
+nothing, since no code for on alone is documented and the level from before
+is not known: the output stays as it is.  `reset()` is a device
 clear; closing returns the generator to its front panel (`local()`).
 
 The level limits are the data sheet's (8662A +13 to -139.9 dBm, 8663A +16 to
@@ -43,6 +44,7 @@ sent as another level than the one asked for.
 """
 
 import argparse
+import logging
 import sys
 import time
 from typing import ClassVar, Self
@@ -51,6 +53,8 @@ from ee_instruments import cli, signal_generator_cli
 from ee_instruments.scpi import Connection, ResourceOpener
 from ee_instruments.signal_generator import SignalGenerator
 from ee_instruments.units import SI_EPILOG, arguments, check_range
+
+logger = logging.getLogger(__name__)
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "hp_8662a"
@@ -69,6 +73,8 @@ class HP8662A(Connection, SignalGenerator):
     # Internal FM rate, Hz -> its program code: the only two the 8662A has
     # (quick reference guide, "HP-IB Program Codes").
     INTERNAL_FM_RATES_HZ: ClassVar[dict[float, str]] = {400.0: "M1", 1000.0: "M2"}
+    # The output after AO (manual 08662-90069, "Amplitude").
+    LEVEL_WHEN_OFF: ClassVar[str] = "-139.9 dBm"
 
     def __init__(self, resource_manager: ResourceOpener, resource_name: str) -> None:
         super().__init__(resource_manager, resource_name)
@@ -107,15 +113,17 @@ class HP8662A(Connection, SignalGenerator):
 
     def set_output(self, on: bool) -> None:
         """On sends the last level set since opening again (AP), which
-        turns the output on; off is AO.  Raises ValueError, sending
-        nothing, for on with no level set: no code turns the output on
-        alone."""
+        turns the output on; off is AO.  On with no level set sends nothing
+        and logs a warning: the output stays as the generator has it."""
         if not on:
             self._write_string("AO\n")
         elif self._power_dBm is None:
-            raise ValueError(
-                f"{self.resource_name}: no level set since opening to turn on"
-                " at; set a level, which turns the output on"
+            logger.warning(
+                "%s: output on: the level from before is not known, so nothing is"
+                " sent and the output stays at the level the generator has (after"
+                " output off: %s); set --level turns it up",
+                self.resource_name,
+                self.LEVEL_WHEN_OFF,
             )
         else:
             self._set_power(self._power_dBm)
@@ -165,9 +173,10 @@ class HP8662A(Connection, SignalGenerator):
         Turns the modulation off (MOD OFF, M0): AM as well as FM.
 
         Written from the manual (08662-90069, "Modulation, FM" and table
-        3-8, "HP-IB Program Codes", where it sorts with M1 to M4: a zero;
-        the quick reference guide prints "MO"); not yet tried on an
-        instrument.
+        3-8, "HP-IB Program Codes"); not yet tried on an instrument.  The
+        quick reference guide's "MO" is the same code: the number 0 and the
+        letter O are interchangeable (08662-90069, p. 3-33; 08663-90069,
+        p. 3-12).
         """
         self._write_string("M0\n")
 
@@ -181,6 +190,8 @@ class HP8663A(HP8662A):
     FREQUENCY_RANGE_HZ = (100e3, 2560e6)
     # Data sheet, 8663A "Level Range": +16 to -129.9 dBm.
     POWER_RANGE_DBM = (-129.9, 16.0)
+    # Below -150 dBm (manual 08663-90069, "Amplitude").
+    LEVEL_WHEN_OFF = "off"
     # The internal modulation oscillator's rates, Hz (data sheet).
     INTERNAL_FM_RATE_RANGE_HZ = (10.0, 99.9e3)
 
