@@ -48,9 +48,8 @@ hardware)
 - vxi11_link: whether `has_listener()` should lock the gateway: another
   client using the bus between its commands could change the answer, or be
   disturbed.
-- check_instruments: whether it returns GPIB instruments to local at the end,
-  and whether a table of the settings it does not know fails or is skipped.
-  Undecided.
+- check_instruments: whether a table of the settings it does not know fails
+  or is skipped.  Undecided.
 - tiny_gtc: the setting options moved to a `configure` verb, and `--timeout`
   covering all the readings.  hp_53132a and keysight_53230a: `configure`.
   Undecided.
@@ -192,7 +191,8 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
 - tiny_pfa: a new `tiny_pfa log` with the stricter line form, and its lock.
 - check_instruments: the "Not tried" list of
   docs/testing/check_instruments.md.  First: a GPIB instrument cabled but
-  switched off; a measurement in progress as one is checked; the 33512B at
+  switched off; a measurement in progress as one is checked and returned to
+  local; the 33512B at
   its driver's own timeout; the table after a timeout behind
   the gateway, now waited for; two tables with one address.
 - hp_34401a, keithley_2015: an overload of either sign reads `none`, and

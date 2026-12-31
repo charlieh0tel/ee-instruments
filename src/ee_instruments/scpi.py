@@ -260,6 +260,15 @@ def gateway_host(resource_name: str) -> str | None:
     return str(parsed.host_address)
 
 
+def on_gpib(resource_name: str) -> bool:
+    """Whether a resource name is of a GPIB instrument, on a board
+    (`GPIB0::22::INSTR`) or behind a LAN gateway."""
+    return (
+        _GPIB_RESOURCE.match(resource_name) is not None
+        or gateway_host(resource_name) is not None
+    )
+
+
 class HostNotFound(ConnectionError):
     """An instrument's host name does not resolve."""
 

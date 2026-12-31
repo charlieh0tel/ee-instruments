@@ -48,6 +48,7 @@ from ee_instruments import (
 from ee_instruments.check_instruments import (
     KINDS,
     LISTENING,
+    LOCAL_ATTEMPTS,
     MAX_FAILURE_LENGTH,
     MAX_STALE_ANSWERS,
     NO_ADDRESS,
@@ -67,6 +68,7 @@ ANALYZER = "TCPIP::gateway.example::gpib0,18::INSTR"
 SCOPE = "TCPIP::scope.example::5025::SOCKET"
 POWER_METER = "TCPIP::gateway.example::gpib0,13::INSTR"
 GENERATOR = "TCPIP::gateway.example::gpib0,25::INSTR"
+BOARD = "GPIB0::22::INSTR"
 GATEWAY = "gateway.example"
 METER_IDN = "HEWLETT-PACKARD,34401A,0,10-5-2"
 SCOPE_IDN = "KEYSIGHT TECHNOLOGIES,MSO-X 4054A,MY00000000,07.50"
@@ -457,6 +459,94 @@ def test_a_driver_with_no_identity_query_is_opened_and_does_not_fail(
     assert power_meter.written_raw == generator.written_raw == []
     assert power_meter.clears == generator.clears == 0
     assert power_meter.closed and generator.closed
+
+
+class Front(FakeResource):
+    """A resource whose go to local fails `failures` times; keeps each try,
+    and the closing."""
+
+    def __init__(self, idn: str = "FAKE,MODEL,0,1.0", *, failures: int = 0) -> None:
+        super().__init__(idn)
+        self.failures = failures
+        self.events: list[str] = []
+
+    def local(self) -> None:
+        self.events.append("local")
+        if self.failures:
+            self.failures -= 1
+            raise pyvisa.errors.VisaIOError(StatusCode.error_io)
+
+    def close(self) -> None:
+        self.events.append("close")
+        super().close()
+
+
+@pytest.mark.parametrize("name", [ANALYZER, BOARD])
+@pytest.mark.parametrize("answers", [True, False])
+def test_a_gpib_instrument_is_returned_to_local_then_closed(
+    answers: bool, name: str, bench: Bench, tmp_path: Path
+) -> None:
+    meter = Front()
+    if not answers:
+        meter.silent = {"*IDN?"}
+    bench.resources = {name: meter}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", name)
+    assert check_instruments.main(settings(tmp_path, text)) == (not answers)
+    assert meter.events == ["local", "close"]
+
+
+def test_a_polled_counter_is_returned_to_local(bench: Bench, tmp_path: Path) -> None:
+    counter = Front()
+    bench.resources = {ANALYZER: counter}
+    text = table(hp_5334.CONFIG_SECTION, "resource", ANALYZER)
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert counter.events == ["local", "close"]
+
+
+@pytest.mark.parametrize("name", [METER, SCOPE])
+def test_an_instrument_not_on_gpib_is_not_sent_to_local(
+    name: str, bench: Bench, tmp_path: Path
+) -> None:
+    meter = Front()
+    bench.resources = {name: meter}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", name)
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert meter.events == ["close"]
+
+
+@pytest.mark.parametrize("failures", [LOCAL_ATTEMPTS - 1, LOCAL_ATTEMPTS])
+def test_a_return_to_local_that_fails_is_tried_again_then_warned_of(
+    failures: int,
+    bench: Bench,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    meter = Front(METER_IDN, failures=failures)
+    bench.resources = {ANALYZER: meter}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", ANALYZER)
+    # Its line and the exit status are as they were.
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert lines(capsys) == [["hp_34401a", ANALYZER, METER_IDN]]
+    assert meter.events == [*["local"] * LOCAL_ATTEMPTS, "close"]
+    warned = [record.message for record in caplog.records]
+    assert len(warned) == (failures == LOCAL_ATTEMPTS)
+    assert all(f"{ANALYZER}: not returned to local: " in line for line in warned)
+
+
+def test_ctrl_c_closes_and_does_not_wait_for_local(
+    bench: Bench, tmp_path: Path
+) -> None:
+    class Interrupted(Front):
+        def read(self) -> str:
+            raise KeyboardInterrupt
+
+    meter = Interrupted()
+    bench.resources = {ANALYZER: meter}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", ANALYZER)
+    with pytest.raises(KeyboardInterrupt):
+        check_instruments.main(settings(tmp_path, text))
+    assert meter.events == ["close"]
 
 
 def test_a_gpib_address_is_asked_for_a_listener_before_it_is_opened(
