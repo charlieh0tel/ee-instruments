@@ -18,6 +18,12 @@ install firmware the same as or older than its own.  Answered no.
 
 ## To check
 
+- What `DIAG:UPD:START?` and `DIAG:UPD:FIRM:ERR?` answer, whole, on any
+  model.  `+1` and `No Error` are from the utility's code; how it compares
+  them is not recorded.  The 33512B's answers held them, and were not
+  recorded whole.  Accepted: `+1`; `No Error`, alone or as SCPI's
+  `0,"No Error"` or `+0,"No Error"`.  Another form is refused, the answer
+  in the message.
 - `--usb`: the front-panel update carried through, from a drive holding
   firmware newer than the instrument's.
 - `--usb` on the other families: `336xxA`, `DAQ970A`, `34461A`, the

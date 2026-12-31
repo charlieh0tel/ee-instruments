@@ -10,8 +10,6 @@ turns on what the instrument does.
 ### 1. Safety: can leave an instrument or a device under test in a bad
 state, as the code reads
 
-- firmware_update: ready and verified are substring tests
-  (`firmware_update.py:215`, 232).  Needs the instrument's exact answers.
 - hp_8560e: `take_sweep()` (1272) handles only `TimeoutError`.
 
 ### 2. Safety: the same, if the instrument does what is feared (needs
@@ -201,6 +199,9 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
   the output off.
 - firmware_update: `--usb`, the write from a drive (a 33512B finds and
   reads the drive).
+- firmware_update: the exact answers to `DIAG:UPD:START?` and
+  `DIAG:UPD:FIRM:ERR?`, at the next update of any model: other than `+1`,
+  and `No Error` with or without a 0 before it, they are refused.
 - firmware_update: the calibration unlock on a 33512B whose calibration
   security is on (`CAL:SEC:STAT?` answers 1): with `--code`, unlocked
   first and locked again before the restart; without, refused.
