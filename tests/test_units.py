@@ -179,6 +179,19 @@ def test_argparse_takes_a_negative_number_after_an_option(number: str) -> None:
     assert parser.parse_args(arguments(argv)).start == si_number(number)
 
 
+def test_a_negative_number_after_an_option_without_a_value_is_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    parser = argparse.ArgumentParser(prog="command")
+    parser.add_argument("--log", action="store_true")
+    parser.add_argument("offset", type=si_number)
+    with pytest.raises(SystemExit):
+        parser.parse_args(arguments(["--log", "-10n"]))
+    assert "argument --log: ignored explicit argument '-10n'" in capsys.readouterr().err
+    given = parser.parse_args(arguments(["--log", "--", "-10n"]))
+    assert (given.log, given.offset) == (True, -10e-9)
+
+
 @pytest.mark.parametrize("value", [1.0, 1.5, 2.0])
 def test_check_range_takes_the_ends(value: float) -> None:
     check_range("x", value, (1.0, 2.0))
