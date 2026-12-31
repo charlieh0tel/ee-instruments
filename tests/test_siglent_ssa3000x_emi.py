@@ -315,7 +315,7 @@ def test_emi_status_prints_the_settings(
         "trace 2: blank, quasi-peak",
         "meters: 1.65e+08 Hz, continuous",
         "meters' resolution bandwidth: 9000 Hz (auto)",
-        "meter 3: on, average, 0.01 s, limit off",
+        "meter 3: on, average, 0.01 s, limit 60 dBuV off",
     ):
         assert line in printed
 
@@ -408,6 +408,12 @@ def test_the_limit_test_is_read_with_a_line_on(
         resource.answers[":CALCulate:LLINe:FAIL?"] = answer
         cli(monkeypatch, resource, "emi-limit-test", "read")
         assert capsys.readouterr().out == printed
+
+
+def test_a_meters_limit_is_read_back_in_dbuv() -> None:
+    driver = opened(FakeEmiSSA())
+    driver.set_meter_limit(meter=2, level_dBuV=40.5)
+    assert [meter.limit_dBuV for meter in driver.meters().meters] == [60, 40.5, 60]
 
 
 def test_the_meters_are_set(monkeypatch: pytest.MonkeyPatch) -> None:
