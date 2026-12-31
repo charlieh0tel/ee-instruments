@@ -7,14 +7,16 @@ from collections.abc import Callable
 from fake_scpi import FakeManager, FakeResource
 
 from ee_instruments.siglent_ssa3000x import (
-    EVENT_STATUS,
     LIMIT_TEST_START,
     LIMIT_TEST_STATE,
     LIMIT_TEST_STOP,
-    OPERATION_COMPLETE,
     TRACE_DATA,
     TRACE_POINTS,
     SiglentSSA3000X,
+)
+from ee_instruments.siglent_ssa3000x_base import (
+    EVENT_STATUS,
+    OPERATION_COMPLETE,
 )
 
 RESOURCE = "TCPIP::analyzer::INSTR"

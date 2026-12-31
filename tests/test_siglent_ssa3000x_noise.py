@@ -12,10 +12,12 @@ from ee_instruments import danl_file, phase_noise_file, siglent_ssa3000x
 from ee_instruments.phase_noise import Flag
 from ee_instruments.siglent_ssa3000x import (
     MODEL_NOISE,
-    MODELS,
     NOISE_BANDWIDTH_FACTOR,
     own_noise,
     swept_time_s,
+)
+from ee_instruments.siglent_ssa3000x_base import (
+    MODELS,
 )
 
 # The commands' instruments are at the example settings' resources.
