@@ -1658,7 +1658,9 @@ def _acquire(scope: KeysightMSO, args: argparse.Namespace) -> None:
 
 
 def _save(scope: KeysightMSO, args: argparse.Namespace) -> None:
-    args.file.write_bytes(scope.setup())
+    setup = scope.setup()
+    with args.file.open("xb") as file:
+        file.write(setup)
 
 
 def _restore(scope: KeysightMSO, args: argparse.Namespace) -> None:
@@ -1698,7 +1700,7 @@ def main(argv: list[str] | None = None) -> int:
         "--timeout", type=si_number, default=ACQUIRE_TIMEOUT_S, metavar="S"
     )
     verb.set_defaults(act=_acquire)
-    verb = verbs.add_parser("save", help="write every setting to a file")
+    verb = verbs.add_parser("save", help="write every setting to a new file")
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_save)
     verb = verbs.add_parser(

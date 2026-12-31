@@ -812,7 +812,8 @@ required on a supply of several channels:
   read back), `acquire [FILE]` (a single acquisition as the scope is
   set, each `--channel N`'s record as CSV, of `--samples N` points or
   every one, waiting `--timeout S` for the trigger), `grab [FILE]` (a
-  screenshot, PNG), `save FILE` (every setting) and `restore FILE`:
+  screenshot, PNG), `save FILE` (every setting, to a new file) and
+  `restore FILE`:
   `uv run keysight_mso save setup.bin`
 - **keysight_mso_serial** -- the RX and TX packets in a serial decode the
   scope's Lister saved as CSV: `uv run keysight_mso_serial scope_0.csv`
