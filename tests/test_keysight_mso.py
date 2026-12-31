@@ -1570,6 +1570,16 @@ def test_cli_saves_and_restores_a_setup(
     assert resource.written[-2:] == ["*OPC?", "SYST:ERR?"]
 
 
+def test_cli_save_writes_over_no_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "setup.bin"
+    file.write_bytes(b"kept")
+    with pytest.raises(FileExistsError):
+        cli(monkeypatch, "save", str(file), block=b"new")
+    assert file.read_bytes() == b"kept"
+
+
 def test_load_mask_leaves_the_sequence_line_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
