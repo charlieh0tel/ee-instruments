@@ -435,6 +435,22 @@ In `agilent/`.
                              34401A Digital Multimeters", application
                              note 5991-2367EN, June 26, 2019.
                              SHA-256 0487fd02d81656917050eec7ebcb026e869e41631316db4213897290323188b0.
+  34970-90003.pdf            "Agilent 34970A Data Acquisition/Switch Unit
+                             User's Guide", manual part number
+                             34970-90003, edition 4, June 2006, as
+                             artisantg.com hosts it (info/
+                             Agilent_34970A_Users_Manual.pdf).  The first
+                             and last PDF pages and a footer on each page
+                             are the reseller's, not the manual's; page N
+                             of the manual is PDF page N + 3.
+                             SHA-256 158787623491669b42445201f894dbfda5c061ec4631daf88dcfd06787eb4bfe.
+  34970-90012.pdf            "Agilent 34970A Data Acquisition/Switch Unit
+                             Service Guide", manual part number
+                             34970-90012, edition 5, May 2012, with
+                             schematics, as testworld.com hosts it
+                             (wp-content/uploads/service-guide-keysight-
+                             agilent-data-acquisition-switch-unit.pdf).
+                             SHA-256 93bd50f9bb0f75b2aecb0b53caad1f7b8d65d9e4b1e8dba374f849b581b6af5d.
   E5810-90001.pdf            "E5810A LAN/GPIB Gateway User's Guide",
                              manual part number E5810-90001, edition 12,
                              October 8, 2013, as keysight.com serves it
