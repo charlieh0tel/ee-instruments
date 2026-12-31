@@ -779,8 +779,8 @@ driver before anything is sent.
   an entry error) and the verbs above; no `identify` or `errors` (no
   identity query or error queue).  Its level's code
   turns the output on, so `set --level` does; `set --frequency` alone
-  leaves the level and the output as they are; `output on` is refused,
-  there being no code for on alone.  Opening sends nothing, so `fm`
+  leaves the level and the output as they are; `output on` sends
+  nothing and warns, the level from before not being known.  Opening sends nothing, so `fm`
   leaves the output as it is: `uv run hp_8662a --model 8663A fm --rate 1k
   --deviation 5k`, then `uv run hp_8662a --model 8663A set --frequency
   100M --level -10`, then `uv run hp_8662a --model 8663A set --frequency
