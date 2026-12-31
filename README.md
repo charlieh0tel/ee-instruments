@@ -748,7 +748,8 @@ driver before anything is sent.
   0.1 s and 10 MHz), logs unwrapped phase over USB and writes it, one row
   per line with host UTC and monotonic time, to `logs/` (gitignored) until
   interrupted; then it turns the log off.  A gap row gives the lines missing,
-  found from the host's monotonic clock, before the first line after them;
+  found from the host's monotonic clock, before the first line after them:
+  one lost alone too, but none in the log's last 2 s;
   a lost port is reopened and set up again, if the unit there is the one
   the log began with, and the log ended if it is another.  `analyze` (the `adev` extra: `uv sync --extra adev`) writes, beside
   the log, plots of phase, frequency, ADEV with MDEV, and TDEV, out to a

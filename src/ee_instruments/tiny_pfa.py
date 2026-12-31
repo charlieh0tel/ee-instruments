@@ -31,6 +31,7 @@ import logging
 import re
 import sys
 import time
+from collections import deque
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -249,26 +250,34 @@ class TinyPfa:
 class LineClock:
     """Finds missing log lines from when lines arrive.
 
-    The device sends a line every tau.  The count of lines received is
-    compared with the time since a baseline: a deficit over GAP_LINES that
-    lasts HOLD_S is a gap of that many lines, and starts a new baseline.  The
-    hold lets the USB link deliver a late batch without a false gap; while
-    it lasts the clock is `holding`, and the lines that come are after the
-    gap, if it is one.  An
-    excess over GAP_LINES (the host's and the device's clocks drifting apart,
-    one line a day or so) only starts a new baseline.
+    The device sends a line every tau, and a line arrives late or on time,
+    never early.  So a line's lateness, its arrival less a tau for each line
+    before it, has a floor, the least of the last HOLD_S of lines' (of one
+    line's at least), which moves only as the two clocks drift apart, and
+    steps up by a tau for each line lost.  A line LATE_LINES over the floor
+    is held; if every line for HOLD_S is, the least of them over the floor,
+    in taus, is the number missing before the first held.  Those still late
+    by more than that stay held, for a gap of their own.
+
+    What arrival times cannot tell: lines that all come more than half a
+    tau late for HOLD_S are taken for a gap, and logged as too many lines
+    once they come on time; so is a line period over 2.5% longer than a tau
+    of 0.1 s, or less with jitter.  Lines lost while the host is suspended,
+    as its monotonic clock is, are not seen.
     """
 
-    GAP_LINES = 1.5
+    LATE_LINES = 0.5
     HOLD_S = 2.0
 
     def __init__(self, tau_s: float) -> None:
         self._tau_s = tau_s
-        # The baseline's time, and lines received since.
+        # The first line's time, and lines since, those missing too.
         self._start_s: float | None = None
         self._count = 0
-        # When the deficit went over GAP_LINES, if it is over.
-        self._over_since_s: float | None = None
+        # The lateness, in taus, of the last lines not held.
+        self._on_time: deque[float] = deque(maxlen=max(round(self.HOLD_S / tau_s), 1))
+        # Each line held: when it came, and its lateness, in taus.
+        self._held: list[tuple[float, float]] = []
         # The last line's time, for resume().
         self._last_s: float | None = None
         self._resumed = False
@@ -279,44 +288,59 @@ class LineClock:
         self._resumed = True
 
     @property
-    def holding(self) -> bool:
-        """Whether a deficit is being held: the lines since it appeared
-        are after a gap, if it lasts."""
-        return self._over_since_s is not None
+    def held(self) -> int:
+        """How many of the last lines are held: they are after a gap, if
+        none comes on time."""
+        return len(self._held)
 
     def line(self, now_s: float) -> int:
-        """A line arrived at now_s; the number of lines missing before it."""
-        if self._resumed and self._last_s is not None:
-            missing = max(round((now_s - self._last_s) / self._tau_s) - 1, 0)
+        """A line arrived at now_s; the number of lines missing before the
+        first of the lines held, this one among them."""
+        last_s, self._last_s = self._last_s, now_s
+        if self._start_s is None or last_s is None:
+            self._restart(now_s)
+            return 0
+        if self._resumed:
             self._resumed = False
-            self._rebase(now_s)
-            return missing
-        self._last_s = now_s
-        if self._start_s is None:
-            self._rebase(now_s)
-            return 0
+            self._restart(now_s)
+            return max(round((now_s - last_s) / self._tau_s) - 1, 0)
         self._count += 1
-        deficit = (now_s - self._start_s) / self._tau_s - self._count
-        if deficit < -self.GAP_LINES:
-            logger.warning("%.1f lines more than expected; new baseline", -deficit)
-            self._rebase(now_s)
+        late = (now_s - self._start_s) / self._tau_s - self._count
+        floor = min(self._on_time)
+        if late - floor <= self.LATE_LINES:
+            if floor - late > self.LATE_LINES:
+                logger.warning(
+                    "%.1f lines more than expected: those before were late",
+                    floor - late,
+                )
+            self._held.clear()
+            self._on_time.append(late)
             return 0
-        if deficit <= self.GAP_LINES:
-            self._over_since_s = None
+        self._held.append((now_s, late))
+        if now_s - self._held[0][0] < self.HOLD_S:
             return 0
-        if self._over_since_s is None:
-            self._over_since_s = now_s
-            return 0
-        if now_s - self._over_since_s < self.HOLD_S:
-            return 0
-        self._rebase(now_s)
-        return round(deficit)
+        least = min(late for _, late in self._held)
+        missing = round(least - floor)
+        self._count += missing
+        # The latest a line is on time, the least late being so.
+        on_time = max(floor + missing + self.LATE_LINES, least)
+        # Past the last on time.
+        end = max(
+            at for at, (_, late) in enumerate(self._held, start=1) if late <= on_time
+        )
+        shifted = [(at_s, late - missing) for at_s, late in self._held]
+        self._on_time.clear()
+        self._on_time.extend(late for _, late in shifted[:end])
+        self._held = shifted[end:]
+        return missing
 
-    def _rebase(self, now_s: float) -> None:
+    def _restart(self, now_s: float) -> None:
+        """Count from the line at now_s."""
         self._start_s = now_s
         self._count = 0
-        self._over_since_s = None
-        self._last_s = now_s
+        self._held.clear()
+        self._on_time.clear()
+        self._on_time.append(0.0)
 
 
 def _utc(now: datetime.datetime) -> str:
@@ -354,7 +378,8 @@ def write_header(
         out.write(f"# {name}: {value}\n")
     out.write(
         f"# sign: {SIGN}\n"
-        "# missing: lines inferred lost from the host's monotonic clock\n"
+        "# missing: lines inferred lost from the host's monotonic clock, those"
+        f" since all late for {LineClock.HOLD_S:g} s\n"
     )
 
 
@@ -388,14 +413,13 @@ def record(
     is reported on stderr and skipped; the clock then counts it missing.
 
     A gap row goes where the lines are missing, before the first line
-    after them, with that line's times: the lines that come while the
-    clock holds a deficit are kept back, at most HOLD_S of them, and
-    written after the gap row if the deficit lasts, or as they are if it
-    does not.  Lines kept back when this ends, however it does, are
-    written with no gap row, and that is logged."""
+    after them, with that line's times: the lines the clock holds are kept
+    back, about HOLD_S of them, and written after the gap row if it is a
+    gap, or as they are if it is not.  Lines kept back when this ends,
+    however it does, are written with no gap row, and that is logged."""
     written = 0
     quiet_since_s = now()
-    # The rows of the lines since the clock began to hold a deficit.
+    # The rows of the lines the clock holds.
     held: list[dict[str, object]] = []
 
     def write(rows: list[dict[str, object]]) -> None:
@@ -422,30 +446,31 @@ def record(
                 "channel": reading.channel,
                 "phase_s": repr(reading.phase_s),
             }
+            held.append(row)
             missing = clock.line(now_s)
             if missing:
-                after = held[0] if held else row
+                after = held[0]
                 logger.warning("gap: %d lines missing before %s", missing, after["utc"])
-                gap = {
-                    "utc": after["utc"],
-                    "monotonic_s": after["monotonic_s"],
-                    "missing": missing,
-                }
-                write([gap, *held, row])
-                held.clear()
-            elif clock.holding:
-                held.append(row)
-            else:
-                write([*held, row])
-                held.clear()
+                write(
+                    [
+                        {
+                            "utc": after["utc"],
+                            "monotonic_s": after["monotonic_s"],
+                            "missing": missing,
+                        }
+                    ]
+                )
+            released = len(held) - clock.held
+            write(held[:released])
+            del held[:released]
             written += 1
             if max_lines is not None and written >= max_lines:
                 return
     finally:
         if held:
             logger.warning(
-                "fewer lines than expected before %s, not yet a gap when the"
-                " log stopped: no gap row written",
+                "lines late from %s, not yet a gap when the log stopped:"
+                " no gap row written",
                 held[0]["utc"],
             )
             write(held)

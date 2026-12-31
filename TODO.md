@@ -27,10 +27,6 @@ hardware)
   hole and clipped codes of `:WAVeform:DATA` are scaled as volts, with
   nothing to mark them.  The mask counters are three queries of a
   running test (1269).
-- tiny_pfa `LineClock` (`tiny_pfa.py:232-277`): one lost line is never
-  reported (two or more are: two gaps of 0.30 s at 0.1 s a line, 0.3 s
-  apart, gave one gap row of 4); a device slow against the host gives a
-  false gap.
 - phase_noise: `AnalyzerNoise.clipped()` (664-671) misses a level held
   a few trace steps above the bottom edge; six such readings are in
   `noise_floors/8560E_SN3517A01898_20261214_danl.json` as unbounded.

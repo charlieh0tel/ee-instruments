@@ -4,6 +4,8 @@ import argparse
 import csv
 import datetime
 import io
+import math
+import random
 import sys
 import time
 from pathlib import Path
@@ -271,6 +273,77 @@ def test_line_clock_counts_missing_lines_after_its_hold() -> None:
     assert results.index(5) == 10 + hold_lines
 
 
+def _arrivals(
+    sent: list[int], *, tau_s: float = TAU_S, drift: float = 0.0, jitter_s: float = 0.0
+) -> list[float]:
+    """When the lines numbered `sent` arrive: the device's tau longer by
+    `drift`, as a fraction, and each line late by up to `jitter_s`."""
+    late = random.Random(1)
+    return [i * tau_s * (1 + drift) + late.uniform(0, jitter_s) for i in sent]
+
+
+def _gaps(times: list[float], *, tau_s: float = TAU_S) -> list[int]:
+    clock = LineClock(tau_s)
+    return [missing for t in times if (missing := clock.line(t))]
+
+
+@pytest.mark.parametrize("drift", [0.0, 1e-4, -1e-4, 1e-3, -1e-3])
+@pytest.mark.parametrize("jitter_s", [0.0, 0.04])
+def test_line_clock_finds_each_lost_line_and_no_other_gap(
+    drift: float, jitter_s: float, caplog: pytest.LogCaptureFixture
+) -> None:
+    # 1000 s: 0.1 s of drift at 1e-4, 1 s at 1e-3.
+    sent = list(range(10000))
+    times = _arrivals(sent, drift=drift, jitter_s=jitter_s)
+    assert not _gaps(times)
+    lost = {1000, 3000, 3001, 3002, 7000}
+    assert _gaps([times[i] for i in sent if i not in lost]) == [1, 3, 1]
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("tau_s", [0.01, 0.1, 1.0, 10.0])
+def test_line_clock_finds_a_lost_line_at_any_tau(tau_s: float) -> None:
+    sent = [i for i in range(1000) if i != 500]
+    assert _gaps(_arrivals(sent, tau_s=tau_s), tau_s=tau_s) == [1]
+
+
+@pytest.mark.parametrize("lost", [0, 1, 7])
+def test_line_clock_counts_only_lines_lost_in_a_stall(lost: int) -> None:
+    # The host stalls 5 s from line 100 and takes the lines at once; the
+    # stall's last `lost` are not among them.
+    times = [
+        max(i * TAU_S, 15.0) if i >= 100 else i * TAU_S
+        for i in range(400)
+        if not 150 - lost <= i < 150
+    ]
+    assert _gaps(times) == ([lost] if lost else [])
+
+
+def test_line_clock_finds_a_line_lost_after_a_late_first_one() -> None:
+    times = _arrivals([i for i in range(200) if i != 100])
+    times[0] = 0.09
+    assert _gaps(times) == [1]
+
+
+@pytest.mark.parametrize("late", [1.5, 2.5, 3.5])
+def test_line_clock_takes_a_delay_of_half_a_line_over(late: float) -> None:
+    times = [(i + (late if i >= 100 else 0.0)) * TAU_S for i in range(200)]
+    assert _gaps(times) in ([math.floor(late)], [math.ceil(late)])
+
+
+def test_line_clock_counts_two_losses_within_a_hold() -> None:
+    assert _gaps(_arrivals([i for i in range(200) if i not in (100, 105)])) == [1, 1]
+
+
+def test_line_clock_takes_a_lasting_delay_for_a_gap_and_logs_its_end(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Lines 100-149, 5 s, each a line late.
+    times = [(i + (100 <= i < 150)) * TAU_S for i in range(300)]
+    assert _gaps(times) == [1]
+    assert caplog.text.count("1.0 lines more than expected") == 1
+
+
 def test_line_clock_counts_the_time_since_the_last_line_on_resume() -> None:
     clock = LineClock(TAU_S)
     for i in range(10):
@@ -335,11 +408,13 @@ def test_record_skips_a_bad_line_and_writes_a_gap_row(
         [i * TAU_S for i in sent],
         lines=len(sent) - 1,
     )
-    # The bad line counts as missing with the five lost.
-    assert [r["missing"] for r in rows if r["missing"]] == ["6"]
+    # The bad line counts as missing, by itself.
+    assert [r["missing"] for r in rows if r["missing"]] == ["1", "5"]
+    bad = next(i for i, r in enumerate(rows) if r["missing"])
+    assert rows[bad + 1]["phase_s"] == repr(float(_phase(6)))
     # The gap row is where the five are missing: after line 19's row,
     # before line 25's, and at its time.
-    at = next(i for i, r in enumerate(rows) if r["missing"])
+    at = next(i for i, r in enumerate(rows) if r["missing"] == "5")
     assert rows[at - 1]["phase_s"] == repr(float(_phase(19)))
     assert rows[at + 1]["phase_s"] == repr(float(_phase(25)))
     assert rows[at]["monotonic_s"] == rows[at + 1]["monotonic_s"] == "2.500000"
@@ -349,7 +424,38 @@ def test_record_skips_a_bad_line_and_writes_a_gap_row(
     assert len(set(phases)) == len(phases)
     assert len([r for r in rows if r["channel"]]) == len(sent) - 1
     assert "not a log line: 'garbage'" in caplog.text
-    assert "gap: 6 lines missing" in caplog.text
+    assert "gap: 1 lines missing" in caplog.text
+    assert "gap: 5 lines missing" in caplog.text
+
+
+def test_record_puts_each_gap_row_of_one_lost_line_at_its_place() -> None:
+    # Lines 20 and 26 lost, within one hold.
+    sent = [i for i in range(80) if i not in (20, 26)]
+    rows = _record(
+        FakePort(REPLIES, pending=_log_lines(sent)),
+        [i * TAU_S for i in sent],
+        lines=len(sent),
+    )
+    assert [(i, r["missing"]) for i, r in enumerate(rows) if r["missing"]] == [
+        (20, "1"),
+        (26, "1"),
+    ]
+    phases = [r["phase_s"] for r in rows if r["channel"]]
+    assert phases == [repr(float(_phase(i))) for i in sent]
+
+
+def test_record_puts_two_gaps_with_a_line_between_each_at_its_place() -> None:
+    # The second gap longer than the clock's hold.
+    sent = [*range(50), 63, *range(118, 180)]
+    rows = _record(
+        FakePort(REPLIES, pending=_log_lines(sent)),
+        [i * TAU_S for i in sent],
+        lines=len(sent),
+    )
+    assert [(i, r["missing"]) for i, r in enumerate(rows) if r["missing"]] == [
+        (50, "13"),
+        (52, "54"),
+    ]
 
 
 def _log_lines(sent: list[int]) -> bytes:
