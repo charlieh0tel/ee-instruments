@@ -8,7 +8,7 @@ from fake_scpi import FakeManager
 from fake_siglent_ssa3000x import EMI_BANDS, RESOURCE, FakeEmiSSA, FakeSSA
 
 from ee_instruments import siglent_ssa3000x
-from ee_instruments.scpi import ScpiError
+from ee_instruments.scpi import ScpiError, SettingsMismatch
 from ee_instruments.siglent_ssa3000x_base import LimitPoint, NoOption, WrongMode
 from ee_instruments.siglent_ssa3000x_emi import (
     BAND_FREQUENCIES,
@@ -328,22 +328,39 @@ def test_a_limit_line_is_set_then_turned_on(monkeypatch: pytest.MonkeyPatch) -> 
         monkeypatch, resource, "emi-limit-line", "1", "on", "--points", points, *options
     )
     assert settings(resource) == [
-        ":CALCulate:LLINe1:MODE POINt",
-        ":CALCulate:LLINe1:DATA 30000000.0 Hz,40.0 DBUV,300000000.0 Hz,47.0 DBUV",
-        ":CALCulate:FSCan:LLINe1:MARGin -6.0 dB",
+        ":CALCulate:FSCan:LLINe1:MODE POINt",
+        ":CALCulate:FSCan:LLINe1:DATA 30000000.0,-66.9897,300000000.0,-59.9897",
+        ":CALCulate:FSCan:LLINe1:MARGin -6.0",
         ":CALCulate:FSCan:LLINe1:MARGin:STATe ON",
         ":CALCulate:FSCan:LLINe1:TRACe 2",
-        ":CALCulate:LLINe1:STATe ON",
+        ":CALCulate:FSCan:LLINe1:DISPlay ON",
     ]
     resource = FakeEmiSSA()
     cli(monkeypatch, resource, "emi-limit-line", "3", "on", "--level", "60")
     assert settings(resource) == [
-        ":CALCulate:LLINe3:MODE LINE",
-        ":CALCulate:LLINe3:Y 60.0 DBUV",
-        ":CALCulate:LLINe3:STATe ON",
+        ":CALCulate:FSCan:LLINe3:MODE LINE",
+        ":CALCulate:FSCan:LLINe3:Y -46.9897",
+        ":CALCulate:FSCan:LLINe3:DISPlay ON",
     ]
     cli(monkeypatch, resource, "emi-limit-line", "3", "off")
-    assert settings(resource)[-1] == ":CALCulate:LLINe3:STATe OFF"
+    assert settings(resource)[-1] == ":CALCulate:FSCan:LLINe3:DISPlay OFF"
+
+
+def test_limit_points_are_read_back_and_their_error_bit_dropped() -> None:
+    resource = FakeEmiSSA()
+    driver = opened(resource)
+    points = [
+        LimitPoint(frequency_hz=99e6, level=60.0),
+        LimitPoint(frequency_hz=101e6, level=60.0),
+    ]
+    driver.set_limit_points(line=1, points=points)
+    assert driver.errors() == []
+    resource.takes_points = False
+    driver.set_limit_points(line=1, points=points)
+    for others in (points[:1], [points[0], LimitPoint(frequency_hz=101e6, level=61)]):
+        with pytest.raises(SettingsMismatch, match="LLINe1:DATA: expected"):
+            driver.set_limit_points(line=1, points=others)
+    assert driver.errors() == []
 
 
 @pytest.mark.parametrize(
@@ -386,8 +403,8 @@ def test_the_limit_test_is_read_with_a_line_on(
     assert settings(resource)[-1] == ":CALCulate:LLINe:TEST ON"
     with pytest.raises(ValueError, match="no limit line is on"):
         cli(monkeypatch, resource, "emi-limit-test", "read")
-    resource.answers[":CALCulate:LLINe3:STATe?"] = "1"
-    for answer, printed in (("PASS", "pass\n"), ("FAIL", "fail\n")):
+    resource.answers[":CALCulate:FSCan:LLINe3:DISPlay?"] = "1"
+    for answer, printed in (("1", "pass\n"), ("0", "fail\n")):
         resource.answers[":CALCulate:LLINe:FAIL?"] = answer
         cli(monkeypatch, resource, "emi-limit-test", "read")
         assert capsys.readouterr().out == printed

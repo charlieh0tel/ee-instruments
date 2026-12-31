@@ -267,6 +267,10 @@ class FakeNoiseSSA(FakeSSA):
                 )
 
 
+# A limit line's header in the EMI measurement mode, and the settings of it
+# that take a bare number.
+EMI_LIMIT_LINE = ":CALCulate:FSCan:LLINe"
+EMI_BARE_NUMBERS = ("Y", "MARGin")
 # What the EMI measurement mode's settings answer after a preset (user
 # manual, table 8-7, p. 152; guide, chapter 9).
 EMI_PRESET = {
@@ -301,7 +305,8 @@ EMI_PRESET = {
             (f":METer{number}:DETector:DWELl?", "0.01"),
             (f":DISPlay:METer{number}?", "1"),
             (f":CALCulate:METer{number}:LIMit:STATe?", "0"),
-            (f":CALCulate:LLINe{number}:STATe?", "0"),
+            (f"{EMI_LIMIT_LINE}{number}:DISPlay?", "0"),
+            (f"{EMI_LIMIT_LINE}{number}:DATA?", ""),
         )
     },
 }
@@ -318,18 +323,31 @@ EMI_FLOOR = 20.0
 SCAN_DATA = ":TRACe{}:FSCan:DATA?"
 
 
+def is_number(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
 class FakeEmiSSA(FakeSSA):
     """An SSA3000X Plus in the EMI measurement mode, as the guide's chapter 9
     has it: a band sets the ends, the scan has the span over the bandwidth by
     the points in each, rounded up as an SSA3021X Plus did, and one, and a
     scan started leaves each trace shown
-    with a tone of `tone`, its trace's number less 1 lower for each."""
+    with a tone of `tone`, its trace's number less 1 lower for each.  The
+    limit lines as an SSA3021X Plus has them: refused with a unit, or under
+    the spectrum analyzer's header; the points set and the command error bit
+    with them."""
 
     def __init__(self, idn: str = IDN) -> None:
         super().__init__(idn)
         self.answers.update(EMI_PRESET)
         # Its frequency, Hz, and level, dBuV.
         self.tone = (100e6, 87.0)
+        # Whether a limit line takes the points sent.
+        self.takes_points = True
 
     def _number(self, header: str) -> float:
         return float(self.answers[f"{header}?"])
@@ -339,9 +357,34 @@ class FakeEmiSSA(FakeSSA):
         step = self._number(":FSCan:SCAN:BWIDth") / self._number(":FSCan:SCAN:PRBW")
         return math.ceil(span / step) + 1
 
+    def _refuses(self, header: str, value: str) -> int:
+        """The error bit a limit line's command sets, or 0."""
+        if header.startswith(":CALCulate:LLINe") and header[16:17].isdigit():
+            return COMMAND_ERROR
+        if not header.startswith(EMI_LIMIT_LINE):
+            return 0
+        name = header.partition(":LLINe")[2][2:]
+        if name in EMI_BARE_NUMBERS and not is_number(value):
+            return EXECUTION_ERROR
+        if name == "DATA" and not all(map(is_number, value.split(","))):
+            return COMMAND_ERROR
+        return 0
+
     def _write(self, message: str) -> None:
-        super()._write(message)
         header, _, value = message.partition(" ")
+        if value and (error := self._refuses(header, value)):
+            self.written.append(message)
+            self.register |= error
+            return
+        if header.startswith(EMI_LIMIT_LINE) and header.endswith(":DATA"):
+            self.written.append(message)
+            self.register |= COMMAND_ERROR
+            if self.takes_points:
+                self.answers[f"{header}?"] = ",".join(
+                    f"{float(number):.9E}" for number in value.split(",")
+                )
+            return
+        super()._write(message)
         if header == ":FSCan:SCAN:TIME":
             seconds = float(value.removesuffix(" s"))
             self.answers[f"{header}?"] = f"{seconds:.9E}s"

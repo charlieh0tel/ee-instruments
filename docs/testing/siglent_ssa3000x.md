@@ -70,8 +70,23 @@ the input.
   points, 0.58 s at a dwell of 1 ms and 2.55 s at 10 ms.  With a generator at
   100 MHz the peak was 59.55 dBuV at -40 dBm and 79.40 at -20 dBm.
 
+- The limit lines of the EMI measurement mode, by the commands the driver
+  sends: a level of -47 dBm was drawn at 60 dBuV; points at -47 dBm failed and
+  at -7 dBm passed, `:CALCulate:LLINe:FAIL?` answering 0 and 1 as the screen
+  said "Limit 1 Fail" and "Limit1 Pass".
+
 ## Worth knowing
 
+- The limit lines of the EMI measurement mode, other than in the guide:
+  - `:CALCulate:LLINe1:STATe`, `:Y` and `:DATA` are refused; `DISPlay`, `TRACe`,
+    `MODE`, `Y`, `DATA`, `MARGin` and `MARGin:STATe` are under
+    `:CALCulate:FSCan:LLINe1`.  `:CALCulate:LLINe:TEST` is as in the guide.
+  - `Y` and `MARGin` with a unit set the execution error bit.  `Y` is in dBm,
+    sent and answered, whatever the display's unit: 60 was off the screen.
+  - `DATA` takes `frequency,dBm,...` with no units, and sets the command error
+    bit each time, though the points are set.
+  - `:CALCulate:FSCan:LLINe:FAIL?` and `:CALCulate:LLINe:FAIL?` answered alike
+    each time.
 - Those levels are 6 dB under the 85.4 dBuV expected of -20 dBm after 1.6 dB
   of cable: the nearest of the 224 points is 4.5 kHz from 100 MHz, the 6 dB
   edge of the 9 kHz filter.
@@ -222,7 +237,9 @@ For the EMI measurement mode:
 - How long a scan takes, the detectors one after the other or together.
 - That a trace's points are evenly spaced, on a logarithmic axis too, and
   are in the unit `:UNIT:POWer?` answers.
-- That a limit's points are taken with their units.
+- Whether a trace over the margin alone, and under the line, fails.
+- Whether `:CALCulate:LLINe:FAIL?` answers 0 for fail and 1 for pass in the
+  spectrum analyzer too, as `limit-test read` takes it.
 - That 1 MHz is taken for the meters' bandwidth, which the guide leaves out.
 - Whether a line is the most allowed after a preset: the guide gives no
   command for it in this mode.

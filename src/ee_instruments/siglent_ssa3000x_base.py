@@ -223,11 +223,10 @@ class LimitMode(StrEnum):
     POINTS = "POINt"
 
 
-class LimitResult(StrEnum):
-    """What `:CALCulate:LLINe:FAIL?` answers (guide, p. 65)."""
-
-    PASS = "PASS"
-    FAIL = "FAIL"
+# Whether a trace passes, by what `:CALCulate:LLINe:FAIL?` answers: words in
+# the guide (p. 65), and 1 and 0 from an SSA3021X Plus in the EMI measurement
+# mode, where its screen said pass and fail.
+LIMIT_RESULTS = {"PASS": True, "FAIL": False, "1": True, "0": False}
 
 
 class AnalyzerMode(StrEnum):
@@ -625,5 +624,9 @@ class SiglentAnalyzer(PresetInstrument):
             raise ValueError(f"{self.resource_name}: the limit test is off")
         if not a_line_on:
             raise ValueError(f"{self.resource_name}: no limit line is on")
-        result = keyword(LimitResult).parse(self.query(LIMIT_TEST_RESULT))
-        return result is LimitResult.PASS
+        answer = self.query(LIMIT_TEST_RESULT)
+        if (passed := LIMIT_RESULTS.get(answer.strip().upper())) is None:
+            raise ValueError(
+                f"{self.resource_name}: {LIMIT_TEST_RESULT} answered {answer!r}"
+            )
+        return passed
