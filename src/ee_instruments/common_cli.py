@@ -26,11 +26,16 @@ neither.  `preset` sends `SYST:PRES`, or
 what an instrument with a language of its own has for it, and one with
 neither has no `preset`.  Every command has `status` too, but what it prints
 is the model's, or its class's builder's.
+
+`add_grab()` adds the `grab [FILE]` of an instrument that gives its screen as
+a picture.  One that plots it has ee_instruments.hpgl's.
 """
 
 import argparse
 import re
+import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, Protocol
 
 from ee_instruments.cli import print_errors, print_identity
@@ -80,6 +85,25 @@ def _reset(instrument: ScpiInstrument, args: argparse.Namespace) -> None:
 
 def _preset(instrument: _Presettable, args: argparse.Namespace) -> None:
     instrument.preset()
+
+
+def add_grab(
+    verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
+    screenshot: Callable[[Any], bytes],
+) -> None:
+    """The `grab` verb, which writes the PNG `screenshot` reads from the
+    instrument."""
+
+    def grab(instrument: object, args: argparse.Namespace) -> None:
+        png = screenshot(instrument)
+        if args.file is None:
+            sys.stdout.buffer.write(png)
+        else:
+            args.file.write_bytes(png)
+
+    verb = verbs.add_parser("grab", help="write a screenshot, a PNG")
+    verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
+    verb.set_defaults(act=grab)
 
 
 def add_verbs(

@@ -1692,14 +1692,6 @@ def _status(scope: KeysightMSO, args: argparse.Namespace) -> None:
         print(f"channel {channel}: {_fields(scope.channel(channel=channel))}")
 
 
-def _grab(scope: KeysightMSO, args: argparse.Namespace) -> None:
-    png = scope.get_png()
-    if args.file is None:
-        sys.stdout.buffer.write(png)
-    else:
-        args.file.write_bytes(png)
-
-
 def _acquire(scope: KeysightMSO, args: argparse.Namespace) -> None:
     channels = oscilloscope_cli.selected_channels(args)
     # Refuses the points or a zoomed timebase before acquiring.
@@ -1756,9 +1748,7 @@ def main(argv: list[str] | None = None) -> int:
         " channel's settings, read back",
     )
     verb.set_defaults(act=_status)
-    verb = verbs.add_parser("grab", help="write a screenshot, a PNG")
-    verb.add_argument("file", nargs="?", type=Path, help="default: standard output")
-    verb.set_defaults(act=_grab)
+    common_cli.add_grab(verbs, KeysightMSO.get_png)
     verb = oscilloscope_cli.add_acquire(
         verbs,
         channels=CHANNELS,
