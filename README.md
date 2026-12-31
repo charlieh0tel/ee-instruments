@@ -1264,6 +1264,10 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     revision it is of; `restore-state` refuses another's, unless it is of an
     older revision the analyzer can be told to take (`SELL`)
   - `save-register` and `recall-register` take registers 1 to 31
+  - `power-range N|auto` holds the source in a range or lets it choose,
+    `port-power coupled|uncoupled` gives the ports one power or two, and `source`
+    prints both.  Uncoupled, `measure` first selects the port that `stimulus
+    --power` is of: S11 or S21 port 1, S22 or S12 port 2
   - `harmonic second|third|off` measures a harmonic of the source's frequency,
     with Option 002; frequencies printed stay the source's
   - `dump-eeprom` reads nothing but the serial number if that is not the
