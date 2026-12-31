@@ -85,6 +85,7 @@ import logging
 import math
 import re
 import socket
+import threading
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
@@ -147,8 +148,12 @@ GATEWAY_DEVICE = "gpib"
 # How long an E5810A gateway stays busy after a read through it timed out:
 # until about 10 s after the read began (the note above).
 GATEWAY_BUSY_S = 10.0
+# pyvisa makes a backend's one manager without a lock: two threads at its
+# first use would have two, and the first's end would close the other's
+# resources.
+_manager_lock = threading.Lock()
 # A resource name on a GPIB board: `GPIB0::22::INSTR`, `GPIB::22`.
-_GPIB_RESOURCE = re.compile(r"GPIB\d*::", re.IGNORECASE)
+_GPIB_RESOURCE = re.compile(r"GPIB(\d*)::", re.IGNORECASE)
 
 # A parameter's value.
 T = TypeVar("T")
@@ -212,7 +217,7 @@ def resource_manager(resource_name: str) -> pyvisa.ResourceManager:
     keeps one manager a backend until it is closed, so resources of one
     backend share theirs.  Raises ValueError for what is no VISA resource
     name, which pyvisa would open with warnings, then refuse without naming
-    it."""
+    it.  Threads may call it at once."""
     try:
         pyvisa.rname.ResourceName.from_string(resource_name)
     except pyvisa.rname.InvalidResourceName:
@@ -220,9 +225,10 @@ def resource_manager(resource_name: str) -> pyvisa.ResourceManager:
             f"{resource_name!r}: not a VISA resource name, an interface and an"
             " address as in instruments.example.toml"
         ) from None
-    if _GPIB_RESOURCE.match(resource_name):
-        return pyvisa.ResourceManager(AGILENT_82357_BACKEND)
-    return pyvisa.ResourceManager(PYVISA_PY_BACKEND)
+    with _manager_lock:
+        if _GPIB_RESOURCE.match(resource_name):
+            return pyvisa.ResourceManager(AGILENT_82357_BACKEND)
+        return pyvisa.ResourceManager(PYVISA_PY_BACKEND)
 
 
 def lan_instrument(resource_name: str) -> pyvisa.rname.TCPIPInstr | None:
@@ -260,12 +266,32 @@ def gateway_host(resource_name: str) -> str | None:
     return str(parsed.host_address)
 
 
+def lan_host(resource_name: str) -> str | None:
+    """The host of a resource on the LAN, a gateway's among them, without
+    pyvisa-py's `,port`; None for any other resource name, and for what is
+    not one."""
+    try:
+        parsed = pyvisa.rname.ResourceName.from_string(resource_name)
+    except pyvisa.rname.InvalidResourceName:
+        return None
+    if not isinstance(parsed, pyvisa.rname.TCPIPInstr | pyvisa.rname.TCPIPSocket):
+        return None
+    host, _, _ = str(parsed.host_address).partition(",")
+    return host
+
+
+def gpib_board(resource_name: str) -> int | None:
+    """The board of a GPIB board's resource, `GPIB0::22::INSTR`; None for any
+    other resource name."""
+    found = _GPIB_RESOURCE.match(resource_name)
+    return None if found is None else int(found[1] or 0)
+
+
 def on_gpib(resource_name: str) -> bool:
     """Whether a resource name is of a GPIB instrument, on a board
     (`GPIB0::22::INSTR`) or behind a LAN gateway."""
     return (
-        _GPIB_RESOURCE.match(resource_name) is not None
-        or gateway_host(resource_name) is not None
+        gpib_board(resource_name) is not None or gateway_host(resource_name) is not None
     )
 
 
