@@ -52,6 +52,7 @@ from ee_instruments.keysight_mso import (
 )
 from ee_instruments.power_supply import Limits, PowerSupply
 from ee_instruments.sampled import FloatArray
+from ee_instruments.sampled import Waveform as Trace
 from ee_instruments.scpi import Connection
 from ee_instruments.units import PERCENT
 
@@ -456,8 +457,16 @@ class StorageBench:
             raise RuntimeError(f"{fault} ({found})")
         return found
 
+    def _waveform(self, channel: int) -> Trace:
+        """A channel's record, a clipped sample infinite.  Raises
+        RuntimeError for one with samples not acquired."""
+        wave = self.scope.waveform(channel)
+        if holes := np.count_nonzero(np.isnan(wave.volts)):
+            raise RuntimeError(f"channel {channel}: {holes} samples not acquired")
+        return wave
+
     def _before_and_within(self, channel: int) -> tuple[float, float]:
-        wave, width_s = self.scope.waveform(channel), self.test.width_s
+        wave, width_s = self._waveform(channel), self.test.width_s
         return (
             _median(wave.times, wave.volts, before_s=IDLE_END * width_s),
             _median(
@@ -486,7 +495,7 @@ class StorageBench:
             if not self._acquire(trigger, averages=self.test.averages):
                 raise RuntimeError(f"no pulse at the collector at IC {ic_a:g} A")
             drive, collector, base = (
-                self.scope.waveform(each) for each in (DRIVE, COLLECTOR, BASE)
+                self._waveform(each) for each in (DRIVE, COLLECTOR, BASE)
             )
         return Record(
             time=datetime.now().astimezone(),
@@ -501,9 +510,15 @@ class StorageBench:
     def records(self) -> Iterator[Record]:
         """Each IC's, from the least, as often as the test repeats it.
         Raises RuntimeError before an IC at which the collector's peak, in
-        proportion to IC, would pass VCEO."""
+        proportion to IC, would pass VCEO, or was off the scope's screen,
+        so is not known."""
         ratio = 0.0
         for ic_a in self.test.ic_points_a:
+            if ratio == np.inf:
+                raise RuntimeError(
+                    f"not run at IC {ic_a:g} A: the collector's peak was off the"
+                    " scope's screen"
+                )
             if (peak_v := ratio * ic_a) > self.device.vceo_v:
                 raise RuntimeError(
                     f"not run at IC {ic_a:g} A: the collector would peak near"
@@ -549,6 +564,8 @@ def _crossing(
     before, after = float(values[at - 1]), float(values[at])
     if before > level:
         raise RuntimeError(f"{what}: before it was looked for")
+    if not (np.isfinite(before) and np.isfinite(after)):
+        raise RuntimeError(f"{what}: clipped by the scope's screen")
     part = (level - before) / (after - before)
     return float(times[at - 1] + part * (times[at] - times[at - 1]))
 

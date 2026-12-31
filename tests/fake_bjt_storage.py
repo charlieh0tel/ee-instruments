@@ -208,4 +208,7 @@ class FakeScope(KeysightMSO):
         setup = self.channels[channel]
         half_v = 4 * setup.scale_v
         low, high = setup.offset_v - half_v, setup.offset_v + half_v
-        return Trace(t, np.clip(volts[channel], low, high))
+        found = volts[channel].copy()
+        found[volts[channel] < low] = -np.inf
+        found[volts[channel] > high] = np.inf
+        return Trace(t, found)

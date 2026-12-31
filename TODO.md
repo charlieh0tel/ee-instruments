@@ -19,10 +19,8 @@ hardware)
 
 ### 3. Measurement validity: wrong or lost data, with no sign
 
-- keysight_mso `Preamble.volts()` (`keysight_mso.py:489-497`): the
-  hole and clipped codes of `:WAVeform:DATA` are scaled as volts, with
-  nothing to mark them.  The mask counters are three queries of a
-  running test (1269).
+- keysight_mso `mask_counts()`: the mask counters are three queries of a
+  running test.
 
 ### 4. Command line
 
@@ -191,6 +189,9 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
 - hp_436a: `zero_meter()` with no power, which needs status T or U, and
   with power applied, a TimeoutError.
 - keysight_mso: `acquire`.
+- keysight_mso: `waveform()` in unsigned words: the levels against
+  `measure_channel()`'s, and a signal off the display at the top and the
+  bottom reads `inf` and `-inf`, also averaged.
 - keysight_mso: `save-mask` and `restore-mask`, as docs/testing/keysight_mso.md
   lists.
 - tic_setup: the counter's input impedances set first, before the scope
