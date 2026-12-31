@@ -5,6 +5,7 @@
     siglent_ssa3000x ... errors
     siglent_ssa3000x ... status
     siglent_ssa3000x ... preset
+    siglent_ssa3000x ... mode [spectrum|emi]
     siglent_ssa3000x ... preamp on|off
     siglent_ssa3000x ... sweep|peak|marker|trace ...
     siglent_ssa3000x ... tracking-generator|power-offset ...
@@ -38,6 +39,16 @@ model's, and an analyzer opened those of the model its `*IDN?` answer
 names (its second field, as "SSA3021X Plus"), or the widest's still, with
 a warning logged, for a model not in the table.  The guide's own ranges
 are one model's (3.2 GHz).
+
+# Modes
+
+`SiglentSSA3000X` is the spectrum analyzer mode's driver, and opens only in
+that mode: in another, one header is another setting and a trace another
+measurement's, so `open()` raises `WrongMode`, and with it every verb but
+`identify`, `errors`, `query`, `send`, `clear`, `reset`, `preset` and
+`mode`.  `mode` prints the mode, or with a name changes it; nothing else
+does, and what `mode emi` found is not put back until `mode spectrum`
+(ee_instruments.siglent_ssa3000x_base, "Modes").
 
 # Errors and waiting
 
@@ -288,6 +299,7 @@ import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 from ee_instruments import cli, common_cli, noise_cli, spectrum_analyzer_cli
 from ee_instruments.idn import parse_idn
@@ -316,6 +328,7 @@ from ee_instruments.siglent_ssa3000x_base import (
     SWEEP_COUNT,
     TRACE_FORMAT_ASCII,
     WIDEST_MODEL,
+    AnalyzerMode,
     LimitMode,
     LimitPoint,
     Limits,
@@ -323,6 +336,7 @@ from ee_instruments.siglent_ssa3000x_base import (
     check_limit_points,
     coupled,
     limit_points,
+    member_name,
     parse_points,
 )
 from ee_instruments.spectrum_analyzer import (
@@ -823,6 +837,7 @@ def own_noise(model: str) -> AnalyzerNoise:
 
 
 class SiglentSSA3000X(SiglentAnalyzer, SpectrumAnalyzer):
+    MODE = AnalyzerMode.SPECTRUM
     # Data sheet, p. 8; the guide's SPAN takes 0 Hz and from 100 Hz.
     MIN_SPAN_HZ = 100.0
     DETECTORS = tuple(DETECTORS)
@@ -1274,10 +1289,6 @@ def _coupling(value: float, unit: str, auto: bool) -> str:
     return f"{value:g} {unit} ({'auto' if auto else 'manual'})"
 
 
-def _name(member: StrEnum) -> str:
-    return member.name.lower().replace("_", "-")
-
-
 def _status(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
     settings = analyzer.settings()
     sweep = settings.sweep
@@ -1300,8 +1311,8 @@ def _status(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
         "sweep count": str(settings.sweep_count),
         "points": f"{TRACE_POINTS} (the data sheet's; no query reads them)",
         "detector": str(sweep.detector),
-        "trace mode": _name(settings.trace_mode),
-        "average type": _name(settings.average_type),
+        "trace mode": member_name(settings.trace_mode),
+        "average type": member_name(settings.average_type),
         "average count": str(settings.average_count),
         "scale": f"{settings.division_dB:g} dB/div",
         "unit": str(sweep.unit),
@@ -1316,13 +1327,26 @@ def _preamp(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
     analyzer.set_preamplifier(on=cli.ON_OFF[args.state])
 
 
+# mode's choices.
+MODES = {member_name(mode): mode for mode in (AnalyzerMode.SPECTRUM, AnalyzerMode.EMI)}
+
+
+def _mode(analyzer: SiglentAnalyzer, args: argparse.Namespace) -> None:
+    if args.mode is None:
+        print(member_name(analyzer.mode()))
+    else:
+        analyzer.select_mode(mode=MODES[args.mode])
+
+
 # limit-line's choices besides off.
-LIMIT_TYPES = {_name(limit_type): limit_type for limit_type in LimitType}
+LIMIT_TYPES = {member_name(limit_type): limit_type for limit_type in LimitType}
 LIMIT_LINE_OFF = "off"
 # limit-test's choice besides on and off.
 LIMIT_TEST_READ = "read"
 # --average-type's choices.
-AVERAGE_TYPES = {_name(average_type): average_type for average_type in AverageType}
+AVERAGE_TYPES = {
+    member_name(average_type): average_type for average_type in AverageType
+}
 
 
 def _measure(
@@ -1460,8 +1484,8 @@ def _reflection(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
     on would put the generator's output on."""
     if (found := analyzer.measurement()) is not Measurement.REFLECTION:
         raise ValueError(
-            f"the reflection measurement is not on ({_name(found)} is): turn it on"
-            " and calibrate it at the front panel"
+            f"the reflection measurement is not on ({member_name(found)} is): turn"
+            " it on and calibrate it at the front panel"
         )
     analyzer.take_sweep()
     marker = analyzer.read_marker(frequency_hz=args.frequency)
@@ -1474,7 +1498,7 @@ def _reflection(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
 
 def _measurement(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
     if args.state is None:
-        print(_name(analyzer.measurement()))
+        print(member_name(analyzer.measurement()))
     else:
         analyzer.select_measurement(measurement=Measurement.OFF)
 
@@ -1665,6 +1689,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     cli.add_config_argument(parser)
     cli.add_resource_argument(parser, "--resource", section=CONFIG_SECTION)
+    # What opens the analyzer, a verb's own before the parser's.
+    parser.set_defaults(driver=SiglentSSA3000X)
     verbs = parser.add_subparsers(metavar="VERB", required=True)
     common_cli.add_verbs(
         verbs,
@@ -1674,6 +1700,12 @@ def main(argv: list[str] | None = None) -> int:
         preset_help="the settings of the preset type set at the front panel"
         " (SYST:PRES)",
     )
+    verb = verbs.add_parser("mode", help="print the analyzer's mode, or change it")
+    verb.add_argument("mode", nargs="?", choices=MODES)
+    verb.set_defaults(act=_mode)
+    # Those so far are the same in every mode.
+    for any_mode in verbs.choices.values():
+        any_mode.set_defaults(driver=SiglentAnalyzer)
     verb = verbs.add_parser(
         "status",
         help="print the settings read back, the tracking generator's and the"
@@ -1705,11 +1737,10 @@ def main(argv: list[str] | None = None) -> int:
     check: Callable[[argparse.Namespace], None] | None = vars(args).get("check")
     if check is not None:
         check(args)
-    analyzer = SiglentSSA3000X.at(
-        cli.resource(args.resource, args, section=CONFIG_SECTION)
-    )
+    driver: type[SiglentAnalyzer] = args.driver
+    analyzer = driver.at(cli.resource(args.resource, args, section=CONFIG_SECTION))
     # What a core verb refuses of the analyzer before it is opened.
-    check_analyzer: spectrum_analyzer_cli.Check | None = vars(args).get(
+    check_analyzer: Callable[[Any, argparse.Namespace], None] | None = vars(args).get(
         "check_analyzer"
     )
     if check_analyzer is not None:

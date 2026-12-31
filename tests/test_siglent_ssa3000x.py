@@ -123,7 +123,7 @@ def test_open_clears_reads_the_status_register_and_identifies() -> None:
     resource.errors.append("left from before")
     spectrum = SiglentSSA3000X(FakeManager(resource), RESOURCE).open()
     assert resource.clears
-    assert resource.written == ["*ESR?", "*CLS", "*IDN?"]
+    assert resource.written == ["*ESR?", "*CLS", "*IDN?", ":INSTrument?"]
     assert spectrum.errors_at_open == ["command error (*ESR? bit 5)"]
     assert spectrum.model == "SSA3021X Plus"
 
@@ -1194,7 +1194,7 @@ def test_cli_refuses_a_level_the_model_found_has_not_before_setting(
     )
     with pytest.raises(ValueError, match="tracking generator level -30.0 dBm"):
         siglent_ssa3000x.main(["tracking-generator", "on", "--level", "-30"])
-    assert resource.written == ["*ESR?", "*CLS", "*IDN?"]
+    assert resource.written == ["*ESR?", "*CLS", "*IDN?", ":INSTrument?"]
 
 
 def cli(monkeypatch: pytest.MonkeyPatch, *argv: str) -> FakeSSA:
@@ -1403,5 +1403,5 @@ def test_cli_refuses_what_the_model_found_does_not_take_before_setting(
     )
     with pytest.raises(ValueError, match=match):
         siglent_ssa3000x.main(argv)
-    assert resource.written == ["*ESR?", "*CLS", "*IDN?"]
+    assert resource.written == ["*ESR?", "*CLS", "*IDN?", ":INSTrument?"]
     assert resource.closed

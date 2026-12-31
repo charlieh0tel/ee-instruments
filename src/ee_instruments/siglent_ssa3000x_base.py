@@ -4,6 +4,32 @@ errors, the wait, and the settings every mode has under one header.
 `SiglentAnalyzer` is what each mode's driver is built on
 (ee_instruments.siglent_ssa3000x).  Pages are the programming guide's,
 PG0703P_E02B, unless another document is named.
+
+# Modes
+
+The analyzer is in one mode at a time (`:INSTrument`, p. 24), and one header
+is another setting in another mode: `:FREQuency:CENTer` is the sweep's
+center in the spectrum analyzer (p. 26) and the meters' frequency in the EMI
+measurement (p. 166).  So the driver of a mode reads the mode as it opens
+and raises `WrongMode` in any other, before it sends a setting; one of no
+mode (`SiglentAnalyzer` itself) opens in any.  The mode is not read again:
+one changed at the front panel while the driver is open is not noticed.
+
+`select_mode()` is the only call that changes the mode, and `mode` the only
+verb.  It sends nothing if the analyzer is in the mode already; otherwise
+it waits, then reads the mode back until it is the one asked for, as all
+after it depends on it.  What a change does to the settings of the mode
+left the guide does not say.
+
+The guide's modes are `SA`, `MA`, `DTF` and `VNA` (p. 24).  **`EMI` is not
+among them**: the user manual has that mode only under the front panel's
+Mode key (UG0703P_E02E, 7.1, p. 115), and the keyword is taken from the
+option's name (p. 21).  It is the one thing sent that the guide does not
+give.  An answer that is none of the five raises ValueError with the
+answer.
+
+A mode that is an option (`MODE_OPTIONS`) is refused with `NoOption` unless
+`:SYSTem:OPTions?` (p. 21) lists it.
 """
 
 import logging
@@ -13,7 +39,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import pairwise
-from typing import Self, TypeVar
+from typing import ClassVar, Self, TypeVar
 
 from ee_instruments.idn import parse_idn
 from ee_instruments.scpi import (
@@ -171,6 +197,23 @@ class LimitResult(StrEnum):
     FAIL = "FAIL"
 
 
+class AnalyzerMode(StrEnum):
+    """What the analyzer works as, as SCPI names it (guide, p. 24)."""
+
+    SPECTRUM = "SA"
+    MODULATION = "MA"
+    DISTANCE_TO_FAULT = "DTF"
+    NETWORK = "VNA"
+    # Not in the guide: the name of the option.
+    EMI = "EMI"
+
+
+# What `:SYSTem:OPTions?` lists for each mode that is an option, and the
+# option's name (data sheet, p. 18).
+MODE_OPTIONS = {
+    AnalyzerMode.EMI: ("EMI", "EMI Measurement Mode, SSA3000XP-EMI"),
+}
+
 # Each amplitude unit the analyzer names.
 AMPLITUDE_UNITS = {
     PowerUnit.DBM: AmplitudeUnit.DBM,
@@ -201,6 +244,9 @@ TRACE_FORMAT_ASCII = ":FORMat ASCii"
 MAX_LIMIT_POINTS = 100
 # 4.8, p. 65.
 LIMIT_TEST_RESULT = ":CALCulate:LLINe:FAIL?"
+# 3.2, p. 21, and 3.5, p. 24.
+OPTIONS = ":SYSTem:OPTions?"
+MODE = Parameter(header=":INSTrument", codec=keyword(AnalyzerMode))
 # 3.1, p. 14.
 EVENT_STATUS = "*ESR?"
 OPERATION_COMPLETE = "*OPC?"
@@ -263,8 +309,24 @@ def parse_points(answer: str, *, count: int) -> tuple[float, ...]:
     return points
 
 
+class NoOption(RuntimeError):
+    """The analyzer does not list the option a mode needs."""
+
+
+class WrongMode(RuntimeError):
+    """The analyzer is in another mode than the driver's."""
+
+
+def member_name(member: StrEnum) -> str:
+    """An enumeration's member as the command line names it."""
+    return member.name.lower().replace("_", "-")
+
+
 class SiglentAnalyzer(PresetInstrument):
     """An SSA3000X Plus, whatever its mode."""
+
+    # The mode the driver is for, which open() checks; None for any.
+    MODE: ClassVar[AnalyzerMode | None] = None
 
     # The widest model's, until open() finds which model it is.
     FREQUENCY_RANGE_HZ = MODELS[WIDEST_MODEL].frequency_range_hz
@@ -284,7 +346,8 @@ class SiglentAnalyzer(PresetInstrument):
 
     def open(self) -> Self:
         """As ScpiInstrument's, then the limits of the model `*IDN?` names;
-        a model not in MODELS is logged and keeps the widest's."""
+        a model not in MODELS is logged and keeps the widest's.  Raises
+        NoOption and WrongMode for a driver of one mode."""
         super().open()
         with self._closed_on_failure():
             self.model = parse_idn(self.identity()).model
@@ -299,7 +362,50 @@ class SiglentAnalyzer(PresetInstrument):
                 )
             else:
                 self._limit(limits)
+            if self.MODE is not None:
+                self.check_option(self.MODE)
+                self._check_mode(self.MODE)
         return self
+
+    def options(self) -> tuple[str, ...]:
+        """The options the analyzer lists."""
+        return tuple(name for name in self.query(OPTIONS).split(SEPARATOR) if name)
+
+    def check_option(self, mode: AnalyzerMode) -> None:
+        """Raises NoOption unless the option a mode needs is listed."""
+        if mode not in MODE_OPTIONS:
+            return
+        code, name = MODE_OPTIONS[mode]
+        if code not in (listed := self.options()):
+            raise NoOption(
+                f"{self.resource_name}: the {member_name(mode)} mode needs the option"
+                f" {code} ({name}): {OPTIONS} lists {', '.join(listed) or 'none'}"
+            )
+
+    def mode(self) -> AnalyzerMode:
+        """Raises ValueError for an answer that is none of AnalyzerMode."""
+        return self.get(MODE)
+
+    def _check_mode(self, mode: AnalyzerMode) -> None:
+        if (found := self.mode()) is not mode:
+            raise WrongMode(
+                f"{self.resource_name}: the analyzer is in the {member_name(found)}"
+                f" mode, not {member_name(mode)}: change it with the verb"
+                f" `mode {member_name(mode)}`, select_mode() or the front panel"
+            )
+
+    def select_mode(self, *, mode: AnalyzerMode) -> None:
+        """Put the analyzer in a mode, if it is not in it, and read it back
+        until it is, TIMEOUT_S at most.  Raises NoOption, and
+        SettingsMismatch if it stays in another."""
+        self.check_option(mode)
+        if self.mode() is mode:
+            return
+        self.set(MODE.command(mode))
+        deadline = time.monotonic() + self.TIMEOUT_S
+        while self.mode() is not mode and time.monotonic() < deadline:
+            time.sleep(POLL_S)
+        self.expect(MODE, mode)
 
     def _limit(self, limits: Limits) -> None:
         self.FREQUENCY_RANGE_HZ = limits.frequency_range_hz

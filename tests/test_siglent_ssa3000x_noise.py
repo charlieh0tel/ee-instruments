@@ -158,7 +158,7 @@ def test_measure_danl_refused_sets_nothing(
     resource = FakeNoiseSSA(lambda frequency_hz: -130.0)
     with pytest.raises(ValueError, match=message):
         cli(monkeypatch, resource, "measure-danl", str(path), *options)
-    assert set(resource.written) == {"*ESR?", "*CLS", "*IDN?"}
+    assert set(resource.written) == {"*ESR?", "*CLS", "*IDN?", ":INSTrument?"}
     assert not path.exists()
 
 
@@ -170,7 +170,7 @@ def test_measure_danl_refuses_a_model_of_unknown_noise(
     )
     with pytest.raises(ValueError, match="no noise known"):
         cli(monkeypatch, resource, "measure-danl", str(tmp_path / "danl.json"))
-    assert set(resource.written) == {"*ESR?", "*CLS", "*IDN?"}
+    assert set(resource.written) == {"*ESR?", "*CLS", "*IDN?", ":INSTrument?"}
 
 
 def test_measure_phase_noise_reads_the_sidebands(
