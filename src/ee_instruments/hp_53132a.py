@@ -26,6 +26,11 @@ at 50 % on both events, a rise or fall time at 10 and 90 %; both events are
 then of channel 1's signal (4-80, 4-81), so levels of one's own take
 `--level-1` and `--level-2`.
 
+READ? answers the function selected, but for a frequency and a period: from
+either's measurement it answers whichever of the two a query named last
+(seen; each derives from the other, table 2-2's note), so `read_query()`
+names it.
+
 It powers up measuring continuously, when READ? is an error (4-46, 4-47):
 `select()` turns that off.
 
@@ -90,6 +95,10 @@ def _noise_rejection_codec(inverted: bool) -> Codec[bool]:
     return Codec(format_, parse)
 
 
+# The functions derived from one another's measurement.
+DERIVED = (Function.FREQUENCY, Function.PERIOD)
+
+
 class HP53132A(TimeIntervalCounter):
     MODEL = "53132A"
     FUNCTIONS = {
@@ -124,6 +133,10 @@ class HP53132A(TimeIntervalCounter):
         """An abort of continuous measuring starts the next measurement
         (4-4), so another follows once that is off."""
         return ["ABOR", CONTINUOUS.command(False), "ABOR"]
+
+    def read_query(self) -> str:
+        function = self.function().split(" ")[0]
+        return f"READ:{function}?" if function in DERIVED else "READ?"
 
     def continuous(self) -> bool:
         return self.get(CONTINUOUS)
