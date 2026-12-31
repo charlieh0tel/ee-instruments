@@ -32,6 +32,7 @@ import argparse
 import logging
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
 from typing import Any, ClassVar, Generic, TypeVar
@@ -50,7 +51,7 @@ from ee_instruments.scpi import (
     keyword,
     on_off,
 )
-from ee_instruments.units import MS_PER_S, SI_EPILOG, arguments
+from ee_instruments.units import MS_PER_S, SI_EPILOG, arguments, si_number
 
 logger = logging.getLogger(__name__)
 
@@ -124,15 +125,54 @@ class Channel:
     noise_rejection: bool = False
 
     def __post_init__(self) -> None:
-        if self.impedance_ohm not in IMPEDANCES_OHM:
+        self.change()
+
+    def change(self) -> "ChannelChange":
+        """Every setting given, the level the one set."""
+        return ChannelChange(
+            level_v=self.level_v,
+            auto_level=False,
+            slope=self.slope,
+            coupling=self.coupling,
+            impedance_ohm=self.impedance_ohm,
+            attenuation=self.attenuation,
+            low_pass=self.low_pass,
+            noise_rejection=self.noise_rejection,
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ChannelChange:
+    """The settings of one input to change, in Channel's terms, each None
+    to leave it as the counter has it; `auto_level` has the counter pick the
+    level itself, which a level given turns off.  Raises ValueError for an
+    impedance neither model takes, a level beyond the attenuation given (or
+    the most there is), or a level with `auto_level` on."""
+
+    level_v: float | None = None
+    auto_level: bool | None = None
+    slope: Slope | None = None
+    coupling: Coupling | None = None
+    impedance_ohm: float | None = None
+    attenuation: Attenuation | None = None
+    low_pass: bool | None = None
+    noise_rejection: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.impedance_ohm is not None and self.impedance_ohm not in IMPEDANCES_OHM:
             raise ValueError(
                 f"impedance {self.impedance_ohm:g} ohm: not one of"
                 f" {', '.join(f'{z:g}' for z in IMPEDANCES_OHM)}"
             )
-        if abs(self.level_v) > (limit := MAX_LEVEL_V * self.attenuation):
+        if self.level_v is None:
+            return
+        if self.auto_level:
+            raise ValueError(f"level {self.level_v} V: not with auto level on")
+        attenuation = max(Attenuation) if self.attenuation is None else self.attenuation
+        if abs(self.level_v) > (limit := MAX_LEVEL_V * attenuation):
             raise ValueError(
                 f"level {self.level_v} V: beyond +/-{limit} V"
-                f" at x{self.attenuation} attenuation"
+                f" at x{attenuation} attenuation"
             )
 
 
@@ -259,6 +299,48 @@ def _low_pass(c: int) -> Parameter[bool]:
     return input_parameter(c, "FILT", BOOL)
 
 
+# An input's options' values -> its settings.
+SLOPE_CHOICES = cli.choices(Slope)
+COUPLING_CHOICES = cli.choices(Coupling)
+ATTENUATION_CHOICES = {str(int(member)): member for member in Attenuation}
+
+
+def add_channel_options(
+    verb: argparse.ArgumentParser, suffix: str, *, name: str
+) -> None:
+    """The options of the input called `name`, `--level-SUFFIX` and so on,
+    each None when left out, which `channel_settings()` reads."""
+    verb.add_argument(
+        f"--level-{suffix}", type=si_number, metavar="V", help=f"{name}'s trigger level"
+    )
+    verb.add_argument(f"--slope-{suffix}", choices=list(SLOPE_CHOICES))
+    verb.add_argument(f"--coupling-{suffix}", choices=list(COUPLING_CHOICES))
+    verb.add_argument(
+        f"--impedance-{suffix}", type=si_number, metavar="OHM", help="50 or 1M"
+    )
+    verb.add_argument(f"--attenuation-{suffix}", choices=list(ATTENUATION_CHOICES))
+
+
+def channel_settings(args: argparse.Namespace, suffix: str) -> dict[str, Any]:
+    """The settings `add_channel_options()`'s options give, by Channel's
+    fields; one left out is not there."""
+    options: dict[str, Mapping[str, Any] | None] = {
+        "level_v": None,
+        "slope": SLOPE_CHOICES,
+        "coupling": COUPLING_CHOICES,
+        "impedance_ohm": None,
+        "attenuation": ATTENUATION_CHOICES,
+    }
+    settings = {}
+    for field, choices in options.items():
+        # The option has no unit in its name.
+        name = field.removesuffix("_v").removesuffix("_ohm")
+        value = getattr(args, f"{name}_{suffix}")
+        if value is not None:
+            settings[field] = value if choices is None else choices[value]
+    return settings
+
+
 class NoExternalReference(ScpiError):
     """The counter found no valid signal at its external reference input."""
 
@@ -332,19 +414,35 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         return []
 
     def channel_commands(self, c: int, channel: Channel) -> list[str]:
-        """Every setting of input `c`: the level last, once nothing else
-        that bounds it can change."""
-        return [
-            _impedance(c).command(channel.impedance_ohm),
-            _coupling(c).command(channel.coupling),
-            *self.input_commands(c),
-            self.attenuation_parameter(c).command(channel.attenuation),
-            _low_pass(c).command(channel.low_pass),
-            self.noise_rejection_parameter(c).command(channel.noise_rejection),
-            self._auto_level(c).command(False),
-            self._slope(c).command(channel.slope),
-            self._level(c).command(round(channel.level_v, LEVEL_DECIMALS)),
-        ]
+        """Every setting of input `c`."""
+        return self.change_commands(c, channel.change())
+
+    def change_commands(self, c: int, change: ChannelChange) -> list[str]:
+        """The settings of input `c` that `change` gives: the level last,
+        once nothing else that bounds it can change."""
+        commands = []
+        if change.impedance_ohm is not None:
+            commands.append(_impedance(c).command(change.impedance_ohm))
+        if change.coupling is not None:
+            commands.append(_coupling(c).command(change.coupling))
+        if change.attenuation is not None:
+            commands += self.input_commands(c)
+            attenuation = self.attenuation_parameter(c)
+            commands.append(attenuation.command(change.attenuation))
+        if change.low_pass is not None:
+            commands.append(_low_pass(c).command(change.low_pass))
+        if change.noise_rejection is not None:
+            noise_rejection = self.noise_rejection_parameter(c)
+            commands.append(noise_rejection.command(change.noise_rejection))
+        auto_level = False if change.level_v is not None else change.auto_level
+        if auto_level is not None:
+            commands.append(self._auto_level(c).command(auto_level))
+        if change.slope is not None:
+            commands.append(self._slope(c).command(change.slope))
+        if change.level_v is not None:
+            level_v = round(change.level_v, LEVEL_DECIMALS)
+            commands.append(self._level(c).command(level_v))
+        return commands
 
     @abstractmethod
     def trigger_commands(self, arm: Arm) -> list[str]:
@@ -510,9 +608,13 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         is built or answer parsed."""
 
     def read_ti(self, *, timeout_s: float | None = None) -> float | None:
-        """One time interval in seconds, by READ?; None for no measurement
-        in time.  `timeout_s` is the resource's for it, None as it is
-        (TIMEOUT_S, or the one configure() set).
+        """One time interval in seconds, as `reading()`."""
+        return self.reading(timeout_s=timeout_s)
+
+    def reading(self, *, timeout_s: float | None = None) -> float | None:
+        """One reading, in the function's units, by READ?; None for no
+        measurement in time.  `timeout_s` is the resource's for it, None as
+        it is (TIMEOUT_S, or the one configure() set).
 
         It does not check for a lost external reference."""
         started = time.monotonic()

@@ -110,9 +110,12 @@ from ee_instruments.scpi import MessageInstrument
 from ee_instruments.tic import (
     FIFTY_OHM,
     HIGH_IMPEDANCE_OHM,
+    SLOPE_CHOICES,
     Attenuation,
     Coupling,
     Slope,
+    add_channel_options,
+    channel_settings,
 )
 from ee_instruments.units import SI_EPILOG, arguments, si_number
 
@@ -838,9 +841,6 @@ class HP5334B(HP5334A):
 MODELS: dict[str, type[HP5334A]] = {cls.MODEL: cls for cls in (HP5334A, HP5334B)}
 
 
-SLOPE_CHOICES = cli.choices(Slope)
-COUPLING_CHOICES = cli.choices(Coupling)
-ATTENUATION_CHOICES = {str(int(member)): member for member in Attenuation}
 # The functions whose signal is not at input A or B: the command sends no
 # input settings with them.
 OTHER_INPUT = frozenset({Function.FREQUENCY_C, Function.VOLTAGE})
@@ -859,16 +859,6 @@ def _restart(counter: HP5334A, args: argparse.Namespace) -> None:
     counter.restart()
 
 
-def _channel(args: argparse.Namespace, letter: str) -> Channel:
-    return Channel(
-        level_v=getattr(args, f"level_{letter}"),
-        slope=SLOPE_CHOICES[getattr(args, f"slope_{letter}")],
-        coupling=COUPLING_CHOICES[getattr(args, f"coupling_{letter}")],
-        impedance_ohm=getattr(args, f"impedance_{letter}"),
-        attenuation=ATTENUATION_CHOICES[getattr(args, f"attenuation_{letter}")],
-    )
-
-
 def _arm(name: str | None) -> Slope | None:
     return None if name is None else SLOPE_CHOICES[name]
 
@@ -877,8 +867,8 @@ def _configure(counter: HP5334A, args: argparse.Namespace) -> None:
     inputs = None
     if args.function not in OTHER_INPUT:
         inputs = Inputs(
-            a=_channel(args, "a"),
-            b=_channel(args, "b"),
+            a=Channel(**channel_settings(args, "a")),
+            b=Channel(**channel_settings(args, "b")),
             auto_trigger=args.auto_trigger,
             common=args.common,
             low_pass_a=args.filter,
@@ -933,6 +923,7 @@ def _add_configure(
     verb = verbs.add_parser(
         "configure",
         help="select a function and set the inputs, the gate and the arming",
+        epilog="An input option left out is 0 V, positive, dc, 1M, x1. " + SI_EPILOG,
     )
     verb.add_argument("function", type=Function, choices=list(Function))
     verb.add_argument(
@@ -948,29 +939,7 @@ def _add_configure(
     )
     for letter in "ab":
         name = f"input {letter.upper()}"
-        verb.add_argument(
-            f"--level-{letter}",
-            type=si_number,
-            default=0.0,
-            metavar="V",
-            help=f"{name}'s trigger level (default 0)",
-        )
-        verb.add_argument(
-            f"--slope-{letter}", choices=list(SLOPE_CHOICES), default="positive"
-        )
-        verb.add_argument(
-            f"--coupling-{letter}", choices=list(COUPLING_CHOICES), default="dc"
-        )
-        verb.add_argument(
-            f"--impedance-{letter}",
-            type=si_number,
-            default=HIGH_IMPEDANCE_OHM,
-            metavar="OHM",
-            help="50 or 1M (default 1M)",
-        )
-        verb.add_argument(
-            f"--attenuation-{letter}", choices=list(ATTENUATION_CHOICES), default="1"
-        )
+        add_channel_options(verb, letter, name=name)
     verb.add_argument(
         "--gate-time", type=si_number, metavar="S", help="default: as it is"
     )
