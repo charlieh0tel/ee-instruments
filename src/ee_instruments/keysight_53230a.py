@@ -113,7 +113,7 @@ class Keysight53230A(TimeIntervalCounter, PresetInstrument):
     def function_commands(self, measurement: Measurement) -> list[str]:
         return ["CONF:TINT (@1),(@2)", COUNTER_TIMEOUT_S.command(measurement.timeout_s)]
 
-    def one_reading_commands(self) -> list[str]:
+    def prepare_commands(self) -> list[str]:
         return ["ABOR", SAMPLE_COUNT.command(1), TRIGGER_COUNT.command(1)]
 
     def timeout_s(self) -> float:

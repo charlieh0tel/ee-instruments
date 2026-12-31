@@ -424,8 +424,9 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
         """The measurement function, first: setting it may reset the inputs."""
 
     @abstractmethod
-    def one_reading_commands(self) -> list[str]:
-        """What stops the counter, and makes READ? take one reading."""
+    def prepare_commands(self) -> list[str]:
+        """What stops the counter, makes READ? take one reading, and undoes
+        what a function selected before left in the inputs."""
 
     def _gate_time(self, node: str) -> Parameter[float]:
         return Parameter(header=self.GATE_TIME.format(node=node), codec=FLOAT)
@@ -476,7 +477,7 @@ class TimeIntervalCounter(ScpiInstrument, ABC):
             function, channels=channels, gate_time_s=gate_time_s
         )
         self._check_model()
-        self.set(*self.one_reading_commands(), *commands)
+        self.set(*self.prepare_commands(), *commands)
 
     def gate_time_s(self) -> float | None:
         """The gate time of the function selected, None if it has none;

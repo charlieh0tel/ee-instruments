@@ -24,7 +24,8 @@ to 4-91 of the programming guide, the gate times on 4-87 (frequency, ratio,
 period) and 4-106 (totalize).  A width or the duty cycle turns auto level on
 at 50 % on both events, a rise or fall time at 10 and 90 %; both events are
 then of channel 1's signal (4-80, 4-81), so levels of one's own take
-`--level-1` and `--level-2`.
+`--level-1` and `--level-2`.  The counter keeps the 10 and 90 % for the
+functions after, so `select()` first sets both events back to 50 %.
 
 READ? answers the function selected, but for a frequency and a period: from
 either's measurement it answers whichever of the two a query named last
@@ -45,8 +46,9 @@ The command, `hp_53132a`, is `tic.command()`'s; `--help` lists its verbs.
 import sys
 
 from ee_instruments import cli
-from ee_instruments.scpi import BOOL, Codec, Parameter, keyword
+from ee_instruments.scpi import BOOL, INT, Codec, Parameter, keyword
 from ee_instruments.tic import (
+    CHANNELS,
     Arm,
     ArmSource,
     Attenuation,
@@ -95,6 +97,15 @@ def _noise_rejection_codec(inverted: bool) -> Codec[bool]:
     return Codec(format_, parse)
 
 
+# Where auto level triggers by default, of the signal's peak to peak.
+MIDPOINT_PCT = 50
+
+
+def _auto_level_pct(c: int) -> Parameter[int]:
+    """Where auto level triggers on input `c` (4-83)."""
+    return Parameter(header=f"EVEN{c}:LEV:REL", codec=INT)
+
+
 # The functions derived from one another's measurement.
 DERIVED = (Function.FREQUENCY, Function.PERIOD)
 
@@ -129,10 +140,15 @@ class HP53132A(TimeIntervalCounter):
             CONTINUOUS.command(False),
         ]
 
-    def one_reading_commands(self) -> list[str]:
+    def prepare_commands(self) -> list[str]:
         """An abort of continuous measuring starts the next measurement
         (4-4), so another follows once that is off."""
-        return ["ABOR", CONTINUOUS.command(False), "ABOR"]
+        return [
+            "ABOR",
+            CONTINUOUS.command(False),
+            "ABOR",
+            *(_auto_level_pct(c).command(MIDPOINT_PCT) for c in CHANNELS),
+        ]
 
     def read_query(self) -> str:
         function = self.function().split(" ")[0]
