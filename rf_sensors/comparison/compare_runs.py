@@ -21,10 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeAlias
 
-from ee_instruments.cal_rf_sensor import NEAR_MINIMUM_DB
 from ee_instruments.checkout import CAL_BACKUPS
 from ee_instruments.correction_table import SavedTable
-from ee_instruments.rf_sensor import load_sensor
+from ee_instruments.rf_sensor import is_near_minimum, load_sensor
 
 HERE = Path(__file__).parent
 RUNS = HERE.parent / "runs"
@@ -86,7 +85,7 @@ class Sensor:
     label: dict[float, float]
 
     def is_near_minimum(self, level_dBm: float) -> bool:
-        return level_dBm <= self.min_dBm + NEAR_MINIMUM_DB
+        return is_near_minimum(level_dBm, min_dBm=self.min_dBm)
 
     def lowest_dBm(self) -> float:
         return min(level for level, _ in self.errors[SMB_E4418B])

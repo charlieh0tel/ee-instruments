@@ -18,7 +18,6 @@ from fake_signal_generator import FakeGenerator
 from ee_instruments import cal_rf_sensor, csv_comments, hp_436a
 from ee_instruments.cal_rf_sensor import (
     COLUMNS,
-    NEAR_MINIMUM_DB,
     Asked,
     Point,
     Step,
@@ -47,7 +46,13 @@ from ee_instruments.hp_436a import (
 from ee_instruments.hp_33120a import HP33120A
 from ee_instruments.keysight_33500b import Keysight33500B
 from ee_instruments.power_meter import NoReading
-from ee_instruments.rf_sensor import CalPoint, SensorInfo, load_sensor, toml_text
+from ee_instruments.rf_sensor import (
+    NEAR_MINIMUM_DB,
+    CalPoint,
+    SensorInfo,
+    load_sensor,
+    toml_text,
+)
 from ee_instruments.rs_smb100a import RhodeSchwarzSMB100A
 
 SENSORS = Path(__file__).parent.parent / "rf_sensors" / "sensors"

@@ -23,6 +23,11 @@ REFERENCE_TOLERANCE_DB = 0.05
 # An 11708A's attenuation is 30 +/- 0.05 dB at 50 MHz, whichever sensor it
 # came with (8480 Series Operating and Service Manual, table 1-2).
 PAD_TOLERANCE_DB = 0.05
+# At a level this much or less above a sensor's minimum the meter's zero has
+# to be fresh.  Zeroed once, an 8481H at -5 dBm, 5 dB above its minimum,
+# drifted by about 0.2 dB against 0 dBm over 18 points
+# (docs/testing/hp_e4418b.md).
+NEAR_MINIMUM_DB = 10.0
 # How sure a factory value is: legible on the label; partly legible
 # (cf_legible holds the digits read); or estimated.
 CONFIDENCES = ("read", "partial", "inferred")
@@ -153,6 +158,12 @@ def load_sensor(path: Path) -> SensorInfo:
         )
     except KeyError as error:
         raise ValueError(f"{path}: missing {error}") from error
+
+
+def is_near_minimum(level_dBm: float, *, min_dBm: float) -> bool:
+    """Whether a level is NEAR_MINIMUM_DB or less above a sensor's minimum,
+    or below it."""
+    return level_dBm <= min_dBm + NEAR_MINIMUM_DB
 
 
 def corrected_dBm(measured_dBm: float, cf_percent: float) -> float:

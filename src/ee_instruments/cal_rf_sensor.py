@@ -28,7 +28,7 @@ frequency is set first, at the lower level, so that the generator is never
 set above the level specified at the frequency it is at.
 
 The meter is zeroed, with the output off, before each level, and at a level
-`NEAR_MINIMUM_DB` or less above the sensor's minimum before each point.
+`rf_sensor.NEAR_MINIMUM_DB` or less above the sensor's minimum before each point.
 `zeros`, written to the .toml at the end, is how many zeros came before a
 point at each of `levels_dBm`.
 
@@ -83,6 +83,7 @@ from ee_instruments.rf_sensor import (
     check_power,
     corrected_dBm,
     expected_reference_dBm,
+    is_near_minimum,
     load_sensor,
     reference_tolerance_dB,
     reference_warning,
@@ -91,11 +92,6 @@ from ee_instruments.rf_sensor import (
 from ee_instruments.signal_generator import CwSource
 from ee_instruments.units import HZ_PER_MHZ, SI_EPILOG, arguments, numbers, si_numbers
 
-# At a level this much or less above the sensor's minimum the meter is zeroed
-# before each point.  Zeroed once, an 8481H at -5 dBm, 5 dB above its minimum,
-# drifted by about 0.2 dB against 0 dBm over the level's 18 points
-# (docs/testing/hp_e4418b.md).
-NEAR_MINIMUM_DB = 10.0
 # The --siggen of a generator set by hand.
 MANUAL = "manual"
 # What a generator set by hand may be named: a part of a file's name, whose
@@ -408,10 +404,11 @@ def _measure_steps(
     point, at a level near the sensor's minimum after a zero of its own.
     `keep` takes each reading's row as it is made, and `zeros` counts the
     zeros by the level of the point after each."""
-    near_dBm = sensor_info.min_dBm + NEAR_MINIMUM_DB
     for step in steps:
         for point in step:
-            if point is step[0] or point.level_dBm <= near_dBm:
+            if point is step[0] or is_near_minimum(
+                point.level_dBm, min_dBm=sensor_info.min_dBm
+            ):
                 source.output_off()
                 print("zeroing....")
                 pm.zero_meter()
