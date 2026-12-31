@@ -20,15 +20,17 @@ Testing.
   guide's examples send STANA after CLASS11C for the load (P 135), which
   an 8753A's sequence does not, so a kit's is refused (`GUIDED_KITS` is
   empty) until it is known.
-- `read_memory()` reads the EEPROM (F): 8192 bytes, byte n the low byte of
-  the word at 0x500000 + 2n; bytes 3 to 12 are the serial number.  PEEL
+- `read_memory()` reads the EEPROM, the program ROM and the CMOS RAM (F).
+  The EEPROM is 8192 bytes, byte n the low byte of the word at
+  0x500000 + 2n; bytes 3 to 12 are the serial number.  PEEL
   moves an address in no memory to the nearest one, with no error (F), so
   only `MEMORIES` are read.  Revisions other than 5.48 and 6.14 may
   have it elsewhere: `dump-eeprom` first compares the serial number there with
   OUTPSERN's, and reads no more if they differ.
 
 As a command, `hp_8753d VERB`: the verbs of `hp_8753.run_command()`, with
-the options and the serial number in `status`, and `dump-eeprom`.
+the options and the serial number in `status`, and `dump-eeprom`,
+`dump-rom` and `dump-ram`.
 
 # Testing
 
@@ -68,6 +70,11 @@ _OPTION = re.compile(r"[0-9][0-9A-Z][0-9]")
 
 # The EEPROM (F).
 EEPROM = Memory(name="EEPROM", addresses=range(0x500000, 0x504000, 2), word_bytes=1)
+# The program ROM, four EPROMs (F): 1 MB, all of it read on 5.48 too.
+ROM = Memory(name="ROM", addresses=range(0, 0x100000, 2), word_bytes=2)
+# The battery-backed CMOS RAM (F): 512 KB; 2 MB if EEPROM byte 0xDD is not 0,
+# of which this is the first quarter.
+CMOS_RAM = Memory(name="CMOS RAM", addresses=range(0x200000, 0x280000, 2), word_bytes=2)
 # The bytes of the EEPROM that are the serial number, ASCII (F).
 EEPROM_SERIAL = range(3, 13)
 
@@ -102,7 +109,7 @@ class HP8753D(HP8753):
         CalKit.USER: "CALKUSED",
     }
     GUIDED_KITS = ()
-    MEMORIES = (EEPROM,)
+    MEMORIES = (EEPROM, ROM, CMOS_RAM)
 
     def open(self) -> Self:
         """As HP8753's.  Raises ValueError for an analyzer of another
@@ -165,6 +172,21 @@ def _dump_eeprom(vna: HP8753D, args: argparse.Namespace) -> None:
     print(f"serial number: {serial}")
 
 
+def _dump_rom(vna: HP8753D, args: argparse.Namespace) -> None:
+    dump_memory(vna, args.file, ROM, resume=True)
+
+
+def _dump_ram(vna: HP8753D, args: argparse.Namespace) -> None:
+    """The CMOS RAM, the sweep held from the first word to the last and then
+    left as it was."""
+    sweeping = vna.continuous()
+    vna.set_continuous(False)
+    try:
+        dump_memory(vna, args.file, CMOS_RAM, resume=True)
+    finally:
+        vna.set_continuous(sweeping)
+
+
 def _add_verbs(
     verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
 ) -> None:
@@ -176,6 +198,20 @@ def _add_verbs(
     )
     verb.add_argument("file", type=Path)
     verb.set_defaults(act=_dump_eeprom)
+    verb = verbs.add_parser(
+        "dump-rom",
+        help="write the program ROM, 1 MiB, read a word at a time: over 4 hours; a"
+        " file that is there is resumed",
+    )
+    verb.add_argument("file", type=Path)
+    verb.set_defaults(act=_dump_rom)
+    verb = verbs.add_parser(
+        "dump-ram",
+        help="write the CMOS RAM, 512 KiB, read a word at a time, the sweep"
+        " held: over 2 hours; a file that is there is resumed",
+    )
+    verb.add_argument("file", type=Path)
+    verb.set_defaults(act=_dump_ram)
 
 
 def main(argv: list[str] | None = None) -> int:

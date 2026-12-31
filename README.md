@@ -1198,7 +1198,10 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   - `cal` makes a response calibration only: calibrate from the front panel,
     then `cal-save`
   - `dump-eeprom` reads nothing but the serial number if that is not the
-    analyzer's; no `dump-ram`
+    analyzer's
+  - `dump-rom` writes the program ROM, 1 MiB, in over 4 hours, and
+    `dump-ram` the CMOS RAM, 512 KiB, in over 2; each resumes a file that
+    is there
 
 ### Transistors
 

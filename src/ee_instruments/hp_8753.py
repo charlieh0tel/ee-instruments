@@ -2724,8 +2724,11 @@ def _restore_state(vna: HP8753, args: argparse.Namespace) -> None:
     print(f"learn string of {len(block)} bytes restored from {args.file}")
 
 
-def dump_memory(vna: HP8753, file: Path, memory: Memory) -> bytes:
-    """Write a memory to a file, refused if it is there (memory_dump.dump())."""
+def dump_memory(
+    vna: HP8753, file: Path, memory: Memory, *, resume: bool = False
+) -> bytes:
+    """Write a memory to a file, refused if it is there or, with `resume`,
+    taken for the start of the dump (memory_dump.dump())."""
     return memory_dump.dump(
         file,
         lambda words: vna.read_memory(memory, words=words),
@@ -2734,6 +2737,7 @@ def dump_memory(vna: HP8753, file: Path, memory: Memory) -> bytes:
         chunk=DUMP_CHUNK_WORDS,
         unit="word",
         unit_bytes=memory.word_bytes,
+        resume=resume,
     )
 
 

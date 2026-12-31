@@ -119,7 +119,7 @@ hardware)
 
 ## hp_8753d: the HP 8753D
 
-`hp_8753d` is written, not tried; the analyzer is not on the bench yet. P is
+What has been tried is in docs/testing/hp_8753d.md. P is
 the Programmer's Guide (08753-90256), U the User's Guide (08753-90257), S
 the Service Guide of Option 011 (08753-90406), by PDF page; F is 8753D V6.14
 firmware analysis. P lists every mnemonic hp_8753a sends but `PEEK` and
@@ -127,45 +127,35 @@ firmware analysis. P lists every mnemonic hp_8753a sends but `PEEK` and
 
 The analyzer to be tried is firmware 5.48, to be upgraded to 6.14
 (08753-90393), with Option 010, Option 002 to be added; there is none with
-Option 006. Before the upgrade: the EEPROM backup to disk, `dump-eeprom`,
-and what is asked under "To find out there"; after it, the same again. P is
+Option 006. P is
 of July 1997 and may list commands 5.48 has not.
 
 Each a PR:
 
 1. The serial number, by `OUTPSERN` where the firmware has it, checked by
    `cal-restore`: `IDN?` answers 0 for it.
-2. `dump-ram`: the CMOS RAM is at 0x200000, 512 KB, or 2 MB if EEPROM byte
-   0xDD is not 0 (F): 8 or 32 hours at the 8753A's 0.11 s a word.  So a
-   range of it, not the whole, unless a faster read is found.  What changes
-   as the firmware runs is not known; the sweep is held, as on the 8753A.
-3. `cal`, now a response calibration only: the load takes STANA after its
+2. `cal`, now a response calibration only: the load takes STANA after its
    class (P 135), which an 8753A's sequence does not send.  A calibration
    sequence is valid for one kit (P 44), so only for kits whose classes are
    known.
-4. Learn strings: the model and firmware revision kept beside a state
+3. Learn strings: the model and firmware revision kept beside a state
    saved, and `restore-state` of another's refused unless `SELL` (P 73)
    selects that revision.
-5. Harmonics, second and third, with Option 002 (`HARMSEC`, `HARMTHIR`,
+4. Harmonics, second and third, with Option 002 (`HARMSEC`, `HARMTHIR`,
    `HARMOFF`, P 30); without it, refused by name.
-6. Then, as wanted: registers 1 to 31 (`SAVEREG`, P 66), port power and
+5. Then, as wanted: registers 1 to 31 (`SAVEREG`, P 66), port power and
    ranges (P 62), interpolated correction (`CORI`, P 50), the fast
    transfers (`OUTPDATF`, P 75), TRL.
 
-At the analyzer, first:
+At the analyzer: the EEPROM backup to disk (S 102), before the upgrade;
+`touchstone`, uncorrected; after the upgrade, `dump-eeprom`, `dump-rom` and
+`dump-ram` again.
 
-- its options, serial number and firmware revision, from the display at
-  power on;
-- its HP-IB address, not the 8753A's: both are 16 when shipped;
-- the EEPROM backup to disk (S 102), before anything else;
-- `dump-eeprom`, some 15 minutes, twice;
-- `identify`, `errors`, `status`, then `trace` and `touchstone`, uncorrected.
-
-To find out there: from which revision `OUTPOPTS` is answered; `TESS?`
-with Option 011, which is 1 on a standard analyzer (P 111); which kits
-5.48 has; whether
-error 11 is still the only caution that is no refusal; whether an unknown
-mnemonic queues an error; the classes of each built-in kit.
+To find out there: from which revision `OUTPOPTS` is answered (5.48 has it
+not); `TESS?`, which is 1 on a standard analyzer (P 111); which kits 5.48
+has; whether error 11 is still the only caution that is no refusal; the
+classes of each built-in kit; where 5.48 keeps the correction constants of
+service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
 
 ## Bench
 
