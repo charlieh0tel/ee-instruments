@@ -54,7 +54,8 @@ Testing.
   empty) until it is known.
 - `read_memory()` reads the EEPROM, the program ROM and the CMOS RAM (F).
   The EEPROM is 8192 bytes, byte n the low byte of the word at
-  0x500000 + 2n; bytes 3 to 12 are the serial number.  PEEL
+  0x500000 + 2n; bytes 3 to 12 are the serial number, and
+  docs/testing/hp_8753d.md has more of the layout.  PEEL
   moves an address in no memory to the nearest one, with no error (F), so
   only `MEMORIES` are read.  Revisions other than 5.48 and 6.14 may
   have it elsewhere: `dump-eeprom` first compares the serial number there with
