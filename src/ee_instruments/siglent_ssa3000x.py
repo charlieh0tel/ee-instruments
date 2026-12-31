@@ -6,6 +6,7 @@
     siglent_ssa3000x ... status
     siglent_ssa3000x ... preset
     siglent_ssa3000x ... mode [spectrum|modulation|emi]
+    siglent_ssa3000x ... grab [FILE]
     siglent_ssa3000x ... preamp on|off
     siglent_ssa3000x ... sweep|peak|marker|trace ...
     siglent_ssa3000x ... tracking-generator|power-offset ...
@@ -50,8 +51,8 @@ are one model's (3.2 GHz).
 `SiglentSSA3000X` is the spectrum analyzer mode's driver, and opens only in
 that mode: in another, one header is another setting and a trace another
 measurement's, so `open()` raises `WrongMode`, and with it every verb but
-`identify`, `errors`, `query`, `send`, `clear`, `reset`, `preset` and
-`mode`.  `mode` prints the mode, or with a name changes it; nothing else
+`identify`, `errors`, `query`, `send`, `clear`, `reset`, `preset`, `grab`
+and `mode`.  `mode` prints the mode, or with a name changes it; nothing else
 does.  Set the sweep again after `mode spectrum`: what was set before the
 change is not kept (ee_instruments.siglent_ssa3000x_base, "Modes").  The
 `emi-` verbs are of the EMI measurement mode, and refused in any other
@@ -285,8 +286,10 @@ panel.
   sheet specifies from 9 kHz.
 - The normal detector is `NORMAL` in the guide (p. 46), the others in
   mixed case; `NORMal` is sent, and either form of answer taken.
-- No command reads the screen: `:MMEMory:STORe` (p. 22) saves a picture
-  in the analyzer's own memory, and nothing fetches it.  So no screenshot.
+- No command of the guide reads the screen: `:MMEMory:STORe` (p. 22) saves a
+  picture in the analyzer's own memory, and nothing fetches it.  `grab` reads
+  it by one that is not in the guide (ee_instruments.siglent_ssa3000x_base,
+  "The screen").
 
 Left out: digital modulation analysis, an option (data
 sheet DS0703P_E04H, p. 18), the real-time mode, the SSA3000X-R's (guide,
@@ -1703,6 +1706,7 @@ def main(argv: list[str] | None = None) -> int:
     verb = verbs.add_parser("mode", help="print the analyzer's mode, or change it")
     verb.add_argument("mode", nargs="?", choices=MODES)
     verb.set_defaults(act=_mode)
+    common_cli.add_grab(verbs, SiglentAnalyzer.screenshot)
     # Those so far are the same in every mode.
     for any_mode in verbs.choices.values():
         any_mode.set_defaults(driver=SiglentAnalyzer)

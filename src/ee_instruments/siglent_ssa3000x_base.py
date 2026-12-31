@@ -53,6 +53,14 @@ answer that is none of the five raises ValueError with the answer.
 A mode that is an option (`MODE_OPTIONS`) is refused with `NoOption` unless
 `:SYSTem:OPTions?` (p. 21) lists it.  The modulation analyzer is taken for
 analog modulation, `AM`: with digital modulation alone, `DM`, it is refused.
+
+# The screen
+
+`screenshot()` reads the screen, a bitmap of 1024 x 600, and returns it as a
+PNG.  Its query, `:HCOPy:SDUMp:DATA?`, is not in the guide; it is in the
+command table of the V6.3R16 firmware, and was tried on an SSA3021X Plus in
+the modulation mode.  The answer has no block header: its length is the one
+the bitmap's header gives, and a line feed follows.
 """
 
 import logging
@@ -64,6 +72,7 @@ from enum import StrEnum
 from itertools import pairwise
 from typing import ClassVar, Self, TypeVar
 
+from ee_instruments import bitmap
 from ee_instruments.idn import parse_idn
 from ee_instruments.scpi import (
     BOOL,
@@ -297,6 +306,9 @@ MODE = Parameter(header=":INSTrument", codec=keyword(AnalyzerMode))
 EVENT_STATUS = "*ESR?"
 OPERATION_COMPLETE = "*OPC"
 RESET = "*RST"
+# Not in the guide: the screen, a bitmap file and a line feed.
+SCREEN = ":HCOPy:SDUMp:DATA?"
+SCREEN_END = b"\n"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -396,6 +408,9 @@ class SiglentAnalyzer(PresetInstrument):
     # error.
     MAX_REFERENCE_OVER_ATTENUATION_DB = -20.0
     PREAMPLIFIER_DB = 20.0
+
+    # For each read of the screen, 1.8 MB.
+    SCREENSHOT_TIMEOUT_S = 30.0
 
     # The model field of the *IDN? answer; None until opened.
     model: str | None = None
@@ -580,6 +595,21 @@ class SiglentAnalyzer(PresetInstrument):
         panel (guide, p. 19), and wait for it."""
         self._run(SYSTEM_PRESET, timeout_s=self.TIMEOUT_S)
         self.check_errors("preset refused")
+
+    def screenshot(self) -> bytes:
+        """The screen, a PNG.  After a TimeoutError, or a ValueError for an
+        answer that is no bitmap, the device is cleared."""
+        with self._timeout(self.SCREENSHOT_TIMEOUT_S, settle=True):
+            self.write(SCREEN)
+            headers = self.read_bytes(bitmap.HEADERS_SIZE)
+            try:
+                size = bitmap.file_size(headers)
+            except ValueError:
+                # The rest of the answer is not to be read as the next one's.
+                self.settle()
+                raise
+            rest = self.read_bytes(size - len(headers) + len(SCREEN_END))
+        return bitmap.png(headers + rest.removesuffix(SCREEN_END))
 
     def _unit(self) -> AmplitudeUnit:
         return AMPLITUDE_UNITS[self.get(POWER_UNIT)]

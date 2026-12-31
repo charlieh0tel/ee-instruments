@@ -68,6 +68,8 @@ to check is in `docs/testing/<module>.md`.
   inverted, W2) and a scan clock on a DIO line, a whole number of clock
   periods a sine period, started together by the PC trigger, the rates
   made reported; command `analog_discovery_3`
+- **bitmap** -- a Windows bitmap, as an instrument sends its screen, written
+  as a PNG
 - **cal_backups** -- the path of cal_backups/, where calibration backups
   go unless told
 - **calibration** -- `CalibrationMismatch`, the refusal of a calibration
@@ -84,7 +86,7 @@ to check is in `docs/testing/<module>.md`.
 - **common_cli** -- the verbs the instruments' commands share, `identify`,
   `errors`, `query` and `send`, and `clear`, `reset` and `preset` where the
   instrument has them,
-  which each one adds by `add_verbs()`
+  which each one adds by `add_verbs()`; and `grab`, a PNG, by `add_grab()`
 - **config** -- the site's settings file, below: each instrument's address,
   default calibration file and fixture
 - **counter_cli** -- the counters' core verb, `read`, which each one's
@@ -1195,7 +1197,7 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     changes it;
     no other verb does.  A verb of one mode is refused in another, before
     it sets or reads anything; `identify`, `errors`, `query`, `send`,
-    `clear`, `reset`, `preset` and `mode` are for any.  `mode emi` needs the
+    `clear`, `reset`, `preset`, `grab` and `mode` are for any.  `mode emi` needs the
     option EMI and `mode modulation` the option AM, which is not tried on an
     analyzer.  What was set in a mode is not kept when it is left: set the
     sweep again.  Each change takes a second more than the analyzer's answer,
@@ -1279,7 +1281,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     nor sets the IFBW and EqLPF filters.  `modulation-marker X [--trace N]`
     prints a trace at an X, and `modulation-status` the settings.  Example:
     `uv run siglent_ssa3000x modulation-measure fm --center 100M`
-  - no screenshot: the guide has no command that reads the screen
+  - `grab [FILE]` writes a screenshot, a PNG, in any mode.  Its command is
+    not in the programming guide; it is in the V6.3R16 firmware's command
+    table, and tried in the modulation mode
 
 ### Network analyzer
 

@@ -122,6 +122,9 @@ the input.
 - 79.40 dBuV at -20 dBm, one point in each 9 kHz, is 6 dB under the 85.4
   expected after 1.6 dB of cable: the nearest of the 224 points is 4.5 kHz
   from 100 MHz, the 6 dB edge of the 9 kHz filter.
+- `:HCOPy:SDUMp:DATA?`, not in the guide but in the V6.3R16 firmware's command
+  table, answered the screen in the modulation mode: a bitmap of 1024 x 600,
+  1843254 bytes, and a line feed, with no block header.
 - In the EMI measurement mode, before any scan, every point of a trace is
   -93.0103 dBuV, and with no scan started the trace stays the old one.
 - `:FSCan:SCAN:TIME?` answers `1.000000000E-03s`, with the unit.
@@ -230,6 +233,8 @@ alone, to show a carrier with none.
 
 - `emi-meter --limit-line`.
 - The limit lines of the spectrum analyzer and the test against them.
+- The verb `grab`; `:HCOPy:SDUMp:DATA?` in another mode than modulation, and
+  over the socket.
 - The built-in measurements, their results and their verbs, and
   `set_average_type()`.
 - `measure-danl`, `measure-phase-noise`, `measure-floor` and the plots:
