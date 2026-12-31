@@ -18,7 +18,12 @@ Signals: 10 MHz from a Z3817A on input 1 and from a 58503A on input 2.
   sequence number and no device time.  Only `ChA` was seen.  The phase has
   always 15 decimals, zeros at the end kept, and two digits of exponent; a
   line of another form is refused, on stderr, and the clock counts it
-  missing; one lost alone gets no gap row.
+  missing.
+- Lines arrive 0.10000 s apart; the least lateness over 2 s moved by at
+  most 1.3 ms from one 2 s to the next, but at lost lines, in logs of 14.5
+  and 26 h.  `LineClock` run over those logs' times gives no gap, and
+  with 2669 lines taken out one at a time, 50 to 1000 apart, a gap of one
+  line for each.
 - The phase rises as input 2 gains time on input 1: input 1's edge time
   minus input 2's.  Evidence: in run tiny_pfa_20261213T013642Z, with the
   Z3817A on input 1 and the 58503A on input 2, the phase went from
