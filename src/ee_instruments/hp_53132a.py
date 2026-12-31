@@ -1,4 +1,4 @@
-"""HP/Agilent 53132A universal counter as a time-interval counter.
+"""HP/Agilent 53132A universal counter.
 
 Commands are from the 53131A/132A programming guide, 53131-90044; the
 operating guide is 53131-90055.
@@ -19,6 +19,16 @@ the most there; the revision is the last field of `*IDN?`.  It reads back as
 on at the most hysteresis and off at the least; the front panel's medium
 sensitivity, 50, is neither, and `channel_state()` raises `ValueError` for it.
 
+Its functions, their channels and what selecting one sets are on pages 4-89
+to 4-91 of the programming guide, the gate times on 4-87 (frequency, ratio,
+period) and 4-106 (totalize).  A width or the duty cycle turns auto level on
+at 50 % on both events, a rise or fall time at 10 and 90 %; both events are
+then of channel 1's signal (4-80, 4-81), so levels of one's own take
+`--level-1` and `--level-2`.
+
+It powers up measuring continuously, when READ? is an error (4-46, 4-47):
+`select()` turns that off.
+
 The command, `hp_53132a`, is `tic.command()`'s; `--help` lists its verbs.
 
 # Testing
@@ -35,6 +45,7 @@ from ee_instruments.tic import (
     Arm,
     ArmSource,
     Attenuation,
+    Function,
     Measurement,
     Slope,
     TimeIntervalCounter,
@@ -81,6 +92,22 @@ def _noise_rejection_codec(inverted: bool) -> Codec[bool]:
 
 class HP53132A(TimeIntervalCounter):
     MODEL = "53132A"
+    FUNCTIONS = {
+        Function.FREQUENCY: ((1,), (2,), (3,)),
+        Function.FREQUENCY_RATIO: ((1, 2), (1, 3), (2, 1), (3, 1)),
+        Function.PERIOD: ((1,), (2,), (3,)),
+        Function.TIME_INTERVAL: ((1, 2),),
+        Function.PHASE: ((1, 2),),
+        Function.POSITIVE_WIDTH: ((1,),),
+        Function.NEGATIVE_WIDTH: ((1,),),
+        Function.POSITIVE_DUTY_CYCLE: ((1,),),
+        Function.RISE_TIME: ((1,),),
+        Function.FALL_TIME: ((1,),),
+        Function.TOTALIZE: ((1,),),
+    }
+    GATE_BY_TIME = "{node}:ARM:STOP:SOUR TIM"
+    GATE_TIME = "{node}:ARM:STOP:TIM"
+    GATE_TIMES_S = (1e-3, 1000.0)
     EVENT_HEADER = "EVEN{c}"
     ARM_SOURCE = Parameter(header="TINT:ARM:STAR:SOUR", codec=keyword(ArmSource))
     ARM_SLOPE = Parameter(header="TINT:ARM:STAR:SLOP", codec=keyword(Slope))
@@ -88,7 +115,15 @@ class HP53132A(TimeIntervalCounter):
     _inverted_hysteresis = False
 
     def function_commands(self, measurement: Measurement) -> list[str]:
-        return [':FUNC "TINT 1,2"', CONTINUOUS.command(False)]
+        return [
+            *self.select_commands(Function.TIME_INTERVAL),
+            CONTINUOUS.command(False),
+        ]
+
+    def one_reading_commands(self) -> list[str]:
+        """An abort of continuous measuring starts the next measurement
+        (4-4), so another follows once that is off."""
+        return ["ABOR", CONTINUOUS.command(False), "ABOR"]
 
     def continuous(self) -> bool:
         return self.get(CONTINUOUS)

@@ -125,7 +125,7 @@ to check is in `docs/testing/<module>.md`.
   memory: measured, and a corrected image computed
 - **hp_8662a** -- HP 8662A and 8663A signal generators, by HP-IB program
   codes; command `hp_8662a`
-- **hp_53132a** -- HP 53132A counter as a time-interval counter, by SCPI;
+- **hp_53132a** -- HP 53132A counter, by SCPI;
   command `hp_53132a`
 - **hp_436a** -- HP 436A power meter, by HP-IB program codes
 - **hp_4263b** -- HP/Agilent 4263B LCR meter, by SCPI: measurement
@@ -170,8 +170,7 @@ to check is in `docs/testing/<module>.md`.
   `keithley_2015`
 - **keysight_33500b** -- Keysight 33500B Series 20 MHz waveform generators,
   by SCPI, each output a `FunctionGenerator`; command `keysight_33500b`
-- **keysight_53230a** -- Keysight 53230A counter as a time-interval counter,
-  by SCPI; command `keysight_53230a`
+- **keysight_53230a** -- Keysight 53230A counter, by SCPI; command `keysight_53230a`
 - **keysight_b2901a** -- Keysight B2901A source/measure unit, by SCPI: a
   voltage or current source with its limit and whether it is at that
   limit, the output, remote sense, the
@@ -594,12 +593,21 @@ command's own.
   --impedance-a 50 --impedance-b 50`, then
   `uv run hp_5334 read --count 10 --timeout 5`
 - **hp_53132a**, **keysight_53230a** -- an HP 53132A or a Keysight
-  53230A: `identify`, `errors`, `status` (the function, each input's
-  settings, the arming and the timebase, read back) and `read` above, by
-  `READ?`, `none` for no measurement, `--timeout` for each, by default
-  the model's (5 s; 7 s on the 53230A, which also ends a reading at its
-  own timeout, `SYST:TIM`).  tic_setup configures them:
-  `uv run hp_53132a read --count 10`
+  53230A: `identify`, `errors`, `status` (the function, its gate time, each
+  input's settings, the time interval's arming and the timebase, read
+  back), `configure FUNCTION` and `read` above, by `READ?`, `none` for no
+  measurement, `--timeout` for each, by default the model's (5 s; 7 s on
+  the 53230A, which also ends a reading at its own timeout, `SYST:TIM`)
+  and the gate time.  `configure` resets nothing, and an option left out
+  leaves its setting as it is: `--channels C[,C]` (by default 1, or 1,2),
+  `--gate-time S` (frequency, ratio, period, totalize), and for channel 1,
+  and 2 likewise, `--level-1 V`, `--auto-level-1 on|off`, `--slope-1`,
+  `--coupling-1`, `--impedance-1`, `--attenuation-1`, `--low-pass-1` and
+  `--noise-rejection-1`.  `--help` lists each model's functions.
+  tic_setup sets them up for a time interval at levels a scope measures.
+  10 MHz into 50 ohm at a 1 s gate:
+  `uv run hp_53132a configure frequency --gate-time 1 --impedance-1 50`,
+  then `uv run hp_53132a read --count 10`
 - **tiny_gtc** -- a tinyGTC in SCPI SERIAL mode (`--resource RESOURCE`, a
   serial port's, as `ASRL/dev/ttyACM0::INSTR`): `identify`, `status`, `errors`,
   `read` above.  `read` sets the sample count, restarts a counter

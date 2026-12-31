@@ -1,7 +1,7 @@
 import dataclasses
 import importlib
 from collections.abc import Callable
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import pytest
 import pyvisa
@@ -15,14 +15,15 @@ from ee_instruments.tic import (
     FUNCTION_QUERY,
     HIGH_IMPEDANCE_OHM,
     MEASUREMENT_TIMEOUT_S,
-    TIME_INTERVAL,
     Arm,
     ArmSource,
     ArmState,
     Attenuation,
     Channel,
+    ChannelChange,
     ChannelState,
     Coupling,
+    Function,
     Measurement,
     NoExternalReference,
     Reference,
@@ -50,8 +51,9 @@ C = TypeVar("C", bound=TimeIntervalCounter)
 
 
 def like_these_counters(header: str, value: str) -> str:
-    """like_a_counter, and the 53132A's :FUNC? leaves out the channels."""
-    return '"TINT"' if header == ":FUNC" else like_a_counter(header, value)
+    """like_a_counter, and :FUNC? leaves out a time interval's channels."""
+    interval = header == ":FUNC" and value == '"TINT 1,2"'
+    return '"TINT"' if interval else like_a_counter(header, value)
 
 
 class Counter(FakeResource):
@@ -145,7 +147,7 @@ def test_the_53132a_uses_its_own_function_and_arming() -> None:
 def test_function_is_what_the_counter_measures(cls: type[TimeIntervalCounter]) -> None:
     instrument, resource = counter(cls)
     instrument.configure(MEASUREMENT)
-    assert instrument.function().startswith(TIME_INTERVAL)
+    assert instrument.function().startswith(Function.TIME_INTERVAL)
     assert resource.written[-1] == FUNCTION_QUERY
 
 
@@ -921,7 +923,7 @@ def test_the_command_s_status_prints_the_settings_read_back(
             "CH2 1.435 V, 50 ohm, negative edge, AC coupled, x1 attenuation,"
             " low-pass off, noise rejection off, auto level off"
         ),
-        "arm: immediate, positive edge",
+        "time interval arm: immediate, positive edge",
         "timebase: internal, automatic selection off",
     ]
 
@@ -966,3 +968,239 @@ def test_the_command_s_read_waits_the_model_s_timeout_by_default(
     resource._answer = reading  # type: ignore[method-assign]
     run(cls, resource, monkeypatch, "read")
     assert timeouts == [cls.TIMEOUT_S * MS_PER_S]
+
+
+# What select() sends before the function.
+ONE_READING = {
+    HP53132A: ["ABOR", "INIT:CONT OFF", "ABOR"],
+    Keysight53230A: ["ABOR", "SAMP:COUN 1", "TRIG:COUN 1"],
+}
+# A gate time of 2 s, for frequency and for totalize.
+GATES = {
+    (HP53132A, "FREQ"): ["FREQ:ARM:STOP:SOUR TIM", "FREQ:ARM:STOP:TIM 2.0"],
+    (HP53132A, "TOT"): ["TOT:ARM:STOP:SOUR TIM", "TOT:ARM:STOP:TIM 2.0"],
+    (Keysight53230A, "FREQ"): ["FREQ:GATE:SOUR TIME", "FREQ:GATE:TIME 2.0"],
+    (Keysight53230A, "TOT"): ["TOT:GATE:SOUR TIME", "TOT:GATE:TIME 2.0"],
+}
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_select_sends_the_function_alone_and_resets_nothing(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    instrument, resource = counter(cls)
+    sent = len(resource.written)
+    instrument.select(Function.PERIOD)
+    assert resource.written[sent:] == [
+        "*IDN?",
+        *ONE_READING[cls],
+        ':FUNC "PER 1"',
+        *CHECKED,
+    ]
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+@pytest.mark.parametrize(
+    ("function", "channels", "sent", "node"),
+    [
+        (Function.FREQUENCY, (3,), "FREQ 3", "FREQ"),
+        (Function.FREQUENCY_RATIO, (3, 1), "FREQ:RAT 3,1", "FREQ"),
+        (Function.PERIOD, (2,), "PER 2", "FREQ"),
+        (Function.TOTALIZE, None, "TOT 1", "TOT"),
+    ],
+)
+def test_select_sets_the_gate_after_the_function(
+    cls: type[TimeIntervalCounter],
+    function: Function,
+    channels: tuple[int, ...] | None,
+    sent: str,
+    node: str,
+) -> None:
+    instrument, _ = counter(cls)
+    assert instrument.select_commands(function, channels=channels, gate_time_s=2.0) == [
+        f':FUNC "{sent}"',
+        *GATES[cls, node],
+    ]
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_every_function_is_selected_on_each_of_its_channels(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    instrument, _ = counter(cls)
+    for function, possible in cls.FUNCTIONS.items():
+        for channels in possible:
+            instrument.select(function, channels=channels)
+            assert instrument.function().startswith(function)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+@pytest.mark.parametrize(
+    ("function", "channels", "gate_time_s", "message"),
+    [
+        (Function.TIME_INTERVAL, None, 1.0, "no gate time"),
+        (Function.PERIOD, None, 1001.0, "gate time"),
+        (Function.PERIOD, None, 1e-7, "gate time"),
+        (Function.PERIOD, (1, 2), None, "channels 1,2: not one of 1 2 3"),
+        (Function.PHASE, (1,), None, "channels 1: not one of 1,2"),
+    ],
+)
+def test_select_refuses_before_sending_anything(
+    cls: type[TimeIntervalCounter],
+    function: Function,
+    channels: tuple[int, ...] | None,
+    gate_time_s: float | None,
+    message: str,
+) -> None:
+    instrument, resource = counter(cls)
+    sent = len(resource.written)
+    with pytest.raises(ValueError, match=message):
+        instrument.select(function, channels=channels, gate_time_s=gate_time_s)
+    assert resource.written[sent:] == []
+
+
+def test_select_refuses_a_function_the_model_lacks() -> None:
+    instrument, _ = counter(Keysight53230A)
+    with pytest.raises(ValueError, match="53230A: no function RISE_TIME"):
+        instrument.select(Function.RISE_TIME)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_a_refused_function_raises(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    resource.refused.add(":FUNC")
+    with pytest.raises(ScpiError, match="Undefined header"):
+        instrument.select(Function.FREQUENCY, channels=(3,))
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_gate_time_is_the_function_s(cls: type[TimeIntervalCounter]) -> None:
+    instrument, resource = counter(cls)
+    instrument.select(Function.FREQUENCY_RATIO, gate_time_s=2.0)
+    resource.answers[":FUNC?"] = '"FREQ:RAT 2,1"'
+    assert instrument.gate_time_s() == 2.0
+    resource.answers[":FUNC?"] = '"PHAS"'
+    assert instrument.gate_time_s() is None
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_change_channel_sends_what_is_given_alone(
+    cls: type[TimeIntervalCounter],
+) -> None:
+    instrument, resource = counter(cls)
+    sent = len(resource.written)
+    instrument.change_channel(2, ChannelChange(level_v=12.0, coupling=Coupling.DC))
+    event = cls.EVENT_HEADER.format(c=2)
+    assert resource.written[sent:] == [
+        "*IDN?",
+        "INP2:COUP DC",
+        f"{event}:LEV:AUTO OFF",
+        f"{event}:LEV 12.0",
+        *CHECKED,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"level_v": 51.3}, "beyond"),
+        ({"level_v": 6.0, "attenuation": Attenuation.X1}, "beyond"),
+        ({"level_v": 1.0, "auto_level": True}, "auto level on"),
+        ({"impedance_ohm": 75.0}, "impedance"),
+    ],
+)
+def test_a_change_refuses_what_no_counter_takes(
+    change: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        ChannelChange(**change)
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_the_command_s_configure_sends_what_is_given(
+    cls: type[TimeIntervalCounter], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, resource = counter(cls)
+    sent = len(resource.written)
+    argv = ["configure", "frequency-ratio", "--channels", "2,1", "--gate-time", "2"]
+    argv += ["--impedance-1", "50", "--attenuation-1", "10", "--slope-1", "negative"]
+    argv += ["--level-2", "-100m", "--low-pass-2", "on", "--noise-rejection-2", "off"]
+    run(cls, resource, monkeypatch, *argv)
+    settings = [
+        w for w in resource.written[sent:] if not w.endswith("?") and w != "*CLS"
+    ]
+    instrument, _ = counter(cls)
+    one = ChannelChange(
+        impedance_ohm=FIFTY_OHM, attenuation=Attenuation.X10, slope=Slope.NEGATIVE
+    )
+    two = ChannelChange(level_v=-0.1, low_pass=True, noise_rejection=False)
+    assert settings == [
+        *ONE_READING[cls],
+        ':FUNC "FREQ:RAT 2,1"',
+        *GATES[cls, "FREQ"],
+        *instrument.change_commands(1, one),
+        *instrument.change_commands(2, two),
+    ]
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_the_command_s_configure_sets_auto_level(
+    cls: type[TimeIntervalCounter], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, resource = counter(cls)
+    run(cls, resource, monkeypatch, "configure", "period", "--auto-level-1", "on")
+    assert f"{cls.EVENT_HEADER.format(c=1)}:LEV:AUTO ON" in resource.written
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_the_command_s_configure_refuses_a_change_before_sending_anything(
+    cls: type[TimeIntervalCounter], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, resource = counter(cls)
+    argv = ("configure", "period", "--level-1", "1", "--auto-level-1", "on")
+    with pytest.raises(ValueError, match="auto level on"):
+        run(cls, resource, monkeypatch, *argv)
+    assert "ABOR" not in resource.written
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+@pytest.mark.parametrize(
+    ("gate", "waited_s"), [("+1.00000000E+001", 10.0), ("+9.90000000E+037", 0.0)]
+)
+def test_the_command_s_read_waits_the_gate_time_too(
+    cls: type[TimeIntervalCounter],
+    gate: str,
+    waited_s: float,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, resource = counter(cls)
+    resource.answers[":FUNC?"] = '"TOT"'
+    resource.answers[f"{cls.GATE_TIME.format(node='TOT')}?"] = gate
+    resource.answers["READ?"] = "+1.0E+007"
+    answer = resource._answer
+    timeouts: list[float] = []
+
+    def reading(query: str) -> str:
+        if query == "READ?":
+            timeouts.append(resource.timeout)
+        return answer(query)
+
+    resource._answer = reading  # type: ignore[method-assign]
+    run(cls, resource, monkeypatch, "read")
+    assert timeouts == [(cls.TIMEOUT_S + waited_s) * MS_PER_S]
+
+
+@pytest.mark.parametrize("cls", COUNTERS)
+def test_the_command_s_status_prints_the_gate_time(
+    cls: type[TimeIntervalCounter],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    instrument, resource = counter(cls)
+    instrument.configure(INTERNAL)
+    instrument.select(Function.PERIOD, gate_time_s=0.5)
+    run(cls, resource, monkeypatch, "status")
+    assert capsys.readouterr().out.splitlines()[:2] == [
+        "function: PER 1",
+        "gate time: 0.5 s",
+    ]
