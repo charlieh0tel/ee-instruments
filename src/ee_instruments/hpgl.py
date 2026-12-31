@@ -493,13 +493,13 @@ def add_grab_arguments(verb: argparse.ArgumentParser) -> None:
 
 def grab(hpgl: str, *, file: Path | None, raw: Path | None) -> None:
     """Write `hpgl` as read to `raw`, if given, then its picture to `file`,
-    or standard output.  Raises SystemExit for a plot `svg()` refuses."""
+    or standard output.  Raises ValueError for a plot `svg()` refuses."""
     if raw is not None:
         raw.write_text(hpgl, encoding="ascii")
     try:
         picture = svg(hpgl)
     except ValueError as error:
-        raise SystemExit(f"grab: the plot cannot be drawn ({error})") from error
+        raise ValueError(f"grab: the plot cannot be drawn ({error})") from error
     if file is None:
         sys.stdout.write(picture)
     else:

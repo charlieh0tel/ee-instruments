@@ -225,7 +225,7 @@ def test_grab_writes_the_picture_and_the_plot_as_read(
 
 def test_grab_refuses_a_plot_it_cannot_draw(tmp_path: Path) -> None:
     picture, raw = tmp_path / "p.svg", tmp_path / "p.hpgl"
-    with pytest.raises(SystemExit, match="cannot be drawn .the plot draws nothing.$"):
+    with pytest.raises(ValueError, match="cannot be drawn .the plot draws nothing.$"):
         grab("IN;SP1;PU;", file=picture, raw=raw)
     assert raw.read_text(encoding="ascii") == "IN;SP1;PU;"
     assert not picture.exists()

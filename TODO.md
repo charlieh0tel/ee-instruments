@@ -19,12 +19,6 @@ hardware)
 
 ### 3. Measurement validity: wrong or lost data, with no sign
 
-### 4. Command line
-
-- `SystemExit` with a message bypasses `cli.run()`: no command prefix,
-  and Ctrl-C in `hp_8753a cal` exits 1, not 130 (`hp_8753a.py:2497`,
-  2564, 2584, 2782-2874; `hpgl.py:502`).
-
 ### 5. Documents and the repository
 
 ## Backlog

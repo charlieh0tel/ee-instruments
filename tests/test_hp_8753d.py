@@ -173,7 +173,7 @@ def test_dump_eeprom_stops_if_the_serial_number_is_not_there(
 ) -> None:
     file = tmp_path / "eeprom.bin"
     resource = fake(serial=serial)
-    with pytest.raises(SystemExit, match="not where firmware 6.14 has it"):
+    with pytest.raises(RuntimeError, match="not where firmware 6.14 has it"):
         run(monkeypatch, resource, "dump-eeprom", str(file))
     assert not file.exists()
     assert sum(message.startswith("PEEL") for message in resource.written) == 10
@@ -184,7 +184,7 @@ def test_dump_eeprom_reads_nothing_without_outpsern(
 ) -> None:
     file = tmp_path / "eeprom.bin"
     resource = without("OUTPSERN")
-    with pytest.raises(SystemExit, match="no OUTPSERN"):
+    with pytest.raises(RuntimeError, match="no OUTPSERN"):
         run(monkeypatch, resource, "dump-eeprom", str(file))
     assert not file.exists()
     assert not any(message.startswith("PEEL") for message in resource.written)

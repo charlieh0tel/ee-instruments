@@ -1012,7 +1012,7 @@ def test_cli_stimulus_needs_its_ends_or_center_and_span(
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(Fake8753A())
     )
-    with pytest.raises(SystemExit, match="--start and --stop"):
+    with pytest.raises(ValueError, match="--start and --stop"):
         hp_8753a.main(["stimulus", "--start", "1e6", "--span", "1e6"])
 
 
@@ -1092,7 +1092,7 @@ def test_cli_grab_refuses_a_plot_it_cannot_draw(
     resource = Fake8753A()
     resource.outputs["OUTPPLOT"] = ["IN;SP1;PU;"]
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(SystemExit, match="cannot be drawn .the plot draws nothing.$"):
+    with pytest.raises(ValueError, match="cannot be drawn .the plot draws nothing.$"):
         cli(monkeypatch, "grab", str(tmp_path / "picture.svg"), resource=resource)
     assert list(tmp_path.iterdir()) == []
 
@@ -1281,7 +1281,7 @@ def test_cli_touchstone_refuses_a_frequency_twice_before_sweeping(
     resource = swept()
     resource.answers.update({"LINFREQ": "0", "LISFREQ": "1", "CORR": "1"})
     resource.outputs["OUTPLIML"] = ["1E6,-1,0,0", "2E6,-1,0,0", "2E6,-1,0,0"]
-    with pytest.raises(SystemExit, match="frequencies not rising.*nothing swept"):
+    with pytest.raises(ValueError, match="frequencies not rising.*nothing swept"):
         cli(monkeypatch, "touchstone", str(file), resource=resource)
     assert "OPC?;SING;" not in resource.written
     assert not file.exists()
@@ -1379,7 +1379,7 @@ def test_cli_touchstone_puts_back_the_measurement_and_format_when_it_fails(
     resource.answers.update({"S11": "0", "S22": "1", "LOGM": "0", "SMIC": "1"})
     # Correction is on for S11 alone, so S21 is refused after S11's sweep.
     resource.calibrations = {"S11": "CALIFUL2"}
-    with pytest.raises(SystemExit, match="error correction is off for S21"):
+    with pytest.raises(hp_8753.Uncorrected, match="error correction is off for S21"):
         cli(monkeypatch, "touchstone", str(file), resource=resource)
     assert resource.written.count("OPC?;SING;") == 1
     assert selections(resource) == ["S11;", "S21;", "S22;", "SMIC;"]
@@ -1432,7 +1432,9 @@ def test_cli_touchstone_refuses_uncorrected_data_before_sweeping(
 ) -> None:
     file = tmp_path / "dut.s1p"
     resource = swept()
-    with pytest.raises(SystemExit, match="error correction is off.*--uncorrected"):
+    with pytest.raises(
+        hp_8753.Uncorrected, match="error correction is off.*--uncorrected"
+    ):
         cli(monkeypatch, "touchstone", str(file), resource=resource)
     assert "OPC?;SING;" not in resource.written
     assert not file.exists()
@@ -1454,7 +1456,9 @@ def test_cli_touchstone_two_port_needs_a_two_port_calibration(
     file = tmp_path / "dut.s2p"
     resource = swept()
     resource.calibrations = {"S11": "CALIS111"}
-    with pytest.raises(SystemExit, match="s11-1-port calibration is not of S11, S21"):
+    with pytest.raises(
+        hp_8753.Uncorrected, match="s11-1-port calibration is not of S11, S21"
+    ):
         cli(monkeypatch, "touchstone", str(file), resource=resource)
     assert "OPC?;SING;" not in resource.written
     assert not file.exists()
@@ -1477,7 +1481,9 @@ def test_cli_touchstone_one_port_needs_its_own_measurement_corrected(
     file = tmp_path / "dut.s1p"
     resource = swept()
     resource.calibrations = {"S11": "CALIS111"}
-    with pytest.raises(SystemExit, match="correction is off for S21.*--uncorrected"):
+    with pytest.raises(
+        hp_8753.Uncorrected, match="correction is off for S21.*--uncorrected"
+    ):
         cli(
             monkeypatch,
             *("touchstone", str(file), "--measurement", "S21"),
@@ -2833,7 +2839,7 @@ def test_cli_time_domain_and_gate_refuse_settings_they_cannot_make(
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
     )
-    with pytest.raises(SystemExit, match="give"):
+    with pytest.raises(ValueError, match="give"):
         hp_8753a.main(argv)
     assert resource.written == OPENED
 
