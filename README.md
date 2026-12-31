@@ -107,8 +107,11 @@ to check is in `docs/testing/<module>.md`.
   generators
 - **function_generator_cli** -- the function generators' core verbs, which
   each one's command adds by `add_verbs()`
-- **generators** -- the bench's signal generators by name (`hp8663a`,
-  `rssmb100a`), as `--siggen` takes them
+- **function_generator_source** -- the 33120A and the 33500B as a
+  `CwSource`: a sine at a level in dBm into 50 ohm
+- **generators** -- the bench's generators by name, as `--siggen` takes
+  them: the signal generators (`hp8663a`, `rssmb100a`) and, for
+  cal_rf_sensor, the function generators (`hp33120a`, `keysight33500b`)
 - **hpgl** -- draws an instrument's HP-GL plot as SVG
 - **hp_33120a** -- HP 33120A function / arbitrary waveform generator, by SCPI;
   command `hp_33120a`
@@ -1261,6 +1264,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   frequency at that frequency only, and the TOML has what was asked.
   The meter is zeroed, with the output off, before each level, and at a
   level 10 dB or less above the sensor's minimum before each point.
+  `--siggen hp33120a` (15 MHz, -22.04 to +23.97 dBm) and `keysight33500b`
+  (output 1, both outputs reset; 20 MHz, -56.02 to +23.97 dBm) are for the
+  8482A's points from 100 kHz to 10 MHz.
   `--siggen manual --siggen-name NAME` is for a generator with no driver,
   set by hand: the command prints the frequency and the level to set at each
   point and waits for Enter, or `s` to skip it, and asks for the output off

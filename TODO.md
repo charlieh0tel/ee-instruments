@@ -57,9 +57,9 @@ hardware)
   write is under "Not tried" in docs/testing/hp_8560e.md.
 - HP 34970A.
 - hp_e4418b: the channel and window limits, and the duty cycle.
-- cal_rf_sensor: more generators.  hp_33120a and keysight_33500b: their
-  level into 50 ohm, and their lowest frequency against the sensor's.  The
-  tracking generators of the 8560E and the SSA3000X Plus.
+- cal_rf_sensor: the tracking generators of the 8560E and the SSA3000X
+  Plus as sources.  The 8560E's level is specified to +/-3.25 dB
+  (08560-90171, p. 80), the SMB100A's to 0.5 dB up to 3 GHz.
 - siglent_ssa3000x: the vector network analyzer, distance to fault, modulation analysis, the real-time and EMI modes,
   limit lines, the measurements of the guide's 4.9 (channel power and
   the like), and the analyzer's noise for `danl` and `phase_noise`
@@ -168,6 +168,9 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
 - 8481H SN2703A13236: inspect its connector.  Its error above 13 GHz changes
   by up to 0.7 dB from one connection to the next
   (`rf_sensors/sensors/8481H_SN2703A13236.toml`).
+- cal_rf_sensor: `--siggen hp33120a` and `keysight33500b`, the 8482A at
+  100 kHz to 10 MHz ("To check" in docs/testing/hp_33120a.md and
+  keysight_33500b.md).
 - cal_rf_sensor: the four sensors on the HP 8663A read by the E4418B, the one
   pair of generator and meter with no runs.  The 8663A is away for repair.
 - The SMB100A's level: above 4.2 GHz the E4418B's runs of December 2026 read
