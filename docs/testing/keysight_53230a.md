@@ -22,6 +22,7 @@ an 82357A.
 
 ## Not tried
 
+- `function()` by `FUNC?`.
 - The verbs `reset` and `preset`.
 - The command, `keysight_53230a`: `status`, and `read` by `READ?` with
   `--timeout`.

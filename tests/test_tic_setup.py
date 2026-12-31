@@ -109,7 +109,7 @@ class Bench:
 
 def fake_counter(echo: Callable[[str, str], str] = like_a_counter) -> FakeResource:
     resource = FakeResource(idn="Agilent Technologies,53230A,0,1", echo=echo)
-    resource.answers["CONF?"] = '"TINT (@1),(@2)"'
+    resource.answers[":FUNC?"] = '"TINT"'
     resource.answers["READ?"] = "+1.0E-006"
     # The inputs as a reset leaves them.
     resource.answers.update({"INP1:IMP?": "+1.00000000E+006", "INP2:IMP?": "1E6"})
@@ -404,12 +404,10 @@ def test_main_warns_of_another_function(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     counter = fake_counter()
-    counter.answers["CONF?"] = '"FREQ +1.0E+07,(@1)"'
+    counter.answers[":FUNC?"] = '"FREQ"'
     argv = ["--levels", "1.25,1.5", "--counter", COUNTER, *IMPEDANCE]
     assert run(monkeypatch, {COUNTER: counter}, argv) == 0
-    assert [r.getMessage() for r in caplog.records] == [
-        "53230A: function FREQ +1.0E+07,(@1)"
-    ]
+    assert [r.getMessage() for r in caplog.records] == ["53230A: function FREQ"]
 
 
 def test_main_reads_each_channel_from_its_scope_channel(
