@@ -1,12 +1,11 @@
 import logging
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 import pyvisa
 from fake_scpi import FakeManager
-from fake_siglent_ssa3000x import IDN, RESOURCE, FakeSSA, analyzer
+from fake_siglent_ssa3000x import IDN, RESOURCE, Clock, FakeSSA, analyzer
 
 from ee_instruments import noise_marker, siglent_ssa3000x
 from ee_instruments.scpi import ScpiError
@@ -71,21 +70,6 @@ SWEEP: dict[str, Any] = {
     "reference_level_dBm": 0.0,
     "detector": Detector.NORMAL,
 }
-
-
-class Clock:
-    """A clock that sleeping advances, in place of the time module's."""
-
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.now = 0.0
-        # Each sleep's length, in order.
-        self.slept: list[float] = []
-        monkeypatch.setattr(time, "monotonic", lambda: self.now)
-        monkeypatch.setattr(time, "sleep", self.sleep)
-
-    def sleep(self, seconds: float) -> None:
-        self.slept.append(seconds)
-        self.now += seconds
 
 
 def test_every_models_limits_are_within_the_widest_models() -> None:
