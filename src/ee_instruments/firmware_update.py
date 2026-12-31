@@ -5,14 +5,17 @@ The sequence is the Keysight Firmware Update Utility's (`Direct
 Connect`, Keysight.FirmwareUpdate.dll 1.0.31), read from its code:
 
 1. `DIAG:UPD:START?`, which answers `+1` if the instrument can be
-   updated.
+   updated; any other answer is taken for a refusal.
 2. `DIAG:UPD:DIR?`, where the files go, and `DIAG:UPD:FSPace? "DIR"`,
    the bytes free there.
 3. `MMEM:DOWN:FNAM "INT:\\Build.xml"`, then `MMEM:DOWN:DATA` and the
    file's description; `MMEM:DOWN:FNAM "INT:\\Nk.bin"`, then
    `MMEM:DOWN:DATA` and the image.  The error queue is read after each.
 4. `DIAG:UPD:NKBIN "DIRNk.bin"`, which unpacks it, then
-   `DIAG:UPD:FIRM:ERR?`, which answers `No Error` if the image is whole.
+   `DIAG:UPD:FIRM:ERR?`, which answers `No Error` if the image is whole;
+   SCPI's form of it, `0,"No Error"` or `+0,"No Error"`, is taken too.
+   Any other answer, but for case, quotes and blanks, is taken for a
+   refusal, one with a number that is not 0 among them.
 5. `DIAG:UPD:FIRM:PROG?`, polled until it answers `Done, 100`: a stage
    and a percentage, or an error and its code.
 6. `DIAG:UPD:REB`, which restarts the instrument on the new firmware.
@@ -63,7 +66,14 @@ import pyvisa
 
 from ee_instruments import cli
 from ee_instruments.idn import parse_idn
-from ee_instruments.scpi import BOOL, ScpiInstrument, definite_block
+from ee_instruments.scpi import (
+    BOOL,
+    INT,
+    NO_ERROR,
+    ScpiInstrument,
+    definite_block,
+    same_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,8 +126,9 @@ USB_FOLDERS: dict[str, tuple[str, ...]] = {
 }
 # The counters, whose folder is the description's first model.
 USB_COUNTERS = ("53210A", "53210AN", "53220A", "53220AN", "53230A", "53230AN")
-# What DIAG:UPD:FIRM:ERR? answers for a whole image.
-NO_ERROR = "No Error"
+# What DIAG:UPD:FIRM:ERR? answers for a whole image, alone or after SCPI's
+# number for no error.
+WHOLE = "No Error"
 # What DIAG:UPD:FIRM:PROG? answers when the update is done.
 DONE = "Done, 100"
 # In a DIAG:UPD:FIRM:PROG? answer's stage when the update failed.
@@ -206,6 +217,18 @@ def write_usb(update: Update, root: Path) -> list[Path]:
         path.write_bytes(data)
         written.append(path)
     return written
+
+
+def image_whole(answer: str) -> bool:
+    """Whether a DIAG:UPD:FIRM:ERR? answer is WHOLE, or NO_ERROR, a comma
+    and WHOLE."""
+    number, comma, text = answer.partition(",")
+    if not comma:
+        return same_text(WHOLE, answer)
+    try:
+        return INT.parse(number) == NO_ERROR and same_text(WHOLE, text)
+    except ValueError:
+        return False
 
 
 class UpdateError(RuntimeError):
@@ -307,8 +330,11 @@ class Updatable(ScpiInstrument):
     def _copy(self, update: Update, *, progress: Callable[[str], None]) -> str:
         """Start the update and copy its files; where they went.  Nothing
         is unpacked."""
-        if READY not in self.query("DIAG:UPD:START?"):
-            raise self._refused("cannot be updated now; power cycle it")
+        answer = self.query("DIAG:UPD:START?")
+        if not same_text(READY, answer):
+            raise self._refused(
+                f"cannot be updated now ({answer!r}, not {READY!r}); power cycle it"
+            )
         directory = self.query("DIAG:UPD:DIR?").strip().strip('"')
         if FTP_DIRECTORY in directory.lower():
             raise self._refused(f"takes the files by FTP, to {directory}")
@@ -336,8 +362,8 @@ class Updatable(ScpiInstrument):
         sleep(UNPACK_WAIT_S)
         with self._timeout(UNPACK_TIMEOUT_S):
             verdict = self.query("DIAG:UPD:FIRM:ERR?")
-        if NO_ERROR not in verdict:
-            raise UnpackedError(f"{self.resource_name}: image refused: {verdict}")
+        if not image_whole(verdict):
+            raise UnpackedError(f"{self.resource_name}: image refused: {verdict!r}")
         progress("verified")
         deadline = clock() + UPDATE_LIMIT_S
         last = ""

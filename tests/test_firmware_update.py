@@ -296,11 +296,79 @@ def test_a_file_refused_stops_the_update() -> None:
     assert len(resource.written_raw) == 1
 
 
+@pytest.mark.parametrize("answer", ["+10", "+11", "-1,+1", "+0,+1", "1", ""])
+def test_only_the_ready_answer_starts_an_update(answer: str) -> None:
+    resource = ready(FakeResource())
+    resource.answers["DIAG:UPD:START?"] = answer
+    instrument = opened(resource)
+    with pytest.raises(UpdateError, match="cannot be updated") as raised:
+        instrument.update(parse_update(upd()), progress=print)
+    assert repr(answer) in str(raised.value)
+    assert resource.written[-1] == "DIAG:UPD:STOP"
+    assert resource.written_raw == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "No Error in header, -3",
+        "Error: No Error expected",
+        "Error",
+        "",
+        '-3,"No Error"',
+        '+1,"No Error"',
+        '10,"No Error"',
+        '0,"Checksum Error"',
+        '0,"No Error in header"',
+        '0,"No Error",-3',
+        ',"No Error"',
+        "0",
+        "0,",
+    ],
+)
+def test_only_the_whole_no_error_answer_verifies_the_image(answer: str) -> None:
+    resource = ready(FakeResource())
+    resource.answers["DIAG:UPD:FIRM:ERR?"] = answer
+    instrument = opened(resource)
+    with pytest.raises(UnpackedError, match="image refused") as raised:
+        instrument.update(parse_update(upd()), progress=print, sleep=lambda s: None)
+    assert repr(answer) in str(raised.value)
+    assert "DIAG:UPD:FIRM:PROG?" not in resource.written
+    assert "DIAG:UPD:REB" not in resource.written
+
+
+def test_the_ready_answers_quotes_and_blanks_are_ignored() -> None:
+    resource = ready(FakeResource())
+    resource.answers["DIAG:UPD:START?"] = ' "+1" '
+    instrument = opened(resource)
+    instrument.update(parse_update(upd()), progress=print, sleep=lambda s: None)
+    assert resource.written[-1] == "DIAG:UPD:REB"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "No Error",
+        '"No error"',
+        '0,"No Error"',
+        '+0,"No Error"',
+        ' +0, "No error" ',
+        "0,No Error",
+    ],
+)
+def test_no_error_alone_or_in_scpis_form_verifies_the_image(answer: str) -> None:
+    resource = ready(FakeResource())
+    resource.answers["DIAG:UPD:FIRM:ERR?"] = answer
+    instrument = opened(resource)
+    instrument.update(parse_update(upd()), progress=print, sleep=lambda s: None)
+    assert resource.written[-1] == "DIAG:UPD:REB"
+
+
 def test_an_image_refused_raises_before_any_progress() -> None:
     resource = ready(FakeResource())
     resource.answers["DIAG:UPD:FIRM:ERR?"] = "Checksum Error"
     instrument = opened(resource)
-    with pytest.raises(UpdateError, match="image refused: Checksum Error"):
+    with pytest.raises(UpdateError, match="image refused: 'Checksum Error'"):
         instrument.update(parse_update(upd()), progress=print, sleep=lambda s: None)
     assert "DIAG:UPD:FIRM:PROG?" not in resource.written
 
