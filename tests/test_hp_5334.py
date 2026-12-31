@@ -168,6 +168,14 @@ def test_open_sends_a_device_clear_and_reads_the_error_but_no_output() -> None:
     assert resource.timeout == HP5334A.TIMEOUT_S * MS_PER_S
 
 
+def test_connect_sets_the_terminations_and_sends_nothing() -> None:
+    resource = Fake5334()
+    HP5334A(FakeManager(resource), RESOURCE).connect()
+    assert resource.write_termination == WRITE_TERMINATION
+    assert resource.read_termination == READ_TERMINATION
+    assert (resource.clears, resource.written) == (0, [])
+
+
 def test_open_leaves_measurements_unread() -> None:
     resource = Fake5334()
     resource.readings.extend([FREQUENCY, FREQUENCY])

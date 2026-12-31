@@ -901,12 +901,12 @@ class KeysightMSO(PresetInstrument):
     # stop_mask_test), and a clear has not been tried there.
     CLEAR_ON_OPEN = False
 
-    def open(self, *, attempts: int = 3) -> Self:
+    def connect(self, *, attempts: int = 3) -> Self:
         # The 4054A's VXI-11 server now and then refuses connections, for
         # seconds at a time; raw SCPI on port 5025 has been reliable.
         for attempt in range(attempts):
             try:
-                return super().open()
+                return super().connect()
             except pyvisa.errors.VisaIOError:
                 if attempt == attempts - 1:
                     raise

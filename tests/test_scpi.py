@@ -53,6 +53,7 @@ from ee_instruments.scpi import (
     same_keyword,
     same_text,
 )
+from ee_instruments.units import MS_PER_S
 
 RESOURCE = "TCPIP::instrument::inst0::INSTR"
 SOCKET = "TCPIP::instrument::5025::SOCKET"
@@ -182,6 +183,15 @@ def test_open_without_a_flush_or_a_clear() -> None:
     uncleared = Uncleared(FakeManager(resource), RESOURCE).open()
     assert (resource.clears, resource.written) == (0, [])
     assert uncleared.errors_at_open == []
+
+
+def test_connect_sends_nothing() -> None:
+    resource = FakeResource()
+    resource.errors.append(UNDEFINED_HEADER)
+    instrument = ScpiInstrument(FakeManager(resource), RESOURCE).connect()
+    assert (resource.clears, resource.written) == (0, [])
+    assert resource.timeout == ScpiInstrument.TIMEOUT_S * MS_PER_S
+    assert instrument.errors() == [UNDEFINED_HEADER]
 
 
 def test_the_errors_verb_prints_those_at_open_then_since_each_once(

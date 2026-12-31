@@ -145,7 +145,7 @@ def test_open_retries_a_refused_connection() -> None:
 def test_open_gives_up_after_its_attempts() -> None:
     manager = RefusingManager(FakeResource(), refusals=3)
     with pytest.raises(pyvisa.errors.VisaIOError):
-        KeysightMSO(manager, RESOURCE).open(attempts=3)
+        KeysightMSO(manager, RESOURCE).connect(attempts=3)
 
 
 def test_errors_drains_the_queue() -> None:
@@ -1723,8 +1723,8 @@ def test_cli_prints_the_error_queue(
     )
     original = KeysightMSO.open
 
-    def open_then_queue(self: KeysightMSO, *, attempts: int = 3) -> KeysightMSO:
-        scope = original(self, attempts=attempts)
+    def open_then_queue(self: KeysightMSO) -> KeysightMSO:
+        scope = original(self)
         resource.errors.append(UNDEFINED_HEADER)
         return scope
 

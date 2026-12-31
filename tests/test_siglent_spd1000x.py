@@ -48,7 +48,7 @@ def test_open_changes_nothing_and_reads_no_stale_output() -> None:
 def test_a_raw_socket_is_refused_before_it_is_opened() -> None:
     manager = FakeManager(fake())
     with pytest.raises(ValueError, match="raw socket"):
-        SiglentSPD1000X(manager, "TCPIP::supply.example::5025::SOCKET").open()
+        SiglentSPD1000X(manager, "TCPIP::supply.example::5025::SOCKET").connect()
     assert manager.opened == []
 
 

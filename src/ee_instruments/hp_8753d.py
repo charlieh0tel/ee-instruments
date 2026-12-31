@@ -254,10 +254,12 @@ class HP8753D(HP8753):
         model, the connection closed again."""
         super().open()
         with self._closed_on_failure():
-            identity = self.identity()
-            if parse_idn(identity).model != MODEL:
-                raise ValueError(f"{self.resource_name}: {identity!r}: not an {MODEL}")
+            self.check_identity(self.identity())
         return self
+
+    def check_identity(self, identity: str) -> None:
+        if parse_idn(identity).model != MODEL:
+            raise ValueError(f"{self.resource_name}: {identity!r}: not an {MODEL}")
 
     def _text(self, command: str) -> str | None:
         """What a command outputs, its blanks and quotes stripped; None if the
