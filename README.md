@@ -1255,7 +1255,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     highest point; `emi-trace [FILE] [--trace N]` writes a trace as CSV;
     `emi-status` prints the settings; `emi-limit-line 1|2|3 on|off` sets a
     line in dBuV (`--level` or `--points HZ:DBUV,...`), its margin and its
-    trace, and `emi-limit-test on|off|read` tests against them; `emi-meters
+    trace, and `emi-limit-test on|off|read` tests against them, on only after
+    a line is, and off with the last; `emi-meters
     HZ` and `emi-meter 1|2|3 on|off` set the meters, and `emi-read-meters
     [--peak-hold]` prints the level of each that is on, by a command that is
     not in the programming guide.  The signal list is on the screen alone: no

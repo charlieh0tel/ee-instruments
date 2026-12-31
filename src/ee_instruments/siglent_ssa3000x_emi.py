@@ -77,6 +77,11 @@ and refused with a unit; the levels are in dBm whatever the display's unit, so
 they are converted, for 50 ohm (0 dBm is 106.99 dBuV).  The points are set and
 yet always leave the command error bit, so they are read back.
 
+The test is turned on after a line: with none on, the analyzer ignores the
+command, with no error, so `turn_limit_test()` refuses it, and turning the
+last line off turns the test off.  A trace within the margin but under the
+line passes.
+
 This chapter has no command for whether a line is the most or the least
 allowed: it is left as it is, the most after a preset (user manual, p. 126).
 It gives the choice of level or points for lines 1 and 2 only (p. 184); it is
@@ -687,7 +692,19 @@ class SiglentEmi(SiglentAnalyzer):
         _check_number("trace", trace, TRACES)
         self.set(LIMIT_LINE_PARAMETERS[line].trace.command(trace))
 
+    def _a_limit_line_on(self) -> bool:
+        return any(
+            self.get(parameters.on) for parameters in LIMIT_LINE_PARAMETERS.values()
+        )
+
     def turn_limit_test(self, *, on: bool) -> None:
+        """Raises ValueError for on with no limit line on, which the
+        analyzer ignores, with no error."""
+        if on and not self._a_limit_line_on():
+            raise ValueError(
+                f"{self.resource_name}: no limit line is on: turn one on before the"
+                " limit test"
+            )
         self.set(LIMIT_TEST.command(on))
 
     def limit_test_passed(self) -> bool:
@@ -695,9 +712,7 @@ class SiglentEmi(SiglentAnalyzer):
         it.  Raises ValueError with the test off, or no line on."""
         return self._limit_test_passed(
             test_on=self.get(LIMIT_TEST),
-            a_line_on=any(
-                self.get(parameters.on) for parameters in LIMIT_LINE_PARAMETERS.values()
-            ),
+            a_line_on=self._a_limit_line_on(),
         )
 
     def check_meters(
@@ -1071,8 +1086,8 @@ def _add_limits(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") ->
     )
     verb = verbs.add_parser(
         "emi-limit-test",
-        help="turn the test against the limit lines on or off, or print whether the"
-        " traces pass",
+        help="turn the test against the limit lines on, after a line, or off, or"
+        " print whether the traces pass; the last line off turns it off",
     )
     verb.add_argument("state", choices=[*cli.ON_OFF, LIMIT_TEST_READ])
     verb.set_defaults(act=_limit_test, driver=SiglentEmi)
