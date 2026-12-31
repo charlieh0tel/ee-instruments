@@ -73,7 +73,7 @@ from ee_instruments.scpi import (
     same_text,
 )
 from ee_instruments.scpi_function_generator import level_commands
-from ee_instruments.units import SI_EPILOG, si_number
+from ee_instruments.units import SI_EPILOG, check_range, si_number
 
 logger = logging.getLogger(__name__)
 
@@ -203,22 +203,6 @@ def _check_channel(channel: int) -> None:
         )
 
 
-def _check_range(
-    name: str, value: float, limits: tuple[float, float], unit: str
-) -> None:
-    """Raises ValueError unless value is within limits, (lowest, highest)."""
-    low, high = limits
-    if not low <= value <= high:
-        raise ValueError(f"{name} {value:g} {unit} not in {low:g}..{high:g} {unit}")
-
-
-def _check_probe_ratio(ratio: float) -> None:
-    """Raises ValueError unless the scope accepts the attenuation ratio."""
-    low, high = PROBE_RANGE
-    if not low <= ratio <= high:
-        raise ValueError(f"probe ratio {ratio} not in {low}..{high}")
-
-
 class Coupling(StrEnum):
     AC = "AC"
     DC = "DC"
@@ -320,7 +304,7 @@ class ChannelSetup:
         if self.scale_v <= 0:
             raise ValueError(f"scale must be positive, not {self.scale_v}")
         if self.probe is not None:
-            _check_probe_ratio(self.probe)
+            check_range("probe ratio", self.probe, PROBE_RANGE)
 
     def commands(self, channel: int) -> list[str]:
         """The input and probe before the scale, which either can change.  Raises
@@ -670,8 +654,8 @@ class GlitchTrigger:
         _check_channel(self.channel)
         if not 0 < self.min_s < self.max_s:
             raise ValueError(f"no pulse from {self.min_s} to {self.max_s} s wide")
-        _check_range("shortest pulse", self.min_s, GLITCH_MIN_RANGE_S, "s")
-        _check_range("longest pulse", self.max_s, GLITCH_MAX_RANGE_S, "s")
+        check_range("shortest pulse", self.min_s, GLITCH_MIN_RANGE_S, unit="s")
+        check_range("longest pulse", self.max_s, GLITCH_MAX_RANGE_S, unit="s")
 
     def commands(self) -> list[str]:
         """The source before the level, which is that source's."""
@@ -806,15 +790,15 @@ class CanFdBus:
 
     def __post_init__(self) -> None:
         if self.nominal_bps != CAN_BIT_RATE_ALSO:
-            _check_range(
-                "nominal bit rate", self.nominal_bps, CAN_BIT_RATE_RANGE, "bit/s"
+            check_range(
+                "nominal bit rate", self.nominal_bps, CAN_BIT_RATE_RANGE, unit="bit/s"
             )
-        _check_range("data bit rate", self.data_bps, CAN_FD_BIT_RATE_RANGE, "bit/s")
+        check_range("data bit rate", self.data_bps, CAN_FD_BIT_RATE_RANGE, unit="bit/s")
         for name, point in (
             ("sample point", self.sample_point_pct),
             ("data sample point", self.data_sample_point_pct),
         ):
-            _check_range(name, point, CAN_SAMPLE_POINT_RANGE_PCT, "%")
+            check_range(name, point, CAN_SAMPLE_POINT_RANGE_PCT, unit="%")
 
     @property
     def dominant_high(self) -> bool:
@@ -1152,7 +1136,7 @@ class KeysightMSO(PresetInstrument):
         """
         _check_channel(channel)
         if attenuation is not None:
-            _check_probe_ratio(attenuation)
+            check_range("probe ratio", attenuation, PROBE_RANGE)
         self.stop_mask_test()
         before = self.probe_info(channel)
         if reset:
