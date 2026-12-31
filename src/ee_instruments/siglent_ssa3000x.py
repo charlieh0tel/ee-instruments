@@ -283,15 +283,11 @@ the SVA1000X share the guide; their limits are not in `MODELS`.
 """
 
 import argparse
-import logging
 import math
 import sys
-import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from itertools import pairwise
-from typing import Self, TypeVar
 
 from ee_instruments import cli, common_cli, noise_cli, spectrum_analyzer_cli
 from ee_instruments.idn import parse_idn
@@ -301,13 +297,33 @@ from ee_instruments.scpi import (
     FLOAT,
     FLOATS,
     INT,
-    SYSTEM_PRESET,
     Codec,
     Parameter,
-    PresetInstrument,
     in_unit,
     keyword,
     on_off,
+)
+from ee_instruments.siglent_ssa3000x_base import (
+    ATTENUATION_AUTO,
+    ATTENUATION_DB,
+    CENTER_HZ,
+    CONTINUOUS,
+    HERTZ,
+    MODELS,
+    PREAMPLIFIER,
+    START_HZ,
+    STOP_HZ,
+    SWEEP_COUNT,
+    TRACE_FORMAT_ASCII,
+    WIDEST_MODEL,
+    LimitMode,
+    LimitPoint,
+    Limits,
+    SiglentAnalyzer,
+    check_limit_points,
+    coupled,
+    limit_points,
+    parse_points,
 )
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,
@@ -323,129 +339,14 @@ from ee_instruments.spectrum_analyzer import (
 )
 from ee_instruments.units import SI_EPILOG, arguments, check_range, si_number
 
-logger = logging.getLogger(__name__)
-
-# A setting's value.
-T = TypeVar("T")
-
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "siglent_ssa3000x"
 
 # The points of a trace (data sheet, p. 9, "Number of display points").
 TRACE_POINTS = 751
-# What separates the points in the trace's answer.
-SEPARATOR = ","
-# How long wait() sleeps between two *OPC? that answered not yet.
-POLL_S = 0.1
-# What *OPC? answers once the processing is complete.
-COMPLETE = 1
 # The marker and the trace everything here is by.
 MARKER = ":CALCulate:MARKer1"
 TRACE_NUMBER = 1
-
-# The error bits of the standard event status register (IEEE 488.2; the
-# guide names them at *ESE, p. 14), each with what errors() calls it.
-EVENT_ERRORS = {
-    2: "query error",
-    3: "device dependent error",
-    4: "execution error",
-    5: "command error",
-}
-
-
-@dataclass(frozen=True, kw_only=True)
-class Limits:
-    """What a model can be set to (data sheet DS0703P_E04H, pp. 8 and 9)."""
-
-    # Lowest and highest frequency, Hz: specified from 9 kHz, and the
-    # guide takes a start of 0 Hz.
-    frequency_range_hz: tuple[float, float]
-    # Lowest and highest reference level, dBm.
-    reference_level_range_dBm: tuple[float, float]
-    # The input attenuator's steps, dB.
-    attenuations_dB: tuple[int, ...]
-    # The bandwidths there are, Hz, in a 1-3-10 sequence.
-    resolution_bandwidths_hz: tuple[float, ...]
-    video_bandwidths_hz: tuple[float, ...]
-    # Shortest and longest sweep time, seconds.
-    sweep_time_range_s: tuple[float, float]
-    # Lowest and highest level of the tracking generator, dBm (p. 12).
-    tracking_generator_level_range_dBm: tuple[float, float] = (-20.0, 0.0)
-
-    def within(self, other: "Limits") -> bool:
-        """Whether everything these allow, `other` allows too."""
-        return all(
-            theirs[0] <= ours[0] and ours[1] <= theirs[1]
-            for ours, theirs in (
-                (self.frequency_range_hz, other.frequency_range_hz),
-                (self.reference_level_range_dBm, other.reference_level_range_dBm),
-                (self.sweep_time_range_s, other.sweep_time_range_s),
-                (
-                    self.tracking_generator_level_range_dBm,
-                    other.tracking_generator_level_range_dBm,
-                ),
-            )
-        ) and all(
-            set(ours) <= set(theirs)
-            for ours, theirs in (
-                (self.attenuations_dB, other.attenuations_dB),
-                (self.resolution_bandwidths_hz, other.resolution_bandwidths_hz),
-                (self.video_bandwidths_hz, other.video_bandwidths_hz),
-            )
-        )
-
-
-def _sequence(decades: int, *, last: float | None = None) -> tuple[float, ...]:
-    """A 1-3-10 sequence from 1 Hz over `decades` decades, its last value
-    10 to their power, or `last` after that."""
-    values = [m * 10.0**e for e in range(decades) for m in (1, 3)]
-    return (*values, 10.0**decades, *(() if last is None else (last,)))
-
-
-# 1 Hz to 1 MHz, and to 3 MHz.
-_TO_1_MHZ = _sequence(6)
-_TO_3_MHZ = _sequence(6, last=3e6)
-_TO_10_MHZ = (*_TO_3_MHZ, 10e6)
-
-# Each model's limits, by the model field of its *IDN? answer.
-MODELS = {
-    "SSA3015X Plus": Limits(
-        frequency_range_hz=(0.0, 1.5e9),
-        reference_level_range_dBm=(-200.0, 20.0),
-        attenuations_dB=tuple(range(31)),
-        resolution_bandwidths_hz=_TO_1_MHZ,
-        video_bandwidths_hz=_TO_3_MHZ,
-        sweep_time_range_s=(1e-3, 1500.0),
-    ),
-    "SSA3021X Plus": Limits(
-        frequency_range_hz=(0.0, 2.1e9),
-        reference_level_range_dBm=(-200.0, 30.0),
-        attenuations_dB=tuple(range(51)),
-        resolution_bandwidths_hz=_TO_1_MHZ,
-        video_bandwidths_hz=_TO_3_MHZ,
-        sweep_time_range_s=(1e-3, 2100.0),
-    ),
-    "SSA3032X Plus": Limits(
-        frequency_range_hz=(0.0, 3.2e9),
-        reference_level_range_dBm=(-200.0, 30.0),
-        attenuations_dB=tuple(range(51)),
-        resolution_bandwidths_hz=_TO_1_MHZ,
-        video_bandwidths_hz=_TO_3_MHZ,
-        sweep_time_range_s=(1e-3, 3200.0),
-    ),
-    "SSA3075X Plus": Limits(
-        frequency_range_hz=(0.0, 7.5e9),
-        reference_level_range_dBm=(-200.0, 30.0),
-        attenuations_dB=tuple(range(51)),
-        resolution_bandwidths_hz=_TO_3_MHZ,
-        video_bandwidths_hz=_TO_10_MHZ,
-        sweep_time_range_s=(1e-3, 7500.0),
-        tracking_generator_level_range_dBm=(-40.0, 0.0),
-    ),
-}
-# The model whose limits take in every other's: the class's, and those of
-# an analyzer not yet opened.
-WIDEST_MODEL = "SSA3075X Plus"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -556,17 +457,6 @@ class AverageType(StrEnum):
     VOLTAGE = "VOLTage"
 
 
-class PowerUnit(StrEnum):
-    """The amplitude unit, as SCPI names it (guide, p. 32)."""
-
-    DBM = "DBM"
-    DBMV = "DBMV"
-    DBUV = "DBUV"
-    DBUA = "DBUA"
-    VOLT = "V"
-    WATT = "W"
-
-
 class Measurement(StrEnum):
     """A built-in measurement, as SCPI names it (guide, p. 69)."""
 
@@ -600,26 +490,11 @@ class LimitType(StrEnum):
     LOWER = "LOWer"
 
 
-class LimitMode(StrEnum):
-    """What a limit line is made of (guide, p. 62)."""
-
-    # One level.
-    LEVEL = "LINE"
-    POINTS = "POINt"
-
-
 class LimitDomain(StrEnum):
     """What the limit lines are against (guide, p. 64)."""
 
     FREQUENCY = "FREQuency"
     TIME = "TIME"
-
-
-class LimitResult(StrEnum):
-    """What `:CALCulate:LLINe:FAIL?` answers (guide, p. 65)."""
-
-    PASS = "PASS"
-    FAIL = "FAIL"
 
 
 # Each detector of a Sweep, as the analyzer names it.
@@ -631,15 +506,6 @@ DETECTORS = {
     Detector.AVERAGE: TraceDetector.AVERAGE,
     Detector.QUASI_PEAK: TraceDetector.QUASI_PEAK,
 }
-# Each amplitude unit the analyzer names.
-AMPLITUDE_UNITS = {
-    PowerUnit.DBM: AmplitudeUnit.DBM,
-    PowerUnit.DBMV: AmplitudeUnit.DBMV,
-    PowerUnit.DBUV: AmplitudeUnit.DBUV,
-    PowerUnit.DBUA: AmplitudeUnit.DBUA,
-    PowerUnit.VOLT: AmplitudeUnit.VOLT,
-    PowerUnit.WATT: AmplitudeUnit.WATT,
-}
 
 
 def _format_whole(value: float) -> str:
@@ -649,20 +515,11 @@ def _format_whole(value: float) -> str:
     return INT.format(int(value))
 
 
-HERTZ = in_unit(" Hz")
-# 4.1, pp. 26 to 28.
-CENTER_HZ = Parameter(header=":FREQuency:CENTer", codec=HERTZ)
 SPAN_HZ = Parameter(header=":FREQuency:SPAN", codec=HERTZ)
-START_HZ = Parameter(header=":FREQuency:STARt", codec=HERTZ)
-STOP_HZ = Parameter(header=":FREQuency:STOP", codec=HERTZ)
 # 4.2, pp. 30 to 32.  The level is sent in dBm, whatever the unit.
 REFERENCE_LEVEL = Parameter(
     header=":DISPlay:WINDow:TRACe:Y:RLEVel", codec=in_unit(" DBM")
 )
-ATTENUATION_DB = Parameter(header=":POWer:ATTenuation", codec=INT)
-ATTENUATION_AUTO = Parameter(header=":POWer:ATTenuation:AUTO", codec=BOOL)
-PREAMPLIFIER = Parameter(header=":POWer:GAIN", codec=BOOL)
-POWER_UNIT = Parameter(header=":UNIT:POWer", codec=keyword(PowerUnit))
 # The log display's dB a division.
 DIVISION_DB = Parameter(
     header=":DISPlay:WINDow:TRACe:Y:PDIVision", codec=in_unit(" dB")
@@ -670,10 +527,6 @@ DIVISION_DB = Parameter(
 # 4.3, pp. 36 to 38.
 SWEEP_TIME_S = Parameter(header=":SWEep:TIME", codec=in_unit(" s"))
 SWEEP_TIME_AUTO = Parameter(header=":SWEep:TIME:AUTO", codec=BOOL)
-# The sweeps of a single sweep.
-SWEEP_COUNT = Parameter(header=":SWEep:COUNt", codec=INT)
-CONTINUOUS = Parameter(header=":INITiate:CONTinuous", codec=BOOL)
-INITIATE = ":INITiate:IMMediate"
 # 4.5, p. 41.
 RESOLUTION_BANDWIDTH_HZ = Parameter(header=":BWIDth", codec=HERTZ)
 RESOLUTION_BANDWIDTH_AUTO = Parameter(header=":BWIDth:AUTO", codec=BOOL)
@@ -681,7 +534,6 @@ VIDEO_BANDWIDTH_HZ = Parameter(header=":BWIDth:VIDeo", codec=HERTZ)
 VIDEO_BANDWIDTH_AUTO = Parameter(header=":BWIDth:VIDeo:AUTO", codec=BOOL)
 # 4.6, pp. 43 to 47.
 TRACE_MODE = Parameter(header=f":TRACe{TRACE_NUMBER}:MODE", codec=keyword(TraceMode))
-TRACE_FORMAT_ASCII = ":FORMat ASCii"
 TRACE_DATA = f":TRACe:DATA? {TRACE_NUMBER}"
 DETECTOR = Parameter(
     header=f":DETector:TRACe{TRACE_NUMBER}", codec=keyword(TraceDetector)
@@ -714,12 +566,10 @@ NORMALIZED_REFERENCE_POSITION = Parameter(
 )
 # 4.8, pp. 60 to 66: the limit lines and the test against them.
 LIMIT_LINES = (1, 2)
-MAX_LIMIT_POINTS = 100
 LIMIT_LEVEL_RANGE_DBM = (-400.0, 330.0)
 LIMIT_TEST_START = ":CALCulate:LLINe:TEST:STARt"
 LIMIT_TEST_STOP = ":CALCulate:LLINe:TEST:STOP"
 LIMIT_TEST_STATE = ":CALCulate:LLINe:TEST:STATe?"
-LIMIT_TEST_RESULT = ":CALCulate:LLINe:FAIL?"
 LIMIT_DOMAIN = Parameter(
     header=":CALCulate:LLINe:CONTrol:DOMain", codec=keyword(LimitDomain)
 )
@@ -771,14 +621,6 @@ TIME_RANGE_S = (0.0, 1000.0)
 
 
 @dataclass(frozen=True, kw_only=True)
-class LimitPoint:
-    """A point of a limit line."""
-
-    frequency_hz: float
-    level_dBm: float
-
-
-@dataclass(frozen=True, kw_only=True)
 class LimitLineParameters:
     """The settings of one limit line."""
 
@@ -803,9 +645,6 @@ def _limit_line(line: int) -> LimitLineParameters:
 
 # Each limit line's settings, by its number.
 LIMIT_LINE_PARAMETERS = {line: _limit_line(line) for line in LIMIT_LINES}
-# 3.1, p. 14.
-EVENT_STATUS = "*ESR?"
-OPERATION_COMPLETE = "*OPC?"
 
 # What puts marker 1 on trace 1 as a normal marker reading frequency.
 _MARKER_SETUP = (
@@ -885,14 +724,6 @@ class Settings:
     average_count: int
 
 
-def _coupled(value: Parameter[T], auto: Parameter[bool], given: T | None) -> list[str]:
-    """A setting coupled to the others for no value; for one, uncoupled
-    and then set: the guide does not say that a value uncouples it."""
-    if given is None:
-        return [auto.command(True)]
-    return [auto.command(False), value.command(given)]
-
-
 def commands(sweep: Sweep) -> list[str]:
     """What sets a sweep: the center before the span, the attenuation
     before the reference level, whose highest depends on it, and each
@@ -910,15 +741,15 @@ def commands(sweep: Sweep) -> list[str]:
         ]
     return [
         *sent,
-        *_coupled(ATTENUATION_DB, ATTENUATION_AUTO, sweep.attenuation_dB),
+        *coupled(ATTENUATION_DB, ATTENUATION_AUTO, sweep.attenuation_dB),
         REFERENCE_LEVEL.command(sweep.reference_level_dBm),
-        *_coupled(
+        *coupled(
             RESOLUTION_BANDWIDTH_HZ,
             RESOLUTION_BANDWIDTH_AUTO,
             sweep.resolution_bandwidth_hz,
         ),
-        *_coupled(VIDEO_BANDWIDTH_HZ, VIDEO_BANDWIDTH_AUTO, sweep.video_bandwidth_hz),
-        *_coupled(SWEEP_TIME_S, SWEEP_TIME_AUTO, sweep.sweep_time_s),
+        *coupled(VIDEO_BANDWIDTH_HZ, VIDEO_BANDWIDTH_AUTO, sweep.video_bandwidth_hz),
+        *coupled(SWEEP_TIME_S, SWEEP_TIME_AUTO, sweep.sweep_time_s),
         DETECTOR.command(DETECTORS[sweep.detector]),
         *(
             []
@@ -929,16 +760,9 @@ def commands(sweep: Sweep) -> list[str]:
 
 
 def parse_trace(answer: str) -> tuple[float, ...]:
-    """The points of a trace's answer, a comma after the last passed over.
-    Raises ValueError for what is no number, and unless there are
-    TRACE_POINTS of them."""
-    points = tuple(
-        float(point)
-        for point in answer.strip().removesuffix(SEPARATOR).split(SEPARATOR)
-    )
-    if len(points) != TRACE_POINTS:
-        raise ValueError(f"{len(points)} points, not {TRACE_POINTS}")
-    return points
+    """The points of a trace's answer.  Raises ValueError as
+    `parse_points()` does, of TRACE_POINTS."""
+    return parse_points(answer, count=TRACE_POINTS)
 
 
 def limit_line(line: int) -> LimitLineParameters:
@@ -946,36 +770,6 @@ def limit_line(line: int) -> LimitLineParameters:
     if line not in LIMIT_LINES:
         raise ValueError(f"no limit line {line}: not 1 or 2")
     return LIMIT_LINE_PARAMETERS[line]
-
-
-def check_limit_points(
-    points: Sequence[LimitPoint], *, frequency_range_hz: tuple[float, float]
-) -> None:
-    """Raises ValueError for no points or over MAX_LIMIT_POINTS, one out of
-    range, and frequencies that fall; two at one make a step."""
-    if not 1 <= len(points) <= MAX_LIMIT_POINTS:
-        raise ValueError(f"{len(points)} limit points not from 1 to {MAX_LIMIT_POINTS}")
-    for point in points:
-        check_range("limit point", point.frequency_hz, frequency_range_hz, unit="Hz")
-        check_range("limit", point.level_dBm, LIMIT_LEVEL_RANGE_DBM, unit="dBm")
-    for lower, upper in pairwise(points):
-        if upper.frequency_hz < lower.frequency_hz:
-            raise ValueError(
-                f"limit point {upper.frequency_hz} Hz below the one before it,"
-                f" {lower.frequency_hz} Hz"
-            )
-
-
-def limit_points(text: str) -> tuple[LimitPoint, ...]:
-    """Points separated by commas, each a frequency, which may end in an
-    SI prefix, a colon and dBm: `88M:-50,108M:-50`."""
-    points = []
-    for item in text.split(","):
-        frequency, _, level = item.partition(":")
-        points.append(
-            LimitPoint(frequency_hz=si_number(frequency), level_dBm=float(level))
-        )
-    return tuple(points)
 
 
 def check_time_power(*, start_s: float, stop_s: float) -> None:
@@ -1028,14 +822,11 @@ def own_noise(model: str) -> AnalyzerNoise:
     )
 
 
-class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
-    # The widest model's, until open() finds which model it is.
-    FREQUENCY_RANGE_HZ = MODELS[WIDEST_MODEL].frequency_range_hz
+class SiglentSSA3000X(SiglentAnalyzer, SpectrumAnalyzer):
     # Data sheet, p. 8; the guide's SPAN takes 0 Hz and from 100 Hz.
     MIN_SPAN_HZ = 100.0
-    REFERENCE_LEVEL_RANGE_DBM = MODELS[WIDEST_MODEL].reference_level_range_dBm
     DETECTORS = tuple(DETECTORS)
-    ATTENUATIONS_DB = MODELS[WIDEST_MODEL].attenuations_dB
+    # The widest model's, until open() finds which model it is.
     RESOLUTION_BANDWIDTHS_HZ = MODELS[WIDEST_MODEL].resolution_bandwidths_hz
     VIDEO_BANDWIDTHS_HZ = MODELS[WIDEST_MODEL].video_bandwidths_hz
     # PDIVision takes 1 to 10 dB (guide, p. 32).
@@ -1053,40 +844,8 @@ class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
     # The marker reads the old trace until a sweep with the function on.
     NOISE_MARKER_SWEEPS = True
 
-    # The highest reference level over the attenuation, dB, with the
-    # preamplifier off, and the preamplifier's gain, which lowers it
-    # (user manual, 2.1.3.1, p. 22: Ref <= ATT - PA - 20 dBm).  An
-    # SSA3021X Plus set a higher level asked for to this one, with no
-    # error.
-    MAX_REFERENCE_OVER_ATTENUATION_DB = -20.0
-    PREAMPLIFIER_DB = 20.0
-
-    # The model field of the *IDN? answer; None until opened.
-    model: str | None = None
-
-    def open(self) -> Self:
-        """As ScpiInstrument's, then the limits of the model `*IDN?` names;
-        a model not in MODELS is logged and keeps the widest's."""
-        super().open()
-        with self._closed_on_failure():
-            self.model = parse_idn(self.identity()).model
-            limits = MODELS.get(self.model)
-            if limits is None:
-                logger.warning(
-                    "%s: model %r is not one of %s; its limits taken for the %s's",
-                    self.resource_name,
-                    self.model,
-                    ", ".join(MODELS),
-                    WIDEST_MODEL,
-                )
-            else:
-                self._limit(limits)
-        return self
-
     def _limit(self, limits: Limits) -> None:
-        self.FREQUENCY_RANGE_HZ = limits.frequency_range_hz
-        self.REFERENCE_LEVEL_RANGE_DBM = limits.reference_level_range_dBm
-        self.ATTENUATIONS_DB = limits.attenuations_dB
+        super()._limit(limits)
         self.RESOLUTION_BANDWIDTHS_HZ = limits.resolution_bandwidths_hz
         self.VIDEO_BANDWIDTHS_HZ = limits.video_bandwidths_hz
         self.SWEEP_TIME_RANGE_S = limits.sweep_time_range_s
@@ -1095,34 +854,15 @@ class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
             limits.tracking_generator_level_range_dBm
         )
 
-    def max_reference_level_dBm(
-        self, attenuation_dB: int | None, *, preamplifier: bool
-    ) -> float:
-        """The highest reference level at an attenuation, or for None at
-        the model's most, which a coupled attenuation can reach."""
-        if attenuation_dB is None:
-            attenuation_dB = max(self.ATTENUATIONS_DB)
-        gain_dB = self.PREAMPLIFIER_DB if preamplifier else 0.0
-        return attenuation_dB + self.MAX_REFERENCE_OVER_ATTENUATION_DB - gain_dB
-
     def check_reference_level(self, sweep: Sweep, *, preamplifier: bool) -> None:
         """Raises ValueError for a reference level above what the sweep's
         attenuation, or with none the model's most, and the preamplifier
         allow, which the analyzer would take and lower."""
-        highest = self.max_reference_level_dBm(
-            sweep.attenuation_dB, preamplifier=preamplifier
+        self.check_reference_over_attenuation(
+            reference_level_dBm=sweep.reference_level_dBm,
+            attenuation_dB=sweep.attenuation_dB,
+            preamplifier=preamplifier,
         )
-        if sweep.reference_level_dBm > highest:
-            attenuation = (
-                "the most attenuation"
-                if sweep.attenuation_dB is None
-                else f"{sweep.attenuation_dB} dB of attenuation"
-            )
-            raise ValueError(
-                f"reference level {sweep.reference_level_dBm:g} dBm above"
-                f" {highest:g}, the highest at {attenuation} with the"
-                f" preamplifier {on_off(preamplifier).lower()}"
-            )
 
     def check_sweep(self, sweep: Sweep) -> None:
         """As `SpectrumAnalyzer.check_sweep()`, and raises ValueError for a
@@ -1139,66 +879,8 @@ class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
         self.check_reference_level(sweep, preamplifier=self.get(PREAMPLIFIER))
         self._set_sweep(sweep)
 
-    def errors(self) -> list[str]:
-        """The error bits set in the standard event status register, which
-        reading clears: the guide has no query for the error queue.
-        Raises ValueError for an answer that is no register."""
-        answer = self.query(EVENT_STATUS)
-        try:
-            register = INT.parse(answer)
-        except ValueError as error:
-            raise ValueError(
-                f"{self.resource_name}: {EVENT_STATUS} answered {answer!r}"
-            ) from error
-        return [
-            f"{name} ({EVENT_STATUS} bit {bit})"
-            for bit, name in EVENT_ERRORS.items()
-            if register & 1 << bit
-        ]
-
-    def wait(self) -> None:
-        """Until the commands sent so far have finished, TIMEOUT_S at
-        most.  Raises TimeoutError."""
-        self._wait_within(self.TIMEOUT_S)
-
-    def _wait_within(self, timeout_s: float) -> None:
-        """Ask *OPC? until it answers COMPLETE, POLL_S between, each
-        answer waited for until `timeout_s` from now.  Raises TimeoutError
-        for no answer by then or none that is COMPLETE, and ValueError for
-        an answer that is no number."""
-        deadline = time.monotonic() + timeout_s
-        while True:
-            # A timeout of 0 would be VISA's for no timeout at all.
-            remaining = max(deadline - time.monotonic(), POLL_S)
-            with self._timeout(remaining):
-                answer = self.query(OPERATION_COMPLETE)
-            try:
-                complete = INT.parse(answer) == COMPLETE
-            except ValueError as error:
-                raise ValueError(
-                    f"{self.resource_name}: {OPERATION_COMPLETE} answered {answer!r}"
-                ) from error
-            if complete:
-                return
-            if time.monotonic() + POLL_S >= deadline:
-                raise TimeoutError(
-                    f"{self.resource_name}: {OPERATION_COMPLETE} answered"
-                    f" {answer} for {timeout_s:g} s"
-                )
-            time.sleep(POLL_S)
-
-    def preset(self) -> None:
-        """`:SYSTem:PRESet`, the settings of the preset type set at the front
-        panel (guide, p. 19), and wait for it."""
-        self.write(SYSTEM_PRESET)
-        self.wait()
-        self.check_errors("preset refused")
-
     def _set_sweep(self, sweep: Sweep) -> None:
         self.set(*commands(sweep))
-
-    def _unit(self) -> AmplitudeUnit:
-        return AMPLITUDE_UNITS[self.get(POWER_UNIT)]
 
     def _trace_unit(self) -> AmplitudeUnit:
         """What a trace point and a marker are in: the amplitude unit, or
@@ -1239,12 +921,6 @@ class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
             average_count=self.get(AVERAGE_COUNT),
         )
 
-    def set_preamplifier(self, *, on: bool) -> None:
-        """The internal preamplifier on or off.  Turned on, the analyzer
-        lowers a reference level the attenuation set no longer allows, or
-        raises a coupled attenuation, with no error."""
-        self.set(PREAMPLIFIER.command(on))
-
     def take_sweep(self, *, timeout_s: float | None = None) -> None:
         """As SpectrumAnalyzer's; the analyzer is left in single sweep.
         By default the wait is the sweep time, or where the analyzer
@@ -1260,14 +936,7 @@ class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
             )
             timeout_s = sweep_time_s * self.get(SWEEP_COUNT) + self.TIMEOUT_S
         self.write(CONTINUOUS.command(False))
-        self.write(INITIATE)
-        try:
-            self._wait_within(timeout_s)
-        except TimeoutError:
-            self.settle()
-            self.clear_errors()
-            raise
-        self.check_errors("sweep failed")
+        self._initiate(timeout_s=timeout_s)
 
     def _marker(self) -> MarkerState:
         return MarkerState(
@@ -1357,17 +1026,20 @@ class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
     def set_limit_points(
         self, *, line: int, limit_type: LimitType, points: Sequence[LimitPoint]
     ) -> None:
-        """Make a limit line these points.  Raises ValueError as
-        `check_limit_points()` does, and with the lines against time."""
+        """Make a limit line these points, their levels in dBm.  Raises
+        ValueError as `check_limit_points()` does, for a level outside
+        LIMIT_LEVEL_RANGE_DBM, and with the lines against time."""
         parameters = limit_line(line)
         check_limit_points(points, frequency_range_hz=self.FREQUENCY_RANGE_HZ)
+        for point in points:
+            check_range("limit", point.level, LIMIT_LEVEL_RANGE_DBM, unit="dBm")
         if self.get(LIMIT_DOMAIN) is not LimitDomain.FREQUENCY:
             raise ValueError(
                 f"{self.resource_name}: the limit lines are against time, and"
                 " changing that deletes their points: change it at the front panel"
             )
         values = tuple(
-            value for point in points for value in (point.frequency_hz, point.level_dBm)
+            value for point in points for value in (point.frequency_hz, point.level)
         )
         self.set(
             parameters.type.command(limit_type),
@@ -1384,12 +1056,12 @@ class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
     def limit_test_passed(self) -> bool:
         """Whether the trace is within the limit lines that are on.
         Raises ValueError with the test off, or no line on."""
-        if not self.limit_test_on():
-            raise ValueError(f"{self.resource_name}: the limit test is off")
-        if not any(self.get(LIMIT_LINE_PARAMETERS[line].on) for line in LIMIT_LINES):
-            raise ValueError(f"{self.resource_name}: no limit line is on")
-        result = keyword(LimitResult).parse(self.query(LIMIT_TEST_RESULT))
-        return result is LimitResult.PASS
+        return self._limit_test_passed(
+            test_on=self.limit_test_on(),
+            a_line_on=any(
+                self.get(LIMIT_LINE_PARAMETERS[line].on) for line in LIMIT_LINES
+            ),
+        )
 
     def set_limit_beep(self, *, on: bool) -> None:
         """Whether the analyzer beeps at a trace that fails."""
@@ -1411,19 +1083,6 @@ class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
     def measurement(self) -> Measurement:
         """The built-in measurement that is on."""
         return self.get(MEASUREMENT)
-
-    def _result(self, query: str) -> float:
-        """A measurement's result.  Raises ValueError for no number."""
-        answer = self.query(query)
-        try:
-            value = FLOAT.parse(answer)
-        except ValueError as error:
-            raise ValueError(
-                f"{self.resource_name}: {query} answered {answer!r}"
-            ) from error
-        if not math.isfinite(value):
-            raise ValueError(f"{self.resource_name}: {query} answered {answer!r}")
-        return value
 
     def set_channel_power(self, *, bandwidth_hz: float) -> None:
         """The bandwidth `channel_power()` integrates over, about the

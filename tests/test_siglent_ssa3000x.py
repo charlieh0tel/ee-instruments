@@ -13,11 +13,8 @@ from ee_instruments.scpi import ScpiError
 from ee_instruments.siglent_ssa3000x import (
     DETECTORS,
     MARKER_HZ,
-    MODELS,
-    POLL_S,
     TRACE_DATA,
     TRACE_POINTS,
-    WIDEST_MODEL,
     AverageType,
     Settings,
     SiglentSSA3000X,
@@ -25,6 +22,11 @@ from ee_instruments.siglent_ssa3000x import (
     TraceMode,
     commands,
     parse_trace,
+)
+from ee_instruments.siglent_ssa3000x_base import (
+    MODELS,
+    POLL_S,
+    WIDEST_MODEL,
 )
 from ee_instruments.spectrum_analyzer import (
     AmplitudeUnit,

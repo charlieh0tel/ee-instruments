@@ -248,6 +248,8 @@ to check is in `docs/testing/<module>.md`.
 - **siglent_ssa3000x** -- Siglent SSA3000X Plus spectrum analyzers
   (SSA3015X Plus, 3021X Plus, 3032X Plus, 3075X Plus), by SCPI; command
   `siglent_ssa3000x`
+- **siglent_ssa3000x_base** -- what the modes of an SSA3000X Plus share: the
+  models' limits, the errors and the wait
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators, and `CwSource`, its frequency, level and output alone
 - **signal_generator_cli** -- the signal generators' core verbs, `set`,

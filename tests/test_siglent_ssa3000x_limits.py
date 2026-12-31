@@ -7,9 +7,11 @@ from fake_siglent_ssa3000x import RESOURCE, FakeSSA
 
 from ee_instruments import siglent_ssa3000x
 from ee_instruments.siglent_ssa3000x import (
-    LimitPoint,
     LimitType,
     SiglentSSA3000X,
+)
+from ee_instruments.siglent_ssa3000x_base import (
+    LimitPoint,
     limit_points,
 )
 
@@ -38,7 +40,7 @@ def cli(monkeypatch: pytest.MonkeyPatch, resource: FakeSSA, *argv: str) -> None:
 
 
 def point(frequency_hz: float, level_dBm: float = -50.0) -> LimitPoint:
-    return LimitPoint(frequency_hz=frequency_hz, level_dBm=level_dBm)
+    return LimitPoint(frequency_hz=frequency_hz, level=level_dBm)
 
 
 def test_limit_line_sets_a_level_and_turns_it_on(
