@@ -29,9 +29,7 @@ hardware)
   overwrites its calibration memory.  Not to be made yet.  What is known
   of the write is under "Not tried" in docs/testing/hp_8560e.md.
 - hp_34970a: scanning, scaling, alarms and monitoring; closing and opening
-  relays; the 34907A's digital ports, totalizer and DACs.  Whether it has
-  `clear`, `reset` and `preset`, which erase the alarm queue or the readings.
-  Undecided.
+  relays; the 34907A's digital ports, totalizer and DACs.
 - siglent_ssa3000x: modulation analysis and the EMI mode, each an option
   (SSA3000XP-AMA and -DMA, SSA3000XP-EMI) that the SSA3021X Plus on the
   bench has.  The real-time mode is the

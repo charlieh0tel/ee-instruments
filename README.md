@@ -118,8 +118,7 @@ to check is in `docs/testing/<module>.md`.
 - **hp_34401a** -- HP 34401A and Keysight 34461A multimeters, by SCPI;
   command `hp_34401a`
 - **hp_34970a** -- HP 34970A data acquisition / switch unit, by SCPI: its
-  modules, scan state and relay cycle counts, read only; command
-  `hp_34970a`
+  modules, scan state and relay cycle counts; command `hp_34970a`
 - **hp_8560e** -- HP 8560E spectrum analyzer, by its own commands; command
   `hp_8560e`
 - **hp_8560e_flatness** -- the 8560E's flatness table in its configuration
@@ -465,7 +464,7 @@ in order, with no check of their ranges:
 
 Each fails if the instrument has an error after.  `clear`, every SCPI
 instrument's, sends `*CLS`: it empties the status registers and the error
-queue.
+queue, and a 34970A's alarm queue.
 
 ### Reset and preset
 
@@ -481,10 +480,12 @@ they differ:
 | 2015 | idle | measuring continuously |
 | 4263B | correction data kept, correction off | correction data cleared, correction on |
 | 34461A | histogram and statistics off | on |
+| 34970A | scan list, scaling and alarm limits erased | kept |
 | MSO | factory default, preferences too | Default Setup, preferences kept |
 | SSA3000X | the factory's settings | the preset type's, set at the front panel |
 
-Either sets a 4263B's cable length to 0 m.
+Either sets a 4263B's cable length to 0 m, and erases a 34970A's stored
+readings and opens its channels.
 
 ### Any SCPI instrument
 
@@ -618,13 +619,15 @@ command's own.
   `uv run analog_discovery_3 acquire --rate 1M --samples 1000 --trigger 1 --level 1`.
   `set` and `output` drive the wavegen ([below](#function-generators))
 - **hp_34970a** -- an HP 34970A: `identify`, `errors`, `query`, `send`,
-  `status` (the modules, the internal DMM, the scan, the readings and
-  alarms held, the calibration's count, message and security) and `cycles
+  `clear`, `reset`, `preset`, `status` (the modules, the internal DMM, the
+  scan, the readings and alarms held, the calibration's count, message and security) and `cycles
   [RELAY...]` (the relays' cycle counts, by default all):
-  `uv run hp_34970a cycles 101 199`.  Read only; opening it sends no
+  `uv run hp_34970a cycles 101 199`.  Opening it sends no
   device clear and no `*CLS`, so a scan goes on and queued alarms stay.
-  No `clear`, `reset` or `preset`: they erase the alarm queue or the
-  readings.  Never `query "CAL?"`: it performs a calibration
+  `clear` erases the alarm queue; `reset` the stored readings, the scan
+  list, the scaling and the alarm limits; `preset` the stored readings.
+  `reset` and `preset` also open the channels and set the DACs to 0 V.
+  Never `query "CAL?"`: it performs a calibration
 - **labjack_t7** -- a LabJack T7 or T7-Pro by Modbus TCP, by `--host HOST`,
   `--serial N` (found by UDP broadcast) or both (the serial number
   checked); with neither, the settings' `[labjack_t7] host` and `serial`,
