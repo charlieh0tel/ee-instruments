@@ -105,7 +105,8 @@ def arguments(argv: Sequence[str] | None = None) -> list[str]:
     that starts as a negative number, straight after a long option given
     without a value, is joined to it as its value.  Arguments after `--`
     are left alone, so a negative positional still goes after `--`; an
-    option that takes no value must not come straight before one."""
+    option that takes no value must not come straight before one, which
+    argparse then refuses as an argument to it."""
     joined: list[str] = []
     given = sys.argv[1:] if argv is None else argv
     for at, argument in enumerate(given):
