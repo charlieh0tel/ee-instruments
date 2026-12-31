@@ -164,26 +164,36 @@ class SiglentSPD1000X(ScpiInstrument, PowerSupply):
 
     _model = MODELS[DEFAULT_MODEL]
 
-    def open(self) -> Self:
-        """As ScpiInstrument's, then the model's ranges taken.  Raises
-        ValueError for a raw socket and for a model not in MODELS."""
+    def connect(self) -> Self:
+        """Raises ValueError for a raw socket."""
         if self.resource_name.upper().endswith("::SOCKET"):
             raise ValueError(
                 f"{self.resource_name}: the raw socket's answers cannot be told"
                 " apart after an error; use its VXI-11 (INSTR) resource"
             )
+        return super().connect()
+
+    def open(self) -> Self:
+        """As ScpiInstrument's, then the model's ranges taken.  Raises
+        ValueError for a model not in MODELS."""
         super().open()
         with self._closed_on_failure():
-            identity = self.identity()
-            model = [*identity.split(","), ""][MODEL_FIELD].strip()
-            if model not in MODELS:
-                raise ValueError(
-                    f"{self.resource_name}: {identity!r} is not one of"
-                    f" {', '.join(MODELS)}"
-                )
-            self._model = MODELS[model]
+            self._model = self._identified(self.identity())
             self.RANGES = {CHANNEL: self._model.range}
         return self
+
+    def check_identity(self, identity: str) -> None:
+        self._identified(identity)
+
+    def _identified(self, identity: str) -> Model:
+        """The model an identity names.  Raises ValueError for one not in
+        MODELS."""
+        name = [*identity.split(","), ""][MODEL_FIELD].strip()
+        if name not in MODELS:
+            raise ValueError(
+                f"{self.resource_name}: {identity!r} is not one of {', '.join(MODELS)}"
+            )
+        return MODELS[name]
 
     def reset(self) -> None:
         """*RST; raises ScpiError if the firmware has none (before

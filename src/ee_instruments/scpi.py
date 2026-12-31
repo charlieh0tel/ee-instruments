@@ -21,6 +21,9 @@ port (`ASRL...`) get a line feed for both.  `write_bytes()` adds nothing.
 A serial port is taken alone: one another program has open raises
 `serial_port.PortInUse`, with nothing read or sent.
 
+`connect()` opens the resource and sends the instrument nothing; `open()`
+is that and what the driver sends to start.
+
 On open: a device clear, then any stale output read and dropped, then the
 error queue drained and cleared.  The read of stale output (`flush()`) is for
 an instrument that speaks only when asked: it gives up, raising
@@ -554,8 +557,12 @@ class Connection:
             stack.pop_all()
 
     def open(self) -> Self:
-        """Open the resource; if the rest of opening fails, it is closed
-        again and the error raised."""
+        """connect(), then what the driver sends to start, here nothing."""
+        return self.connect()
+
+    def connect(self) -> Self:
+        """Open the resource and set it up, with nothing sent to the
+        instrument; if that fails, it is closed again and the error raised."""
         assert self.inst is None
         self.inst = self._open_resource()
         with self._closed_on_failure():
@@ -695,6 +702,10 @@ class Connection:
             return self.read()
         except TimeoutError as error:
             raise TimeoutError(f"{self.resource_name}: {command}") from error
+
+    def check_identity(self, identity: str) -> None:
+        """Raises ValueError if `identity`, what the instrument answers its
+        identity query, is of one the driver is not for.  Here none is."""
 
     def clear(self) -> None:
         """Device clear: ends a pending measurement, empties the output

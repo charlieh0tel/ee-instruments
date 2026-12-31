@@ -563,6 +563,13 @@ class HP5334A(MessageInstrument):
     # The magnitude MN and MO take (Table 3-12); MO takes zero too.
     MATH_RANGE: ClassVar[tuple[float, float]] = (1e-10, 9.999999999e9)
 
+    def connect(self) -> Self:
+        super().connect()
+        resource = self._resource()
+        resource.write_termination = WRITE_TERMINATION
+        resource.read_termination = READ_TERMINATION
+        return self
+
     def open(self) -> Self:
         """Open, read the error the counter is in (`errors_at_open`), send a
         device clear, which ends an error state and an answer left unread
@@ -570,9 +577,6 @@ class HP5334A(MessageInstrument):
         device clear aborts the measurement in progress and zeroes a
         totalize count."""
         super().open()
-        resource = self._resource()
-        resource.write_termination = WRITE_TERMINATION
-        resource.read_termination = READ_TERMINATION
         # The error or failure the counter was in when opened, described;
         # none if TE was not answered with an error number.
         if (error := self._error_before_clear()) is not None:
