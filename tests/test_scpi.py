@@ -14,6 +14,7 @@ import pyvisa
 from fake_scpi import UNDEFINED_HEADER, FakeManager, FakeResource
 from pyvisa.constants import StatusCode
 
+from ee_instruments import scpi
 from ee_instruments.cli import (
     add_host_argument,
     add_resource_argument,
@@ -43,8 +44,10 @@ from ee_instruments.scpi import (
     SettingsMismatch,
     definite_block,
     gateway_host,
+    gpib_board,
     in_unit,
     keyword,
+    lan_host,
     on_gpib,
     on_off,
     reading,
@@ -200,6 +203,26 @@ def test_open_without_a_flush_or_a_clear() -> None:
 )
 def test_on_gpib(name: str, gpib: bool) -> None:
     assert on_gpib(name) == gpib
+
+
+@pytest.mark.parametrize(
+    ("name", "host", "board"),
+    [
+        ("GPIB0::22::INSTR", None, 0),
+        ("gpib::22", None, 0),
+        ("GPIB12::9::1::INSTR", None, 12),
+        ("TCPIP::gateway.example::gpib0,22::INSTR", "gateway.example", None),
+        ("TCPIP::gateway.example,1024::gpib0,22::INSTR", "gateway.example", None),
+        ("TCPIP::Meter.example::INSTR", "Meter.example", None),
+        ("TCPIP::scope.example::5025::SOCKET", "scope.example", None),
+        ("ASRL/dev/ttyACM0::INSTR", None, None),
+        ("no resource", None, None),
+    ],
+)
+def test_the_host_or_the_board_of_a_resource(
+    name: str, host: str | None, board: int | None
+) -> None:
+    assert (lan_host(name), gpib_board(name)) == (host, board)
 
 
 def test_connect_sends_nothing() -> None:
@@ -1064,6 +1087,21 @@ def test_resources_of_one_backend_share_its_manager(managers: Managers) -> None:
     assert resource_manager("GPIB1::11::INSTR") is adapter
     assert gateway is not adapter
     assert len(managers.made) == 2
+
+
+def test_a_manager_is_asked_for_by_one_thread_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held: list[bool] = []
+
+    def manager(backend: str) -> None:
+        held.append(scpi._manager_lock.locked())
+
+    monkeypatch.setattr(pyvisa, "ResourceManager", manager)
+    resource_manager(RESOURCE)
+    resource_manager("GPIB0::22::INSTR")
+    assert held == [True, True]
+    assert not scpi._manager_lock.locked()
 
 
 def test_pyvisa_keeps_one_manager_a_backend_until_it_is_closed() -> None:
