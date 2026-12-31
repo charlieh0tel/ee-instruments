@@ -30,7 +30,8 @@ analyzer scales itself.
 A device clear presets the analyzer (chapter 5, "Program Timing" and
 "Clearing the Buffers").  So `open()` sends none, and the setup made at the
 front panel stays: it asks `ID?`, then reads the errors left from before.
-The `settle()` after a sweep that timed out does clear, and so presets.
+The `settle()` after a sweep that timed out, failed otherwise or was
+interrupted does clear, and so presets.
 
 An answer left unread stops the analyzer taking commands, and the next
 query would be answered with it.  So `open()` checks that `ID?` answers a
@@ -1454,19 +1455,36 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         """As SpectrumAnalyzer's; the margin is TIMEOUT_S, and the analyzer
         is left in single sweep.  With video averaging on, one TS is as
         many sweeps as are averaged, and needs a `timeout_s` to match.
-        After a TimeoutError the analyzer is preset: only a device clear
-        ends the sweep.  Raises InstrumentError if the analyzer lists an error."""
+        Not finished, whether for a TimeoutError, another failure or
+        Ctrl-C, the analyzer is preset: only a device clear ends the sweep,
+        and the answer still to come would be the next query's.  Raises
+        InstrumentError if the analyzer lists an error."""
         if timeout_s is None:
             timeout_s = self.get(SWEEP_TIME_S) + self.TIMEOUT_S
-        self.write(SINGLE_SWEEP)
-        self.write(TAKE_SWEEP)
         try:
+            self.write(SINGLE_SWEEP)
+            self.write(TAKE_SWEEP)
             self._wait_within(timeout_s)
-        except TimeoutError:
-            self.settle()
-            self.clear_errors()
+        except BaseException:
+            self._recover(self.settle, self.clear_errors)
             raise
         self.check_errors("sweep failed")
+
+    def _recover(self, *steps: Callable[[], object]) -> None:
+        """Do each step after a failure.  One that fails is logged, and
+        ends them, so that the failure recovered from is the one raised."""
+        try:
+            for step in steps:
+                step()
+        except (
+            InstrumentError,
+            pyvisa.errors.Error,
+            OSError,
+            ValueError,
+        ) as error:
+            logger.error(
+                "%s: not recovered after a failure: %r", self.resource_name, error
+            )
 
     def _wait_within(self, timeout_s: float) -> None:
         """wait(), with the resource's timeout `timeout_s` meanwhile."""
@@ -1682,13 +1700,13 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
                 for _ in range(asked):
                     data.append(int(self.read()))
         except TimeoutError:
-            self.settle()
+            self._recover(self.settle)
             raise
         except BaseException:
             # An answer left waiting would stop the analyzer taking
             # commands.  How many wait is not known: a read interrupted
             # may have taken its answer.
-            self.drain()
+            self._recover(self.drain)
             raise
         self.check_errors("memory read failed")
         return bytes(data)
