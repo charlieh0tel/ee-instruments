@@ -747,8 +747,9 @@ class LabJackT7:
         cls, *, channels: int, resolution_index: int, range: AinRange
     ) -> float:
         """Table A.1.7's most scans a second for a scan list of `channels`
-        channels whose highest gain is `range`'s.  Raises ValueError for one
-        the table has as not supported."""
+        channels whose highest gain is `range`'s, at the device's own
+        settling (`StreamConfig.settling_us` 0): the table has no other.
+        Raises ValueError for one the table has as not supported."""
         index = resolution_index or DEFAULT_STREAM_RESOLUTION_INDEX
         row = cls.STREAM_SCAN_RATE_LIMITS_HZ[(index, range.value)]
         column = next(

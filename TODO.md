@@ -89,7 +89,6 @@ hardware)
   not known.  Undecided.
 - hp_8753a: a noise-floor verb: both ports loaded, A and B in dBm for each IF
   bandwidth, the source on and at minimum.
-- labjack_t7: the stream rate check with settling set.
 - PyPI: not published.  First: the scripts' names, versions from tags, a
   wheel of src/ only.
 - measure_power: warn of a reading at 10 dB or less above the sensor's
