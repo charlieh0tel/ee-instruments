@@ -302,7 +302,7 @@ def same_text(expected: str, actual: str) -> bool:
     return _text(expected) == _text(actual)
 
 
-def _short_form(mnemonic: str) -> str:
+def short_form(mnemonic: str) -> str:
     """A SCPI mnemonic's short form: its leading capitals ("VOLTage" is
     "VOLT"), or all of it when it is in one case ("SINAD")."""
     short = "".join(c for c in mnemonic if not c.islower())
@@ -315,7 +315,7 @@ def same_keyword(expected: str, actual: str) -> bool:
     mnemonics = expected.strip().strip(_QUOTES).split(":")
     answered = _text(actual).split(":")
     return len(answered) == len(mnemonics) and all(
-        a in (m.upper(), _short_form(m).upper())
+        a in (m.upper(), short_form(m).upper())
         for m, a in zip(mnemonics, answered, strict=True)
     )
 

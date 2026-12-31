@@ -33,6 +33,7 @@ from ee_instruments.scpi import (
     reading,
     readings,
     same_keyword,
+    short_form,
 )
 from ee_instruments.units import check_range
 
@@ -61,10 +62,7 @@ class Function(StrEnum):
     @property
     def header(self) -> str:
         """Its SENSe header, as `:SENS:<header>:RANG` takes it."""
-        return ":".join(
-            "".join(c for c in mnemonic if not c.islower())
-            for mnemonic in self.value.split(":")
-        )
+        return ":".join(short_form(mnemonic) for mnemonic in self.value.split(":"))
 
 
 # Functions measured by counting over an aperture, with no range or
