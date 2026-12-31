@@ -439,6 +439,59 @@ def test_the_attenuation_keeps_the_mixer_at_minus_10_dbm_or_less(
     assert phase_noise.attenuation_for(level, HP8560E.ATTENUATIONS_DB) == attenuation
 
 
+class Lower(HP8560E):
+    """An analyzer whose highest reference level is 20 dB under its
+    attenuation, as an SSA3000X Plus's."""
+
+    MAX_REFERENCE_OVER_ATTENUATION_DB = -20.0
+
+
+def test_the_most_at_the_mixer_is_what_the_attenuation_leaves_on_the_display() -> None:
+    assert phase_noise.max_mixer_dBm(HP8560E) == -10.0
+    assert phase_noise.max_mixer_dBm(Lower) == -20.0
+
+
+def test_a_carrier_is_found_below_the_highest_reference_level() -> None:
+    resource = FakeSource(level_dBm=-5.0)
+    analyzer = Lower(FakeManager(resource), RESOURCE).open()
+    carrier, attenuation = phase_noise.find_carrier(
+        analyzer, near_hz=CARRIER_HZ, attenuation_dB=None
+    )
+    assert (carrier.level_dBm, attenuation) == (-5.0, 20)
+    with pytest.raises(ValueError, match="-15 dBm at the mixer, above -20"):
+        phase_noise.find_carrier(analyzer, near_hz=CARRIER_HZ, attenuation_dB=10)
+
+
+def test_a_signal_in_the_band_is_against_the_analyzers_own_limit() -> None:
+    resource = FakeSource()
+    resource.band = [-15.0] + [-90.0] * (TRACE_POINTS - 1)
+    phase_noise.check_band(source(resource)[0], 0)
+    with pytest.raises(ValueError, match="above -20"):
+        phase_noise.check_band(Lower(FakeManager(resource), RESOURCE).open(), 0)
+
+
+def test_the_cross_check_of_a_marker_that_sweeps_is_of_its_own_sweep() -> None:
+    class Sweeping(HP8560E):
+        NOISE_MARKER_SWEEPS = True
+
+        def read_noise_marker(self, *, frequency_hz: float) -> MarkerState:
+            resource.model = lambda offset_hz: -80.0
+            self.take_sweep()
+            return super().read_noise_marker(frequency_hz=frequency_hz)
+
+    resource = FakeSource()
+    analyzer = Sweeping(FakeManager(resource), RESOURCE).open()
+    measured = phase_noise.measure(
+        analyzer,
+        NOISE,
+        carrier_hz=CARRIER_HZ,
+        min_offset_hz=1e3,
+        max_offset_hz=10e3,
+        cross_check_marker=True,
+    )
+    assert measured.cross_checks[0].noise_dBc_Hz == pytest.approx(-80.0, abs=0.01)
+
+
 def test_a_carrier_no_attenuation_suits_is_refused() -> None:
     with pytest.raises(ValueError, match="no attenuation"):
         phase_noise.attenuation_for(61.0, HP8560E.ATTENUATIONS_DB)

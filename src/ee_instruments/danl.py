@@ -64,7 +64,7 @@ is kept with it (`Point.measured_hz`).
 
 An attenuation below `phase_noise.MIN_ATTENUATION_DB` is refused, as
 `phase_noise.measure()` refuses one, if anything in the analyzer's band
-would be above `phase_noise.MAX_MIXER_DBM` at the mixer through it
+would be above `phase_noise.max_mixer_dBm()` at the mixer through it
 (`phase_noise.check_band()`): which also catches an input with a strong
 signal at it, not terminated.  A weaker one reads as noise: only the user
 can say the input is terminated.
@@ -373,6 +373,15 @@ def highest_hz(
     """The highest frequency whose sweep a model of analyzer has."""
     span_hz = resolution_bandwidth_hz * SPAN_PER_RESOLUTION_BANDWIDTH
     return model.FREQUENCY_RANGE_HZ[1] - span_hz / 2
+
+
+def default_reference_levels_dBm(
+    model: SpectrumAnalyzer | type[SpectrumAnalyzer], *, attenuation_dB: int
+) -> tuple[float, ...]:
+    """Those of `DEFAULT_REFERENCE_LEVELS_DBM` the analyzer has at an
+    attenuation."""
+    highest = attenuation_dB + model.MAX_REFERENCE_OVER_ATTENUATION_DB
+    return tuple(level for level in DEFAULT_REFERENCE_LEVELS_DBM if level <= highest)
 
 
 def least_start_hz(bandwidths_hz: Sequence[float]) -> float:

@@ -19,8 +19,8 @@ edge, or their mean a few trace steps from it
 (`AnalyzerNoise.clipped()`) is clipped, as `danl` takes a reading there:
 it reads high.  It is kept as a bound, the floor at or below it
 (`Point.bounded`).  An attenuation below `phase_noise.MIN_ATTENUATION_DB`
-is refused if
-anything in the analyzer's band would be above `phase_noise.MAX_MIXER_DBM`
+is refused if anything in the analyzer's band would be above
+`phase_noise.max_mixer_dBm()`
 at the mixer through it (`phase_noise.check_band()`).
 
 # Use
@@ -146,7 +146,8 @@ def sweep(decade: Decade, attenuation_dB: int) -> Sweep:
         attenuation_dB=attenuation_dB,
         resolution_bandwidth_hz=decade.resolution_bandwidth_hz,
         video_bandwidth_hz=decade.video_bandwidth_hz,
-        sweep_time_s=decade.sweep_time_s,
+        # An SSA3000X Plus answers 0 s of an FFT sweep, whose time is not set.
+        sweep_time_s=decade.sweep_time_s or None,
     )
 
 

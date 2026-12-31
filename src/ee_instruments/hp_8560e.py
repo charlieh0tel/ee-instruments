@@ -2451,6 +2451,7 @@ def _describe(analyzer: HP8560E) -> noise_cli.Described:
 # What the noise verbs are of: a file's identity says no more than its
 # serial number of the noise.
 NOISE = noise_cli.NoiseInstrument(
+    model=HP8560E,
     describe=_describe,
     own_noise=lambda identity, serial_number: own_noise(serial_number),
 )

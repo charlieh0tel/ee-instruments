@@ -41,6 +41,7 @@ next sweep (`take_sweep()`), which `set_normalization()` does not take.
 value the model holds, on one that reads a normalized trace low above it.
 """
 
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import StrEnum
@@ -230,6 +231,10 @@ class SpectrumAnalyzer(ABC):
     MIN_SPAN_HZ: float
     # Lowest and highest reference level, dBm.
     REFERENCE_LEVEL_RANGE_DBM: tuple[float, float]
+    # The highest reference level over the input attenuation, dB: the
+    # analyzer lowers a higher one, with no error.  Infinite for a model
+    # with no such limit.
+    MAX_REFERENCE_OVER_ATTENUATION_DB: float = math.inf
     # The detectors there are.
     DETECTORS: tuple[Detector, ...]
     # The input attenuator's steps, dB.

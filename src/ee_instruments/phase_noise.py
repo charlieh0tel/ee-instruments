@@ -24,8 +24,11 @@ step.  One given below
 `MIN_ATTENUATION_DB` is refused too if anything in the analyzer's band,
 swept whole at `MIN_ATTENUATION_DB` with the positive peak detector, would
 be above `MAX_MIXER_DBM` at the mixer: all the input reaches the mixer,
-wherever the analyzer is tuned.  The first LO's feedthrough at 0 Hz reads
-as a signal there; on the bench's 8560E, input terminated, it is -22.7 dBm
+wherever the analyzer is tuned.  An analyzer whose highest reference level
+is more than 10 dB under its attenuation has that much less at the mixer
+(`max_mixer_dBm()`), or the carrier would be over the top of its display.
+The first LO's feedthrough at 0 Hz reads as a signal there; on the
+bench's 8560E, input terminated, it is -22.7 dBm
 (docs/testing/hp_8560e.md), so 0 dB is refused for it only below a limit
 of -22.7 dBm at the mixer, and the limit is -10.  Pulses shorter than a
 sweep point's dwell and DC at the input are not seen.
@@ -145,8 +148,10 @@ spur's level by the flagged point nearest it of the decade it was read in.
 
 With `cross_check`, `measure()` also reads the analyzer's own noise marker
 (`SpectrumAnalyzer.read_noise_marker()`) on each decade's trace, after the
-trace is read, `CROSS_CHECK_DECADE_FRACTION` of the way up the decade in the
-log of the offset, and gives it beside this module's figure for the same
+trace is read, or on a trace of the marker's own sweep where the analyzer
+takes one (`SpectrumAnalyzer.NOISE_MARKER_SWEEPS`),
+`CROSS_CHECK_DECADE_FRACTION` of the way up the decade in the log of the
+offset, and gives it beside this module's figure for the same
 trace points, those the marker averages (`cross_check()`).  The noise
 marker's corrections are the analyzer's, so the difference is a check of
 `LOG_DISPLAY_CORRECTION_DB` and of the noise bandwidth in each resolution
@@ -1098,14 +1103,26 @@ def decades(*, min_offset_hz: float, max_offset_hz: float) -> tuple[float, ...]:
     return tuple(10.0**exponent for exponent in range(first, last))
 
 
-def attenuation_for(level_dBm: float, attenuations_dB: Sequence[int]) -> int:
+def max_mixer_dBm(analyzer: SpectrumAnalyzer | type[SpectrumAnalyzer]) -> float:
+    """The highest level a carrier is put at the mixer of this analyzer:
+    `MAX_MIXER_DBM`, or what is at the top of its display at the highest
+    reference level its attenuation allows, if less."""
+    return min(MAX_MIXER_DBM, analyzer.MAX_REFERENCE_OVER_ATTENUATION_DB)
+
+
+def attenuation_for(
+    level_dBm: float,
+    attenuations_dB: Sequence[int],
+    *,
+    highest_mixer_dBm: float = MAX_MIXER_DBM,
+) -> int:
     """The least attenuation, no less than `MIN_ATTENUATION_DB`, that keeps
-    a carrier at or below `MAX_MIXER_DBM` at the mixer.  Raises ValueError
+    a carrier at or below `highest_mixer_dBm` at the mixer.  Raises ValueError
     for a carrier no step does that for."""
     for attenuation in sorted(attenuations_dB):
         if (
             attenuation >= MIN_ATTENUATION_DB
-            and level_dBm - attenuation <= MAX_MIXER_DBM
+            and level_dBm - attenuation <= highest_mixer_dBm
         ):
             return attenuation
     raise ValueError(f"no attenuation for a carrier of {level_dBm} dBm")
@@ -1226,27 +1243,29 @@ def _peak(analyzer: SpectrumAnalyzer) -> Carrier:
     return Carrier(frequency_hz=marker.frequency_hz, level_dBm=marker.amplitude)
 
 
-def _search_level(carrier: Carrier, attenuation_dB: int) -> float:
+def _search_level(
+    carrier: Carrier, attenuation_dB: int, highest_mixer_dBm: float
+) -> float:
     """The reference level a carrier is searched for at, through an
     attenuation: `SEARCH_HEADROOM_DB` above it, but no more than puts
-    `MAX_MIXER_DBM` at the mixer at the top of the display, the highest the
+    `highest_mixer_dBm` at the mixer at the top of the display, the highest the
     analyzer takes; a carrier the attenuation suits is below that."""
     return min(
         round(carrier.level_dBm + SEARCH_HEADROOM_DB, REFERENCE_LEVEL_DECIMALS),
-        attenuation_dB + MAX_MIXER_DBM,
+        attenuation_dB + highest_mixer_dBm,
     )
 
 
 def band_sweep(analyzer: SpectrumAnalyzer) -> Sweep:
     """The analyzer's whole band, peak detected, at `MIN_ATTENUATION_DB`,
-    the top of the display at the input level that puts `MAX_MIXER_DBM` at
+    the top of the display at the input level that puts `max_mixer_dBm()` at
     the mixer there: the highest the bench's 8560E takes at 10 dB (asked
     for 10 dB more, it set this).  A signal through 0 dB at the limit
     reads `MIN_ATTENUATION_DB` below the top."""
     low, high = analyzer.FREQUENCY_RANGE_HZ
     return Sweep(
         frequency=StartStop(start_hz=low, stop_hz=high),
-        reference_level_dBm=MAX_MIXER_DBM + MIN_ATTENUATION_DB,
+        reference_level_dBm=max_mixer_dBm(analyzer) + MIN_ATTENUATION_DB,
         detector=Detector.POSITIVE_PEAK,
         attenuation_dB=MIN_ATTENUATION_DB,
     )
@@ -1254,7 +1273,7 @@ def band_sweep(analyzer: SpectrumAnalyzer) -> Sweep:
 
 def check_band(analyzer: SpectrumAnalyzer, attenuation_dB: int) -> None:
     """Raises ValueError if anything in `band_sweep()` would be above
-    `MAX_MIXER_DBM` at the mixer through `attenuation_dB`, or for a trace
+    `max_mixer_dBm()` at the mixer through `attenuation_dB`, or for a trace
     with a level that is not finite."""
     take(analyzer, band_sweep(analyzer))
     trace = analyzer.trace()
@@ -1263,12 +1282,13 @@ def check_band(analyzer: SpectrumAnalyzer, attenuation_dB: int) -> None:
     # A NaN would pass any comparison, and could hide a level above it.
     if not all(map(math.isfinite, trace.amplitudes)):
         raise ValueError("the band's trace has a level that is not a number")
+    highest = max_mixer_dBm(analyzer)
     level, at_hz = max(zip(trace.amplitudes, trace.frequencies_hz, strict=True))
-    if (mixer_dBm := level - attenuation_dB) > MAX_MIXER_DBM:
+    if (mixer_dBm := level - attenuation_dB) > highest:
         raise ValueError(
             f"attenuation {attenuation_dB} dB puts a signal of {level} dBm at"
             f" {at_hz:.0f} Hz at {mixer_dBm:g} dBm at the mixer, above"
-            f" {MAX_MIXER_DBM:g}"
+            f" {highest:g}"
         )
 
 
@@ -1281,7 +1301,8 @@ def find_carrier(
     whatever is given, so a carrier of unknown level never meets less.
     Raises ValueError for an attenuation given that puts the carrier, or below
     `MIN_ATTENUATION_DB` anything in the band (`check_band()`), above
-    `MAX_MIXER_DBM` at the mixer."""
+    `max_mixer_dBm()` at the mixer."""
+    highest = max_mixer_dBm(analyzer)
     carrier = Carrier(
         frequency_hz=near_hz, level_dBm=analyzer.REFERENCE_LEVEL_RANGE_DBM[1]
     )
@@ -1298,17 +1319,19 @@ def find_carrier(
             ),
         )
         carrier = _peak(analyzer)
-        needed = attenuation_for(carrier.level_dBm, analyzer.ATTENUATIONS_DB)
+        needed = attenuation_for(
+            carrier.level_dBm, analyzer.ATTENUATIONS_DB, highest_mixer_dBm=highest
+        )
         safe = needed if safe is None else max(safe, needed)
-        reference_level = _search_level(carrier, safe)
+        reference_level = _search_level(carrier, safe, highest)
     assert safe is not None
     if attenuation_dB is None:
         return carrier, safe
-    if (mixer_dBm := carrier.level_dBm - attenuation_dB) > MAX_MIXER_DBM:
+    if (mixer_dBm := carrier.level_dBm - attenuation_dB) > highest:
         raise ValueError(
             f"attenuation {attenuation_dB} dB puts a carrier of"
             f" {carrier.level_dBm} dBm at {mixer_dBm:g} dBm at the mixer,"
-            f" above {MAX_MIXER_DBM:g}"
+            f" above {highest:g}"
         )
     if attenuation_dB < MIN_ATTENUATION_DB:
         check_band(analyzer, attenuation_dB)
@@ -1737,7 +1760,7 @@ def measure(
     Raises ValueError, before anything is sent, for what `check()` refuses,
     and after the carrier is found for a reference level the analyzer has
     not got, a carrier no attenuation suits or an attenuation given that
-    puts it above `MAX_MIXER_DBM` at the mixer; CarrierLostError for a
+    puts it above `max_mixer_dBm()` at the mixer; CarrierLostError for a
     carrier found `CARRIER_LOST_DB` below its first level."""
     check(
         analyzer,
@@ -1761,7 +1784,9 @@ def measure(
             search_sweep(
                 center_hz=carrier.frequency_hz,
                 span_hz=SEARCH_SPANS_HZ[-1],
-                reference_level_dBm=_search_level(carrier, fixed),
+                reference_level_dBm=_search_level(
+                    carrier, fixed, max_mixer_dBm(analyzer)
+                ),
                 attenuation_dB=fixed,
             ),
         )
@@ -1797,7 +1822,6 @@ def measure(
         for _ in range(1, noise.sweeps(bandwidth_hz)):
             analyzer.take_sweep()
             traces.append(analyzer.trace())
-        trace = traces[-1]
         decade = Decade(
             offset_hz=decade_hz,
             carrier=carrier,
@@ -1825,7 +1849,8 @@ def measure(
             )
             checks.append(
                 cross_check(
-                    trace,
+                    # The marker's own sweep where it took one.
+                    analyzer.trace() if analyzer.NOISE_MARKER_SWEEPS else traces[-1],
                     marker,
                     carrier=carrier,
                     bandwidth_hz=bandwidth_hz,
