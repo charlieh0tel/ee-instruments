@@ -57,6 +57,10 @@ hardware)
   each gateway or host, so that a run with several timeouts does not
   take their sum.  Undecided.  Instruments behind one E5810A share its
   bus, and a read that times out leaves the gateway busy about 10 s.
+- vxi11_link: whether to keep the abort, which an E5810A does not answer.
+  Undecided.
+- hp_8560e: a long sweep waited for by service request, not by a read of
+  `DONE?`, so that Ctrl-C does not leave a gateway busy.
 - vxi11_link: whether `has_listener()` should lock the gateway: another
   client using the bus between its commands could change the answer, or be
   disturbed.
@@ -172,7 +176,6 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
 - labjack_t7: DAC1; the external clock.
 - tiny_gtc: `readings()` with no signal, for the timeout fix.
 - hp_8753a: the "Still to check" list of docs/testing/hp_8753a.md.
-- e5810a: an abort through the gateway.
 - hp_33120a: whether the device clear on opening ends a burst holding
   the output off.
 - firmware_update: `--usb`, the write from a drive (a 33512B finds and
@@ -199,10 +202,8 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
   long a sweep and `MEASure?` take at 120 PLC.
 - keysight_mso: `wgen_arb()`'s level order, and the waveform generator's
   range of levels.
-- hp_8560e: Ctrl-C in a long sweep and in a plot, on the 82357 and through
-  the E5810A: whether the device clear is taken at once, or the gateway
-  stays busy until the read it was left with times out.
-- hp_8560e: `AT AUTO;` then `RL`, from a manual attenuation.
+- hp_8560e: Ctrl-C in a long sweep and in a plot, on the 82357: whether
+  the device clear is taken at once.
 - hp_8560e: `SRCTKPK` in zero span at 30 ms and at 31 ms: that the
   analyzer refuses the first only, as `tracking-peak` does.
 - hp_8560e: of the tracking generator and normalization, the list

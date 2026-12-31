@@ -43,10 +43,11 @@ an error.
 The abort is only for a device that is not the host itself (`gpib0,11`, not
 `inst0`): an instrument with its own LAN port gets no second link and no abort.
 
-THE ABORT IS NOT TRIED ON A GATEWAY.  Written from the VXI-11 specification and
-pyvisa-py's source, and run only against a fake server
-(tests/fake_vxi11.py).  So no driver asks for it: scpi.Connection's
-`ABORT_CHANNEL` is false, and a driver sets it true once it is tried.
+AN E5810A DOES NOT ANSWER THE ABORT, and closes the abort port with the core
+connection that was given it, here a second one, closed at once.  Written from
+the VXI-11 specification and pyvisa-py's source, the abort has worked only
+against a fake server (tests/fake_vxi11.py).  So no driver asks for it:
+scpi.Connection's `ABORT_CHANNEL` is false.
 
 pyproject.toml holds pyvisa-py to the versions this is read against, and
 scpi imports this module only when it uses it.

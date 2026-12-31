@@ -1,6 +1,6 @@
 # vxi11_link
 
-The abort is not tried on a gateway: it has run only against a fake
+The abort does not work on an E5810A.  It has worked only against a fake
 server (`tests/fake_vxi11.py`).
 
 ## Seen on an E5810A
@@ -23,21 +23,21 @@ Its bus commands, sent by a script, at ten addresses:
 - A GPIBEE: whether it answers the bus commands or refuses them.
 - Another client using the bus meanwhile: the commands take no lock.
 
-## To check of the abort, on an E5810A
+## The abort, on an E5810A
 
-- That `create_link` on a second connection answers an abort port, and
-  that the second link, created and destroyed, disturbs neither the bus
-  nor the first.
-- That the gateway takes `device_abort` on a new connection for a link
-  made on another.
-- After a read timed out: that the abort frees the gateway at once, so
-  the next operation works with no wait for the rest of the read's
-  timeout.
-- That the aborted read's RPC then answers error 23 (abort), which
-  pyvisa-py drops as a reply to an older call (rpc.py, `do_call`).
-- Whether a device clear is still needed after it (`settle()` sends
-  one).
-- That an abort with nothing pending does nothing.
+With an 8560E at `gpib0,11`:
+
+- `create_link` answers an abort port, the same for every link of one core
+  connection and another for each connection.
+- The port takes connections until the core connection it was given to is
+  closed, and refuses them after.  `gateway_link()` closes that connection
+  at once, so `abort()` is refused.
+- With the port of the session's own connection, still open, `device_abort`
+  gets no answer in 5 s: neither with a read pending nor with none, and
+  neither from pyvisa-py's RPC client nor by a call built by hand.
+- A read the client gave up keeps the gateway waiting until the instrument
+  answers or the read's I/O timeout ends: device clears time out, and
+  another connection's `create_link` for the device answers error 3.
 
 ## Also untried
 
