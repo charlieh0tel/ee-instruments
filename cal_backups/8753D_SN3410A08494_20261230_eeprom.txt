@@ -25,8 +25,10 @@ Contents: 93 bytes are not 0.
   00DC       5a
   00DD       00: 512 KB of CMOS RAM (8753D V6.14 firmware analysis)
 
-Every byte from 0x0232 to 0x062B is 0, and from 0x0085 to 0x0089.  Whether
-firmware 5.48 keeps those correction constants elsewhere is not known.
+The constants of service tests 53 and 54 are all 0: 0x0226 to 0x062D and
+0x0085 to 0x0089.  Firmware 5.48 keeps them nowhere else, and corrects
+nothing with them 0.  Byte 0x00DF, 0 here, 5.48 does not use.  (8753D V5.48
+firmware analysis; the layout is in docs/testing/hp_8753d.md.)
 
 Restore: not tried, and none is offered by `hp_8753d`.  From the front
 panel, the EEPROM Backup Disk Procedure of the Service Guide, 08753-90406,

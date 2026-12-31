@@ -76,8 +76,11 @@ To find out there: whether `HARMOFF?` answers without Option 002: then
 `touchstone` can refuse with a harmonic measured; from which revision `OUTPOPTS` is answered (5.48 has it
 not); `TESS?`, which is 1 on a standard analyzer (P 111); which kits 5.48
 has; whether error 11 is still the only caution that is no refusal; the
-classes of each built-in kit; where 5.48 keeps the correction constants of
-service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
+classes of each built-in kit.
+
+The correction constants of service tests 53 and 54 are 0 in its EEPROM: no
+correction.  Redo both tests after the upgrade, which keeps the EEPROM and
+clears the CMOS RAM.
 
 ## Bench
 
