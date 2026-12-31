@@ -33,7 +33,8 @@ hardware)
   `clear`, `reset` and `preset`, which erase the alarm queue or the readings.
   Undecided.
 - siglent_ssa3000x: modulation analysis and the EMI mode, each an option
-  (SSA3000XP-AMA and -DMA, SSA3000XP-EMI).  The real-time mode is the
+  (SSA3000XP-AMA and -DMA, SSA3000XP-EMI) that the SSA3021X Plus on the
+  bench has.  The real-time mode is the
   SSA3000X-R's.
 - ci: when the `audit-ignores` job fails, pillow has a fixed release:
   `uv lock --upgrade-package pillow`, then drop `--ignore-vuln

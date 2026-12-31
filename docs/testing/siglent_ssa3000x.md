@@ -71,9 +71,12 @@ the input.
 - `:SWEep:TIME?` answered `2.953800000E-02` after a preset and the sweep
   above.  After a front-panel setup of 24 to 27 kHz with trace 1 in view
   mode, `status` printed "sweep time: 0 s (auto)".
-- `:SYSTem:OPTions?` answered `Meas,,,REFL,,,,,,,`, with no `TG`, while
-  `:OUTPut?` answered `0` and `:SOURce:POWer?` `-2.000000000E+01`: the
-  tracking generator answers without the option listed.
+- `:SYSTem:OPTions?` answers `Meas,EMI,TG,REFL,DM,AM,WDMA,,,,` on the
+  SSA3021X Plus SSA3PA2X901099, firmware 3.2.2.6.3R16; the licenses are
+  permanent.  The guide (p. 21) has no `REFL`, `DM`, `AM` or `WDMA`.
+- While it answered `Meas,,,REFL,,,,,,,`, with no `TG`, `:OUTPut?` answered
+  `0` and `:SOURce:POWer?` `-2.000000000E+01`: the tracking generator
+  answers without the option listed.
 - `power-offset 3` at a level of -10 dBm: `:SOURce:POWer?` then answered
   -7, the offset added, and the trace did not move (-10.18 dBm at
   300 MHz).
