@@ -5,6 +5,10 @@ rest is not tried.
 
 ## Seen
 
+These runs opened each instrument as its own command does, most with a
+device clear.  The command now sends its identity query alone, or a serial
+poll, and that is not tried.
+
 At commit 3bf692b, which asks a gateway for a listener before opening:
 
 - Behind an E5810A, hp_436a `listening: no identity query`, and hp_8662a,
@@ -73,12 +77,15 @@ behind a gateway, which it now has.
 - What a GPIBEE answers to the bus commands.
 - The instrument checked after one behind the same gateway timed out:
   that the wait of `scpi.GATEWAY_BUSY_S` from the timeout's return is
-  enough for it to answer, the driver's `settle()` having sent its device
-  clears in between.
+  enough for it to answer, no device clear having been sent.
 - Two tables with one address, both checked: one instrument with two
   drivers, opened twice in turn.
-- What each instrument shows after: left in remote, its measurement
-  ended by the device clear, its settings as they were.
+- A measurement in progress as an instrument is checked: that it goes on,
+  on each model; a 5334's totalize count, which is only polled.
+- An error queued before, still there after, and an answer left unread,
+  dropped.
+- What each instrument shows after: left in remote, its settings as they
+  were.
 - The scope while a mask test runs, on LAN and on USB.
 - `[analog_discovery_3]` named, and that it is not opened when not.
 - `[labjack_t7]` with a host.

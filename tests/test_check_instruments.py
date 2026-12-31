@@ -20,7 +20,7 @@ from fake_hp_8560e import Fake8560E
 from fake_labjack_t7 import SERIAL as T7_SERIAL
 from fake_labjack_t7 import FakeT7
 from fake_modbus import LOOPBACK
-from fake_scpi import FakeResource
+from fake_scpi import UNDEFINED_HEADER, FakeResource
 from pyvisa.constants import StatusCode
 from pyvisa_py.protocols import rpc, vxi11
 
@@ -30,6 +30,7 @@ from ee_instruments import (
     cli,
     e5810a,
     hp_436a,
+    hp_5334,
     hp_8560e,
     hp_8662a,
     hp_34401a,
@@ -48,13 +49,15 @@ from ee_instruments.check_instruments import (
     KINDS,
     LISTENING,
     MAX_FAILURE_LENGTH,
+    MAX_STALE_ANSWERS,
     NO_ADDRESS,
     NO_IDENTITY,
     NOTHING_LISTENS,
+    POLLED,
     TRUNCATED,
     failure,
 )
-from ee_instruments.config import ConfigError
+from ee_instruments.config import RESOURCE, ConfigError
 from ee_instruments.dwf import Dwf
 from ee_instruments.labjack_t7_modbus import ModbusBackend
 from ee_instruments.units import MS_PER_S
@@ -198,17 +201,126 @@ def test_one_that_times_out_fails_and_the_rest_are_checked(
     assert meter.closed
 
 
-def test_one_that_does_not_answer_its_opening_times_out(
+# Each VISA table, the one message its instrument is sent, None if none, and
+# an answer to it.
+MESSAGES = {
+    **dict.fromkeys(
+        (table for table, kind in KINDS.items() if kind.key == RESOURCE),
+        ("*IDN?", "MAKER,MODEL,0,1.0"),
+    ),
+    "hp_436a": (None, ""),
+    "hp_5334": (None, ""),
+    "hp_8560e": ("ID?;", "HP8560E,002"),
+    "hp_8662a": (None, ""),
+    "hp_8753a": ("IDN?;", "HEWLETT PACKARD,8753A,0,1.00"),
+    "hp_8753d": ("IDN?;", "HEWLETT PACKARD,8753D,0,6.14"),
+    "siglent_spd1000x": ("*IDN?", "Siglent Technologies,SPD1305X,0,2.1.1.9R1,V1.0"),
+}
+
+
+@pytest.mark.parametrize("name", MESSAGES)
+def test_an_instrument_is_not_cleared_and_keeps_its_errors(
+    name: str, bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    message, answer = MESSAGES[name]
+    resource = FakeResource()
+    resource.idn = answer
+    if message is not None:
+        resource.answers[message] = answer
+    resource.errors.append(UNDEFINED_HEADER)
+    bench.resources = {METER: resource}
+    text = table(name, "resource", METER)
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert resource.written == ([] if message is None else [message])
+    assert (resource.clears, resource.written_raw) == (0, [])
+    assert list(resource.errors) == [UNDEFINED_HEADER]
+    assert resource.closed
+    ((_, _, said),) = lines(capsys)
+    assert said in (answer, NO_IDENTITY, POLLED)
+
+
+def test_a_5334_is_polled_and_fails_if_it_does_not_answer(
     bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    meter = FakeResource()
-    meter.silent = {"SYST:ERR?"}
+    class Absent(FakeResource):
+        def read_stb(self) -> int:
+            raise pyvisa.errors.VisaIOError(StatusCode.error_timeout)
+
+    counter = Absent()
+    bench.resources = {ANALYZER: counter}
+    text = table(hp_5334.CONFIG_SECTION, "resource", ANALYZER)
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    ((_, _, said),) = lines(capsys)
+    assert said.startswith("timeout: ")
+    assert counter.closed
+
+
+def test_an_answer_left_unread_is_not_taken_for_the_identity(
+    bench: Bench,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    meter = FakeResource(METER_IDN)
+    # A tinyGTC's name, sent alone as its USB is set up, is no identity.
+    meter.output.extend(["+1.0,+2.0,+3.0,+4.0", "tinyGTC"])
+    bench.resources = {METER: meter}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", METER)
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert lines(capsys) == [["hp_34401a", METER, METER_IDN]]
+    assert [record.message for record in caplog.records] == [
+        f"{METER}: dropped stale output '+1.0,+2.0,+3.0,+4.0'",
+        f"{METER}: dropped stale output 'tinyGTC'",
+    ]
+
+
+def test_an_answer_in_the_identitys_place_with_none_after_it_is_named(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    meter = silent()
+    meter.output.append("+1.0")
     bench.resources = {METER: meter}
     text = table(hp_34401a.CONFIG_SECTION, "resource", METER)
     assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
-    assert lines(capsys) == [["hp_34401a", METER, "timeout: SYST:ERR?"]]
-    assert "*IDN?" not in meter.written
-    assert meter.closed
+    assert lines(capsys) == [["hp_34401a", METER, "timeout: no identity, but '+1.0'"]]
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_only_so_many_answers_left_unread_are_dropped(
+    extra: int, bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One more than the most, and the identity is not reached."""
+    meter = FakeResource(METER_IDN)
+    meter.output.extend(["+1.0"] * (MAX_STALE_ANSWERS + extra))
+    bench.resources = {METER: meter}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", METER)
+    assert check_instruments.main(settings(tmp_path, text)) == extra
+    ((_, _, said),) = lines(capsys)
+    assert said == ("failed: no identity, but '+1.0'" if extra else METER_IDN)
+
+
+@pytest.mark.parametrize(
+    ("name", "answer", "said"),
+    [
+        ("hp_8753d", "HEWLETT PACKARD,8753A,0,1.00", "not an 8753D"),
+        ("siglent_spd1000x", "Siglent Technologies,SPD3303X,0,1.0", "not one of SPD"),
+    ],
+)
+def test_an_instrument_its_driver_is_not_for_fails(
+    name: str,
+    answer: str,
+    said: str,
+    bench: Bench,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resource = FakeResource(answer)
+    resource.answers["IDN?;"] = answer
+    bench.resources = {METER: resource}
+    text = table(name, "resource", METER)
+    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    assert said in capsys.readouterr().out
+    assert resource.closed
 
 
 class Clock:
@@ -343,7 +455,7 @@ def test_a_driver_with_no_identity_query_is_opened_and_does_not_fail(
     # Nothing is asked of either, and the generator is sent nothing.
     assert power_meter.written == generator.written == []
     assert power_meter.written_raw == generator.written_raw == []
-    assert (power_meter.clears, generator.clears) == (1, 0)
+    assert power_meter.clears == generator.clears == 0
     assert power_meter.closed and generator.closed
 
 
@@ -417,11 +529,11 @@ def test_tables_that_share_an_address_are_warned_of_first_and_checked(
     bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     class Warned(FakeResource):
-        """A resource that keeps what stderr had when it was opened."""
+        """A resource that keeps what stderr had when it was first asked."""
 
-        def clear(self) -> None:
+        def write(self, message: str) -> int:
             seen.append(capsys.readouterr().err)
-            super().clear()
+            return super().write(message)
 
     seen: list[str] = []
     bench.resources = {
@@ -435,8 +547,7 @@ def test_tables_that_share_an_address_are_warned_of_first_and_checked(
         + table(hp_e3631a.CONFIG_SECTION, "resource", METER.lower())
     )
     assert check_instruments.main(settings(tmp_path, text)) == 0
-    # Its opening clears it more than once.
-    assert seen[0] == f"warning: hp_34401a and hp_e3631a share {METER}\n"
+    assert seen == [f"warning: hp_34401a and hp_e3631a share {METER}\n"]
     assert bench.opened == [METER, SCOPE, METER.lower()]
 
 

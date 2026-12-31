@@ -3,14 +3,16 @@
     check_instruments [--config FILE] [TABLE ...]
 
 Each table of the settings file (ee_instruments.config), or each TABLE
-named, is an instrument: its driver opens it at the table's address and
-asks for its identity, as the instrument's own command does.  A line is
+named, is an instrument: its driver connects to it at the table's address
+(scpi.Connection.connect()) and asks for its identity.  A line is
 printed for each: the table, the address, and the identity answered or
 one of
 
     opened: no identity query    the driver has none; nothing was asked
     listening: no identity query as that, and something listens at its GPIB
                                  address
+    polled: WHY                  it answered a serial poll; WHY says what its
+                                 identity query would do
     skipped: WHY                 not contacted
     in use: ...                  its serial port is another program's; not
                                  contacted
@@ -50,34 +52,17 @@ address, fail.  A TABLE named that the file lacks is refused before
 anything is opened.
 
 Nothing is sent but the bus commands of the gateway's question, which leave
-the instrument in remote, what the driver's opening sends, and the identity
-query:
+the instrument in remote, and the identity query: no device clear, and no
+read of the error queue.  A measurement in progress goes on, as far as the
+instrument lets it with a query sent it, and the errors queued stay.
 
-    hp_33120a, hp_34401a, hp_4263b,      a device clear; reads until one
-    hp_53132a, hp_e3631a, hp_e4418b,     times out, then an abort where the
-    keithley_2015, keysight_33500b,      resource has one and a device clear;
-    keysight_53230a, keysight_b2901a,    `SYST:ERR?` until empty; `*CLS`;
-    rs_smb100a, tiny_gtc                 then `*IDN?`
-    siglent_ssa3000x                     as those, but `*ESR?` once for
-                                         `SYST:ERR?`, and `*IDN?` twice,
-                                         the first for the model's limits
-    siglent_spd1000x                     a device clear; `SYST:ERR?` until
-                                         empty; `*CLS`; then `*IDN?` twice, the
-                                         first for the model's ranges
-    keysight_mso                         `*IDN?` alone
-    hp_34970a                            `SYST:ERR?` until empty, twice at least;
-                                         then `*IDN?`: a scan goes on
-    hp_8753a                             a device clear; `OUTPERRO` until
-                                         empty; `ESR?`; `CLES`; then `IDN?`
-    hp_8753d                             as that, but `IDN?` twice, the first
-                                         for the model
-    hp_8560e                             `ID?`; `ERR?`; then `ID?`
-    hp_5334                              a serial poll; `TE` if it shows an
-                                         error; a device clear; a serial
-                                         poll; then `ID`
-    hp_436a                              a device clear; go to local on
-                                         closing; no identity query
-    hp_8662a                             go to local on closing; no
+    the VISA instruments but these       `*IDN?`
+    hp_8753a, hp_8753d                   `IDN?`
+    hp_8560e                             `ID?`
+    hp_5334                              a serial poll: its identity query,
+                                         `ID`, restarts the measurement and
+                                         zeroes a totalize count
+    hp_436a, hp_8662a                    go to local on closing; no
                                          identity query
     e5810a                               an HTTP GET of its status page; no
                                          identity query
@@ -92,11 +77,11 @@ query:
                                          libdwf probes every FTDI device of
                                          the machine to list its own
 
-A device clear ends a measurement in progress and empties the output
-queue: on a 5334 it zeroes a totalize count, as its `ID` does.  The error
-queue read on opening is emptied.  A GPIB instrument is left in remote,
-as after its own command, but the 436A, the E4418B and the 8662A, which go
-to local.
+An answer left unread from before is read in the identity's place: it is
+dropped, which a line on stderr says, and the next read, MAX_STALE_ANSWERS
+at most.  An IEEE 488.2 instrument may instead drop it itself, and queue a
+query error.  A GPIB instrument is left in remote, as after its own command,
+but the 436A, the E4418B and the 8662A, which go to local.
 
 Each driver has its own timeout (its `TIMEOUT_S`, scpi's 10 s unless it
 sets one; e5810a.HTTP_TIMEOUT_S; labjack_t7.TIMEOUT_S), as in its own
@@ -107,12 +92,16 @@ own time to connect.
 import argparse
 import errno
 import http.client
+import logging
+import re
 import socket
 import sys
 import time
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from enum import Enum
+from typing import NoReturn
 
 import pyvisa
 from pyvisa.constants import StatusCode
@@ -152,12 +141,16 @@ from ee_instruments.config import HOST, PORT, RESOURCE, SERIAL, Config
 from ee_instruments.scpi import GATEWAY_BUSY_S, Connection, gateway_host
 from ee_instruments.serial_port import PortInUse
 
+logger = logging.getLogger(__name__)
+
 # Shown for a table with no address.
 NO_ADDRESS = "-"
 # What a line says of an instrument whose driver has no identity query.
 NO_IDENTITY = "opened: no identity query"
 # The same, where something is known to listen at its GPIB address.
 LISTENING = "listening: no identity query"
+# What a line says of a 5334, which is not asked for its identity.
+POLLED = "polled: its identity query restarts a measurement"
 # What a line says of a GPIB address where nothing listens.
 NOTHING_LISTENS = "nothing listens"
 # What begins a line's text for an instrument not contacted.
@@ -177,6 +170,11 @@ PART_GAP = ": "
 # The most characters of a failure's text, and what ends one cut to that.
 MAX_FAILURE_LENGTH = 120
 TRUNCATED = " ..."
+# How an identity begins, `*IDN?`'s and an 8753's `IDN?`'s: the maker, in
+# letters, then three fields or more.  No reading begins so.
+IDN = re.compile(r"[A-Za-z][^,]*(,[^,]*){3}")
+# The most answers left unread from before that are dropped for an identity.
+MAX_STALE_ANSWERS = 10
 # What a driver raises for its instrument or its connection.  The drivers'
 # own errors share no base class but are each one of cli.REPORTED; the
 # rest are what the libraries under them raise that is none of those:
@@ -194,7 +192,7 @@ class Outcome(Enum):
 
     # Its identity query was answered.
     ANSWERED = "answered"
-    # Its driver opened it and has no identity query.
+    # Its driver connected to it, and has no identity query or did not ask.
     OPENED = "opened"
     # Not contacted.
     SKIPPED = "skipped"
@@ -221,9 +219,15 @@ class NotContacted(Exception):
     message says why."""
 
 
+class NotIdentified(Exception):
+    """An instrument that is there and is not asked for its identity; the
+    message is its line's text."""
+
+
 # The identity of a table's instrument: the settings, the table and its
 # address, None if the table has none, to the answer, None if the driver
-# has no identity query.  Raises NotContacted for one skipped.
+# has no identity query.  Raises NotContacted for one skipped, and
+# NotIdentified for one there and not asked.
 Identify = Callable[[Config, str, str | None], str | None]
 
 
@@ -245,16 +249,45 @@ def _required(settings: Config, table: str, key: str, address: str | None) -> st
     return address
 
 
-def _visa(driver: type[Connection]) -> Kind:
-    """A VISA instrument of `driver`."""
+def _identity(instrument: Connection, pattern: re.Pattern[str]) -> str | None:
+    """The instrument's identity, which `pattern` begins, the answers left
+    unread from before dropped; None if the driver has no identity query.
+    Raises ValueError for an identity the driver is not for, or for none
+    within MAX_STALE_ANSWERS, and TimeoutError if no answer comes."""
+    if not isinstance(instrument, cli.Identified):
+        return None
+    answer = instrument.identity()
+    dropped = 0
+    while not pattern.match(answer):
+        if dropped == MAX_STALE_ANSWERS:
+            raise ValueError(f"no identity, but {answer!r}")
+        dropped += 1
+        logger.warning("%s: dropped stale output %r", instrument.resource_name, answer)
+        try:
+            answer = instrument.read()
+        except TimeoutError as error:
+            raise TimeoutError(f"no identity, but {answer!r}") from error
+    instrument.check_identity(answer)
+    return answer
+
+
+def _visa(driver: type[Connection], *, pattern: re.Pattern[str] = IDN) -> Kind:
+    """A VISA instrument of `driver`, whose identity `pattern` begins."""
 
     def identify(settings: Config, table: str, address: str | None) -> str | None:
-        with driver.at(_required(settings, table, RESOURCE, address)) as instrument:
-            if isinstance(instrument, cli.Identified):
-                return instrument.identity()
-            return None
+        instrument = driver.at(_required(settings, table, RESOURCE, address))
+        with closing(instrument.connect()):
+            return _identity(instrument, pattern)
 
     return Kind(RESOURCE, identify)
+
+
+def _polled(settings: Config, table: str, address: str | None) -> NoReturn:
+    with closing(
+        Connection.at(_required(settings, table, RESOURCE, address)).connect()
+    ) as instrument:
+        instrument.serial_poll()
+    raise NotIdentified(POLLED)
 
 
 def _gateway(settings: Config, table: str, address: str | None) -> None:
@@ -294,9 +327,8 @@ KINDS: dict[str, Kind] = {
     hp_4263b.CONFIG_SECTION: _visa(hp_4263b.HP4263B),
     hp_436a.CONFIG_SECTION: _visa(hp_436a.HP436A),
     hp_53132a.CONFIG_SECTION: _visa(hp_53132a.HP53132A),
-    # The 5334B's opening and identity are the 5334A's.
-    hp_5334.CONFIG_SECTION: _visa(hp_5334.HP5334A),
-    hp_8560e.CONFIG_SECTION: _visa(hp_8560e.HP8560E),
+    hp_5334.CONFIG_SECTION: Kind(RESOURCE, _polled),
+    hp_8560e.CONFIG_SECTION: _visa(hp_8560e.HP8560E, pattern=hp_8560e.MODEL_NUMBER),
     hp_8662a.CONFIG_SECTION: _visa(hp_8662a.MODELS[hp_8662a.DEFAULT_MODEL]),
     hp_8753a.CONFIG_SECTION: _visa(hp_8753a.HP8753A),
     hp_8753d.CONFIG_SECTION: _visa(hp_8753d.HP8753D),
@@ -429,6 +461,8 @@ def check(settings: Config, table: str, *, named: bool) -> Result:
         identity = kind.identify(
             settings, table, settings.optional_string(table, kind.key)
         )
+    except NotIdentified as found:
+        return Result(table, shown, Outcome.OPENED, str(found))
     except NotContacted as skipped:
         return Result(table, shown, Outcome.SKIPPED, f"{SKIPPED}: {skipped}")
     except PortInUse as held:
@@ -453,7 +487,8 @@ def check(settings: Config, table: str, *, named: bool) -> Result:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Check that the instruments of the site's settings are there:"
-        " each is opened by its driver and asked for its identity.  Only the"
+        " each is connected to and asked for its identity, with no device clear"
+        " and its error queue left as it is.  Only the"
         " addresses in the settings are contacted."
     )
     cli.add_config_argument(parser)
