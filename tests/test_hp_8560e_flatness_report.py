@@ -277,7 +277,6 @@ def test_cli_report_flatness_without_matplotlib_names_the_extra(
 ) -> None:
     monkeypatch.setitem(sys.modules, "matplotlib.figure", None)
     table = a_table(tmp_path)
-    with pytest.raises(SystemExit) as ended:
+    with pytest.raises(RuntimeError, match="uv sync --extra plot"):
         hp_8560e.main(["report-flatness", str(table)])
-    assert "uv sync --extra plot" in str(ended.value.code)
     assert not (tmp_path / REPORT_NAME).exists()

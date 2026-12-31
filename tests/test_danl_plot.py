@@ -203,6 +203,5 @@ def test_cli_without_matplotlib_names_the_extra(
     unopened(monkeypatch)
     monkeypatch.setitem(sys.modules, "matplotlib.figure", None)
     file = write_danl(tmp_path / "danl.json", MEASURED)
-    with pytest.raises(SystemExit) as ended:
+    with pytest.raises(RuntimeError, match="uv sync --extra plot"):
         hp_8560e.main(["plot-danl", str(file), str(tmp_path / "danl.png")])
-    assert "uv sync --extra plot" in str(ended.value.code)

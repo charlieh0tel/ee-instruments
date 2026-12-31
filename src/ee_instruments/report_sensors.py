@@ -619,10 +619,7 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--out names the report of more than one run")
     run_path: Path = args.runs[0]
     report = args.out or run_path.with_name(run_path.stem + REPORT_SUFFIX)
-    try:
-        pdf_report.check(report)
-    except ImportError as error:
-        sys.exit(str(error))
+    pdf_report.check(report)
     if report.exists():
         raise FileExistsError(f"{report}: there already, not written over")
     runs = _load(args.runs, args.sensors, args.generators)
