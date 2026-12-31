@@ -102,6 +102,7 @@ from ee_instruments.hp_8753 import (
 from ee_instruments.hp_8753_state import SavedState
 from ee_instruments.idn import Idn, parse_idn
 from ee_instruments.scpi import Parameter
+from ee_instruments.units import check_range
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "hp_8753d"
@@ -325,11 +326,7 @@ class HP8753D(HP8753):
         if number is None:
             self.set(AUTO_POWER_RANGE)
             return
-        if number not in POWER_RANGES:
-            raise ValueError(
-                f"power range {number}: not from {POWER_RANGES[0]} to"
-                f" {POWER_RANGES[-1]}"
-            )
+        check_range("power range", number, (POWER_RANGES[0], POWER_RANGES[-1]))
         self.set(MANUAL_POWER_RANGE, _power_range(number))
 
     def power_range(self) -> PowerRangeState:

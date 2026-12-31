@@ -1157,11 +1157,7 @@ def kit_commands(kit: Kit, *, kits: Mapping[CalKit, str]) -> list[str]:
         raise ValueError(f"base {kit.base!r}: not one of {', '.join(kits)}")
     sent = [kits[CalKit(kit.base)], MODIFY_KIT]
     for number, standard in sorted(kit.standards.items()):
-        if number not in STANDARD_NUMBERS:
-            raise ValueError(
-                f"standard {number}: not from {STANDARD_NUMBERS[0]} to"
-                f" {STANDARD_NUMBERS[-1]}"
-            )
+        check_range("standard", number, (STANDARD_NUMBERS[0], STANDARD_NUMBERS[-1]))
         sent += [DEFINE_STANDARD.command(number), STANDARD_TYPES[standard.type]]
         if (standard.type is StandardType.OPEN) != (standard.capacitance is not None):
             raise ValueError(f"standard {number}: only an open has a capacitance")
@@ -1774,8 +1770,7 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
     def set_marker(self, marker: int, *, stimulus: float) -> None:
         """Turn a marker on, make it the active one and put it at a
         stimulus value, Hz in a frequency sweep."""
-        if marker not in MARKERS:
-            raise ValueError(f"marker {marker}: not from {MARKERS[0]} to {MARKERS[-1]}")
+        check_range("marker", marker, (MARKERS[0], MARKERS[-1]))
         self.set(Parameter(header=f"MARK{marker}", codec=DECIMAL).command(stimulus))
 
     def markers_off(self) -> None:
@@ -1885,11 +1880,7 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
         return self.get(CW_FREQUENCY_HZ)
 
     def _check_register(self, register: int) -> None:
-        if register not in self.REGISTERS:
-            raise ValueError(
-                f"register {register}: not from {self.REGISTERS[0]}"
-                f" to {self.REGISTERS[-1]}"
-            )
+        check_range("register", register, (self.REGISTERS[0], self.REGISTERS[-1]))
 
     def save_register(self, register: int) -> None:
         """Save the instrument state in an internal register, replacing
