@@ -20,8 +20,11 @@ from ee_instruments.hp_8753 import (
     ListSegment,
     Memory,
 )
-from ee_instruments.hp_8753d import EEPROM, HP8753D
+from ee_instruments.hp_8753_state import SavedState
+from ee_instruments.hp_8753d import EEPROM, HP8753D, learn_revision
+from ee_instruments.idn import parse_idn
 from ee_instruments.network_analyzer import Stimulus
+from ee_instruments.scpi import InstrumentError
 
 # The commands' instruments are at the example settings' resources.
 pytestmark = pytest.mark.usefixtures("site_settings")
@@ -289,6 +292,126 @@ def test_a_calibration_of_another_8753d_is_refused_before_setting(theirs: str) -
     with pytest.raises(CalibrationMismatch, match=f"'{SERIAL}', the file's 8753D"):
         vna.restore_calibration(saved, fixture=None, timeout_s=1)
     assert resource.written[since:] == ["IDN?;", "OUTPSERN;"]
+
+
+def learned() -> bytes:
+    """A learn string, header and all."""
+    return b"#A\x00\x04\x01;\n\xff"
+
+
+def saved_state(identity: str = IDENTITY) -> SavedState:
+    return SavedState(
+        identity=identity,
+        when=datetime(2026, 12, 30, tzinfo=UTC),
+        learn_string=learned(),
+    )
+
+
+def test_a_state_is_read_in_the_analyzers_own_revision_with_what_it_is_of() -> None:
+    vna = opened(resource := fake())
+    resource.blocks["OUTPLEAS"] = learned()
+    when = datetime.now(UTC)
+    since = len(resource.written)
+    assert vna.read_state(when=when) == SavedState(
+        identity=f"HEWLETT PACKARD,8753D,{SERIAL},5.48",
+        when=when,
+        learn_string=learned(),
+    )
+    assert resource.written[since] == "SELL0;"
+
+
+@pytest.mark.parametrize(
+    ("mine", "theirs", "code"),
+    [
+        ("8753D,0,5.48", "8753D,1,5.48", 0),
+        # Not in SELL's list, but the analyzer's own.
+        ("8753D,0,6.14", "8753D,1,6.14", 0),
+        ("8753D,0,6.14", "8753D,1,5.48", 548),
+        ("8753D,0,6.14", "8753D,1,6.12", 612),
+        ("8753D,0,5.48", "8753C,0,4.13", 413),
+    ],
+)
+def test_the_revision_a_learn_string_is_taken_as(
+    mine: str, theirs: str, code: int
+) -> None:
+    found = learn_revision(
+        mine=parse_idn(f"HP,{mine}"), theirs=parse_idn(f"HP,{theirs}")
+    )
+    assert found == code
+
+
+@pytest.mark.parametrize(
+    ("mine", "theirs"),
+    [
+        ("8753D,0,5.48", "8753D,0,6.12"),
+        ("8753D,0,5.48", "8753D,0,6.14"),
+        ("8753D,0,5.48", "8753D,0,5.24"),
+        ("8753D,0,5.48", "8753A,0,1.00"),
+        ("8753D,0,5.48", "8753C,0,5.48"),
+        ("8753D,0,6.14", "8753D,0,"),
+    ],
+)
+def test_a_learn_string_the_analyzer_does_not_take_is_refused(
+    mine: str, theirs: str
+) -> None:
+    with pytest.raises(ValueError, match="takes"):
+        learn_revision(mine=parse_idn(f"HP,{mine}"), theirs=parse_idn(f"HP,{theirs}"))
+
+
+def test_a_firmware_revision_of_another_form_is_not_compared() -> None:
+    with pytest.raises(ValueError, match="'A.05.48': not of the form"):
+        learn_revision(
+            mine=parse_idn("HP,8753D,0,A.05.48"), theirs=parse_idn("HP,8753D,0,5.00")
+        )
+
+
+def test_an_older_state_is_restored_and_the_own_revision_selected_again() -> None:
+    vna = opened(resource := fake(identity="HEWLETT PACKARD,8753D,0,6.14"))
+    vna.restore_state(saved_state())
+    assert resource.received == [learned()]
+    learning = [m for m in resource.written if "LEAS" in m or "SELL" in m]
+    assert learning == ["SELL548;", "FORM1;INPULEAS;", "SELL0;"]
+
+
+def test_the_own_revision_is_selected_again_after_a_learn_string_refused() -> None:
+    vna = opened(resource := fake(identity="HEWLETT PACKARD,8753D,0,6.14"))
+    resource.refused["INPULEAS"] = '33 ,"CAUTION: SYNTAX ERROR"'
+    with pytest.raises(InstrumentError, match="learn string refused"):
+        vna.restore_state(saved_state())
+    assert "SELL0;" in resource.written
+
+
+def test_a_revision_the_analyzer_refuses_is_sent_no_learn_string() -> None:
+    vna = opened(resource := fake(identity="HEWLETT PACKARD,8753D,0,6.14"))
+    resource.unknown.add("SELL")
+    with pytest.raises(InstrumentError, match="settings refused"):
+        vna.restore_state(saved_state())
+    assert resource.received == []
+
+
+def test_a_state_of_another_firmware_is_refused_before_setting() -> None:
+    vna = opened(resource := fake())
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="firmware 6.12: not one"):
+        vna.restore_state(saved_state("HEWLETT PACKARD,8753D,0,6.12"))
+    assert resource.written[since:] == ["IDN?;"]
+
+
+def test_cli_a_state_dumped_is_the_one_restored(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = tmp_path / "state.json"
+    resource = fake()
+    resource.blocks["OUTPLEAS"] = learned()
+    run(monkeypatch, resource, "dump-state", str(file))
+    run(monkeypatch, resource, "restore-state", str(file))
+    assert resource.received == [learned()]
+    of = f"state of HEWLETT PACKARD,8753D,{SERIAL},5.48"
+    written, restored = capsys.readouterr().out.splitlines()
+    assert written == f"{of} written to {file}"
+    assert restored.startswith(f"{of}, 20")
+    with pytest.raises(FileExistsError):
+        run(monkeypatch, resource, "dump-state", str(file))
 
 
 def test_dump_rom_goes_on_from_a_file_that_is_there(

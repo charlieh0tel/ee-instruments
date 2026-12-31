@@ -153,6 +153,8 @@ to check is in `docs/testing/<module>.md`.
   mnemonics, the class and the command's verbs
 - **hp_8753a** -- HP 8753A vector network analyzer, on `hp_8753`; command
   `hp_8753a`
+- **hp_8753_state** -- an HP 8753D's state as a file: its learn string and what
+  it is of
 - **hp_8753d** -- HP 8753D vector network analyzer, on `hp_8753`; command
   `hp_8753d`
 - **hp_e3631a** -- HP E3631A triple output power supply, by SCPI; command
@@ -1258,6 +1260,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     then `cal-save`
   - `cal-restore` refuses the calibration of another 8753D, by its serial
     number, which firmware before 5.34 does not give
+  - `dump-state` writes the learn string as JSON with the model and firmware
+    revision it is of; `restore-state` refuses another's, unless it is of an
+    older revision the analyzer can be told to take (`SELL`)
   - `dump-eeprom` reads nothing but the serial number if that is not the
     analyzer's
   - `dump-rom` writes the program ROM, 1 MiB, in over 4 hours, and
