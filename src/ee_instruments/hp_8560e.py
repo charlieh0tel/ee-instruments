@@ -1314,12 +1314,9 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         errors among them are the baseline: errors() tolerates those, and
         each is logged here, once."""
         super().open()
-        try:
+        with self._closed_on_failure():
             self._synchronize()
-        except BaseException:
-            self.close()
-            raise
-        codes = self.error_codes()
+            codes = self.error_codes()
         self.errors_at_open = [_described(code) for code in codes]
         # The hardware errors listed when the connection opened.
         self._baseline: frozenset[int] = frozenset()
