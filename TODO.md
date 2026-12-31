@@ -128,8 +128,9 @@ clears the CMOS RAM.
   60 units a division), and that every peak is within the 10 dB shown.
 - hp_e4418b: the "Not tried" list of docs/testing/hp_e4418b.md.  First:
   averaging, resolution and preset.
-- hp_53132a and keysight_53230a: `configure`, by the lists in
-  docs/testing/hp_53132a.md and docs/testing/keysight_53230a.md.
+- keysight_53230a: `configure`, by the list in
+  docs/testing/keysight_53230a.md; hp_53132a: `configure frequency`, then
+  `read`, just after power up.
 - hp_8662a: that a level (AP) turns the output on after AO, and that the
   same level sent again changes nothing; on an 8663A, whether AP with no
   level turns the output back on after AO, at the level from before.

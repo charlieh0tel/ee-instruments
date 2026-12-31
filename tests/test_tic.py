@@ -973,7 +973,13 @@ def test_the_command_s_read_waits_the_model_s_timeout_by_default(
 
 # What select() sends before the function.
 ONE_READING = {
-    HP53132A: ["ABOR", "INIT:CONT OFF", "ABOR"],
+    HP53132A: [
+        "ABOR",
+        "INIT:CONT OFF",
+        "ABOR",
+        "EVEN1:LEV:REL 50",
+        "EVEN2:LEV:REL 50",
+    ],
     Keysight53230A: ["ABOR", "SAMP:COUN 1", "TRIG:COUN 1"],
 }
 # A gate time of 2 s, for frequency and for totalize.
