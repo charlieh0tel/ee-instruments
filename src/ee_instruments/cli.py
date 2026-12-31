@@ -237,10 +237,10 @@ def ask(message: str) -> None:
 
 def describe(error: BaseException) -> str:
     """The error's message, or its type's name if it has none, and its
-    cause's, if that says something more."""
+    cause's, unless the message has it already."""
     text = str(error) or type(error).__name__
     cause = error.__cause__
-    if cause is not None and (more := str(cause) or type(cause).__name__) != text:
+    if cause is not None and (more := str(cause) or type(cause).__name__) not in text:
         text += f": {more}"
     return text
 
