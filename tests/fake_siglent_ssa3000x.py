@@ -344,7 +344,7 @@ class FakeEmiSSA(FakeSSA):
     with a tone of `tone`, its trace's number less 1 lower for each.  The
     limit lines as an SSA3021X Plus has them: refused with a unit, or under
     the spectrum analyzer's header; the points set and the command error bit
-    with them."""
+    with them; the test ignored with no line on, and off with the last."""
 
     def __init__(self, idn: str = IDN) -> None:
         super().__init__(idn)
@@ -361,6 +361,12 @@ class FakeEmiSSA(FakeSSA):
         span = self._number(":FREQuency:STOP") - self._number(":FREQuency:STARt")
         step = self._number(":FSCan:SCAN:BWIDth") / self._number(":FSCan:SCAN:PRBW")
         return math.ceil(span / step) + 1
+
+    def _line_on(self) -> bool:
+        return any(
+            self.answers[f"{EMI_LIMIT_LINE}{line}:DISPlay?"] == "1"
+            for line in (1, 2, 3)
+        )
 
     def _refuses(self, header: str, value: str) -> int:
         """The error bit a limit line's command sets, or 0."""
@@ -389,7 +395,12 @@ class FakeEmiSSA(FakeSSA):
                     f"{float(number):.9E}" for number in value.split(",")
                 )
             return
+        if message == ":CALCulate:LLINe:TEST ON" and not self._line_on():
+            self.written.append(message)
+            return
         super()._write(message)
+        if header.startswith(EMI_LIMIT_LINE) and not self._line_on():
+            self.answers[":CALCulate:LLINe:TEST?"] = "0"
         if header.startswith(":CALCulate:METer") and header.endswith(":LIMit"):
             level_dBm = float(value.removesuffix(" DBUV")) - 106.9897
             self.answers[f"{header}?"] = f"{level_dBm:.9E}"

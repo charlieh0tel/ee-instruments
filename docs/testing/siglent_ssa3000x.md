@@ -83,6 +83,11 @@ the input.
   sends: a level of -47 dBm was drawn at 60 dBuV; points at -47 dBm failed and
   at -7 dBm passed, `:CALCulate:LLINe:FAIL?` answering 0 and 1 as the screen
   said "Limit 1 Fail" and "Limit1 Pass".
+- `emi-limit-line`, `emi-limit-test` and `emi-read-meters`, the generator at
+  100 MHz and -20 dBm, a peak of 84.8 dBuV: line 1 at 60 dBuV `fail`, at 100
+  `pass`; points at 60 `fail`, at 100 `pass`, with no error; line 1 at 100 and
+  line 3 with points at 60 `fail`.  Meters 1 and 3 read 85.49 and 85.48 dBuV,
+  as on the screen, and with `--peak-hold` as its peak hold.
 
 ## Worth knowing
 
@@ -100,6 +105,11 @@ the input.
     bit each time, though the points are set.
   - `:CALCulate:FSCan:LLINe:FAIL?` and `:CALCulate:LLINe:FAIL?` answered alike
     each time.
+  - `:CALCulate:LLINe:TEST ON` with no line on is ignored, with no error, and a
+    line turned on after does not turn the test on; the last line turned off
+    turns it off.
+  - The margin alone does not fail a trace: a line at 88 dBuV with a margin of
+    -6 dB, 82, passed a peak of 84.8.
 - `:CALCulate:METer1:LIMit 60 DBUV` is taken, and a bare number is dBuV; the
   query answers in dBm, -46.99.
 - 79.40 dBuV at -20 dBm, one point in each 9 kHz, is 6 dB under the 85.4
@@ -182,31 +192,18 @@ the input.
 
 ## To try
 
-The limit lines and the meters of the EMI measurement mode, each command after
-`uv run siglent_ssa3000x`.  A signal generator at 100 MHz, -20 dBm, unmodulated,
-is at the input.
+Each command after `uv run siglent_ssa3000x`.
 
-1. `preset`, `mode emi`, `emi-scan --start 99M --stop 101M --rbw 9k
-   --points-per-rbw 3 --dwell 10m`: `peak`, near 85 dBuV.
-2. `emi-limit-line 1 on --level 60 --margin -6 --trace 1`, `emi-limit-test
-   on`, step 1's scan again, `emi-limit-test read`: `fail`, the line at 60 dBuV
-   on the screen.  With `--level 100` in place of 60: `pass`.
-3. `--level 88`, 3 dB over the peak and within the margin, and the scan again:
-   `fail` if the margin alone fails a trace.
-4. `emi-limit-line 1 on --points 99M:60,101M:60`: no error, and after the scan
-   `fail`; with `99M:100,101M:100`, `pass`.  `errors`: nothing.
-5. `emi-limit-line 3 on --points 99M:60,101M:60`: as line 1, whose choice of
-   points the guide does not give for line 3.  `emi-limit-line 1 off`,
-   `emi-limit-line 3 off`, `emi-limit-test off`.
-6. `emi-meters 100M --rbw 9k`, `emi-meter 2 off`, `emi-meter 1 on --detector
-   peak --dwell 100m --limit 60`, then `emi-read-meters`: meters 1 and 3, as on
-   the screen.  `emi-read-meters --peak-hold`: as the screen's peak hold.
-   `emi-status`: `meter 1` has `limit 60 dBuV on`.
+1. `preset`, `sweep` over a signal, `limit-line 1 upper --level` 10 dB under it,
+   `limit-test on`, the sweep again, `limit-test read`: `fail`; with the level
+   10 dB over it, `pass`.  Whether `limit-test on` before a line is ignored
+   here too.
+2. `mode emi`, `emi-limit-line 1 on --level 60`, `emi-meters 100M`, `emi-meter
+   1 on --limit-line 1`: the meter's limit on the screen is 60 dBuV.
 
 ## Not tried
 
-- In the EMI measurement mode: the verbs `emi-limit-line`, `emi-limit-test` and
-  `emi-read-meters`, `:CALCulate:METer:PHOLd:POWer?`, `emi-meter --limit-line`.
+- `emi-meter --limit-line`.
 - The limit lines of the spectrum analyzer and the test against them.
 - The built-in measurements, their results and their verbs, and
   `set_average_type()`.
@@ -234,7 +231,6 @@ For the EMI measurement mode:
 
 - That a trace's points are evenly spaced, on a logarithmic axis too, and
   are in the unit `:UNIT:POWer?` answers.
-- Whether a trace over the margin alone, and under the line, fails.
 - Whether `:CALCulate:LLINe:FAIL?` answers 0 for fail and 1 for pass in the
   spectrum analyzer too, as `limit-test read` takes it.
 - That 1 MHz is taken for the meters' bandwidth, which the guide leaves out.

@@ -394,27 +394,41 @@ def test_the_driver_refuses_what_it_has_not() -> None:
     assert resource.written == []
 
 
-def test_the_limit_test_is_read_with_a_line_on(
+def test_the_limit_test_is_turned_on_after_a_line_and_read(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     resource = FakeEmiSSA()
     with pytest.raises(ValueError, match="test is off"):
         cli(monkeypatch, resource, "emi-limit-test", "read")
+    with pytest.raises(ValueError, match="turn one on before"):
+        cli(monkeypatch, resource, "emi-limit-test", "on")
+    assert settings(resource) == []
+    cli(monkeypatch, resource, "emi-limit-line", "3", "on")
     cli(monkeypatch, resource, "emi-limit-test", "on")
     assert settings(resource)[-1] == ":CALCulate:LLINe:TEST ON"
-    with pytest.raises(ValueError, match="no limit line is on"):
-        cli(monkeypatch, resource, "emi-limit-test", "read")
-    resource.answers[":CALCulate:FSCan:LLINe3:DISPlay?"] = "1"
     for answer, printed in (("1", "pass\n"), ("0", "fail\n")):
         resource.answers[":CALCulate:LLINe:FAIL?"] = answer
         cli(monkeypatch, resource, "emi-limit-test", "read")
         assert capsys.readouterr().out == printed
+    cli(monkeypatch, resource, "emi-limit-line", "3", "off")
+    with pytest.raises(ValueError, match="test is off"):
+        cli(monkeypatch, resource, "emi-limit-test", "read")
+    cli(monkeypatch, resource, "emi-limit-test", "off")
+
+
+def test_the_limit_test_is_not_read_with_no_line_on() -> None:
+    resource = FakeEmiSSA()
+    resource.answers[":CALCulate:LLINe:TEST?"] = "1"
+    with pytest.raises(ValueError, match="no limit line is on"):
+        opened(resource).limit_test_passed()
 
 
 def test_a_meters_limit_is_read_back_in_dbuv() -> None:
     driver = opened(FakeEmiSSA())
     driver.set_meter_limit(meter=2, level_dBuV=40.5)
-    assert [meter.limit_dBuV for meter in driver.meters().meters] == [60, 40.5, 60]
+    assert [meter.limit_dBuV for meter in driver.meters().meters] == pytest.approx(
+        [60, 40.5, 60], abs=0.005
+    )
 
 
 def test_the_meters_that_are_on_are_read(
