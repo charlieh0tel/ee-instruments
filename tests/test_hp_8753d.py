@@ -9,12 +9,13 @@ import pyvisa
 from fake_hp_8753a import Fake8753A
 from fake_scpi import FakeManager
 
-from ee_instruments import hp_8753d
+from ee_instruments import hp_8753, hp_8753d
 from ee_instruments.hp_8753 import (
     CalibrationType,
     CalKit,
     CwTimeSweep,
     ListSegment,
+    Memory,
 )
 from ee_instruments.hp_8753d import EEPROM, HP8753D
 from ee_instruments.network_analyzer import Stimulus
@@ -200,3 +201,41 @@ def test_options_not_answered_and_no_syntax_error_is_a_timeout() -> None:
     resource.outputs["OUTPOPTS"] = []
     with pytest.raises(TimeoutError, match="OUTPOPTS"):
         opened(resource).options()
+
+
+def test_dump_rom_goes_on_from_a_file_that_is_there(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    rom = Memory(name="ROM", addresses=range(0, 0x20, 2), word_bytes=2)
+    monkeypatch.setattr(hp_8753d, "ROM", rom)
+    monkeypatch.setattr(HP8753D, "MEMORIES", (rom,))
+    resource = fake()
+    resource.memory.update({address: 0xFF00 | address for address in rom.addresses})
+    file = tmp_path / "rom.bin"
+    file.write_bytes(b"\xff\x00\xff\x02")
+    run(monkeypatch, resource, "dump-rom", str(file))
+    assert file.read_bytes() == bytes(
+        byte for address in rom.addresses for byte in (0xFF, address)
+    )
+    assert "PEEL 2;PEEK;OUTPACTI;" not in resource.written
+    assert "PEEL 4;PEEK;OUTPACTI;" in resource.written
+
+
+def test_dump_ram_holds_the_sweep_across_chunks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ram = Memory(name="RAM", addresses=range(0x200000, 0x200008, 2), word_bytes=2)
+    monkeypatch.setattr(hp_8753d, "CMOS_RAM", ram)
+    monkeypatch.setattr(HP8753D, "MEMORIES", (ram,))
+    monkeypatch.setattr(hp_8753, "DUMP_CHUNK_WORDS", 2)
+    resource = fake()
+    resource.answers["CONT"] = "1"
+    resource.effects = {"HOLD": {"CONT": "0"}, "CONT": {"CONT": "1"}}
+    resource.memory.update({address: address & 0xFF for address in ram.addresses})
+    file = tmp_path / "ram.bin"
+    run(monkeypatch, resource, "dump-ram", str(file))
+    assert file.read_bytes() == bytes([0, 0, 0, 2, 0, 4, 0, 6])
+    peeks = [n for n, sent in enumerate(resource.written) if sent.startswith("PEEL")]
+    resumed = [n for n, sent in enumerate(resource.written) if "CONT;" in sent]
+    assert len(resumed) == 1
+    assert resumed[0] > peeks[-1]
