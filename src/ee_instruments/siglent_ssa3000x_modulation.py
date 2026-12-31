@@ -1,17 +1,13 @@
 """Analog modulation analysis by a Siglent SSA3000X Plus, an option
 (SSA3000XP-AMA), by SCPI: the settings of its modulation analyzer mode for AM
-and FM, one measurement, and the markers.
+and FM, one measurement and its results, and the markers.
 
     siglent_ssa3000x ... mode modulation
     siglent_ssa3000x ... modulation-measure am|fm --center HZ [--attenuation DB]
+                                            [--ifbw HZ] [--low-pass off|HZ]
                                             [--average N] [--timeout S]
     siglent_ssa3000x ... modulation-marker X [--trace N]
     siglent_ssa3000x ... modulation-status
-
-**No command reads the depth, the deviation, the rate, the SINAD or the
-distortion**: the programming guide's one query for a result,
-`:READ:DDEMod?`, is of digital modulation (p. 143), and it has none for a
-trace either.  They are read on the screen.  What can be read is a marker.
 
 The verbs are of the siglent_ssa3000x command, and `SiglentModulation` is the
 mode's driver.  It opens only with the option listed, as `AM`, and in the
@@ -21,7 +17,10 @@ until `mode spectrum`.
 
 Commands are from chapter 7 of the programming guide, PG0703P_E02B (pp. 128
 to 144).  The user manual is UG0703P_E02E, 5.3.2, and the data sheet
-DS0703P_E04H, p. 13.
+DS0703P_E04H, p. 13.  **The results' and the filters' commands are not in the
+guide**, whose one query for a result, `:READ:DDEMod?`, is of digital
+modulation (p. 143): they are in the V6.3R16 firmware's command table, and
+were tried on an SSA3021X Plus.
 
 # Measuring
 
@@ -37,12 +36,28 @@ is given (p. 142); with one it starts the average anew
 `modulation-measure` takes as many as it averages, and leaves the last on the
 screen.
 
-The filters have no command: the intermediate frequency bandwidth (IFBW,
-1.2 MHz to 60 kHz) and the low-pass filter after the demodulator (EqLPF) are
-set at the front panel, under Meas Setup.  The bandwidth should be over twice
-the rate for AM, and over twice the deviation and the rate together for FM
-(user manual, 5.3.2.1, p. 92).  The equivalent bandwidth (`:BWIDth?`, p. 131)
-and the span (p. 129) are only read.
+`read_result()` reads the numbers the screen shows (`:READ:ADEMod?`), or their
+averages (`:READ:ADEMod:AVG?`): the carrier's power, the modulation's rate,
+the FM deviation or the AM depth, the SINAD, and the carrier's offset from the
+center, its sign as the analyzer gives it.  It starts no measurement.
+
+# Filters
+
+The intermediate frequency bandwidth (IFBW) is one of `IF_BANDWIDTHS_HZ`.  It
+should be over twice the rate for AM, and over twice the deviation and the
+rate together for FM (user manual, 5.3.2.1, p. 92).  The low-pass filter after
+the demodulator (EqLPF) is off, or the IFBW over one of `LOW_PASS_DIVIDERS`;
+it follows the IFBW, so one changed alone changes the filter's hertz.  Each is
+left as it is unless given.
+
+The low-pass sets the time captured: 0.306 ms at the defaults, 1.2 MHz and
+200 kHz, too little for a rate of 1 kHz.  There 3 kHz of deviation at 1 kHz
+read 2.5 to 3.6 kHz, the rate 3255 Hz; at an IFBW of 60 kHz and a low-pass of
+3 kHz, 2993 to 2998 Hz and 999.8 Hz.  A low-pass under about three times the
+rate takes away the harmonics, and the SINAD no longer shows distortion.
+
+The equivalent bandwidth (`:BWIDth?`, p. 131), which did not follow the
+filters, and the span (p. 129) are only read.
 
 # Markers
 
@@ -58,10 +73,11 @@ keyword for; the trigger, left as it is; the traces' data and format.
 """
 
 import argparse
+import math
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ee_instruments.scpi import BOOL, FLOAT, INT, Parameter, keyword, on_off
+from ee_instruments.scpi import BOOL, FLOAT, INT, Codec, Parameter, keyword, on_off
 from ee_instruments.siglent_ssa3000x_base import (
     ATTENUATION_AUTO,
     ATTENUATION_DB,
@@ -73,6 +89,7 @@ from ee_instruments.siglent_ssa3000x_base import (
     coupling,
     member_name,
     on_or_off,
+    parse_points,
 )
 from ee_instruments.units import check_range, si_number
 
@@ -90,15 +107,74 @@ TRACES = (1, 2, 3, 4)
 MIN_CARRIER_HZ = 2e6
 # Guide, p. 142.
 AVERAGE_RANGE = (1, 1000)
+# The IFBWs, in the order of their index (values: user manual, table 5-10).
+IF_BANDWIDTHS_HZ = (60e3, 96e3, 120e3, 240e3, 300e3, 480e3, 600e3, 960e3, 1.2e6)
+# What the low-pass filter's bandwidth is the IFBW over, in the order of its
+# index (values: user manual, table 5-11); LOW_PASS_OFF is no filter.
+LOW_PASS_OFF = 0
+LOW_PASS_DIVIDERS = (LOW_PASS_OFF, 2000, 600, 200, 60, 20, 6)
+# The low-pass filter's bandwidth with it off: all passes.
+LOW_PASS_OFF_HZ = math.inf
 
 # 7.7, pp. 139 to 142.
 MODULATION = Parameter(header=":ADEMod:STYLe", codec=keyword(Modulation))
 AVERAGE_ON = Parameter(header=":AVERage", codec=BOOL)
 AVERAGE_COUNT = Parameter(header=":AVERage:COUNt", codec=INT)
 RESTART = ":CALCulate:RESTart"
+
+
+def _index_of(values: tuple[float, ...]) -> Codec[float]:
+    """A value sent and answered as its index in `values`."""
+
+    def format(value: float) -> str:
+        if value not in values:
+            raise ValueError(f"{value!r} is not one of {values}")
+        return str(values.index(value))
+
+    def parse(answer: str) -> float:
+        index = INT.parse(answer)
+        if index not in range(len(values)):
+            raise ValueError(f"not an index from 0 to {len(values) - 1}: {answer!r}")
+        return values[index]
+
+    return Codec(format, parse)
+
+
+# Not in the guide.
+IF_BANDWIDTH_HZ = Parameter(
+    header=":CALCulate:IFBW:INDEx", codec=_index_of(IF_BANDWIDTHS_HZ)
+)
+LOW_PASS_DIVIDER = Parameter(
+    header=":CALCulate:EQLPf:INDEx", codec=_index_of(LOW_PASS_DIVIDERS)
+)
+RESULT = ":READ:ADEMod?"
+AVERAGED_RESULT = ":READ:ADEMod:AVG?"
+# The numbers either answers.
+RESULT_COUNT = 5
 # 7.1 and 7.3, pp. 129 and 131.
 SPAN = ":FREQuency:SPAN?"
 EQUIVALENT_BANDWIDTH = ":BWIDth?"
+
+
+def low_pass_hz(*, if_bandwidth_hz: float, divider: float) -> float:
+    """The low-pass filter's bandwidth, LOW_PASS_OFF_HZ with it off."""
+    return LOW_PASS_OFF_HZ if divider == LOW_PASS_OFF else if_bandwidth_hz / divider
+
+
+def low_pass_divider(*, if_bandwidth_hz: float, wanted_hz: float) -> float:
+    """The divider that gives a low-pass bandwidth at an IFBW.  Raises
+    ValueError for a bandwidth that none gives."""
+    given = {
+        low_pass_hz(if_bandwidth_hz=if_bandwidth_hz, divider=divider): divider
+        for divider in LOW_PASS_DIVIDERS
+    }
+    if wanted_hz not in given:
+        there_are = ", ".join(f"{hz:g}" for hz in given if hz != LOW_PASS_OFF_HZ)
+        raise ValueError(
+            f"low-pass {wanted_hz:g} Hz: at an IFBW of {if_bandwidth_hz:g} Hz it is"
+            f" off or one of {there_are} Hz"
+        )
+    return given[wanted_hz]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -112,6 +188,11 @@ class Demodulation:
     attenuation_dB: int | None = None
     # The measurements to average; None turns averaging off.
     average_count: int | None = None
+    # One of IF_BANDWIDTHS_HZ; None leaves it as it is.
+    if_bandwidth_hz: float | None = None
+    # The IFBW over one of LOW_PASS_DIVIDERS, or LOW_PASS_OFF_HZ; None leaves
+    # the divider as it is.
+    low_pass_hz: float | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -122,11 +203,36 @@ class DemodulationState:
     center_hz: float
     span_hz: float
     equivalent_bandwidth_hz: float
+    if_bandwidth_hz: float
+    # One of LOW_PASS_DIVIDERS.
+    low_pass_divider: float
     attenuation_dB: float
     attenuation_auto: bool
     averaging: bool
     average_count: int
     continuous: bool
+
+    @property
+    def low_pass_hz(self) -> float:
+        """LOW_PASS_OFF_HZ with the filter off."""
+        return low_pass_hz(
+            if_bandwidth_hz=self.if_bandwidth_hz, divider=self.low_pass_divider
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class ModulationResult:
+    """What a measurement found."""
+
+    modulation: Modulation
+    carrier_power_dBm: float
+    # The modulating signal's frequency.
+    rate_hz: float
+    # The FM deviation, Hz, or the AM depth, percent.
+    amount: float
+    sinad_dB: float
+    # The carrier's from the center, its sign as the analyzer gives it.
+    carrier_offset_hz: float
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -143,8 +249,9 @@ class SiglentModulation(SiglentAnalyzer):
     MODE = AnalyzerMode.MODULATION
 
     def check_demodulation(self, wanted: Demodulation) -> None:
-        """Raises ValueError for a carrier, an attenuation or a count the
-        model has not."""
+        """Raises ValueError for a carrier, an attenuation, a count or an
+        IFBW the model has not, and a low-pass the IFBW does not give; with
+        no IFBW given, one that none gives."""
         carriers = (MIN_CARRIER_HZ, self.FREQUENCY_RANGE_HZ[1])
         check_range("center", wanted.center_hz, carriers, unit="Hz")
         if wanted.attenuation_dB is not None:
@@ -154,15 +261,49 @@ class SiglentModulation(SiglentAnalyzer):
             )
         if wanted.average_count is not None:
             check_range("average count", wanted.average_count, AVERAGE_RANGE)
+        if wanted.if_bandwidth_hz not in (None, *IF_BANDWIDTHS_HZ):
+            there_are = ", ".join(f"{hz:g}" for hz in IF_BANDWIDTHS_HZ)
+            raise ValueError(
+                f"IFBW {wanted.if_bandwidth_hz:g} Hz is not one of {there_are}"
+            )
+        if wanted.low_pass_hz is None:
+            return
+        if wanted.if_bandwidth_hz is not None:
+            low_pass_divider(
+                if_bandwidth_hz=wanted.if_bandwidth_hz, wanted_hz=wanted.low_pass_hz
+            )
+        elif not any(
+            wanted.low_pass_hz == low_pass_hz(if_bandwidth_hz=hz, divider=divider)
+            for hz in IF_BANDWIDTHS_HZ
+            for divider in LOW_PASS_DIVIDERS
+        ):
+            raise ValueError(f"low-pass {wanted.low_pass_hz:g} Hz: no IFBW gives it")
+
+    def _filters(self, wanted: Demodulation) -> list[str]:
+        """The commands of the filters given.  With a low-pass alone, reads
+        the IFBW, and raises ValueError if that does not give it."""
+        commands = []
+        if wanted.if_bandwidth_hz is not None:
+            commands.append(IF_BANDWIDTH_HZ.command(wanted.if_bandwidth_hz))
+        if wanted.low_pass_hz is not None:
+            divider = low_pass_divider(
+                if_bandwidth_hz=wanted.if_bandwidth_hz or self.get(IF_BANDWIDTH_HZ),
+                wanted_hz=wanted.low_pass_hz,
+            )
+            commands.append(LOW_PASS_DIVIDER.command(divider))
+        return commands
 
     def set_demodulation(self, wanted: Demodulation) -> None:
-        """Raises ValueError as `check_demodulation()` does, before anything
-        is set."""
+        """Raises ValueError as `check_demodulation()` does, and for a
+        low-pass the analyzer's IFBW does not give, before anything is
+        set."""
         self.check_demodulation(wanted)
+        filters = self._filters(wanted)
         self.set(
             MODULATION.command(wanted.modulation),
             CENTER_HZ.command(wanted.center_hz),
             *coupled(ATTENUATION_DB, ATTENUATION_AUTO, wanted.attenuation_dB),
+            *filters,
         )
         if wanted.average_count is None:
             self.set(AVERAGE_ON.command(False))
@@ -181,6 +322,31 @@ class SiglentModulation(SiglentAnalyzer):
         self.write(CONTINUOUS.command(False))
         self._initiate(timeout_s=self.TIMEOUT_S if timeout_s is None else timeout_s)
 
+    def read_result(self, *, averaged: bool = False) -> ModulationResult:
+        """What the last measurement found, or with `averaged` the averages;
+        starts none.  Raises ValueError for an answer of other than
+        RESULT_COUNT numbers."""
+        modulation = self.get(MODULATION)
+        query = AVERAGED_RESULT if averaged else RESULT
+        answer = self.query(query)
+        try:
+            power, rate, amount, sinad, offset = parse_points(
+                answer, count=RESULT_COUNT
+            )
+        except ValueError as error:
+            raise ValueError(
+                f"{self.resource_name}: {query} answered {answer!r}, not"
+                f" {RESULT_COUNT} numbers"
+            ) from error
+        return ModulationResult(
+            modulation=modulation,
+            carrier_power_dBm=power,
+            rate_hz=rate,
+            amount=amount,
+            sinad_dB=sinad,
+            carrier_offset_hz=offset,
+        )
+
     def demodulation(self) -> DemodulationState:
         """The settings, read back."""
         return DemodulationState(
@@ -188,6 +354,8 @@ class SiglentModulation(SiglentAnalyzer):
             center_hz=self.get(CENTER_HZ),
             span_hz=self._result(SPAN),
             equivalent_bandwidth_hz=self._result(EQUIVALENT_BANDWIDTH),
+            if_bandwidth_hz=self.get(IF_BANDWIDTH_HZ),
+            low_pass_divider=self.get(LOW_PASS_DIVIDER),
             attenuation_dB=self.get(ATTENUATION_DB),
             attenuation_auto=self.get(ATTENUATION_AUTO),
             averaging=self.get(AVERAGE_ON),
@@ -212,6 +380,14 @@ class SiglentModulation(SiglentAnalyzer):
 
 # modulation-measure's choices.
 MODULATIONS = {member_name(modulation): modulation for modulation in Modulation}
+# --low-pass's word for no filter.
+OFF = "off"
+# What each modulation's amount is called, and its unit.
+AMOUNTS = {Modulation.AM: ("depth", "%"), Modulation.FM: ("deviation", "Hz")}
+
+
+def _low_pass(text: str) -> float:
+    return LOW_PASS_OFF_HZ if text == OFF else si_number(text)
 
 
 def _wanted(args: argparse.Namespace) -> Demodulation:
@@ -220,6 +396,8 @@ def _wanted(args: argparse.Namespace) -> Demodulation:
         center_hz=args.center,
         attenuation_dB=args.attenuation,
         average_count=args.average,
+        if_bandwidth_hz=args.ifbw,
+        low_pass_hz=args.low_pass,
     )
 
 
@@ -228,11 +406,18 @@ def _check_measure(analyzer: SiglentModulation, args: argparse.Namespace) -> Non
 
 
 def _measure(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
-    """Set a measurement and take it, once for each to average."""
+    """Set a measurement, take it, once for each to average, and print what
+    it found."""
     analyzer.set_demodulation(_wanted(args))
     for _ in range(args.average or 1):
         analyzer.take_measurement(timeout_s=args.timeout)
-    _status(analyzer, args)
+    result = analyzer.read_result(averaged=args.average is not None)
+    amount, unit = AMOUNTS[result.modulation]
+    print(f"carrier power: {result.carrier_power_dBm:g} dBm")
+    print(f"rate: {result.rate_hz:g} Hz")
+    print(f"{amount}: {result.amount:g} {unit}")
+    print(f"SINAD: {result.sinad_dB:g} dB")
+    print(f"carrier offset: {result.carrier_offset_hz:g} Hz")
 
 
 def _marker(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
@@ -243,11 +428,18 @@ def _marker(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
 
 def _status(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
     state = analyzer.demodulation()
+    low_pass = (
+        OFF
+        if state.low_pass_divider == LOW_PASS_OFF
+        else f"{state.low_pass_hz:g} Hz (IFBW/{state.low_pass_divider:g})"
+    )
     lines = {
         "modulation": member_name(state.modulation),
         "center": f"{state.center_hz:g} Hz",
         "span": f"{state.span_hz:g} Hz",
         "equivalent bandwidth": f"{state.equivalent_bandwidth_hz:g} Hz",
+        "IFBW": f"{state.if_bandwidth_hz:g} Hz",
+        "low-pass": low_pass,
         "attenuation": coupling(state.attenuation_dB, "dB", state.attenuation_auto),
         "averaging": on_or_off(state.averaging),
         "average count": str(state.average_count),
@@ -262,14 +454,37 @@ def add_verbs(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> N
     refuses before the analyzer is opened, `check_analyzer`."""
     verb = verbs.add_parser(
         "modulation-measure",
-        help="measure AM or FM and print the settings: the depth or the deviation,"
-        " the rate and the rest are on the screen alone, no command reads them",
+        help="measure AM or FM: print the carrier's power, the rate, the depth or"
+        " the deviation, the SINAD and the carrier's offset",
+        description="Measure AM or FM and print the carrier's power, the rate, the"
+        " depth or the deviation, the SINAD and the carrier's offset from the"
+        " center.  The SINAD hides distortion with a low-pass under about three"
+        " times the rate, which takes away the harmonics.  At the defaults, 1.2 MHz"
+        " and 200 kHz, too little time is captured for a rate of 1 kHz:"
+        " --ifbw 60k --low-pass 3k.",
     )
     verb.add_argument("modulation", choices=MODULATIONS)
     verb.add_argument(
         "--center", type=si_number, required=True, metavar="HZ", help="the carrier's"
     )
     verb.add_argument("--attenuation", type=int, metavar="DB", help="default: auto")
+    verb.add_argument(
+        "--ifbw",
+        type=si_number,
+        metavar="HZ",
+        help="the intermediate frequency bandwidth, one of "
+        + ", ".join(f"{hz / 1e3:g}k" for hz in IF_BANDWIDTHS_HZ)
+        + "; over twice the rate for AM, over twice the deviation and the rate"
+        " together for FM (default: as it is)",
+    )
+    verb.add_argument(
+        "--low-pass",
+        type=_low_pass,
+        metavar="off|HZ",
+        help="the low-pass filter after the demodulator (EqLPF), the IFBW over one"
+        f" of {', '.join(str(n) for n in LOW_PASS_DIVIDERS if n)}; under about three"
+        " times the rate the SINAD hides distortion (default: the divider as it is)",
+    )
     verb.add_argument(
         "--average",
         type=int,

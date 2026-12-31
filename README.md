@@ -256,7 +256,7 @@ to check is in `docs/testing/<module>.md`.
   option: CISPR scans, limits and meters; the `emi-` verbs of
   `siglent_ssa3000x`
 - **siglent_ssa3000x_modulation** -- an SSA3000X Plus's analog modulation
-  analysis, an option: AM and FM; the `modulation-` verbs of
+  analysis, an option: AM and FM, the filters and the results; the `modulation-` verbs of
   `siglent_ssa3000x`
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators, and `CwSource`, its frequency, level and output alone
@@ -1198,9 +1198,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     no other verb does.  A verb of one mode is refused in another, before
     it sets or reads anything; `identify`, `errors`, `query`, `send`,
     `clear`, `reset`, `preset`, `grab` and `mode` are for any.  `mode emi` needs the
-    option EMI and `mode modulation` the option AM, which is not tried on an
-    analyzer.  What was set in a mode is not kept when it is left: set the
-    sweep again.  Each change takes a second more than the analyzer's answer,
+    option EMI and `mode modulation` the option AM.  What was
+    set in a mode is not kept when it is left: set the sweep again.  Each change takes a second more than the analyzer's answer,
     as two with no pause between crash it.  Example:
     `uv run siglent_ssa3000x mode`
   - `identify`; `errors` (the error bits of `*ESR?`: the programming
@@ -1274,13 +1273,19 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     `--points-per-rbw 3` narrows the step.
     Example: `uv run siglent_ssa3000x emi-scan --band C --detector peak
     --detector quasi-peak`
-  - analog modulation, after `mode modulation`, not tried on an analyzer:
-    `modulation-measure am|fm --center HZ` takes a measurement, or averages
-    `--average N`, and prints the settings.  The depth or the deviation, the
-    rate and the distortion are on the screen alone: no command reads them,
-    nor sets the IFBW and EqLPF filters.  `modulation-marker X [--trace N]`
-    prints a trace at an X, and `modulation-status` the settings.  Example:
-    `uv run siglent_ssa3000x modulation-measure fm --center 100M`
+  - analog modulation, after `mode modulation`, the verbs not tried on an
+    analyzer: `modulation-measure am|fm --center HZ` takes a measurement, or
+    averages `--average N`, and prints the carrier's power, the rate, the
+    depth or the deviation, the SINAD and the carrier's offset.  `--ifbw HZ`
+    and `--low-pass off|HZ`, the IFBW over 6, 20, 60, 200, 600 or 2000, set
+    the filters: the defaults, 1.2 MHz and 200 kHz, are too wide for a rate
+    of 1 kHz, and with a low-pass under about three times the rate the SINAD
+    hides distortion.  These commands are not in the programming guide; they
+    are in the V6.3R16 firmware's command table, and tried.
+    `modulation-marker X [--trace N]` prints a trace at an X, and
+    `modulation-status` the settings.  Example:
+    `uv run siglent_ssa3000x modulation-measure fm --center 100M --ifbw 60k
+    --low-pass 3k`
   - `grab [FILE]` writes a screenshot, a PNG, in any mode.  Its command is
     not in the programming guide; it is in the V6.3R16 firmware's command
     table, and tried in the modulation mode
