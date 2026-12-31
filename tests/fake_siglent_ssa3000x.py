@@ -30,7 +30,7 @@ MARKER_X = ":CALCulate:MARKer1:X"
 MARKER_FUNCTION = ":CALCulate:MARKer1:FUNCtion"
 DETECTOR = ":DETector:TRACe1"
 # The units a number is sent with.
-UNITS = (" Hz", " DBM", " dB", " s")
+UNITS = (" Hz", " DBM", " DBUV", " dB", " s")
 # What the queries of the settings answer after a preset.
 PRESET = {
     ":INSTrument?": "SA",
@@ -252,6 +252,107 @@ class FakeNoiseSSA(FakeSSA):
                 self.answers[":CALCulate:MARKer1:Y?"] = repr(
                     reading - bandwidth_dB + LOG_LOW_DB
                 )
+
+
+# What the EMI measurement mode's settings answer after a preset (user
+# manual, table 8-7, p. 152; guide, chapter 9).
+EMI_PRESET = {
+    ":INSTrument?": "EMI",
+    ":UNIT:POWer?": "DBUV",
+    ":FREQuency:CENTer?": "165000000",
+    ":FREQuency:STARt?": "30000000",
+    ":FREQuency:STOP?": "300000000",
+    ":DISPlay:FSCan:VIEW:WINDow:TRACe:Y:RLEVel?": "0.00",
+    ":FSCan:SCAN:BWIDth?": "120000",
+    ":FSCan:SCAN:BWIDth:AUTO?": "1",
+    ":FSCan:SCAN:PRBW?": "1",
+    ":FSCan:SCAN:PRBW:AUTO?": "1",
+    ":FSCan:SCAN:TIME?": "0.001",
+    ":FSCan:SEQuence?": "SCAN",
+    ":INITiate2:CONTinuous?": "1",
+    ":BWIDth?": "9000",
+    ":BWIDth:AUTO?": "1",
+    ":CALCulate:LLINe:TEST?": "0",
+    **{
+        query: answer
+        for number, detector, shown in (
+            (1, "POS", "WRIT"),
+            (2, "QPE", "BLAN"),
+            (3, "EAV", "BLAN"),
+        )
+        for query, answer in (
+            (f":TRACe{number}:FSCan:TYPE?", shown),
+            (f":DETector:TRACe{number}?", detector),
+            (f":METer{number}:DETector?", detector),
+            (f":METer{number}:DETector:DWELl?", "0.01"),
+            (f":DISPlay:METer{number}?", "1"),
+            (f":CALCulate:METer{number}:LIMit:STATe?", "0"),
+            (f":CALCulate:LLINe{number}:STATe?", "0"),
+        )
+    },
+}
+# Each CISPR band's ends, Hz (user manual, p. 119).
+EMI_BANDS = {
+    "CISA": (9e3, 150e3),
+    "CISB": (150e3, 30e6),
+    "CISC": (30e6, 300e6),
+    "CISBC": (150e3, 300e6),
+    "CISD": (300e6, 1e9),
+}
+# What a trace reads where there is no tone, dBuV.
+EMI_FLOOR = 20.0
+SCAN_DATA = ":TRACe{}:FSCan:DATA?"
+
+
+class FakeEmiSSA(FakeSSA):
+    """An SSA3000X Plus in the EMI measurement mode, as the guide's chapter 9
+    has it: a band sets the ends, the scan has the span over the bandwidth by
+    the points in each and one, and a scan started leaves each trace shown
+    with a tone of `tone`, its trace's number less 1 lower for each."""
+
+    def __init__(self, idn: str = IDN) -> None:
+        super().__init__(idn)
+        self.answers.update(EMI_PRESET)
+        # Its frequency, Hz, and level, dBuV.
+        self.tone = (100e6, 87.0)
+
+    def _number(self, header: str) -> float:
+        return float(self.answers[f"{header}?"])
+
+    def _points(self) -> int:
+        span = self._number(":FREQuency:STOP") - self._number(":FREQuency:STARt")
+        step = self._number(":FSCan:SCAN:BWIDth") / self._number(":FSCan:SCAN:PRBW")
+        return int(span / step) + 1
+
+    def _write(self, message: str) -> None:
+        super()._write(message)
+        header, _, value = message.partition(" ")
+        if header == ":FSCan:RANGe":
+            start, stop = EMI_BANDS[value]
+            self.answers[":FREQuency:STARt?"] = repr(start)
+            self.answers[":FREQuency:STOP?"] = repr(stop)
+        elif message == ":INITiate:IMMediate":
+            self._scan()
+
+    def _scan(self) -> None:
+        start, stop = (self._number(f":FREQuency:{end}") for end in ("STARt", "STOP"))
+        frequency, level = self.tone
+        points = self._points()
+        for trace in (1, 2, 3):
+            if self.answers[f":TRACe{trace}:FSCan:TYPE?"].upper().startswith("BLAN"):
+                continue
+            amplitudes = [EMI_FLOOR] * points
+            if start <= frequency <= stop:
+                at = round((frequency - start) / (stop - start) * (points - 1))
+                amplitudes[at] = level - (trace - 1)
+            self.answers[SCAN_DATA.format(trace)] = ",".join(
+                f"{amplitude:.2f}" for amplitude in amplitudes
+            )
+
+    def _answer(self, query: str) -> str:
+        if query == ":FSCan:SCAN:POINts?":
+            return str(self._points())
+        return super()._answer(query)
 
 
 def analyzer(idn: str = IDN) -> tuple[SiglentSSA3000X, FakeSSA]:

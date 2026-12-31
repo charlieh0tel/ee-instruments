@@ -127,8 +127,44 @@ the input.
   100 MHz, resolution bandwidth 100 kHz, preamplifier off, where the
   normal marker read -88.52 dBm with the average detector.
 
+## To try
+
+The modes and the EMI measurement mode, in this order, each command after
+`uv run siglent_ssa3000x`.  A signal generator at 100 MHz, -20 dBm (87 dBuV),
+unmodulated, is at the input from step 3.
+
+1. `mode`: `spectrum`.
+2. EMI measurement chosen at the front panel (Mode), then `mode`: `emi`.  If
+   it fails, the answer it shows is the mode's keyword.  Then `sweep --center
+   100M --span 10M`: refused, naming the mode.  `mode spectrum`, and `mode
+   emi`: the screen changes each time.
+3. `emi-status`: every line; the points 2251 after a preset.
+4. `emi-scan --band C`: the scan is seen to run, and `peak`, near 100 MHz,
+   87 dBuV.  Then the generator at -40 dBm and the same again: 67 dBuV.  If
+   it still reads 87, the command does not start a scan.
+5. `emi-scan --start 99M --stop 101M --rbw 9k --dwell 10m --detector peak
+   --detector quasi-peak --detector average`: three lines alike, the signal
+   being steady.
+6. `emi-trace scan.csv`, and `emi-trace --trace 2`: 223 or 224 points, as
+   `emi-status` has them, the highest where step 5 had it.
+7. `emi-limit-line 1 on --level 60 --margin -6 --trace 1`, `emi-limit-test
+   on`, step 5 again, `emi-limit-test read`: `fail`, and with `--level 100`
+   in place of 60, `pass`.
+8. `emi-limit-line 1 on --points 99M:60,101M:60`: the line on the screen is
+   at 60 dBuV.  The same with line 3, whose points the guide does not give a
+   choice of.  `emi-limit-line 1 off`, `emi-limit-line 3 off`.
+9. `emi-meters 100M --rbw 120k`, then `emi-meter 2 on --detector quasi-peak
+   --dwell 50m --limit 60`: the meters on the screen read the generator's
+   level, the second over its limit.  `emi-meter 2 off --no-limit`.
+10. `mode spectrum`, then `status`: the settings of before step 2, or not.
+
+With no generator: before step 2, `tracking-generator on --level -20`, its
+output cabled to the input.  Whether it stays on in the EMI measurement mode
+is not known.
+
 ## Not tried
 
+- The EMI measurement mode: the list above.
 - The verb `mode`, and the mode read as the analyzer is opened, which every
   verb of the spectrum analyzer does since.
 - The verb `preset`.
@@ -160,6 +196,21 @@ For the modes:
   keyword for that mode, and `EMI` is taken from the option's name.
 - What a change of mode does to the settings of the mode left, and what
   mode `reset` and `preset` leave.
+
+For the EMI measurement mode:
+
+- Whether `:INITiate:IMMediate` starts a scan, or the meters: the guide has
+  a scan start by the Start key alone (p. 172).
+- That `*OPC?` holds its answer until the scan is done, and how long a scan
+  takes, the detectors one after the other or together.
+- That a trace's points are evenly spaced, on a logarithmic axis too, and
+  are in the unit `:UNIT:POWer?` answers.
+- That a limit's points are taken with their units.
+- That 1 MHz is taken for the meters' bandwidth, which the guide leaves out.
+- Whether a line is the most allowed after a preset: the guide gives no
+  command for it in this mode.
+- That the reference level is held to the attenuation less 20 dB, and 40
+  with the preamplifier on, as in the spectrum analyzer.
 
 For the limit lines:
 

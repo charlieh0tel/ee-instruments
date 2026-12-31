@@ -250,6 +250,9 @@ to check is in `docs/testing/<module>.md`.
   `siglent_ssa3000x`
 - **siglent_ssa3000x_base** -- what the modes of an SSA3000X Plus share: the
   models' limits, the errors, the wait and the choice of mode
+- **siglent_ssa3000x_emi** -- an SSA3000X Plus's EMI measurement mode, an
+  option: CISPR scans, limits and meters; the `emi-` verbs of
+  `siglent_ssa3000x`
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators, and `CwSource`, its frequency, level and output alone
 - **signal_generator_cli** -- the signal generators' core verbs, `set`,
@@ -1181,8 +1184,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     the meter arm at each frequency, over no file, and opens nothing;
     passes not at the same frequencies are refused:
     `uv run hp_8560e reduce-splitter meter_arm.csv analyzer_arm.csv splitter.csv`
-- **siglent_ssa3000x** -- a Siglent SSA3000X Plus, its spectrum analyzer
-  mode, on its LAN port (`TCPIP::<host>::INSTR`, or
+- **siglent_ssa3000x** -- a Siglent SSA3000X Plus, its spectrum analyzer and
+  EMI measurement modes, on its LAN port (`TCPIP::<host>::INSTR`, or
   `TCPIP::<host>::5025::SOCKET`).  The limits are those of the model
   `*IDN?` names (data sheet), the widest model's before it is opened.
   - `mode` prints the analyzer's mode, and `mode spectrum|emi` changes it;
@@ -1244,6 +1247,18 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     first LO's feedthrough at 0 Hz among them, refuse 0 dB:
     `--attenuation 10` checks none.  Example:
     `uv run siglent_ssa3000x measure-danl danl.json --points-per-decade 1`
+  - the EMI measurement mode's, after `mode emi`, not tried on an analyzer:
+    `emi-scan` sets a CISPR band (`--band A|B|C|BC|D`) or `--start` and
+    `--stop`, scans once with up to three detectors (`--detector
+    peak|quasi-peak|average`, each its own trace) and prints each one's
+    highest point; `emi-trace [FILE] [--trace N]` writes a trace as CSV;
+    `emi-status` prints the settings; `emi-limit-line 1|2|3 on|off` sets a
+    line in dBuV (`--level` or `--points HZ:DBUV,...`), its margin and its
+    trace, and `emi-limit-test on|off|read` tests against them; `emi-meters
+    HZ` and `emi-meter 1|2|3 on|off` set the meters, whose readings, like
+    the signal list, are on the screen alone: no command reads them.
+    Example: `uv run siglent_ssa3000x emi-scan --band C --detector peak
+    --detector quasi-peak`
   - no screenshot: the guide has no command that reads the screen
 
 ### Network analyzer
