@@ -72,6 +72,8 @@ class Described:
 class NoiseInstrument(Generic[A]):
     """What the noise verbs need of a command's analyzer."""
 
+    # Its limits, for the verbs' help.
+    model: type[A]
     # Asks an open analyzer which it is.  Raises ValueError for one whose
     # noise is not known; nothing is set.
     describe: Callable[[A], Described]
@@ -282,7 +284,7 @@ def _measurephasenoise(
             " against the carrier; "
             + (
                 f"--attenuation 0 puts it at {carrier.level_dBm} dBm at the mixer"
-                if carrier.level_dBm <= phase_noise.MAX_MIXER_DBM
+                if carrier.level_dBm <= phase_noise.max_mixer_dBm(analyzer)
                 else "the carrier is too strong for 0 dB"
             ),
             file=sys.stderr,
@@ -573,7 +575,16 @@ def _measuredanl(
         ),
         points_per_decade=args.points_per_decade,
         resolution_bandwidths_hz=bandwidths,
-        reference_levels_dBm=tuple(sorted(set(args.reference_levels))),
+        reference_levels_dBm=tuple(
+            sorted(
+                set(
+                    args.reference_levels
+                    or danl.default_reference_levels_dBm(
+                        analyzer, attenuation_dB=args.attenuation
+                    )
+                )
+            )
+        ),
         attenuation_dB=args.attenuation,
     )
     levels = " ".join(f"{level:g}" for level in settings.reference_levels_dBm)
@@ -636,6 +647,10 @@ def add_verbs(
     instrument: NoiseInstrument[A],
 ) -> None:
     """Add the noise verbs to a command's verbs."""
+    highest_mixer = phase_noise.max_mixer_dBm(instrument.model)
+    levels = danl.default_reference_levels_dBm(
+        instrument.model, attenuation_dB=danl.DEFAULT_ATTENUATION_DB
+    )
     verb = verbs.add_parser(
         "measure-phase-noise",
         help="preset, measure a carrier's single-sideband noise against offset"
@@ -690,7 +705,7 @@ def add_verbs(
         type=int,
         metavar="DB",
         help="default: the least that keeps the carrier at"
-        f" {phase_noise.MAX_MIXER_DBM:g} dBm or less at the mixer; one that"
+        f" {highest_mixer:g} dBm or less at the mixer; one that"
         " does not is refused, and below"
         f" {phase_noise.MIN_ATTENUATION_DB} dB one that puts anything in the"
         " band above that",
@@ -808,13 +823,13 @@ def add_verbs(
     verb.add_argument(
         "--reference-levels",
         type=numbers,
-        default=danl.DEFAULT_REFERENCE_LEVELS_DBM,
         metavar="DBM,...",
         help="each frequency is measured at each; a reading with a trace point"
         " pinned at the display's bottom edge, clipped, is kept as a bound"
-        " (default "
+        " (default: those of "
         + ",".join(f"{level:g}" for level in danl.DEFAULT_REFERENCE_LEVELS_DBM)
-        + ")",
+        + f" the attenuation allows, to {levels[-1]:g} at"
+        f" {danl.DEFAULT_ATTENUATION_DB} dB)",
     )
     verb.add_argument(
         "--attenuation",
@@ -824,7 +839,7 @@ def add_verbs(
         help="the reading less it is saved (default %(default)s, the"
         f" specification's); below {phase_noise.MIN_ATTENUATION_DB} dB it is"
         " refused if anything in the band would be above"
-        f" {phase_noise.MAX_MIXER_DBM:g} dBm at the mixer",
+        f" {highest_mixer:g} dBm at the mixer",
     )
     verb.set_defaults(act=functools.partial(_measuredanl, instrument), check=_checkdanl)
     verb = verbs.add_parser(

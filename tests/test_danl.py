@@ -211,6 +211,16 @@ def test_the_highest_frequency_leaves_room_for_half_the_span() -> None:
     assert danl.highest_hz(HP8560E, resolution_bandwidth_hz=1e3) == 2.9e9 - 50e3
 
 
+def test_the_default_reference_levels_are_those_the_attenuation_allows() -> None:
+    class Lower(HP8560E):
+        MAX_REFERENCE_OVER_ATTENUATION_DB = -20.0
+
+    levels = danl.DEFAULT_REFERENCE_LEVELS_DBM
+    assert danl.default_reference_levels_dBm(HP8560E, attenuation_dB=0) == levels
+    assert danl.default_reference_levels_dBm(Lower, attenuation_dB=0) == levels[:-1]
+    assert danl.default_reference_levels_dBm(Lower, attenuation_dB=10) == levels
+
+
 def test_each_sweep_is_about_its_frequency_with_the_sample_detector() -> None:
     sweep = danl.sweep(5e6, SETTINGS, bandwidth_hz=1e3, reference_level_dBm=-60.0)
     assert (sweep.frequency.start_hz, sweep.frequency.stop_hz) == (4.95e6, 5.05e6)

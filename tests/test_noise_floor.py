@@ -410,6 +410,14 @@ def test_a_floor_not_of_the_runs_span_and_points_is_refused(run_path: Path) -> N
             noise_floor.reduce(decade, [wrong], noise=NOISE, points_per_decade=20)
 
 
+def test_a_sweep_time_of_0_s_is_left_to_the_analyzer(run_path: Path) -> None:
+    run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
+    decade = run.measurement.decades[0]
+    assert noise_floor.sweep(decade, 10).sweep_time_s == decade.sweep_time_s
+    unset = dataclasses.replace(decade, sweep_time_s=0.0)
+    assert noise_floor.sweep(unset, 10).sweep_time_s is None
+
+
 def test_a_run_without_its_traces_is_refused(run_path: Path) -> None:
     run = phase_noise_file.parse(run_path.read_text(encoding="ascii"))
     bare = dataclasses.replace(
