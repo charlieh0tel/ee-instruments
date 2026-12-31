@@ -1248,7 +1248,7 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     first LO's feedthrough at 0 Hz among them, refuse 0 dB:
     `--attenuation 10` checks none.  Example:
     `uv run siglent_ssa3000x measure-danl danl.json --points-per-decade 1`
-  - the EMI measurement mode's, after `mode emi`, not tried on an analyzer:
+  - the EMI measurement mode's, after `mode emi`:
     `emi-scan` sets a CISPR band (`--band A|B|C|BC|D`) or `--start` and
     `--stop`, scans once with up to three detectors (`--detector
     peak|quasi-peak|average`, each its own trace) and prints each one's
@@ -1256,8 +1256,11 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     `emi-status` prints the settings; `emi-limit-line 1|2|3 on|off` sets a
     line in dBuV (`--level` or `--points HZ:DBUV,...`), its margin and its
     trace, and `emi-limit-test on|off|read` tests against them; `emi-meters
-    HZ` and `emi-meter 1|2|3 on|off` set the meters, whose readings, like
-    the signal list, are on the screen alone: no command reads them.
+    HZ` and `emi-meter 1|2|3 on|off` set the meters, and `emi-read-meters
+    [--peak-hold]` prints the level of each that is on, by a command that is
+    not in the programming guide.  The signal list is on the screen alone: no
+    command reads it.  The quasi-peak needs a dwell time (`--dwell`) of 100 ms
+    or more.
     A tone between two points of a scan reads up to 6 dB low;
     `--points-per-rbw 3` narrows the step.
     Example: `uv run siglent_ssa3000x emi-scan --band C --detector peak

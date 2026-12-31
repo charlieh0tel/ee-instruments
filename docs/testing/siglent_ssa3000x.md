@@ -62,7 +62,6 @@ the input.
   With `--vbw 1000`, `--count 5` -145.08 (0.59 dB).  The detector was
   `normal` after, as before.
 - `marker 100e6 --count 3`, without `--noise`: refused, exit status 1.
-
 - `:INSTrument EMI` chose the EMI measurement mode, in under 4 s;
   `:INSTrument?` then answered `EMI`, and `SA` in the spectrum analyzer.
 - In the EMI measurement mode, `:INITiate2:CONTinuous OFF` and
@@ -70,6 +69,16 @@ the input.
   points, 0.58 s at a dwell of 1 ms and 2.55 s at 10 ms.  With a generator at
   100 MHz the peak was 59.55 dBuV at -40 dBm and 79.40 at -20 dBm.
 
+- `mode`, `mode emi` and `mode spectrum`; `preset`; in the EMI measurement mode
+  `emi-status`, `emi-scan` with one detector and with three, `emi-trace`,
+  `emi-meters`, `emi-meter`, `reset` and `errors`, and `sweep` refused.
+- `emi-scan`, 9 kHz, 3 points in each: 85.4 dBuV at -20 dBm from the generator
+  and 65.4 at -40 dBm.
+- The trigger at external: a scan in the EMI measurement mode failed after 3 s
+  and a sweep in the spectrum analyzer after 10 s, each naming the trigger's
+  source; the analyzer still answered.
+- `:CALCulate:METer:POWer?`, not in the guide but in the V6.3R16 firmware's
+  command table: three levels in dBuV, those on the screen.
 - The limit lines of the EMI measurement mode, by the commands the driver
   sends: a level of -47 dBm was drawn at 60 dBuV; points at -47 dBm failed and
   at -7 dBm passed, `:CALCulate:LLINe:FAIL?` answering 0 and 1 as the screen
@@ -77,6 +86,10 @@ the input.
 
 ## Worth knowing
 
+- The quasi-peak of a steady tone, by the dwell time: at 1 ms 52 dBuV at the
+  end of the scan; at 100 ms 81.9, the peak detector reading 84.8.
+- `:CALCulate:METer:POWer?` answers for a meter that is off too: 106.9897, 0
+  dBm.
 - The limit lines of the EMI measurement mode, other than in the guide:
   - `:CALCulate:LLINe1:STATe`, `:Y` and `:DATA` are refused; `DISPlay`, `TRACe`,
     `MODE`, `Y`, `DATA`, `MARGin` and `MARGin:STATe` are under
@@ -89,9 +102,9 @@ the input.
     each time.
 - `:CALCulate:METer1:LIMit 60 DBUV` is taken, and a bare number is dBuV; the
   query answers in dBm, -46.99.
-- Those levels are 6 dB under the 85.4 dBuV expected of -20 dBm after 1.6 dB
-  of cable: the nearest of the 224 points is 4.5 kHz from 100 MHz, the 6 dB
-  edge of the 9 kHz filter.
+- 79.40 dBuV at -20 dBm, one point in each 9 kHz, is 6 dB under the 85.4
+  expected after 1.6 dB of cable: the nearest of the 224 points is 4.5 kHz
+  from 100 MHz, the 6 dB edge of the 9 kHz filter.
 - In the EMI measurement mode, before any scan, every point of a trace is
   -93.0103 dBuV, and with no scan started the trace stays the old one.
 - `:FSCan:SCAN:TIME?` answers `1.000000000E-03s`, with the unit.
@@ -169,49 +182,32 @@ the input.
 
 ## To try
 
-The modes and the EMI measurement mode, in this order, each command after
-`uv run siglent_ssa3000x`.  A signal generator at 100 MHz, -20 dBm (87 dBuV
-less the cable's loss), unmodulated, is at the input from step 3.
+The limit lines and the meters of the EMI measurement mode, each command after
+`uv run siglent_ssa3000x`.  A signal generator at 100 MHz, -20 dBm, unmodulated,
+is at the input.
 
-1. `preset`, then `mode`: `spectrum`.
-2. `mode emi`, then `sweep --center 100M --span 10M`: refused, naming the
-   mode.  `mode spectrum`, and `mode emi`: the screen changes each time.
-3. `preset`, `mode`: which mode a preset leaves; `mode emi` if another.
-   `emi-status`: every line; the points 2251.
-4. `emi-scan --band C`: the scan is seen to run, and `peak`, near 100 MHz, 87
-   dBuV or up to 6 dB less.  Then the generator at -40 dBm and the same
-   again: 20 dB less.  Then `--points-per-rbw 3` added: within 1 dB of the
-   generator's level less the cable's loss.
-5. `emi-scan --start 99M --stop 101M --rbw 9k --dwell 10m --detector peak
-   --detector quasi-peak --detector average`: three lines alike, the signal
-   being steady; note how long it takes, against 2.55 s for a
-   scan at that dwell.
-6. `emi-trace scan.csv`, and `emi-trace --trace 2`: 224 points, as
-   `emi-status` has them, the highest where step 5 had it.
-7. `emi-limit-line 1 on --level 60 --margin -6 --trace 1`, `emi-limit-test
-   on`, step 5 again, `emi-limit-test read`: `fail`, and with `--level 100`
-   in place of 60, `pass`.
-8. `emi-limit-line 1 on --points 99M:60,101M:60`: the line on the screen is
-   at 60 dBuV.  The same with line 3, whose points the guide does not give a
-   choice of.  `emi-limit-line 1 off`, `emi-limit-line 3 off`.
-9. `emi-meters 100M --rbw 120k`, then `emi-meter 2 on --detector quasi-peak
-   --dwell 50m --limit 60`: the meters on the screen read the generator's
-   level, the second over its limit.  `emi-meter 2 off --no-limit`.
-10. `mode spectrum`, then `preset`.
-11. `sweep --center 100M --span 10M --timeout 3` with the trigger set to
-    external at the front panel: it fails after 3 s, naming the trigger's
-    source, and `status` answers right after.  `preset`.
-
-With no generator: after step 1, `tracking-generator on --level -20`, its
-output cabled to the input.  Whether it stays on in the EMI measurement mode
-is not known.
+1. `preset`, `mode emi`, `emi-scan --start 99M --stop 101M --rbw 9k
+   --points-per-rbw 3 --dwell 10m`: `peak`, near 85 dBuV.
+2. `emi-limit-line 1 on --level 60 --margin -6 --trace 1`, `emi-limit-test
+   on`, step 1's scan again, `emi-limit-test read`: `fail`, the line at 60 dBuV
+   on the screen.  With `--level 100` in place of 60: `pass`.
+3. `--level 88`, 3 dB over the peak and within the margin, and the scan again:
+   `fail` if the margin alone fails a trace.
+4. `emi-limit-line 1 on --points 99M:60,101M:60`: no error, and after the scan
+   `fail`; with `99M:100,101M:100`, `pass`.  `errors`: nothing.
+5. `emi-limit-line 3 on --points 99M:60,101M:60`: as line 1, whose choice of
+   points the guide does not give for line 3.  `emi-limit-line 1 off`,
+   `emi-limit-line 3 off`, `emi-limit-test off`.
+6. `emi-meters 100M --rbw 9k`, `emi-meter 2 off`, `emi-meter 1 on --detector
+   peak --dwell 100m --limit 60`, then `emi-read-meters`: meters 1 and 3, as on
+   the screen.  `emi-read-meters --peak-hold`: as the screen's peak hold.
+   `emi-status`: `meter 1` has `limit 60 dBuV on`.
 
 ## Not tried
 
-- The EMI measurement mode: the list above.
-- The verb `mode`.
-- The verb `preset`.
-- The limit lines and the test against them.
+- In the EMI measurement mode: the verbs `emi-limit-line`, `emi-limit-test` and
+  `emi-read-meters`, `:CALCulate:METer:PHOLd:POWer?`, `emi-meter --limit-line`.
+- The limit lines of the spectrum analyzer and the test against them.
 - The built-in measurements, their results and their verbs, and
   `set_average_type()`.
 - `measure-danl`, `measure-phase-noise`, `measure-floor` and the plots:
@@ -236,7 +232,6 @@ For the modes:
 
 For the EMI measurement mode:
 
-- How long a scan takes, the detectors one after the other or together.
 - That a trace's points are evenly spaced, on a logarithmic axis too, and
   are in the unit `:UNIT:POWer?` answers.
 - Whether a trace over the margin alone, and under the line, fails.

@@ -74,6 +74,7 @@ def test_the_bands_are_the_user_manuals() -> None:
         ["emi-limit-test", "read"],
         ["emi-meters", "100M"],
         ["emi-meter", "1", "on"],
+        ["emi-read-meters"],
     ],
 )
 def test_each_verb_is_refused_in_the_spectrum_mode_and_without_the_option(
@@ -414,6 +415,29 @@ def test_a_meters_limit_is_read_back_in_dbuv() -> None:
     driver = opened(FakeEmiSSA())
     driver.set_meter_limit(meter=2, level_dBuV=40.5)
     assert [meter.limit_dBuV for meter in driver.meters().meters] == [60, 40.5, 60]
+
+
+def test_the_meters_that_are_on_are_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeEmiSSA()
+    resource.answers[":DISPlay:METer2?"] = "0"
+    cli(monkeypatch, resource, "emi-read-meters")
+    assert capsys.readouterr().out == "meter 1: 85.3 dBuV\nmeter 3: 84.8 dBuV\n"
+    cli(monkeypatch, resource, "emi-read-meters", "--peak-hold")
+    assert capsys.readouterr().out == "meter 1: 85.5 dBuV\nmeter 3: 85 dBuV\n"
+    assert settings(resource) == []
+    for meter in (1, 3):
+        resource.answers[f":DISPlay:METer{meter}?"] = "0"
+    with pytest.raises(ValueError, match="no meter is on"):
+        cli(monkeypatch, resource, "emi-read-meters")
+
+
+def test_the_meters_answer_of_other_than_three_levels_raises() -> None:
+    resource = FakeEmiSSA()
+    resource.answers[":CALCulate:METer:POWer?"] = "85.3,81.9"
+    with pytest.raises(ValueError, match=r"METer:POWer\? answered '85\.3,81\.9'"):
+        opened(resource).read_meters()
 
 
 def test_the_meters_are_set(monkeypatch: pytest.MonkeyPatch) -> None:
