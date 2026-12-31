@@ -483,6 +483,12 @@ MODULATION_PRESET = {
     ":FREQuency:CENTer?": "100000000",
     ":FREQuency:SPAN?": "13080830",
     ":BWIDth?": "100000",
+    # 1.2 MHz and that over 6, as the SSA3021X Plus answered.
+    ":CALCulate:IFBW:INDEx?": "8",
+    ":CALCulate:EQLPf:INDEx?": "6",
+    # Carrier power, rate, depth, SINAD, carrier offset.
+    ":READ:ADEMod?": "-10.02,999.8,50.2,41.5,-38.6",
+    ":READ:ADEMod:AVG?": "-10.01,1000.1,50.1,41.7,-38.5",
     ":AVERage?": "0",
     ":AVERage:COUNt?": "10",
     ":TRACe1:MARKer1:X?": "0",
