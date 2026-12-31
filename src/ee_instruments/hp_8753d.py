@@ -35,6 +35,15 @@ Testing.
   OFFSET" (U 587), raised as `InstrumentError`.  Frequencies stay the
   fundamental's: `trace` and `touchstone` do not say that a harmonic was
   measured.
+- `set_power_range()` holds the source in one of its eight ranges of 25 dB,
+  range n from -15 - 10n to 10 - 10n dBm, or lets it choose by the power (P 62;
+  U 280, 546).  The analyzer selects a range itself when it has a calibration,
+  and takes no power beyond the range (U 280); whether it says so is not
+  known, and no power is checked here against the range.
+- `set_port_power_coupled(False)` gives each port a power of its own: POWE is
+  then of the port that the measurement selected drives (U 98).
+- P does not say which of PWRR?'s and PORTP?'s answers is 1: manual and
+  coupled are taken from the order in which it lists them.
 - `calibrate()` makes a response calibration only.  For the others the
   guide's examples send STANA after CLASS11C for the load (P 135), which
   an 8753A's sequence does not, so a kit's is refused (`GUIDED_KITS` is
@@ -49,8 +58,9 @@ Testing.
 
 As a command, `hp_8753d VERB`: the verbs of `hp_8753.run_command()`, with
 the options and the serial number in `status`, the state in `dump-state` and
-`restore-state` a JSON file with what it is of, and `harmonic`, `dump-eeprom`,
-`dump-rom` and `dump-ram`.
+`restore-state` a JSON file with what it is of, and `harmonic`,
+`power-range`, `port-power`, `source`, `dump-eeprom`, `dump-rom` and
+`dump-ram`.
 
 # Testing
 
@@ -62,6 +72,7 @@ import argparse
 import re
 import sys
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -69,6 +80,7 @@ from typing import Self
 
 from ee_instruments import cli
 from ee_instruments.hp_8753 import (
+    FLAG,
     HP8753,
     LEARN_TIMEOUT_S,
     SYNTAX_ERROR,
@@ -80,6 +92,7 @@ from ee_instruments.hp_8753 import (
 )
 from ee_instruments.hp_8753_state import SavedState
 from ee_instruments.idn import Idn, parse_idn
+from ee_instruments.scpi import Parameter
 
 # Its table in the site's settings (ee_instruments.config).
 CONFIG_SECTION = "hp_8753d"
@@ -119,6 +132,33 @@ ROM = Memory(name="ROM", addresses=range(0, 0x100000, 2), word_bytes=2)
 CMOS_RAM = Memory(name="CMOS RAM", addresses=range(0x200000, 0x280000, 2), word_bytes=2)
 # The bytes of the EEPROM that are the serial number, ASCII (F).
 EEPROM_SERIAL = range(3, 13)
+
+
+# The source's power ranges (P 62), each held by its PRANn.
+POWER_RANGES = range(8)
+AUTO_POWER_RANGE = "PWRRPAUTO"
+MANUAL_POWER_RANGE = "PWRRPMAN"
+POWER_RANGE_MANUAL = Parameter(header="PWRR", codec=FLAG)
+# Port power coupled or not, by the first two (P 62).
+PORT_POWER = {True: "PORTPCPLD", False: "PORTPUNCPLD"}
+PORT_POWER_COUPLED = Parameter(header="PORTP", codec=FLAG)
+# The command's words for them.
+AUTO = "auto"
+COUPLED = {"coupled": True, "uncoupled": False}
+
+
+@dataclass(frozen=True, kw_only=True)
+class PowerRangeState:
+    """The source's power range as the analyzer has it."""
+
+    # Held, not chosen by the power.
+    manual: bool
+    # One of POWER_RANGES.
+    number: int
+
+
+def _power_range(number: int) -> str:
+    return f"PRAN{number}"
 
 
 class Harmonic(StrEnum):
@@ -244,6 +284,35 @@ class HP8753D(HP8753):
         """What HARMOFF? answers without Option 002 is not known."""
         return self._selected(HARMONICS)
 
+    def set_power_range(self, number: int | None) -> None:
+        """Hold the source in one of POWER_RANGES, or None: let it choose by
+        the power."""
+        if number is None:
+            self.set(AUTO_POWER_RANGE)
+            return
+        if number not in POWER_RANGES:
+            raise ValueError(
+                f"power range {number}: not from {POWER_RANGES[0]} to"
+                f" {POWER_RANGES[-1]}"
+            )
+        self.set(MANUAL_POWER_RANGE, _power_range(number))
+
+    def power_range(self) -> PowerRangeState:
+        """Raises ValueError if no range reads as selected."""
+        manual = self.get(POWER_RANGE_MANUAL)
+        for number in POWER_RANGES:
+            if self.get(Parameter(header=_power_range(number), codec=FLAG)):
+                return PowerRangeState(manual=manual, number=number)
+        raise ValueError(f"{self.resource_name}: no power range selected")
+
+    def set_port_power_coupled(self, on: bool) -> None:
+        """One power for both ports, or one for each, of the active
+        channel."""
+        self.set(PORT_POWER[on])
+
+    def port_power_coupled(self) -> bool:
+        return self.get(PORT_POWER_COUPLED)
+
     def _select_learn_revision(self, code: int) -> None:
         self.set(f"{SELECT_LEARN}{code}")
 
@@ -302,6 +371,30 @@ def _harmonic(vna: HP8753D, args: argparse.Namespace) -> None:
         print(vna.harmonic())
     else:
         vna.set_harmonic(args.harmonic)
+
+
+def _power_range_argument(text: str) -> int | None:
+    """AUTO, None, or a range's number."""
+    if text == AUTO:
+        return None
+    if text not in map(str, POWER_RANGES):
+        raise argparse.ArgumentTypeError(
+            f"{text!r}: not {AUTO}, nor from {POWER_RANGES[0]} to {POWER_RANGES[-1]}"
+        )
+    return int(text)
+
+
+def _set_power_range(vna: HP8753D, args: argparse.Namespace) -> None:
+    vna.set_power_range(args.range)
+
+
+def _port_power(vna: HP8753D, args: argparse.Namespace) -> None:
+    vna.set_port_power_coupled(COUPLED[args.state])
+
+
+def _source(vna: HP8753D, args: argparse.Namespace) -> None:
+    print(vna.power_range())
+    print(f"port power {'coupled' if vna.port_power_coupled() else 'uncoupled'}")
 
 
 def _dump_state(vna: HP8753D, args: argparse.Namespace) -> None:
@@ -365,6 +458,22 @@ def _add_verbs(
     )
     verb.add_argument("harmonic", nargs="?", type=Harmonic, choices=list(Harmonic))
     verb.set_defaults(act=_harmonic)
+    verb = verbs.add_parser(
+        "power-range",
+        help="hold the source in one of its power ranges, 0 (-15 to 10 dBm) to 7"
+        " (-85 to -60 dBm), or let it choose",
+    )
+    verb.add_argument("range", type=_power_range_argument, metavar=f"N|{AUTO}")
+    verb.set_defaults(act=_set_power_range)
+    verb = verbs.add_parser(
+        "port-power", help="one source power for both ports, or one for each"
+    )
+    verb.add_argument("state", choices=COUPLED)
+    verb.set_defaults(act=_port_power)
+    verb = verbs.add_parser(
+        "source", help="print the power range and whether port power is coupled"
+    )
+    verb.set_defaults(act=_source)
     verb = verbs.add_parser(
         "dump-eeprom",
         help="write the EEPROM, 8 KiB, read a byte at a time, once the serial"

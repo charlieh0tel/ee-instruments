@@ -22,7 +22,13 @@ from ee_instruments.hp_8753 import (
     NotInstalled,
 )
 from ee_instruments.hp_8753_state import SavedState
-from ee_instruments.hp_8753d import EEPROM, HP8753D, Harmonic, learn_revision
+from ee_instruments.hp_8753d import (
+    EEPROM,
+    HP8753D,
+    Harmonic,
+    PowerRangeState,
+    learn_revision,
+)
 from ee_instruments.idn import parse_idn
 from ee_instruments.network_analyzer import Stimulus
 from ee_instruments.scpi import InstrumentError
@@ -468,6 +474,66 @@ def test_a_register_is_of_two_digits(
 def test_a_register_there_is_not_is_refused(register: int) -> None:
     with pytest.raises(ValueError, match="not from 1 to 31"):
         opened(fake()).save_register(register)
+
+
+@pytest.mark.parametrize(
+    ("argument", "commands"),
+    [
+        ("auto", ["PWRRPAUTO;"]),
+        ("0", ["PWRRPMAN;", "PRAN0;"]),
+        ("7", ["PWRRPMAN;", "PRAN7;"]),
+    ],
+)
+def test_a_power_range_is_held_or_left_to_the_analyzer(
+    monkeypatch: pytest.MonkeyPatch, argument: str, commands: list[str]
+) -> None:
+    run(monkeypatch, resource := fake(), "power-range", argument)
+    assert [m for m in resource.written if m.startswith("P")] == commands
+
+
+@pytest.mark.parametrize("argument", ["8", "-1", "one", ""])
+def test_cli_a_power_range_there_is_not_is_refused(argument: str) -> None:
+    with pytest.raises(SystemExit):
+        hp_8753d.main(["power-range", argument])
+
+
+@pytest.mark.parametrize("number", [-1, 8])
+def test_a_power_range_there_is_not_is_refused_before_sending(number: int) -> None:
+    vna = opened(resource := fake())
+    since = len(resource.written)
+    with pytest.raises(ValueError, match="not from 0 to 7"):
+        vna.set_power_range(number)
+    assert resource.written[since:] == []
+
+
+def test_the_power_range_is_read() -> None:
+    vna = opened(resource := fake())
+    resource.answers.update({f"PRAN{n}": "0" for n in range(8)} | {"PWRR": "1"})
+    with pytest.raises(ValueError, match="no power range selected"):
+        vna.power_range()
+    resource.answers["PRAN3"] = "1"
+    assert vna.power_range() == PowerRangeState(manual=True, number=3)
+
+
+@pytest.mark.parametrize(
+    ("state", "command", "answer"),
+    [("coupled", "PORTPCPLD;", "1"), ("uncoupled", "PORTPUNCPLD;", "0")],
+)
+def test_port_power_is_coupled_or_not_and_printed(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+    command: str,
+    answer: str,
+) -> None:
+    run(monkeypatch, resource := fake(), "port-power", state)
+    assert command in resource.written
+    resource.answers.update({"PWRR": "0", "PRAN0": "1", "PORTP": answer})
+    run(monkeypatch, resource, "source")
+    assert capsys.readouterr().out.splitlines() == [
+        "PowerRangeState(manual=False, number=0)",
+        f"port power {state}",
+    ]
 
 
 def test_dump_rom_goes_on_from_a_file_that_is_there(
