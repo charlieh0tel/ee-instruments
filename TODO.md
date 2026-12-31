@@ -29,8 +29,7 @@ hardware)
 - `SystemExit` with a message bypasses `cli.run()`: no command prefix,
   and Ctrl-C in `hp_8753a cal` exits 1, not 130 (`hp_8753a.py:2497`,
   2564, 2584, 2782-2874; `hpgl.py:502`).
-- `shown()` twice in labjack_t7; the
-  short form in dmm and scpi.
+- The short form in dmm and scpi.
 - `units.arguments()` joins a negative number to a flag before it
   (90-110); no command has one today.
 - `scpi.FLOAT` parses with `float`: nan, inf and `1_0` pass (304).

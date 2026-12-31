@@ -394,6 +394,11 @@ class DacCalibration:
     offset: float
 
 
+def _shown(value: float) -> str:
+    """A number as the device holds it, a FLOAT32."""
+    return formatted(DataType.FLOAT32, value)
+
+
 @dataclass(frozen=True)
 class Calibration:
     """The calibration constants: by AinRange, in its order, the high
@@ -444,10 +449,6 @@ class Calibration:
 
     def lines(self) -> list[str]:
         """The constants as printed, a line each set."""
-
-        def shown(value: float) -> str:
-            return formatted(DataType.FLOAT32, value)
-
         printed = []
         for adc, sets in (
             ("high speed", self.high_speed),
@@ -455,20 +456,20 @@ class Calibration:
         ):
             for span, each in zip(AinRange, sets, strict=True):
                 printed.append(
-                    f"{adc} +-{shown(span.value)} V: PSlope {shown(each.p_slope)}"
-                    f" NSlope {shown(each.n_slope)} Center {shown(each.center)}"
-                    f" Offset {shown(each.offset)}"
+                    f"{adc} +-{_shown(span.value)} V: PSlope {_shown(each.p_slope)}"
+                    f" NSlope {_shown(each.n_slope)} Center {_shown(each.center)}"
+                    f" Offset {_shown(each.offset)}"
                 )
         for number, dac in enumerate(self.dac):
             printed.append(
-                f"DAC{number}: Slope {shown(dac.slope)} Offset {shown(dac.offset)}"
+                f"DAC{number}: Slope {_shown(dac.slope)} Offset {_shown(dac.offset)}"
             )
         printed += [
-            f"Temp_Slope {shown(self.temp_slope)}",
-            f"Temp_Offset {shown(self.temp_offset)}",
-            f"ISource_10u {shown(self.isource_10u)}",
-            f"ISource_200u {shown(self.isource_200u)}",
-            f"I_Bias {shown(self.i_bias)}",
+            f"Temp_Slope {_shown(self.temp_slope)}",
+            f"Temp_Offset {_shown(self.temp_offset)}",
+            f"ISource_10u {_shown(self.isource_10u)}",
+            f"ISource_200u {_shown(self.isource_200u)}",
+            f"I_Bias {_shown(self.i_bias)}",
         ]
         return printed
 
@@ -1115,14 +1116,10 @@ def _stream_header(stream: Stream) -> list[str]:
     read from it now, with the rate asked for where that is another; on
     an external clock it is the config's, which sets no rate."""
     config = stream.config
-
-    def shown(value: float) -> str:
-        return formatted(DataType.FLOAT32, value)
-
-    rate = asked = shown(config.scan_rate_hz)
+    rate = asked = _shown(config.scan_rate_hz)
     if config.clock_divisor is None:
         clock = "internal"
-        rate = shown(stream.device.stream_scan_rate_hz())
+        rate = _shown(stream.device.stream_scan_rate_hz())
     else:
         clock = f"external on CIO3, divisor {config.clock_divisor}"
     if rate != asked:
@@ -1134,7 +1131,7 @@ def _stream_header(stream: Stream) -> list[str]:
         f"scan rate: {rate}",
         f"clock: {clock}",
         f"resolution index: {config.resolution_index}",
-        f"settling: {shown(config.settling_us)} us",
+        f"settling: {_shown(config.settling_us)} us",
         f"samples per packet: {config.packet_samples}",
     ]
     for channel, span, negative, calibration in zip(
@@ -1151,10 +1148,10 @@ def _stream_header(stream: Stream) -> list[str]:
         )
         lines.append(
             f"AIN{channel}: +-{span.value:g} V, {against}, high speed calibration"
-            f" PSlope {shown(calibration.p_slope)}"
-            f" NSlope {shown(calibration.n_slope)}"
-            f" Center {shown(calibration.center)}"
-            f" Offset {shown(calibration.offset)}"
+            f" PSlope {_shown(calibration.p_slope)}"
+            f" NSlope {_shown(calibration.n_slope)}"
+            f" Center {_shown(calibration.center)}"
+            f" Offset {_shown(calibration.offset)}"
         )
     return [f"# {line}" for line in lines]
 
