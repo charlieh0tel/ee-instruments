@@ -33,6 +33,7 @@ def test_a_command_s_status_is_its_main_s() -> None:
         (TimeoutError(), "hp_8560e: TimeoutError"),
         (FileNotFoundError(2, "No such file", "x"), "hp_8560e: [Errno 2]"),
         (RuntimeError("ERR 112"), "hp_8560e: ERR 112"),
+        (EOFError("EOF when reading a line"), "hp_8560e: EOF when reading a line"),
     ],
 )
 def test_a_reported_failure_is_one_line_and_status_1(

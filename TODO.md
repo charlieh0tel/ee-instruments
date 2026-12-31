@@ -26,13 +26,10 @@ hardware)
 
 ### 4. Command line
 
-- An `EOFError` at a prompt is a traceback: `cli.REPORTED` lacks it
-  (`cli.py:47`; hp_4263b 1236, measure_power 99, cal_rf_sensor 118).
 - `SystemExit` with a message bypasses `cli.run()`: no command prefix,
   and Ctrl-C in `hp_8753a cal` exits 1, not 130 (`hp_8753a.py:2497`,
   2564, 2584, 2782-2874; `hp_8560e.py:2076`, 2300, 2415; `hpgl.py:502`).
-- `_ask()` is in hp_4263b (1231) and hp_8753a (2833); the impedance
-  constants in tic and tiny_gtc; a range check and `CHANNELS` in
+- The impedance constants in tic and tiny_gtc; a range check and `CHANNELS` in
   keysight_mso, units and canfd; `shown()` twice in labjack_t7; the
   short form in dmm and scpi.
 - `units.arguments()` joins a negative number to a flag before it
