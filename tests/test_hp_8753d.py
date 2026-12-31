@@ -19,9 +19,10 @@ from ee_instruments.hp_8753 import (
     CwTimeSweep,
     ListSegment,
     Memory,
+    NotInstalled,
 )
 from ee_instruments.hp_8753_state import SavedState
-from ee_instruments.hp_8753d import EEPROM, HP8753D, learn_revision
+from ee_instruments.hp_8753d import EEPROM, HP8753D, Harmonic, learn_revision
 from ee_instruments.idn import parse_idn
 from ee_instruments.network_analyzer import Stimulus
 from ee_instruments.scpi import InstrumentError
@@ -412,6 +413,45 @@ def test_cli_a_state_dumped_is_the_one_restored(
     assert restored.startswith(f"{of}, 20")
     with pytest.raises(FileExistsError):
         run(monkeypatch, resource, "dump-state", str(file))
+
+
+@pytest.mark.parametrize(
+    ("harmonic", "command"),
+    [
+        (Harmonic.OFF, "HARMOFF"),
+        (Harmonic.SECOND, "HARMSEC"),
+        (Harmonic.THIRD, "HARMTHIR"),
+    ],
+)
+def test_a_harmonic_is_selected_and_no_options_asked_for(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    harmonic: Harmonic,
+    command: str,
+) -> None:
+    resource = without("OUTPOPTS")
+    run(monkeypatch, resource, "harmonic", harmonic)
+    assert f"{command};" in resource.written
+    assert "OUTPOPTS;" not in resource.written
+    resource.answers.update({"HARMOFF": "0", "HARMSEC": "0", "HARMTHIR": "0"})
+    resource.answers[command] = "1"
+    run(monkeypatch, resource, "harmonic")
+    assert capsys.readouterr().out == f"{harmonic}\n"
+
+
+def test_a_harmonic_without_option_002_is_refused_by_name() -> None:
+    vna = opened(resource := fake())
+    resource.refused["HARMSEC"] = '1 ,"CAUTION: OPTIONAL FUNCTION; NOT INSTALLED"'
+    with pytest.raises(NotInstalled, match="Option 002, harmonics"):
+        vna.set_harmonic(Harmonic.SECOND)
+
+
+def test_a_harmonic_beyond_the_receiver_is_the_analyzers_error() -> None:
+    vna = opened(resource := fake())
+    resource.refused["HARMTHIR"] = '181 ,"BAD FREQ FOR HARMONIC OR FREQ OFFSET"'
+    with pytest.raises(InstrumentError, match="BAD FREQ") as raised:
+        vna.set_harmonic(Harmonic.THIRD)
+    assert not isinstance(raised.value, NotInstalled)
 
 
 def test_dump_rom_goes_on_from_a_file_that_is_there(

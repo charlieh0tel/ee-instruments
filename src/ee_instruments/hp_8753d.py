@@ -26,6 +26,15 @@ Testing.
   `restore_state()` takes one of the analyzer's own model and revision, or of
   an older one that SELL selects (P 73), and refuses any other.  SELL has no
   query.  Which older revisions 5.48 has of P's is not known.
+- `set_harmonic()` measures the second or third harmonic of the source's
+  frequency (P 70; U 382, 383), with Option 002.  The options are not asked
+  for, which 5.48 cannot answer: the analyzer refuses the command by its
+  error 1, "OPTIONAL FUNCTION; NOT INSTALLED" (U 592), raised as
+  `NotInstalled`.  The fundamental is from 16 MHz to the highest frequency
+  over 2 or 3; beyond, the analyzer reports "BAD FREQ FOR HARMONIC OR FREQ
+  OFFSET" (U 587), raised as `InstrumentError`.  Frequencies stay the
+  fundamental's: `trace` and `touchstone` do not say that a harmonic was
+  measured.
 - `calibrate()` makes a response calibration only.  For the others the
   guide's examples send STANA after CLASS11C for the load (P 135), which
   an 8753A's sequence does not, so a kit's is refused (`GUIDED_KITS` is
@@ -40,8 +49,8 @@ Testing.
 
 As a command, `hp_8753d VERB`: the verbs of `hp_8753.run_command()`, with
 the options and the serial number in `status`, the state in `dump-state` and
-`restore-state` a JSON file with what it is of, and `dump-eeprom`, `dump-rom`
-and `dump-ram`.
+`restore-state` a JSON file with what it is of, and `harmonic`, `dump-eeprom`,
+`dump-rom` and `dump-ram`.
 
 # Testing
 
@@ -54,6 +63,7 @@ import re
 import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Self
 
@@ -80,6 +90,7 @@ OUTPUT_SERIAL = "OUTPSERN"
 # The option for 6 GHz, and the highest frequency with it (U 49).
 OPTION_6_GHZ = "006"
 OPTION_6_GHZ_STOP_HZ = 6e9
+HARMONICS_OPTION = "Option 002, harmonics"
 # An option's number in OUTPOPTS's answer: 006, 1D5.
 _OPTION = re.compile(r"[0-9][0-9A-Z][0-9]")
 
@@ -108,6 +119,23 @@ ROM = Memory(name="ROM", addresses=range(0, 0x100000, 2), word_bytes=2)
 CMOS_RAM = Memory(name="CMOS RAM", addresses=range(0x200000, 0x280000, 2), word_bytes=2)
 # The bytes of the EEPROM that are the serial number, ASCII (F).
 EEPROM_SERIAL = range(3, 13)
+
+
+class Harmonic(StrEnum):
+    """What is measured of the source's frequency."""
+
+    # The fundamental.
+    OFF = "off"
+    SECOND = "second"
+    THIRD = "third"
+
+
+# P 70.
+HARMONICS = {
+    Harmonic.OFF: "HARMOFF",
+    Harmonic.SECOND: "HARMSEC",
+    Harmonic.THIRD: "HARMTHIR",
+}
 
 
 def _revision_code(firmware: str) -> int:
@@ -202,6 +230,17 @@ class HP8753D(HP8753):
         serial = self.serial_number() or identity.serial
         return ",".join(identity._replace(serial=serial))
 
+    def set_harmonic(self, harmonic: Harmonic) -> None:
+        """Measure a harmonic of the source's frequency, or the frequency
+        itself.  Raises NotInstalled without Option 002; InstrumentError if
+        the analyzer reports another error, as for a sweep whose harmonic it
+        cannot receive."""
+        self._set_optional(HARMONICS[harmonic], option=HARMONICS_OPTION)
+
+    def harmonic(self) -> Harmonic:
+        """What HARMOFF? answers without Option 002 is not known."""
+        return self._selected(HARMONICS)
+
     def _select_learn_revision(self, code: int) -> None:
         self.set(f"{SELECT_LEARN}{code}")
 
@@ -253,6 +292,13 @@ def _status(vna: HP8753D, args: argparse.Namespace) -> None:
         print(f"serial number: not known, the firmware has no {OUTPUT_SERIAL}")
     else:
         print(f"serial number: {serial}")
+
+
+def _harmonic(vna: HP8753D, args: argparse.Namespace) -> None:
+    if args.harmonic is None:
+        print(vna.harmonic())
+    else:
+        vna.set_harmonic(args.harmonic)
 
 
 def _dump_state(vna: HP8753D, args: argparse.Namespace) -> None:
@@ -309,6 +355,13 @@ def _add_verbs(
     verbs.choices["status"].set_defaults(act=_status)
     verbs.choices["dump-state"].set_defaults(act=_dump_state)
     verbs.choices["restore-state"].set_defaults(act=_restore_state)
+    verb = verbs.add_parser(
+        "harmonic",
+        help="measure the second or third harmonic (Option 002) of the source's"
+        " frequency, or the frequency itself; with no argument, print which",
+    )
+    verb.add_argument("harmonic", nargs="?", type=Harmonic, choices=list(Harmonic))
+    verb.set_defaults(act=_harmonic)
     verb = verbs.add_parser(
         "dump-eeprom",
         help="write the EEPROM, 8 KiB, read a byte at a time, once the serial"
