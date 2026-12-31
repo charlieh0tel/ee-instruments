@@ -21,10 +21,9 @@ jobs:
         # Without a matrix, CI silently tests whatever interpreter it happens to
         # find. 3.11 is the declared floor.
         python-version: ["3.11", "3.12", "3.13"]
-    # @v1, not @main: at the tag the workflow's own composite actions are
-    # pinned to @v1 too, so this pins the whole tree rather than just the entry
-    # point.
-    uses: charlieh0tel/deb-workflows/.github/workflows/python-ci.yml@v1
+    # The commit of v1.  The workflow takes its own composite actions from the
+    # commit it runs at, so this pins those too.
+    uses: charlieh0tel/deb-workflows/.github/workflows/python-ci.yml@711fa8bc354500021e13f3ecc88cf23c11b151b4 # v1
     # What the called workflow asks for; its jobs get no more than this.
     permissions:
       contents: read
