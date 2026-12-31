@@ -73,6 +73,35 @@ def test_a_reading_outside_the_sensor_is_warned_about(
     assert "outside the sensor's -10 to 35 dBm" in capsys.readouterr().err
 
 
+# The 8482A's minimum is -30 dBm, and its cal factor at 50 MHz raises a
+# reading by less than 0.1 dB.
+@pytest.mark.parametrize(
+    ("readings", "warnings"),
+    [([-20.2], 1), ([-19.9], 0), ([-40.0], 1), ([-10.0, -25.0, -25.0], 1)],
+)
+def test_a_reading_near_the_minimum_with_no_zero_is_warned_about_once(
+    meter: type[FakeMeter],
+    capsys: pytest.CaptureFixture[str],
+    readings: list[float | Exception],
+    warnings: int,
+) -> None:
+    meter.readings = readings
+    count = str(len(readings))
+    assert measure("8482A_SN2652A12432", 50, "--readings", count) == 0
+    assert capsys.readouterr().err.count("no --zero") == warnings
+
+
+def test_a_reading_near_the_minimum_after_zero_is_not_warned_about(
+    meter: type[FakeMeter],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+    meter.readings = [-25.0]
+    assert measure("8482A_SN2652A12432", 50, "--zero") == 0
+    assert "no --zero" not in capsys.readouterr().err
+
+
 def test_several_readings(
     meter: type[FakeMeter], capsys: pytest.CaptureFixture[str]
 ) -> None:
