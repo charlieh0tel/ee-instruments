@@ -18,6 +18,7 @@ limit lines, and the meters.
     siglent_ssa3000x ... emi-meter 1|2|3 on|off [--detector DETECTOR] [--dwell S]
                                                 [--limit DBUV | --limit-line N |
                                                  --no-limit]
+    siglent_ssa3000x ... emi-read-meters [--peak-hold]
 
 The verbs are of the siglent_ssa3000x command, and `SiglentEmi` is the mode's
 driver.  It opens only with the option listed and in the mode, which only
@@ -85,9 +86,15 @@ the front panel.
 # Meters
 
 Three, on one frequency (`:FREQuency:CENTer`, p. 166), each with a detector,
-a dwell time and a limit (pp. 187 to 189).  **No command reads a meter**:
-`emi-meters` and `emi-meter` set them, and the readings are on the screen.
-They do not run during a scan (user manual, 7.1, p. 116).
+a dwell time and a limit (pp. 187 to 189), set by `emi-meters` and
+`emi-meter`.  They do not run during a scan (user manual, 7.1, p. 116).
+
+`read_meters()` reads what those on show, in dBuV, or their peak hold
+(`:CALCulate:METer:POWer?` and `:CALCulate:METer:PHOLd:POWer?`).  The commands
+are not in the guide; they are in the V6.3R16 firmware's command table, and
+the first was tried on an SSA3021X Plus.  They answer for a meter that is off
+too, which is left out.  Nothing is waited for: right after a setting,
+the reading may be the one before.
 
 # Left out
 
@@ -336,6 +343,11 @@ def _meter(meter: int) -> MeterParameters:
     )
 
 
+# What the meters show, and their peak hold: a level for each of METERS, on
+# or off, in dBuV.  Not in the guide.
+METER_LEVELS = ":CALCulate:METer:POWer?"
+METER_PEAK_HOLD = ":CALCulate:METer:PHOLd:POWer?"
+
 # Each one's settings, by its number.
 TRACE_PARAMETERS = {trace: _trace(trace) for trace in TRACES}
 LIMIT_LINE_PARAMETERS = {line: _limit_line(line) for line in LIMIT_LINES}
@@ -433,7 +445,7 @@ class ScanState:
 
 @dataclass(frozen=True, kw_only=True)
 class MeterState:
-    """A meter's settings; no command reads what it shows."""
+    """A meter's settings."""
 
     on: bool
     detector: EmiDetector
@@ -741,6 +753,24 @@ class SiglentEmi(SiglentAnalyzer):
         _check_number("meter", meter, METERS)
         self.set(METER_PARAMETERS[meter].on.command(on))
 
+    def read_meters(self, *, peak_hold: bool = False) -> dict[int, float]:
+        """The level each meter that is on shows, or holds as its peak, in
+        dBuV, by the meter's number.  Raises ValueError for an answer of
+        other than a number for each of METERS."""
+        query = METER_PEAK_HOLD if peak_hold else METER_LEVELS
+        answer = self.query(query)
+        try:
+            levels = parse_points(answer, count=len(METERS))
+        except ValueError as error:
+            raise ValueError(
+                f"{self.resource_name}: {query} answered {answer!r}"
+            ) from error
+        return {
+            meter: level
+            for meter, level in zip(METERS, levels, strict=True)
+            if self.get(METER_PARAMETERS[meter].on)
+        }
+
     def meters(self) -> MetersState:
         """The meters' settings, read back."""
         return MetersState(
@@ -938,6 +968,14 @@ def _meter_verb(analyzer: SiglentEmi, args: argparse.Namespace) -> None:
     analyzer.turn_meter(meter=meter, on=cli.ON_OFF[args.state])
 
 
+def _read_meters(analyzer: SiglentEmi, args: argparse.Namespace) -> None:
+    levels = analyzer.read_meters(peak_hold=args.peak_hold)
+    if not levels:
+        raise ValueError(f"{analyzer.resource_name}: no meter is on")
+    for meter, level_dBuV in levels.items():
+        print(f"meter {meter}: {level_dBuV:g} dBuV")
+
+
 def _add_scan(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     verb = verbs.add_parser(
         "emi-scan",
@@ -988,7 +1026,8 @@ def _add_scan(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> N
         "--dwell",
         type=si_number,
         metavar="S",
-        help="at each point (default: left as it is)",
+        help="at each point; 1 ms is too short for the quasi-peak, 100 ms read"
+        " a steady tone 3 dB low (default: left as it is)",
     )
     verb.add_argument(
         "--timeout",
@@ -1042,8 +1081,7 @@ def _add_limits(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") ->
 def _add_meters(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     verb = verbs.add_parser(
         "emi-meters",
-        help="set the frequency of the meters, whose readings are on the screen"
-        " alone: no command reads them",
+        help="set the frequency of the meters and have them measure",
     )
     verb.add_argument("frequency", type=si_number, metavar="HZ")
     verb.add_argument(
@@ -1068,6 +1106,13 @@ def _add_meters(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") ->
     )
     limit.add_argument("--no-limit", action="store_true", help="turned off")
     verb.set_defaults(act=_meter_verb, check_analyzer=_check_meter, driver=SiglentEmi)
+    verb = verbs.add_parser(
+        "emi-read-meters", help="print the level of each meter that is on"
+    )
+    verb.add_argument(
+        "--peak-hold", action="store_true", help="the highest each has held"
+    )
+    verb.set_defaults(act=_read_meters, driver=SiglentEmi)
 
 
 def add_verbs(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:

@@ -291,6 +291,9 @@ EMI_PRESET = {
     ":BWIDth?": "9000",
     ":BWIDth:AUTO?": "1",
     ":CALCulate:LLINe:TEST?": "0",
+    # A level for each meter, on or off.
+    ":CALCulate:METer:POWer?": "85.3,81.9,84.8",
+    ":CALCulate:METer:PHOLd:POWer?": "85.5,82.0,85.0",
     **{
         query: answer
         for number, detector, shown in (
