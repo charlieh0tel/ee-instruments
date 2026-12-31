@@ -30,8 +30,9 @@ analyzer scales itself.
 A device clear presets the analyzer (chapter 5, "Program Timing" and
 "Clearing the Buffers").  So `open()` sends none, and the setup made at the
 front panel stays: it asks `ID?`, then reads the errors left from before.
-The `settle()` after a sweep that timed out, failed otherwise or was
-interrupted does clear, and so presets.
+The `settle()` after a sweep, a plot, a tracking peak or a command of the
+memory module's that timed out, failed otherwise or was interrupted does
+clear, and so presets.
 
 An answer left unread stops the analyzer taking commands, and the next
 query would be answered with it.  So `open()` checks that `ID?` answers a
@@ -1486,6 +1487,17 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
                 "%s: not recovered after a failure: %r", self.resource_name, error
             )
 
+    @contextlib.contextmanager
+    def _settled(self) -> Iterator[None]:
+        """Whatever is raised within, Ctrl-C included, is followed by a
+        device clear, which presets, and raised: an answer still to come
+        would be the next query's."""
+        try:
+            yield
+        except BaseException:
+            self._recover(self.settle)
+            raise
+
     def _wait_within(self, timeout_s: float) -> None:
         """wait(), with the resource's timeout `timeout_s` meanwhile."""
         with self._timeout(timeout_s):
@@ -1666,10 +1678,11 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
 
     def plot(self) -> str:
         """The display as HP-GL, for a plotter: the analyzer has no bitmap
-        dump.  ee_instruments.hpgl draws it.  Raises TimeoutError, after a
-        device clear, which presets, if none comes."""
-        self.write(PLOT)
-        with self._timeout(PLOT_TIMEOUT_S, settle=True):
+        dump.  ee_instruments.hpgl draws it.  Raises TimeoutError if
+        none comes.  Not read, whether for that, another failure or Ctrl-C,
+        a device clear follows, which presets."""
+        with self._settled(), self._timeout(PLOT_TIMEOUT_S):
+            self.write(PLOT)
             return self.read()
 
     def read_memory(self, addresses: range) -> bytes:
@@ -1812,10 +1825,11 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         """Send an `MSDEV` command (85620-90041, p. 4-127) and wait.
         Raises `NoModule` if the analyzer lists a programming error for
         it, as one without a module would; `InstrumentError` for any
-        other error."""
-        self.write(command)
-        self.wait()
-        codes = self.error_codes()
+        other error.  Failing otherwise, the analyzer is `_settled()`."""
+        with self._settled():
+            self.write(command)
+            self.wait()
+            codes = self.error_codes()
         if unknown := [str(c) for c in codes if c in PROGRAMMING_ERRORS]:
             raise NoModule(f"{self.resource_name}: no mass memory module", unknown)
         if listed := [_described(c) for c in codes if c not in self._baseline]:
@@ -1837,14 +1851,11 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
 
     def _module_query(self, query: str) -> str:
         """A query of the module's, after `_select_module()`.  Raises
-        TimeoutError, after a device clear, which presets, if no answer
-        comes."""
+        TimeoutError if no answer comes; not answered, for whatever
+        reason, the analyzer is `_settled()`."""
         self._select_module()
-        try:
+        with self._settled():
             return self.query(query)
-        except TimeoutError:
-            self.settle()
-            raise
 
     def catalog(self, *, card: bool = False) -> Catalog:
         """What the module's memory stores and the bytes free (`CATALOG?`,
@@ -1855,20 +1866,14 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         (851, p. 1-19); ValueError for an answer that is no catalog."""
         if card:
             self._select_device(SELECT_CARD)
-            try:
+            with self._settled():
                 answer = self.query(CATALOG)
-            except TimeoutError:
-                self.settle()
-                raise
         else:
             answer = self._module_query(CATALOG)
         if BYTES_FREE.search(answer) is None:
             # The listing came as a message of its own.
-            try:
+            with self._settled():
                 answer = f"{answer}\n{self.read()}"
-            except TimeoutError:
-                self.settle()
-                raise
         if card:
             self.check_errors(f"{CATALOG} of the memory card failed")
         try:
@@ -1880,19 +1885,16 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         """The module's unused memory in bytes (`MEM?`, 85620-90041,
         p. 4-115).  Raises `NoModule` without a module."""
         self._select_module()
-        try:
+        with self._settled():
             return self.get(FREE_MEMORY)
-        except TimeoutError:
-            self.settle()
-            raise
 
     def _send_slowly(self, command: str, *, timeout_s: float, what: str) -> None:
         """Send a command and wait for it, `timeout_s` at most.  Raises
-        TimeoutError, after a device clear, which presets and empties the
-        input buffer, if it is not done in that time; `what` names the
-        command there."""
+        TimeoutError if it is not done in that time; `what` names the
+        command there.  Not done, for whatever reason, the analyzer is
+        `_settled()`, which empties the input buffer too."""
         try:
-            with self._timeout(timeout_s, settle=True):
+            with self._settled(), self._timeout(timeout_s):
                 with self._answered():
                     self.write(command)
                 self.wait()

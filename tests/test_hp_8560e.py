@@ -1433,6 +1433,113 @@ def without_module() -> tuple[HP8560E, Fake8560E]:
     return spectrum, resource
 
 
+def fail_once(
+    monkeypatch: pytest.MonkeyPatch,
+    resource: Fake8560E,
+    *,
+    message: str,
+    reading: bool,
+    error: BaseException,
+) -> None:
+    """Make the resource raise `error`, once: as `message` is written, or
+    as an answer to it is read, which then stays waiting."""
+    write, read = resource._write, resource.read
+    failures = [error]
+
+    def failing_write(written: str) -> None:
+        write(written)
+        if not reading and written == message and failures:
+            raise failures.pop()
+
+    def failing_answer() -> str:
+        if reading and resource.written[-1] == message and failures:
+            raise failures.pop()
+        return read()
+
+    monkeypatch.setattr(resource, "_write", failing_write)
+    monkeypatch.setattr(resource, "read", failing_answer)
+
+
+# What is recovered from, by its device clear, and the message it fails at.
+RECOVERED: list[tuple[Callable[[HP8560E], object], str]] = [
+    (HP8560E.plot, "PLOT 250,279,10250,7479;"),
+    (HP8560E.module_fitted, "MSDEV MEM;"),
+    (HP8560E.module_fitted, "DONE?;"),
+    (HP8560E.module_fitted, "ERR?;"),
+    (HP8560E.catalog, "CATALOG?;"),
+    (lambda spectrum: spectrum.catalog(card=True), "CATALOG?;"),
+    (HP8560E.free_memory, "MEM?;"),
+    (HP8560E.read_date, "TIMEDATE?;"),
+    (
+        lambda spectrum: spectrum._send_slowly("FOO;", timeout_s=9.0, what="FOO"),
+        "DONE?;",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("call", "message", "reading"),
+    [
+        (call, message, reading)
+        for call, message in RECOVERED
+        # MSDEV has no answer to read.
+        for reading in ((False,) if message == "MSDEV MEM;" else (False, True))
+    ],
+)
+@pytest.mark.parametrize(
+    "error",
+    [
+        KeyboardInterrupt(),
+        TimeoutError("late"),
+        pyvisa.errors.VisaIOError(StatusCode.error_connection_lost),
+        ValueError("garbled"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+def test_what_is_not_answered_is_ended_by_one_device_clear(
+    monkeypatch: pytest.MonkeyPatch,
+    call: Callable[[HP8560E], object],
+    message: str,
+    reading: bool,
+    error: BaseException,
+) -> None:
+    spectrum, resource = with_module()
+    saved, clears = resource.timeout, resource.clears
+    fail_once(monkeypatch, resource, message=message, reading=reading, error=error)
+    with pytest.raises(type(error)):
+        call(spectrum)
+    assert resource.clears == clears + 1
+    assert resource.timeout == saved
+    # Nothing waits, so the next query gets its own answer.
+    assert not resource.output
+    assert spectrum.identity() == resource.idn
+
+
+def test_a_catalog_interrupted_between_its_messages_is_cleared(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spectrum, resource = with_module()
+    resource.split_catalog = True
+    read = resource.read
+
+    def interrupted() -> str:
+        if len(resource.output) == 1 and resource.written[-1] == "CATALOG?;":
+            raise KeyboardInterrupt
+        return read()
+
+    monkeypatch.setattr(resource, "read", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        spectrum.catalog()
+    assert resource.clears == 1
+    assert not resource.output
+
+
+def test_a_module_that_is_not_there_is_no_reason_to_clear() -> None:
+    spectrum, resource = without_module()
+    assert not spectrum.module_fitted()
+    assert not resource.clears
+
+
 def test_parse_catalog_reads_each_kind_and_the_bytes_free() -> None:
     answer = (
         "ANALYZER.DLP 966,D_DATA.VAR 8, TRACE.961225101522.TRC 1234,"

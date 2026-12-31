@@ -199,9 +199,9 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
   long a sweep and `MEASure?` take at 120 PLC.
 - keysight_mso: `wgen_arb()`'s level order, and the waveform generator's
   range of levels.
-- hp_8560e: Ctrl-C in a long sweep, on the 82357 and through the E5810A:
-  whether the device clear is taken at once, or the gateway stays busy
-  until the read it was left with times out.
+- hp_8560e: Ctrl-C in a long sweep and in a plot, on the 82357 and through
+  the E5810A: whether the device clear is taken at once, or the gateway
+  stays busy until the read it was left with times out.
 - hp_8560e: `AT AUTO;` then `RL`, from a manual attenuation.
 - hp_8560e: `SRCTKPK` in zero span at 30 ms and at 31 ms: that the
   analyzer refuses the first only, as `tracking-peak` does.
