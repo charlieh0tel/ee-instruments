@@ -121,9 +121,19 @@ by their code; None of a firmware that refuses them.
 The command, `hp_e4418b`, does each of these from the shell; `--help`
 lists its verbs.
 
+The meter counts readings outside a lower and an upper limit; one equal to a
+limit passes (1-53, 3-13, 9-44).  `LimitSet.CHANNEL`'s are of the power at
+channel A, in dBm; `LimitSet.WINDOW`'s of what the upper window shows, in its
+unit (`window_unit()`).  The guide has only one of the two on at a time
+(1-53), and does not say what the meter does with the other.  The count goes
+back to 0 at each reading triggered and each time free run is turned on,
+unless `set_limits_auto_clear()` turns that off: do so before counting over
+several readings of `triggered_dBm()`.
+
 Not here: setting the display offset or the duty cycle, relative readings,
-limits, the recorder and TTL outputs, saved states, and the E-series
-sensors' ranges and 200 readings a second.
+clearing the limits' count once (CLE:AUTO ONCE), the recorder and TTL
+outputs, saved states, and the E-series sensors' ranges and 200 readings a
+second.
 
 # Testing
 
@@ -138,14 +148,14 @@ import logging
 import re
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import IntFlag, StrEnum
 from itertools import pairwise
 from pathlib import Path
-from typing import ClassVar, TypeVar
+from typing import ClassVar, Self, TypeVar
 
 import pyvisa
 
@@ -196,6 +206,8 @@ AVERAGING_RANGE = (1, 1024)
 RESOLUTION_RANGE = (1, 4)
 # The channel offset (9-27).
 CHANNEL_GAIN_RANGE_DB = (-100.0, 100.0)
+# The channel limits (9-46).
+CHANNEL_LIMIT_RANGE_DBM = (-150.0, 230.0)
 
 # A table's points (7-22): how many, the frequencies' range, and the
 # step the meter truncates them to (7-23).  Its factors are in
@@ -244,6 +256,33 @@ class Unit(StrEnum):
 
     DBM = "DBM"
     W = "W"
+
+
+class WindowUnit(StrEnum):
+    """What a window shows, and its limits are in (3-15)."""
+
+    DBM = "dBm"
+    W = "W"
+    # Relative.
+    DB = "dB"
+    PERCENT = "%"
+
+
+# What a window's limits may be, by its unit (1-55).
+WINDOW_LIMIT_RANGES = {
+    WindowUnit.DBM: CHANNEL_LIMIT_RANGE_DBM,
+    WindowUnit.W: (1e-18, 100e18),
+    WindowUnit.DB: (-180.0, 200.0),
+    WindowUnit.PERCENT: (100e-18, 999.9e18),
+}
+
+
+class LimitSet(StrEnum):
+    """Which limits: of the power at the channel, or of what the upper
+    window shows."""
+
+    CHANNEL = "channel"
+    WINDOW = "window"
 
 
 def _unquoted(answer: str) -> str:
@@ -297,6 +336,40 @@ DUTY_CYCLE = Parameter(header="SENS1:CORR:DCYC", codec=FLOAT)
 DUTY_CYCLE_ON = Parameter(header="SENS1:CORR:DCYC:STAT", codec=BOOL)
 DISPLAY_OFFSET = Parameter(header="CALC1:GAIN", codec=FLOAT)
 DISPLAY_OFFSET_ON = Parameter(header="CALC1:GAIN:STAT", codec=BOOL)
+
+# Whether the upper window shows readings relative to a reference (3-28).
+RELATIVE_ON = Parameter(header="CALC1:REL:STAT", codec=BOOL)
+
+
+@dataclass(frozen=True, kw_only=True)
+class LimitCommands:
+    """The commands of a set of limits."""
+
+    lower: Parameter[float]
+    upper: Parameter[float]
+    on: Parameter[bool]
+    # Whether the count of failures is cleared at each measurement started.
+    auto_clear: Parameter[bool]
+    clear: str
+    count_query: str
+
+    @classmethod
+    def under(cls, node: str) -> Self:
+        return cls(
+            lower=Parameter(header=f"{node}:LOW", codec=FLOAT),
+            upper=Parameter(header=f"{node}:UPP", codec=FLOAT),
+            on=Parameter(header=f"{node}:STAT", codec=BOOL),
+            auto_clear=Parameter(header=f"{node}:CLE:AUTO", codec=BOOL),
+            clear=f"{node}:CLE:IMM",
+            count_query=f"{node}:FCO?",
+        )
+
+
+# Channel A's (9-39 to 9-50) and the upper window's (3-8 to 3-19).
+LIMIT_COMMANDS = {
+    LimitSet.CHANNEL: LimitCommands.under("SENS1:LIM"),
+    LimitSet.WINDOW: LimitCommands.under("CALC1:LIM"),
+}
 
 # The condition registers of the device status and of the questionable power
 # and calibration status.
@@ -373,6 +446,20 @@ class Status:
     please_zero: bool
     # The last zero or calibration failed.
     calibration_failed: bool
+
+
+@dataclass(frozen=True, kw_only=True)
+class Limits:
+    """A set of limits as the meter has it."""
+
+    lower: float
+    upper: float
+    unit: WindowUnit
+    on: bool
+    # Whether the count goes back to 0 at each measurement started.
+    auto_clear: bool
+    # Measurements outside the limits.
+    failures: int
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -789,6 +876,64 @@ class HPE4418B(PresetInstrument):
     def channel_gain_on(self) -> bool:
         return self.get(CHANNEL_GAIN_ON)
 
+    # The limits.
+
+    def window_unit(self) -> WindowUnit:
+        """What the upper window shows: dBm or W, or relative, dB or %."""
+        watts = self.get(UNIT) == Unit.W
+        if self.get(RELATIVE_ON):
+            return WindowUnit.PERCENT if watts else WindowUnit.DB
+        return WindowUnit.W if watts else WindowUnit.DBM
+
+    def _limit_unit(self, which: LimitSet) -> WindowUnit:
+        return WindowUnit.DBM if which is LimitSet.CHANNEL else self.window_unit()
+
+    def set_limits(self, which: LimitSet, *, lower: float, upper: float) -> None:
+        """The limits readings are counted outside of, the channel's in dBm,
+        the window's in `window_unit()`.  They are turned on by
+        `set_limits_on()`.  Raises ValueError, with neither set, for one
+        the meter does not take or a lower one above the upper."""
+        unit = self._limit_unit(which)
+        limits = WINDOW_LIMIT_RANGES[unit]
+        check_range(f"lower {which} limit", lower, limits, unit=unit)
+        check_range(f"upper {which} limit", upper, limits, unit=unit)
+        if lower > upper:
+            raise ValueError(
+                f"lower {which} limit {lower:g} {unit} above the upper, {upper:g}"
+            )
+        commands = LIMIT_COMMANDS[which]
+        self.set(commands.lower.command(lower), commands.upper.command(upper))
+
+    def set_limits_on(self, which: LimitSet, *, on: bool) -> None:
+        """Whether readings are checked against the limits.  The guide has
+        only one set on at a time; the other is not turned off here."""
+        self.set(LIMIT_COMMANDS[which].on.command(on))
+
+    def set_limits_auto_clear(self, which: LimitSet, *, on: bool) -> None:
+        """Whether the count of failures goes back to 0 at each reading
+        triggered and each time free run is turned on."""
+        self.set(LIMIT_COMMANDS[which].auto_clear.command(on))
+
+    def clear_limit_failures(self, which: LimitSet) -> None:
+        """Set the count of failures to 0."""
+        self.set(LIMIT_COMMANDS[which].clear)
+
+    def limit_failures(self, which: LimitSet) -> int:
+        """The measurements outside the limits; after 65535 the count starts
+        at 0 again."""
+        return self._integer(LIMIT_COMMANDS[which].count_query)
+
+    def limits(self, which: LimitSet) -> Limits:
+        commands = LIMIT_COMMANDS[which]
+        return Limits(
+            lower=self.get(commands.lower),
+            upper=self.get(commands.upper),
+            unit=self._limit_unit(which),
+            on=self.get(commands.on),
+            auto_clear=self.get(commands.auto_clear),
+            failures=self.limit_failures(which),
+        )
+
     # What the meter says of itself.
 
     def corrections(self) -> Corrections:
@@ -973,6 +1118,13 @@ def _status(meter: HPE4418B, args: argparse.Namespace) -> None:
     print(
         f"corrects its readings: {'; '.join(meter.corrections().described()) or 'no'}"
     )
+    for which in LimitSet:
+        limits = meter.limits(which)
+        print(
+            f"{which} limits: {limits.lower:g} to {limits.upper:g} {limits.unit},"
+            f" {_on(limits.on)}, {limits.failures} failures,"
+            f" auto-clear {_on(limits.auto_clear)}"
+        )
     print(f"averaging: {meter.averaging() or AUTO}")
     print(f"resolution: {meter.resolution()}")
     print(f"POWER REF: {_on(meter.reference_output())}")
@@ -1326,6 +1478,39 @@ def _channel_gain_use(meter: HPE4418B, args: argparse.Namespace) -> None:
     meter.set_channel_gain_on(ON_OFF[args.state])
 
 
+def _limits(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.set_limits(LimitSet(args.which), lower=args.lower, upper=args.upper)
+
+
+def _limits_use(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.set_limits_on(LimitSet(args.which), on=ON_OFF[args.state])
+
+
+def _limits_auto_clear(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.set_limits_auto_clear(LimitSet(args.which), on=ON_OFF[args.state])
+
+
+def _limits_clear(meter: HPE4418B, args: argparse.Namespace) -> None:
+    meter.clear_limit_failures(LimitSet(args.which))
+
+
+def _add_limits_verb(
+    verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
+    name: str,
+    act: Callable[[HPE4418B, argparse.Namespace], None],
+    summary: str,
+) -> argparse.ArgumentParser:
+    """A verb whose first argument is the set of limits."""
+    verb = verbs.add_parser(name, help=summary)
+    verb.add_argument(
+        "which",
+        choices=[str(which) for which in LimitSet],
+        help="the power at the channel, or what the upper window shows",
+    )
+    verb.set_defaults(act=act)
+    return verb
+
+
 def _add_out_dir_argument(verb: argparse.ArgumentParser) -> None:
     verb.add_argument(
         "--out-dir",
@@ -1567,6 +1752,36 @@ def main(argv: list[str] | None = None) -> int:
     )
     verb.add_argument("state", choices=ON_OFF)
     verb.set_defaults(act=_channel_gain_use)
+    verb = _add_limits_verb(
+        verbs,
+        "limits",
+        _limits,
+        "set the lower and the upper limit readings are counted outside of",
+    )
+    for end in ("lower", "upper"):
+        verb.add_argument(
+            end,
+            type=si_number,
+            metavar=end.upper(),
+            help="dBm, or for the window its unit",
+        )
+    verb = _add_limits_verb(
+        verbs,
+        "limits-use",
+        _limits_use,
+        "have the meter count readings outside the limits, or not; one set at a time",
+    )
+    verb.add_argument("state", choices=ON_OFF)
+    verb = _add_limits_verb(
+        verbs,
+        "limits-auto-clear",
+        _limits_auto_clear,
+        "clear the count, which status prints, at each measurement started, or not",
+    )
+    verb.add_argument("state", choices=ON_OFF)
+    _add_limits_verb(
+        verbs, "limits-clear", _limits_clear, "clear the count of readings outside"
+    )
     args = parser.parse_args(arguments(argv))
     resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with HPE4418B.at(resource) as meter:

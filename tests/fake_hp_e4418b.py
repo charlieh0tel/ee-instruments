@@ -30,6 +30,18 @@ PRESET = {
     "SENS1:CORR:DCYC:STAT?": "0",
     "CALC1:GAIN?": "+0.00000000E+000",
     "CALC1:GAIN:STAT?": "0",
+    "CALC1:REL:STAT?": "0",
+    **{
+        f"{node}:LIM:{query}": answer
+        for node in ("SENS1", "CALC1")
+        for query, answer in {
+            "LOW?": "-9.00000000E+001",
+            "UPP?": "+9.00000000E+001",
+            "STAT?": "0",
+            "CLE:AUTO?": "1",
+            "FCO?": "+0",
+        }.items()
+    },
     "STAT:DEV:COND?": "+2",
     "STAT:QUES:POW:COND?": "+0",
     "STAT:QUES:CAL:COND?": "+0",

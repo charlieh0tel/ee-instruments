@@ -1334,6 +1334,11 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   to 100 dB, 10 for a 10 dB pad, and turns itself on; `channel-gain-use
   on|off`. measure_power, cal_rf_sensor and the flatness measurement refuse a
   meter with either on.
+  Limits: `limits channel|window LOWER UPPER`, the channel's in dBm, the
+  window's in the unit it shows; `limits-use channel|window on|off`, one set
+  at a time; `status` prints the count of readings outside, which each
+  measurement started clears unless `limits-auto-clear channel|window off`;
+  `limits-clear channel|window` clears it.
   To calibrate:
   `uv run hp_e4418b reference-cal-factor 98`, then `uv run hp_e4418b zero`
   and `uv run hp_e4418b calibrate`
