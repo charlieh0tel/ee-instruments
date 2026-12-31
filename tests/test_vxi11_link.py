@@ -2,7 +2,10 @@ import logging
 import socket
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator
+from contextlib import ExitStack, closing
+from functools import partial
 
 import pytest
 import pyvisa
@@ -29,11 +32,14 @@ from fake_vxi11 import (
 from pyvisa.constants import StatusCode
 from pyvisa_py.protocols import rpc
 
-from ee_instruments.scpi import VXI11_LINK, Connection
+from ee_instruments.lanes import Lane, Task, running
+from ee_instruments.scpi import VXI11_LINK, Connection, resource_manager
 from ee_instruments.vxi11_link import GatewayLink, gateway_link, has_listener, local
 
 # A gateway's device, and an instrument's own.
 DEVICE = "gpib0,5"
+# How long a test waits for another thread before it fails.
+DEADLINE_S = 30.0
 OWN_DEVICE = "inst0"
 # The first link the fake gateway makes: the resource's.
 LINK = 1
@@ -326,3 +332,38 @@ def test_a_gateway_that_cannot_be_reached_raises_oserror(
     monkeypatch.setattr("ee_instruments.vxi11_link.Vxi11CoreClient", refuses)
     with pytest.raises(ConnectionError, match="can't connect to server"):
         has_listener(f"TCPIP::{LOOPBACK}::{DEVICE}::INSTR")
+
+
+def test_links_in_parallel_lanes_keep_apart() -> None:
+    """pyvisa-py's sessions, and the manager they share, made by several
+    threads at once: each has its own gateway's answers, and each link is
+    ended."""
+    rounds, lanes = 20, 4
+    meet = threading.Barrier(lanes)
+    resource_manager(f"TCPIP::{LOOPBACK}::INSTR").close()
+
+    def polls(gateway: FakeGateway) -> set[tuple[int, bool | None]]:
+        meet.wait(DEADLINE_S)
+        name = gateway.resource_name("gpib0,7")
+        found = set()
+        for _ in range(rounds):
+            listens = has_listener(name)
+            with closing(Connection.at(name).connect()) as instrument:
+                found.add((instrument.serial_poll(), listens))
+                instrument.local()
+        return found
+
+    with ExitStack() as stack:
+        gateways = [stack.enter_context(FakeGateway()) for _ in range(lanes)]
+        for number, gateway in enumerate(gateways):
+            gateway.status_byte = number
+            gateway.listeners = {7} if number % 2 else set()
+        tasks = [Task(partial(polls, gateway)) for gateway in gateways]
+        threads = [Lane(str(n), [task]) for n, task in enumerate(tasks)]
+        with running(threads, close_timeout_s=DEADLINE_S):
+            answered = [task.result.result() for task in tasks]
+    assert answered == [{(n, bool(n % 2))} for n in range(lanes)]
+    assert all(gateway.links == {} for gateway in gateways)
+    assert all(
+        gateway.procedures().count(DEVICE_LOCAL) == rounds for gateway in gateways
+    )
