@@ -446,6 +446,11 @@ help says.
   any failed.
   Tables that
   share an address are named in a warning on stderr first, and checked.
+  Hosts are checked in parallel, the tables of one host (a gateway's GPIB
+  instruments and its web page among them) one at a time, as are those of a
+  GPIB board, and those of this machine's serial ports and USB; the lines are
+  in the settings' order.  Name a gateway the same way in each table: under
+  two names it is taken for two.
   After a timeout behind a gateway, the next table behind it waits out
   the gateway's 10 s of being busy (`scpi.GATEWAY_BUSY_S`).  Only the addresses in the file are contacted, nothing is
   scanned or broadcast: `[labjack_t7]` with a serial number and no host

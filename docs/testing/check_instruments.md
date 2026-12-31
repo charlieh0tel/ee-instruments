@@ -8,7 +8,8 @@ rest is not tried.
 These runs opened each instrument as its own command does, most with a
 device clear, and left it in remote.  The command now sends its identity
 query alone, or a serial poll, then returns a GPIB instrument to local, and
-that is not tried.
+checks hosts in parallel, where these runs took one table after another.
+That is not tried.
 
 At commit 3bf692b, which asks a gateway for a listener before opening:
 
@@ -60,8 +61,25 @@ behind a gateway, which it now has.
   before, during and after were at most 0.101 s apart, at 0.1 s a sample,
   with no gap row and no false sample.
 
+Threads, read in pyvisa 1.16.2 and pyvisa-py 0.8.1 and run against four fake
+VXI-11 gateways at once (tests/test_vxi11_link.py):
+
+- A session has its own socket, transaction numbers and packers.  The
+  library's sessions are a dict keyed by a random handle.
+- pyvisa makes a backend's one manager without a lock, so
+  `scpi.resource_manager()` has one.
+- pyusb loads libusb without a lock; importing pyvisa_py does it, before any
+  thread is started.
+- `scpi.host_resolved()` keeps nothing: it looks a name up again by
+  `socket.getaddrinfo()`.
+- The agilent-82357 package has a lock for each board (its highlevel.py).
+
 ## Not tried
 
+- Every table in parallel: that each answers as alone, and how long the run
+  takes.
+- Ctrl-C part way, with a read waiting behind the gateway, on the 82357 and
+  on USB: how long it takes, and that each instrument answers after.
 - Every table of the site's settings, each instrument on: a line each
   with its identity, exit status 0.
 - The 33512B, on, at its driver's own timeout: whether it answers, and if
