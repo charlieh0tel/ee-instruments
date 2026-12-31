@@ -217,6 +217,8 @@ class FakeE4418B(FakeResource):
         super()._write(message)
         if header == "SENS1:CORR:GAIN2":
             self.answers["SENS1:CORR:GAIN2:STAT?"] = "1"
+        if header == "SENS1:CORR:DCYC":
+            self.answers["SENS1:CORR:DCYC:STAT?"] = "1"
         if message in self.fails:
             self.errors.append(self.fails[message])
 
