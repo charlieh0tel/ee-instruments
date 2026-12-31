@@ -7,9 +7,10 @@ import pyvisa
 from fake_scpi import FakeManager
 from fake_siglent_ssa3000x import (
     RESOURCE,
+    Clock,
     FakeEmiSSA,
+    FakeModulationSSA,
     FakeSSA,
-    modulation_analyzer,
 )
 
 from ee_instruments import siglent_ssa3000x
@@ -29,8 +30,12 @@ from ee_instruments.siglent_ssa3000x_modulation import (
 # The commands' instruments are at the example settings' resources.
 pytestmark = pytest.mark.usefixtures("site_settings")
 
-INITIATE = ":INITiate:IMMediate"
 MEASURE = ("modulation-measure", "am", "--center", "100M")
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    return Clock(monkeypatch)
 
 
 def opened(resource: FakeSSA) -> SiglentModulation:
@@ -63,33 +68,30 @@ def test_each_verb_is_refused_in_another_mode_and_without_the_option(
         with pytest.raises(WrongMode, match="mode modulation"):
             cli(monkeypatch, resource, *argv)
         assert settings(resource) == []
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     resource.answers[":SYSTem:OPTions?"] = "Meas,EMI,DM"
     with pytest.raises(NoOption, match="SSA3000XP-AMA"):
         cli(monkeypatch, resource, *argv)
     assert settings(resource) == []
 
 
-def test_a_measurement_is_set_taken_once_and_its_result_printed(
+def test_a_measurement_is_set_and_its_third_new_result_printed(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     cli(monkeypatch, resource, *MEASURE)
     assert settings(resource) == [
         ":ADEMod:STYLe AM",
         ":FREQuency:CENTer 100000000.0 Hz",
         ":POWer:ATTenuation:AUTO ON",
         ":AVERage OFF",
-        ":INITiate:CONTinuous OFF",
-        INITIATE,
-        "*OPC",
     ]
-    assert ":READ:ADEMod?" in resource.written
+    assert resource.written.count(":READ:ADEMod?") == 4
     assert capsys.readouterr().out.splitlines() == [
         "carrier power: -10.02 dBm",
         "rate: 999.8 Hz",
         "depth: 50.2 %",
-        "SINAD: 41.5 dB",
+        "SINAD: 41.503 dB",
         "carrier offset: -38.6 Hz",
     ]
 
@@ -97,7 +99,7 @@ def test_a_measurement_is_set_taken_once_and_its_result_printed(
 def test_status_prints_the_settings(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     cli(monkeypatch, resource, "modulation-status")
     assert settings(resource) == []
     assert capsys.readouterr().out.splitlines() == [
@@ -110,14 +112,14 @@ def test_status_prints_the_settings(
         "attenuation: 20 dB (auto)",
         "averaging: off",
         "average count: 10",
-        "sweep: continuous",
+        "measuring: continuous",
     ]
 
 
 def test_an_average_starts_anew_takes_its_count_and_prints_the_averages(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     options = ["--average", "3", "--attenuation", "10"]
     cli(monkeypatch, resource, "modulation-measure", "fm", "--center", "1G", *options)
     sent = settings(resource)
@@ -130,8 +132,9 @@ def test_an_average_starts_anew_takes_its_count_and_prints_the_averages(
         ":AVERage ON",
         ":CALCulate:RESTart",
     ]
-    assert sent.count(INITIATE) == 3
-    assert ":READ:ADEMod?" not in resource.written
+    # The one there was, and the count and 2 more.
+    assert resource.written.count(":READ:ADEMod?") == 1 + 3 + 2
+    assert resource.written[-1] == ":READ:ADEMod:AVG?"
     lines = capsys.readouterr().out.splitlines()
     assert lines[1:3] == ["rate: 1000.1 Hz", "deviation: 50.1 Hz"]
 
@@ -154,7 +157,7 @@ def test_an_average_starts_anew_takes_its_count_and_prints_the_averages(
 def test_the_filters_given_are_set_and_no_other(
     monkeypatch: pytest.MonkeyPatch, options: list[str], sent: list[str]
 ) -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     cli(monkeypatch, resource, *MEASURE, *options)
     assert [s for s in settings(resource) if s.startswith(":CALCulate")] == sent
 
@@ -162,7 +165,7 @@ def test_the_filters_given_are_set_and_no_other(
 def test_a_low_pass_the_analyzers_ifbw_does_not_give_is_refused_before_setting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     with pytest.raises(ValueError, match=r"IFBW of 1\.2e\+06 Hz .* 60000, 200000 Hz"):
         cli(monkeypatch, resource, *MEASURE, "--low-pass", "3k")
     assert settings(resource) == []
@@ -181,7 +184,7 @@ def test_every_low_pass_is_found_again_by_its_hertz() -> None:
 def test_status_prints_the_filters(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     resource.answers[":CALCulate:IFBW:INDEx?"] = "0"
     resource.answers[":CALCulate:EQLPf:INDEx?"] = "0"
     cli(monkeypatch, resource, "modulation-status")
@@ -193,14 +196,14 @@ def test_status_prints_the_filters(
 
 @pytest.mark.parametrize("answer", ["9", "-1", "0.5", ""])
 def test_an_index_there_is_not_raises(answer: str) -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     resource.answers[":CALCulate:IFBW:INDEx?"] = answer
     with pytest.raises(ValueError, match="IFBW:INDEx"):
         opened(resource).demodulation()
 
 
 def test_a_result_is_read_and_starts_nothing() -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     resource.answers[":ADEMod:STYLe?"] = "FM"
     driver = opened(resource)
     assert driver.read_result() == ModulationResult(
@@ -216,7 +219,7 @@ def test_a_result_is_read_and_starts_nothing() -> None:
 
 @pytest.mark.parametrize("answer", ["", "1,2,3,4", "1,2,3,4,5,6", "1,2,----,4,5"])
 def test_a_result_of_other_than_five_numbers_raises(answer: str) -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     resource.answers[":READ:ADEMod?"] = answer
     with pytest.raises(ValueError, match=r":READ:ADEMod\? answered .* not 5 numbers"):
         opened(resource).read_result()
@@ -238,7 +241,7 @@ def test_a_result_of_other_than_five_numbers_raises(answer: str) -> None:
 def test_a_measurement_is_refused_before_the_analyzer_is_opened(
     monkeypatch: pytest.MonkeyPatch, argv: list[str], match: str
 ) -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     with pytest.raises(ValueError, match=match):
         cli(monkeypatch, resource, "modulation-measure", "am", *argv)
     assert resource.written == []
@@ -247,26 +250,71 @@ def test_a_measurement_is_refused_before_the_analyzer_is_opened(
 def test_a_carrier_the_model_found_has_not_is_refused_before_setting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     with pytest.raises(ValueError, match="center"):
         cli(monkeypatch, resource, "modulation-measure", "am", "--center", "3G")
     assert settings(resource) == []
 
 
-def test_a_measurement_not_done_in_time_clears_the_device() -> None:
-    resource = modulation_analyzer()
+def test_the_result_is_the_third_new_one(clock: Clock) -> None:
+    resource = FakeModulationSSA()
     driver = opened(resource)
-    clears = resource.clears
-    resource.polls_until_done = 3
-    with pytest.raises(TimeoutError, match=r"not done in 0\.1 s"):
-        driver.take_measurement(timeout_s=0.1)
-    assert resource.clears > clears
+    resource.reads_per_capture = 2
+    # The first new one is still of the signal before.
+    resource.amounts.extend(["50.3", "20.1", "20.2", "20.3"])
+    assert driver.take_measurement().amount == 20.2
+    assert not [sent for sent in resource.written if not sent.endswith("?")]
+
+
+@pytest.mark.parametrize(
+    ("ifbw", "low_pass", "expected_s"),
+    # IFBW 60 kHz over 20, 3 kHz; over 2000, 30 Hz; off.
+    [("0", "5", 10.96), ("0", "1", 26.8), ("0", "0", 10.808)],
+)
+def test_the_wait_is_by_the_low_pass_filter(
+    clock: Clock, ifbw: str, low_pass: str, expected_s: float
+) -> None:
+    resource = FakeModulationSSA()
+    resource.answers[":CALCulate:IFBW:INDEx?"] = ifbw
+    resource.answers[":CALCulate:EQLPf:INDEx?"] = low_pass
+    resource.measuring = False
+    with pytest.raises(TimeoutError, match="0 new results of 3 .*mode modulation"):
+        opened(resource).take_measurement()
+    assert clock.now == pytest.approx(expected_s, abs=0.2)
+
+
+def test_a_measurement_stopped_raises_and_the_mode_is_left(clock: Clock) -> None:
+    resource = FakeModulationSSA()
+    driver = opened(resource)
+    resource.measuring = False
+    with pytest.raises(TimeoutError, match=r"in 1 s: if .*stopped, `mode spectrum`"):
+        driver.take_measurement(timeout_s=1.0)
+    resource.answers[":TRIGger:SOURce?"] = "VID"
+    with pytest.raises(TimeoutError, match="waits for a trigger, its source being VID"):
+        driver.take_measurement(timeout_s=1.0)
+    resource.answers[":INITiate:CONTinuous?"] = "0"
+    before = clock.now
+    with pytest.raises(TimeoutError, match=r"continuous is off: if .*mode modulation"):
+        driver.take_measurement()
+    assert clock.now == before
+    assert not [sent for sent in resource.written if not sent.endswith("?")]
+
+
+def test_the_mode_entered_after_a_sweep_measures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resource = FakeModulationSSA()
+    cli(monkeypatch, resource, "mode", "spectrum")
+    resource.answers[":INITiate:CONTinuous?"] = "0"
+    cli(monkeypatch, resource, "mode", "modulation")
+    assert settings(resource)[-2:] == [":INITiate:CONTinuous ON", ":INSTrument MA"]
+    cli(monkeypatch, resource, *MEASURE)
 
 
 def test_a_marker_is_placed_and_read(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     cli(monkeypatch, resource, "modulation-marker", "1m", "--trace", "2")
     assert settings(resource) == [
         ":TRACe2:MARKer1:ENABle ON",
@@ -277,7 +325,7 @@ def test_a_marker_is_placed_and_read(
 
 
 def test_a_marker_there_already_is_not_placed() -> None:
-    resource = modulation_analyzer()
+    resource = FakeModulationSSA()
     driver = opened(resource)
     assert driver.read_marker(trace=1, x=0.0) == TraceMarker(x=0.0, y=49.5)
     assert ":TRACe1:MARKer1:X 0.0" not in resource.written

@@ -120,10 +120,22 @@ the input.
 - The carrier's offset: at an IFBW of 60 kHz, the carrier moved up 500 Hz
   changed it by -500 (-38.6 to -538.5); at 1.2 MHz, moved up 2 kHz, it read
   +1840 to +1985.  The sign is not settled; it is printed as answered.
-- A single modulation measurement was never done with the trigger at video,
-  and once not after it was set to free run in single; in continuous with free
-  run it was.  The mode came up once with the trigger at video, and once,
-  after a preset, in free run.
+- `:INITiate:CONTinuous OFF` in the modulation mode stops the measuring for
+  good: `:READ:ADEMod?` repeats the last result, and none of
+  `:INITiate:IMMediate`, `:INITiate:RESTart`, `:CALCulate:RESTart`, continuous
+  on again and a change between AM and FM starts it.  `:INSTrument SA`,
+  `:INITiate:CONTinuous ON` and `:INSTrument MA` do, or a preset.  The driver
+  sends neither the first nor `:INITiate:IMMediate` there.
+- In continuous each capture gives a new result: every 75 ms or so at an IFBW
+  of 60 kHz and a low-pass of 3 kHz, 35 ms at 1.2 MHz over 20, 3.8 s at 60 kHz
+  over 2000.  After a change of the deviation, the IFBW or the low-pass, the
+  first new result could still be of before (2990.7 Hz again, then 3994.5);
+  the second was right.  The driver takes the third.
+- `*OPC` sets bit 0 of `*ESR?` in the modulation mode whatever is measured.
+- With no modulation: a deviation of 3.6 Hz.  With no signal: -77 dBm, a
+  deviation of 19.9 kHz.  Five numbers both times.
+- The modulation mode came up once with the trigger at video, and once, after a
+  preset, in free run.
 - The quasi-peak of a steady tone, by the dwell time: at 1 ms 52 dBuV at the
   end of the scan; at 100 ms 81.9, the peak detector reading 84.8.
 - `:CALCulate:METer:POWer?` answers for a meter that is off too: 106.9897, 0
@@ -150,7 +162,8 @@ the input.
   from 100 MHz, the 6 dB edge of the 9 kHz filter.
 - `:HCOPy:SDUMp:DATA?`, not in the guide but in the V6.3R16 firmware's command
   table, answered the screen in the modulation mode: a bitmap of 1024 x 600,
-  1843254 bytes, and a line feed, with no block header.
+  1843254 bytes, and a line feed, with no block header.  `grab` worked in the
+  spectrum analyzer.
 - In the EMI measurement mode, before any scan, every point of a trace is
   -93.0103 dBuV, and with no scan started the trace stays the old one.
 - `:FSCan:SCAN:TIME?` answers `1.000000000E-03s`, with the unit.
@@ -238,40 +251,39 @@ Each command after `uv run siglent_ssa3000x`.
    1 on --limit-line 1`: the meter's limit on the screen is 60 dBuV.
 
 Analog modulation, likewise.  A signal generator at 100 MHz, -10 dBm, is at
-the input.
+the input, with FM, 3 kHz deviation at 1 kHz.
 
-1. `preset`, then `mode modulation`: the screen changes; `mode`: `modulation`.
-   `modulation-status`: every line, `IFBW: 1.2e+06 Hz` and `low-pass: 200000
-   Hz (IFBW/6)`.
-2. The generator with FM, 3 kHz deviation at 1 kHz: `modulation-measure fm
-   --center 100M --ifbw 60k --low-pass 3k`: it returns, single; rate near 1000
-   Hz, deviation near 3000 Hz, SINAD near 70 dB.  `grab modulation.png`: the
-   same numbers.  If it times out: `query ":TRIGger:SOURce?"`.
-3. The deviation at 5 kHz and the same again: 5000 Hz, not the last result.
-4. `--low-pass 10k`, no `--ifbw`: the SINAD falls to 50 to 60 dB.  `--low-pass
-   60k`: refused, with the six there are.  `--low-pass off`:
-   `modulation-status` prints `off`.
-5. `--average 10` with step 2's: the averages, and the screen shows an average
-   of 10.
-6. `--ifbw 120k` alone, then `modulation-status`: whether the divider stayed.
+1. `preset`, `mode spectrum`, `sweep --center 100M --span 1M`, which leaves
+   single sweep, then `mode modulation` and `modulation-status`: `measuring:
+   continuous`.
+2. `modulation-measure fm --center 100M --ifbw 60k --low-pass 3k`: within 2 s,
+   rate near 1000 Hz, deviation near 3000 Hz, SINAD near 70 dB.
+3. The deviation at 5 kHz and the same again: near 5000 Hz.
+4. `--average 10` with step 2's: near 5000 Hz, the averages, and the screen
+   shows an average of 10.
+5. `modulation-measure fm --center 100M --low-pass 60k`: refused, with the six
+   there are.  With `--low-pass 30`: a result in about 15 s, or a TimeoutError
+   after 27.  `--low-pass off`, then `modulation-status`: `low-pass: off`.
+6. `modulation-measure fm --center 100M --low-pass 3k`, then the same with
+   `--ifbw 120k` in place of `--low-pass 3k`, then `modulation-status`:
+   `low-pass: 6000 Hz (IFBW/20)` if the divider stayed.
 7. The generator with AM, 50 % at 1 kHz: `modulation-measure am --center 100M
    --ifbw 60k --low-pass 3k`: depth near 50 %.  20 %: near 20 %.
-8. No modulation, then no signal, step 2's command: what is answered for the
-   SINAD, five numbers or not.
-9. `modulation-marker 1m` and `modulation-marker 2m`: marker 1 is on trace A,
+8. `modulation-marker 1m` and `modulation-marker 2m`: marker 1 is on trace A,
    and X and Y are what the screen shows; note the units.  Then `--trace 2`,
    with an X within the spectrum.
-10. `sweep --center 100M --span 1M`: refused, naming the mode.  `mode
-    spectrum`, and the same: a peak at 100 MHz.  `grab spectrum.png`, and in
-    the EMI measurement mode `grab emi.png`.
+9. Single at the front panel, then step 2's command: a TimeoutError that says
+   how to start again.  `mode spectrum`, `mode modulation` and step 2's: a
+   result.
+10. `mode emi`, `grab emi.png`, `mode modulation` and step 7's: a result.
 
 ## Not tried
 
 - `emi-meter --limit-line`.
 - The limit lines of the spectrum analyzer and the test against them.
 - The sign of the carrier's offset.
-- The verb `grab`; `:HCOPy:SDUMp:DATA?` in another mode than modulation, and
-  over the socket.
+- `modulation-measure` and `modulation-marker`.
+- The verb `grab` in the EMI measurement mode, and over the socket.
 - The built-in measurements, their results and their verbs, and
   `set_average_type()`.
 - `measure-danl`, `measure-phase-noise`, `measure-floor` and the plots:
@@ -312,11 +324,9 @@ For analog modulation:
   mode's own after a preset (user manual, table 8-6).
 - What `:ADEMod:STYLe?` answers with digital modulation or PM selected, which
   `modulation-status` would fail on.
-- That bit 0 of `*ESR?` after `*OPC` is set when a measurement is done, and
-  that `:READ:ADEMod?` then answers that one.
 - Whether the low-pass keeps its divider when the IFBW is changed.
-- What is answered with no modulation, or no signal.
-- That each single sweep adds one to the average, and does not start it anew.
+- `:READ:ADEMod:AVG?` with averaging on, and that each capture adds one to the
+  average.
 - What the X of a marker is in.
 
 For the limit lines:
