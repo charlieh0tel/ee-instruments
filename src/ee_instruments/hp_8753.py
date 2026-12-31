@@ -942,6 +942,7 @@ GATE_SPAN_S = Parameter(header="GATESPAN", codec=DECIMAL)
 # What the analyzer reports for a function of an option it does not have
 # (p. 12-4), without the CAUTION before it.
 NOT_INSTALLED = "OPTIONAL FUNCTION; NOT INSTALLED"
+TIME_DOMAIN_OPTION = "Option 010, time domain"
 
 
 class TransformMode(StrEnum):
@@ -2103,19 +2104,19 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
             return spaced(Sweep.LINEAR, state.start, state.stop, state.points)
         return self._frequencies_hz(state)
 
-    # The time domain, Option 010.
-
-    def _set_optional(self, *commands: str) -> None:
-        """`set()`, raising `NotInstalled` for a refusal that says the
-        option is not installed (p. 12-4)."""
+    def _set_optional(self, *commands: str, option: str) -> None:
+        """`set()`, raising `NotInstalled`, which names `option`, for a
+        refusal that says it is not installed (p. 12-4)."""
         try:
             self.set(*commands)
         except InstrumentError as error:
             if any(NOT_INSTALLED in found.upper() for found in error.errors):
                 raise NotInstalled(
-                    f"{self.resource_name}: Option 010, time domain", error.errors
+                    f"{self.resource_name}: {option}", error.errors
                 ) from error
             raise
+
+    # The time domain, Option 010.
 
     def set_transform(
         self,
@@ -2146,7 +2147,7 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
         sent = _transform_commands(on=on, mode=mode, span=span, window=window)
         if on and (sweep := self._selected(SWEEPS)) is not Sweep.LINEAR:
             raise ValueError(f"the transform in a {sweep} sweep: not linear")
-        self._set_optional(*sent)
+        self._set_optional(*sent, option=TIME_DOMAIN_OPTION)
 
     def transform(self) -> TransformState:
         """Whether the transform is on, the mode and the window width.
@@ -2167,7 +2168,7 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
         number of points.  A calibration made before is then not of the
         sweep.  Raises `NotInstalled` without Option 010;
         `InstrumentError` if the analyzer reports another error."""
-        self._set_optional(LOW_PASS_FREQUENCIES)
+        self._set_optional(LOW_PASS_FREQUENCIES, option=TIME_DOMAIN_OPTION)
 
     def set_gate(
         self,
@@ -2183,7 +2184,9 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
         `ValueError`, before anything is sent, for a span of 0;
         `NotInstalled` without Option 010; `InstrumentError` if the
         analyzer reports another error."""
-        self._set_optional(*_gate_commands(on=on, span=span, shape=shape))
+        self._set_optional(
+            *_gate_commands(on=on, span=span, shape=shape), option=TIME_DOMAIN_OPTION
+        )
 
     def gate(self) -> GateState:
         return GateState(
