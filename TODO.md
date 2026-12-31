@@ -23,8 +23,6 @@ hardware)
   hole and clipped codes of `:WAVeform:DATA` are scaled as volts, with
   nothing to mark them.  The mask counters are three queries of a
   running test (1269).
-- dmm (`dmm.py:305-323`): an overload reading, 9.9e37, is returned as
-  a number.
 
 ### 4. Command line
 
@@ -236,6 +234,8 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
   docs/testing/check_instruments.md.  First: a GPIB instrument cabled but
   switched off; the 33512B at its driver's own timeout; the table after a timeout behind
   the gateway, now waited for; two tables with one address.
+- hp_34401a, keithley_2015: an overload of either sign reads `none`, and
+  leaves no error queued; `statistics` with one among the readings.
 - hp_34401a: `statistics`, not tried on the meter: on, off, printed
   before and after readings, and `status`, on a 34401A and the 34461A
   (`CALC:STAT?`, `CALC:FUNC?`).

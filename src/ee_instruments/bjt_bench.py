@@ -355,7 +355,8 @@ class ResistorDrive(BaseDrive):
 
     def read_during(self, pulse: Callable[[], T], *, width_s: float) -> tuple[T, float]:
         """Raises ValueError for a pulse too short for the meter to read
-        in, and RuntimeError if it ended after the readings did."""
+        in, and RuntimeError if it ended after the readings did or the
+        meter read an overload."""
         if self.meter is None:
             answer = pulse()
             return answer, (self._voltage_v - ASSUMED_VBE_V) / self.resistor.ohm
@@ -368,11 +369,14 @@ class ResistorDrive(BaseDrive):
         started = time.monotonic()
         answer = pulse()
         took_s = time.monotonic() - started
-        found = [abs(value) for value in self.meter.fetch_values()]
+        values = self.meter.fetch_values()
         if took_s > METER_READINGS * LEAST_READING_S:
             raise RuntimeError(
                 f"the pulse took {took_s:.2f} s to end, longer than the meter reads"
             )
+        found = [abs(value) for value in values if value is not None]
+        if len(found) < len(values):
+            raise RuntimeError(f"IB is over the multimeter's {self._range_a:g} A range")
         found_a = pulsed_current(found, within)
         self._found_a = found_a
         self._vbe_v = self._voltage_v - found_a * self.resistor.ohm

@@ -29,7 +29,7 @@ def main(argv: list[str] | None = None) -> int:
         meter.configure_trigger(samples=READINGS)
         meter.start_statistics()
         for value in meter.read_values():
-            print(f"{value:.7g} V")
+            print("overload" if value is None else f"{value:.7g} V")
         print(meter.statistics())
 
     return 0

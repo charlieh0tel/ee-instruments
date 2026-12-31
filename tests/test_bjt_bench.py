@@ -365,6 +365,20 @@ def test_a_pulse_too_short_for_the_meter_is_refused(circuit: Circuit) -> None:
         tester.base.read_during(lambda: None, width_s=1e-3)
 
 
+def test_an_overload_of_the_meter_is_an_error(
+    circuit: Circuit, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def overloaded(self: FakeMeter) -> list[float | None]:
+        return [1e-3, None, 1e-3]
+
+    monkeypatch.setattr(FakeMeter, "fetch_values", overloaded)
+    with (
+        bench(circuit) as tester,
+        pytest.raises(RuntimeError, match="IB is over the multimeter's 0.01 A range"),
+    ):
+        list(tester.hfe(HFE))
+
+
 def test_with_no_base_current_the_supply_goes_no_higher(circuit: Circuit) -> None:
     circuit.resistor_ohm = 1e9
     tester = bench(circuit)

@@ -20,9 +20,10 @@ sent.
 
 `read` sets the triggering, immediate, one trigger of `--count` readings
 (by default 1) at the meter's automatic delay, then takes them by `READ?`
-and prints each on a line, in the function's units.  `--timeout` is how
-long to wait for them all, by default the model's `TIMEOUT_S`.  A count
-past the model's limit is refused by its driver before anything is sent.
+and prints each on a line, in the function's units, `none` for an overload.
+`--timeout` is how long to wait for them all, by default the model's
+`TIMEOUT_S`.  A count past the model's limit is refused by its driver
+before anything is sent.
 
 `status` prints the function and its settings as the meter has them: its
 range and whether it is auto ranged, and its integration time where it has
@@ -70,10 +71,15 @@ def _configure(meter: Dmm, args: argparse.Namespace) -> None:
     )
 
 
+def shown(value: float | None) -> str:
+    """A reading as the command prints it."""
+    return "none" if value is None else repr(value)
+
+
 def _read(meter: Dmm, args: argparse.Namespace) -> None:
     meter.configure_trigger(samples=args.count)
     for value in meter.read_values(timeout_s=args.timeout):
-        print(repr(value))
+        print(shown(value))
 
 
 def print_function(meter: Dmm) -> None:
@@ -150,7 +156,8 @@ def add_verbs(
     verb.set_defaults(run=_runner(open_meter, _configure))
     verb = verbs.add_parser(
         "read",
-        help="trigger the meter once for --count readings and print them, one a line",
+        help="trigger the meter once for --count readings and print them, one a"
+        " line; none for an overload",
         epilog=SI_EPILOG,
     )
     verb.add_argument("--count", type=int, default=1, metavar="N")

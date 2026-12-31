@@ -27,7 +27,8 @@ def main(argv: list[str] | None = None) -> int:
         meter.configure_distortion(Distortion.SINAD, high_cutoff_hz=HIGH_CUTOFF_HZ)
         while True:
             sinad_db = meter.read_value()
-            print(f"SINAD={sinad_db:10.3f} dB, f={meter.fundamental_hz():10.3f} Hz")
+            shown = "overload" if sinad_db is None else f"{sinad_db:10.3f} dB"
+            print(f"SINAD={shown}, f={meter.fundamental_hz():10.3f} Hz")
 
 
 if __name__ == "__main__":
