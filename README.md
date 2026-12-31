@@ -198,6 +198,8 @@ to check is in `docs/testing/<module>.md`.
 - **labjack_t7_registers** -- the LabJack T7's Modbus registers the driver
   uses, by name (families such as `AIN#_RANGE` included), their codec and
   the device's error codes
+- **lanes** -- calls made in parallel lanes, one at a time in each, which
+  Ctrl-C unwinds
 - **memory_dump** -- an instrument's memory dumped to a file a chunk at a
   time, for the dump verbs
 - **meter_correction** -- a power meter's readings uncorrected for a while,
