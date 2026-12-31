@@ -11,6 +11,21 @@ GPS antenna and nothing on the inputs.
   `errors()`.
 - `readings()` with no signal: `None` after 12.5 s at a 1 s gate.
 
+## Not tried
+
+- The verb `configure`, with nothing but 10 MHz, its own OUT or a signal
+  generator's, cabled to input A:
+  - `configure freq --frequency 10M --gate 1`, then `read --count 3`:
+    10 MHz, three readings in about 3 s.
+  - `configure per`, then `read`: 100 ns, still at a 1 s gate, by `status`.
+  - `configure freq --gate 100m`, then `read --count 10`: 10 readings in
+    about 1 s.
+  - `configure freq --gate 10`, then `read --timeout 2`: a failure once
+    the late reading has come, and a `read` after it in step.
+  - `configure freq --channel 2` with the signal on input B, then
+    `read --channel 2`.
+  - `errors` after each: nothing.
+
 ## Worth knowing
 
 - The serial resource has no device clear; open() logs that.

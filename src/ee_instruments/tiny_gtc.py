@@ -19,6 +19,10 @@ the unit saves them.
 
 Which input leads in a phase reading (`phas`, `tpha`) is not documented.
 
+`configure` selects a counter's function (`conf`, so the counter stops and
+its sample count is 1) and sets its gate time if given; `read` sets the
+sample count, restarts the counter and prints its readings, by what is set.
+
 The serial port has no device clear: open() logs that.  The unit sends
 `tinyGTC` once when its USB is set up, which open() drops as stale output.
 
@@ -368,13 +372,13 @@ def _status(gtc: TinyGtc, args: argparse.Namespace) -> None:
     print(f"outlier filter: {gtc.outlier_filter()}")
 
 
-def _read(gtc: TinyGtc, args: argparse.Namespace) -> None:
-    if args.function is not None:
-        gtc.configure(
-            args.channel, Function(args.function), frequency_hz=args.frequency
-        )
+def _configure(gtc: TinyGtc, args: argparse.Namespace) -> None:
+    gtc.configure(args.channel, Function(args.function), frequency_hz=args.frequency)
     if args.gate is not None:
         gtc.set_gate(args.channel, args.gate)
+
+
+def _read(gtc: TinyGtc, args: argparse.Namespace) -> None:
     gtc.set_sample_count(args.channel, args.count)
     for value in gtc.readings(args.channel, timeout_s=args.timeout):
         counter_cli.print_reading(value)
@@ -394,6 +398,24 @@ def main(argv: list[str] | None = None) -> int:
         "status", help="print each counter's settings, the lock and the filter"
     )
     verb.set_defaults(act=_status)
+    verb = verbs.add_parser(
+        "configure",
+        help="select a counter's function, which stops it and sets its sample"
+        " count to 1, and set its gate time; read restarts it",
+        epilog=SI_EPILOG,
+    )
+    verb.add_argument("function", choices=[f.value for f in Function])
+    counter_cli.add_channel(verb, COUNTERS)
+    verb.add_argument(
+        "--frequency",
+        type=si_number,
+        metavar="HZ",
+        help="the expected input frequency, or the NCO's for a phase",
+    )
+    verb.add_argument(
+        "--gate", type=si_number, metavar="S", help="gate time (default: as it is)"
+    )
+    verb.set_defaults(act=_configure)
     verb = counter_cli.add_read(
         verbs,
         summary="restart a counter, 1 (input A) or 2 (input B), and print its"
@@ -402,23 +424,8 @@ def main(argv: list[str] | None = None) -> int:
         f" {READ_MARGIN_S:g} s, which it waits for late ones, to drop them)",
         channels=COUNTERS,
     )
-    verb.add_argument(
-        "--function",
-        choices=[f.value for f in Function],
-        help="configure this first, which stops the counter and sets the count to 1",
-    )
-    verb.add_argument(
-        "--frequency",
-        type=si_number,
-        metavar="HZ",
-        help="with --function: the expected input frequency, or the NCO's for a phase",
-    )
-    verb.add_argument("--gate", type=si_number, metavar="S")
     verb.set_defaults(act=_read)
     args = parser.parse_args(arguments(argv))
-    if args.act is _read and args.frequency is not None and args.function is None:
-        # A frequency is an argument of the function's command alone.
-        parser.error("read: --frequency needs --function")
     resource = cli.resource(args.resource, args, section=CONFIG_SECTION)
     with TinyGtc.at(resource) as gtc:
         args.act(gtc, args)

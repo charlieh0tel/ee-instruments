@@ -28,6 +28,17 @@ VERB = "read"
 NO_READING = "none"
 
 
+def add_channel(verb: argparse.ArgumentParser, channels: Sequence[int]) -> None:
+    """`--channel`, one of `channels`, by default the first."""
+    verb.add_argument(
+        "--channel",
+        type=int,
+        choices=channels,
+        default=channels[0],
+        help=f"the channel (default {channels[0]})",
+    )
+
+
 def add_read(
     verbs: "argparse._SubParsersAction[argparse.ArgumentParser]",
     *,
@@ -40,13 +51,7 @@ def add_read(
     for the model's options and its action."""
     verb = verbs.add_parser(VERB, help=summary, epilog=SI_EPILOG)
     if len(channels) > 1:
-        verb.add_argument(
-            "--channel",
-            type=int,
-            choices=channels,
-            default=channels[0],
-            help=f"the channel (default {channels[0]})",
-        )
+        add_channel(verb, channels)
     verb.add_argument("--count", type=int, default=1, metavar="N")
     verb.add_argument("--timeout", type=si_number, metavar="S", help=timeout_help)
     return verb

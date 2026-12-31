@@ -610,12 +610,16 @@ command's own.
   then `uv run hp_53132a read --count 10`
 - **tiny_gtc** -- a tinyGTC in SCPI SERIAL mode (`--resource RESOURCE`, a
   serial port's, as `ASRL/dev/ttyACM0::INSTR`): `identify`, `status`, `errors`,
-  `read` above.  `read` sets the sample count, restarts a counter
-  (`--channel 1|2`, input A or B) and prints its next `--count` readings,
-  `none` for no reading; `--timeout` is for all of them, by default their
-  gates and 15 s, which `read` waits in any case for late ones, to drop
-  them; `--function`, `--frequency` and `--gate` configure it first:
-  `uv run tiny_gtc read --function freq --frequency 10M --gate 1 --count 10`
+  `configure FUNCTION` and `read` above, a counter by `--channel 1|2`,
+  input A or B.  `configure` stops the counter and sets its sample count
+  to 1; `--frequency HZ` is the expected input frequency, or the NCO's for
+  a phase, and `--gate S`, left out, stays as it is.  `read` sets the
+  sample count, restarts the counter and prints its next `--count`
+  readings, `none` for no reading; `--timeout` is for all of them, by
+  default their gates and 15 s, which `read` waits in any case for late
+  ones, to drop them:
+  `uv run tiny_gtc configure freq --frequency 10M --gate 1`, then
+  `uv run tiny_gtc read --count 10`
 
 ### Data acquisition
 

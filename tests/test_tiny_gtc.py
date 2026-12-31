@@ -236,27 +236,40 @@ def cli(monkeypatch: pytest.MonkeyPatch, resource: FakeResource, *argv: str) -> 
     return tiny_gtc.main(["--resource", RESOURCE, *argv])
 
 
-def test_read_with_a_function_sends_its_frequency(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def written(resource: FakeResource) -> list[str]:
+    """The settings sent, without the checks after them."""
+    return [w for w in resource.written if not w.endswith("?") and w != "*CLS"]
+
+
+def test_configure_sends_the_function_then_the_gate(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     resource = FakeResource(idn=IDN)
-    resource.answers.update(FOUND)
-    resource.answers["read1?"] = "1.0e7"
-    assert (
-        cli(monkeypatch, resource, "read", "--function", "freq", "--frequency", "10M")
-        == 0
-    )
-    assert "conf1:freq 10000000.0" in resource.written
-    assert capsys.readouterr().out == "10000000.0\n"
+    argv = ("configure", "freq", "--channel", "2", "--frequency", "10M")
+    assert cli(monkeypatch, resource, *argv, "--gate", "100m") == 0
+    assert written(resource) == ["conf2:freq 10000000.0", "inp2:gate 0.1"]
 
 
-def test_read_refuses_a_frequency_without_a_function(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_configure_leaves_the_gate_as_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    resource = FakeResource(idn=IDN)
+    assert cli(monkeypatch, resource, "configure", "tint") == 0
+    assert written(resource) == ["conf1:tint"]
+
+
+def test_configure_refuses_a_frequency_for_a_function_without_one(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    resource = FakeResource(idn=IDN)
+    with pytest.raises(ValueError, match="takes no frequency"):
+        cli(monkeypatch, resource, "configure", "per", "--frequency", "1k")
+    assert written(resource) == []
+
+
+@pytest.mark.parametrize("option", ["--function=freq", "--frequency=10M", "--gate=1"])
+def test_read_takes_no_setting(option: str, monkeypatch: pytest.MonkeyPatch) -> None:
     resource = FakeResource(idn=IDN)
     with pytest.raises(SystemExit):
-        cli(monkeypatch, resource, "read", "--frequency", "10M")
-    assert "read: --frequency needs --function" in capsys.readouterr().err
+        cli(monkeypatch, resource, "read", option)
     assert resource.written == []
 
 
