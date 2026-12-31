@@ -5,6 +5,27 @@ errors, the wait, and the settings every mode has under one header.
 (ee_instruments.siglent_ssa3000x).  Pages are the programming guide's,
 PG0703P_E02B, unless another document is named.
 
+# Errors and waiting
+
+`errors()` reads the standard event status register (`*ESR?`, p. 14), which
+clears it: the guide has no query for the error queue.  `set()` sends its
+commands and reads the errors, with no wait: the analyzer takes commands in
+order.
+
+What takes time, a sweep, a scan, a measurement, `reset()` and `preset()`, is
+followed by `*OPC`, which sets bit 0 of the register once it is done, and
+`*ESR?` is read every `POLL_S` until then.  The register is read once before
+the start, to drop a bit 0 left from before; the error bits met on the way
+are kept for `errors()`.  A wait not over in time raises TimeoutError, which
+says so if the trigger is not in free run (`:TRIGger:SOURce?`), after a
+device clear and `*CLS`, so that the `*OPC` still pending sets no bit in a
+later wait.
+
+**`*OPC?` is never sent.**  While a sweep waited for a trigger an SSA3021X
+Plus did not answer it, refused every VXI-11 link after and was silent on its
+socket, until a preset or a restart at the front panel; `*ESR?` it answered
+all along.
+
 # Modes
 
 The analyzer is in one mode at a time (`:INSTrument`, p. 24), and one header
@@ -17,7 +38,7 @@ one changed at the front panel while the driver is open is not noticed.
 
 `select_mode()` is the only call that changes the mode, and `mode` the only
 verb.  It sends nothing if the analyzer is in the mode already; otherwise
-it waits, then reads the mode back until it is the one asked for, as all
+it sends the mode and reads it back until it is the one asked for, as all
 after it depends on it.  What a change does to the settings of the mode
 left the guide does not say.
 
@@ -52,6 +73,7 @@ from ee_instruments.scpi import (
     in_unit,
     keyword,
     on_off,
+    same_keyword,
 )
 from ee_instruments.spectrum_analyzer import AmplitudeUnit
 from ee_instruments.units import check_range, si_number
@@ -62,10 +84,11 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 # What separates the points in the trace's answer.
 SEPARATOR = ","
-# How long wait() sleeps between two *OPC? that answered not yet.
+# How long a wait sleeps between two *ESR? without OPERATION_COMPLETE_BIT.
 POLL_S = 0.1
-# What *OPC? answers once the processing is complete.
-COMPLETE = 1
+# The bit *OPC sets in the standard event status register once what was sent
+# before it is done.
+OPERATION_COMPLETE_BIT = 0
 # The error bits of the standard event status register (IEEE 488.2; the
 # guide names them at *ESE, p. 14), each with what errors() calls it.
 EVENT_ERRORS = {
@@ -249,6 +272,9 @@ POWER_UNIT = Parameter(header=":UNIT:POWer", codec=keyword(PowerUnit))
 SWEEP_COUNT = Parameter(header=":SWEep:COUNt", codec=INT)
 CONTINUOUS = Parameter(header=":INITiate:CONTinuous", codec=BOOL)
 INITIATE = ":INITiate:IMMediate"
+# 4.4, p. 39: what starts a sweep, and the answer for free run.
+TRIGGER_SOURCE = ":TRIGger:SOURce?"
+FREE_RUN = "IMMediate"
 # 4.6, p. 44.
 TRACE_FORMAT_ASCII = ":FORMat ASCii"
 # The most points of a limit line (user manual, 2.2.6.2, p. 35).
@@ -260,7 +286,8 @@ OPTIONS = ":SYSTem:OPTions?"
 MODE = Parameter(header=":INSTrument", codec=keyword(AnalyzerMode))
 # 3.1, p. 14.
 EVENT_STATUS = "*ESR?"
-OPERATION_COMPLETE = "*OPC?"
+OPERATION_COMPLETE = "*OPC"
+RESET = "*RST"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -364,6 +391,10 @@ class SiglentAnalyzer(PresetInstrument):
     # The model field of the *IDN? answer; None until opened.
     model: str | None = None
 
+    # The error bits a wait read, and so cleared, which errors() has still
+    # to give.
+    _kept_errors: int = 0
+
     def open(self) -> Self:
         """As ScpiInstrument's, then the limits of the model `*IDN?` names;
         a model not in MODELS is logged and keeps the widest's.  Raises
@@ -442,10 +473,10 @@ class SiglentAnalyzer(PresetInstrument):
         gain_dB = self.PREAMPLIFIER_DB if preamplifier else 0.0
         return attenuation_dB + self.MAX_REFERENCE_OVER_ATTENUATION_DB - gain_dB
 
-    def errors(self) -> list[str]:
-        """The error bits set in the standard event status register, which
-        reading clears: the guide has no query for the error queue.
-        Raises ValueError for an answer that is no register."""
+    def _read_events(self) -> int:
+        """The standard event status register, which reading clears; its
+        error bits are kept for errors().  Raises ValueError for an answer
+        that is no register."""
         answer = self.query(EVENT_STATUS)
         try:
             register = INT.parse(answer)
@@ -453,48 +484,85 @@ class SiglentAnalyzer(PresetInstrument):
             raise ValueError(
                 f"{self.resource_name}: {EVENT_STATUS} answered {answer!r}"
             ) from error
+        self._kept_errors |= register
+        return register
+
+    def errors(self) -> list[str]:
+        """The error bits set in the standard event status register, and
+        those a wait met: the guide has no query for the error queue.
+        Raises ValueError for an answer that is no register."""
+        self._read_events()
+        register, self._kept_errors = self._kept_errors, 0
         return [
             f"{name} ({EVENT_STATUS} bit {bit})"
             for bit, name in EVENT_ERRORS.items()
             if register & 1 << bit
         ]
 
+    def set(self, *commands: str) -> None:
+        """Send each command; raises ScpiError if any was refused.  Not
+        waited for."""
+        for command in commands:
+            self.write(command)
+        self.check_errors("settings refused")
+
     def wait(self) -> None:
         """Until the commands sent so far have finished, TIMEOUT_S at
         most.  Raises TimeoutError."""
-        self._wait_within(self.TIMEOUT_S)
+        self._run(timeout_s=self.TIMEOUT_S)
 
-    def _wait_within(self, timeout_s: float) -> None:
-        """Ask *OPC? until it answers COMPLETE, POLL_S between, each
-        answer waited for until `timeout_s` from now.  Raises TimeoutError
-        for no answer by then or none that is COMPLETE, and ValueError for
-        an answer that is no number."""
+    def _run(self, *commands: str, timeout_s: float) -> None:
+        """Send commands that take time and wait until they are done, by
+        *OPC and the register's OPERATION_COMPLETE_BIT.  Raises TimeoutError
+        after `timeout_s`, or for no answer, the device then cleared."""
+        # Drops a bit left from before.
+        self._read_events()
+        for command in commands:
+            self.write(command)
+        self.write(OPERATION_COMPLETE)
+        try:
+            self._await_completion(timeout_s)
+        except TimeoutError:
+            self.settle()
+            self.clear_errors()
+            # Forgets the *OPC still pending.
+            self.clear_status()
+            raise
+
+    def _await_completion(self, timeout_s: float) -> None:
         deadline = time.monotonic() + timeout_s
-        while True:
-            # A timeout of 0 would be VISA's for no timeout at all.
-            remaining = max(deadline - time.monotonic(), POLL_S)
-            with self._timeout(remaining):
-                answer = self.query(OPERATION_COMPLETE)
-            try:
-                complete = INT.parse(answer) == COMPLETE
-            except ValueError as error:
-                raise ValueError(
-                    f"{self.resource_name}: {OPERATION_COMPLETE} answered {answer!r}"
-                ) from error
-            if complete:
-                return
+        while not self._read_events() & 1 << OPERATION_COMPLETE_BIT:
             if time.monotonic() + POLL_S >= deadline:
                 raise TimeoutError(
-                    f"{self.resource_name}: {OPERATION_COMPLETE} answered"
-                    f" {answer} for {timeout_s:g} s"
+                    f"{self.resource_name}: not done in {timeout_s:g} s"
+                    f"{self._waited_for()}"
                 )
             time.sleep(POLL_S)
+
+    def _waited_for(self) -> str:
+        """For a TimeoutError: that the trigger is not in free run, or
+        nothing."""
+        try:
+            source = self.query(TRIGGER_SOURCE)
+        except TimeoutError as error:
+            logger.warning("%s: %s: %s", self.resource_name, TRIGGER_SOURCE, error)
+            return ""
+        if same_keyword(FREE_RUN, source):
+            return ""
+        return (
+            f": the analyzer waits for a trigger, its source being {source}, not"
+            f" free run ({TRIGGER_SOURCE})"
+        )
+
+    def reset(self) -> None:
+        """`*RST`, the factory's settings (guide, p. 14), and wait for it."""
+        self._run(RESET, timeout_s=self.TIMEOUT_S)
+        self.check_errors("reset refused")
 
     def preset(self) -> None:
         """`:SYSTem:PRESet`, the settings of the preset type set at the front
         panel (guide, p. 19), and wait for it."""
-        self.write(SYSTEM_PRESET)
-        self.wait()
+        self._run(SYSTEM_PRESET, timeout_s=self.TIMEOUT_S)
         self.check_errors("preset refused")
 
     def _unit(self) -> AmplitudeUnit:
@@ -548,13 +616,7 @@ class SiglentAnalyzer(PresetInstrument):
         """Start a sweep or a measurement and wait for it.  After a
         TimeoutError the device is cleared.  Raises ScpiError if the event
         status register shows an error."""
-        self.write(INITIATE)
-        try:
-            self._wait_within(timeout_s)
-        except TimeoutError:
-            self.settle()
-            self.clear_errors()
-            raise
+        self._run(INITIATE, timeout_s=timeout_s)
         self.check_errors("sweep failed")
 
     def _limit_test_passed(self, *, test_on: bool, a_line_on: bool) -> bool:

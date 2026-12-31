@@ -17,6 +17,8 @@ from ee_instruments.siglent_ssa3000x import (
 from ee_instruments.siglent_ssa3000x_base import (
     EVENT_STATUS,
     OPERATION_COMPLETE,
+    OPERATION_COMPLETE_BIT,
+    TRIGGER_SOURCE,
 )
 
 RESOURCE = "TCPIP::analyzer::INSTR"
@@ -36,6 +38,7 @@ PRESET = {
     ":INSTrument?": "SA",
     # As the SSA3021X Plus answered.
     ":SYSTem:OPTions?": "Meas,EMI,TG,REFL,DM,AM,WDMA,,,,",
+    TRIGGER_SOURCE: "IMM",
     ":FREQuency:STARt?": "0",
     ":FREQuency:STOP?": "2100000000",
     ":DISPlay:WINDow:TRACe:Y:RLEVel?": "0.00",
@@ -87,7 +90,9 @@ def like_an_ssa(header: str, value: str) -> str:
 class FakeSSA(FakeResource):
     """An SSA3000X Plus: no error queue query; `*ESR?` answers the command
     error bit if a header in `refused` was sent since it was last read, and
-    clears it; `*OPC?` answers `completions` in turn, then 1.
+    clears it.  `*OPC` sets its bit 0, after `polls_until_done` readings
+    without it, and with the trigger not in free run never; `*OPC?`, which
+    hangs the analyzer then, fails the test.
 
     As an SSA3021X Plus did: the marker's X sent with the frequency the
     marker has sets the execution error bit, and is taken; with `snaps`,
@@ -105,11 +110,11 @@ class FakeSSA(FakeResource):
     def __init__(self, idn: str = IDN) -> None:
         super().__init__(idn=idn, echo=like_an_ssa)
         self.answers.update(PRESET)
-        # What *OPC? answers, in turn, before it answers 1.
-        self.completions: deque[str] = deque()
-        # The resource's timeout, ms, when each *OPC? was written.
-        self.complete_timeouts: list[float] = []
-        # Error bits set since *ESR? was last read.
+        # The *ESR? answered without bit 0 after each *OPC.
+        self.polls_until_done = 0
+        # Those still to come; None with no *OPC pending.
+        self.polls_left: int | None = None
+        # Bits set since *ESR? was last read.
         self.register = 0
         self.snaps = False
         # The noise marker's reading after each sweep with it on.
@@ -148,6 +153,11 @@ class FakeSSA(FakeResource):
             self.answers[":CALCulate:MARKer1:Y?"] = self.noise_readings.popleft()
         if message in (LIMIT_TEST_START, LIMIT_TEST_STOP):
             self.answers[LIMIT_TEST_STATE] = str(int(message == LIMIT_TEST_START))
+        if message == OPERATION_COMPLETE:
+            self.polls_left = self.polls_until_done
+        elif message == "*CLS":
+            self.polls_left = None
+            self.register = 0
         super()._write(message)
         if header in (":POWer:GAIN", ":POWer:ATTenuation"):
             self._fit()
@@ -174,14 +184,17 @@ class FakeSSA(FakeResource):
 
     def _answer(self, query: str) -> str:
         assert query != "SYST:ERR?", "not in the programming guide"
+        assert query != "*OPC?", "hangs the analyzer waiting for a trigger"
         if query == EVENT_STATUS:
+            if self.polls_left == 0 and self.answers[TRIGGER_SOURCE] == "IMM":
+                self.register |= 1 << OPERATION_COMPLETE_BIT
+                self.polls_left = None
+            elif self.polls_left:
+                self.polls_left -= 1
             register = self.register | (COMMAND_ERROR if self.errors else 0)
             self.register = 0
             self.errors.clear()
             return str(register)
-        if query == OPERATION_COMPLETE:
-            self.complete_timeouts.append(self.timeout)
-            return self.completions.popleft() if self.completions else "1"
         return super()._answer(query)
 
 
@@ -360,5 +373,4 @@ def analyzer(idn: str = IDN) -> tuple[SiglentSSA3000X, FakeSSA]:
     resource = FakeSSA(idn)
     opened = SiglentSSA3000X(FakeManager(resource), RESOURCE).open()
     resource.written.clear()
-    resource.complete_timeouts.clear()
     return opened, resource

@@ -65,9 +65,16 @@ the input.
 
 ## Worth knowing
 
-- `*OPC?` answered 1 after every setting and after
-  `:INITiate:IMMediate`, where it held its answer until the sweep was
-  done; it never answered 0.
+- `*OPC?` holds its answer until the sweep is done, and never answers while
+  a sweep waits for a trigger: with the trigger not in free run, or with
+  continuous sweep off and no sweep since power up.  The analyzer then
+  refused every VXI-11 link (error 3) and was silent on its socket, until a
+  preset or a restart at the front panel; twice.  The driver never sends it;
+  do not send it with the `query` verb.
+- `*OPC`, the command, then `*ESR?` until bit 0: the bit was set when the
+  sweep or the scan was done, at once after settings alone, and never while
+  the sweep could not trigger; queries were answered all along.  A sweep of
+  751 points over 10 MHz took 0.11 s.  The driver waits so.
 - `:SWEep:TIME?` answered `2.953800000E-02` after a preset and the sweep
   above.  After a front-panel setup of 24 to 27 kHz with trace 1 in view
   mode, `status` printed "sweep time: 0 s (auto)".
@@ -201,8 +208,7 @@ For the EMI measurement mode:
 
 - Whether `:INITiate:IMMediate` starts a scan, or the meters: the guide has
   a scan start by the Start key alone (p. 172).
-- That `*OPC?` holds its answer until the scan is done, and how long a scan
-  takes, the detectors one after the other or together.
+- How long a scan takes, the detectors one after the other or together.
 - That a trace's points are evenly spaced, on a logarithmic axis too, and
   are in the unit `:UNIT:POWer?` answers.
 - That a limit's points are taken with their units.
@@ -251,7 +257,8 @@ odds with the data sheet (DS0703P_E04H) or the user manual
 
 - Opening: whether the device clear changes any setting, and what
   `*ESR?` answers after the flush's read with nothing to say.
-- `*OPC?` in continuous sweep, where `set_sweep()` asks it.
+- What bit 0 of `*ESR?` does after `*RST` and `:SYSTem:PRESet`, and how long
+  each takes: 10 s are allowed.
 - What `:SWEep:TIME?` answers in a narrow span (the FFT sweep mode),
   where `status` printed 0 s.
 - The tracking generator: its level below -20 dBm and above 0, and what
@@ -282,4 +289,4 @@ odds with the data sheet (DS0703P_E04H) or the user manual
 - The keyword `:DETector:TRACe1?` answers for the normal detector,
   `NORMAL` or `NORM`.
 - `*RST`: what it sets, continuous sweep among it, and how long it takes.
-- `:SWEep:COUNt` in a single sweep: that `*OPC?` waits for all of them.
+- `:SWEep:COUNt` in a single sweep: that `*OPC` waits for all of them.

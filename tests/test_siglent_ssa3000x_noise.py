@@ -125,7 +125,7 @@ def test_measure_danl_writes_the_noise_and_resets_after(
         )
         assert point.bounded == ((False,) * 5,)
         assert point.residual == ((False,) * 5,)
-    assert "*RST" in resource.written[-3:]
+    assert resource.written[-4:-2] == ["*RST", "*OPC"]
     assert "specified -134.77" in capsys.readouterr().out
 
 
@@ -209,9 +209,17 @@ def test_an_fft_sweeps_time_of_0_s_is_measured_and_its_floor_too(
     resource = FakeNoiseSSA(sideband, carrier=(CARRIER_HZ, CARRIER_DBM))
     resource.answers[":SWEep:TIME?"] = "0"
     options = ["--carrier", "100M", "--min-offset", "10k", "--max-offset", "100k"]
+    waits: list[float] = []
+    initiate = siglent_ssa3000x.SiglentSSA3000X._initiate
+
+    def waited(self: siglent_ssa3000x.SiglentSSA3000X, *, timeout_s: float) -> None:
+        waits.append(timeout_s)
+        initiate(self, timeout_s=timeout_s)
+
+    monkeypatch.setattr(siglent_ssa3000x.SiglentSSA3000X, "_initiate", waited)
     cli(monkeypatch, resource, "measure-phase-noise", str(run), *options)
     # 90 kHz through 1 kHz and 100 Hz: 2.25 s, and 10 s.
-    assert max(resource.complete_timeouts) == pytest.approx(12_250, abs=100)
+    assert max(waits) == pytest.approx(12.25, abs=0.1)
     terminated = FakeNoiseSSA(lambda frequency_hz: -130.0)
     cli(monkeypatch, terminated, "measure-floor", str(run), str(floor))
     assert floor.exists()

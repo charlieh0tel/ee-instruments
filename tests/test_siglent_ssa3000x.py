@@ -40,13 +40,14 @@ from ee_instruments.spectrum_analyzer import (
     SweepState,
     TrackingGeneratorState,
 )
-from ee_instruments.units import MS_PER_S
 
 # The commands' instruments are at the example settings' resources.
 pytestmark = pytest.mark.usefixtures("site_settings")
 
 # What set() sends after its commands.
-CHECKED = ["*OPC?", "*ESR?"]
+CHECKED = ["*ESR?"]
+# What waiting for one sweep sends.
+SWEPT = ["*ESR?", ":INITiate:IMMediate", "*OPC", "*ESR?", "*ESR?"]
 # What puts marker 1 on trace 1 as a normal marker reading frequency.
 MARKER_SETUP = [
     ":CALCulate:MARKer1:STATe ON",
@@ -313,7 +314,7 @@ def test_a_sweep_outside_the_models_limits_raises_before_sending(
 def test_a_sweep_at_the_models_limits_is_taken(changes: dict[str, Any]) -> None:
     spectrum, resource = analyzer()
     spectrum.set_sweep(Sweep(**{**SWEEP, **changes}))
-    assert resource.written[-2:] == CHECKED
+    assert resource.written[-1:] == CHECKED
 
 
 @pytest.mark.parametrize(
@@ -442,7 +443,7 @@ def test_sweep_reads_what_the_analyzer_has() -> None:
         video_bandwidth_hz=1e6,
         sweep_time_s=0.312416,
     )
-    assert "*OPC?" not in resource.written
+    assert "*OPC" not in resource.written
 
 
 @pytest.mark.parametrize(
@@ -540,12 +541,22 @@ def test_a_preamplifier_refused_raises() -> None:
 def test_reset_and_preset_are_waited_for() -> None:
     spectrum, resource = analyzer()
     spectrum.reset()
-    assert resource.written == ["*RST", "*OPC?"]
+    assert resource.written == ["*ESR?", "*RST", "*OPC", "*ESR?", "*ESR?"]
+    resource.written.clear()
     spectrum.preset()
-    assert resource.written[2:4] == ["SYST:PRES", "*OPC?"]
+    assert resource.written == ["*ESR?", "SYST:PRES", "*OPC", "*ESR?", "*ESR?"]
 
 
-def test_take_sweep_is_a_single_sweep_waited_for_its_time_and_a_margin() -> None:
+def test_a_reset_refused_raises() -> None:
+    spectrum, resource = analyzer()
+    resource.refused.add("*RST")
+    with pytest.raises(ScpiError, match="reset refused"):
+        spectrum.reset()
+
+
+def test_take_sweep_is_a_single_sweep_waited_for_its_time_and_a_margin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     spectrum, resource = analyzer()
     resource.answers.update({":SWEep:TIME?": "2.0", ":SWEep:COUNt?": "3"})
     spectrum.take_sweep()
@@ -553,66 +564,75 @@ def test_take_sweep_is_a_single_sweep_waited_for_its_time_and_a_margin() -> None
         ":SWEep:TIME?",
         ":SWEep:COUNt?",
         ":INITiate:CONTinuous OFF",
-        ":INITiate:IMMediate",
-        *CHECKED,
+        *SWEPT,
     ]
-    (timeout,) = resource.complete_timeouts
-    assert timeout == pytest.approx((2.0 * 3 + spectrum.TIMEOUT_S) * MS_PER_S, rel=1e-3)
-    assert resource.timeout == spectrum.TIMEOUT_S * MS_PER_S
+    Clock(monkeypatch)
+    resource.polls_until_done = 1000
+    with pytest.raises(TimeoutError, match=r"not done in 16 s$"):
+        spectrum.take_sweep()
 
 
-def test_take_sweep_waits_as_long_as_it_is_told() -> None:
-    spectrum, resource = analyzer()
-    spectrum.take_sweep(timeout_s=0.5)
-    assert ":SWEep:TIME?" not in resource.written
-    (timeout,) = resource.complete_timeouts
-    assert timeout == pytest.approx(0.5 * MS_PER_S, rel=1e-2)
-
-
-def test_take_sweep_asks_again_while_the_sweep_is_not_complete(
+def test_take_sweep_reads_the_register_until_the_sweep_is_done(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     spectrum, resource = analyzer()
     clock = Clock(monkeypatch)
-    resource.completions.extend(["0", "0"])
+    resource.polls_until_done = 2
     spectrum.take_sweep(timeout_s=5.0)
-    assert resource.written.count("*OPC?") == 3
+    assert ":SWEep:TIME?" not in resource.written
     assert clock.slept == [POLL_S, POLL_S]
-    # Each answer is waited for until the deadline, not from its asking.
-    assert resource.complete_timeouts == pytest.approx(
-        [5000.0, 4900.0, 4800.0], rel=1e-6
-    )
 
 
-def test_a_sweep_never_complete_raises_and_clears_the_device(
+def test_a_completion_left_from_before_does_not_end_a_sweep(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     spectrum, resource = analyzer()
     clock = Clock(monkeypatch)
-    resource.completions.extend(["0"] * 100)
+    resource.register = 1
+    resource.polls_until_done = 1
+    spectrum.take_sweep(timeout_s=5.0)
+    assert clock.slept == [POLL_S]
+
+
+def test_an_error_met_while_waiting_is_raised_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spectrum, resource = analyzer()
+    Clock(monkeypatch)
+    resource.polls_until_done = 2
+    resource.refused.add(":INITiate:IMMediate")
+    with pytest.raises(ScpiError, match=r"sweep failed: command error"):
+        spectrum.take_sweep(timeout_s=5.0)
+    assert spectrum.errors() == []
+
+
+def test_a_sweep_never_done_raises_and_clears_the_device(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spectrum, resource = analyzer()
+    clock = Clock(monkeypatch)
+    resource.polls_until_done = 100
     clears = resource.clears
-    with pytest.raises(TimeoutError, match=r"\*OPC\? answered 0 for 1 s"):
+    with pytest.raises(TimeoutError, match=r"not done in 1 s$"):
         spectrum.take_sweep(timeout_s=1.0)
     assert clock.now <= 1.0
     assert resource.clears == clears + 1
-    assert resource.written[-1] == "*ESR?"
+    # The *OPC pending is forgotten.
+    assert resource.written[-1] == "*CLS"
+    assert resource.polls_left is None
 
 
-def test_a_sweep_not_answered_in_time_raises_and_clears_the_device() -> None:
+def test_a_sweep_waiting_for_a_trigger_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     spectrum, resource = analyzer()
-    resource.silent.add("*OPC?")
-    clears = resource.clears
-    with pytest.raises(TimeoutError, match=r"\*OPC\?"):
-        spectrum.take_sweep(timeout_s=0.5)
-    assert resource.clears == clears + 1
-    assert resource.timeout == spectrum.TIMEOUT_S * MS_PER_S
-
-
-def test_a_completion_that_is_no_number_raises() -> None:
-    spectrum, resource = analyzer()
-    resource.completions.append("done")
-    with pytest.raises(ValueError, match=r"\*OPC\? answered 'done'"):
-        spectrum.take_sweep(timeout_s=0.5)
+    Clock(monkeypatch)
+    resource.answers[":TRIGger:SOURce?"] = "EXT"
+    with pytest.raises(TimeoutError, match="waits for a trigger, its source being EXT"):
+        spectrum.take_sweep(timeout_s=1.0)
+    resource.silent.add(":TRIGger:SOURce?")
+    with pytest.raises(TimeoutError, match=r"not done in 1 s$"):
+        spectrum.take_sweep(timeout_s=1.0)
 
 
 def test_a_sweep_that_shows_an_error_raises() -> None:
@@ -622,19 +642,16 @@ def test_a_sweep_that_shows_an_error_raises() -> None:
         spectrum.take_sweep(timeout_s=0.5)
 
 
-def test_a_setting_waits_until_complete_within_the_drivers_timeout(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_setting_is_not_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
     spectrum, resource = analyzer()
     clock = Clock(monkeypatch)
-    resource.completions.append("0")
+    resource.answers[":TRIGger:SOURce?"] = "VID"
     spectrum.set_sweep(Sweep(**SWEEP))
-    assert resource.written[-3:] == ["*OPC?", "*OPC?", "*ESR?"]
-    assert clock.slept == [POLL_S]
-    resource.completions.extend(["0"] * 1000)
-    with pytest.raises(TimeoutError):
+    assert "*OPC" not in resource.written
+    assert clock.slept == []
+    with pytest.raises(TimeoutError, match="VID"):
         spectrum.wait()
-    assert clock.now <= POLL_S + spectrum.TIMEOUT_S
+    assert clock.now <= spectrum.TIMEOUT_S
 
 
 def test_peak_searches_for_the_maximum_then_reads_the_marker() -> None:
@@ -728,8 +745,7 @@ def test_read_noise_marker_sweeps_with_it_on_and_restores_the_detector() -> None
         ":SWEep:TIME?",
         ":SWEep:COUNt?",
         ":INITiate:CONTinuous OFF",
-        ":INITiate:IMMediate",
-        *CHECKED,
+        *SWEPT,
         *MARKER_READ,
         ":CALCulate:MARKer1:FUNCtion OFF",
         ":DETector:TRACe1 SAMPle",
@@ -762,7 +778,7 @@ def test_the_noise_marker_is_turned_off_and_the_detector_restored_whatever_fails
     resource.refused.add(refused)
     with pytest.raises(ScpiError):
         spectrum.read_noise_marker(frequency_hz=150e6)
-    assert resource.written[-4:] == [
+    assert resource.written[-3:] == [
         ":CALCulate:MARKer1:FUNCtion OFF",
         ":DETector:TRACe1 POSitive",
         *CHECKED,
@@ -774,7 +790,7 @@ def test_the_noise_marker_is_turned_off_though_its_reading_fails() -> None:
     resource.answers[":CALCulate:MARKer1:Y?"] = "----"
     with pytest.raises(ValueError):
         spectrum.read_noise_marker(frequency_hz=150e6)
-    assert resource.written[-4:] == [
+    assert resource.written[-3:] == [
         ":CALCulate:MARKer1:FUNCtion OFF",
         ":DETector:TRACe1 POSitive",
         *CHECKED,
@@ -804,7 +820,7 @@ def test_an_average_failing_midway_leaves_the_marker_off_and_the_detector() -> N
     with pytest.raises(ValueError):
         noise_marker.average(spectrum, frequency_hz=150e6, count=3)
     assert resource.written.count(":INITiate:IMMediate") == 2
-    assert resource.written[-4:] == [
+    assert resource.written[-3:] == [
         ":CALCulate:MARKer1:FUNCtion OFF",
         ":DETector:TRACe1 POSitive",
         *CHECKED,
@@ -829,7 +845,7 @@ def test_trace_is_read_as_ascii_in_the_amplitude_unit_with_its_frequencies() -> 
     )
     resource.answers[TRACE_DATA] = ",".join(str(-i / 10) for i in range(TRACE_POINTS))
     trace = spectrum.trace()
-    assert resource.written[:4] == [":FORMat ASCii", *CHECKED, ":TRACe:DATA? 1"]
+    assert resource.written[:3] == [":FORMat ASCii", *CHECKED, ":TRACe:DATA? 1"]
     assert trace.amplitudes[:3] == (0.0, -0.1, -0.2)
     assert len(trace.amplitudes) == TRACE_POINTS
     assert trace.frequencies_hz[:2] == (1e6, 1.1e6)
@@ -1292,7 +1308,7 @@ def test_cli_preamp_turns_the_preamplifier_on_or_off(
     monkeypatch: pytest.MonkeyPatch, state: str, sent: str
 ) -> None:
     written = cli(monkeypatch, "preamp", state).written
-    assert written[-3:] == [f":POWer:GAIN {sent}", *CHECKED]
+    assert written[-2:] == [f":POWer:GAIN {sent}", *CHECKED]
 
 
 def test_cli_preamp_needs_on_or_off(
@@ -1305,7 +1321,7 @@ def test_cli_preamp_needs_on_or_off(
 
 
 def test_cli_reset(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert cli(monkeypatch, "reset").written[-2:] == ["*RST", "*OPC?"]
+    assert "*RST" in cli(monkeypatch, "reset").written
 
 
 def test_cli_preset(monkeypatch: pytest.MonkeyPatch) -> None:
