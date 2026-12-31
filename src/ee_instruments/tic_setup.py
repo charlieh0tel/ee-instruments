@@ -44,10 +44,12 @@ with it off is set again and, if external, checked).
 --levels gives the levels instead, for lines the scope does not see.
 
 --channel C measures and sets counter channel C alone: its settings only, no
-abort or reset, so the other channel and a running measurement stay as they
-are; it prints that channel as read back, warns likewise, and takes no
-readings.  It sets no timebase: --reference or --readings with it is
-refused.
+abort or reset, so the other channel stays as it is.  A running measurement
+does not: opening the counter sends a device clear, which aborts it on a
+53230A (53220A-53230A programmer's reference, p. 15) and ends a query
+waiting for one on a 53132A (53131-90044, p. 4-31).  It prints that channel
+as read back, warns likewise, and takes no readings.  It sets no timebase:
+--reference or --readings with it is refused.
 """
 
 import argparse
@@ -346,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
         "--channel",
         type=int,
         choices=CHANNELS,
-        help="set this counter channel alone: no abort, reset or readings",
+        help="set this counter channel alone: no reset or readings",
     )
     p.add_argument(
         "--readings",
