@@ -106,9 +106,6 @@ hardware)
 - hp_8753a: a noise-floor verb: both ports loaded, A and B in dBm for each IF
   bandwidth, the source on and at minimum.
 - labjack_t7: the stream rate check with settling set.
-- hp_8560e: `peak_tracking()` returns normally where the analyzer refuses
-  `SRCTKPK`, which lists no error (docs/testing/hp_8560e.md, "Not tried").
-  Check the span, the traces and the sweep before it is sent.
 - PyPI: not published.  First: the scripts' names, versions from tags, a
   wheel of src/ only.
 - measure_power: warn of a reading at 10 dB or less above the sensor's
@@ -228,6 +225,8 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
 - keysight_mso: `wgen_arb()`'s level order, and the waveform generator's
   range of levels.
 - hp_8560e: `AT AUTO;` then `RL`, from a manual attenuation.
+- hp_8560e: `SRCTKPK` in zero span at 30 ms and at 31 ms: that the
+  analyzer refuses the first only, as `tracking-peak` does.
 - hp_8560e: of the tracking generator and normalization, the list
   under "Not tried" in docs/testing/hp_8560e.md.  First: whether
   `SRCPSWP` with a range turns the power sweep on, how long `SRCTKPK`

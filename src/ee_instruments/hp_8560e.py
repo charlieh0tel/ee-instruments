@@ -170,7 +170,10 @@ read: the 8560E tried on does not answer `SRCALC?`, and a query not
 answered ends in a device clear, which presets.  `peak_tracking()` is
 `SRCTKPK`, which sets the coarse and fine tracking adjusts (`SRCCRSTK`,
 `SRCFINTK`) for the highest response and is not needed at 300 kHz of
-resolution bandwidth or more; the manual wants a thru connected first.  It
+resolution bandwidth or more; the manual wants a thru connected first.
+It is not sent where the stop frequency or the sweep time read would have
+it refused, which lists no error; that a trace is in clear-write, which it
+needs too, has no query.  It
 is waited for `TRACKING_PEAK_TIMEOUT_S`, a time the manual does not give;
 the 8560E tried on was done within it.
 `SRCPSTP`, the step of the front panel's keys, has no method.
@@ -623,6 +626,8 @@ class Restored:
 WHOLE = _in_unit("", _format_whole)
 # Option 002, the tracking generator, as ID? lists it.
 TRACKING_GENERATOR = "002"
+# The option with sweeps of 30 ms or less digitized.
+FAST_SWEEPS = "007"
 # What restore_state() sets: the reference level calibration (-33 to 33
 # with firmware of 920528 or before), the tracking generator's coarse and
 # fine tracking adjusts, the external mixer's conversion loss.  RLCAL is set
@@ -680,6 +685,11 @@ TRACKING_PEAK = "SRCTKPK;"
 # How long the tracking peak routine is waited for.  The manual gives no
 # time for it; the 8560E tried on was done within this.
 TRACKING_PEAK_TIMEOUT_S = 60.0
+# The routine is refused, with no error listed, at a sweep time this or less
+# and a resolution bandwidth above this, without Option 007 (firmware 971024,
+# not tried).
+TRACKING_PEAK_FAST_SWEEP_S = 30e-3
+TRACKING_PEAK_FAST_SWEEP_BANDWIDTH_HZ = 100.0
 # Normalization (pp. 545 to 551 and 624): the thru stored in trace B, the
 # routine on or off (NORMLIZE? answers 1 or 0), and where the normalized
 # trace's reference is, in dB and in divisions from the bottom.
@@ -1569,14 +1579,39 @@ class HP8560E(MessageInstrument, SpectrumAnalyzer):
         """Run the tracking peak routine (`SRCTKPK`), which sets the
         coarse and fine tracking adjusts for the highest response, and
         wait for it, TRACKING_PEAK_TIMEOUT_S at most: with the output on
-        and a thru connected.  Raises NoTrackingGenerator without Option
-        002; TimeoutError as `_send_slowly()` does; InstrumentError if the
-        analyzer lists an error."""
+        and a thru connected.  The analyzer refuses it with no error listed,
+        so what can be read is checked first: raises ValueError for a stop
+        frequency above 2.9 GHz or a fast sweep (`_check_peak_tracking()`).
+        It also does nothing with neither trace in clear-write, which has no
+        query.  Raises NoTrackingGenerator without Option 002; TimeoutError
+        as `_send_slowly()` does; InstrumentError if the analyzer lists an
+        error."""
         self.require_tracking_generator()
+        self._check_peak_tracking()
         self._send_slowly(
             TRACKING_PEAK, timeout_s=TRACKING_PEAK_TIMEOUT_S, what="SRCTKPK"
         )
         self.check_errors("SRCTKPK refused")
+
+    def _check_peak_tracking(self) -> None:
+        """Raises ValueError where the analyzer would refuse `SRCTKPK`."""
+        highest_hz = self.FREQUENCY_RANGE_HZ[1]
+        stop_hz = self.get(STOP_HZ)
+        if stop_hz > highest_hz:
+            raise ValueError(
+                f"tracking peak: stop frequency {stop_hz:g} Hz above {highest_hz:g}"
+            )
+        sweep_time_s = self.get(SWEEP_TIME_S)
+        if (
+            sweep_time_s <= TRACKING_PEAK_FAST_SWEEP_S
+            and self.get(RESOLUTION_BANDWIDTH_HZ)
+            > TRACKING_PEAK_FAST_SWEEP_BANDWIDTH_HZ
+            and FAST_SWEEPS not in self.options()
+        ):
+            raise ValueError(
+                f"tracking peak: sweep time {sweep_time_s:g} s, not above"
+                f" {TRACKING_PEAK_FAST_SWEEP_S:g}"
+            )
 
     def _store_thru(self) -> None:
         """`STORETHRU`: into trace B and the analyzer's nonvolatile memory,

@@ -886,8 +886,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     `status` prints its level, the offset added, not whether it is
     on, which has no query, then its offset, the power sweep's range and
     the normalization; a preset turns the output off.  `tracking-peak`
-    runs the tracking peak routine, with the output on and a thru
-    connected; `power-sweep on|off [--range DB]`
+    runs the tracking peak routine, with the output on, a thru
+    connected and trace A or B in clear-write, which it cannot check; it is
+    refused above 2.9 GHz and in a sweep of 30 ms or less; `power-sweep on|off [--range DB]`
     sweeps the level up from the one set, by 0 to 12.75 dB; `leveling
     internal|external` levels it from the ALC input instead, which with
     nothing there leaves the output unleveled, above the level set.
