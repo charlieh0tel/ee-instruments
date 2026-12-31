@@ -30,4 +30,4 @@ firmware 5.48 keeps those correction constants elsewhere is not known.
 
 Restore: not tried, and none is offered by `hp_8753d`.  From the front
 panel, the EEPROM Backup Disk Procedure of the Service Guide, 08753-90406,
-has its own disk.
+has its own disk: 8753D_SN3410A08494_20261230_floppy_N08494.txt.
