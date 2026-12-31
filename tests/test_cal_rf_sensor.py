@@ -12,7 +12,7 @@ import pytest
 import pyvisa
 from fake_hp_436a import FakeMeter
 from fake_hp_e4418b import FakeE4418B
-from fake_scpi import FakeManager
+from fake_scpi import FakeManager, FakeResource, like_a_function_generator
 from fake_signal_generator import FakeGenerator
 
 from ee_instruments import cal_rf_sensor, csv_comments, hp_436a
@@ -33,6 +33,10 @@ from ee_instruments.cal_rf_sensor import (
     _run_record,
 )
 from ee_instruments.config import Config
+from ee_instruments.function_generator_source import (
+    HP33120ASource,
+    Keysight33500BSource,
+)
 from ee_instruments.hp_436a import (
     HP436A,
     Code,
@@ -40,6 +44,8 @@ from ee_instruments.hp_436a import (
     ModeOutput,
     Status,
 )
+from ee_instruments.hp_33120a import HP33120A
+from ee_instruments.keysight_33500b import Keysight33500B
 from ee_instruments.power_meter import NoReading
 from ee_instruments.rf_sensor import CalPoint, SensorInfo, load_sensor, toml_text
 from ee_instruments.rs_smb100a import RhodeSchwarzSMB100A
@@ -321,6 +327,69 @@ def test_the_smb100a_makes_10_dBm_where_it_is_specified_for_it() -> None:
     assert len(steps[3]) == 7
 
 
+@pytest.mark.parametrize(
+    ("source", "levels"),
+    [
+        (
+            HP33120ASource(HP33120A(FakeManager(FakeResource()), "")),
+            [-20.0, -10.0, 0.0, 10.0],
+        ),
+        (
+            Keysight33500BSource(Keysight33500B(FakeManager(FakeResource()), "")),
+            [-30.0, -20.0, -10.0, 0.0, 10.0],
+        ),
+    ],
+)
+def test_the_function_generators_make_the_8482as_points_to_10_mhz(
+    source: HP33120ASource | Keysight33500BSource, levels: list[float]
+) -> None:
+    sensor = load_sensor(SENSORS / "8482A_SN2652A12432.toml")
+    # Never opened: a plan sends nothing.
+    steps = _plan(_asked(sensor, [-30.0, *sensor.levels_dBm], None), source)
+    assert steps == [step(level, [0.1e6, 0.3e6, 1e6, 3e6, 10e6]) for level in levels]
+    # The sensor's lowest is above the generators'.
+    with pytest.raises(ValueError, match="outside the label's 0.1 to 4200 MHz"):
+        _asked(sensor, None, [99e3])
+
+
+def test_a_function_generator_makes_none_of_an_8484as_points() -> None:
+    sensor = load_sensor(SENSORS / "8484A_SN2237A11252.toml")
+    source = HP33120ASource(HP33120A(FakeManager(FakeResource()), ""))
+    with pytest.raises(ValueError, match="nothing to measure"):
+        _plan(_asked(sensor, None, None), source)
+
+
+def test_a_33120a_is_held_off_after_a_run_is_interrupted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site_settings: Config
+) -> None:
+    resource = FakeResource(echo=like_a_function_generator)
+    source = HP33120ASource(HP33120A(FakeManager(resource), "GPIB0::10::INSTR"))
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: object())
+    monkeypatch.setattr(cal_rf_sensor, "cw_source", lambda name, settings: source)
+    monkeypatch.setattr(hp_436a, "HP436A", RunMeter)
+
+    def interrupted(meter: RunMeter) -> float:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(RunMeter, "read_with_settling_dBm", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        cal_rf_sensor.run(
+            a_sensor(cal_points=[CalPoint(10e6, 100.0, 0.01)]),
+            "sensor",
+            "hp33120a",
+            "",
+            tmp_path,
+            read_reference=False,
+            settings=site_settings,
+        )
+    applied = [w for w in resource.written if w.startswith(("APPL", "BM:STAT"))]
+    held = ["APPL:SINusoid 1000.0,0.05,0.0", "BM:STAT ON"]
+    # Preset, off, the zero, the point, off.
+    assert applied == [*held * 3, "APPL:SINusoid 10000000.0,-20.0,0.0", *held]
+    assert resource.closed
+
+
 class Watched(LowTopGenerator):
     """Raises if what it is set to is ever above what it is specified for."""
 
@@ -381,7 +450,7 @@ def test_a_generator_whose_reset_fails_has_its_output_turned_off(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site_settings: Config
 ) -> None:
     generator = NoReset()
-    monkeypatch.setattr(cal_rf_sensor, "generator", lambda name, settings: generator)
+    monkeypatch.setattr(cal_rf_sensor, "cw_source", lambda name, settings: generator)
     with pytest.raises(TimeoutError):
         cal_rf_sensor.run(
             a_sensor(), "sensor", "rssmb100a", "", tmp_path, settings=site_settings
@@ -436,7 +505,7 @@ def test_a_run_that_fails_keeps_its_settings_and_the_readings_taken(
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
     monkeypatch.setattr("builtins.input", lambda prompt: "")
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: object())
-    monkeypatch.setattr(cal_rf_sensor, "generator", lambda name, settings: generator)
+    monkeypatch.setattr(cal_rf_sensor, "cw_source", lambda name, settings: generator)
     monkeypatch.setattr(hp_436a, "HP436A", RunMeter)
     # POWER REF, two points, then the meter stops answering.
     RunMeter.readings = [0.01, -20.0, -20.2, NoReading("meter")]
@@ -478,7 +547,7 @@ def test_a_run_of_the_same_second_is_not_written_over_and_nothing_is_opened(
         def now(cls, tz: datetime.tzinfo | None = None) -> Self:
             return cls(2026, 12, 14, 23, 59, 59, tzinfo=datetime.UTC)
 
-    monkeypatch.setattr(cal_rf_sensor, "generator", generator)
+    monkeypatch.setattr(cal_rf_sensor, "cw_source", generator)
     monkeypatch.setattr(datetime, "datetime", Then)
     sensor = a_sensor()
     started = f"{Then.now().astimezone():%Y%m%dT%H%M%S}"
@@ -515,7 +584,7 @@ def test_a_run_records_the_levels_it_sets_not_those_left_out(
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
     monkeypatch.setattr("builtins.input", lambda prompt: "")
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: object())
-    monkeypatch.setattr(cal_rf_sensor, "generator", lambda name, settings: generator)
+    monkeypatch.setattr(cal_rf_sensor, "cw_source", lambda name, settings: generator)
     monkeypatch.setattr(hp_436a, "HP436A", RunMeter)
     # POWER REF, then two points at the one level the generator makes.
     RunMeter.readings = [0.01, -20.0, -20.2]
@@ -582,7 +651,7 @@ def test_a_run_on_an_e4418b_switches_power_ref_itself_and_names_the_meter(
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
     monkeypatch.setattr("builtins.input", prompted)
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda backend: manager)
-    monkeypatch.setattr(cal_rf_sensor, "generator", lambda name, settings: generator)
+    monkeypatch.setattr(cal_rf_sensor, "cw_source", lambda name, settings: generator)
     cal_rf_sensor.run(
         a_sensor(levels_dBm=[-20.0]),
         "8482A_SN1",
@@ -632,7 +701,7 @@ def test_a_run_without_the_reference_asks_nothing_and_says_so(
     monkeypatch.setattr("builtins.input", prompted)
     monkeypatch.setattr(pyvisa, "ResourceManager", lambda b: FakeManager(resource))
     monkeypatch.setattr(
-        cal_rf_sensor, "generator", lambda name, settings: FakeGenerator()
+        cal_rf_sensor, "cw_source", lambda name, settings: FakeGenerator()
     )
     monkeypatch.setattr(cal_rf_sensor, "load_sensor", lambda path: a_sensor())
     monkeypatch.setattr(Config, "load", lambda path: site_settings)
@@ -674,7 +743,7 @@ def by_hand(
         raise AssertionError("a generator was opened")
 
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
-    monkeypatch.setattr(cal_rf_sensor, "generator", generator)
+    monkeypatch.setattr(cal_rf_sensor, "cw_source", generator)
     monkeypatch.setattr(cal_rf_sensor, "load_sensor", lambda path: a_sensor())
     monkeypatch.setattr(Config, "load", lambda path: site_settings)
     return tmp_path

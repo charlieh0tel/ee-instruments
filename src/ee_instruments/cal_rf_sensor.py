@@ -32,6 +32,11 @@ The meter is zeroed, with the output off, before each level, and at a level
 `zeros`, written to the .toml at the end, is how many zeros came before a
 point at each of `levels_dBm`.
 
+--siggen hp33120a or keysight33500b is a function generator as a source
+(ee_instruments.function_generator_source): a sine to 15 or 20 MHz, its level
+into 50 ohm.  Of the sensors here only the 8482A, from 100 kHz, has label
+points in that range.  The 33500B's output is 1, and a run resets both.
+
 With --siggen manual the generator is set by hand, for one with no driver.
 --siggen-name NAME is its name, for the files.  The command asks for the
 output off before each zero, and at each point prints the frequency and the
@@ -69,7 +74,7 @@ from typing import NamedTuple, Protocol, TextIO
 from ee_instruments import checkout, cli, csv_comments, power_meters, provenance
 from ee_instruments.checkout import RF_SENSORS
 from ee_instruments.config import Config
-from ee_instruments.generators import GENERATORS, generator
+from ee_instruments.generators import CW_SOURCES, cw_source
 from ee_instruments.meter_correction import uncorrected
 from ee_instruments.power_meter import InvalidReading, PowerMeter, ReferenceSwitch
 from ee_instruments.rf_sensor import (
@@ -467,7 +472,7 @@ def run(
         steps = _plan_by_hand(asked)
         source_context = _by_hand()
     else:
-        siggy = generator(siggy_name, settings)
+        siggy = cw_source(siggy_name, settings)
         steps = _plan(asked, siggy)
         source_context = _driven(siggy)
     resource = settings.resource(power_meters.SECTIONS[meter])
@@ -519,7 +524,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument(
         "--siggen",
-        choices=(*GENERATORS, MANUAL),
+        choices=(*CW_SOURCES, MANUAL),
         required=True,
         help=f"the generator; {MANUAL}: one set by hand, as asked",
     )
