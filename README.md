@@ -1180,6 +1180,12 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     lay within 1.1 dB; or average with `--count N`.  Example:
     `uv run siglent_ssa3000x sweep --center 100M --span 1M --rbw 10k`,
     then `uv run siglent_ssa3000x trace trace.csv`
+  - `limit-line 1|2 upper|lower` sets a limit line to one level (`--level
+    DBM`) or to points (`--points HZ:DBM,...`) and turns it on, and
+    `limit-line 1|2 off` turns it off; `limit-test on|off` turns the test
+    of the trace against them on or off, and `limit-test read` prints
+    `pass` or `fail`.  Not tried on an analyzer.  Example:
+    `uv run siglent_ssa3000x limit-line 1 upper --points 88M:-50,108M:-50`
   - `channel-power`, `adjacent-channel-power`, `occupied-bandwidth`,
     `time-power`, `intercept` and `carrier-to-noise`, the analyzer's
     built-in measurements: each turns its measurement on, sets and takes
