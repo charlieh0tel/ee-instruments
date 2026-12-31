@@ -45,7 +45,8 @@ detectors are the peak, the quasi-peak and the EMI average (p. 176).
 
 `take_scan()` turns continuous scans off (`:INITiate2:CONTinuous`, p. 172),
 sends `:INITiate:IMMediate`, "Restart the current sweep" (p. 172), and waits
-by `*OPC?`.  By default the wait is the dwell time by the points, the traces
+(ee_instruments.siglent_ssa3000x_base, "Errors and waiting").  By default the
+wait is the dwell time by the points, the traces
 shown and `:SWEep:COUNt`, and `TIMEOUT_S`.  **The guide also says that a scan
 "will not start until you manually initiate the scanning through the Start"
 key (p. 172)**: if the analyzer holds to that, the traces read are those of

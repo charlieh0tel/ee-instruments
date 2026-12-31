@@ -30,7 +30,6 @@ INITIATE = ":INITiate:IMMediate"
 def opened(resource: FakeSSA) -> SiglentEmi:
     driver = SiglentEmi(FakeManager(resource), RESOURCE).open()
     resource.written.clear()
-    resource.complete_timeouts.clear()
     return driver
 
 
@@ -111,6 +110,7 @@ def test_emi_scan_sets_a_band_scans_and_prints_each_detectors_highest_point(
         ":FSCan:SEQuence SCAN",
         ":INITiate2:CONTinuous OFF",
         INITIATE,
+        "*OPC",
         ":FORMat ASCii",
         ":FORMat ASCii",
     ]
@@ -202,23 +202,28 @@ def test_a_scan_has_one_to_three_detectors(count: int) -> None:
         )
 
 
-def test_the_wait_is_by_the_dwell_the_points_the_traces_and_the_count() -> None:
+def test_the_wait_is_by_the_dwell_the_points_the_traces_and_the_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     resource = FakeEmiSSA()
     resource.answers |= {":TRACe2:FSCan:TYPE?": "WRIT", ":SWEep:COUNt?": "3"}
     driver = opened(resource)
+    waits: list[float] = []
+    monkeypatch.setattr(
+        driver, "_initiate", lambda *, timeout_s: waits.append(timeout_s)
+    )
     driver.take_scan()
-    # 2251 points of 1 ms, by 2 traces and 3 scans, and 10 s.
-    assert resource.complete_timeouts[-1] == pytest.approx(23.506e3, rel=1e-3)
     driver.take_scan(timeout_s=5.0)
-    assert resource.complete_timeouts[-1] == pytest.approx(5e3, rel=1e-2)
+    # 2251 points of 1 ms, by 2 traces and 3 scans, and 10 s.
+    assert waits == pytest.approx([23.506, 5.0])
 
 
 def test_a_scan_not_done_in_time_clears_the_device() -> None:
     resource = FakeEmiSSA()
     driver = opened(resource)
     clears = resource.clears
-    resource.completions.extend(["0"] * 3)
-    with pytest.raises(TimeoutError):
+    resource.polls_until_done = 3
+    with pytest.raises(TimeoutError, match=r"not done in 0\.1 s"):
         driver.take_scan(timeout_s=0.1)
     assert resource.clears > clears
 

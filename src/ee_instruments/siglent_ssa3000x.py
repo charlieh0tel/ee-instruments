@@ -61,13 +61,12 @@ The guide has no query for the error queue (no `SYSTem:ERRor?`), so none
 is sent.  `errors()` reads the standard event status register (`*ESR?`,
 p. 14, which clears it) and names its error bits: query, device
 dependent, execution and command error.  Which command was refused it
-does not say.  A setter sends its commands, waits and raises `ScpiError`
-if a bit is set; nothing is read back.
+does not say.  A setter sends its commands and raises `ScpiError` if a bit
+is set; nothing is read back.
 
-`wait()` asks `*OPC?` (p. 14) until it answers 1, `TIMEOUT_S` at most, a
-`POLL_S` between: the guide says both that the query holds its answer
-until the processing is done and that it "returns a 1 if the last
-processing is complete", so an answer of 0 is taken for not yet.
+A sweep, a reset and a preset are waited for by `*OPC` and bit 0 of `*ESR?`,
+never by `*OPC?`, which hangs the analyzer while a sweep waits for a trigger
+(ee_instruments.siglent_ssa3000x_base, "Errors and waiting").
 
 # Sweeps
 
@@ -100,15 +99,15 @@ the measurement range, the maximum average power (30 dBm) and the damage
 level (33 dBm) with the preamplifier off (p. 9), and none with it on.
 
 `take_sweep()` turns continuous sweep off (`:INITiate:CONTinuous OFF`,
-p. 38), starts a sweep (`:INITiate:IMMediate`, p. 37) and waits for it by
-`*OPC?`, which the guide gives for "a sweep execution" (p. 14); the
+p. 38), starts a sweep (`:INITiate:IMMediate`, p. 37) and waits for it; the
 analyzer stays in single sweep.  A single sweep is as many sweeps as
 `:SWEep:COUNt` says (p. 37), so the wait is by default the sweep time by
 that count, and `TIMEOUT_S`.  An SSA3021X Plus answered a sweep time of 0 s
 in a narrow span, taken for an FFT sweep's; the wait is then by what a swept
 one would take (`swept_time_s()`), the automatic sweep mode choosing the
 shorter (user manual, 2.2.4.4, p. 34).  A sweep not done in time raises
-`TimeoutError`, after a device clear.
+`TimeoutError`, after a device clear; with the trigger not in free run it
+never is, and the error says so.
 
 `trace()` asks for ASCII (`:FORMat ASCii`, p. 44) and reads trace 1
 (`:TRACe:DATA? 1`): numbers between commas, of which the guide says only
