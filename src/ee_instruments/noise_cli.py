@@ -590,6 +590,8 @@ def _measuredanl(
     levels = " ".join(f"{level:g}" for level in settings.reference_levels_dBm)
     # Before the block that presets: settings refused change nothing.
     danl.check(analyzer, settings)
+    # Raises ValueError for a start below what is specified.
+    specified.displayed_dBm_Hz(settings.start_hz)
     print(f"dBm/Hz at reference levels {levels} dBm")
     with _reset_after(analyzer):
         points = list(

@@ -9,6 +9,8 @@
     siglent_ssa3000x ... sweep|peak|marker|trace ...
     siglent_ssa3000x ... tracking-generator|power-offset ...
     siglent_ssa3000x ... store-thru|normalize ...
+    siglent_ssa3000x ... measure-phase-noise|plot-phase-noise ...
+    siglent_ssa3000x ... measure-floor|measure-danl|plot-danl ...
 
 The command's analyzer is `--resource`, by default the settings'
 (ee_instruments.config, table `siglent_ssa3000x`): its LAN port by VXI-11
@@ -17,7 +19,7 @@ user manual UG0703P_E02E, 9.2.2, p. 160).  `identify` prints the `*IDN?`
 answer, `errors` the errors of the event status register, `status` the
 settings read back and `preset` resets; the rest are the spectrum
 analyzers' core verbs, and those of their tracking generators and of
-normalization (spectrum_analyzer_cli).
+normalization (spectrum_analyzer_cli), and the noise verbs (noise_cli).
 
 Commands are from the programming guide, PG0703P_E02B: chapter 3, the
 commands common to all modes, and chapter 4, "Spectrum Analyzer".  Nothing
@@ -77,7 +79,10 @@ p. 38), starts a sweep (`:INITiate:IMMediate`, p. 37) and waits for it by
 `*OPC?`, which the guide gives for "a sweep execution" (p. 14); the
 analyzer stays in single sweep.  A single sweep is as many sweeps as
 `:SWEep:COUNt` says (p. 37), so the wait is by default the sweep time by
-that count, and `TIMEOUT_S`.  A sweep not done in time raises
+that count, and `TIMEOUT_S`.  An SSA3021X Plus answered a sweep time of 0 s
+in a narrow span, taken for an FFT sweep's; the wait is then by what a swept
+one would take (`swept_time_s()`), the automatic sweep mode choosing the
+shorter (user manual, 2.2.4.4, p. 34).  A sweep not done in time raises
 `TimeoutError`, after a device clear.
 
 `trace()` asks for ASCII (`:FORMat ASCii`, p. 44) and reads trace 1
@@ -159,6 +164,35 @@ Plus whose `:SYSTem:OPTions?` listed no `TG` answered `:OUTPut?` and
 `:SOURce:POWer?` all the same, so the options are not asked:
 `has_tracking_generator()` is whether the model is one of `MODELS`.
 
+# The analyzer's noise
+
+The noise verbs (noise_cli) take `own_noise()`, a model's noise as specified,
+the preamplifier off, as a reset leaves it (data sheet):
+
+- the noise sidebands at 10 kHz, 100 kHz and 1 MHz from a carrier of 1 GHz
+  (p. 9), none nearer or farther, and nothing of how they change with the
+  carrier's frequency: they are taken for any;
+- the displayed average noise from 100 kHz, 0 dB, in 1 Hz (p. 10), not the
+  typical figures.  How it is averaged is not said: taken for an average on
+  the log display, 2.5 dB low;
+- the resolution filters, Gaussian-like, 60 dB to 3 dB under 4.8 to 1 (p. 8):
+  taken for Gaussian, 4.5 to 1, whose noise bandwidth is 1.064 times the
+  3 dB one.  The noise marker takes off the resolution bandwidth itself
+  (user manual, 2.3.3.2, p. 45), so it reads 0.27 dB above `phase_noise`'s
+  figure for the same noise.
+
+By that formula the marker reads one trace point
+(`AnalyzerNoise.noise_marker_points`), so a `measure-danl` reading scatters
+as one does.  Whether the video bandwidth, a tenth of the resolution
+bandwidth, smooths a trace is not known, so each decade is swept 8 times.
+The display is ten divisions (user manual, 8.2.6, p. 141); whether a trace
+point below the bottom is held there is not said, and one at or below it is
+taken for a bound.  The step between a trace's levels is not said either.
+
+With 20 dB between the attenuation and the highest reference level, a
+carrier is held to -20 dBm at the mixer (`phase_noise.max_mixer_dBm()`),
+where the 8560E's is to -10.
+
 `reset()` is `*RST` (p. 14), the factory's settings.  What `preset()`,
 `:SYSTem:PRESet` (p. 19), sets depends on the preset type set at the front
 panel.
@@ -194,14 +228,17 @@ guide; their limits are not in `MODELS`.
 
 import argparse
 import logging
+import math
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Self, TypeVar
 
-from ee_instruments import cli, common_cli, spectrum_analyzer_cli
+from ee_instruments import cli, common_cli, noise_cli, spectrum_analyzer_cli
 from ee_instruments.idn import parse_idn
+from ee_instruments.phase_noise import AnalyzerNoise, Filter, Sideband
 from ee_instruments.scpi import (
     BOOL,
     FLOAT,
@@ -351,6 +388,83 @@ MODELS = {
 # The model whose limits take in every other's: the class's, and those of
 # an analyzer not yet opened.
 WIDEST_MODEL = "SSA3075X Plus"
+
+
+@dataclass(frozen=True, kw_only=True)
+class NoiseSpecification:
+    """A model's own noise as specified, the preamplifier off."""
+
+    # At carriers of SIDEBAND_REFERENCE_HZ, by rising offset (p. 9).
+    sidebands: tuple[Sideband, ...]
+    # With no attenuation, in 1 Hz, as (least frequency in Hz, dBm), the
+    # highest frequency first (p. 10).
+    displayed_dBm: tuple[tuple[float, float], ...]
+
+
+def _sidebands(
+    at_10_khz: float, at_100_khz: float, at_1_mhz: float
+) -> tuple[Sideband, ...]:
+    return tuple(
+        Sideband(offset_hz=offset_hz, noise_dBc_Hz=noise)
+        for offset_hz, noise in (
+            (10e3, at_10_khz),
+            (100e3, at_100_khz),
+            (1e6, at_1_mhz),
+        )
+    )
+
+
+_NOISE_TO_3_2_GHZ = NoiseSpecification(
+    sidebands=_sidebands(-95.0, -96.0, -115.0),
+    displayed_dBm=(
+        (1.5e9, -126.0),
+        (200e6, -135.0),
+        (10e6, -137.0),
+        (1e6, -132.0),
+        (100e3, -107.0),
+    ),
+)
+# Each of MODELS' noise.
+MODEL_NOISE = {
+    "SSA3015X Plus": NoiseSpecification(
+        sidebands=_sidebands(-95.0, -96.0, -115.0),
+        displayed_dBm=(
+            (200e6, -121.0),
+            (10e6, -128.0),
+            (1e6, -124.0),
+            (100e3, -100.0),
+        ),
+    ),
+    "SSA3021X Plus": _NOISE_TO_3_2_GHZ,
+    "SSA3032X Plus": _NOISE_TO_3_2_GHZ,
+    "SSA3075X Plus": NoiseSpecification(
+        sidebands=_sidebands(-96.0, -95.0, -112.0),
+        displayed_dBm=(
+            (6.5e9, -131.0),
+            (5e9, -136.0),
+            (3.2e9, -137.0),
+            (1.5e9, -140.0),
+            (10e6, -142.0),
+            (1e6, -122.0),
+            (100e3, -105.0),
+        ),
+    ),
+}
+SIDEBAND_REFERENCE_HZ = 1e9
+DISPLAYED_NOISE_BANDWIDTH_HZ = 1.0
+# A Gaussian filter's noise bandwidth over its 3 dB bandwidth.
+NOISE_BANDWIDTH_FACTOR = math.sqrt(math.pi / (4 * math.log(2)))
+# The log display after a reset: ten divisions (user manual, 8.2.6, p. 141)
+# of 10 dB (guide, p. 32).
+DIVISION_DB_PRESET = 10.0
+DISPLAY_RANGE_DB = 10 * DIVISION_DB_PRESET
+# The step between a trace's levels, dB, which no document gives.
+TRACE_STEP_DB = 0.0
+# The trace points the noise marker reads (user manual, 2.3.3.2, p. 45).
+NOISE_MARKER_POINTS = 1
+# A swept sweep's time, by the span over the resolution bandwidth and the
+# lesser bandwidth: the usual figure for a Gaussian filter.
+SWEEP_TIME_FACTOR = 2.5
 
 
 class TraceDetector(StrEnum):
@@ -577,6 +691,34 @@ def parse_trace(answer: str) -> tuple[float, ...]:
     return points
 
 
+def swept_time_s(
+    *, span_hz: float, resolution_bandwidth_hz: float, video_bandwidth_hz: float
+) -> float:
+    """About what a swept sweep takes, its time coupled."""
+    slower_hz = min(resolution_bandwidth_hz, video_bandwidth_hz)
+    return SWEEP_TIME_FACTOR * span_hz / (resolution_bandwidth_hz * slower_hz)
+
+
+def own_noise(model: str) -> AnalyzerNoise:
+    """A model's noise as specified, the preamplifier off.  Raises
+    ValueError for one not in MODEL_NOISE."""
+    specified = MODEL_NOISE.get(model)
+    if specified is None:
+        raise ValueError(f"no noise known of {model!r}: not {', '.join(MODEL_NOISE)}")
+    return AnalyzerNoise(
+        noise_bandwidth_factors=((0.0, NOISE_BANDWIDTH_FACTOR),),
+        filters=((0.0, Filter(poles=None, smoothed=False)),),
+        sidebands=specified.sidebands,
+        sideband_reference_hz=SIDEBAND_REFERENCE_HZ,
+        displayed_noise_dBm=specified.displayed_dBm,
+        displayed_noise_bandwidth_hz=DISPLAYED_NOISE_BANDWIDTH_HZ,
+        display_range_dB=DISPLAY_RANGE_DB,
+        division_dB=DIVISION_DB_PRESET,
+        trace_step_dB=TRACE_STEP_DB,
+        noise_marker_points=NOISE_MARKER_POINTS,
+    )
+
+
 class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
     # The widest model's, until open() finds which model it is.
     FREQUENCY_RANGE_HZ = MODELS[WIDEST_MODEL].frequency_range_hz
@@ -796,12 +938,18 @@ class SiglentSSA3000X(PresetInstrument, SpectrumAnalyzer):
 
     def take_sweep(self, *, timeout_s: float | None = None) -> None:
         """As SpectrumAnalyzer's; the analyzer is left in single sweep.
-        By default the wait is the sweep time by the sweeps of a single
-        sweep (`:SWEep:COUNt`), and TIMEOUT_S.  After a TimeoutError the
+        By default the wait is the sweep time, or where the analyzer
+        answers 0 s `swept_time_s()`, by the sweeps of a single sweep
+        (`:SWEep:COUNt`), and TIMEOUT_S.  After a TimeoutError the
         device is cleared.  Raises ScpiError if the event status register
         shows an error."""
         if timeout_s is None:
-            timeout_s = self.get(SWEEP_TIME_S) * self.get(SWEEP_COUNT) + self.TIMEOUT_S
+            sweep_time_s = self.get(SWEEP_TIME_S) or swept_time_s(
+                span_hz=self.get(STOP_HZ) - self.get(START_HZ),
+                resolution_bandwidth_hz=self.get(RESOLUTION_BANDWIDTH_HZ),
+                video_bandwidth_hz=self.get(VIDEO_BANDWIDTH_HZ),
+            )
+            timeout_s = sweep_time_s * self.get(SWEEP_COUNT) + self.TIMEOUT_S
         self.write(CONTINUOUS.command(False))
         self.write(INITIATE)
         try:
@@ -986,6 +1134,22 @@ def _preamp(analyzer: SiglentSSA3000X, args: argparse.Namespace) -> None:
     analyzer.set_preamplifier(on=cli.ON_OFF[args.state])
 
 
+def _describe(analyzer: SiglentSSA3000X) -> noise_cli.Described:
+    """Raises ValueError for a model whose noise is not known."""
+    idn = parse_idn(analyzer.identity())
+    own_noise(idn.model)
+    return noise_cli.Described(
+        identity=idn.model, serial_number=idn.serial, firmware=idn.firmware
+    )
+
+
+NOISE = noise_cli.NoiseInstrument(
+    model=SiglentSSA3000X,
+    describe=_describe,
+    own_noise=lambda identity, serial_number: own_noise(identity),
+)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="A Siglent SSA3000X Plus spectrum analyzer, by SCPI.",
@@ -1020,7 +1184,17 @@ def main(argv: list[str] | None = None) -> int:
     spectrum_analyzer_cli.add_tracking_generator(verbs)
     spectrum_analyzer_cli.add_power_offset(verbs)
     spectrum_analyzer_cli.add_normalization(verbs, SiglentSSA3000X)
+    noise_cli.add_verbs(verbs, NOISE)
     args = parser.parse_args(arguments(argv))
+    # A verb that needs no analyzer opens none.
+    offline: Callable[[argparse.Namespace], None] | None = vars(args).get("offline")
+    if offline is not None:
+        offline(args)
+        return 0
+    # What a verb refuses before the analyzer is opened.
+    check: Callable[[argparse.Namespace], None] | None = vars(args).get("check")
+    if check is not None:
+        check(args)
     analyzer = SiglentSSA3000X.at(
         cli.resource(args.resource, args, section=CONFIG_SECTION)
     )

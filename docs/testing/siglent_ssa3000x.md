@@ -127,6 +127,8 @@ the input.
 ## Not tried
 
 - The verb `preset`.
+- `measure-danl`, `measure-phase-noise`, `measure-floor` and the plots:
+  tested with a fake only.
 - `marker HZ --noise --count N`: a failure midway; an average type other
   than log power.
 - The sweep `normalize on --reference-level` takes with normalization on
@@ -140,6 +142,22 @@ the input.
   of a reference level too high among it.
 
 ## To check
+
+For the noise verbs, which take it as said in "The analyzer's noise" of the
+module's documentation:
+
+- What the first LO's feedthrough at 0 Hz reads in the band swept whole:
+  above -20 dBm, 0 dB of attenuation is always refused.
+- How far a trace point goes below the display's bottom, and whether it is
+  held there; the step between two levels.
+- How much a video bandwidth a tenth of the resolution bandwidth smooths a
+  trace, swept and FFT.
+- Whether a reference level of a tenth of a dB, as a carrier's level gives,
+  is taken: the data sheet has 1 dB steps.
+- What the sweep time is, and answers, through 10 Hz with a video bandwidth
+  of 1 Hz.
+- `measure-danl` against the data sheet's figures, and the marker's reading
+  against 0.27 dB over `--cross-check`'s.
 
 Where the programming guide (PG0703P_E02B) is silent, ambiguous or at
 odds with the data sheet (DS0703P_E04H) or the user manual
