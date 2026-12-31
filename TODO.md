@@ -27,8 +27,6 @@ hardware)
   running test (1269).
 - dmm (`dmm.py:305-323`): an overload reading, 9.9e37, is returned as
   a number.
-- hp_436a: `zero_meter()` (233-242) tests the mantissa only.  Needs
-  hardware.
 
 ### 4. Command line
 
@@ -210,6 +208,8 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
   first and locked again before the restart; without, refused.
 - keysight_33500b: that the 33512B takes `VOLT:LOW` and `VOLT:HIGH` with
   7 decimal places (`LEVEL_DIGITS`) and queues no error.
+- hp_436a: `zero_meter()` with no power, which needs status T or U, and
+  with power applied, a TimeoutError.
 - keysight_mso: `acquire`.
 - keysight_mso: `save-mask` and `restore-mask`, as docs/testing/keysight_mso.md
   lists.

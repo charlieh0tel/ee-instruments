@@ -291,6 +291,16 @@ def test_zero_meter_follows_the_manual_s_flowchart() -> None:
     assert meter.raw == b""
 
 
+@pytest.mark.parametrize("status", [b"P", b"Q", b"R", b"S", b"V", b"W"])
+def test_zero_meter_takes_a_display_near_0_only_of_a_meter_zeroing(
+    status: bytes,
+) -> None:
+    meter = Meter(status + ZEROED[1:], b"TIA-0002E-08\r\n", VALID_WATT)
+    with HP436A(FakeManager(meter), RESOURCE) as pm:
+        pm.zero_meter()
+    assert meter.written_raw == [b"Z1T", b"Z1T", b"9+AI"]
+
+
 def test_zero_meter_out_of_time_sends_nothing() -> None:
     meter = Meter()
     with HP436A(FakeManager(meter), RESOURCE) as pm, pytest.raises(TimeoutError):
