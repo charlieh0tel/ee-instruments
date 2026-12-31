@@ -294,6 +294,11 @@ SHA256_PATTERN = r"[0-9a-f]{64}"
 # around it, dB, taken over this many resolution bandwidths to each side.
 SPUR_CRITERION_DB = 10.0
 SPUR_WINDOW_BANDWIDTHS = 5.0
+# How near the display's bottom edge a mean of trace points is of a level
+# below the screen, in trace steps, 1 dB on the 8560E.  The bench's holds one
+# 0 to 4.1 steps above the edge, with or without a point at it
+# (docs/testing/hp_8560e.md); a noise trace, smoothed, spreads 1.6 dB rms.
+HELD_TRACE_STEPS = 6
 # Where on a decade the noise marker is read for the cross-check, as a
 # fraction of the decade in the log of the offset.
 CROSS_CHECK_DECADE_FRACTION = 0.5
@@ -662,13 +667,23 @@ class AnalyzerNoise:
         return reference_level_dBm - self.display_range_dB + self.division_dB
 
     def clipped(self, amplitudes: Iterable[float], reference_level_dBm: float) -> bool:
-        """Whether a trace point is pinned at the display's bottom edge, the
-        reference level less `display_range_dB`, or below it, within half a
-        `trace_step_dB`: a level below the screen, which the analyzer holds
-        there.  One in the bottom division above the edge is noise read,
-        which dips well below its mean."""
+        """Whether trace points show a level below the screen, which the
+        analyzer holds at the display's bottom edge, the reference level
+        less `display_range_dB`, or a few steps above it: one of them within
+        half a `trace_step_dB` of the edge, or below it, or their mean
+        `held()`.  Otherwise one in the bottom division is noise read, which
+        dips well below its mean."""
+        amplitudes = tuple(amplitudes)
         edge = reference_level_dBm - self.display_range_dB + self.trace_step_dB / 2
-        return any(amplitude <= edge for amplitude in amplitudes)
+        return any(amplitude <= edge for amplitude in amplitudes) or self.held(
+            statistics.fmean(amplitudes), reference_level_dBm
+        )
+
+    def held(self, mean_dBm: float, reference_level_dBm: float) -> bool:
+        """Whether a mean of trace points is within HELD_TRACE_STEPS of the
+        display's bottom edge: noise that near would have points at it."""
+        edge = reference_level_dBm - self.display_range_dB
+        return mean_dBm <= edge + HELD_TRACE_STEPS * self.trace_step_dB
 
     def displayed_dBm_Hz(
         self,

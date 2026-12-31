@@ -1010,8 +1010,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     another analyzer, or an analyzer other than an 8560E, is refused.  It
     presets the analyzer again after, also after a failure or Ctrl-C.  A
     floor with a trace point it averages pinned at the display's bottom
-    edge (the reference level less 100 dB), clipped, is kept as a bound, the floor at or below it: printed after `<=`, `bounded` in
-    the file, and with `--floor` a point flagged against it is flagged
+    edge (the reference level less 100 dB), or their mean within 1 dB of
+    it, clipped, is kept as a bound, the floor at or below it: printed
+    after `<=`, `bounded` in the file, and with `--floor` a point flagged against it is flagged
     `analyzer-bound` too.  Below 10 dB of attenuation the band is swept
     first, as for `measure-danl`:
     `uv run hp_8560e measure-floor vco.json vco_floor.json`
@@ -1030,12 +1031,11 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     attenuation (`--attenuation DB`, 0), beside the specified displayed
     noise, and writes the table as JSON (`danl_file`), not over a file
     there.  A reading with a trace point it averages pinned at the
-    display's bottom edge (the reference level less 100 dB), where the
-    analyzer holds a level below the screen, clipped, is kept as a bound,
-    the noise at or below it: printed after `<=`, and `bounded` in the
-    file.  One in the bottom division above the edge is noise read, not
-    clipped.  A reading with a trace point at the reference level is
-    refused.  A reading with a discrete line among the trace points
+    display's bottom edge (the reference level less 100 dB), or with
+    their mean within 1 dB of it, where the analyzer holds a level below
+    the screen, clipped, is kept as a bound, the noise at or below it: printed after `<=`, and `bounded` in the
+    file.  Any other in the bottom division is noise read, not clipped.
+    A reading with a trace point at the reference level is refused.  A reading with a discrete line among the trace points
     it averages, as `measure-phase-noise` finds a spur, is read again a
     quarter span lower; with one there too it is kept as a bound, printed
     after `<=`, `residual` in the file, and logged on stderr.  The file

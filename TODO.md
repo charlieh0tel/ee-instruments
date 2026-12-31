@@ -27,9 +27,6 @@ hardware)
   hole and clipped codes of `:WAVeform:DATA` are scaled as volts, with
   nothing to mark them.  The mask counters are three queries of a
   running test (1269).
-- phase_noise: `AnalyzerNoise.clipped()` (664-671) misses a level held
-  a few trace steps above the bottom edge; six such readings are in
-  `noise_floors/8560E_SN3517A01898_20261214_danl.json` as unbounded.
 - dmm (`dmm.py:305-323`): an overload reading, 9.9e37, is returned as
   a number.
 - hp_436a: `zero_meter()` (233-242) tests the mantissa only.  Needs

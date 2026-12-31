@@ -15,10 +15,11 @@ the carrier the decade was against: so a point's floor and its reading are
 alike in every way but the carrier.
 
 A floor with a trace point it averages pinned at the display's bottom
-edge (`AnalyzerNoise.clipped()`) is clipped, as `danl` takes a reading
-there: it reads high.  It is kept as a bound, the floor at or below it
-(`Point.bounded`).  An
-attenuation below `phase_noise.MIN_ATTENUATION_DB` is refused if
+edge, or their mean a few trace steps from it
+(`AnalyzerNoise.clipped()`) is clipped, as `danl` takes a reading there:
+it reads high.  It is kept as a bound, the floor at or below it
+(`Point.bounded`).  An attenuation below `phase_noise.MIN_ATTENUATION_DB`
+is refused if
 anything in the analyzer's band would be above `phase_noise.MAX_MIXER_DBM`
 at the mixer through it (`phase_noise.check_band()`).
 
@@ -66,8 +67,8 @@ class Point:
     # The floor's sweeps' mean in dB over the point's trace points,
     # corrected to 1 Hz, against the carrier the decade was against.
     floor_dBc_Hz: float
-    # Whether it is a bound, the floor at or below it: a trace point it
-    # averages was pinned at the display's bottom edge, clipped.
+    # Whether it is a bound, the floor at or below it: the trace points it
+    # averages were clipped (`AnalyzerNoise.clipped()`).
     bounded: bool
 
 

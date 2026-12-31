@@ -32,7 +32,8 @@ decade's level at the mixer, as "The analyzer's own noise" below says.  A
 reading of
 which any trace point the marker averages (`phase_noise.marker_points()`,
 of the sweep's trace, read after the marker) is pinned at the display's
-bottom edge (`AnalyzerNoise.clipped()`), where the analyzer holds a level
+bottom edge, or whose mean is a few trace steps from it
+(`AnalyzerNoise.clipped()`), where the analyzer holds a level
 below the screen, is clipped: it reads high, and lower than that is not
 to be read.  It is kept as a bound, the reading itself, the noise at or
 below it (`Point.bounded`); against it a reading of `phase_noise` is
@@ -68,7 +69,9 @@ would be above `phase_noise.MAX_MIXER_DBM` at the mixer through it
 signal at it, not terminated.  A weaker one reads as noise: only the user
 can say the input is terminated.
 
-`danl_file` writes a `Danl` as a JSON file and reads it back.
+`danl_file` writes a `Danl` as a JSON file and reads it back.  A file has
+no traces, but `with_held_bounds()` finds from its readings those whose
+mean is by the edge.
 
 # The analyzer's own noise
 
@@ -206,9 +209,8 @@ class Point:
     # none, through each of the settings' resolution bandwidths, in their
     # order, at each of their reference levels, in theirs.
     noise_dBm_Hz: tuple[tuple[float, ...], ...]
-    # For each, whether it is a bound, the noise at or below it: a trace
-    # point the reading averages was pinned at the display's bottom edge,
-    # clipped.
+    # For each, whether it is a bound, the noise at or below it: the trace
+    # points the reading averages were clipped (`AnalyzerNoise.clipped()`).
     bounded: tuple[tuple[bool, ...], ...]
     # For each, whether a discrete line stood among the trace points the
     # reading averages, read again off it too: the noise is at or below it.
@@ -589,8 +591,8 @@ def _read_at(
     reference_level_dBm: float,
 ) -> _Reading:
     """The noise marker at a frequency, through a resolution bandwidth and
-    at a reference level, dBm in 1 Hz; whether it is a bound, a trace
-    point it averages pinned at the display's bottom edge; and whether a
+    at a reference level, dBm in 1 Hz; whether it is a bound, the trace
+    points it averages clipped; and whether a
     line stands among those.  Raises ValueError for one at the reference
     level, a marker more than a trace point from the frequency, or a
     reading or a trace not in dBm."""
@@ -636,6 +638,40 @@ def _read_at(
         level_dBm=marker.amplitude,
         bounded=noise.clipped(averaged, reference_level_dBm),
         residual=not lines.isdisjoint(indexes),
+    )
+
+
+def with_held_bounds(measured: Danl, *, noise: AnalyzerNoise) -> Danl:
+    """`measured` with each reading whose mean on the display is
+    `AnalyzerNoise.held()` a bound too; the bounds it has stay."""
+    settings = measured.settings
+
+    def bounds(point: Point) -> tuple[tuple[bool, ...], ...]:
+        return tuple(
+            tuple(
+                bounded
+                or noise.held(
+                    level + settings.attenuation_dB - noise.correction_dB(bandwidth_hz),
+                    reference_level_dBm,
+                )
+                for level, bounded, reference_level_dBm in zip(
+                    levels, row, settings.reference_levels_dBm, strict=True
+                )
+            )
+            for bandwidth_hz, levels, row in zip(
+                settings.resolution_bandwidths_hz,
+                point.noise_dBm_Hz,
+                point.bounded,
+                strict=True,
+            )
+        )
+
+    return dataclasses.replace(
+        measured,
+        points=tuple(
+            dataclasses.replace(point, bounded=bounds(point))
+            for point in measured.points
+        ),
     )
 
 

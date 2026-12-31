@@ -34,6 +34,7 @@ from ee_instruments.spectrum_analyzer import Detector
 # The commands' instruments are at the example settings' resources.
 pytestmark = pytest.mark.usefixtures("site_settings")
 
+NOISE_FLOORS = Path(__file__).resolve().parents[1] / "noise_floors"
 SETTINGS = Settings(
     start_hz=1e6,
     stop_hz=10e6,
@@ -364,6 +365,64 @@ def test_a_reading_is_a_bound_if_a_trace_point_it_averages_is_pinned_at_the_edge
     point = at_1_mhz(resource)
     assert point.bounded == ((bounded,),)
     assert point.noise_dBm_Hz[0] == pytest.approx((-149.9 + correction,))
+
+
+@pytest.mark.parametrize(
+    ("above_edge_dB", "bounded"), [(0.17, True), (0.67, True), (1.2, False)]
+)
+def test_a_trace_held_above_the_edge_with_no_point_at_it_is_a_bound(
+    above_edge_dB: float, bounded: bool
+) -> None:
+    correction = NOISE.correction_dB(1e3)
+    resource = terminated()
+    resource.model = lambda frequency_hz: -160.0 + above_edge_dB + correction
+    point = at_1_mhz(resource)
+    assert point.bounded == ((bounded,),)
+    assert point.noise_dBm_Hz[0] == pytest.approx(
+        (-160.0 + above_edge_dB + correction,)
+    )
+
+
+def test_held_bounds_are_found_from_the_readings() -> None:
+    """At 10 dB of attenuation, readings 0.5 and 5 dB above the edge at
+    -60 dBm and at -40: the first a bound, the last one already."""
+    correction = NOISE.correction_dB(1e3)
+    settings = dataclasses.replace(SETTINGS, attenuation_dB=10)
+    measured = dataclasses.replace(
+        MEASURED,
+        settings=settings,
+        points=(
+            Point(
+                frequency_hz=1e6,
+                measured_hz=((1e6, 1e6),),
+                noise_dBm_Hz=((-159.5 - 10 + correction, -135.0 - 10 + correction),),
+                bounded=((False, True),),
+                residual=((False, False),),
+            ),
+            Point(
+                frequency_hz=2e6,
+                measured_hz=((2e6, 2e6),),
+                noise_dBm_Hz=((-155.0 - 10 + correction, -139.5 - 10 + correction),),
+                bounded=((False, False),),
+                residual=((False, False),),
+            ),
+        ),
+    )
+    found = danl.with_held_bounds(measured, noise=NOISE)
+    assert [point.bounded for point in found.points] == [
+        ((True, True),),
+        ((False, True),),
+    ]
+    assert danl.with_held_bounds(found, noise=NOISE) == found
+
+
+@pytest.mark.parametrize(
+    "path", sorted(NOISE_FLOORS.glob("*_danl.json")), ids=lambda path: path.stem
+)
+def test_a_survey_here_has_its_held_readings_as_bounds(path: Path) -> None:
+    measured = danl_file.parse(path.read_text(encoding="ascii"))
+    noise = hp_8560e.own_noise(measured.serial_number)
+    assert danl.with_held_bounds(measured, noise=noise) == measured
 
 
 # Where a reading with a line by its noise marker at 1 MHz is read again:

@@ -25,8 +25,8 @@ The file is JSON, an object of:
                 again off a line),
                 bounded (lists of the same form, whether each is a bound,
                 the noise at or below it: a trace point the marker
-                averaged was pinned at the display's bottom edge,
-                clipped), residual (lists of the same form, whether a
+                averaged was pinned at the display's bottom edge, or
+                their mean by it, clipped), residual (lists of the same form, whether a
                 discrete line stood among those, read again off it too):
                 a table of frequency by
                 resolution bandwidth by reference level
