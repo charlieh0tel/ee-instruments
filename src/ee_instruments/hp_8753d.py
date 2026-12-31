@@ -453,14 +453,14 @@ def _dump_eeprom(vna: HP8753D, args: argparse.Namespace) -> None:
     """The EEPROM, if the serial number is where V6.14 has it."""
     serial = vna.serial_number()
     if serial is None:
-        raise SystemExit(
+        raise RuntimeError(
             f"dump-eeprom: the firmware has no {OUTPUT_SERIAL}, by which the EEPROM"
             " is known; nothing read"
         )
     words = range(EEPROM_SERIAL.start, EEPROM_SERIAL.stop)
     found = vna.read_memory(EEPROM, words=words)
     if not serial or found != serial.encode("ascii"):
-        raise SystemExit(
+        raise RuntimeError(
             f"dump-eeprom: bytes {words.start} to {words[-1]} are {found!r}, and"
             f" {OUTPUT_SERIAL} answers {serial!r}: the EEPROM is not where firmware"
             " 6.14 has it; nothing more read, nothing written"

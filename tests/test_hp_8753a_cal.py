@@ -3,22 +3,25 @@
 import dataclasses
 import json
 import logging
-import re
+import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import pyvisa
 from fake_hp_8753a import Fake8753A
 from fake_scpi import FakeManager
 from test_calibration_file import SAVED
 from test_calibration_kit import KIT
 from test_hp_8753a import CHECKED, PRESET_ANSWERS, analyzer, cli, sent
 
-from ee_instruments import hp_8753
+from ee_instruments import hp_8753, hp_8753a
 from ee_instruments.calibration import CalibrationMismatch
 from ee_instruments.calibration_file import SavedCalibration
 from ee_instruments.calibration_kit import Kit, Standard, StandardType, parse
+from ee_instruments.cli import FAILED, INTERRUPTED
+from ee_instruments.cli import run as cli_run
 from ee_instruments.config import ConfigError
 from ee_instruments.hp_8753 import (
     ARRAY_TIMEOUT_S,
@@ -297,7 +300,7 @@ def test_cli_cal_kit_selects_a_kit(
 def test_cli_cal_kit_needs_a_file_or_a_kit_to_select(
     monkeypatch: pytest.MonkeyPatch, argv: list[str]
 ) -> None:
-    with pytest.raises(SystemExit, match="one of them"):
+    with pytest.raises(ValueError, match="one of them"):
         cli(monkeypatch, "cal-kit", *argv)
 
 
@@ -711,29 +714,36 @@ def _nobody(message: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("ask", "silent", "reason"),
+    ("ask", "silent", "status", "reason"),
     [
-        (_interrupt, None, "interrupted"),
-        (_nobody, None, "standard input has ended: no operator"),
-        (None, "CLASS11B", "OPC\\?;CLASS11B"),
+        (_interrupt, None, INTERRUPTED, "interrupted"),
+        (_nobody, None, FAILED, "standard input has ended: no operator"),
+        (None, "CLASS11B", FAILED, "OPC?;CLASS11B"),
     ],
 )
 def test_cli_cal_that_stops_part_way_says_how_the_analyzer_is_left(
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
     ask: Callable[[str], None] | None,
     silent: str | None,
+    status: int,
     reason: str,
 ) -> None:
     monkeypatch.setattr("ee_instruments.cli.ask", ask or (lambda message: None))
     resource = calibrated()
     if silent is not None:
         resource.silent.add(silent)
-    with pytest.raises(SystemExit) as raised:
-        cli(monkeypatch, "cal", "s11-1-port", resource=resource)
-    message = str(raised.value)
-    assert re.match(f"cal: s11-1-port calibration not finished: .*{reason}", message)
-    assert "RESUME CAL SEQUENCE" in message
-    assert "p. 5-11" in message
+    monkeypatch.setattr(sys, "argv", ["hp_8753a", "cal", "s11-1-port"])
+    monkeypatch.setattr(
+        pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
+    )
+    assert cli_run(hp_8753a.main) == status
+    how_left, stopped = capsys.readouterr().err.splitlines()
+    assert "not finished" in how_left
+    assert "RESUME CAL SEQUENCE" in how_left
+    assert "p. 5-11" in how_left
+    assert stopped.startswith("hp_8753a: ")
+    assert reason in stopped
     assert "OPC?;SAV1;" not in resource.written
 
 
@@ -936,7 +946,7 @@ def test_cli_cal_save_writes_nothing_with_the_transform_on(
     file = tmp_path / "cal.json"
     resource = holding()
     resource.answers["TIMDTRAN"] = "1"
-    with pytest.raises(SystemExit, match="the transform to the time domain is on"):
+    with pytest.raises(NotRestorable, match="the transform to the time domain is on"):
         cli(monkeypatch, "cal-save", str(file), resource=resource)
     assert not file.exists()
 
@@ -1221,7 +1231,8 @@ def test_cli_cal_save_refuses_a_calibration_cal_restore_could_not_restore(
     resource = holding()
     resource.answers.update({"LINFREQ": "0", sweep: "1"})
     with pytest.raises(
-        SystemExit, match="could not be restored: .*not a sweep over a frequency range"
+        NotRestorable,
+        match="could not be restored: .*not a sweep over a frequency range",
     ):
         cli(monkeypatch, "cal-save", str(file), resource=resource)
     assert not any("OUTPCALC" in message for message in resource.written)
@@ -1238,7 +1249,7 @@ def test_cli_cal_save_writes_no_file_for_a_coefficient_that_is_not_finite(
         "read_calibration",
         lambda *_args, **_keywords: dataclasses.replace(SAVED, arrays=arrays),
     )
-    with pytest.raises(SystemExit, match="not finite .*; nothing written"):
+    with pytest.raises(ValueError, match="not finite .*; nothing written"):
         cli(monkeypatch, "cal-save", str(file), resource=holding())
     assert not file.exists()
 

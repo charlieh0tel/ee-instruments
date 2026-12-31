@@ -226,6 +226,7 @@ import logging
 import math
 import re
 import struct
+import sys
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -2520,7 +2521,7 @@ def _stimulus(vna: HP8753, args: argparse.Namespace) -> None:
             center_hz=args.center, span_hz=args.span, **settings
         )
     else:
-        raise SystemExit("stimulus: give --start and --stop, or --center and --span")
+        raise ValueError("stimulus: give --start and --stop, or --center and --span")
     vna.set_stimulus(stimulus)
 
 
@@ -2586,7 +2587,7 @@ def _touchstone(vna: HP8753, args: argparse.Namespace) -> None:
     try:
         check_frequencies(frequencies_hz)
     except ValueError as error:
-        raise SystemExit(
+        raise ValueError(
             f"touchstone: {error}: a file has each frequency once, and the"
             " sweep has one twice, as a frequency list can; nothing swept"
         ) from error
@@ -2606,7 +2607,7 @@ def _touchstone(vna: HP8753, args: argparse.Namespace) -> None:
             uncorrected=args.uncorrected,
         )
     except Uncorrected as error:
-        raise SystemExit(
+        raise Uncorrected(
             f"touchstone: {error}; calibrate (cal, cal-restore or correction"
             " on), or give --uncorrected"
         ) from error
@@ -2799,7 +2800,7 @@ def _time_span(verb: str, args: argparse.Namespace) -> TimeSpan | None:
         return TimeSpan(center_s=args.center, span_s=args.span)
     if (args.start, args.stop, args.center, args.span) == (None,) * 4:
         return None
-    raise SystemExit(f"{verb}: give --start and --stop, or --center and --span")
+    raise ValueError(f"{verb}: give --start and --stop, or --center and --span")
 
 
 def _time_domain(vna: HP8753, args: argparse.Namespace) -> None:
@@ -2810,7 +2811,7 @@ def _time_domain(vna: HP8753, args: argparse.Namespace) -> None:
             on=ON_OFF[args.state], mode=args.mode, span=span, window=args.window
         )
     elif (args.mode, span, args.window) != (None,) * 3:
-        raise SystemExit("time-domain: give on or off with the settings")
+        raise ValueError("time-domain: give on or off with the settings")
     print(vna.transform())
 
 
@@ -2825,13 +2826,13 @@ def _gate(vna: HP8753, args: argparse.Namespace) -> None:
     if args.state is not None:
         vna.set_gate(on=ON_OFF[args.state], span=span, shape=args.shape)
     elif (span, args.shape) != (None,) * 2:
-        raise SystemExit("gate: give on or off with the settings")
+        raise ValueError("gate: give on or off with the settings")
     print(vna.gate())
 
 
 def _cal_kit(vna: HP8753, args: argparse.Namespace) -> None:
     if (args.file is None) == (args.select is None):
-        raise SystemExit("cal-kit: give a kit file or --select KIT, one of them")
+        raise ValueError("cal-kit: give a kit file or --select KIT, one of them")
     if args.select is not None:
         vna.select_kit(args.select)
     else:
@@ -2841,7 +2842,7 @@ def _cal_kit(vna: HP8753, args: argparse.Namespace) -> None:
 
 # What the operator is told when a calibration stops part way.
 CAL_UNFINISHED = (
-    "No calibration was saved.  If the calibration had begun, the analyzer is"
+    "Calibration not finished: none was saved.  If it had begun, the analyzer is"
     " still in its sequence: RESUME CAL SEQUENCE under CAL goes back to"
     " where it stopped (RESC, p. 5-11), and any standard can be measured"
     " again before the calibration is saved (p. 5-9); or run cal again from"
@@ -2852,7 +2853,8 @@ CAL_UNFINISHED = (
 
 def _cal(vna: HP8753, args: argparse.Namespace) -> None:
     """Print the stimulus and the kit the calibration is made with, then
-    make it."""
+    make it.  One that stops part way says how the analyzer is left, on
+    standard error, before what stopped it is raised."""
     print(vna.stimulus())
     print(f"calibration kit: {vna.kit()}")
     try:
@@ -2867,11 +2869,9 @@ def _cal(vna: HP8753, args: argparse.Namespace) -> None:
         )
     except SettingsMismatch:
         raise
-    except (KeyboardInterrupt, EOFError, TimeoutError, InstrumentError) as error:
-        reason = "interrupted" if isinstance(error, KeyboardInterrupt) else error
-        raise SystemExit(
-            f"cal: {args.type} calibration not finished: {reason}\n{CAL_UNFINISHED}"
-        ) from error
+    except (KeyboardInterrupt, EOFError, TimeoutError, InstrumentError):
+        print(CAL_UNFINISHED, file=sys.stderr)
+        raise
     print(f"{args.type} calibration made, correction on")
 
 
@@ -2883,11 +2883,11 @@ def _cal_save(vna: HP8753, args: argparse.Namespace) -> None:
             fixture=cli.fixture(args, section=args.section),
         )
     except NotRestorable as error:
-        raise SystemExit(f"cal-save: {error}; nothing written") from error
+        raise NotRestorable(f"cal-save: {error}; nothing written") from error
     try:
         text = saved.json()
     except ValueError as error:
-        raise SystemExit(
+        raise ValueError(
             f"cal-save: an array or the stimulus has a number that is not"
             f" finite ({error}); nothing written"
         ) from error
