@@ -1264,6 +1264,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     revision it is of; `restore-state` refuses another's, unless it is of an
     older revision the analyzer can be told to take (`SELL`)
   - `save-register` and `recall-register` take registers 1 to 31
+  - `interpolation on|off`: interpolated correction, a calibration kept on as
+    the stimulus changes; `cal-save` refuses with it on
   - `power-range N|auto` holds the source in a range or lets it choose,
     `port-power coupled|uncoupled` gives the ports one power or two, and `source`
     prints both.  Uncoupled, `measure` first selects the port that `stimulus

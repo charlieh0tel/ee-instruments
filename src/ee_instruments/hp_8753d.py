@@ -44,6 +44,10 @@ Testing.
   then of the port that the measurement selected drives (U 98).
 - P does not say which of PWRR?'s and PORTP?'s answers is 1: manual and
   coupled are taken from the order in which it lists them.
+- `set_interpolation()` is interpolated correction: a calibration then stays on
+  as the stimulus changes, in a linear, power or CW time sweep (U 339).  The
+  stimulus read may then not be the calibration's, so `read_calibration()`
+  refuses with it on.  The preset is off (U 640).
 - `calibrate()` makes a response calibration only.  For the others the
   guide's examples send STANA after CLASS11C for the load (P 135), which
   an 8753A's sequence does not, so a kit's is refused (`GUIDED_KITS` is
@@ -59,8 +63,8 @@ Testing.
 As a command, `hp_8753d VERB`: the verbs of `hp_8753.run_command()`, with
 the options and the serial number in `status`, the state in `dump-state` and
 `restore-state` a JSON file with what it is of, and `harmonic`,
-`power-range`, `port-power`, `source`, `dump-eeprom`, `dump-rom` and
-`dump-ram`.
+`interpolation`, `power-range`, `port-power`, `source`, `dump-eeprom`,
+`dump-rom` and `dump-ram`.
 
 # Testing
 
@@ -79,6 +83,8 @@ from pathlib import Path
 from typing import Self
 
 from ee_instruments import cli
+from ee_instruments.calibration_file import SavedCalibration
+from ee_instruments.cli import ON_OFF
 from ee_instruments.hp_8753 import (
     FLAG,
     HP8753,
@@ -86,6 +92,9 @@ from ee_instruments.hp_8753 import (
     SYNTAX_ERROR,
     CalKit,
     Memory,
+    NotRestorable,
+    ResponseStandard,
+    Switch,
     dump_memory,
     print_status,
     run_command,
@@ -134,6 +143,8 @@ CMOS_RAM = Memory(name="CMOS RAM", addresses=range(0x200000, 0x280000, 2), word_
 EEPROM_SERIAL = range(3, 13)
 
 
+# Interpolated correction (P 50).
+INTERPOLATION = Switch(header="CORI")
 # The source's power ranges (P 62), each held by its PRANn.
 POWER_RANGES = range(8)
 AUTO_POWER_RANGE = "PWRRPAUTO"
@@ -284,6 +295,30 @@ class HP8753D(HP8753):
         """What HARMOFF? answers without Option 002 is not known."""
         return self._selected(HARMONICS)
 
+    def set_interpolation(self, on: bool) -> None:
+        """Interpolated correction, on or off."""
+        self.set(INTERPOLATION.command(on))
+
+    def interpolation(self) -> bool:
+        return self.get(INTERPOLATION)
+
+    def read_calibration(
+        self,
+        *,
+        when: datetime,
+        standard: ResponseStandard | None = None,
+        fixture: str | None = None,
+    ) -> SavedCalibration:
+        """As HP8753's.  Raises NotRestorable, before an array is read, with
+        interpolated correction on."""
+        if self.interpolation():
+            raise NotRestorable(
+                f"{self.resource_name}: interpolated correction is on: the stimulus"
+                " may not be the calibration's; turn it off, and if correction then"
+                " goes off, set the calibration's stimulus"
+            )
+        return super().read_calibration(when=when, standard=standard, fixture=fixture)
+
     def set_power_range(self, number: int | None) -> None:
         """Hold the source in one of POWER_RANGES, or None: let it choose by
         the power."""
@@ -373,6 +408,13 @@ def _harmonic(vna: HP8753D, args: argparse.Namespace) -> None:
         vna.set_harmonic(args.harmonic)
 
 
+def _interpolation(vna: HP8753D, args: argparse.Namespace) -> None:
+    if args.state is None:
+        print(f"interpolated correction {'on' if vna.interpolation() else 'off'}")
+    else:
+        vna.set_interpolation(ON_OFF[args.state])
+
+
 def _power_range_argument(text: str) -> int | None:
     """AUTO, None, or a range's number."""
     if text == AUTO:
@@ -458,6 +500,12 @@ def _add_verbs(
     )
     verb.add_argument("harmonic", nargs="?", type=Harmonic, choices=list(Harmonic))
     verb.set_defaults(act=_harmonic)
+    verb = verbs.add_parser(
+        "interpolation",
+        help="interpolated correction on or off; with no argument, print which",
+    )
+    verb.add_argument("state", nargs="?", choices=ON_OFF)
+    verb.set_defaults(act=_interpolation)
     verb = verbs.add_parser(
         "power-range",
         help="hold the source in one of its power ranges, 0 (-15 to 10 dBm) to 7"

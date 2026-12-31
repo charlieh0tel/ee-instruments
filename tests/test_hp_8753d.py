@@ -20,6 +20,7 @@ from ee_instruments.hp_8753 import (
     ListSegment,
     Memory,
     NotInstalled,
+    NotRestorable,
 )
 from ee_instruments.hp_8753_state import SavedState
 from ee_instruments.hp_8753d import (
@@ -257,6 +258,7 @@ def test_the_identity_has_the_serial_number_if_the_firmware_gives_it(
 # A sweep of three points, and one error coefficient array of it.
 CALIBRATED = {
     "CORR": "1",
+    "CORI": "0",
     "CALIRESP": "1",
     "LINFREQ": "1",
     "S21": "1",
@@ -534,6 +536,25 @@ def test_port_power_is_coupled_or_not_and_printed(
         "PowerRangeState(manual=False, number=0)",
         f"port power {state}",
     ]
+
+
+@pytest.mark.parametrize("state", ["on", "off"])
+def test_interpolation_is_set_and_printed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], state: str
+) -> None:
+    run(monkeypatch, resource := fake(), "interpolation", state)
+    assert f"CORI{state.upper()};" in resource.written
+    resource.answers["CORI"] = str(int(state == "on"))
+    run(monkeypatch, resource, "interpolation")
+    assert capsys.readouterr().out == f"interpolated correction {state}\n"
+
+
+def test_a_calibration_interpolated_is_not_read() -> None:
+    vna = opened(resource := calibrated())
+    resource.answers["CORI"] = "1"
+    with pytest.raises(NotRestorable, match="interpolated correction is on"):
+        vna.read_calibration(when=datetime.now(UTC))
+    assert not any("OUTPCALC" in message for message in resource.written)
 
 
 def test_dump_rom_goes_on_from_a_file_that_is_there(
