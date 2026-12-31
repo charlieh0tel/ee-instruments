@@ -830,15 +830,40 @@ def test_failure_names_the_kind_by_the_first_error_that_is_one() -> None:
     assert failure(first) == "failed: first: second"
 
 
-def test_a_table_no_driver_is_named_for_fails(
+@pytest.mark.parametrize("name", ["hp_8650e", "HP_8560E", "bench"])
+@pytest.mark.parametrize("named", [True, False])
+def test_a_table_no_driver_is_named_for_fails_and_the_rest_are_checked(
+    named: bool,
+    name: str,
+    bench: Bench,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    bench.resources = {METER: FakeResource(METER_IDN)}
+    options = settings(
+        tmp_path,
+        table(name, "resource", ANALYZER)
+        + table(hp_34401a.CONFIG_SECTION, "resource", METER),
+    )
+    tables = [name, hp_34401a.CONFIG_SECTION] if named else []
+    assert check_instruments.main([*options, *tables]) == cli.FAILED
+    out, err = capsys.readouterr()
+    assert [line.split(maxsplit=2) for line in out.splitlines()] == [
+        [name, NO_ADDRESS, f"failed: no driver is named {name}"],
+        ["hp_34401a", METER, METER_IDN],
+    ]
+    assert err == "1 of 2 did not answer\n"
+    assert bench.opened == [METER]
+
+
+def test_a_setting_outside_a_table_fails(
     bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    text = table("hp_8650e", "resource", ANALYZER)
-    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
+    options = settings(tmp_path, 'fixture = "0001"\n')
+    assert check_instruments.main(options) == cli.FAILED
     assert lines(capsys) == [
-        ["hp_8650e", NO_ADDRESS, "failed: no driver is named hp_8650e"]
+        ["fixture", NO_ADDRESS, "failed: no driver is named fixture"]
     ]
-    assert bench.opened == []
 
 
 @pytest.mark.parametrize(

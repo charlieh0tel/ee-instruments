@@ -48,8 +48,6 @@ hardware)
 - vxi11_link: whether `has_listener()` should lock the gateway: another
   client using the bus between its commands could change the answer, or be
   disturbed.
-- check_instruments: whether a table of the settings it does not know fails
-  or is skipped.  Undecided.
 - tiny_gtc: the setting options moved to a `configure` verb, and `--timeout`
   covering all the readings.  hp_53132a and keysight_53230a: `configure`.
   Undecided.

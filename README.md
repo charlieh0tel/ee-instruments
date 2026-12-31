@@ -439,7 +439,9 @@ help says.
   `failed:` with the error, one line of 120
   characters at most (`MAX_FAILURE_LENGTH`), or `nothing listens`: a
   gateway is asked first whether anything listens at a GPIB address, and
-  one where nothing does is not opened.  It exits 1 if any failed.
+  one where nothing does is not opened.  A table no driver is named for,
+  as a misspelled one, is `failed: no driver is named TABLE`.  It exits 1 if
+  any failed.
   Tables that
   share an address are named in a warning on stderr first, and checked.
   After a timeout behind a gateway, the next table behind it waits out
