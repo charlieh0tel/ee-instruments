@@ -81,6 +81,7 @@ from ee_instruments.spectrum_analyzer import (
     SpectrumAnalyzer,
     StartStop,
     Sweep,
+    Trace,
 )
 from ee_instruments.units import si_number
 
@@ -206,9 +207,9 @@ def marker(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
         print_marker(analyzer.read_marker(frequency_hz=args.frequency))
 
 
-def trace(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
-    """The trace as CSV: a frequency and an amplitude a line."""
-    read = analyzer.trace()
+def write_trace(read: Trace, file: Path | None) -> None:
+    """A trace as CSV, a frequency and an amplitude a line, to a file, or
+    for None to standard output."""
     lines = [f"frequency_hz,amplitude_{read.unit}"]
     lines += [
         f"{frequency_hz:.1f},{amplitude + 0.0}"
@@ -217,10 +218,14 @@ def trace(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
         )
     ]
     text = "\n".join(lines) + "\n"
-    if args.file is None:
+    if file is None:
         sys.stdout.write(text)
     else:
-        args.file.write_text(text, encoding="ascii")
+        file.write_text(text, encoding="ascii")
+
+
+def trace(analyzer: SpectrumAnalyzer, args: argparse.Namespace) -> None:
+    write_trace(analyzer.trace(), args.file)
 
 
 def add_sweep_arguments(

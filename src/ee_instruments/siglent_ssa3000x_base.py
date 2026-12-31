@@ -182,6 +182,17 @@ class PowerUnit(StrEnum):
     WATT = "W"
 
 
+class TraceMode(StrEnum):
+    """What a trace does with each sweep, as SCPI names it (guide, p. 43)."""
+
+    WRITE = "WRITe"
+    MAX_HOLD = "MAXHold"
+    MIN_HOLD = "MINHold"
+    VIEW = "VIEW"
+    BLANK = "BLANk"
+    AVERAGE = "AVERage"
+
+
 class LimitMode(StrEnum):
     """What a limit line is made of (guide, p. 62)."""
 
@@ -320,6 +331,15 @@ class WrongMode(RuntimeError):
 def member_name(member: StrEnum) -> str:
     """An enumeration's member as the command line names it."""
     return member.name.lower().replace("_", "-")
+
+
+def on_or_off(on: bool) -> str:
+    return on_off(on).lower()
+
+
+def coupling(value: float, unit: str, auto: bool) -> str:
+    """A value with whether it is coupled to the other settings."""
+    return f"{value:g} {unit} ({'auto' if auto else 'manual'})"
 
 
 class SiglentAnalyzer(PresetInstrument):
@@ -515,7 +535,7 @@ class SiglentAnalyzer(PresetInstrument):
             raise ValueError(
                 f"reference level {reference_level_dBm:g} dBm above"
                 f" {highest:g}, the highest at {attenuation} with the"
-                f" preamplifier {on_off(preamplifier).lower()}"
+                f" preamplifier {on_or_off(preamplifier)}"
             )
 
     def set_preamplifier(self, *, on: bool) -> None:
