@@ -1256,6 +1256,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     serial number too
   - `cal` makes a response calibration only: calibrate from the front panel,
     then `cal-save`
+  - `cal-restore` refuses the calibration of another 8753D, by its serial
+    number, which firmware before 5.34 does not give
   - `dump-eeprom` reads nothing but the serial number if that is not the
     analyzer's
   - `dump-rom` writes the program ROM, 1 MiB, in over 4 hours, and

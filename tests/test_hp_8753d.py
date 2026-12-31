@@ -1,6 +1,8 @@
 """What the HP 8753D has of its own; the rest is test_hp_8753a's."""
 
+import dataclasses
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +12,7 @@ from fake_hp_8753a import Fake8753A
 from fake_scpi import FakeManager
 
 from ee_instruments import hp_8753, hp_8753d
+from ee_instruments.calibration import CalibrationMismatch
 from ee_instruments.hp_8753 import (
     CalibrationType,
     CalKit,
@@ -165,6 +168,17 @@ def test_dump_eeprom_stops_if_the_serial_number_is_not_there(
     assert sum(message.startswith("PEEL") for message in resource.written) == 10
 
 
+def test_dump_eeprom_reads_nothing_without_outpsern(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "eeprom.bin"
+    resource = without("OUTPSERN")
+    with pytest.raises(SystemExit, match="no OUTPSERN"):
+        run(monkeypatch, resource, "dump-eeprom", str(file))
+    assert not file.exists()
+    assert not any(message.startswith("PEEL") for message in resource.written)
+
+
 def test_status_has_the_options_and_the_serial_number(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -173,10 +187,11 @@ def test_status_has_the_options_and_the_serial_number(
     assert capsys.readouterr().out == f"options: 010\nserial number: {SERIAL}\n"
 
 
-def without_options() -> Fake8753A:
-    """A fake 8753D whose firmware has no OUTPOPTS, as 5.48."""
+def without(command: str) -> Fake8753A:
+    """A fake 8753D whose firmware has no such command: 5.48 has no
+    OUTPOPTS, and those before 5.34 no OUTPSERN."""
     resource = fake()
-    resource.unknown.add("OUTPOPTS")
+    resource.unknown.add(command)
     return resource
 
 
@@ -184,7 +199,7 @@ def test_status_of_firmware_without_outpopts(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(hp_8753d, "print_status", lambda vna, args: None)
-    run(monkeypatch, resource := without_options(), "status")
+    run(monkeypatch, resource := without("OUTPOPTS"), "status")
     assert capsys.readouterr().out == (
         f"options: not known, the firmware has no OUTPOPTS\nserial number: {SERIAL}\n"
     )
@@ -193,7 +208,7 @@ def test_status_of_firmware_without_outpopts(
 
 def test_6_ghz_is_refused_if_the_options_are_not_known() -> None:
     with pytest.raises(ValueError, match="3000000000.0|3e\\+09"):
-        opened(without_options()).check_stimulus(SIX_GHZ)
+        opened(without("OUTPOPTS")).check_stimulus(SIX_GHZ)
 
 
 def test_options_not_answered_and_no_syntax_error_is_a_timeout() -> None:
@@ -201,6 +216,79 @@ def test_options_not_answered_and_no_syntax_error_is_a_timeout() -> None:
     resource.outputs["OUTPOPTS"] = []
     with pytest.raises(TimeoutError, match="OUTPOPTS"):
         opened(resource).options()
+
+
+def test_status_of_firmware_without_outpsern(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(hp_8753d, "print_status", lambda vna, args: None)
+    run(monkeypatch, without("OUTPSERN"), "status")
+    assert capsys.readouterr().out.endswith(
+        "serial number: not known, the firmware has no OUTPSERN\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("resource", "serial"),
+    [
+        (fake(), SERIAL),
+        (fake(serial=f'"{SERIAL}"'), SERIAL),
+        (fake(serial=""), "0"),
+        (without("OUTPSERN"), "0"),
+    ],
+)
+def test_the_identity_has_the_serial_number_if_the_firmware_gives_it(
+    resource: Fake8753A, serial: str
+) -> None:
+    identity = opened(resource).identity_with_serial()
+    assert identity == f"HEWLETT PACKARD,8753D,{serial},5.48"
+
+
+# A sweep of three points, and one error coefficient array of it.
+CALIBRATED = {
+    "CORR": "1",
+    "CALIRESP": "1",
+    "LINFREQ": "1",
+    "S21": "1",
+    "CALK7MM": "1",
+    "STAR": "1E6",
+    "STOP": "3E6",
+    "POIN": "3",
+    "POWE": "0",
+    "IFBW": "3000",
+    "SWET": "0.1",
+}
+
+
+def calibrated(*, serial: str = SERIAL) -> Fake8753A:
+    """A fake 8753D with a response calibration of S21."""
+    resource = fake(serial=serial)
+    resource.answers.update(dict.fromkeys(HP8753D.KITS.values(), "0") | CALIBRATED)
+    resource.measurement = "S21"
+    resource.outputs["OUTPCALC01"] = ["1,0,1,0,1,0"]
+    return resource
+
+
+def test_a_calibration_is_restored_on_the_analyzer_it_is_of() -> None:
+    saved = opened(calibrated()).read_calibration(when=datetime.now(UTC))
+    assert saved.identity == f"HEWLETT PACKARD,8753D,{SERIAL},5.48"
+    opened(resource := calibrated()).restore_calibration(
+        saved, fixture=None, timeout_s=1
+    )
+    assert "INPUCALC01;" in resource.written
+
+
+@pytest.mark.parametrize("theirs", ["0000A00001", "0"])
+def test_a_calibration_of_another_8753d_is_refused_before_setting(theirs: str) -> None:
+    saved = dataclasses.replace(
+        opened(calibrated()).read_calibration(when=datetime.now(UTC)),
+        identity=f"HEWLETT PACKARD,8753D,{theirs},5.48",
+    )
+    vna = opened(resource := calibrated())
+    since = len(resource.written)
+    with pytest.raises(CalibrationMismatch, match=f"'{SERIAL}', the file's 8753D"):
+        vna.restore_calibration(saved, fixture=None, timeout_s=1)
+    assert resource.written[since:] == ["IDN?;", "OUTPSERN;"]
 
 
 def test_dump_rom_goes_on_from_a_file_that_is_there(

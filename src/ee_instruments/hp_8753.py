@@ -171,8 +171,8 @@ manual's valid characters (p. 11-11) do not include.
   so the file's measurement is selected before the CALI command, and
   such a calibration is refused when neither the file nor the caller
   says what it was made on.  A file of another fixture than the one
-  asked for, or another analyzer (the model and serial number of its IDN?
-  answer), is refused (`CalibrationMismatch`) before anything is set;
+  asked for, or another analyzer (the model and serial number of
+  `identity_with_serial()`), is refused (`CalibrationMismatch`) before anything is set;
   another firmware revision is warned of on standard error, and restored.
   An 8753A answers 0 for the serial number (no query reads it: it is in
   the EEPROM), so two 8753As are not told apart: the
@@ -1494,6 +1494,11 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
     def identity(self) -> str:
         return self.query("IDN?")
 
+    def identity_with_serial(self) -> str:
+        """identity(), with the analyzer's serial number where its model can
+        be asked for it.  An 8753A cannot, and its is 0."""
+        return self.identity()
+
     def preset(self) -> None:
         """The preset state (appendix A, table A-1), waited for.  It
         empties the error queue, turns correction off and leaves the
@@ -2327,7 +2332,7 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
             command = f"{ASCII_FORMAT}{TERMINATOR}{OUTPUT_COEFFICIENTS}{number:02d}"
             arrays.append(tuple(pairs(self._numbers(command, 2 * stimulus.points))))
         return SavedCalibration(
-            identity=self.identity(),
+            identity=self.identity_with_serial(),
             when=when,
             type=calibration.value,
             kit=self.kit().value,
@@ -2383,8 +2388,8 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
         points, or a number not finite; CalibrationMismatch, before
         anything is set, for a file of another fixture than `fixture`, if
         that is given, or of another analyzer (the model and serial number
-        of its IDN? answer, of which an 8753A's serial number is 0, so
-        that the model alone is checked; another firmware revision is
+        of identity_with_serial(), of which an 8753A's serial number is 0,
+        so that the model alone is checked; another firmware revision is
         logged as a warning); ValueError, before anything is set, for an IDN? answer,
         the analyzer's or the file's, not of four fields;
         RuntimeError for a type that takes
@@ -2417,7 +2422,8 @@ class HP8753(MessageInstrument, NetworkAnalyzer):
         if not timeout_s > 0:
             raise ValueError(f"a timeout of {timeout_s} s: not positive")
         check_fixture(saved=saved.fixture, asked=fixture)
-        mine, theirs = parse_idn(self.identity()), parse_idn(saved.identity)
+        mine = parse_idn(self.identity_with_serial())
+        theirs = parse_idn(saved.identity)
         if (mine.model, mine.serial) != (theirs.model, theirs.serial):
             raise CalibrationMismatch(
                 f"{self.resource_name}: model and serial number {mine.model}"
@@ -3240,9 +3246,9 @@ def run_command(
     verb = verbs.add_parser(
         "cal-restore",
         help="set a cal-save file's stimulus, send its calibration and turn"
-        " correction on; a file of another fixture or model of analyzer is"
-        " refused (an 8753A's IDN? has no serial number), of another firmware"
-        " revision warned of",
+        " correction on; a file of another fixture or analyzer is refused (by"
+        " the model alone on an 8753A, which does not tell its serial number),"
+        " of another firmware revision warned of",
     )
     verb.add_argument(
         "file",

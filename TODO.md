@@ -90,8 +90,6 @@ of July 1997 and may list commands 5.48 has not.
 
 Each a PR:
 
-1. The serial number, by `OUTPSERN` where the firmware has it, checked by
-   `cal-restore`: `IDN?` answers 0 for it.
 2. `cal`, now a response calibration only: the load takes STANA after its
    class (P 135), which an 8753A's sequence does not send.  A calibration
    sequence is valid for one kit (P 44), so only for kits whose classes are

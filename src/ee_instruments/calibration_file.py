@@ -7,7 +7,8 @@ The file is JSON, an object of:
     version     VERSION
     revision    the revision of ee-instruments that wrote it
                 (`provenance.revision()`); a file without one is read
-    identity    the analyzer's answer to its identity query
+    identity    the analyzer's answer to its identity query, its serial
+                number put in if it is asked for apart
     date        when it was read, ISO 8601
     type        the calibration's type, as the analyzer's driver names it
     kit         the calibration kit selected when it was read, as the
