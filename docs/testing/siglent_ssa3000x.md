@@ -129,6 +129,8 @@ the input.
 
 ## Not tried
 
+- The verb `mode`, and the mode read as the analyzer is opened, which every
+  verb of the spectrum analyzer does since.
 - The verb `preset`.
 - The limit lines and the test against them.
 - The built-in measurements, their results and their verbs, and
@@ -148,6 +150,16 @@ the input.
   of a reference level too high among it.
 
 ## To check
+
+For the modes:
+
+- That `:INSTrument?` answers `SA`: any other answer refuses every verb of
+  the spectrum analyzer.
+- What `:INSTrument?` answers in the EMI measurement mode, chosen at the
+  front panel, and that `:INSTrument EMI` chooses it: the guide gives no
+  keyword for that mode, and `EMI` is taken from the option's name.
+- What a change of mode does to the settings of the mode left, and what
+  mode `reset` and `preset` leave.
 
 For the limit lines:
 

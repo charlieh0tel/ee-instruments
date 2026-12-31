@@ -249,7 +249,7 @@ to check is in `docs/testing/<module>.md`.
   (SSA3015X Plus, 3021X Plus, 3032X Plus, 3075X Plus), by SCPI; command
   `siglent_ssa3000x`
 - **siglent_ssa3000x_base** -- what the modes of an SSA3000X Plus share: the
-  models' limits, the errors and the wait
+  models' limits, the errors, the wait and the choice of mode
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators, and `CwSource`, its frequency, level and output alone
 - **signal_generator_cli** -- the signal generators' core verbs, `set`,
@@ -1185,6 +1185,12 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   mode, on its LAN port (`TCPIP::<host>::INSTR`, or
   `TCPIP::<host>::5025::SOCKET`).  The limits are those of the model
   `*IDN?` names (data sheet), the widest model's before it is opened.
+  - `mode` prints the analyzer's mode, and `mode spectrum|emi` changes it;
+    no other verb does.  A verb of one mode is refused in another, before
+    it sets or reads anything; `identify`, `errors`, `query`, `send`,
+    `clear`, `reset`, `preset` and `mode` are for any.  `mode emi` needs the
+    option EMI and is not tried on an analyzer.  Example:
+    `uv run siglent_ssa3000x mode`
   - `identify`; `errors` (the error bits of `*ESR?`: the programming
     guide has no error queue query); `status` (the start, stop, center
     and span, the reference level, the attenuation, bandwidths and sweep

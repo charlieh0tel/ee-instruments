@@ -33,6 +33,9 @@ DETECTOR = ":DETector:TRACe1"
 UNITS = (" Hz", " DBM", " dB", " s")
 # What the queries of the settings answer after a preset.
 PRESET = {
+    ":INSTrument?": "SA",
+    # As the SSA3021X Plus answered.
+    ":SYSTem:OPTions?": "Meas,EMI,TG,REFL,DM,AM,WDMA,,,,",
     ":FREQuency:STARt?": "0",
     ":FREQuency:STOP?": "2100000000",
     ":DISPlay:WINDow:TRACe:Y:RLEVel?": "0.00",
