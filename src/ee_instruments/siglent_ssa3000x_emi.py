@@ -69,12 +69,18 @@ point of each trace, and `emi-trace` writes one as CSV.
 
 Three lines, each tested against one trace (`:CALCulate:FSCan:LLINe1:TRACe`,
 p. 184): one level, or up to 100 points, in dBuV, with a margin of -40 to
-0 dB.  Points are sent each with its units, which the guide allows and its
-example leaves out (p. 185).  This chapter has no command for whether a line
-is the most or the least allowed: it is left as it is, the most after a
-preset (user manual, p. 126).  It gives the choice of level or points for
-lines 1 and 2 only (p. 184); it is sent for line 3 too.  The standards' lines
-stored in the analyzer are loaded at the front panel.
+0 dB.  An SSA3021X Plus takes them otherwise than the guide says (p. 182 to
+185): every command of a line is under `:CALCulate:FSCan:LLINe1`, `DISPlay`
+turning it on, and refused under `:CALCulate:LLINe1`; the numbers are bare,
+and refused with a unit; the levels are in dBm whatever the display's unit, so
+they are converted, for 50 ohm (0 dBm is 106.99 dBuV).  The points are set and
+yet always leave the command error bit, so they are read back.
+
+This chapter has no command for whether a line is the most or the least
+allowed: it is left as it is, the most after a preset (user manual, p. 126).
+It gives the choice of level or points for lines 1 and 2 only (p. 184); it is
+sent for line 3 too.  The standards' lines stored in the analyzer are loaded at
+the front panel.
 
 # Meters
 
@@ -91,6 +97,7 @@ or viewed; the scale and the reference offset.
 """
 
 import argparse
+import logging
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -98,7 +105,17 @@ from enum import StrEnum
 from pathlib import Path
 
 from ee_instruments import cli, spectrum_analyzer_cli
-from ee_instruments.scpi import BOOL, FLOAT, INT, Codec, Parameter, in_unit, keyword
+from ee_instruments.scpi import (
+    BOOL,
+    FLOAT,
+    INT,
+    Codec,
+    Mismatch,
+    Parameter,
+    SettingsMismatch,
+    in_unit,
+    keyword,
+)
 from ee_instruments.siglent_ssa3000x_base import (
     ATTENUATION_AUTO,
     ATTENUATION_DB,
@@ -130,6 +147,8 @@ from ee_instruments.spectrum_analyzer import (
     Trace,
 )
 from ee_instruments.units import check_range, si_number
+
+logger = logging.getLogger(__name__)
 
 
 class CisprBand(StrEnum):
@@ -189,6 +208,10 @@ MIN_SPAN_HZ = 100.0
 POINTS_RANGE = (2, 20001)
 # Guide, p. 183.
 MARGIN_RANGE_DB = (-40.0, 0.0)
+# How near a limit point reads back to what was sent: its frequency, as a
+# fraction, and its level.
+LIMIT_FREQUENCY_TOLERANCE = 1e-6
+LIMIT_LEVEL_TOLERANCE_DB = 0.01
 
 
 def _parse_seconds(answer: str) -> float:
@@ -198,7 +221,25 @@ def _parse_seconds(answer: str) -> float:
 
 
 SECONDS = Codec(in_unit(" s").format, _parse_seconds)
-# Limits are sent in dBuV, whatever the unit.
+# 0 dBm in dBuV, into 50 ohm.
+DBUV_OF_0_DBM = 90 + 10 * math.log10(50)
+# The decimals of a level converted.
+LEVEL_DECIMALS = 4
+
+
+def _dBuV(level_dBm: float) -> float:
+    return round(level_dBm + DBUV_OF_0_DBM, LEVEL_DECIMALS)
+
+
+def _dBm(level_dBuV: float) -> float:
+    return round(level_dBuV - DBUV_OF_0_DBM, LEVEL_DECIMALS)
+
+
+# A level in dBuV, sent and answered in dBm, with no unit.
+DBUV_AS_DBM = Codec(
+    lambda level: FLOAT.format(_dBm(level)), lambda answer: _dBuV(FLOAT.parse(answer))
+)
+# A meter's limit, sent in dBuV.
 DBUV = in_unit(" DBUV")
 # 9.1 and 9.2, pp. 168 and 169.
 RANGE = Parameter(header=":FSCan:RANGe", codec=keyword(CisprBand))
@@ -243,12 +284,13 @@ def _trace(trace: int) -> TraceParameters:
 
 @dataclass(frozen=True, kw_only=True)
 class LimitLineParameters:
-    """The settings of one limit line (guide, pp. 183 to 185)."""
+    """The settings of one limit line (guide, pp. 183 to 185, but for the
+    headers)."""
 
     on: Parameter[bool]
     mode: Parameter[LimitMode]
     level_dBuV: Parameter[float]
-    # Followed by the points.
+    # Followed by the points, or by `?`.
     data: str
     margin_dB: Parameter[float]
     margin_on: Parameter[bool]
@@ -257,15 +299,15 @@ class LimitLineParameters:
 
 
 def _limit_line(line: int) -> LimitLineParameters:
-    header, scan = f":CALCulate:LLINe{line}", f":CALCulate:FSCan:LLINe{line}"
+    header = f":CALCulate:FSCan:LLINe{line}"
     return LimitLineParameters(
-        on=Parameter(header=f"{header}:STATe", codec=BOOL),
+        on=Parameter(header=f"{header}:DISPlay", codec=BOOL),
         mode=Parameter(header=f"{header}:MODE", codec=keyword(LimitMode)),
-        level_dBuV=Parameter(header=f"{header}:Y", codec=DBUV),
+        level_dBuV=Parameter(header=f"{header}:Y", codec=DBUV_AS_DBM),
         data=f"{header}:DATA",
-        margin_dB=Parameter(header=f"{scan}:MARGin", codec=in_unit(" dB")),
-        margin_on=Parameter(header=f"{scan}:MARGin:STATe", codec=BOOL),
-        trace=Parameter(header=f"{scan}:TRACe", codec=INT),
+        margin_dB=Parameter(header=f"{header}:MARGin", codec=FLOAT),
+        margin_on=Parameter(header=f"{header}:MARGin:STATe", codec=BOOL),
+        trace=Parameter(header=f"{header}:TRACe", codec=INT),
     )
 
 
@@ -303,6 +345,23 @@ METER_PARAMETERS = {meter: _meter(meter) for meter in METERS}
 def _check_number(what: str, number: int, numbers: tuple[int, ...]) -> None:
     if number not in numbers:
         raise ValueError(f"no {what} {number}: not one of {numbers}")
+
+
+def _same_points(sent: Sequence[float], answer: str) -> bool:
+    """Whether a limit line's answer is the points sent, each a frequency
+    and a level."""
+    try:
+        read = parse_points(answer, count=len(sent))
+    except ValueError as error:
+        logger.info("limit points: %s", error)
+        return False
+    return all(
+        math.isclose(wanted, found, rel_tol=LIMIT_FREQUENCY_TOLERANCE)
+        for wanted, found in zip(sent[::2], read[::2], strict=True)
+    ) and all(
+        math.isclose(wanted, found, rel_tol=0.0, abs_tol=LIMIT_LEVEL_TOLERANCE_DB)
+        for wanted, found in zip(sent[1::2], read[1::2], strict=True)
+    )
 
 
 def _check_bandwidth(bandwidth_hz: float | None) -> None:
@@ -577,17 +636,27 @@ class SiglentEmi(SiglentAnalyzer):
 
     def set_limit_points(self, *, line: int, points: Sequence[LimitPoint]) -> None:
         """Make a limit line these points, their levels in dBuV.  Raises
-        ValueError as `check_limit_points()` does."""
+        ValueError as `check_limit_points()` does, and SettingsMismatch if
+        the line has others after."""
         _check_number("limit line", line, LIMIT_LINES)
         check_limit_points(points, frequency_range_hz=self.FREQUENCY_RANGE_HZ)
         parameters = LIMIT_LINE_PARAMETERS[line]
-        values = ",".join(
-            f"{HERTZ.format(point.frequency_hz)},{DBUV.format(point.level)}"
+        self.set(parameters.mode.command(LimitMode.POINTS))
+        sent = [
+            number
             for point in points
-        )
-        self.set(
-            parameters.mode.command(LimitMode.POINTS), f"{parameters.data} {values}"
-        )
+            for number in (point.frequency_hz, _dBm(point.level))
+        ]
+        values = ",".join(FLOAT.format(number) for number in sent)
+        self.write(f"{parameters.data} {values}")
+        # An SSA3021X Plus sets the points and always the command error bit
+        # too, so the bit tells nothing: the points are read back instead,
+        # and the bit is dropped.
+        answer = self.query(f"{parameters.data}?")
+        self.clear_errors()
+        if not _same_points(sent, answer):
+            mismatch = Mismatch(parameters.data, values, answer)
+            raise SettingsMismatch(self.resource_name, [str(mismatch)])
 
     def set_limit_margin(self, *, line: int, margin_dB: float) -> None:
         """Set a limit line's margin and turn it on.  Raises ValueError
