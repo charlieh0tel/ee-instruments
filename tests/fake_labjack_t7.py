@@ -193,6 +193,8 @@ class FakeT7(FakeModbusServer):
     def _send_stream(self) -> None:
         """Sends the stream's packets on its data connection."""
         assert self._stream_connected.wait(STREAM_CONNECT_WAIT_S)
+        # The next stream has a connection of its own to wait for.
+        self._stream_connected.clear()
         assert self.stream_connection is not None
         for packet in self.stream_packets:
             self.stream_connection.sendall(packet)
