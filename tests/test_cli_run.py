@@ -57,6 +57,15 @@ def test_a_failure_s_cause_is_named_after_it(
     assert capsys.readouterr().err == "hp_8560e: meter: ERR?\n"
 
 
+def test_a_cause_the_message_has_already_is_not_named_again(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    error = ValueError("grab: no picture (the plot draws nothing)")
+    error.__cause__ = ValueError("the plot draws nothing")
+    assert cli.run(raising(error)) == cli.FAILED
+    assert capsys.readouterr().err == f"hp_8560e: {error}\n"
+
+
 def test_ctrl_c_is_one_line_and_status_130(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

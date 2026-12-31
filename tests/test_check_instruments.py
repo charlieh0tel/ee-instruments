@@ -617,7 +617,7 @@ def test_failure_names_the_kind_by_the_first_error_that_is_one() -> None:
     # The address a driver begins its messages with is left out.
     late = TimeoutError(f"{METER}: *IDN?")
     late.__cause__ = TimeoutError(METER)
-    assert failure(late) == f"timeout: {METER}: *IDN?: {METER}"
+    assert failure(late) == f"timeout: {METER}: *IDN?"
     assert failure(late, address=METER) == "timeout: *IDN?"
     assert failure(late.__cause__, address=METER) == "timeout"
     assert failure(ValueError(f"at {METER}: odd"), address=METER) == (
