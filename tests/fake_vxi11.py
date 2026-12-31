@@ -36,6 +36,7 @@ DEVICE_DOCMD = 22
 DESTROY_LINK = 23
 # Device_ErrorCode values.
 NO_ERROR = 0
+NOT_ACCESSIBLE = 3
 INVALID_LINK = 4
 NOT_SUPPORTED = 8
 IO_TIMEOUT = 15
@@ -109,6 +110,8 @@ class FakeGateway:
         self.abort_channel = abort_channel
         # Every call received, in order, both programs.
         self.calls: list[Call] = []
+        # The devices it refuses a link to, as while a read waits.
+        self.busy: set[str] = set()
         # Device name of each link created, by link ID.
         self.links: dict[int, str] = {}
         # Links whose next core call fails.
@@ -214,6 +217,8 @@ class FakeGateway:
         if procedure == CREATE_LINK:
             _, _, _, length = struct.unpack_from(">iIII", arguments)
             device = arguments[16 : 16 + length].decode("ascii")
+            if device in self.busy:
+                return struct.pack(">iiII", NOT_ACCESSIBLE, 0, 0, 0)
             link = max(self.links, default=0) + 1
             self.links[link] = device
             return struct.pack(">iiII", NO_ERROR, link, self.abort_port, MAX_RECEIVE)

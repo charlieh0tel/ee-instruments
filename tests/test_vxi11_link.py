@@ -78,6 +78,19 @@ def test_settle_aborts_the_link_and_the_first_clear_works(
     assert "clearing again" not in caplog.text
 
 
+def test_a_link_refused_is_a_connection_error(
+    manager: pyvisa.ResourceManager,
+) -> None:
+    with FakeGateway() as gateway:
+        gateway.busy.add(DEVICE)
+        connection = Connection(manager, gateway.resource_name(DEVICE))
+        with pytest.raises(ConnectionError, match="error creating link: 3; a gateway"):
+            connection.open()
+        gateway.busy.clear()
+        with connection:
+            assert gateway.links == {LINK: DEVICE}
+
+
 def test_the_second_link_is_to_the_same_device(
     manager: pyvisa.ResourceManager,
 ) -> None:
