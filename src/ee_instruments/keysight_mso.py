@@ -45,7 +45,8 @@ import math
 import re
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from enum import Enum, StrEnum, auto
 from pathlib import Path
@@ -123,6 +124,8 @@ AVERAGES_RANGE = range(2, 65537)
 SEGMENTS_RANGE = range(2, 1001)
 # Divisions across the screen.
 DIVISIONS = 10
+# And down it.
+VERTICAL_DIVISIONS = 8
 # Probe attenuation ratios the scope accepts.
 PROBE_RANGE = (0.001, 10000.0)
 # A ratio is answered to three significant digits (+1.00E+00): half a unit
@@ -340,6 +343,11 @@ class ChannelState:
     # Probe attenuation ratio.
     probe: float
     display: bool
+
+    def screen_v(self) -> tuple[float, float]:
+        """The volts at the bottom and the top of the screen."""
+        half_v = self.scale_v * VERTICAL_DIVISIONS / 2
+        return self.offset_v - half_v, self.offset_v + half_v
 
 
 class TimeReference(StrEnum):
@@ -1611,6 +1619,20 @@ class KeysightMSO(PresetInstrument):
     def run(self) -> None:
         self.write(":RUN")
 
+    @contextmanager
+    def held(self) -> Iterator[None]:
+        """The last acquisition kept, for measurements that must all be of
+        one: a running scope is stopped, and run again at the end.  One
+        stopped, or waiting for a single trigger, is left as it is."""
+        running = self.run_state() is RunState.RUN
+        if running:
+            self.stop()
+        try:
+            yield
+        finally:
+            if running:
+                self.run()
+
     def measure_channel(
         self, channel: int, measure: Measurement, *options: str
     ) -> float:
@@ -1623,16 +1645,37 @@ class KeysightMSO(PresetInstrument):
         return math.copysign(math.inf, v) if abs(v) >= INFINITY else v
 
     def edge(self, channel: int) -> Edge:
-        """Top, base and 10-90% rise time of the channel's edge on screen."""
+        """Top, base and 10-90% rise time of the channel's edge on screen,
+        of one acquisition only in held().  Raises ValueError, with what the
+        screen shows, if the scope cannot measure one of them."""
         self.set(THRESHOLDS)
         edge = Edge(
             top=self.measure_channel(channel, Measurement.VTOP),
             base=self.measure_channel(channel, Measurement.VBASE),
             rise_s=self.measure_channel(channel, Measurement.RISETIME),
         )
-        if not all(map(math.isfinite, (edge.top, edge.base, edge.rise_s))):
-            raise ValueError(f"CHAN{channel}: no edge measured: {edge}")
+        measured = {
+            "top": edge.top,
+            "base": edge.base,
+            "rise time": edge.rise_s,
+        }
+        missing = [name for name, v in measured.items() if not math.isfinite(v)]
+        if missing:
+            raise ValueError(self._no_edge(channel, missing))
         return edge
+
+    def _no_edge(self, channel: int, missing: list[str]) -> str:
+        """What of the channel's edge the scope could not measure, and the
+        screen it must be on."""
+        low_v, high_v = self.channel(channel=channel).screen_v()
+        message = (
+            f"CHAN{channel}: no edge measured: no {', '.join(missing)}; its"
+            f" base, edge and top must be on the screen, {low_v:+.2f} to"
+            f" {high_v:+.2f} V"
+        )
+        if self.timebase().mode is TimebaseMode.WINDOW:
+            message += "; the display is zoomed, which can hide the edge"
+        return message
 
 
 def _fields(state: TimebaseState | ChannelState) -> str:
