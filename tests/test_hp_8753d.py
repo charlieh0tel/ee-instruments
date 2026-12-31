@@ -10,7 +10,12 @@ from fake_hp_8753a import Fake8753A
 from fake_scpi import FakeManager
 
 from ee_instruments import hp_8753d
-from ee_instruments.hp_8753 import CalibrationType, CalKit, CwTimeSweep, ListSegment
+from ee_instruments.hp_8753 import (
+    CalibrationType,
+    CalKit,
+    CwTimeSweep,
+    ListSegment,
+)
 from ee_instruments.hp_8753d import EEPROM, HP8753D
 from ee_instruments.network_analyzer import Stimulus
 
@@ -165,3 +170,33 @@ def test_status_has_the_options_and_the_serial_number(
     monkeypatch.setattr(hp_8753d, "print_status", lambda vna, args: None)
     run(monkeypatch, fake(), "status")
     assert capsys.readouterr().out == f"options: 010\nserial number: {SERIAL}\n"
+
+
+def without_options() -> Fake8753A:
+    """A fake 8753D whose firmware has no OUTPOPTS, as 5.48."""
+    resource = fake()
+    resource.unknown.add("OUTPOPTS")
+    return resource
+
+
+def test_status_of_firmware_without_outpopts(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(hp_8753d, "print_status", lambda vna, args: None)
+    run(monkeypatch, resource := without_options(), "status")
+    assert capsys.readouterr().out == (
+        f"options: not known, the firmware has no OUTPOPTS\nserial number: {SERIAL}\n"
+    )
+    assert not resource.errors
+
+
+def test_6_ghz_is_refused_if_the_options_are_not_known() -> None:
+    with pytest.raises(ValueError, match="3000000000.0|3e\\+09"):
+        opened(without_options()).check_stimulus(SIX_GHZ)
+
+
+def test_options_not_answered_and_no_syntax_error_is_a_timeout() -> None:
+    resource = fake()
+    resource.outputs["OUTPOPTS"] = []
+    with pytest.raises(TimeoutError, match="OUTPOPTS"):
+        opened(resource).options()

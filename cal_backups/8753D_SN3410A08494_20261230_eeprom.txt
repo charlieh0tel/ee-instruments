@@ -1,0 +1,33 @@
+HP 8753D EEPROM backup
+
+Instrument:   HEWLETT PACKARD,8753D,0,5.48  (IDN?); serial number 3410A08494
+              (OUTPSERN, and bytes 3 to 12 of this dump); firmware 5.48;
+              Option 010 on, 002 and 006 off
+Interface:    82357B USB/GPIB adapter, address 1
+Read:         2026-12-30, with `hp_8753d dump-eeprom`: byte i by
+              "PEEL n;PEEK;OUTPACTI;" with n = 5242880 + 2 * i (0x500000 +
+              2 * i, in decimal), i from 0 to 8191, the low byte of each
+              answer kept.  Read twice, 4 min 13 s a pass; the two passes
+              are identical.
+File:         8753D_SN3410A08494_20261230_eeprom.bin, the 8192 bytes in order
+sha256:       8089888ff083afdce02dfd0b0118d5b8c4a7a5c0b03feddeba7c636fe54aabae
+
+Contents: 93 bytes are not 0.
+
+  0000-0002  f1 f1 f1, the option mask, three copies: bit 0 is Option 010,
+             bit 1 is 006, bit 2 is 002
+  0003-000C  the serial number
+  0014-0021, 0028-003F, 0046-0059, 0060-006F
+  0082-0083  15 3f
+  008D       64
+  008F       3f
+  0091       96
+  00DC       5a
+  00DD       00: 512 KB of CMOS RAM (8753D V6.14 firmware analysis)
+
+Every byte from 0x0232 to 0x062B is 0, and from 0x0085 to 0x0089.  Whether
+firmware 5.48 keeps those correction constants elsewhere is not known.
+
+Restore: not tried, and none is offered by `hp_8753d`.  From the front
+panel, the EEPROM Backup Disk Procedure of the Service Guide, 08753-90406,
+has its own disk.
