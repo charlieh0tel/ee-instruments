@@ -237,6 +237,8 @@ SECONDS = Codec(in_unit(" s").format, _parse_seconds)
 DBUV_OF_0_DBM = 90 + 10 * math.log10(50)
 # The decimals of a level converted.
 LEVEL_DECIMALS = 4
+# Those the analyzer keeps of a limit, in dBm: 60 dBuV reads back 59.9997.
+LIMIT_DECIMALS = 2
 
 
 def _dBuV(level_dBm: float) -> float:
@@ -914,7 +916,8 @@ def _status(analyzer: SiglentEmi, args: argparse.Namespace) -> None:
     for number, meter in zip(METERS, meters.meters, strict=True):
         lines[f"meter {number}"] = (
             f"{on_or_off(meter.on)}, {member_name(meter.detector)},"
-            f" {meter.dwell_s:g} s, limit {meter.limit_dBuV:g} dBuV"
+            f" {meter.dwell_s:g} s, limit"
+            f" {round(meter.limit_dBuV, LIMIT_DECIMALS):g} dBuV"
             f" {on_or_off(meter.limit_on)}"
         )
     for name, value in lines.items():
