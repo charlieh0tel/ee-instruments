@@ -54,9 +54,10 @@ hardware)
 
 - hp_4263b `verify-standard`: a known resistor across frequencies and
   ranges against its DC value.
-- Calibrations and fixtures saved and loaded as hp_8753a and hp_4263b
-  do: hp_436a's sensor cal factors, hp_8560e's flatness correction,
-  keysight_mso's setups and masks.
+- hp_8560e: a verb that writes a flatness image to the analyzer, which
+  overwrites its calibration memory.  Undecided.  What is known of the
+  write is under "Not tried" in docs/testing/hp_8560e.md.
+- keysight_mso: masks saved to a file and loaded from one.
 - HP 34970A.
 - hp_e4418b: the channel and window limits, and the duty cycle.
 - cal_rf_sensor: more generators.  hp_33120a and keysight_33500b: their
