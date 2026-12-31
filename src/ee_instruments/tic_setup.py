@@ -13,9 +13,16 @@
 settings (--config; ee_instruments.config).
 An option with a value per counter channel takes channel 1's, then 2's.
 
+A scope channel that is off is an error.  A running scope is stopped while it
+measures, so that every value is of one acquisition, then run again; its
+measurement thresholds are set to the standard 10, 50 and 90%, and nothing
+else is changed.  An edge it cannot measure is an error that says
+which part, and what volts the screen shows.
+
 Reads each counter channel's top, base and 10-90% rise time from the Keysight
 InfiniiVision scope channel showing the same line (--scope-channels), and
-reports them and the level a fraction of the way up
+reports them, the scope channel's input impedance (it cannot see an inline
+terminator) and the level a fraction of the way up
 each edge: its midpoint by default (ITU-T G.703, section 19).  A fixed
 threshold is crossed early on a slow edge and late on a fast one, so a time
 interval between a fast and a slow edge depends on it; the report shows by how
@@ -37,8 +44,8 @@ measures each line loaded as the counter's input is before the run: an
 input whose impedance the run changes is a warning on stderr, since its
 level is of the edge at the old load, and a second run measures it at the
 new one.
---reference sets the timebase too, checks an external reference and prints
-the timebase read back; without it the counter's timebase is left as it is
+The timebase is printed as read back.  --reference sets it too, and checks
+an external reference; without it the counter's timebase is left as it is
 (on a 53132A, whose reset turns automatic selection on, a source selected
 with it off is set again and, if external, checked).
 --levels gives the levels instead, for lines the scope does not see.
@@ -61,7 +68,7 @@ from typing import TypeVar
 from ee_instruments import cli
 from ee_instruments.hp_53132a import HP53132A
 from ee_instruments.keysight_53230a import Keysight53230A
-from ee_instruments.keysight_mso import Edge, KeysightMSO
+from ee_instruments.keysight_mso import Edge, Impedance, KeysightMSO
 from ee_instruments.scpi import InstrumentError
 from ee_instruments.tic import (
     CHANNELS,
@@ -108,6 +115,8 @@ COMPARED = (
 REFERENCES = cli.choices(Reference)
 # A per-channel option's value type.
 T = TypeVar("T")
+# How the report shows a scope channel's input impedance.
+SCOPE_IMPEDANCES = {Impedance.FIFTY: "50", Impedance.ONE_MEG: "1M"}
 # --model -> driver.
 COUNTERS: dict[str, type[TimeIntervalCounter]] = {
     cls.MODEL: cls for cls in (Keysight53230A, HP53132A)
@@ -131,21 +140,42 @@ def _ti_error_s(edges: dict[int, Edge], threshold: float, fraction: float) -> fl
     )
 
 
+def measure(
+    scope: KeysightMSO, scope_channels: dict[int, int]
+) -> tuple[dict[int, Edge], dict[int, Impedance]]:
+    """Each counter channel's edge, all of one acquisition, and the input
+    impedance of its scope channel.  Raises ValueError for a scope channel
+    that is off or an edge the scope cannot measure."""
+    impedances = {}
+    for c, s in scope_channels.items():
+        state = scope.channel(channel=s)
+        if not state.display:
+            raise ValueError(f"CHAN{s}: off on the scope: turn it on")
+        impedances[c] = state.impedance
+    with scope.held():
+        return {c: scope.edge(s) for c, s in scope_channels.items()}, impedances
+
+
 def report(
-    edges: dict[int, Edge], scope_channels: dict[int, int], fraction: float
+    edges: dict[int, Edge],
+    scope_channels: dict[int, int],
+    impedances: dict[int, Impedance],
+    fraction: float,
 ) -> list[str]:
-    """Each counter channel's edge as its scope channel shows it, its level at
-    `fraction`, and the fixed threshold's error."""
+    """Each counter channel's edge as its scope channel shows it, that
+    channel's input impedance, the edge's level at `fraction`, and the fixed
+    threshold's error."""
     fixed = FIXED_THRESHOLD_V
     header = (
-        f"counter  scope  base V  top V  rise ns  level V ({fraction:.0%})"
+        f"counter  scope  ohm  base V  top V  rise ns  level V ({fraction:.0%})"
         f"  {fixed} V crossed"
     )
     lines = [header]
     for c, e in edges.items():
         lead_ns = _lead_s(e, fixed, fraction) * NS_PER_S
         lines.append(
-            f"CH{c}      CH{scope_channels[c]}    {e.base:+.2f}   {e.top:+.2f}"
+            f"CH{c}      CH{scope_channels[c]}"
+            f"    {SCOPE_IMPEDANCES[impedances[c]]}   {e.base:+.2f}   {e.top:+.2f}"
             f"   {e.rise_s * NS_PER_S:5.1f}    {e.level(fraction):.3f}"
             f"            {lead_ns:+.2f} ns early"
         )
@@ -245,7 +275,7 @@ def _report_channel(counter: TimeIntervalCounter, c: int, wanted: Channel) -> No
 
 
 def _report_reference(counter: TimeIntervalCounter) -> None:
-    """Print the timebase as read back; the driver has checked it."""
+    """Print the timebase as read back."""
     print(f"{counter.MODEL} has timebase {counter.reference().name.lower()}")
 
 
@@ -290,8 +320,7 @@ def _set_up(
     counter.configure(measurement)
     if not (function := counter.function()).startswith(Function.TIME_INTERVAL):
         logger.warning("%s: function %s", counter.MODEL, function)
-    if reference is not None:
-        _report_reference(counter)
+    _report_reference(counter)
     for c, wanted in measurement.channels().items():
         _report_channel(counter, c, wanted)
     _warn_of_loads(counter, args, loads)
@@ -372,8 +401,11 @@ def main(argv: list[str] | None = None) -> int:
     levels = args.levels
     if levels is None:
         with KeysightMSO.at(args.scope) as scope:
-            edges = {c: scope.edge(args.scope_channels[c]) for c in selected}
-        print("\n".join(report(edges, args.scope_channels, args.fraction)))
+            edges, impedances = measure(
+                scope, {c: args.scope_channels[c] for c in selected}
+            )
+        lines = report(edges, args.scope_channels, impedances, args.fraction)
+        print("\n".join(lines))
         levels = {c: e.level(args.fraction) for c, e in edges.items()}
     for c, volts in levels.items():
         if abs(volts) > MAX_LEVEL_V:
