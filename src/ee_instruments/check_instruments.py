@@ -41,6 +41,15 @@ anything is opened, and each is checked: they are one instrument with two
 drivers, or two instruments set to one GPIB address, which answer for
 neither.
 
+The tables are checked in parallel lanes (ee_instruments.lanes), one at a
+time in each: a lane for each host, whatever its case, that is a LAN
+instrument's or a gateway's, its GPIB instruments and its web page; for each
+GPIB board; and one for the rest of this machine, its serial ports and USB.
+A host under two names, or a name and an address, is two lanes.  The lines
+are printed in the settings' order, each as soon as it and those before it
+are known; stderr's come as they come.  Ctrl-C closes what is open, for
+CLOSE_TIMEOUT_S at most, and a second one ends at once.
+
 After a timeout behind a gateway (a resource of a host's GPIB device), the
 next table behind the same host is not opened until scpi.GATEWAY_BUSY_S
 after it, which a line on stderr says: an E5810A is busy that long after
@@ -105,9 +114,11 @@ import socket
 import sys
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from enum import Enum
+from functools import partial
 from typing import NoReturn
 
 import pyvisa
@@ -145,7 +156,15 @@ from ee_instruments import (
     vxi11_link,
 )
 from ee_instruments.config import HOST, PORT, RESOURCE, SERIAL, Config
-from ee_instruments.scpi import GATEWAY_BUSY_S, Connection, gateway_host, on_gpib
+from ee_instruments.lanes import Lane, Task, pause, running
+from ee_instruments.scpi import (
+    GATEWAY_BUSY_S,
+    Connection,
+    gateway_host,
+    gpib_board,
+    lan_host,
+    on_gpib,
+)
 from ee_instruments.serial_port import PortInUse
 from ee_instruments.units import MS_PER_S
 
@@ -170,6 +189,12 @@ TIMEOUT = "timeout"
 REFUSED = "refused"
 NO_RESOURCE = "no such resource"
 FAILED = "failed"
+# The lane of what is connected to this machine but to a GPIB board: its
+# serial ports and USB, where libdwf probes every FTDI device.
+MACHINE = "this machine"
+# How long Ctrl-C waits for the instruments being checked to be closed: a
+# pyvisa-py select, then its 5 s for a VXI-11 link's end.
+CLOSE_TIMEOUT_S = 8.0
 # Between a line's columns.
 COLUMN_GAP = "  "
 # Between the parts of a failure's text: its kind, and the error's and
@@ -531,6 +556,59 @@ def check(settings: Config, table: str, *, named: bool) -> Result:
     return Result(table, shown, Outcome.ANSWERED, one_line(identity))
 
 
+def lane(settings: Config, table: str) -> str:
+    """What the instrument of `table` shares with others, which are checked
+    one at a time: a host's name in lower case, a GPIB board, or MACHINE for
+    the rest that is connected here; NO_ADDRESS for a table that nothing is
+    contacted for."""
+    kind = KINDS.get(table)
+    if kind is None or kind.key in (PORT, SERIAL):
+        return NO_ADDRESS if kind is None else MACHINE
+    shown = address(settings, table)
+    if shown == NO_ADDRESS:
+        return NO_ADDRESS
+    host = shown if kind.key == HOST else lan_host(shown)
+    if host is not None:
+        return host.casefold()
+    board = gpib_board(shown)
+    return MACHINE if board is None else f"GPIB{board}"
+
+
+def _has_session(table: str) -> bool:
+    """Whether checking `table` opens a VISA session, which is to be closed
+    even on Ctrl-C."""
+    kind = KINDS.get(table)
+    return kind is not None and kind.key == RESOURCE
+
+
+class _Checks:
+    """The checks of one lane, made in turn."""
+
+    def __init__(self, settings: Config, *, named: list[str]) -> None:
+        self._settings = settings
+        # The tables the command names.
+        self._named = named
+        # When, by time.monotonic(), the lane's gateway is no longer busy.
+        self._busy_until = 0.0
+
+    def check(self, table: str) -> Result:
+        """check(), once the gateway the table is behind, if any, is no
+        longer busy from a timeout."""
+        gateway = gateway_host(address(self._settings, table))
+        if gateway is not None:
+            wait_s = self._busy_until - time.monotonic()
+            if wait_s > 0:
+                # In one write, as another lane may write too.
+                sys.stderr.write(
+                    f"{gateway}: busy after a timeout, waiting {wait_s:.0f} s\n"
+                )
+                pause(wait_s)
+        result = check(self._settings, table, named=table in self._named)
+        if gateway is not None and result.timed_out:
+            self._busy_until = time.monotonic() + GATEWAY_BUSY_S
+        return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Check that the instruments of the site's settings are there:"
@@ -561,33 +639,29 @@ def main(argv: list[str] | None = None) -> int:
     addresses = [address(settings, table) for table in tables]
     table_width = max(map(len, tables))
     address_width = max(map(len, addresses))
-    failed = 0
-    # Each gateway's host that a table behind it timed out at, whatever its
-    # case, to when, by time.monotonic(), it is no longer busy.
-    busy_until: dict[str, float] = {}
+    lanes: dict[str, _Checks] = {}
+    tasks: dict[str, list[Task[Result]]] = {}
+    results: list[Future[Result]] = []
     for table in tables:
-        gateway = gateway_host(address(settings, table))
-        host = None if gateway is None else gateway.casefold()
-        if host is not None:
-            wait_s = busy_until.get(host, 0.0) - time.monotonic()
-            if wait_s > 0:
-                print(
-                    f"{gateway}: busy after a timeout, waiting {wait_s:.0f} s",
-                    file=sys.stderr,
-                    flush=True,
-                )
-                time.sleep(wait_s)
-        result = check(settings, table, named=table in args.tables)
-        if host is not None and result.timed_out:
-            busy_until[host] = time.monotonic() + GATEWAY_BUSY_S
-        print(
-            result.table.ljust(table_width),
-            result.address.ljust(address_width),
-            result.text,
-            sep=COLUMN_GAP,
-            flush=True,
-        )
-        failed += result.outcome is Outcome.FAILED
+        name = lane(settings, table)
+        checks = lanes.setdefault(name, _Checks(settings, named=args.tables))
+        task = Task(partial(checks.check, table), holds=_has_session(table))
+        tasks.setdefault(name, []).append(task)
+        results.append(task.result)
+    failed = 0
+    with running(
+        [Lane(name, tasks[name]) for name in lanes], close_timeout_s=CLOSE_TIMEOUT_S
+    ):
+        for pending in results:
+            result = pending.result()
+            print(
+                result.table.ljust(table_width),
+                result.address.ljust(address_width),
+                result.text,
+                sep=COLUMN_GAP,
+                flush=True,
+            )
+            failed += result.outcome is Outcome.FAILED
     if failed:
         print(f"{failed} of {len(tables)} did not answer", file=sys.stderr)
         return cli.FAILED

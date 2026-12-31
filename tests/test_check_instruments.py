@@ -3,7 +3,11 @@
 import errno
 import http.client
 import io
+import signal
 import socket
+import sys
+import threading
+import time
 import tomllib
 import urllib.error
 import urllib.request
@@ -34,6 +38,7 @@ from ee_instruments import (
     hp_8560e,
     hp_8662a,
     hp_34401a,
+    hp_53132a,
     hp_e3631a,
     keysight_33500b,
     keysight_53230a,
@@ -49,6 +54,7 @@ from ee_instruments.check_instruments import (
     KINDS,
     LISTENING,
     LOCAL_ATTEMPTS,
+    MACHINE,
     MAX_FAILURE_LENGTH,
     MAX_STALE_ANSWERS,
     NO_ADDRESS,
@@ -57,8 +63,9 @@ from ee_instruments.check_instruments import (
     POLLED,
     TRUNCATED,
     failure,
+    lane,
 )
-from ee_instruments.config import RESOURCE, ConfigError
+from ee_instruments.config import RESOURCE, Config, ConfigError
 from ee_instruments.dwf import Dwf
 from ee_instruments.labjack_t7_modbus import ModbusBackend
 from ee_instruments.units import MS_PER_S
@@ -157,7 +164,7 @@ def test_every_instrument_answers(
         f"keysight_mso  {SCOPE}       {SCOPE_IDN}",
     ]
     assert err == ""
-    assert bench.opened == [METER, ANALYZER, SCOPE]
+    assert sorted(bench.opened) == sorted([METER, ANALYZER, SCOPE])
     assert meter.closed and analyzer.closed and scope.closed
 
 
@@ -326,18 +333,19 @@ def test_an_instrument_its_driver_is_not_for_fails(
 
 
 class Clock:
-    """check_instruments' time: `now_s`, which a sleep advances; keeps each
-    sleep."""
+    """check_instruments' time: `now_s`, which a pause advances; keeps each
+    pause."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.now_s = 1000.0
         self.slept: list[float] = []
         monkeypatch.setattr(check_instruments, "time", self)
+        monkeypatch.setattr(check_instruments, "pause", self.pause)
 
     def monotonic(self) -> float:
         return self.now_s
 
-    def sleep(self, seconds: float) -> None:
+    def pause(self, seconds: float) -> None:
         self.slept.append(seconds)
         self.now_s += seconds
 
@@ -390,55 +398,35 @@ def test_a_gateway_is_not_waited_for_by_another_host_or_after_the_last(
     assert clock.slept == []
 
 
+@pytest.mark.parametrize("page_s", [4.0, scpi.GATEWAY_BUSY_S])
 def test_a_gateway_is_waited_for_only_as_long_as_is_left(
-    bench: Bench, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    page_s: float, bench: Bench, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    class Slow(FakeResource):
-        """A resource whose check takes `TAKES_S`."""
+    """Its page is had meanwhile, in `page_s`, and is not waited for."""
 
-        TAKES_S = 4.0
-
-        def close(self) -> None:
-            clock.now_s += self.TAKES_S
-            super().close()
+    class SlowPages(Pages):
+        def urlopen(self, url: str, timeout: float) -> io.BytesIO:
+            clock.now_s += page_s
+            return super().urlopen(url, timeout)
 
     clock = Clock(monkeypatch)
+    pages = SlowPages(monkeypatch)
     bench.resources = {
         ANALYZER: silent(),
-        METER: Slow(),
         POWER_METER: FakeResource(),
-        GENERATOR: Slow(),
+        GENERATOR: FakeResource(),
     }
     text = (
         table(hp_34401a.CONFIG_SECTION, "resource", ANALYZER)
-        + table(keysight_53230a.CONFIG_SECTION, "resource", METER)
+        + table(e5810a.CONFIG_SECTION, "host", GATEWAY)
         + table(hp_e3631a.CONFIG_SECTION, "resource", POWER_METER)
         + table(hp_8662a.CONFIG_SECTION, "resource", GENERATOR)
     )
     assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
-    # The wait is over, and one that answered leaves none.
-    assert clock.slept == [scpi.GATEWAY_BUSY_S - Slow.TAKES_S]
-
-
-def test_a_gateway_long_past_its_timeout_is_not_waited_for(
-    bench: Bench, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    class Slow(FakeResource):
-        """A resource whose check takes longer than a gateway is busy."""
-
-        def close(self) -> None:
-            clock.now_s += scpi.GATEWAY_BUSY_S
-            super().close()
-
-    clock = Clock(monkeypatch)
-    bench.resources = {ANALYZER: silent(), METER: Slow(), POWER_METER: FakeResource()}
-    text = (
-        table(hp_34401a.CONFIG_SECTION, "resource", ANALYZER)
-        + table(keysight_53230a.CONFIG_SECTION, "resource", METER)
-        + table(hp_e3631a.CONFIG_SECTION, "resource", POWER_METER)
-    )
-    assert check_instruments.main(settings(tmp_path, text)) == cli.FAILED
-    assert clock.slept == []
+    assert len(pages.requests) == 1
+    # One that answered leaves no wait.
+    left_s = scpi.GATEWAY_BUSY_S - page_s
+    assert clock.slept == ([left_s] if left_s else [])
 
 
 def test_a_driver_with_no_identity_query_is_opened_and_does_not_fail(
@@ -577,7 +565,7 @@ def test_a_gpib_address_is_asked_for_a_listener_before_it_is_opened(
     ]
     # One on its own LAN port is not asked of, and nothing is waited for.
     assert bench.asked == [POWER_METER, GENERATOR, ANALYZER]
-    assert bench.opened == [POWER_METER, ANALYZER, METER]
+    assert sorted(bench.opened) == sorted([POWER_METER, ANALYZER, METER])
     assert clock.slept == []
 
 
@@ -599,6 +587,165 @@ def test_a_gateway_that_times_out_when_asked_is_a_timeout_and_waited_for(
     assert clock.slept == [scpi.GATEWAY_BUSY_S]
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (table("hp_34401a", "resource", METER), "meter.example"),
+        (table("hp_34401a", "resource", METER.upper()), "meter.example"),
+        (table("keysight_mso", "resource", SCOPE), "scope.example"),
+        (table("hp_8560e", "resource", ANALYZER), GATEWAY),
+        (
+            table("hp_8560e", "resource", ANALYZER.replace(GATEWAY, f"{GATEWAY},1024")),
+            GATEWAY,
+        ),
+        (table("e5810a", "host", GATEWAY.upper()), GATEWAY),
+        (table("labjack_t7", "host", "t7.example"), "t7.example"),
+        ("[labjack_t7]\nserial = 470000000\n", NO_ADDRESS),
+        (table("hp_34401a", "resource", BOARD), "GPIB0"),
+        (table("hp_34401a", "resource", "gpib::22"), "GPIB0"),
+        (table("hp_34401a", "resource", "GPIB1::22::INSTR"), "GPIB1"),
+        (table("tiny_gtc", "resource", "ASRL/dev/ttyACM0::INSTR"), MACHINE),
+        (table("keysight_mso", "resource", "USB0::1::2::3::INSTR"), MACHINE),
+        (table("tiny_pfa", "port", "/dev/ttyACM1"), MACHINE),
+        ("[analog_discovery_3]\n", MACHINE),
+        ("[hp_34401a]\n", NO_ADDRESS),
+        (table("hp_8650e", "resource", METER), NO_ADDRESS),
+    ],
+)
+def test_a_lane_is_what_instruments_share(
+    text: str, expected: str, tmp_path: Path
+) -> None:
+    _, path = settings(tmp_path, text)
+    found = Config.load(Path(path))
+    ((name),) = found.tables
+    assert lane(found, name) == expected
+
+
+# How long a test waits for another thread before it fails.
+DEADLINE_S = 30.0
+
+
+def test_hosts_are_checked_at_once_and_printed_in_the_settings_order(
+    bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The first is answered only once the second is closed."""
+    second_closed = threading.Event()
+
+    class First(FakeResource):
+        def read(self) -> str:
+            assert second_closed.wait(DEADLINE_S)
+            return super().read()
+
+    class Second(FakeResource):
+        def close(self) -> None:
+            super().close()
+            second_closed.set()
+
+    bench.resources = {METER: First(METER_IDN), SCOPE: Second(SCOPE_IDN)}
+    text = table(hp_34401a.CONFIG_SECTION, "resource", METER) + table(
+        keysight_mso.CONFIG_SECTION, "resource", SCOPE
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert lines(capsys) == [
+        ["hp_34401a", METER, METER_IDN],
+        ["keysight_mso", SCOPE, SCOPE_IDN],
+    ]
+
+
+def test_a_gateways_instruments_are_checked_one_at_a_time_in_order(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Each is closed before the next is asked for, whatever its spelling."""
+    events: list[str] = []
+
+    class Shared(FakeResource):
+        def close(self) -> None:
+            super().close()
+            events.append("close")
+
+    monkeypatch.setattr(vxi11_link, "has_listener", lambda name: events.append("ask"))
+    bench.resources = {
+        name: Shared() for name in (ANALYZER, POWER_METER.upper(), GENERATOR)
+    }
+    text = (
+        table(hp_34401a.CONFIG_SECTION, "resource", ANALYZER)
+        + table(hp_e3631a.CONFIG_SECTION, "resource", POWER_METER.upper())
+        + table(hp_8662a.CONFIG_SECTION, "resource", GENERATOR)
+    )
+    assert check_instruments.main(settings(tmp_path, text)) == 0
+    assert events == ["ask", "close"] * 3
+    assert bench.opened == [ANALYZER, POWER_METER.upper(), GENERATOR]
+
+
+def interrupt_main() -> None:
+    """Ctrl-C, as the main thread gets it."""
+    signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGINT)
+
+
+def test_ctrl_c_closes_what_every_lane_has_open_and_checks_no_more(
+    bench: Bench,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    both_read = threading.Barrier(2, action=interrupt_main)
+
+    class Stuck(Front):
+        """No answer, waited for in steps, as pyvisa-py does."""
+
+        def read(self) -> str:
+            both_read.wait(DEADLINE_S)
+            deadline = time.monotonic() + DEADLINE_S
+            while time.monotonic() < deadline:
+                time.sleep(0.01)
+            raise AssertionError("not interrupted")
+
+    meter, analyzer = Stuck(), Stuck()
+    bench.resources = {METER: meter, ANALYZER: analyzer, POWER_METER: FakeResource()}
+    text = (
+        table(hp_34401a.CONFIG_SECTION, "resource", METER)
+        + table(hp_53132a.CONFIG_SECTION, "resource", ANALYZER)
+        + table(hp_e3631a.CONFIG_SECTION, "resource", POWER_METER)
+    )
+    monkeypatch.setattr(sys, "argv", ["check_instruments", *settings(tmp_path, text)])
+    assert cli.run(check_instruments.main) == cli.INTERRUPTED
+    assert capsys.readouterr() == ("", "check_instruments: interrupted\n")
+    assert meter.events == analyzer.events == ["close"]
+    assert sorted(bench.opened) == sorted([METER, ANALYZER])
+
+
+def test_ctrl_c_ends_a_pyvisa_py_read_and_its_connection(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The scope's own 30 s timeout is not waited for."""
+    with socket.create_server((LOOPBACK, 0)) as listener:
+        listener.settimeout(DEADLINE_S)
+        port = listener.getsockname()[1]
+        heard: list[bytes] = []
+
+        def serve() -> None:
+            connection, _ = listener.accept()
+            with connection:
+                connection.settimeout(DEADLINE_S)
+                heard.append(connection.recv(100))
+                interrupt_main()
+                heard.append(connection.recv(100))
+
+        server = threading.Thread(target=serve, daemon=True)
+        server.start()
+        text = table(
+            keysight_mso.CONFIG_SECTION,
+            "resource",
+            f"TCPIP::{LOOPBACK}::{port}::SOCKET",
+        )
+        began = time.monotonic()
+        with pytest.raises(KeyboardInterrupt):
+            check_instruments.main(settings(tmp_path, text))
+        assert time.monotonic() - began < keysight_mso.KeysightMSO.TIMEOUT_S / 2
+        server.join(DEADLINE_S)
+    assert heard == [b"*IDN?\n", b""]
+
+
 def test_only_the_tables_named_are_contacted(
     bench: Bench, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -612,7 +759,7 @@ def test_only_the_tables_named_are_contacted(
     named = [keysight_mso.CONFIG_SECTION, hp_34401a.CONFIG_SECTION]
     assert check_instruments.main([*options, *named, named[0]]) == 0
     assert [line[0] for line in lines(capsys)] == named
-    assert bench.opened == [SCOPE, METER]
+    assert sorted(bench.opened) == sorted([SCOPE, METER])
 
 
 def test_tables_that_share_an_address_are_warned_of_first_and_checked(
@@ -638,7 +785,8 @@ def test_tables_that_share_an_address_are_warned_of_first_and_checked(
     )
     assert check_instruments.main(settings(tmp_path, text)) == 0
     assert seen == [f"warning: hp_34401a and hp_e3631a share {METER}\n"]
-    assert bench.opened == [METER, SCOPE, METER.lower()]
+    assert sorted(bench.opened) == sorted([METER, SCOPE, METER.lower()])
+    assert bench.opened.index(METER) < bench.opened.index(METER.lower())
 
 
 def test_tables_of_different_addresses_are_not_warned_of(

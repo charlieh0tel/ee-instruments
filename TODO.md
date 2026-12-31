@@ -37,10 +37,6 @@ hardware)
 - ci: when the `audit-ignores` job fails, pillow has a fixed release:
   `uv lock --upgrade-package pillow`, then drop `--ignore-vuln
   GHSA-rr9w-vmjp-9cg9` from the audit command in ci.yml.
-- check_instruments: instruments checked in parallel, one at a time for
-  each gateway or host, so that a run with several timeouts does not
-  take their sum.  Undecided.  Instruments behind one E5810A share its
-  bus, and a read that times out leaves the gateway busy about 10 s.
 - vxi11_link: whether to keep the abort, which an E5810A does not answer.
   Undecided.
 - hp_8560e: a long sweep waited for by service request, not by a read of
@@ -190,9 +186,9 @@ service tests 53 and 54, 0 in its EEPROM where 6.14 has them.
 - check_instruments: the "Not tried" list of
   docs/testing/check_instruments.md.  First: a GPIB instrument cabled but
   switched off; a measurement in progress as one is checked and returned to
-  local; the 33512B at
-  its driver's own timeout; the table after a timeout behind
-  the gateway, now waited for; two tables with one address.
+  local; every table at once, in parallel; Ctrl-C part way; the 33512B at
+  its driver's own timeout; the table after a timeout behind the gateway,
+  now waited for; two tables with one address.
 - hp_34401a, keithley_2015: an overload of either sign reads `none`, and
   leaves no error queued; `statistics` with one among the readings.
 - hp_34401a: `statistics`, not tried on the meter: on, off, printed
