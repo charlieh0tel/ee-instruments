@@ -26,7 +26,9 @@ frequency is the one that leaves the least, within one over the capture's
 length of the rate the analyzer measured, or of a tone given.  Over several
 captures the powers are averaged, not the dB.
 
-Above the low-pass the waveform the analyzer gives has images of the tone, 41 dB
+The waveform the analyzer gives falls off with frequency, by 16 % at a low-pass,
+where its own deviation does not; the fits are corrected for it
+(`WAVEFORM_DROOP`).  Above the low-pass it has images of the tone, 41 dB
 down at 3 kHz, which are not the signal's.
 
 Only what the filters pass is counted: a low-pass under about three times the
@@ -38,7 +40,7 @@ refused; it lengthens as the low-pass narrows, 19.58 ms at 3 kHz.
 With the high-pass on, FM's CTCSS tone is measured by one more capture, at the
 narrowest low-pass not under 300 Hz, 156 ms long at an IFBW of 60 kHz: the
 strongest tone from 65 to 256 Hz, if it is over half of what is below the
-low-pass.  Its deviation is corrected for the low-pass's droop.
+low-pass.
 """
 
 import argparse
@@ -85,10 +87,13 @@ HIGH_PASS_OFF_HZ = 0.0
 TONE_CLEARANCE = 2.0
 # How far past the low-pass the residual is counted, over it: its edge is soft.
 LOW_PASS_MARGIN = 1.1
-# The sines a band is fitted with are this over the waveform's length apart,
-# and the combinations of them under RANK_LIMIT of the strongest are dropped.
+# The sines a band is fitted with are this over the waveform's length apart.
 BAND_STEP = 0.5
-RANK_LIMIT = 1e-4
+# The combinations of them under this of the strongest are dropped: few of what
+# is taken out below the high-pass, so that none is left, and more of the band
+# whose power is counted, so that noise from outside it is not.
+BELOW_RANK_LIMIT = 1e-4
+BAND_RANK_LIMIT = 0.03
 # Where a CTCSS tone is looked for: they go from 67.0 to 254.1 Hz.
 CTCSS_RANGE_HZ = (65.0, 256.0)
 # The coarse search's steps, over the waveform's length.
@@ -100,9 +105,10 @@ CTCSS_LOW_PASS_HZ = 300.0
 MIN_CTCSS_CYCLES = 2.0
 # The least deviation taken for one.
 MIN_CTCSS_DEVIATION_HZ = 50.0
-# The low-pass's gain is 1 - this x (frequency / low-pass)^2, within 1 % to 0.83
-# of it, as an SSA3021X Plus had it at 300 and 480 Hz and 2 % at 3 kHz.
-LOW_PASS_DROOP = 0.1
+# The waveform read is less than the analyzer's own deviation as a tone has more
+# cycles in it: by this x cycles^2, within 0.01 to 59 of them, as an SSA3021X
+# Plus had it at low-passes from 300 Hz to 10 kHz.
+WAVEFORM_DROOP = 4.75e-5
 
 Floats = npt.NDArray[np.float64]
 
@@ -147,19 +153,31 @@ def _tone_columns(times: Floats, frequency_hz: float) -> Floats:
     return np.column_stack((np.sin(phase), np.cos(phase)))
 
 
-def _band(times: Floats, *, low_hz: float, high_hz: float) -> Floats:
-    """Orthonormal columns that span what a waveform can have from one
-    frequency to another, the mean too if the first is 0."""
+def _gain(frequency_hz: float, times: Floats) -> float:
+    """The waveform's, at a frequency."""
+    return 1 - WAVEFORM_DROOP * (frequency_hz * float(np.ptp(times))) ** 2
+
+
+def _frequencies(times: Floats, *, low_hz: float, high_hz: float) -> list[float]:
+    """What a band is fitted with, 0 left out."""
     step_hz = BAND_STEP / float(np.ptp(times))
-    columns = [
-        _tone_columns(times, frequency_hz)
-        for frequency_hz in np.arange(low_hz, high_hz, step_hz)
-        if frequency_hz > 0
-    ]
-    if low_hz == 0:
-        columns.append(np.ones((len(times), 1)))
-    left, strengths, _ = np.linalg.svd(np.hstack(columns), full_matrices=False)
-    spanning: Floats = left[:, strengths > RANK_LIMIT * strengths[0]]
+    return [float(hz) for hz in np.arange(low_hz, high_hz, step_hz) if hz > 0]
+
+
+def _below(times: Floats, high_hz: float) -> Floats:
+    """Orthonormal columns that span the mean and all a waveform can have below
+    a frequency."""
+    columns = np.column_stack(
+        [
+            np.ones_like(times),
+            *(
+                _tone_columns(times, frequency_hz)
+                for frequency_hz in _frequencies(times, low_hz=0.0, high_hz=high_hz)
+            ),
+        ]
+    )
+    left, strengths, _ = np.linalg.svd(columns, full_matrices=False)
+    spanning: Floats = left[:, strengths > BELOW_RANK_LIMIT * strengths[0]]
     return spanning
 
 
@@ -174,7 +192,9 @@ def _fit_beside(
 ) -> tuple[ToneFit, Floats]:
     """A tone fitted together with a band, which the values are already
     without; and the residual."""
-    columns = _without(band, _tone_columns(times, frequency_hz))
+    columns = _without(
+        band, _gain(frequency_hz, times) * _tone_columns(times, frequency_hz)
+    )
     solution, *_ = np.linalg.lstsq(columns, values)
     sine, cosine = solution
     residual = values - columns @ solution
@@ -183,6 +203,18 @@ def _fit_beside(
         tone_power=float(sine**2 + cosine**2) / 2,
         residual_power=float(np.mean(residual**2)),
     ), residual
+
+
+def _power_in_band(
+    times: Floats, values: Floats, *, low_hz: float, high_hz: float
+) -> float:
+    """The power from one frequency to another, before the waveform's droop."""
+    frequencies = _frequencies(times, low_hz=low_hz, high_hz=high_hz)
+    columns = np.hstack([_tone_columns(times, hz) for hz in frequencies])
+    solution, *_ = np.linalg.lstsq(columns, values, rcond=BAND_RANK_LIMIT)
+    # A sine and a cosine at each.
+    gains = np.repeat([_gain(hz, times) for hz in frequencies], 2)
+    return float(np.mean((columns @ (solution / gains)) ** 2))
 
 
 def _refined(
@@ -223,7 +255,8 @@ def fit_tone(
     """Fit a tone, and an offset and all below `high_pass_hz` with it, by least
     squares, at the frequency within one over the waveform's length of
     `near_hz` that leaves the least.  The residual is counted to a little over
-    `low_pass_hz`.  Raises ValueError for under MIN_CYCLES of the tone, under
+    `low_pass_hz`, corrected for the waveform's droop; with the low-pass off
+    all of it is, as it is.  Raises ValueError for under MIN_CYCLES of the tone, under
     two samples a cycle, or a tone too near the high-pass, and ToneNotFound if
     the least is at an end of the frequencies searched, or the tone is under
     MIN_TONE_TO_RESIDUAL."""
@@ -244,7 +277,7 @@ def fit_tone(
             f"a tone of {near_hz:g} Hz is too near the high-pass, {high_pass_hz:g} Hz,"
             f" in a waveform of {length_s:g} s: lower it or turn it off"
         )
-    below = _band(times, low_hz=0.0, high_hz=high_pass_hz)
+    below = _below(times, high_pass_hz)
     above = _without(below, values)
     best = _refined(
         lambda frequency_hz: _fit_beside(below, times, above, frequency_hz)[0],
@@ -254,10 +287,11 @@ def fit_tone(
     top_hz = low_pass_hz * LOW_PASS_MARGIN
     if top_hz < len(samples) / (2 * length_s):
         _, residual = _fit_beside(below, times, above, best.frequency_hz)
-        band = _band(times, low_hz=high_pass_hz, high_hz=top_hz)
         best = replace(
             best,
-            residual_power=float(np.sum((band.T @ residual) ** 2)) / len(samples),
+            residual_power=_power_in_band(
+                times, residual, low_hz=high_pass_hz, high_hz=top_hz
+            ),
         )
     if best.tone_power < MIN_TONE_TO_RESIDUAL * best.residual_power:
         raise ToneNotFound(f"no tone found near {near_hz:g} Hz, only other signals")
@@ -265,7 +299,7 @@ def fit_tone(
 
 
 def find_ctcss(
-    samples: Sequence[WaveformSample], *, rate_hz: float, low_pass_hz: float
+    samples: Sequence[WaveformSample], *, rate_hz: float
 ) -> CtcssTone | None:
     """The CTCSS tone in an FM waveform that went through a low-pass, with what
     it left of a tone of `rate_hz`; None if there is none.  Raises ValueError
@@ -292,8 +326,7 @@ def find_ctcss(
         best = _refined(fitted, near_hz=coarse.frequency_hz, within_hz=step_hz)
     except ToneNotFound:
         return None
-    gain = 1 - LOW_PASS_DROOP * (best.frequency_hz / low_pass_hz) ** 2
-    deviation_hz = math.sqrt(2 * best.tone_power) / gain
+    deviation_hz = math.sqrt(2 * best.tone_power)
     if (
         best.tone_power < best.residual_power
         or deviation_hz < MIN_CTCSS_DEVIATION_HZ
@@ -356,7 +389,7 @@ def measure_ctcss(
         samples = analyzer.read_waveform()
     finally:
         analyzer.set_demodulation(replace(demodulation, low_pass_hz=before.low_pass_hz))
-    return find_ctcss(samples, rate_hz=rate_hz, low_pass_hz=narrowest_hz)
+    return find_ctcss(samples, rate_hz=rate_hz)
 
 
 def measure_sinad(
