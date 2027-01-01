@@ -256,8 +256,11 @@ to check is in `docs/testing/<module>.md`.
   option: CISPR scans, limits and meters; the `emi-` verbs of
   `siglent_ssa3000x`
 - **siglent_ssa3000x_modulation** -- an SSA3000X Plus's analog modulation
-  analysis, an option: AM and FM, the filters and the results; the `modulation-` verbs of
-  `siglent_ssa3000x`
+  analysis, an option: AM and FM, the filters, the results and the demodulated
+  waveform; the `modulation-` verbs of `siglent_ssa3000x`; [transmitter
+  tests](docs/siglent_ssa3000x_modulation.md)
+- **siglent_ssa3000x_sinad** -- the SINAD of an AM or FM carrier, from an
+  SSA3000X Plus's demodulated waveform; its verb `modulation-sinad`
 - **signal_generator** -- `SignalGenerator`, the interface of the signal
   generators, and `CwSource`, its frequency, level and output alone
 - **signal_generator_cli** -- the signal generators' core verbs, `set`,
@@ -1285,8 +1288,14 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     of 1 kHz, and a low-pass under about three times the rate takes the
     harmonics away.  These commands are not in the programming guide; they
     are in the V6.3R16 firmware's command table, and tried.
+    `modulation-sinad am|fm --center HZ`, with the same filters, computes the
+    SINAD, (S+N+D)/(N+D) in power, from the demodulated waveform, over
+    `--captures N`, 5 by default, the tone near the rate measured or `--tone
+    HZ`; what the analyzer's screen calls SINAD is not.
     `modulation-marker X [--trace N]` prints a trace at an X, and
-    `modulation-status` the settings.  Example:
+    `modulation-status` the settings.  More in
+    [docs/siglent_ssa3000x_modulation.md](docs/siglent_ssa3000x_modulation.md).
+    Example:
     `uv run siglent_ssa3000x modulation-measure fm --center 100M --ifbw 60k
     --low-pass 3k`
   - `grab [FILE]` writes a screenshot, a PNG, in any mode.  Its command is

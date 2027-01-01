@@ -57,9 +57,10 @@ center.  It starts no measurement.
 **The analyzer's "SINAD" is not SINAD**: it is twice, in dB, the tone over its
 harmonics, and all but ignores noise and any other tone.
 `ModulationResult.displayed_sinad_dB` is that number as the analyzer gives it,
-and no verb prints it.  An SSA3021X Plus, 3.2.2.6.3R16, gave 70 dB for a clean
-tone, and 69.4 with a tone at 1.5 kHz added to one of 1 kHz at 10 %, which
-makes the SINAD 20 dB.
+and no verb prints it; `modulation-sinad` computes the SINAD from the waveform
+(ee_instruments.siglent_ssa3000x_sinad).  An SSA3021X Plus, 3.2.2.6.3R16, gave
+70 dB for a clean tone, and 69.4 with a tone at 1.5 kHz added to one of 1 kHz at
+10 %, which makes the SINAD 20 dB.
 
 **The offset's sign is not to be relied on**: on an SSA3021X Plus it was
 reversed at times, and changed with the settings, the signal the same.  The
