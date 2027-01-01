@@ -1,6 +1,7 @@
 """Analog modulation analysis by an SSA3000X Plus."""
 
 import math
+from collections import deque
 
 import pytest
 import pyvisa
@@ -14,15 +15,19 @@ from fake_siglent_ssa3000x import (
 )
 
 from ee_instruments import siglent_ssa3000x
+from ee_instruments.scpi import ScpiError
 from ee_instruments.siglent_ssa3000x_base import MODE_SETTLE_S, NoOption, WrongMode
 from ee_instruments.siglent_ssa3000x_modulation import (
+    HOLD_SETTLE_S,
     IF_BANDWIDTHS_HZ,
     LOW_PASS_DIVIDERS,
     LOW_PASS_OFF_HZ,
+    WAVEFORM_POINTS,
     Modulation,
     ModulationResult,
     SiglentModulation,
     TraceMarker,
+    WaveformNotHeld,
     low_pass_divider,
     low_pass_hz,
 )
@@ -389,3 +394,76 @@ def test_a_marker_there_already_is_not_placed() -> None:
     assert ":TRACe1:MARKer1:X 0.0" not in resource.written
     with pytest.raises(ValueError, match="no trace 5"):
         driver.read_marker(trace=5, x=0.0)
+
+
+TRIGGERS = [":TRIGger:SOURce EXTernal", ":TRIGger:SOURce IMMediate"]
+
+
+def triggers(resource: FakeSSA) -> list[str]:
+    return [sent for sent in settings(resource) if sent.startswith(":TRIGger")]
+
+
+def test_a_waveform_is_held_read_and_resumed(clock: Clock) -> None:
+    resource = FakeModulationSSA()
+    # IFBW 60 kHz, low-pass 3 kHz.
+    resource.answers[":CALCulate:IFBW:INDEx?"] = "0"
+    resource.answers[":CALCulate:EQLPf:INDEx?"] = "5"
+    resource.waveform = lambda time_s: 3000.0 * time_s
+    driver = opened(resource)
+    samples = driver.read_waveform()
+    assert len(samples) == WAVEFORM_POINTS
+    assert samples[0].time_s == 0.0
+    assert samples[-1].time_s == pytest.approx(0.01958 * 399 / 400)
+    # Of one capture.
+    assert all(s.value == pytest.approx(3000.0 * s.time_s) for s in samples)
+    assert triggers(resource) == TRIGGERS
+    assert clock.slept == [HOLD_SETTLE_S] * 2
+    # Not for each point.
+    assert resource.written.count("*ESR?") < 10
+    # Again, the marker not where it was.
+    assert len(driver.read_waveform()) == WAVEFORM_POINTS
+
+
+def test_the_hold_waits_for_a_long_capture(clock: Clock) -> None:
+    resource = FakeModulationSSA()
+    resource.answers[":CALCulate:IFBW:INDEx?"] = "0"
+    # 30 Hz.
+    resource.answers[":CALCulate:EQLPf:INDEx?"] = "1"
+    resource.waveform = lambda time_s: time_s
+    opened(resource).read_waveform()
+    assert clock.slept == [pytest.approx(4.2), HOLD_SETTLE_S]
+
+
+def test_a_waveform_resumes_after_an_error() -> None:
+    resource = FakeModulationSSA()
+    resource.waveform = lambda time_s: math.nan
+    driver = opened(resource)
+    with pytest.raises(ValueError, match="MARKer1:Y"):
+        driver.read_waveform()
+    assert triggers(resource) == TRIGGERS
+    resource.waveform = lambda time_s: 0.0
+    resource.trace_s = 0.0
+    resource.written.clear()
+    with pytest.raises(ValueError, match="trace 1 ends at"):
+        driver.read_waveform()
+    assert triggers(resource) == TRIGGERS
+
+
+def test_a_marker_refused_while_a_waveform_is_read_raises() -> None:
+    resource = FakeModulationSSA()
+    resource.waveform = lambda time_s: 0.0
+    driver = opened(resource)
+    resource.refused.add(":TRACe1:MARKer1:X")
+    with pytest.raises(ScpiError, match="refused"):
+        driver.read_waveform()
+    assert triggers(resource) == TRIGGERS
+
+
+def test_a_waveform_not_held_raises_and_resumes() -> None:
+    resource = FakeModulationSSA()
+    resource.waveform = lambda time_s: 0.0
+    driver = opened(resource)
+    resource.sequences[":READ:ADEMod?"] = deque(["1,1,1,1,1", "1,1,1,2,1"])
+    with pytest.raises(WaveformNotHeld):
+        driver.read_waveform()
+    assert triggers(resource) == TRIGGERS
