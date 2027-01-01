@@ -486,7 +486,7 @@ MODULATION_PRESET = {
     # 1.2 MHz and that over 6, as the SSA3021X Plus answered.
     ":CALCulate:IFBW:INDEx?": "8",
     ":CALCulate:EQLPf:INDEx?": "6",
-    # Carrier power, rate, depth, SINAD (twice the true), carrier offset.
+    # Carrier power, rate, depth, its "SINAD", carrier offset.
     ":READ:ADEMod:AVG?": "-10.01,1000.1,50.1,41.7,-38.5",
     ":AVERage?": "0",
     ":AVERage:COUNt?": "10",
@@ -499,7 +499,7 @@ MODULATION_PRESET = {
 
 class FakeModulationSSA(FakeSSA):
     """An SSA3000X Plus in the modulation analyzer mode, as an SSA3021X Plus
-    did: while it measures, each capture gives a new result, here a SINAD
+    did: while it measures, each capture gives a new result, here a "SINAD"
     0.001 dB higher; the mode has a continuous setting of its own, and entered
     with that off, or stopped, it repeats the last until entered with it on.
     With its trigger not in free run there is no new result either.

@@ -92,22 +92,19 @@ the input.
   `:READ:ADEMod:AVG?`, `:CALCulate:IFBW:INDEx`, `:CALCulate:EQLPf:INDEx`):
   the results are the screen's.  FM at a rate of 1 kHz, IFBW 60 kHz:
 
-  | low-pass | deviation set | deviation read | rate read | SINAD, halved |
+  | low-pass | deviation set | deviation read | rate read | its "SINAD" |
   | --- | --- | --- | --- | --- |
-  | 3 kHz | 3 kHz | 2993 to 2998 Hz | 999.8 Hz | 34.5 to 36 dB |
+  | 3 kHz | 3 kHz | 2993 to 2998 Hz | 999.8 Hz | 69 to 72 dB |
   | 3 kHz | 5 kHz | 4981 to 4997 Hz | | |
   | 3 kHz | 1 kHz | 998 to 1000 Hz | | |
-  | 10 kHz | 3 kHz | 3017 to 3028 Hz | | 26 to 28.5 dB |
+  | 10 kHz | 3 kHz | 3017 to 3028 Hz | | 52 to 57 dB |
 
   At -45 dBm the same.  AM at a rate of 10 kHz, the filters at their
   defaults: 50 % read 51.2, 20 % read 20.5.
 - `modulation-measure`, the generator at 100 MHz and -10 dBm, a rate of 1 kHz,
   IFBW 60 kHz, low-pass 3 kHz: FM of 3 kHz read 2988 Hz, of 5 kHz 4973 and
-  4993, and 4986 with `--average 10`; the SINAD, halved, 35 to 35.5 dB, the
-  rate 999.8 Hz.
-  AM of 50 % read 50.69, of 20 % 20.26, the SINAD, halved, 34.5 dB.
-  The averaged SINAD is twice the true one too: halved, 34.91 dB with
-  `--average 10` and 34.29 without, the same signal.
+  4993, and 4986 with `--average 10`; the rate 999.8 Hz.  AM of 50 % read
+  50.69, of 20 % 20.26.
 - `modulation-marker`, FM: on trace 1 X is in seconds and Y in hertz of
   deviation (0.005: 1424); on trace 2 in hertz and dBm (100 MHz: -23.28).
 - `modulation-measure --low-pass 60k` at an IFBW of 60 kHz: refused, with the
@@ -121,30 +118,25 @@ the input.
   modulation`: `modulation-measure` gave a result.  `mode modulation` from the
   EMI measurement mode, likewise.  With the driver's pause of 1 s after each
   change, no crash.
-- The SINAD against a known distortion, on firmware 3.2.2.6.3R16: an R&S
-  SMB100A at 100 MHz, -10 dBm, modulated externally by a 33512B, its channel 2
-  combined into channel 1: 1 kHz, 1.6 Vpp, and a second tone.  IFBW 60 kHz;
-  each the mean of 12 results, as the analyzer gives them:
+- The analyzer's "SINAD" on firmware 3.2.2.6.3R16: an R&S SMB100A at 100 MHz,
+  -10 dBm, modulated externally by a 33512B, its channel 2 combined into
+  channel 1.  FM at 1 kHz, IFBW 60 kHz, low-pass 3 kHz; the tone over the
+  harmonic is given twice, in dB:
 
-  | second tone | low-pass | true | FM | AM | sd of one result |
-  | --- | --- | --- | --- | --- | --- |
-  | 2 kHz, 25 % | 3 kHz | 12.30 dB | 23.87 dB | 24.36 dB | 0.3 to 0.5 dB |
-  | 2 kHz, 10 % | 3 kHz | 20.04 dB | 40.17 dB | 40.22, 38.75 dB | 2 dB |
-  | 2 kHz, 3 % | 3 kHz | 30.46 dB | | 60.7 dB | 5 dB |
-  | none | 3 kHz | | 70.2 dB | 70.1 dB | 1 dB |
-  | 2 kHz, 25 % | 10 kHz | 12.30 dB | 24.67 dB | | |
-  | 2 kHz, 10 % | 10 kHz | 20.04 dB | 41.25 dB | | |
-  | none | 10 kHz | | 57 dB | | |
-  | 5 kHz, 10 % | 10 kHz | 20.04 dB | 39.05 dB | | |
-  | 5 kHz, 10 % | 3 kHz | 20.04 dB | 69.7 dB | | |
+  | added | SINAD | tone/harmonic, twice | the analyzer's |
+  | --- | --- | --- | --- |
+  | nothing | | | 70.0 dB |
+  | 2 kHz, 10 % | 20.0 dB | 40.0 dB | 38.7 to 42.0 dB |
+  | 2 kHz, 25 % | 12.3 dB | 24.1 dB | 23.8 dB |
+  | 2 kHz, 50 % | 7.0 dB | 12.0 dB | 12.0 to 12.4 dB |
+  | 2 kHz, 65 % | 5.3 dB | 7.5 dB | 7.1 dB |
+  | 1.5 kHz, 10 % | 20.0 dB | | 69.4 dB |
+  | noise | about 18 dB | | 64.5 to 67.6 dB |
+  | noise | about 14.5 dB | | 59 to 60.8 dB |
 
-  So the analyzer's SINAD is twice the true one, and the driver halves it.
-  With no second tone that is 35 dB at a low-pass of 3 kHz, the most this setup
-  reads, and 28 at 10 kHz.  A low-pass of 3 kHz hides a tone at 5 kHz.
-
-  Independently, the demodulated FM waveform, 400 points over 19.6 ms read by
-  the marker, and fitted: 20.47 and 12.70 dB, the second tone at 9.5 and 23.8
-  %, where the analyzer gave 39.57 and 24.30.
+  AM the same: 40.2 dB at 10 %, 24.4 at 25 %, 70.1 with nothing added.
+  `:FETCh:FM1?`, 16 numbers, has no other, and no command tried reads a trace
+  whole: `:TRACe:DATA?` and its kin do not answer.
 - `grab` in the spectrum analyzer, the modulation and the EMI measurement modes.
 
 ## Worth knowing
@@ -159,9 +151,9 @@ the input.
 - The low-pass sets the time the modulation analyzer captures: 0.306 ms at the
   defaults (IFBW 1.2 MHz, over 6), 19.6 ms at 1.2 MHz over 600.  At the
   defaults 3 kHz of deviation at 1 kHz read 2.5 to 3.6 kHz, a rate of 3255 Hz
-  and a SINAD, halved, of 3.5 to 7.5 dB.
-- The SINAD on the analyzer's screen is twice the true one, in dB;
-  `modulation-measure` prints the true one.
+  and a "SINAD" of 7 to 15 dB.
+- The analyzer's "SINAD" is not SINAD: it is twice, in dB, the tone over its
+  harmonics, and all but ignores noise and other tones.  It is not printed.
 - `:BWIDth:EQLPf?`, not in the guide either, answers the low-pass in hertz, or
   the IFBW with it off.  `:BWIDth?` stayed at 100 kHz whatever the filters.
 - The carrier's offset has the right size and an unreliable sign.  FM at 100
