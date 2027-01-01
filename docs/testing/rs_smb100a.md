@@ -10,6 +10,9 @@ The same on each:
 
 - Identity, the getters, frequency, level, output on and off, `set_fm()`
   and `fm()`, and the range refusals.
+- Over the LAN: the command, its `status`, `output`, `preset`, `query` and `fm`:
+  `set_external_fm()` AC and DC coupled, read back with the output off, and
+  `set_fm_off()`.
 - `serial_poll()` and `local()`; over USB they are USB488 class requests
   (`usb488_link`).
 - A read with nothing to say raises `TimeoutError`, and `settle()` then
@@ -33,6 +36,10 @@ The same on each:
   in 100 to 500 kHz, 10 to 15 MHz and 50 to 75 MHz.
   `SPECIFIED_MAX_DBM` is from these, the lower level between two
   frequencies probed.
+- `SOUR:POW:LIM:AMPL`, the level limit, stays through `preset()`.  A level above
+  it queues -221, "Settings conflict;Pep value greater than defined limit",
+  and `POW?` answers the level sent all the same; what comes out was not
+  measured.
 - -120 dBm queues nothing and -130 dBm queues the underrange notice, at
   every frequency tried; between them was not probed.
 - The first level below -120 dBm after one at or above it queues -221,
@@ -44,6 +51,6 @@ The same on each:
 
 ## Not tried
 
-- `preset()` and `reset()`.
-- `set_fm_off()`.
-- The command, `rs_smb100a`.
+- `reset()`.
+- `set_external_fm()` with a signal at MOD EXT.  With raw SCPI, AC coupled, 1.2 V
+  peak to peak from a 33512B at 5 kHz gave 3 kHz.

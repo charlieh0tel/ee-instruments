@@ -21,6 +21,7 @@ from ee_instruments.rs_smb100a import (
     RhodeSchwarzSMB100A,
 )
 from ee_instruments.scpi import ScpiError
+from ee_instruments.signal_generator import Coupling
 
 RESOURCE = "TCPIP::gateway::gpib0,25::INSTR"
 
@@ -290,6 +291,19 @@ def test_smb100a_fm_reads_a_clipped_deviation() -> None:
     )
 
 
+def test_smb100a_external_fm_sets_no_rate_and_reads_nothing_back() -> None:
+    siggen, resource = smb()
+    sent = len(resource.written)
+    siggen.set_external_fm(deviation_hz=5e3)
+    assert [w for w in resource.written[sent:] if w.startswith(":")] == [
+        ":FM:SOUR EXTernal",
+        ":FM:EXT:COUP AC",
+        ":FM:DEV 5000.0",
+        ":FM:STAT ON",
+    ]
+    assert not any(w.startswith(":") and "?" in w for w in resource.written[sent:])
+
+
 def test_smb100a_refused_command_raises() -> None:
     resource = FakeResource()
     resource.refused.add(":POW")
@@ -368,6 +382,26 @@ def test_hp_8663a_fm_clears_a_latched_error_sets_and_checks(hp: FakeHp) -> None:
     assert hp.codes == ["MS\n", "FM5KZMF1000HZ\n", "MS\n"]
     assert hp.events == ["poll", "poll"]
     assert not hp.output
+
+
+@pytest.mark.parametrize("coupling, code", [(Coupling.AC, "M3"), (Coupling.DC, "M4")])
+def test_hp_external_fm_is_the_couplings_code(
+    hp: FakeHp, coupling: Coupling, code: str
+) -> None:
+    with opened(HP8662A, hp) as siggen:
+        siggen.set_external_fm(deviation_hz=2.5e3, coupling=coupling)
+        assert hp.codes == [f"FM2.5KZ{code}\n"]
+        assert hp.events == []
+
+
+def test_hp_8663a_external_fm_is_checked_as_the_internal_is(hp: FakeHp) -> None:
+    siggen = HP8663A(FakeManager(hp), RESOURCE).open()
+    siggen.set_external_fm(deviation_hz=5e3)
+    assert hp.codes == ["MS\n", "FM5KZM3\n", "MS\n"]
+    hp.status_bytes = [HP8663A.STB_ENTRY_ERROR]
+    hp.message = "13,000,0"
+    with pytest.raises(ValueError, match="rejected; status 13,000,0"):
+        siggen.set_external_fm(deviation_hz=200e3)
 
 
 def test_hp_8663a_fm_rejected_raises_with_the_status(hp: FakeHp) -> None:

@@ -2,7 +2,7 @@
 
 from typing import Self
 
-from ee_instruments.signal_generator import SignalGenerator
+from ee_instruments.signal_generator import Coupling, SignalGenerator
 
 
 class FakeGenerator(SignalGenerator):
@@ -34,6 +34,11 @@ class FakeGenerator(SignalGenerator):
 
     def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
         self.calls.append(("fm", rate_hz, deviation_hz))
+
+    def set_external_fm(
+        self, *, deviation_hz: float, coupling: Coupling = Coupling.AC
+    ) -> None:
+        self.calls.append(("external fm", deviation_hz, coupling))
 
     def set_fm_off(self) -> None:
         self.calls.append(("fm off",))

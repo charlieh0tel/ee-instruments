@@ -41,7 +41,7 @@ from enum import StrEnum
 
 from ee_instruments import cli, common_cli, signal_generator_cli
 from ee_instruments.scpi import BOOL, FLOAT, Parameter, ScpiInstrument, keyword
-from ee_instruments.signal_generator import SignalGenerator
+from ee_instruments.signal_generator import Coupling, SignalGenerator
 from ee_instruments.units import SI_EPILOG, arguments
 
 # Its table in the site's settings (ee_instruments.config).
@@ -82,6 +82,7 @@ POWER_DBM = Parameter(header=":POW", codec=FLOAT)
 FM_ON = Parameter(header=":FM:STAT", codec=BOOL)
 FM_SOURCE = Parameter(header=":FM:SOUR", codec=keyword(FmSource))
 FM_DEVIATION_HZ = Parameter(header=":FM:DEV", codec=FLOAT)
+FM_EXTERNAL_COUPLING = Parameter(header=":FM:EXT:COUP", codec=keyword(Coupling))
 # The internal LF generator's frequency.
 LF_FREQUENCY_HZ = Parameter(header=":LFO:FREQ", codec=FLOAT)
 
@@ -150,6 +151,18 @@ class RhodeSchwarzSMB100A(ScpiInstrument, SignalGenerator):
         self.set(
             FM_SOURCE.command(FmSource.INTERNAL),
             LF_FREQUENCY_HZ.command(rate_hz),
+            FM_DEVIATION_HZ.command(deviation_hz),
+            FM_ON.command(True),
+        )
+
+    def set_external_fm(
+        self, *, deviation_hz: float, coupling: Coupling = Coupling.AC
+    ) -> None:
+        """From MOD EXT, high impedance.  FM is an option, and the deviation
+        limit depends on the carrier."""
+        self.set(
+            FM_SOURCE.command(FmSource.EXTERNAL),
+            FM_EXTERNAL_COUPLING.command(coupling),
             FM_DEVIATION_HZ.command(deviation_hz),
             FM_ON.command(True),
         )
