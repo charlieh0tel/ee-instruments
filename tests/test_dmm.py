@@ -17,16 +17,21 @@ from ee_instruments.dmm import (
 )
 from ee_instruments.hp_34401a import HP34401A, Statistics
 from ee_instruments.keithley_2015 import (
+    ACQUIRE_FUNDAMENTAL,
     Distortion,
     DistortionState,
     DistortionUnit,
     Fundamental,
     Keithley2015,
+    NoFundamental,
     Shaping,
 )
 from ee_instruments.scpi import ScpiError
 
 RESOURCE = "TCPIP::gateway::gpib0,22::INSTR"
+
+# What an acquisition sets, once a reading has ranged the meter.
+ACQUISITION = [":SENS:DIST:FREQ 12345.0", ACQUIRE_FUNDAMENTAL]
 
 D = TypeVar("D", bound=Dmm)
 
@@ -48,6 +53,37 @@ def opened(
 ) -> tuple[D, FakeResource]:
     resource = FakeResource(echo=echo)
     return cls(FakeManager(resource), RESOURCE).open(), resource
+
+
+class Fake2015(FakeResource):
+    """A 2015 with a signal of `signal_hz`, or none.  An acquisition finds it
+    only once a reading has ranged the meter, and says nothing if not."""
+
+    def __init__(self, signal_hz: float | None = 1000.008) -> None:
+        super().__init__(echo=short_forms)
+        self.signal_hz = signal_hz
+        self.ranged = False
+        self.answers[":READ?"] = "-2.0E+01"
+
+    def _write(self, message: str) -> None:
+        super()._write(message)
+        if message in ("*RST", ":SENS:DIST:RANG:AUTO ON"):
+            self.ranged = False
+        elif message == ":READ?":
+            self.ranged = True
+        elif message == ACQUIRE_FUNDAMENTAL and self.ranged and self.signal_hz:
+            self.answers[":SENS:DIST:FREQ?"] = str(self.signal_hz)
+
+
+def settings_sent(written: list[str]) -> list[str]:
+    """The :SENS commands written, without the queries."""
+    return [w for w in written if w.startswith(":SENS") and not w.endswith("?")]
+
+
+def opened_2015(resource: Fake2015 | None = None) -> tuple[Keithley2015, Fake2015]:
+    if resource is None:
+        resource = Fake2015()
+    return Keithley2015(FakeManager(resource), RESOURCE).open(), resource
 
 
 def meter(
@@ -447,7 +483,7 @@ def test_bus_triggered_readings() -> None:
 
 
 def test_keithley_2015_distortion() -> None:
-    k, resource = opened(Keithley2015)
+    k, resource = opened_2015()
     k.configure_distortion(Distortion.SINAD, high_cutoff_hz=8000.0)
     for command in (
         ":SENS:FUNC 'DISTortion'",
@@ -470,13 +506,48 @@ def test_keithley_2015_checks_the_acquisition_for_errors() -> None:
     with pytest.raises(ScpiError):
         k.configure_distortion(Distortion.THD)
     # The acquisition has its own wait and check.
-    k, resource = opened(Keithley2015)
+    k, resource = opened_2015()
     k.configure_distortion(Distortion.THD)
-    assert resource.written[-3:] == [":SENS:DIST:FREQ:ACQ", "*OPC?", "SYST:ERR?"]
+    assert resource.written[-4:] == [
+        ":SENS:DIST:FREQ:ACQ",
+        "*OPC?",
+        "SYST:ERR?",
+        ":SENS:DIST:FREQ?",
+    ]
+
+
+def test_keithley_2015_ranges_by_a_reading_before_it_acquires() -> None:
+    k, resource = opened_2015()
+    k.configure_trigger(source=TriggerSource.BUS, count=3)
+    k.configure_distortion(Distortion.THD)
+    assert k.fundamental_hz() == 1000.008
+    # One reading, triggered at once whatever the triggering was.
+    assert resource.written.count(":READ?") == 1
+    triggering = resource.written[: resource.written.index(":READ?")][-8:]
+    assert ":TRIG:SOUR IMMediate" in triggering
+    assert ":TRIG:COUN 1" in triggering
+
+
+@pytest.mark.parametrize("found_hz", [None, 20.0])
+def test_keithley_2015_an_acquisition_that_finds_nothing_raises(
+    found_hz: float | None,
+) -> None:
+    """The frequency left as it was, or at the meter's least."""
+    k, _ = opened_2015(Fake2015(signal_hz=found_hz))
+    with pytest.raises(NoFundamental, match="no fundamental found"):
+        k.configure_distortion(Distortion.THD)
+
+
+def test_keithley_2015_acquires_in_the_distortion_function_only() -> None:
+    k, resource = opened_2015()
+    k.configure(Function.DC_VOLTS)
+    with pytest.raises(ValueError, match="distortion function only"):
+        k.set_fundamental(Fundamental.ACQUIRE)
+    assert ACQUIRE_FUNDAMENTAL not in resource.written
 
 
 def test_keithley_2015_an_acquisition_that_queues_an_error_raises() -> None:
-    class NoSignal(FakeResource):
+    class Refuses(Fake2015):
         """Queues an error when told to acquire the fundamental."""
 
         def _write(self, message: str) -> None:
@@ -484,8 +555,7 @@ def test_keithley_2015_an_acquisition_that_queues_an_error_raises() -> None:
             if message == ":SENS:DIST:FREQ:ACQ":
                 self.errors.append('+900,"Internal System Error"')
 
-    resource = NoSignal(echo=short_forms)
-    k = Keithley2015(FakeManager(resource), RESOURCE).open()
+    k, _ = opened_2015(Refuses())
     with pytest.raises(ScpiError, match="900"):
         k.configure_distortion(Distortion.THD)
     # Nothing is left for the next setter to take for its own.
@@ -818,9 +888,12 @@ def command(
     module: ModuleType,
     *argv: str,
     answers: dict[str, str] | None = None,
+    resource: FakeResource | None = None,
 ) -> FakeResource:
-    """Run a meter's command on a fake meter; the meter, closed after."""
-    resource = FakeResource(echo=short_forms)
+    """Run a meter's command on a fake meter, or the one given; the meter,
+    closed after."""
+    if resource is None:
+        resource = FakeResource(echo=short_forms)
     resource.answers.update(answers or {})
     monkeypatch.setattr(
         pyvisa, "ResourceManager", lambda backend: FakeManager(resource)
@@ -1199,8 +1272,14 @@ def test_keithley_2015_cli_distortion(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_keithley_2015_cli_distortion_by_default_acquires_the_fundamental(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    resource = command(monkeypatch, keithley_2015, "distortion", "sinad")
-    sent = [w for w in resource.written if w.startswith((":SENS", ":UNIT"))]
+    resource = command(
+        monkeypatch, keithley_2015, "distortion", "sinad", resource=Fake2015()
+    )
+    sent = [
+        w
+        for w in resource.written
+        if w.startswith((":SENS", ":UNIT")) and not w.endswith("?")
+    ]
     assert sent == [
         ":SENS:FUNC 'DISTortion'",
         ":SENS:DIST:TYPE SINAD",
@@ -1210,7 +1289,7 @@ def test_keithley_2015_cli_distortion_by_default_acquires_the_fundamental(
         ":SENS:DIST:FREQ:AUTO OFF",
         ":SENS:DIST:LCO:STAT OFF",
         ":SENS:DIST:HCO:STAT OFF",
-        ":SENS:DIST:FREQ:ACQ",
+        *ACQUISITION,
     ]
 
 
@@ -1259,18 +1338,17 @@ def test_keithley_2015_cli_distortion_takes_its_choices_only(
     [
         (1000.0, [":SENS:DIST:FREQ:AUTO OFF", ":SENS:DIST:FREQ 1000.0"]),
         (Fundamental.AUTO, [":SENS:DIST:FREQ:AUTO ON"]),
-        (Fundamental.ACQUIRE, [":SENS:DIST:FREQ:AUTO OFF", ":SENS:DIST:FREQ:ACQ"]),
+        (Fundamental.ACQUIRE, [":SENS:DIST:FREQ:AUTO OFF", *ACQUISITION]),
     ],
 )
 def test_keithley_2015_sets_the_fundamental(
     fundamental: float | Fundamental, sent: list[str]
 ) -> None:
-    k, resource = opened(Keithley2015)
+    k, resource = opened_2015()
+    resource.answers[":SENS:FUNC?"] = '"DIST"'
     before = len(resource.written)
     k.set_fundamental(fundamental)
-    assert [w for w in resource.written[before:] if w.startswith(":SENS")] == sent
-    # A wait and a check after the settings, and after the acquisition.
-    assert resource.written[-2:] == ["*OPC?", "SYST:ERR?"]
+    assert settings_sent(resource.written[before:]) == sent
 
 
 @pytest.mark.parametrize("fundamental", [19.9, 20001.0])
@@ -1311,7 +1389,7 @@ def test_keithley_2015_cli_fundamental_prints_its_frequency(
         ("440", [":SENS:DIST:FREQ:AUTO OFF", ":SENS:DIST:FREQ 440.0"]),
         ("1k", [":SENS:DIST:FREQ:AUTO OFF", ":SENS:DIST:FREQ 1000.0"]),
         ("auto", [":SENS:DIST:FREQ:AUTO ON"]),
-        ("acquire", [":SENS:DIST:FREQ:AUTO OFF", ":SENS:DIST:FREQ:ACQ"]),
+        ("acquire", [":SENS:DIST:FREQ:AUTO OFF", *ACQUISITION]),
     ],
 )
 def test_keithley_2015_cli_fundamental_sets_it(
@@ -1320,8 +1398,15 @@ def test_keithley_2015_cli_fundamental_sets_it(
     given: str,
     sent: list[str],
 ) -> None:
-    resource = command(monkeypatch, keithley_2015, "fundamental", given)
-    assert [w for w in resource.written if w.startswith(":SENS")] == sent
+    resource = command(
+        monkeypatch,
+        keithley_2015,
+        "fundamental",
+        given,
+        answers={":SENS:FUNC?": '"DIST"'},
+        resource=Fake2015(),
+    )
+    assert settings_sent(resource.written) == sent
     assert capsys.readouterr().out == ""
 
 

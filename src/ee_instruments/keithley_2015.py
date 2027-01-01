@@ -21,7 +21,8 @@ The command has the multimeters' verbs (multimeter_cli) and its own:
 filter (by default none) and the band-pass cutoffs given; a cutoff left
 out is turned off.  `--fundamental` is the fundamental's frequency, or how
 the meter finds it: `acquire`, measured once now (the default; the signal
-must be there), or `auto`, before every reading.  `--highest-harmonic` is
+must be there, and it takes a reading first, to range the meter), or
+`auto`, before every reading.  `--highest-harmonic` is
 the last one a THD takes in; left out, it stays as the meter has it.
 Every setting is checked before the meter is opened.  `read` then takes
 the readings.
@@ -133,6 +134,9 @@ FUNDAMENTAL_HZ = Parameter(header=":SENS:DIST:FREQ", codec=FLOAT)
 FUNDAMENTAL_AUTO = Parameter(header=":SENS:DIST:FREQ:AUTO", codec=BOOL)
 # Measures the fundamental's frequency once, for the readings after.
 ACQUIRE_FUNDAMENTAL = ":SENS:DIST:FREQ:ACQ"
+# Set before an acquisition, which leaves the frequency as it was, and queues
+# no error, if it finds no signal: a frequency no signal is likely to have.
+NOT_ACQUIRED_HZ = 12345.0
 # The band-pass filter's cutoffs, and whether each is in use.
 LOW_CUTOFF_HZ = Parameter(header=":SENS:DIST:LCO", codec=FLOAT)
 LOW_CUTOFF_ON = Parameter(header=":SENS:DIST:LCO:STAT", codec=BOOL)
@@ -156,6 +160,10 @@ class DistortionState:
     shaping: Shaping
     low_cutoff_hz: float | None
     high_cutoff_hz: float | None
+
+
+class NoFundamental(RuntimeError):
+    """An acquisition found no fundamental."""
 
 
 class Keithley2015(Dmm, PresetInstrument):
@@ -227,14 +235,33 @@ class Keithley2015(Dmm, PresetInstrument):
         ]
 
     def _acquire(self, fundamental: float | Fundamental) -> None:
-        """Acquire the fundamental if it is to be acquired once."""
-        if fundamental is Fundamental.ACQUIRE:
-            self.set(ACQUIRE_FUNDAMENTAL)
+        """Acquire the fundamental if it is to be acquired once, after a
+        reading: the acquisition is on the range the meter has, and only a
+        reading auto ranges it."""
+        if fundamental is not Fundamental.ACQUIRE:
+            return
+        self.configure_trigger()
+        self.read_value()
+        self.set(FUNDAMENTAL_HZ.command(NOT_ACQUIRED_HZ))
+        self.set(ACQUIRE_FUNDAMENTAL)
+        # A signal too small for the range gives the least frequency.
+        if self.fundamental_hz() in (NOT_ACQUIRED_HZ, FUNDAMENTAL_LIMITS_HZ[0]):
+            raise NoFundamental(
+                f"{self.resource_name}: no fundamental found; if there is a"
+                " signal, set its frequency"
+            )
 
     def set_fundamental(self, fundamental: float | Fundamental) -> None:
         """Set what fundamental_commands() gives, then acquire the
-        fundamental if it is to be acquired once.  Raises ScpiError if the
-        meter queues an error for a setting or for the acquisition."""
+        fundamental if it is to be acquired once, which takes a reading and
+        leaves the triggering at configure_trigger()'s defaults.  Raises
+        ScpiError if the meter queues an error, NoFundamental if it finds
+        none, and ValueError for an acquisition in another function."""
+        if fundamental is Fundamental.ACQUIRE and not self.distortion_selected():
+            raise ValueError(
+                f"{self.resource_name}: the fundamental is acquired in the"
+                " distortion function only"
+            )
         self.set(*self.fundamental_commands(fundamental))
         self._acquire(fundamental)
 
@@ -313,8 +340,9 @@ class Keithley2015(Dmm, PresetInstrument):
         highest_harmonic: int | None = None,
     ) -> None:
         """Set what distortion_commands() gives, then acquire the
-        fundamental if it is to be acquired once.  Raises ScpiError if the
-        meter queues an error for a setting or for the acquisition."""
+        fundamental if it is to be acquired once, as set_fundamental()
+        does.  Raises ScpiError if the meter queues an error, and
+        NoFundamental if it finds none."""
         self.set(
             *self.distortion_commands(
                 kind,

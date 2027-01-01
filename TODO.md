@@ -187,19 +187,10 @@ clears the CMOS RAM.
   local; every table with each instrument on; Ctrl-C part way; the 33512B at
   its driver's own timeout; the table after a timeout behind the gateway,
   now waited for; two tables with one address.
-- hp_34401a, keithley_2015: an overload of either sign reads `none`, and
+- hp_34401a: an overload of either sign reads `none`, and
   leaves no error queued; `statistics` with one among the readings.
 - hp_34401a: `statistics`, not tried on the meter: on, off, printed
   before and after readings, and `status`, on a 34401A and the 34461A
   (`CALC:STAT?`, `CALC:FUNC?`).
 - hp_34401a: `high-impedance`, not tried on the meter: on at auto range
   and with another function selected, refused at the 100 V range, off.
-- keithley_2015: `distortion`, not tried on the meter: each kind, then
-  `read`; the highest harmonic, a shaping filter, both cutoffs;
-  `--fundamental acquire` with no signal.
-- keithley_2015: `fundamental`, not tried on the meter: a frequency,
-  `acquire` and `auto`, in the distortion function and out of it;
-  printed after each and after a reading with `auto`.
-- keithley_2015: `status` in the distortion function, not tried on the
-  meter: each kind, a cutoff on and off, autozero and the triggering
-  there.
