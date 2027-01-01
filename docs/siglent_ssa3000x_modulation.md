@@ -33,8 +33,7 @@ FM at 1 kHz, IFBW 60 kHz, low-pass 3 kHz, in dB:
 | added | set | computed | screen |
 | --- | --- | --- | --- |
 | nothing | | 41.0 (the setup's limit) | 70.0 |
-| 2 kHz, 10 % | 20.0 | 20.4 | 38.7 to 42.0 |
 | 2 kHz, 25 % | 12.3 | 12.7 | 23.8 |
-| 2 kHz, 50 % | 7.0 | 7.3 | 12.0 to 12.4 |
+| 2 kHz, 50 % | 7.0 | 7.3 (7.1 with a low-pass of 10 kHz) | 12.0 to 12.4 |
 | 1.5 kHz, 10 % | 20.0 | 20.2 | 69.4 |
-| noise | | about 18 | 64.5 to 67.6 |
+| noise | 18.3 | 18.5 | 64.5 to 67.6 |
