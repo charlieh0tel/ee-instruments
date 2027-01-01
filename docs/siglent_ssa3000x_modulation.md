@@ -25,14 +25,23 @@ dB sensitivity test; the converters' S/(N+D) is 10 log(10^(SINAD/10) - 1).
 It fits the tone to the demodulated waveform by least squares; the rest is N+D,
 the powers averaged over `--captures`.  `--tone` if the rate measured is wrong.
 
+Only 300 Hz to the low-pass counts, so CTCSS (PL), DCS and hum do not;
+`--high-pass off|HZ` changes that.  Of FM, the CTCSS tone's frequency and
+deviation are printed, from one more capture.  The `deviation` is the peak of
+all, CTCSS too: the one to hold to 5 or 2.5 kHz.  There is no de-emphasis.
+
+At 146 MHz with 3 kHz of deviation and at 927 MHz with 1.5 kHz, 2 kHz at 10 %,
+20.04 dB, read 20.5 dB with CTCSS at a sixth of the tone and without; the limit
+there was 55 and 52 dB.  Deviation from 1.5 to 5 kHz read 0.1 to 0.3 % low.
+
 The screen's "SINAD" is not SINAD: it is 2 x 20 log(tone/harmonics), and all
 but ignores noise and other tones.
 
-FM at 1 kHz, IFBW 60 kHz, low-pass 3 kHz, in dB:
+FM at 1 kHz, IFBW 60 kHz, low-pass 3 kHz, `--high-pass off`, in dB:
 
 | added | set | computed | screen |
 | --- | --- | --- | --- |
-| nothing | | 41.0 (the setup's limit) | 70.0 |
+| nothing | | 41.0 (images above the low-pass) | 70.0 |
 | 2 kHz, 25 % | 12.3 | 12.7 | 23.8 |
 | 2 kHz, 50 % | 7.0 | 7.3 (7.1 with a low-pass of 10 kHz) | 12.0 to 12.4 |
 | 1.5 kHz, 10 % | 20.0 | 20.2 | 69.4 |

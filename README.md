@@ -1291,7 +1291,9 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     `modulation-sinad am|fm --center HZ`, with the same filters, computes the
     SINAD, (S+N+D)/(N+D) in power, from the demodulated waveform, over
     `--captures N`, 5 by default, the tone near the rate measured or `--tone
-    HZ`; what the analyzer's screen calls SINAD is not.
+    HZ`; what the analyzer's screen calls SINAD is not.  What is below
+    `--high-pass off|HZ`, 300 Hz by default, does not count, and FM's CTCSS
+    tone is measured apart.
     `modulation-marker X [--trace N]` prints a trace at an X, and
     `modulation-status` the settings.  More in
     [docs/siglent_ssa3000x_modulation.md](docs/siglent_ssa3000x_modulation.md).

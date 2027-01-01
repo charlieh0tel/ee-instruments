@@ -15,6 +15,7 @@ from ee_instruments.siglent_ssa3000x_sinad import (
     DEFAULT_CAPTURES,
     ToneFit,
     ToneNotFound,
+    find_ctcss,
     fit_tone,
     sinad_dB,
 )
@@ -25,6 +26,9 @@ pytestmark = pytest.mark.usefixtures("site_settings")
 LENGTH_S = 0.01958
 POINTS = 400
 SINAD = ("modulation-sinad", "fm", "--center", "100M")
+# And at 300 Hz, the IFBW of 60 kHz over 200, whose index is 3.
+CTCSS_LENGTH_S = 0.1563
+CTCSS_LOW_PASS_INDEX = "3"
 
 
 @pytest.fixture(autouse=True)
@@ -84,6 +88,93 @@ def test_noise_gives_the_radio_sinad(expected_dB: float) -> None:
         for _ in range(20)
     ]
     assert sinad_dB(fits) == pytest.approx(expected_dB, abs=0.3)
+
+
+@pytest.mark.parametrize("ctcss_hz", [67.0, 100.0, 250.3])
+@pytest.mark.parametrize("ratio", [0.1, 0.25])
+def test_what_is_below_the_high_pass_does_not_count(
+    ctcss_hz: float, ratio: float
+) -> None:
+    parts = ((1000.0, 3000.0), (2000.0, 3000.0 * ratio), (ctcss_hz, 500.0))
+    samples = sampled(tones(*parts, (120.0, 90.0)))
+    fit = fit_tone(samples, near_hz=1001.0, high_pass_hz=300.0, low_pass_hz=3000.0)
+    assert sinad_dB([fit]) == pytest.approx(radio_dB(ratio), abs=0.1)
+    assert math.sqrt(2 * fit.tone_power) == pytest.approx(3000.0, rel=0.005)
+    counted = fit_tone(samples, near_hz=1001.0)
+    assert sinad_dB([counted]) < radio_dB(ratio) - 0.5
+
+
+def test_what_is_above_the_low_pass_does_not_count() -> None:
+    samples = sampled(tones((1000.0, 3000.0), (6400.0, 30.0), (8400.0, 30.0)))
+    fit = fit_tone(samples, near_hz=1000.0, high_pass_hz=300.0, low_pass_hz=3000.0)
+    assert sinad_dB([fit]) > 50
+    assert sinad_dB([fit_tone(samples, near_hz=1000.0)]) == pytest.approx(37.0, abs=0.2)
+
+
+def test_noise_counts_by_its_share_of_the_band() -> None:
+    noise = random.Random(3)
+    clean = tones((1000.0, 1.0))
+    sigma = 0.1
+    fits = [
+        fit_tone(
+            sampled(lambda time_s: clean(time_s) + noise.gauss(0, sigma)),
+            near_hz=1000.0,
+            high_pass_hz=300.0,
+            low_pass_hz=3000.0,
+        )
+        for _ in range(30)
+    ]
+    # White to half the sampling rate; 300 to 3300 Hz of it counts.
+    share = 3000.0 / (POINTS / LENGTH_S / 2)
+    expected_dB = 10 * math.log10(1 + 0.5 / (sigma**2 * share))
+    assert sinad_dB(fits) == pytest.approx(expected_dB, abs=0.3)
+
+
+def test_a_tone_too_near_the_high_pass_is_refused() -> None:
+    samples = sampled(tones((400.0, 1.0)))
+    with pytest.raises(ValueError, match="too near the high-pass"):
+        fit_tone(samples, near_hz=400.0, high_pass_hz=300.0)
+    assert fit_tone(samples, near_hz=400.0, high_pass_hz=200.0)
+
+
+def ctcss_samples(*parts: tuple[float, float]) -> list[WaveformSample]:
+    return sampled(tones(*parts), length_s=CTCSS_LENGTH_S)
+
+
+@pytest.mark.parametrize("ctcss_hz", [67.0, 69.3, 100.0, 103.5, 250.3, 254.1])
+def test_the_ctcss_tone_is_found_beside_the_rest_of_the_rate(ctcss_hz: float) -> None:
+    # As the low-pass leaves them.
+    passed = 500.0 * (1 - 0.1 * (ctcss_hz / 300.0) ** 2)
+    found = find_ctcss(
+        ctcss_samples((ctcss_hz, passed), (999.8, 120.0)),
+        rate_hz=1000.0,
+        low_pass_hz=300.0,
+    )
+    assert found is not None
+    assert found.frequency_hz == pytest.approx(ctcss_hz, abs=0.1)
+    assert found.deviation_hz == pytest.approx(500.0, rel=0.01)
+
+
+def test_no_ctcss_is_none() -> None:
+    noise = random.Random(4)
+    value = tones((1000.0, 120.0))
+    for samples in (
+        ctcss_samples((1000.0, 120.0)),
+        # Too little, and below and above where they are.
+        ctcss_samples((100.0, 30.0)),
+        ctcss_samples((50.0, 500.0)),
+        ctcss_samples((290.0, 500.0)),
+        sampled(
+            lambda time_s: value(time_s) + noise.gauss(0, 200.0),
+            length_s=CTCSS_LENGTH_S,
+        ),
+    ):
+        assert find_ctcss(samples, rate_hz=1000.0, low_pass_hz=300.0) is None
+
+
+def test_a_waveform_too_short_for_ctcss_is_refused() -> None:
+    with pytest.raises(ValueError, match="too short for CTCSS"):
+        find_ctcss(sampled(tones((100.0, 500.0))), rate_hz=1000.0, low_pass_hz=3000.0)
 
 
 @pytest.mark.parametrize("near_hz", [970.0, 999.0, 1000.0, 1003.3, 1030.0])
@@ -161,18 +252,61 @@ def test_the_verb_prints_the_sinad_of_the_waveforms(
 ) -> None:
     resource = FakeModulationSSA()
     resource.waveform = tones((999.8, 3000.0), (1999.6, 1500.0))
+    resource.trace_s_by_low_pass[CTCSS_LOW_PASS_INDEX] = CTCSS_LENGTH_S
     resource.amounts.clear()
     resource.amounts.append("3000")
     cli(monkeypatch, resource, *SINAD, "--ifbw", "60k", "--low-pass", "3k", *options)
-    rate, deviation, sinad = capsys.readouterr().out.splitlines()
+    rate, deviation, sinad, ctcss = capsys.readouterr().out.splitlines()
+    assert ctcss == "CTCSS: none found"
     assert float(rate.removeprefix("rate: ").removesuffix(" Hz")) == pytest.approx(
         999.8, abs=2.0
     )
     assert deviation == "deviation: 3000 Hz"
     found_dB = float(sinad.removeprefix("SINAD: ").removesuffix(" dB"))
     assert found_dB == pytest.approx(6.99, abs=0.15)
-    assert resource.written.count(":TRIGger:SOURce EXTernal") == captures
+    assert resource.written.count(":TRIGger:SOURce EXTernal") == captures + 1
     assert resource.answers[":TRIGger:SOURce?"] == "IMMediate"
+
+
+def test_the_verb_prints_the_ctcss_tone_and_puts_the_low_pass_back(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeModulationSSA()
+    resource.waveform = tones((1000.0, 3000.0), (2000.0, 300.0), (100.0, 500.0))
+    resource.trace_s_by_low_pass[CTCSS_LOW_PASS_INDEX] = CTCSS_LENGTH_S
+    options = ("--ifbw", "60k", "--low-pass", "3k", "--captures", "1")
+    cli(monkeypatch, resource, *SINAD, *options)
+    *_, sinad, ctcss = capsys.readouterr().out.splitlines()
+    assert float(sinad.split()[1]) == pytest.approx(20.04, abs=0.1)
+    # The fake has no low-pass, so the droop's correction is over: 1.1 %.
+    found, deviation = ctcss.split(", deviation ")
+    assert found == "CTCSS: 100.0 Hz"
+    assert float(deviation.removesuffix(" Hz")) == pytest.approx(505.6, abs=2.0)
+    assert resource.answers[":CALCulate:EQLPf:INDEx?"] == "5"
+
+
+@pytest.mark.parametrize("argv", [("fm", "--high-pass", "off"), ("am",)])
+def test_there_is_no_ctcss_line_with_the_high_pass_off_or_for_am(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: tuple[str, ...],
+) -> None:
+    resource = FakeModulationSSA()
+    resource.waveform = tones((1000.0, 3000.0))
+    style, *options = argv
+    cli(
+        monkeypatch,
+        resource,
+        "modulation-sinad",
+        style,
+        "--center",
+        "100M",
+        *options,
+        "--captures",
+        "1",
+    )
+    assert "CTCSS" not in capsys.readouterr().out
+    assert resource.written.count(":TRIGger:SOURce EXTernal") == 1
 
 
 def test_a_tone_given_takes_the_place_of_the_rate(
@@ -180,9 +314,20 @@ def test_a_tone_given_takes_the_place_of_the_rate(
 ) -> None:
     resource = FakeModulationSSA()
     resource.waveform = tones((2500.0, 1.0))
+    resource.trace_s_by_low_pass[CTCSS_LOW_PASS_INDEX] = CTCSS_LENGTH_S
     with pytest.raises(ToneNotFound):
-        cli(monkeypatch, resource, *SINAD, "--captures", "1")
-    cli(monkeypatch, resource, *SINAD, "--captures", "1", "--tone", "2.5k")
+        cli(monkeypatch, resource, *SINAD, "--ifbw", "60k", "--captures", "1")
+    cli(
+        monkeypatch,
+        resource,
+        *SINAD,
+        "--ifbw",
+        "60k",
+        "--captures",
+        "1",
+        "--tone",
+        "2.5k",
+    )
     assert capsys.readouterr().out.startswith("rate: 2500.00 Hz\n")
 
 
@@ -192,6 +337,8 @@ def test_a_tone_given_takes_the_place_of_the_rate(
         (["--captures", "0"], "captures 0"),
         (["--tone", "0"], "tone 0 Hz"),
         (["--ifbw", "100k"], "IFBW"),
+        (["--tone", "100"], "not above the high-pass, 300 Hz"),
+        (["--high-pass", "-1"], "high-pass -1 Hz"),
     ],
 )
 def test_what_cannot_be_is_refused_before_the_analyzer_is_opened(

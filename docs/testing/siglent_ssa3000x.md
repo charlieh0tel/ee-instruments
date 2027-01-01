@@ -156,7 +156,8 @@ the input.
   | AM, 1 kHz | 1.5 kHz, 10 % | 3 kHz | 20.04 dB | 20.21 dB |
   | AM, 1 kHz | 1.5 kHz, 25 % | 3 kHz | 12.30 dB | 12.47 dB |
 
-  41.0 dB is the setup's limit.  The low-pass takes a little off a second tone
+  41.0 dB is the limit without a high-pass: the waveform has images of the tone
+  at 6.4 and 8.4 kHz.  The low-pass takes a little off a second tone
   near it.  `--tone 1k` changed nothing; the trigger was left at `IMM`.
 - `modulation-sinad` against a Keithley 2015's SINAD, of the same definition
   (1.5 dB accuracy), on the audio that modulated the generator, by a tee at its
@@ -180,6 +181,29 @@ the input.
   | noise to 3 kHz | 3 kHz | | 20.38 dB | 20.46 dB |
 
   At 1.5 kHz the 2015 is the one off: docs/testing/keithley_2015.md.
+- Both bands of amateur FM, an R&S SMB100A at -10 dBm.  Its deviation by the
+  carrier's null (2.4048 times the rate), 1.5, 2.5, 3 and 5 kHz, at 146 and 927
+  MHz: 0.04 to 0.15 % over that set.  `modulation-measure`'s, 1 kHz: 0.1 to 0.3 %
+  under at a low-pass of 3 kHz, 0.7 to 1.1 % over at 10 kHz.
+- `modulation-sinad` with its high-pass of 300 Hz, IFBW 60 kHz, low-pass 3 kHz;
+  1 kHz at 3 kHz of deviation at 146.52 MHz and 1.5 kHz at 927; the 2015 on the
+  audio from 300 Hz to 3 kHz:
+
+  | MHz | added | CTCSS set | 2015 | SINAD | CTCSS read |
+  | --- | --- | --- | --- | --- | --- |
+  | 146.52 | 2 kHz, 10 % | 100 Hz, 500 Hz | 20.04 dB | 20.50 dB | 100.0 Hz, 499 Hz |
+  | 927 | 2 kHz, 10 % | 67 Hz, 250 Hz | 20.04 dB | 20.52 dB | 67.0 Hz, 247 Hz |
+  | 927 | 2 kHz, 10 % | none | 20.04 dB | 20.53 dB | none found |
+  | 146.52 | noise to 3 kHz | none | 20.63 dB | 21.83 dB | none found |
+  | 927 | noise to 2.5 kHz | none | 26.55 dB | 27.10 dB | none found |
+
+  By the same calculation on saved waveforms: nothing added, 55 to 56 dB at 146
+  MHz and 52 to 54 at 927; CTCSS at 250.3 Hz read 250.3 Hz, 496 Hz of 500 and 248
+  of 250.
+- The low-pass's gain, from a tone of 1 kHz deviation: at 300 Hz, 0.989, 0.992,
+  0.969, 0.947 and 0.927 at 67, 100, 150, 200 and 250.3 Hz; at 480 Hz, 1.004, 0.987
+  and 0.981 at 67, 150 and 250.3 Hz; at 3 kHz, 0.998, 0.981, 0.931 and 0.839 at 0.4,
+  1, 2 and 3 kHz.
 - `grab` in the spectrum analyzer, the modulation and the EMI measurement modes.
 
 ## Worth knowing
