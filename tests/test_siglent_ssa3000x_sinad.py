@@ -107,11 +107,11 @@ def test_a_tone_not_there_is_not_found() -> None:
         fit_tone(sampled(lambda time_s: noise.gauss(0, 1.0)), near_hz=1000.0)
 
 
-def test_under_five_cycles_are_refused() -> None:
+def test_under_four_cycles_are_refused() -> None:
     value = tones((1000.0, 1.0))
-    assert fit_tone(sampled(value, length_s=0.0052), near_hz=1000.0)
+    assert fit_tone(sampled(value, length_s=0.0042), near_hz=1000.0)
     with pytest.raises(ValueError, match="cycles of 1000 Hz .* narrower low-pass"):
-        fit_tone(sampled(value, length_s=0.0049), near_hz=1000.0)
+        fit_tone(sampled(value, length_s=0.0039), near_hz=1000.0)
     for near_hz in (0.0, -1000.0, math.nan):
         with pytest.raises(ValueError, match="cycles"):
             fit_tone(sampled(value), near_hz=near_hz)
