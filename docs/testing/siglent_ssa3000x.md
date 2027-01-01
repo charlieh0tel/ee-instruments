@@ -103,8 +103,13 @@ the input.
   defaults: 50 % read 51.2, 20 % read 20.5.
 - `modulation-measure`, the generator at 100 MHz and -10 dBm, a rate of 1 kHz,
   IFBW 60 kHz, low-pass 3 kHz: FM of 3 kHz read 2988 Hz, of 5 kHz 4973 and
-  4993, and 4986 with `--average 10`; the SINAD, halved, 35 to 35.5 dB, the rate 999.8 Hz.
+  4993, and 4986 with `--average 10`; the SINAD, halved, 35 to 35.5 dB, the
+  rate 999.8 Hz.
   AM of 50 % read 50.69, of 20 % 20.26, the SINAD, halved, 34.5 dB.
+  The averaged SINAD is twice the true one too: halved, 34.91 dB with
+  `--average 10` and 34.29 without, the same signal.
+- `modulation-marker`, FM: on trace 1 X is in seconds and Y in hertz of
+  deviation (0.005: 1424); on trace 2 in hertz and dBm (100 MHz: -23.28).
 - `modulation-measure --low-pass 60k` at an IFBW of 60 kHz: refused, with the
   choices.  `--low-pass 30`: a result after 14 s.
 - `mode modulation` after a `sweep`, then `modulation-measure`: a result.  With
@@ -304,15 +309,11 @@ Each command after `uv run siglent_ssa3000x`.
    here too.
 2. `mode emi`, `emi-limit-line 1 on --level 60`, `emi-meters 100M`, `emi-meter
    1 on --limit-line 1`: the meter's limit on the screen is 60 dBuV.
-3. `modulation-marker 1m` and `modulation-marker 2m`: marker 1 is on trace A,
-   and X and Y are what the screen shows; note the units.  Then `--trace 2`,
-   with an X within the spectrum.
 
 ## Not tried
 
 - `emi-meter --limit-line`.
 - The limit lines of the spectrum analyzer and the test against them.
-- `modulation-marker`.
 - The verb `grab` over the socket.
 - The built-in measurements, their results and their verbs, and
   `set_average_type()`.
@@ -355,8 +356,6 @@ For analog modulation:
 - What `:ADEMod:STYLe?` answers with digital modulation or PM selected at the
   front panel, which `modulation-status` may fail on.
 - That each capture adds one to the average.
-- That the averaged SINAD is twice the true one too, as the driver takes it.
-- What the X of a marker is in.
 
 For the limit lines:
 
