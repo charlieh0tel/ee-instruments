@@ -476,25 +476,28 @@ def _low_pass(text: str) -> float:
     return LOW_PASS_OFF_HZ if text == OFF else si_number(text)
 
 
-def _wanted(args: argparse.Namespace) -> Demodulation:
+def wanted(
+    args: argparse.Namespace, *, average_count: int | None = None
+) -> Demodulation:
+    """What add_demodulation()'s arguments ask for."""
     return Demodulation(
         modulation=MODULATIONS[args.modulation],
         center_hz=args.center,
         attenuation_dB=args.attenuation,
-        average_count=args.average,
+        average_count=average_count,
         if_bandwidth_hz=args.ifbw,
         low_pass_hz=args.low_pass,
     )
 
 
 def _check_measure(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
-    analyzer.check_demodulation(_wanted(args))
+    analyzer.check_demodulation(wanted(args, average_count=args.average))
 
 
 def _measure(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
     """Set a measurement, wait for its result, or for as many as it averages,
     and print it."""
-    analyzer.set_demodulation(_wanted(args))
+    analyzer.set_demodulation(wanted(args, average_count=args.average))
     if args.average is None:
         result = analyzer.take_measurement(timeout_s=args.timeout)
     else:
@@ -540,21 +543,8 @@ def _status(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
         print(f"{name}: {value}")
 
 
-def add_verbs(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
-    """The mode's verbs, each with its `act` and its `driver`, and what it
-    refuses before the analyzer is opened, `check_analyzer`."""
-    verb = verbs.add_parser(
-        "modulation-measure",
-        help="measure AM or FM: print the carrier's power, the rate, the depth or"
-        " the deviation, and the carrier's offset",
-        description="Measure AM or FM and print the carrier's power, the rate, the"
-        " depth or the deviation, and the carrier's offset from the center.  It"
-        " sets the trigger to free run.  At the defaults, 1.2 MHz"
-        " and 200 kHz, too little time is captured for a rate of 1 kHz:"
-        " --ifbw 60k --low-pass 3k.  The offset is printed without its sign,"
-        " which the analyzer reverses at some settings: to tell the direction, move"
-        " --center by a known amount and see whether the offset grows or shrinks.",
-    )
+def add_demodulation(verb: argparse.ArgumentParser) -> None:
+    """The arguments of a verb that sets a measurement, which wanted() reads."""
     verb.add_argument("modulation", choices=MODULATIONS)
     verb.add_argument(
         "--center", type=si_number, required=True, metavar="HZ", help="the carrier's"
@@ -577,6 +567,24 @@ def add_verbs(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> N
         f" of {', '.join(str(n) for n in LOW_PASS_DIVIDERS if n)}; under about three"
         " times the rate it takes the harmonics away (default: the divider as it is)",
     )
+
+
+def add_verbs(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    """The mode's verbs, each with its `act` and its `driver`, and what it
+    refuses before the analyzer is opened, `check_analyzer`."""
+    verb = verbs.add_parser(
+        "modulation-measure",
+        help="measure AM or FM: print the carrier's power, the rate, the depth or"
+        " the deviation, and the carrier's offset",
+        description="Measure AM or FM and print the carrier's power, the rate, the"
+        " depth or the deviation, and the carrier's offset from the center.  It"
+        " sets the trigger to free run.  At the defaults, 1.2 MHz"
+        " and 200 kHz, too little time is captured for a rate of 1 kHz:"
+        " --ifbw 60k --low-pass 3k.  The offset is printed without its sign,"
+        " which the analyzer reverses at some settings: to tell the direction, move"
+        " --center by a known amount and see whether the offset grows or shrinks.",
+    )
+    add_demodulation(verb)
     verb.add_argument(
         "--average",
         type=int,
