@@ -152,8 +152,14 @@ the input.
 - `*OPC` sets bit 0 of `*ESR?` in the modulation mode whatever is measured.
 - With no modulation: a deviation of 3.6 Hz.  With no signal: -77 dBm, a
   deviation of 19.9 kHz.  Five numbers both times.
-- The modulation mode came up once with the trigger at video, and once, after a
-  preset, in free run.
+- After a power-up the modulation mode's trigger is at video
+  (`:TRIGger:SOURce?` `VID`, "Waiting for Trigger" on the screen): one capture
+  on entering, then none.  After a preset it is in free run.  Each mode keeps
+  its own: the spectrum analyzer's was `IMM` at the same time.
+  `modulation-measure` sets free run; `modulation-status` prints the source.
+- After a preset in the modulation mode `:ADEMod:STYLe?` is not answered until
+  AM or FM has been set, so `modulation-status` times out.
+  `modulation-measure` sets it.
 - The quasi-peak of a steady tone, by the dwell time: at 1 ms 52 dBuV at the
   end of the scan; at 100 ms 81.9, the peak detector reading 84.8.
 - `:CALCulate:METer:POWer?` answers for a meter that is off too: 106.9897, 0
@@ -269,11 +275,14 @@ Each command after `uv run siglent_ssa3000x`.
 3. `mode modulation`, Single at the front panel, `mode spectrum`, `mode
    modulation`, `modulation-status`: `measuring: continuous`, and
    `modulation-measure am --center 100M` gives a result.
-4. The SINAD against a known distortion: a modulating signal of 1 kHz with a
+4. The power removed and back, `mode modulation`, `modulation-status`:
+   `trigger source: VID`; `modulation-measure am --center 100M` gives a result,
+   and `modulation-status` then prints `IMM`.
+5. The SINAD against a known distortion: a modulating signal of 1 kHz with a
    second harmonic 40 dB down, `modulation-measure fm --center 100M --ifbw 60k
    --low-pass 10k`: near 40 dB.  With `--low-pass 1k`: higher, the harmonic
    taken away.
-5. `modulation-marker 1m` and `modulation-marker 2m`: marker 1 is on trace A,
+6. `modulation-marker 1m` and `modulation-marker 2m`: marker 1 is on trace A,
    and X and Y are what the screen shows; note the units.  Then `--trace 2`,
    with an X within the spectrum.
 
@@ -321,8 +330,8 @@ For analog modulation:
 
 - That `:INSTrument MA` with `:ADEMod:STYLe` leaves digital modulation, the
   mode's own after a preset (user manual, table 8-6).
-- What `:ADEMod:STYLe?` answers with digital modulation or PM selected, which
-  `modulation-status` would fail on.
+- What `:ADEMod:STYLe?` answers with digital modulation or PM selected at the
+  front panel, which `modulation-status` may fail on.
 - That each capture adds one to the average.
 - What the X of a marker is in.
 

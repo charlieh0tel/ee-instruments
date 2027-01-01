@@ -14,7 +14,7 @@ from fake_siglent_ssa3000x import (
 )
 
 from ee_instruments import siglent_ssa3000x
-from ee_instruments.siglent_ssa3000x_base import NoOption, WrongMode
+from ee_instruments.siglent_ssa3000x_base import MODE_SETTLE_S, NoOption, WrongMode
 from ee_instruments.siglent_ssa3000x_modulation import (
     IF_BANDWIDTHS_HZ,
     LOW_PASS_DIVIDERS,
@@ -82,6 +82,7 @@ def test_a_measurement_is_set_and_its_third_new_result_printed(
     cli(monkeypatch, resource, *MEASURE)
     assert settings(resource) == [
         ":ADEMod:STYLe AM",
+        ":TRIGger:SOURce IMMediate",
         ":FREQuency:CENTer 100000000.0 Hz",
         ":POWer:ATTenuation:AUTO ON",
         ":AVERage OFF",
@@ -113,6 +114,7 @@ def test_status_prints_the_settings(
         "averaging: off",
         "average count: 10",
         "measuring: continuous",
+        "trigger source: IMM",
     ]
 
 
@@ -123,8 +125,9 @@ def test_an_average_starts_anew_takes_its_count_and_prints_the_averages(
     options = ["--average", "3", "--attenuation", "10"]
     cli(monkeypatch, resource, "modulation-measure", "fm", "--center", "1G", *options)
     sent = settings(resource)
-    assert sent[:7] == [
+    assert sent[:8] == [
         ":ADEMod:STYLe FM",
+        ":TRIGger:SOURce IMMediate",
         ":FREQuency:CENTer 1000000000.0 Hz",
         ":POWer:ATTenuation:AUTO OFF",
         ":POWer:ATTenuation 10",
@@ -300,6 +303,26 @@ def test_a_measurement_stopped_raises_and_the_mode_is_left(clock: Clock) -> None
     assert not [sent for sent in resource.written if not sent.endswith("?")]
 
 
+def test_a_measurement_after_a_power_up_sets_free_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    resource = FakeModulationSSA()
+    resource.answers[":TRIGger:SOURce?"] = "VID"
+    cli(monkeypatch, resource, "modulation-status")
+    assert "trigger source: VID" in capsys.readouterr().out.splitlines()
+    cli(monkeypatch, resource, *MEASURE)
+    assert "depth: 50.2 %" in capsys.readouterr().out.splitlines()
+
+
+def test_a_measurement_alone_leaves_the_trigger_and_names_it() -> None:
+    resource = FakeModulationSSA()
+    driver = opened(resource)
+    resource.answers[":TRIGger:SOURce?"] = "VID"
+    with pytest.raises(TimeoutError, match="its source being VID, not free run"):
+        driver.take_measurement()
+    assert resource.answers[":TRIGger:SOURce?"] == "VID"
+
+
 def modes_sent(resource: FakeSSA) -> list[str]:
     """The changes of the mode, and of continuous."""
     return [
@@ -324,7 +347,7 @@ def test_the_mode_entered_measuring_is_entered_once(
 
 
 def test_the_mode_entered_stopped_is_entered_again_and_measures(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, clock: Clock
 ) -> None:
     resource = FakeModulationSSA()
     # As Single at the front panel does.
@@ -334,7 +357,10 @@ def test_the_mode_entered_stopped_is_entered_again_and_measures(
         cli(monkeypatch, resource, *MEASURE)
     cli(monkeypatch, resource, "mode", "spectrum")
     resource.written.clear()
+    clock.slept.clear()
     cli(monkeypatch, resource, "mode", "modulation")
+    # After each of the three changes.
+    assert clock.slept == [MODE_SETTLE_S] * 3
     assert modes_sent(resource) == [
         ":INSTrument MA",
         ":INITiate:CONTinuous ON",
