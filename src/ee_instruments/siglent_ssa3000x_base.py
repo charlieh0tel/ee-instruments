@@ -298,6 +298,7 @@ INITIATE = ":INITiate:IMMediate"
 # 4.4, p. 39: what starts a sweep, and the answer for free run.
 TRIGGER_SOURCE = ":TRIGger:SOURce?"
 FREE_RUN = "IMMediate"
+FREE_RUN_ON = f":TRIGger:SOURce {FREE_RUN}"
 # 4.6, p. 44.
 TRACE_FORMAT_ASCII = ":FORMat ASCii"
 # The most points of a limit line (user manual, 2.2.6.2, p. 35).

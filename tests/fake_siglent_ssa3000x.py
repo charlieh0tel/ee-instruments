@@ -502,6 +502,7 @@ class FakeModulationSSA(FakeSSA):
     did: while it measures, each capture gives a new result, here a SINAD
     0.001 dB higher; the mode has a continuous setting of its own, and entered
     with that off, or stopped, it repeats the last until entered with it on.
+    With its trigger not in free run there is no new result either.
     What stops it fails the test."""
 
     def __init__(self, idn: str = IDN) -> None:
@@ -531,7 +532,8 @@ class FakeModulationSSA(FakeSSA):
     def _answer(self, query: str) -> str:
         if query != ":READ:ADEMod?" or query in self.answers:
             return super()._answer(query)
-        if self.measuring or not self._result:
+        free_run = self.answers[":TRIGger:SOURce?"].startswith("IMM")
+        if (self.measuring and free_run) or not self._result:
             if self._reads % self.reads_per_capture == 0:
                 many = len(self.amounts) > 1
                 amount = self.amounts.popleft() if many else self.amounts[0]

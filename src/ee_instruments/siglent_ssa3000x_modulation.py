@@ -29,6 +29,9 @@ frequency (`:FREQuency:CENTer`, p. 128), from 2 MHz (data sheet), the
 attenuation, coupled or set (p. 129), and the averaging, off unless a count
 is given (p. 142); with one it starts the average anew
 (`:CALCulate:RESTart`).  The carrier is to be -30 to 20 dBm (data sheet).
+It sets the trigger to free run too (`:TRIGger:SOURce IMMediate`), which a
+measurement here needs: the mode has a trigger of its own, and after a
+power-up an SSA3021X Plus had it at video.
 
 The analyzer measures continuously, each capture giving a new answer, and
 `take_measurement()` waits until the answer has changed `SETTLED_CHANGES`
@@ -41,7 +44,8 @@ By default the wait is by the low-pass filter's bandwidth
 **A single measurement is never asked for**: `:INITiate:CONTinuous OFF` stops
 the measuring for good.  No start, restart, change of modulation nor
 continuous on again brought it back on an SSA3021X Plus, and the results
-repeat the last.  Then `take_measurement()` raises TimeoutError.  What does
+repeat the last.  Then `take_measurement()` raises TimeoutError, as it does
+with the trigger not in free run, which it names and does not set.  What does
 bring it back is the change to the spectrum analyzer and into the mode again
 (`mode spectrum`, `mode modulation`), or a preset.
 
@@ -84,7 +88,7 @@ not say and the screen shows, so the numbers are printed without.
 # Left out
 
 Digital modulation; PM, which the user manual has and the guide has no
-keyword for; the trigger, left as it is; the traces' data and format.
+keyword for; a trigger other than free run; the traces' data and format.
 """
 
 import argparse
@@ -99,7 +103,9 @@ from ee_instruments.siglent_ssa3000x_base import (
     ATTENUATION_DB,
     CENTER_HZ,
     CONTINUOUS,
+    FREE_RUN_ON,
     POLL_S,
+    TRIGGER_SOURCE,
     AnalyzerMode,
     SiglentAnalyzer,
     coupled,
@@ -234,6 +240,8 @@ class DemodulationState:
     averaging: bool
     average_count: int
     continuous: bool
+    # As the analyzer answers it: IMM is free run.
+    trigger_source: str
 
     @property
     def low_pass_hz(self) -> float:
@@ -319,13 +327,16 @@ class SiglentModulation(SiglentAnalyzer):
         return commands
 
     def set_demodulation(self, wanted: Demodulation) -> None:
-        """Raises ValueError as `check_demodulation()` does, and for a
+        """Set a measurement, and the trigger to free run, without which
+        `take_measurement()` finds no new result.
+        Raises ValueError as `check_demodulation()` does, and for a
         low-pass the analyzer's IFBW does not give, before anything is
         set."""
         self.check_demodulation(wanted)
         filters = self._filters(wanted)
         self.set(
             MODULATION.command(wanted.modulation),
+            FREE_RUN_ON,
             CENTER_HZ.command(wanted.center_hz),
             *coupled(ATTENUATION_DB, ATTENUATION_AUTO, wanted.attenuation_dB),
             *filters,
@@ -426,6 +437,7 @@ class SiglentModulation(SiglentAnalyzer):
             averaging=self.get(AVERAGE_ON),
             average_count=self.get(AVERAGE_COUNT),
             continuous=self.get(CONTINUOUS),
+            trigger_source=self.query(TRIGGER_SOURCE),
         )
 
     def read_marker(self, *, trace: int, x: float) -> TraceMarker:
@@ -514,6 +526,7 @@ def _status(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
         "averaging": on_or_off(state.averaging),
         "average count": str(state.average_count),
         "measuring": "continuous" if state.continuous else "stopped",
+        "trigger source": state.trigger_source,
     }
     for name, value in lines.items():
         print(f"{name}: {value}")
@@ -528,7 +541,8 @@ def add_verbs(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> N
         " the deviation, the SINAD and the carrier's offset",
         description="Measure AM or FM and print the carrier's power, the rate, the"
         " depth or the deviation, the SINAD and the carrier's offset from the"
-        " center.  The SINAD hides distortion with a low-pass under about three"
+        " center.  It sets the trigger to free run.  The SINAD hides"
+        " distortion with a low-pass under about three"
         " times the rate, which takes away the harmonics.  At the defaults, 1.2 MHz"
         " and 200 kHz, too little time is captured for a rate of 1 kHz:"
         " --ifbw 60k --low-pass 3k.  The offset is printed without its sign,"

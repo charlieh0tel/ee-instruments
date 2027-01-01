@@ -1194,13 +1194,13 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   `TCPIP::<host>::5025::SOCKET`).  The limits are those of the model
   `*IDN?` names (data sheet), the widest model's before it is opened.
   - `mode` prints the analyzer's mode, and `mode spectrum|modulation|emi`
-    changes it;
-    no other verb does.  A verb of one mode is refused in another, before
+    changes it; no other verb does.  A verb of one mode is refused in another, before
     it sets or reads anything; `identify`, `errors`, `query`, `send`,
     `clear`, `reset`, `preset`, `grab` and `mode` are for any.  `mode emi` needs the
-    option EMI and `mode modulation` the option AM.  What was
-    set in a mode is not kept when it is left: set the sweep again.  Each change takes a second more than the analyzer's answer,
-    as two with no pause between crash it.  Example:
+    option EMI and `mode modulation` the option AM.  What was set in a mode is
+    not kept when it is left: set the sweep again.  Each change takes a second
+    more than the analyzer's answer, as two with no pause between crash it.
+    Example:
     `uv run siglent_ssa3000x mode`
   - `identify`; `errors` (the error bits of `*ESR?`: the programming
     guide has no error queue query); `status` (the start, stop, center
@@ -1274,7 +1274,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     Example: `uv run siglent_ssa3000x emi-scan --band C --detector peak
     --detector quasi-peak`
   - analog modulation, after `mode modulation`: `modulation-measure am|fm
-    --center HZ` waits for the third new result after its settings, or
+    --center HZ` sets the trigger to free run, which the mode has not after a
+    power-up, waits for the third new result after its settings, or
     averages `--average N`, and prints the carrier's power, the rate, the
     depth or the deviation, the SINAD and the carrier's offset.  The offset is
     without its sign, which the analyzer reverses at some settings: move
