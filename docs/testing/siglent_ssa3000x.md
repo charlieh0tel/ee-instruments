@@ -91,6 +91,13 @@ the input.
 
 ## Worth knowing
 
+- **Changes of the mode with no pause between crash the analyzer**: its control
+  program ends, VXI-11 is refused and the power button does nothing, until the
+  power is removed.  `:INSTrument?` names the new mode within 0.05 s, and
+  `*OPC` completes as early, long before the change is over.  With no pause
+  after that it crashed in the second round of four changes; with 0.5 s, not
+  in 6 rounds, 24 changes.  The driver waits 1 s after each; with `send
+  ":INSTrument ..."`, wait likewise.
 - The quasi-peak of a steady tone, by the dwell time: at 1 ms 52 dBuV at the
   end of the scan; at 100 ms 81.9, the peak detector reading 84.8.
 - `:CALCulate:METer:POWer?` answers for a meter that is off too: 106.9897, 0
