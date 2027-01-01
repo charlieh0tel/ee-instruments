@@ -530,6 +530,8 @@ class FakeModulationSSA(FakeSSA):
         # The demodulated value against time, s, and the trace's length.
         self.waveform: Callable[[float], float] | None = None
         self.trace_s = 0.01958
+        # The length at an index of the low-pass filter, where it is another.
+        self.trace_s_by_low_pass: dict[str, float] = {}
         # How far the capture read is into the waveform.
         self._start_s = 0.0
 
@@ -541,7 +543,10 @@ class FakeModulationSSA(FakeSSA):
         if self.waveform is not None and header == WAVEFORM_X:
             if float(value) == float(self.answers[f"{WAVEFORM_X}?"]):
                 self.register |= EXECUTION_ERROR
-            message = f"{header} {min(float(value), self.trace_s)!r}"
+            length_s = self.trace_s_by_low_pass.get(
+                self.answers[":CALCulate:EQLPf:INDEx?"], self.trace_s
+            )
+            message = f"{header} {min(float(value), length_s)!r}"
         super()._write(message)
         if message.startswith(":INSTrument "):
             entered = self.answers[":INSTrument?"]
