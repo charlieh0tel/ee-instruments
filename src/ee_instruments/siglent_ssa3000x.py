@@ -57,7 +57,8 @@ does.  Set the sweep again after `mode spectrum`: what was set before the
 change is not kept (ee_instruments.siglent_ssa3000x_base, "Modes").  The
 `emi-` verbs are of the EMI measurement mode, and refused in any other
 (ee_instruments.siglent_ssa3000x_emi), and the `modulation-` verbs of the
-modulation analyzer (ee_instruments.siglent_ssa3000x_modulation).
+modulation analyzer (ee_instruments.siglent_ssa3000x_modulation and
+ee_instruments.siglent_ssa3000x_sinad).
 
 # Errors and waiting
 
@@ -317,6 +318,7 @@ from ee_instruments import (
     noise_cli,
     siglent_ssa3000x_emi,
     siglent_ssa3000x_modulation,
+    siglent_ssa3000x_sinad,
     spectrum_analyzer_cli,
 )
 from ee_instruments.idn import parse_idn
@@ -1732,6 +1734,7 @@ def main(argv: list[str] | None = None) -> int:
     _add_measurements(verbs)
     siglent_ssa3000x_emi.add_verbs(verbs)
     siglent_ssa3000x_modulation.add_verbs(verbs)
+    siglent_ssa3000x_sinad.add_verbs(verbs)
     noise_cli.add_verbs(verbs, NOISE)
     args = parser.parse_args(arguments(argv))
     # A verb that needs no analyzer opens none.

@@ -137,6 +137,11 @@ the input.
   AM the same: 40.2 dB at 10 %, 24.4 at 25 %, 70.1 with nothing added.
   `:FETCh:FM1?`, 16 numbers, has no other, and no command tried reads a trace
   whole: `:TRACe:DATA?` and its kin do not answer.
+- The SINAD, (S+N+D)/(N+D), fitted to the waveform read by the marker, by the
+  commands `modulation-sinad` sends, the same signals: clean 41.0 dB, the
+  setup's limit; 1.5 kHz at 10 % 20.20; 2 kHz at 10, 25 and 50 % 20.4, 12.7 and
+  7.3, the low-pass taking a little off the second tone.  Noise at two levels 6
+  dB apart: 18.5 and 26.1, single captures.  An FFT agreed within about 1 dB.
 - `grab` in the spectrum analyzer, the modulation and the EMI measurement modes.
 
 ## Worth knowing
@@ -153,7 +158,8 @@ the input.
   defaults 3 kHz of deviation at 1 kHz read 2.5 to 3.6 kHz, a rate of 3255 Hz
   and a "SINAD" of 7 to 15 dB.
 - The analyzer's "SINAD" is not SINAD: it is twice, in dB, the tone over its
-  harmonics, and all but ignores noise and other tones.  It is not printed.
+  harmonics, and all but ignores noise and other tones.  It is not printed;
+  `modulation-sinad` computes the SINAD from the waveform.
 - `:BWIDth:EQLPf?`, not in the guide either, answers the low-pass in hertz, or
   the IFBW with it off.  `:BWIDth?` stayed at 100 kHz whatever the filters.
 - The carrier's offset has the right size and an unreliable sign.  FM at 100
@@ -307,6 +313,13 @@ Each command after `uv run siglent_ssa3000x`.
    here too.
 2. `mode emi`, `emi-limit-line 1 on --level 60`, `emi-meters 100M`, `emi-meter
    1 on --limit-line 1`: the meter's limit on the screen is 60 dBuV.
+3. `mode modulation`, the generator with FM, 3 kHz deviation at 1 kHz:
+   `modulation-sinad fm --center 100M --ifbw 60k --low-pass 3k`: near 41 dB,
+   and `modulation-status` after: `trigger source: IMM`.  With 2 kHz added at 25
+   and 50 %: 12.3 to 12.7 and 7.0 to 7.3 dB.  `--tone 1k`: the same.
+4. The same with AM, 50 %: that trace 1 is the depth against time.
+5. `modulation-sinad` with `--low-pass 300` at a rate of 100 Hz: that the
+   capture is held, its length and the time it takes.
 
 ## Not tried
 
