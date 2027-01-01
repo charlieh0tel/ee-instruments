@@ -92,8 +92,6 @@ def test_a_measurement_is_set_and_its_third_new_result_printed(
         "carrier power: -10.02 dBm",
         "rate: 999.8 Hz",
         "depth: 50.2 %",
-        # Half of the analyzer's 41.503.
-        "SINAD: 20.7515 dB",
         "carrier offset: +/-38.6 Hz",
     ]
 
@@ -140,11 +138,7 @@ def test_an_average_starts_anew_takes_its_count_and_prints_the_averages(
     assert resource.written.count(":READ:ADEMod?") == 1 + 3 + 2
     assert resource.written[-1] == ":READ:ADEMod:AVG?"
     lines = capsys.readouterr().out.splitlines()
-    assert lines[1:4] == [
-        "rate: 1000.1 Hz",
-        "deviation: 50.1 Hz",
-        "SINAD: 20.85 dB",
-    ]
+    assert lines[1:3] == ["rate: 1000.1 Hz", "deviation: 50.1 Hz"]
 
 
 @pytest.mark.parametrize(
@@ -219,7 +213,7 @@ def test_a_result_is_read_and_starts_nothing() -> None:
         carrier_power_dBm=-10.02,
         rate_hz=999.8,
         amount=50.2,
-        sinad_dB=20.75,
+        displayed_sinad_dB=41.5,
         carrier_offset_hz=-38.6,
     )
     assert resource.written == [":ADEMod:STYLe?", ":READ:ADEMod?"]

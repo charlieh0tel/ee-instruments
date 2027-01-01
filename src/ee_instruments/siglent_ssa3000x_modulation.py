@@ -51,13 +51,15 @@ bring it back is the change to the spectrum analyzer and into the mode again
 
 `read_result()` reads the numbers the screen shows (`:READ:ADEMod?`), or their
 averages (`:READ:ADEMod:AVG?`): the carrier's power, the modulation's rate,
-the FM deviation or the AM depth, the SINAD, and the carrier's offset from the
+the FM deviation or the AM depth, its "SINAD", and the carrier's offset from the
 center.  It starts no measurement.
 
-**The analyzer's SINAD, on its screen too, is twice the true one in dB**, and
-`ModulationResult.sinad_dB` is the answer over `SINAD_SCALE`.  An SSA3021X
-Plus, 3.2.2.6.3R16, gave 40.2 dB for a second tone at 10 %, 20.0 dB, in FM and
-AM.  The average is twice the true one likewise.
+**The analyzer's "SINAD" is not SINAD**: it is twice, in dB, the tone over its
+harmonics, and all but ignores noise and any other tone.
+`ModulationResult.displayed_sinad_dB` is that number as the analyzer gives it,
+and no verb prints it.  An SSA3021X Plus, 3.2.2.6.3R16, gave 70 dB for a clean
+tone, and 69.4 with a tone at 1.5 kHz added to one of 1 kHz at 10 %, which
+makes the SINAD 20 dB.
 
 **The offset's sign is not to be relied on**: on an SSA3021X Plus it was
 reversed at times, and changed with the settings, the signal the same.  The
@@ -78,7 +80,7 @@ The low-pass sets the time captured: 0.306 ms at the defaults, 1.2 MHz and
 200 kHz, too little for a rate of 1 kHz.  There 3 kHz of deviation at 1 kHz
 read 2.5 to 3.6 kHz, the rate 3255 Hz; at an IFBW of 60 kHz and a low-pass of
 3 kHz, 2993 to 2998 Hz and 999.8 Hz.  A low-pass under about three times the
-rate takes away the harmonics, and the SINAD no longer shows distortion.
+rate takes away the harmonics.
 
 The equivalent bandwidth (`:BWIDth?`, p. 131), which did not follow the
 filters, and the span (p. 129) are only read.
@@ -179,11 +181,6 @@ RESULT = ":READ:ADEMod?"
 AVERAGED_RESULT = ":READ:ADEMod:AVG?"
 # The numbers either answers.
 RESULT_COUNT = 5
-# The analyzer's SINAD in dB over the true one.  An SSA3021X Plus, firmware
-# 3.2.2.6.3R16, gave 40.17 (FM) and 40.22 (AM) for a second tone that makes
-# 20.04, and 23.87 and 24.36 for 12.30; its demodulated waveform, read by the
-# marker and fitted, had 20.47 and 12.70.
-SINAD_SCALE = 2.0
 # The new answers after a setting until one is of a capture begun after it.
 SETTLED_CHANGES = 3
 # How long a capture is, by the low-pass filter's bandwidth: 40 ms at 3 kHz.
@@ -272,8 +269,9 @@ class ModulationResult:
     rate_hz: float
     # The FM deviation, Hz, or the AM depth, percent.
     amount: float
-    # The true one: the analyzer's, as on its screen, over SINAD_SCALE.
-    sinad_dB: float
+    # What the analyzer calls SINAD, which is not: twice, in dB, the tone over
+    # its harmonics, noise and other tones all but ignored.
+    displayed_sinad_dB: float
     # The carrier's from the center, as the analyzer gives it: the size is
     # right, the sign unreliable.
     carrier_offset_hz: float
@@ -407,9 +405,8 @@ class SiglentModulation(SiglentAnalyzer):
         )
 
     def read_result(self, *, averaged: bool = False) -> ModulationResult:
-        """What the screen shows, but for the SINAD, half of what it shows,
-        or with `averaged` the averages, whether or not of the last setting.
-        Raises ValueError for an answer of other
+        """What the screen shows, or with `averaged` the averages, whether
+        or not of the last setting.  Raises ValueError for an answer of other
         than RESULT_COUNT numbers."""
         query = AVERAGED_RESULT if averaged else RESULT
         return self._parsed(self.get(MODULATION), query, self.query(query))
@@ -418,7 +415,7 @@ class SiglentModulation(SiglentAnalyzer):
         self, modulation: Modulation, query: str, answer: str
     ) -> ModulationResult:
         try:
-            power, rate, amount, sinad, offset = parse_points(
+            power, rate, amount, displayed_sinad, offset = parse_points(
                 answer, count=RESULT_COUNT
             )
         except ValueError as error:
@@ -431,7 +428,7 @@ class SiglentModulation(SiglentAnalyzer):
             carrier_power_dBm=power,
             rate_hz=rate,
             amount=amount,
-            sinad_dB=sinad / SINAD_SCALE,
+            displayed_sinad_dB=displayed_sinad,
             carrier_offset_hz=offset,
         )
 
@@ -509,7 +506,6 @@ def _measure(analyzer: SiglentModulation, args: argparse.Namespace) -> None:
     print(f"carrier power: {result.carrier_power_dBm:g} dBm")
     print(f"rate: {result.rate_hz:g} Hz")
     print(f"{amount}: {result.amount:g} {unit}")
-    print(f"SINAD: {result.sinad_dB:g} dB")
     # The analyzer's sign is unreliable.
     print(f"carrier offset: +/-{abs(result.carrier_offset_hz):g} Hz")
 
@@ -550,13 +546,10 @@ def add_verbs(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> N
     verb = verbs.add_parser(
         "modulation-measure",
         help="measure AM or FM: print the carrier's power, the rate, the depth or"
-        " the deviation, the SINAD and the carrier's offset",
+        " the deviation, and the carrier's offset",
         description="Measure AM or FM and print the carrier's power, the rate, the"
-        " depth or the deviation, the SINAD and the carrier's offset from the"
-        " center.  It sets the trigger to free run.  The SINAD is the true one:"
-        " the analyzer's screen shows twice that, in dB.  It hides"
-        " distortion with a low-pass under about three"
-        " times the rate, which takes away the harmonics.  At the defaults, 1.2 MHz"
+        " depth or the deviation, and the carrier's offset from the center.  It"
+        " sets the trigger to free run.  At the defaults, 1.2 MHz"
         " and 200 kHz, too little time is captured for a rate of 1 kHz:"
         " --ifbw 60k --low-pass 3k.  The offset is printed without its sign,"
         " which the analyzer reverses at some settings: to tell the direction, move"
@@ -582,7 +575,7 @@ def add_verbs(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> N
         metavar="off|HZ",
         help="the low-pass filter after the demodulator (EqLPF), the IFBW over one"
         f" of {', '.join(str(n) for n in LOW_PASS_DIVIDERS if n)}; under about three"
-        " times the rate the SINAD hides distortion (default: the divider as it is)",
+        " times the rate it takes the harmonics away (default: the divider as it is)",
     )
     verb.add_argument(
         "--average",

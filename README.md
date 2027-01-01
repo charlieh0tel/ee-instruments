@@ -1277,14 +1277,13 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     --center HZ` sets the trigger to free run, which the mode has not after a
     power-up, waits for the third new result after its settings, or
     averages `--average N`, and prints the carrier's power, the rate, the
-    depth or the deviation, the SINAD and the carrier's offset.  The SINAD is
-    the true one: the analyzer's screen shows twice that, in dB.  The offset is
+    depth or the deviation, and the carrier's offset.  The offset is
     without its sign, which the analyzer reverses at some settings: move
     `--center` a known amount and see whether it grows or shrinks.  `--ifbw HZ`
     and `--low-pass off|HZ`, the IFBW over 6, 20, 60, 200, 600 or 2000, set
     the filters: the defaults, 1.2 MHz and 200 kHz, are too wide for a rate
-    of 1 kHz, and with a low-pass under about three times the rate the SINAD
-    hides distortion.  These commands are not in the programming guide; they
+    of 1 kHz, and a low-pass under about three times the rate takes the
+    harmonics away.  These commands are not in the programming guide; they
     are in the V6.3R16 firmware's command table, and tried.
     `modulation-marker X [--trace N]` prints a trace at an X, and
     `modulation-status` the settings.  Example:
