@@ -486,7 +486,7 @@ MODULATION_PRESET = {
     # 1.2 MHz and that over 6, as the SSA3021X Plus answered.
     ":CALCulate:IFBW:INDEx?": "8",
     ":CALCulate:EQLPf:INDEx?": "6",
-    # Carrier power, rate, depth, SINAD, carrier offset.
+    # Carrier power, rate, depth, SINAD (twice the true), carrier offset.
     ":READ:ADEMod:AVG?": "-10.01,1000.1,50.1,41.7,-38.5",
     ":AVERage?": "0",
     ":AVERage:COUNt?": "10",

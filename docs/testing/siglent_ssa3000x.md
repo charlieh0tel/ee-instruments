@@ -92,24 +92,54 @@ the input.
   `:READ:ADEMod:AVG?`, `:CALCulate:IFBW:INDEx`, `:CALCulate:EQLPf:INDEx`):
   the results are the screen's.  FM at a rate of 1 kHz, IFBW 60 kHz:
 
-  | low-pass | deviation set | deviation read | rate read | SINAD |
+  | low-pass | deviation set | deviation read | rate read | SINAD, halved |
   | --- | --- | --- | --- | --- |
-  | 3 kHz | 3 kHz | 2993 to 2998 Hz | 999.8 Hz | 69 to 72 dB |
+  | 3 kHz | 3 kHz | 2993 to 2998 Hz | 999.8 Hz | 34.5 to 36 dB |
   | 3 kHz | 5 kHz | 4981 to 4997 Hz | | |
   | 3 kHz | 1 kHz | 998 to 1000 Hz | | |
-  | 10 kHz | 3 kHz | 3017 to 3028 Hz | | 52 to 57 dB |
+  | 10 kHz | 3 kHz | 3017 to 3028 Hz | | 26 to 28.5 dB |
 
   At -45 dBm the same.  AM at a rate of 10 kHz, the filters at their
   defaults: 50 % read 51.2, 20 % read 20.5.
 - `modulation-measure`, the generator at 100 MHz and -10 dBm, a rate of 1 kHz,
   IFBW 60 kHz, low-pass 3 kHz: FM of 3 kHz read 2988 Hz, of 5 kHz 4973 and
-  4993, and 4986 with `--average 10`; the SINAD 70 to 71 dB, the rate 999.8 Hz.
-  AM of 50 % read 50.69, of 20 % 20.26, the SINAD 69 dB.
+  4993, and 4986 with `--average 10`; the SINAD, halved, 35 to 35.5 dB, the rate 999.8 Hz.
+  AM of 50 % read 50.69, of 20 % 20.26, the SINAD, halved, 34.5 dB.
 - `modulation-measure --low-pass 60k` at an IFBW of 60 kHz: refused, with the
   choices.  `--low-pass 30`: a result after 14 s.
 - `mode modulation` after a `sweep`, then `modulation-measure`: a result.  With
   continuous off in the modulation mode, `modulation-measure` was refused at
   once, saying how to start again.
+- After a power-up, `mode modulation`: the trigger at `VID`;
+  `modulation-measure` gave a result and left it at `IMM`.
+- With continuous off in the modulation mode, `mode spectrum` and `mode
+  modulation`: `modulation-measure` gave a result.  `mode modulation` from the
+  EMI measurement mode, likewise.  With the driver's pause of 1 s after each
+  change, no crash.
+- The SINAD against a known distortion, on firmware 3.2.2.6.3R16: an R&S
+  SMB100A at 100 MHz, -10 dBm, modulated externally by a 33512B, its channel 2
+  combined into channel 1: 1 kHz, 1.6 Vpp, and a second tone.  IFBW 60 kHz;
+  each the mean of 12 results, as the analyzer gives them:
+
+  | second tone | low-pass | true | FM | AM | sd of one result |
+  | --- | --- | --- | --- | --- | --- |
+  | 2 kHz, 25 % | 3 kHz | 12.30 dB | 23.87 dB | 24.36 dB | 0.3 to 0.5 dB |
+  | 2 kHz, 10 % | 3 kHz | 20.04 dB | 40.17 dB | 40.22, 38.75 dB | 2 dB |
+  | 2 kHz, 3 % | 3 kHz | 30.46 dB | | 60.7 dB | 5 dB |
+  | none | 3 kHz | | 70.2 dB | 70.1 dB | 1 dB |
+  | 2 kHz, 25 % | 10 kHz | 12.30 dB | 24.67 dB | | |
+  | 2 kHz, 10 % | 10 kHz | 20.04 dB | 41.25 dB | | |
+  | none | 10 kHz | | 57 dB | | |
+  | 5 kHz, 10 % | 10 kHz | 20.04 dB | 39.05 dB | | |
+  | 5 kHz, 10 % | 3 kHz | 20.04 dB | 69.7 dB | | |
+
+  So the analyzer's SINAD is twice the true one, and the driver halves it.
+  With no second tone that is 35 dB at a low-pass of 3 kHz, the most this setup
+  reads, and 28 at 10 kHz.  A low-pass of 3 kHz hides a tone at 5 kHz.
+
+  Independently, the demodulated FM waveform, 400 points over 19.6 ms read by
+  the marker, and fitted: 20.47 and 12.70 dB, the second tone at 9.5 and 23.8
+  %, where the analyzer gave 39.57 and 24.30.
 - `grab` in the spectrum analyzer, the modulation and the EMI measurement modes.
 
 ## Worth knowing
@@ -124,7 +154,9 @@ the input.
 - The low-pass sets the time the modulation analyzer captures: 0.306 ms at the
   defaults (IFBW 1.2 MHz, over 6), 19.6 ms at 1.2 MHz over 600.  At the
   defaults 3 kHz of deviation at 1 kHz read 2.5 to 3.6 kHz, a rate of 3255 Hz
-  and a SINAD of 7 to 15 dB.
+  and a SINAD, halved, of 3.5 to 7.5 dB.
+- The SINAD on the analyzer's screen is twice the true one, in dB;
+  `modulation-measure` prints the true one.
 - `:BWIDth:EQLPf?`, not in the guide either, answers the low-pass in hertz, or
   the IFBW with it off.  `:BWIDth?` stayed at 100 kHz whatever the filters.
 - The carrier's offset has the right size and an unreliable sign.  FM at 100
@@ -272,17 +304,7 @@ Each command after `uv run siglent_ssa3000x`.
    here too.
 2. `mode emi`, `emi-limit-line 1 on --level 60`, `emi-meters 100M`, `emi-meter
    1 on --limit-line 1`: the meter's limit on the screen is 60 dBuV.
-3. `mode modulation`, Single at the front panel, `mode spectrum`, `mode
-   modulation`, `modulation-status`: `measuring: continuous`, and
-   `modulation-measure am --center 100M` gives a result.
-4. The power removed and back, `mode modulation`, `modulation-status`:
-   `trigger source: VID`; `modulation-measure am --center 100M` gives a result,
-   and `modulation-status` then prints `IMM`.
-5. The SINAD against a known distortion: a modulating signal of 1 kHz with a
-   second harmonic 40 dB down, `modulation-measure fm --center 100M --ifbw 60k
-   --low-pass 10k`: near 40 dB.  With `--low-pass 1k`: higher, the harmonic
-   taken away.
-6. `modulation-marker 1m` and `modulation-marker 2m`: marker 1 is on trace A,
+3. `modulation-marker 1m` and `modulation-marker 2m`: marker 1 is on trace A,
    and X and Y are what the screen shows; note the units.  Then `--trace 2`,
    with an X within the spectrum.
 
@@ -290,7 +312,7 @@ Each command after `uv run siglent_ssa3000x`.
 
 - `emi-meter --limit-line`.
 - The limit lines of the spectrum analyzer and the test against them.
-- `modulation-marker`; the SINAD against a known distortion.
+- `modulation-marker`.
 - The verb `grab` over the socket.
 - The built-in measurements, their results and their verbs, and
   `set_average_type()`.
@@ -333,6 +355,7 @@ For analog modulation:
 - What `:ADEMod:STYLe?` answers with digital modulation or PM selected at the
   front panel, which `modulation-status` may fail on.
 - That each capture adds one to the average.
+- That the averaged SINAD is twice the true one too, as the driver takes it.
 - What the X of a marker is in.
 
 For the limit lines:

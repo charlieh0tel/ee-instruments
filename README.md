@@ -1277,7 +1277,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     --center HZ` sets the trigger to free run, which the mode has not after a
     power-up, waits for the third new result after its settings, or
     averages `--average N`, and prints the carrier's power, the rate, the
-    depth or the deviation, the SINAD and the carrier's offset.  The offset is
+    depth or the deviation, the SINAD and the carrier's offset.  The SINAD is
+    the true one: the analyzer's screen shows twice that, in dB.  The offset is
     without its sign, which the analyzer reverses at some settings: move
     `--center` a known amount and see whether it grows or shrinks.  `--ifbw HZ`
     and `--low-pass off|HZ`, the IFBW over 6, 20, 60, 200, 600 or 2000, set
