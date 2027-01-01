@@ -98,7 +98,8 @@ clears the CMOS RAM.
   8560E and the SSA3000X Plus; an average type other than log power, on
   the SSA3000X Plus.
 - hp_8560e: the mixer level check at 103 MHz.
-- fm off on the SMB100A and the 8662A/8663A.
+- fm off on the 8662A/8663A; `set_external_fm()` on them, and on the
+  SMB100A, with a carrier null from the 33512B's tone.
 - hp_34970a: the "To check" list of docs/testing/hp_34970a.md.  First: with
   a scan in progress, and an empty slot's answer.
 - hp_8662a: that an 8663A's answer to MS has the manual's form,

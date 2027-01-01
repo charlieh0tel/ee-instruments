@@ -51,7 +51,7 @@ from typing import ClassVar, Self
 
 from ee_instruments import cli, signal_generator_cli
 from ee_instruments.scpi import Connection, ResourceOpener
-from ee_instruments.signal_generator import SignalGenerator
+from ee_instruments.signal_generator import Coupling, SignalGenerator
 from ee_instruments.units import SI_EPILOG, arguments, check_range
 
 logger = logging.getLogger(__name__)
@@ -73,6 +73,12 @@ class HP8662A(Connection, SignalGenerator):
     # Internal FM rate, Hz -> its program code: the only two the 8662A has
     # (quick reference guide, "HP-IB Program Codes").
     INTERNAL_FM_RATES_HZ: ClassVar[dict[float, str]] = {400.0: "M1", 1000.0: "M2"}
+    # External FM's coupling -> its program code (08662-90069, "Modulation,
+    # External Source"; 08663-90069, "Modulation, External FM").
+    EXTERNAL_FM_COUPLINGS: ClassVar[dict[Coupling, str]] = {
+        Coupling.AC: "M3",
+        Coupling.DC: "M4",
+    }
     # The output after AO (manual 08662-90069, "Amplitude").
     LEVEL_WHEN_OFF: ClassVar[str] = "-139.9 dBm"
 
@@ -165,7 +171,27 @@ class HP8662A(Connection, SignalGenerator):
                 f"FM rate {rate_hz} Hz: internal is only "
                 f"{sorted(self.INTERNAL_FM_RATES_HZ)} Hz."
             )
-        # Deviation in kHz, then the source.
+        self._send_fm(deviation_hz=deviation_hz, source=source)
+
+    def set_external_fm(
+        self, *, deviation_hz: float, coupling: Coupling = Coupling.AC
+    ) -> None:
+        """
+        From the 8662A's front panel MODULATION INPUT, about 1000 ohms, or the
+        8663A's FM IN, 600 ohms.  The output is not phase locked with DC
+        coupling.
+
+        Written from the manuals (08662-90069, "Modulation, External Source";
+        08663-90069, "Modulation, External FM"); not yet tried on an
+        instrument.  status() tells an input level 2 % or more off 1 V peak.
+        """
+        self._send_fm(
+            deviation_hz=deviation_hz, source=self.EXTERNAL_FM_COUPLINGS[coupling]
+        )
+
+    def _send_fm(self, *, deviation_hz: float, source: str) -> None:
+        """FM on, from the source with the program code given.  Deviation can
+        only be entered in kHz."""
         self._write_string(f"FM{deviation_hz / 1e3:g}KZ{source}\n")
 
     def set_fm_off(self) -> None:
@@ -203,19 +229,23 @@ class HP8663A(HP8662A):
         "Modulation, External FM"); not yet tried on an instrument.
         """
         check_range("FM rate", rate_hz, self.INTERNAL_FM_RATE_RANGE_HZ, unit="Hz")
+        # MOD FREQ after FM selects the internal oscillator even if FM was last
+        # external.
+        self._send_fm(deviation_hz=deviation_hz, source=f"MF{rate_hz:g}HZ")
+
+    def _send_fm(self, *, deviation_hz: float, source: str) -> None:
+        """Raises ValueError if the generator rejects it."""
         # An entry error latches until both the status message and the status
         # byte have been read, so clear any left from before.
         self.status()
         self.serial_poll()
-        # Deviation can only be entered in kHz.  MOD FREQ after FM selects the
-        # internal oscillator even if FM was last external.
-        self._write_string(f"FM{deviation_hz / 1e3:g}KZMF{rate_hz:g}HZ\n")
+        super()._send_fm(deviation_hz=deviation_hz, source=source)
         # MS is answered only once the codes before it are processed, so the
         # status byte is current after it.
         status = self.status()
         if self.serial_poll() & self.STB_ENTRY_ERROR:
             raise ValueError(
-                f"FM of {deviation_hz} Hz at {rate_hz} Hz rejected; status {status}."
+                f"FM of {deviation_hz} Hz, {source}, rejected; status {status}."
             )
 
     def set_fm_off(self) -> None:

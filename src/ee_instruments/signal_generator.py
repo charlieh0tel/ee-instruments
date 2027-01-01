@@ -19,6 +19,7 @@ that needs it off after a level turns it off (`set_output(False)`).
 
 import math
 from abc import ABC, abstractmethod
+from enum import StrEnum
 from typing import ClassVar, Self
 
 from ee_instruments.units import check_range
@@ -26,6 +27,13 @@ from ee_instruments.units import check_range
 # How far from a whole number of steps a level may be, in steps, and still
 # be on one: float error, as in -139.9 / 0.1.
 STEP_TOLERANCE = 1e-6
+
+
+class Coupling(StrEnum):
+    """An external modulation input's."""
+
+    AC = "AC"
+    DC = "DC"
 
 
 class CwSource(ABC):
@@ -117,6 +125,14 @@ class SignalGenerator(CwSource):
     def set_fm(self, *, rate_hz: float, deviation_hz: float) -> None:
         """FM from the internal modulation source.  Raises ValueError for a
         rate the model's source cannot make."""
+
+    @abstractmethod
+    def set_external_fm(
+        self, *, deviation_hz: float, coupling: Coupling = Coupling.AC
+    ) -> None:
+        """FM from the external modulation input, where 1 V peak gives the
+        deviation.  That is the voltage at the input, whose impedance the
+        model's driver gives."""
 
     @abstractmethod
     def set_fm_off(self) -> None:

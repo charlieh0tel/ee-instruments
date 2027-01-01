@@ -4,6 +4,7 @@ has, defined once, here (issue #301).
     COMMAND ... set [--frequency HZ] [--level DBM]
     COMMAND ... output on|off
     COMMAND ... fm --rate HZ --deviation HZ
+    COMMAND ... fm --external ac|dc --deviation HZ
     COMMAND ... fm --off
     COMMAND ... preset
 
@@ -20,7 +21,9 @@ command turns it on (hp_8662a).
 
 `fm` frequency modulates from the internal source at `--rate`, with
 `--deviation`; a rate the model's source cannot make is refused by its
-driver.  `fm --off` turns FM off, and takes neither.  `preset` is the
+driver.  `fm --external` takes the external input in its place, AC or DC
+coupled, where 1 V peak gives the deviation.  `fm --off` turns FM off, and
+takes none of these.  `preset` is the
 generator's preset, output off.
 
 `status` is no core verb: the HP 8662A and 8663A read no settings back,
@@ -31,7 +34,7 @@ import argparse
 from collections.abc import Callable
 
 from ee_instruments import cli
-from ee_instruments.signal_generator import SignalGenerator
+from ee_instruments.signal_generator import Coupling, SignalGenerator
 from ee_instruments.units import SI_EPILOG, check_range, si_number
 
 # Makes the generator a verb acts on, not opened, given the command's
@@ -44,6 +47,9 @@ Act = Callable[[SignalGenerator, argparse.Namespace], None]
 
 # The core verbs, as add_verbs() adds them.
 VERBS = ("set", "output", "fm", "preset")
+
+# The external input's couplings, as `fm --external` takes them.
+COUPLINGS = {coupling.value.lower(): coupling for coupling in Coupling}
 
 
 def _check_set(generator: SignalGenerator, args: argparse.Namespace) -> None:
@@ -71,16 +77,21 @@ def _output(generator: SignalGenerator, args: argparse.Namespace) -> None:
 
 
 def _check_fm(generator: SignalGenerator, args: argparse.Namespace) -> None:
-    given = args.rate is not None or args.deviation is not None
-    if args.off and given:
-        raise ValueError("fm: --off takes no --rate or --deviation")
-    if not args.off and (args.rate is None or args.deviation is None):
-        raise ValueError("fm: give --rate and --deviation, or --off")
+    sources = [value for value in (args.rate, args.external) if value is not None]
+    if args.off:
+        if sources or args.deviation is not None:
+            raise ValueError("fm: --off takes no --rate, --external or --deviation")
+    elif len(sources) != 1 or args.deviation is None:
+        raise ValueError("fm: give --rate or --external, and --deviation; or --off")
 
 
 def _fm(generator: SignalGenerator, args: argparse.Namespace) -> None:
     if args.off:
         generator.set_fm_off()
+    elif args.external is not None:
+        generator.set_external_fm(
+            deviation_hz=args.deviation, coupling=COUPLINGS[args.external]
+        )
     else:
         generator.set_fm(rate_hz=args.rate, deviation_hz=args.deviation)
 
@@ -125,10 +136,18 @@ def add_verbs(
     verb.set_defaults(run=_runner(make_generator, _unchecked, _output))
     verb = verbs.add_parser(
         "fm",
-        help="frequency modulate from the internal source, or turn FM off",
+        help="frequency modulate from the internal source or an external one, or"
+        " turn FM off",
         epilog=SI_EPILOG,
     )
-    verb.add_argument("--rate", type=si_number, metavar="HZ")
+    verb.add_argument(
+        "--rate", type=si_number, metavar="HZ", help="the internal source's"
+    )
+    verb.add_argument(
+        "--external",
+        choices=COUPLINGS,
+        help="from the external input, coupled so; 1 V peak gives the deviation",
+    )
     verb.add_argument("--deviation", type=si_number, metavar="HZ")
     verb.add_argument("--off", action="store_true", help="turn FM off")
     verb.set_defaults(run=_runner(make_generator, _check_fm, _fm))

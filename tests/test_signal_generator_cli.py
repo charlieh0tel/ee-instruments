@@ -4,6 +4,7 @@ import pytest
 from fake_signal_generator import FakeGenerator
 
 from ee_instruments import signal_generator_cli
+from ee_instruments.signal_generator import Coupling
 
 
 class LowTopGenerator(FakeGenerator):
@@ -106,6 +107,15 @@ def test_fm() -> None:
     ]
 
 
+@pytest.mark.parametrize("name, coupling", [("ac", Coupling.AC), ("dc", Coupling.DC)])
+def test_fm_external(name: str, coupling: Coupling) -> None:
+    assert run("fm", "--external", name, "--deviation", "5k") == [
+        ("open",),
+        ("external fm", 5e3, coupling),
+        ("close",),
+    ]
+
+
 def test_fm_off() -> None:
     assert run("fm", "--off") == [("open",), ("fm off",), ("close",)]
 
@@ -113,18 +123,32 @@ def test_fm_off() -> None:
 @pytest.mark.parametrize(
     "argv, match",
     [
-        ([], "give --rate and --deviation, or --off"),
-        (["--rate", "1k"], "give --rate and --deviation, or --off"),
-        (["--deviation", "5k"], "give --rate and --deviation, or --off"),
-        (["--off", "--rate", "1k"], "--off takes no --rate or --deviation"),
-        (["--off", "--deviation", "0"], "--off takes no --rate or --deviation"),
+        ([], "give --rate or --external, and --deviation"),
+        (["--rate", "1k"], "give --rate or --external, and --deviation"),
+        (["--deviation", "5k"], "give --rate or --external, and --deviation"),
+        (["--external", "ac"], "give --rate or --external, and --deviation"),
+        (
+            ["--external", "ac", "--rate", "1k", "--deviation", "5k"],
+            "give --rate or --external, and --deviation",
+        ),
+        (
+            ["--off", "--external", "ac"],
+            "--off takes no --rate, --external or --deviation",
+        ),
+        (["--off", "--rate", "1k"], "--off takes no --rate, --external or --deviation"),
+        (
+            ["--off", "--deviation", "0"],
+            "--off takes no --rate, --external or --deviation",
+        ),
         (
             ["--off", "--rate", "1k", "--deviation", "5k"],
-            "--off takes no --rate or --deviation",
+            "--off takes no --rate, --external or --deviation",
         ),
     ],
 )
-def test_fm_needs_both_or_off_alone_before_opening(argv: list[str], match: str) -> None:
+def test_fm_needs_one_source_or_off_alone_before_opening(
+    argv: list[str], match: str
+) -> None:
     generator = LowTopGenerator()
     with pytest.raises(ValueError, match=match):
         run("fm", *argv, generator=generator)
