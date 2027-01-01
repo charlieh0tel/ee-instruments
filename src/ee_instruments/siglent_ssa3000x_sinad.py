@@ -47,8 +47,9 @@ from ee_instruments.siglent_ssa3000x_modulation import (
 from ee_instruments.units import si_number
 
 # The fewest of the tone's cycles in a waveform: with fewer the fit takes in
-# some of the noise and of the other tones.
-MIN_CYCLES = 5.0
+# some of the noise and of the other tones.  1 kHz at a low-pass of 10 kHz, for
+# its harmonics, has 4.9.
+MIN_CYCLES = 4.0
 DEFAULT_CAPTURES = 5
 # The least of the residual's power a tone can have: a fit beside a tone finds
 # its first sidelobe, 0.05 of its power, and in noise alone some 0.02.
