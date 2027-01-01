@@ -497,13 +497,23 @@ MODULATION_PRESET = {
 }
 
 
+# The marker of the demodulated waveform.
+WAVEFORM_X = ":TRACe1:MARKer1:X"
+WAVEFORM_Y = ":TRACe1:MARKer1:Y?"
+
+
 class FakeModulationSSA(FakeSSA):
     """An SSA3000X Plus in the modulation analyzer mode, as an SSA3021X Plus
     did: while it measures, each capture gives a new result, here a "SINAD"
     0.001 dB higher; the mode has a continuous setting of its own, and entered
     with that off, or stopped, it repeats the last until entered with it on.
     With its trigger not in free run there is no new result either.
-    What stops it fails the test."""
+    What stops it fails the test.
+
+    With a `waveform`, marker 1 of trace 1 reads it, at its end if put past
+    it; while captures go on the phase changes with each reading.  The place
+    the marker has sets the execution error bit, as in the spectrum
+    analyzer."""
 
     def __init__(self, idn: str = IDN) -> None:
         super().__init__(idn)
@@ -517,11 +527,21 @@ class FakeModulationSSA(FakeSSA):
         self.amounts = deque(["50.2"])
         self._reads = 0
         self._result = ""
+        # The demodulated value against time, s, and the trace's length.
+        self.waveform: Callable[[float], float] | None = None
+        self.trace_s = 0.01958
+        # How far the capture read is into the waveform.
+        self._start_s = 0.0
 
     def _write(self, message: str) -> None:
         if self.answers[":INSTrument?"] == "MA":
             assert message not in (":INITiate:CONTinuous OFF", ":INITiate:IMMediate")
         left = self.answers[":INSTrument?"]
+        header, _, value = message.partition(" ")
+        if self.waveform is not None and header == WAVEFORM_X:
+            if float(value) == float(self.answers[f"{WAVEFORM_X}?"]):
+                self.register |= EXECUTION_ERROR
+            message = f"{header} {min(float(value), self.trace_s)!r}"
         super()._write(message)
         if message.startswith(":INSTrument "):
             entered = self.answers[":INSTrument?"]
@@ -530,9 +550,16 @@ class FakeModulationSSA(FakeSSA):
             self.measuring = entered == "MA" and self.continuous["MA"] == "1"
 
     def _answer(self, query: str) -> str:
-        if query != ":READ:ADEMod?" or query in self.answers:
-            return super()._answer(query)
         free_run = self.answers[":TRIGger:SOURce?"].startswith("IMM")
+        if self.waveform is not None and query == WAVEFORM_Y:
+            # An odd part of any period.
+            self._start_s += 0.000317 if free_run else 0.0
+            self.written.append(query)
+            return repr(
+                self.waveform(self._start_s + float(self.answers[f"{WAVEFORM_X}?"]))
+            )
+        if query != ":READ:ADEMod?" or query in self.answers | self.sequences:
+            return super()._answer(query)
         if (self.measuring and free_run) or not self._result:
             if self._reads % self.reads_per_capture == 0:
                 many = len(self.amounts) > 1

@@ -92,10 +92,20 @@ filters, and the span (p. 129) are only read.
 manual, table 8-6, p. 150); the units are the trace's, which the guide does
 not say and the screen shows, so the numbers are printed without.
 
+# The waveform
+
+`read_waveform()` reads the demodulated waveform of one capture, as no command
+tried answers a trace whole.  The trigger set to external holds the last
+capture, and set to free run resumes, with no change of mode.  Trace 1, as
+after a preset against time, is read by its marker 1: put past the end it goes
+to the end, whose X is the length, 19.58 ms at a low-pass of 3 kHz; then it is
+put at `WAVEFORM_POINTS` places, 1.8 s in all.  The trigger is always left in
+free run.
+
 # Left out
 
 Digital modulation; PM, which the user manual has and the guide has no
-keyword for; a trigger other than free run; the traces' data and format.
+keyword for; a trigger other than free run; the traces' format.
 """
 
 import argparse
@@ -187,6 +197,15 @@ SETTLED_CHANGES = 3
 CAPTURE_S_HZ = 120.0
 # From one capture to the next, besides, a poll among it.
 CAPTURE_OVERHEAD_S = 0.2
+# The trigger that never comes, which holds the last capture.
+HOLD = ":TRIGger:SOURce EXTernal"
+# How long after HOLD, or free run again, until it has taken effect, at least.
+HOLD_SETTLE_S = 0.3
+# The trace against time after a preset.
+WAVEFORM_TRACE = 1
+WAVEFORM_POINTS = 400
+# Past the end of a trace, where the marker then goes.
+PAST_END_S = 1.0
 # 7.1 and 7.3, pp. 129 and 131.
 SPAN = ":FREQuency:SPAN?"
 EQUIVALENT_BANDWIDTH = ":BWIDth?"
@@ -283,6 +302,20 @@ class TraceMarker:
 
     x: float
     y: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class WaveformSample:
+    """A point of the demodulated waveform."""
+
+    # From the capture's start.
+    time_s: float
+    # The FM deviation, Hz, or the AM depth, as the trace has it.
+    value: float
+
+
+class WaveformNotHeld(RuntimeError):
+    """A new capture came while the waveform was being read."""
 
 
 class SiglentModulation(SiglentAnalyzer):
@@ -456,12 +489,74 @@ class SiglentModulation(SiglentAnalyzer):
         sent.  Raises ValueError for a trace not in TRACES."""
         if trace not in TRACES:
             raise ValueError(f"no trace {trace}: not one of {TRACES}")
-        marker = f":TRACe{trace}:MARKer1"
-        place = Parameter(header=f"{marker}:X", codec=FLOAT)
-        self.set(f"{marker}:ENABle {on_off(True)}", f"{marker}:TYPE POSition")
+        marker = _marker_of(trace)
+        place = _place_of(marker)
+        self.set(*_marker_on(marker))
         if self.get(place) != x:
             self.set(place.command(x))
         return TraceMarker(x=self.get(place), y=self._result(f"{marker}:Y?"))
+
+    def read_waveform(self) -> list[WaveformSample]:
+        """The demodulated waveform of the last capture, which is held while
+        WAVEFORM_POINTS of it are read; the trigger is then set to free run,
+        after an error too.  Trace 1 is to be against time, as after a preset.
+        Raises WaveformNotHeld, ScpiError if a place of the marker was
+        refused, and ValueError for a trace of no length."""
+        # A capture under way is let finish.
+        settle_s = max(HOLD_SETTLE_S, self.settling_time_s(changes=0))
+        try:
+            self.set(HOLD)
+            time.sleep(settle_s)
+            held = self.query(RESULT)
+            samples = self._read_trace()
+            if self.query(RESULT) != held:
+                raise WaveformNotHeld(
+                    f"{self.resource_name}: a new capture came while the waveform"
+                    " was read"
+                )
+        finally:
+            self.write(FREE_RUN_ON)
+            time.sleep(HOLD_SETTLE_S)
+        self.check_errors("free run refused")
+        return samples
+
+    def _read_trace(self) -> list[WaveformSample]:
+        """WAVEFORM_POINTS of the trace, evenly from its start.  The
+        points' errors are checked once, for speed."""
+        marker = _marker_of(WAVEFORM_TRACE)
+        place = _place_of(marker)
+        self.set(*_marker_on(marker))
+        if self.get(place) != PAST_END_S:
+            self.set(place.command(PAST_END_S))
+        length_s = self.get(place)
+        if not length_s > 0:
+            raise ValueError(
+                f"{self.resource_name}: trace {WAVEFORM_TRACE} ends at {length_s!r} s"
+            )
+        samples = []
+        for index in range(WAVEFORM_POINTS):
+            self.write(place.command(length_s * index / WAVEFORM_POINTS))
+            # Where the analyzer has put it.
+            samples.append(
+                WaveformSample(
+                    time_s=self.get(place), value=self._result(f"{marker}:Y?")
+                )
+            )
+        self.check_errors("marker refused")
+        return samples
+
+
+def _marker_of(trace: int) -> str:
+    return f":TRACe{trace}:MARKer1"
+
+
+def _place_of(marker: str) -> Parameter[float]:
+    return Parameter(header=f"{marker}:X", codec=FLOAT)
+
+
+def _marker_on(marker: str) -> tuple[str, str]:
+    """The commands for a normal marker."""
+    return f"{marker}:ENABle {on_off(True)}", f"{marker}:TYPE POSition"
 
 
 # modulation-measure's choices.

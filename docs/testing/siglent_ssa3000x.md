@@ -189,6 +189,12 @@ the input.
 - After a preset in the modulation mode `:ADEMod:STYLe?` is not answered until
   AM or FM has been set, so `modulation-status` times out.
   `modulation-measure` sets it.
+- With continuous on in the modulation mode, `:TRIGger:SOURce EXTernal` holds
+  the last capture, `:READ:ADEMod?` and the trace unchanged over 2 s, and
+  `IMMediate` resumes, with no change of mode.  0.3 s is waited after each.
+- `:TRACe1:MARKer1:X 1` goes to the trace's end, 19.58 ms at a low-pass of 3
+  kHz.  400 places, each with `:X?` and `:Y?`, took 1.8 s and gave 400 distinct
+  points.
 - The quasi-peak of a steady tone, by the dwell time: at 1 ms 52 dBuV at the
   end of the scan; at 100 ms 81.9, the peak detector reading 84.8.
 - `:CALCulate:METer:POWer?` answers for a meter that is off too: 106.9897, 0
