@@ -2,6 +2,7 @@
 
 import math
 import random
+import statistics
 from collections.abc import Callable
 
 import pytest
@@ -36,12 +37,23 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     return Clock(monkeypatch)
 
 
-def tones(*parts: tuple[float, float]) -> Callable[[float], float]:
-    """An offset and tones of (frequency, amplitude), each of its own phase."""
+def drawn(hz: float, length_s: float) -> float:
+    """The waveform's gain, by the cycles in it; an image's is left at 1."""
+    cycles = hz * length_s
+    return 1 - 4.75e-5 * cycles**2 if cycles < 60 else 1.0
+
+
+def tones(
+    *parts: tuple[float, float], length_s: float = LENGTH_S
+) -> Callable[[float], float]:
+    """An offset and tones of (frequency, amplitude), each of its own phase, as
+    a waveform of a length has them."""
     return lambda time_s: (
         40.0
         + sum(
-            amplitude * math.sin(2 * math.pi * hz * time_s + index)
+            amplitude
+            * drawn(hz, length_s)
+            * math.sin(2 * math.pi * hz * time_s + index)
             for index, (hz, amplitude) in enumerate(parts)
         )
     )
@@ -70,7 +82,7 @@ def test_a_second_tone_gives_the_radio_sinad(
 ) -> None:
     assert radio_dB(ratio) == pytest.approx(expected_dB, abs=0.01)
     samples = sampled(tones((999.8, 3000.0), (other_hz, 3000.0 * ratio)))
-    fit = fit_tone(samples, near_hz=1003.0)
+    fit = fit_tone(samples, near_hz=1003.0, low_pass_hz=3000.0)
     assert sinad_dB([fit]) == pytest.approx(expected_dB, abs=0.15)
     assert fit.frequency_hz == pytest.approx(999.8, abs=2.0)
 
@@ -124,8 +136,12 @@ def test_noise_counts_by_its_share_of_the_band() -> None:
         )
         for _ in range(30)
     ]
-    # White to half the sampling rate; 300 to 3300 Hz of it counts.
-    share = 3000.0 / (POINTS / LENGTH_S / 2)
+    # White as drawn, to half the sampling rate; 300 to 3300 Hz of it counts, by
+    # what it was before the droop.
+    before = statistics.fmean(
+        (1 - 4.75e-5 * (hz * LENGTH_S) ** 2) ** -2 for hz in range(300, 3300, 10)
+    )
+    share = before * 3000.0 / (POINTS / LENGTH_S / 2)
     expected_dB = 10 * math.log10(1 + 0.5 / (sigma**2 * share))
     assert sinad_dB(fits) == pytest.approx(expected_dB, abs=0.3)
 
@@ -138,18 +154,12 @@ def test_a_tone_too_near_the_high_pass_is_refused() -> None:
 
 
 def ctcss_samples(*parts: tuple[float, float]) -> list[WaveformSample]:
-    return sampled(tones(*parts), length_s=CTCSS_LENGTH_S)
+    return sampled(tones(*parts, length_s=CTCSS_LENGTH_S), length_s=CTCSS_LENGTH_S)
 
 
 @pytest.mark.parametrize("ctcss_hz", [67.0, 69.3, 100.0, 103.5, 250.3, 254.1])
 def test_the_ctcss_tone_is_found_beside_the_rest_of_the_rate(ctcss_hz: float) -> None:
-    # As the low-pass leaves them.
-    passed = 500.0 * (1 - 0.1 * (ctcss_hz / 300.0) ** 2)
-    found = find_ctcss(
-        ctcss_samples((ctcss_hz, passed), (999.8, 120.0)),
-        rate_hz=1000.0,
-        low_pass_hz=300.0,
-    )
+    found = find_ctcss(ctcss_samples((ctcss_hz, 500.0), (999.8, 120.0)), rate_hz=1000.0)
     assert found is not None
     assert found.frequency_hz == pytest.approx(ctcss_hz, abs=0.1)
     assert found.deviation_hz == pytest.approx(500.0, rel=0.01)
@@ -169,12 +179,12 @@ def test_no_ctcss_is_none() -> None:
             length_s=CTCSS_LENGTH_S,
         ),
     ):
-        assert find_ctcss(samples, rate_hz=1000.0, low_pass_hz=300.0) is None
+        assert find_ctcss(samples, rate_hz=1000.0) is None
 
 
 def test_a_waveform_too_short_for_ctcss_is_refused() -> None:
     with pytest.raises(ValueError, match="too short for CTCSS"):
-        find_ctcss(sampled(tones((100.0, 500.0))), rate_hz=1000.0, low_pass_hz=3000.0)
+        find_ctcss(sampled(tones((100.0, 500.0))), rate_hz=1000.0)
 
 
 @pytest.mark.parametrize("near_hz", [970.0, 999.0, 1000.0, 1003.3, 1030.0])
@@ -182,7 +192,7 @@ def test_a_rate_a_little_off_leaves_nothing_in_the_residual(near_hz: float) -> N
     samples = sampled(tones((1000.0, 3000.0)))
     fit = fit_tone(samples, near_hz=near_hz)
     assert fit.frequency_hz == pytest.approx(1000.0, abs=0.01)
-    assert fit.tone_power == pytest.approx(3000.0**2 / 2)
+    assert fit.tone_power == pytest.approx(3000.0**2 / 2, rel=1e-3)
     assert sinad_dB([fit]) > 80
 
 
@@ -278,10 +288,10 @@ def test_the_verb_prints_the_ctcss_tone_and_puts_the_low_pass_back(
     cli(monkeypatch, resource, *SINAD, *options)
     *_, sinad, ctcss = capsys.readouterr().out.splitlines()
     assert float(sinad.split()[1]) == pytest.approx(20.04, abs=0.1)
-    # The fake has no low-pass, so the droop's correction is over: 1.1 %.
+    # Drawn as in the short capture, 0.02 % down, and corrected by 1.2 %.
     found, deviation = ctcss.split(", deviation ")
     assert found == "CTCSS: 100.0 Hz"
-    assert float(deviation.removesuffix(" Hz")) == pytest.approx(505.6, abs=2.0)
+    assert float(deviation.removesuffix(" Hz")) == pytest.approx(505.8, abs=2.0)
     assert resource.answers[":CALCulate:EQLPf:INDEx?"] == "5"
 
 

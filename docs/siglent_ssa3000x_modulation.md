@@ -31,13 +31,14 @@ deviation are printed, from one more capture.  The `deviation` is the peak of
 all, CTCSS too: the one to hold to 5 or 2.5 kHz.  There is no de-emphasis.
 
 At 146 MHz with 3 kHz of deviation and at 927 MHz with 1.5 kHz, 2 kHz at 10 %,
-20.04 dB, read 20.5 dB with CTCSS at a sixth of the tone and without; the limit
-there was 55 and 52 dB.  Deviation from 1.5 to 5 kHz read 0.1 to 0.3 % low.
+20.04 dB, read 20.0 dB with CTCSS at a sixth of the tone and without; the limit
+there was 56 and 51 dB.  Deviation from 1.5 to 5 kHz read 0.1 to 0.3 % low.
 
 The screen's "SINAD" is not SINAD: it is 2 x 20 log(tone/harmonics), and all
 but ignores noise and other tones.
 
-FM at 1 kHz, IFBW 60 kHz, low-pass 3 kHz, `--high-pass off`, in dB:
+FM at 1 kHz, IFBW 60 kHz, low-pass 3 kHz, before the high-pass and the
+correction of the waveform's droop, in dB:
 
 | added | set | computed | screen |
 | --- | --- | --- | --- |
@@ -48,5 +49,6 @@ FM at 1 kHz, IFBW 60 kHz, low-pass 3 kHz, `--high-pass off`, in dB:
 | noise | 18.3 | 18.5 | 64.5 to 67.6 |
 
 A Keithley 2015's SINAD of the audio sent, at the same time, agreed within
-0.5 dB for tones at harmonics and 0.8 dB for noise, from 7 to 30 dB
+0.5 dB for tones at harmonics and 0.8 dB for noise, from 7 to 30 dB; with the
+correction, 0.02 dB at 20 dB for 2 kHz and 0.5 for noise
 (docs/testing/siglent_ssa3000x.md).

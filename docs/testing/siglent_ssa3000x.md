@@ -185,7 +185,8 @@ the input.
   carrier's null (2.4048 times the rate), 1.5, 2.5, 3 and 5 kHz, at 146 and 927
   MHz: 0.04 to 0.15 % over that set.  `modulation-measure`'s, 1 kHz: 0.1 to 0.3 %
   under at a low-pass of 3 kHz, 0.7 to 1.1 % over at 10 kHz.
-- `modulation-sinad` with its high-pass of 300 Hz, IFBW 60 kHz, low-pass 3 kHz;
+- `modulation-sinad` with its high-pass of 300 Hz, before the correction of the
+  waveform's droop, IFBW 60 kHz, low-pass 3 kHz;
   1 kHz at 3 kHz of deviation at 146.52 MHz and 1.5 kHz at 927; the 2015 on the
   audio from 300 Hz to 3 kHz:
 
@@ -200,10 +201,27 @@ the input.
   By the same calculation on saved waveforms: nothing added, 55 to 56 dB at 146
   MHz and 52 to 54 at 927; CTCSS at 250.3 Hz read 250.3 Hz, 496 Hz of 500 and 248
   of 250.
-- The low-pass's gain, from a tone of 1 kHz deviation: at 300 Hz, 0.989, 0.992,
-  0.969, 0.947 and 0.927 at 67, 100, 150, 200 and 250.3 Hz; at 480 Hz, 1.004, 0.987
-  and 0.981 at 67, 150 and 250.3 Hz; at 3 kHz, 0.998, 0.981, 0.931 and 0.839 at 0.4,
-  1, 2 and 3 kHz.
+- The waveform read falls off with the cycles of a tone in it, whatever the
+  low-pass, 300 Hz to 10 kHz at IFBWs of 60 and 96 kHz; the analyzer's own
+  deviation does not, up to the low-pass:
+
+  | cycles | 11.7 | 19.5 | 31 | 39 | 47 | 58.6 (3 kHz at 3 kHz) |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | gain | 0.987 | 0.981 | 0.948 | 0.930 | 0.895 | 0.839 |
+
+- `modulation-sinad` corrected for that, the setup of the table before:
+
+  | MHz | added | CTCSS set | 2015 | SINAD | CTCSS read |
+  | --- | --- | --- | --- | --- | --- |
+  | 146.52 | 2 kHz, 10 % | 100 Hz, 500 Hz | 20.01 dB | 20.03 dB | 100.0 Hz, 499 Hz |
+  | 927 | 2 kHz, 10 % | 250.3 Hz, 250 Hz | 19.69 dB | 20.04 dB | 250.3 Hz, 248 Hz |
+  | 146.52 | noise to 3 kHz | none | 20.85 dB | 21.28 dB | none found |
+  | 927 | noise to 1.5 kHz | none | 23.52 dB | 23.99 dB | none found |
+
+  20.04 dB was set; the 2015's is less with 250.3 Hz so near its cutoff.  On
+  saved waveforms, 20.01 to 20.04 dB for 20.04 and 12.29 for 12.30, and with
+  nothing added 56 dB at 146 MHz and 51 at 927.  On noise made up, the
+  calculation reads at most 0.35 dB high.
 - `grab` in the spectrum analyzer, the modulation and the EMI measurement modes.
 
 ## Worth knowing
