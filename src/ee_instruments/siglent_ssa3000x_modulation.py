@@ -54,6 +54,11 @@ averages (`:READ:ADEMod:AVG?`): the carrier's power, the modulation's rate,
 the FM deviation or the AM depth, the SINAD, and the carrier's offset from the
 center.  It starts no measurement.
 
+**The analyzer's SINAD, on its screen too, is twice the true one in dB**, and
+`ModulationResult.sinad_dB` is the answer over `SINAD_SCALE`.  An SSA3021X
+Plus, 3.2.2.6.3R16, gave 40.2 dB for a second tone at 10 %, 20.0 dB, in FM and
+AM.  The average is halved likewise, which was not checked.
+
 **The offset's sign is not to be relied on**: on an SSA3021X Plus it was
 reversed at times, and changed with the settings, the signal the same.  The
 size was right, so `modulation-measure` prints that alone.  Which way the
@@ -174,6 +179,11 @@ RESULT = ":READ:ADEMod?"
 AVERAGED_RESULT = ":READ:ADEMod:AVG?"
 # The numbers either answers.
 RESULT_COUNT = 5
+# The analyzer's SINAD in dB over the true one.  An SSA3021X Plus, firmware
+# 3.2.2.6.3R16, gave 40.17 (FM) and 40.22 (AM) for a second tone that makes
+# 20.04, and 23.87 and 24.36 for 12.30; its demodulated waveform, read by the
+# marker and fitted, had 20.47 and 12.70.
+SINAD_SCALE = 2.0
 # The new answers after a setting until one is of a capture begun after it.
 SETTLED_CHANGES = 3
 # How long a capture is, by the low-pass filter's bandwidth: 40 ms at 3 kHz.
@@ -262,6 +272,7 @@ class ModulationResult:
     rate_hz: float
     # The FM deviation, Hz, or the AM depth, percent.
     amount: float
+    # The true one: the analyzer's, as on its screen, over SINAD_SCALE.
     sinad_dB: float
     # The carrier's from the center, as the analyzer gives it: the size is
     # right, the sign unreliable.
@@ -396,8 +407,9 @@ class SiglentModulation(SiglentAnalyzer):
         )
 
     def read_result(self, *, averaged: bool = False) -> ModulationResult:
-        """What the screen shows, or with `averaged` the averages, whether
-        or not of the last setting.  Raises ValueError for an answer of other
+        """What the screen shows, but for the SINAD, half of what it shows,
+        or with `averaged` the averages, whether or not of the last setting.
+        Raises ValueError for an answer of other
         than RESULT_COUNT numbers."""
         query = AVERAGED_RESULT if averaged else RESULT
         return self._parsed(self.get(MODULATION), query, self.query(query))
@@ -419,7 +431,7 @@ class SiglentModulation(SiglentAnalyzer):
             carrier_power_dBm=power,
             rate_hz=rate,
             amount=amount,
-            sinad_dB=sinad,
+            sinad_dB=sinad / SINAD_SCALE,
             carrier_offset_hz=offset,
         )
 
@@ -541,7 +553,8 @@ def add_verbs(verbs: "argparse._SubParsersAction[argparse.ArgumentParser]") -> N
         " the deviation, the SINAD and the carrier's offset",
         description="Measure AM or FM and print the carrier's power, the rate, the"
         " depth or the deviation, the SINAD and the carrier's offset from the"
-        " center.  It sets the trigger to free run.  The SINAD hides"
+        " center.  It sets the trigger to free run.  The SINAD is the true one:"
+        " the analyzer's screen shows twice that, in dB.  It hides"
         " distortion with a low-pass under about three"
         " times the rate, which takes away the harmonics.  At the defaults, 1.2 MHz"
         " and 200 kHz, too little time is captured for a rate of 1 kHz:"
