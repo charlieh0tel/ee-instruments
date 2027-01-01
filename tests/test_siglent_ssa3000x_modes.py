@@ -5,12 +5,14 @@ from collections import deque
 import pytest
 import pyvisa
 from fake_scpi import FakeManager
-from fake_siglent_ssa3000x import RESOURCE, FakeSSA
+from fake_siglent_ssa3000x import RESOURCE, Clock, FakeSSA
 
 from ee_instruments import siglent_ssa3000x
 from ee_instruments.scpi import ScpiError, SettingsMismatch
 from ee_instruments.siglent_ssa3000x import SiglentSSA3000X
 from ee_instruments.siglent_ssa3000x_base import (
+    MODE_SETTLE_S,
+    POLL_S,
     AnalyzerMode,
     NoOption,
     SiglentAnalyzer,
@@ -21,6 +23,11 @@ from ee_instruments.siglent_ssa3000x_base import (
 pytestmark = pytest.mark.usefixtures("site_settings")
 
 SET_EMI = ":INSTrument EMI"
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    return Clock(monkeypatch)
 
 
 def in_mode(answer: str) -> FakeSSA:
@@ -104,6 +111,31 @@ def test_mode_changes_the_mode_and_reads_it_back(
     assert ":INSTrument?" in resource.written[sent:]
     cli(monkeypatch, resource, "mode", "spectrum")
     assert resource.answers[":INSTrument?"] == "SA"
+
+
+def test_each_change_of_mode_is_followed_by_a_pause(
+    monkeypatch: pytest.MonkeyPatch, clock: Clock
+) -> None:
+    resource = FakeSSA()
+    for mode in ("emi", "spectrum"):
+        clock.slept.clear()
+        cli(monkeypatch, resource, "mode", mode)
+        assert clock.slept == [MODE_SETTLE_S]
+    clock.slept.clear()
+    cli(monkeypatch, resource, "mode", "spectrum")
+    cli(monkeypatch, resource, "mode")
+    assert clock.slept == []
+
+
+def test_a_change_of_mode_that_fails_is_followed_by_the_pause_too(
+    clock: Clock,
+) -> None:
+    resource = FakeSSA()
+    analyzer = SiglentAnalyzer(FakeManager(resource), RESOURCE).open()
+    resource.sequences[":INSTrument?"] = deque(["SA"])
+    with pytest.raises(SettingsMismatch):
+        analyzer.select_mode(mode=AnalyzerMode.EMI)
+    assert clock.slept[-2:] == [POLL_S, MODE_SETTLE_S]
 
 
 def test_the_mode_there_already_is_not_sent(monkeypatch: pytest.MonkeyPatch) -> None:

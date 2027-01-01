@@ -1193,7 +1193,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     it sets or reads anything; `identify`, `errors`, `query`, `send`,
     `clear`, `reset`, `preset` and `mode` are for any.  `mode emi` needs the
     option EMI.  What was set in a mode is not kept when it is left: set the
-    sweep again.  Example:
+    sweep again.  Each change takes a second more than the analyzer's answer,
+    as two with no pause between crash it.  Example:
     `uv run siglent_ssa3000x mode`
   - `identify`; `errors` (the error bits of `*ESR?`: the programming
     guide has no error queue query); `status` (the start, stop, center

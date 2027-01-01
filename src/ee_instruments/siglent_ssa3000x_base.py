@@ -39,7 +39,9 @@ one changed at the front panel while the driver is open is not noticed.
 `select_mode()` is the only call that changes the mode, and `mode` the only
 verb.  It sends nothing if the analyzer is in the mode already; otherwise
 it sends the mode and reads it back until it is the one asked for, as all
-after it depends on it.  An SSA3021X Plus took under 4 s.  The settings of the
+after it depends on it.  Then it waits `MODE_SETTLE_S`: an SSA3021X Plus
+answers with the new mode long before the change is over, and another change
+in that time crashes it, until its power is removed.  The settings of the
 mode left are not kept: back in the spectrum analyzer it had a center of
 100 MHz and a span of 200 MHz, sweeping continuously, whatever it had before.
 
@@ -85,6 +87,12 @@ T = TypeVar("T")
 SEPARATOR = ","
 # How long a wait sleeps between two *ESR? without OPERATION_COMPLETE_BIT.
 POLL_S = 0.1
+# How long select_mode() waits after each change of the mode, the last too, as
+# the next command may be another change.  An SSA3021X Plus names the new mode
+# within 0.05 s, and *OPC completes as early, but the change goes on: another
+# begun meanwhile crashed it, until its power was removed.  With 0.5 s between
+# them 24 changes did not.
+MODE_SETTLE_S = 1.0
 # The bit *OPC sets in the standard event status register once what was sent
 # before it is done.
 OPERATION_COMPLETE_BIT = 0
@@ -445,16 +453,23 @@ class SiglentAnalyzer(PresetInstrument):
 
     def select_mode(self, *, mode: AnalyzerMode) -> None:
         """Put the analyzer in a mode, if it is not in it, and read it back
-        until it is, TIMEOUT_S at most.  Raises NoOption, and
-        SettingsMismatch if it stays in another."""
+        until it is, TIMEOUT_S at most; then wait MODE_SETTLE_S.  Raises
+        NoOption, and SettingsMismatch if it stays in another."""
         self.check_option(mode)
         if self.mode() is mode:
             return
-        self.set(MODE.command(mode))
-        deadline = time.monotonic() + self.TIMEOUT_S
-        while self.mode() is not mode and time.monotonic() < deadline:
-            time.sleep(POLL_S)
-        self.expect(MODE, mode)
+        self._change_mode(mode)
+
+    def _change_mode(self, mode: AnalyzerMode) -> None:
+        try:
+            self.set(MODE.command(mode))
+            deadline = time.monotonic() + self.TIMEOUT_S
+            while self.mode() is not mode and time.monotonic() < deadline:
+                time.sleep(POLL_S)
+            self.expect(MODE, mode)
+        finally:
+            # After a failure too: the change may have begun.
+            time.sleep(MODE_SETTLE_S)
 
     def _limit(self, limits: Limits) -> None:
         self.FREQUENCY_RANGE_HZ = limits.frequency_range_hz
