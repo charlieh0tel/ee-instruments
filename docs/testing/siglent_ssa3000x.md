@@ -158,6 +158,28 @@ the input.
 
   41.0 dB is the setup's limit.  The low-pass takes a little off a second tone
   near it.  `--tone 1k` changed nothing; the trigger was left at `IMM`.
+- `modulation-sinad` against a Keithley 2015's SINAD, of the same definition
+  (1.5 dB accuracy), on the audio that modulated the generator, by a tee at its
+  MOD EXT.  FM, 1 kHz at 3 kHz deviation, IFBW 60 kHz; the 2015's cutoffs 20 Hz
+  and the low-pass's; 5 captures, 20 for noise, and 20 readings of the 2015:
+
+  | added | low-pass | set | 2015 | `modulation-sinad` |
+  | --- | --- | --- | --- | --- |
+  | nothing | 3 kHz | | 71.7 dB | 41.0 dB |
+  | 2 kHz, 50 % | 3 kHz | 6.99 dB | 6.99 dB | 7.35 dB |
+  | 2 kHz, 25 % | 3 kHz | 12.30 dB | 12.31 dB | 12.72 dB |
+  | 2 kHz, 10 % | 3 kHz | 20.04 dB | 20.05 dB | 20.47 dB |
+  | 2 kHz, 3 % | 3 kHz | 30.46 dB | 30.47 dB | 30.41 dB |
+  | 1.5 kHz, 10 % | 3 kHz | 20.04 dB | 18.93 dB | 20.20 dB |
+  | 2 kHz, 25 % | 10 kHz | 12.30 dB | 12.31 dB | 12.44 dB |
+  | 2 kHz, 10 % | 10 kHz | 20.04 dB | 20.05 dB | 20.13 dB |
+  | 3 kHz, 10 % | 10 kHz | 20.04 dB | 20.05 dB | 20.20 dB |
+  | noise to 1 kHz | 3 kHz | | 13.92 dB | 14.13 dB |
+  | noise to 1 kHz | 3 kHz | | 22.29 dB | 22.33 dB |
+  | noise to 3 kHz | 3 kHz | | 14.14 dB | 14.92 dB |
+  | noise to 3 kHz | 3 kHz | | 20.38 dB | 20.46 dB |
+
+  At 1.5 kHz the 2015 is the one off: docs/testing/keithley_2015.md.
 - `grab` in the spectrum analyzer, the modulation and the EMI measurement modes.
 
 ## Worth knowing

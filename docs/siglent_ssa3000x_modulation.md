@@ -37,3 +37,7 @@ FM at 1 kHz, IFBW 60 kHz, low-pass 3 kHz, in dB:
 | 2 kHz, 50 % | 7.0 | 7.3 (7.1 with a low-pass of 10 kHz) | 12.0 to 12.4 |
 | 1.5 kHz, 10 % | 20.0 | 20.2 | 69.4 |
 | noise | 18.3 | 18.5 | 64.5 to 67.6 |
+
+A Keithley 2015's SINAD of the audio sent, at the same time, agreed within
+0.5 dB for tones at harmonics and 0.8 dB for noise, from 7 to 30 dB
+(docs/testing/siglent_ssa3000x.md).
