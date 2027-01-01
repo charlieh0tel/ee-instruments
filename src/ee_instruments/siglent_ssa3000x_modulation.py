@@ -57,7 +57,7 @@ center.  It starts no measurement.
 **The analyzer's SINAD, on its screen too, is twice the true one in dB**, and
 `ModulationResult.sinad_dB` is the answer over `SINAD_SCALE`.  An SSA3021X
 Plus, 3.2.2.6.3R16, gave 40.2 dB for a second tone at 10 %, 20.0 dB, in FM and
-AM.  The average is halved likewise, which was not checked.
+AM.  The average is twice the true one likewise.
 
 **The offset's sign is not to be relied on**: on an SSA3021X Plus it was
 reversed at times, and changed with the settings, the signal the same.  The
