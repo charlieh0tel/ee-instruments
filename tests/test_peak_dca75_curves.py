@@ -222,12 +222,20 @@ def test_ic_against_vbe(config: Config) -> None:
     assert points[1].i2_ma == pytest.approx(1.0, rel=1e-3)
     assert points[2].i2_ma == pytest.approx(10 ** (0.04 / 0.06), rel=1e-3)
     assert points[1].v21 == pytest.approx(2.0, abs=0.003)
-    # The servo's tries run out first: the point is kept, with its VCE.
-    assert points[2].v21 == pytest.approx(2.0, abs=0.03)
+    assert points[2].v21 == pytest.approx(2.0, abs=0.003)
     assert points[2].vg1 == pytest.approx(0.64, abs=1e-5)
     modes = gate_modes(fake)
     assert modes[0] == 7 and set(modes[1:]) == {8}
     assert made_safe(fake)
+
+
+def test_a_vbe_point_is_kept_with_its_vce_when_the_tries_run_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(peak_dca75_curves, "VBE_TRIES", 1)
+    fake = FakePart(transistor())
+    (point,) = ic_vbe(PeakDca75(fake), Config.P_21G, vce_v=[2.0], vbe_v=[0.64])
+    assert point.v21 < 1.0
 
 
 def test_a_vbe_not_reached(caplog: pytest.LogCaptureFixture) -> None:

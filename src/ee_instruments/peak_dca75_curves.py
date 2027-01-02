@@ -161,8 +161,9 @@ HELD_FRACTION = 0.001
 HFE_HELD_WITHIN_V = 0.003
 IC_HELD_WITHIN_V = 0.007
 CHANNEL_HELD_WITHIN_V = 0.003
-# IC against VBE's, whose gain is 1, 1/2, 1/3, ... by try.
-VBE_TRIES = 10
+# IC against VBE's, whose gain is 1, and 1/2, 1/3, ... after each change of
+# the error's sign: VCE of a saturated part says little of how far it is.
+VBE_TRIES = 20
 # An IC below this at a VBE ends the trace, as Peak's does: the collector
 # junction conducts, VCE being too low.
 LEAST_IC_MA = -0.0163
@@ -622,7 +623,8 @@ def _vbe_trace(
         nonlocal supply_v, mode
         stage.power()
         stage.set_gate_resistor(GateResistor.R_1K)
-        for tried in range(VBE_TRIES):
+        turns, last_error = 0, 0.0
+        for _ in range(VBE_TRIES):
             stage.set_supply(supply_v)
             stage.set_gate_voltage(volts, mode=mode)
             mode = GateMode.ON_STEP
@@ -635,7 +637,9 @@ def _vbe_trace(
             error = vce_v - point.v21
             if abs(error) < within:
                 break
-            supply_v = max(supply_v + error / (tried + 1), 0.0)
+            turns += error * last_error < 0
+            last_error = error
+            supply_v = max(supply_v + error / (turns + 1), 0.0)
             if supply_v > VBE_SPAN_V:
                 raise _Ended(f"it needs a supply above {VBE_SPAN_V:g} V")
         return point
