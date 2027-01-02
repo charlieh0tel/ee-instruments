@@ -597,6 +597,18 @@ def test_sigterm_makes_the_leads_safe(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = FakePart(transistor())
     opens(monkeypatch, fake)
     before = signal.getsignal(signal.SIGTERM)
+def test_traces_of_one_point_are_no_curve(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    opens(monkeypatch, FakePart(transistor(hfe=1000)))
+    file = tmp_path / "curve.csv"
+    # The second point of each is above 12 mA.
+    arguments = ["ic-vce", str(file), "--steps", "1m,2m", "--points", "2"]
+    with pytest.raises(RuntimeError, match="no trace has more than one point"):
+        main(arguments)
+    assert not file.exists()
+
+
     real = fake.convert
 
     def terminated() -> None:
