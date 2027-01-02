@@ -227,11 +227,12 @@ class FakeRegulator(FakePart):
 
 
 class FakeDiode(FakeDca75):
-    """A diode of 0.6 V and no resistance, its cathode on main terminal 1's
-    lead and its anode on 2's."""
+    """A diode of `drop_v` and no resistance, main terminal 2's lead above
+    1's."""
 
-    def __init__(self, *, result: bytes) -> None:
+    def __init__(self, *, result: bytes, drop_v: float = 0.6) -> None:
         super().__init__(result=result)
+        self.drop_v = drop_v
         self.dacs = [0.0, 0.0, 0.0]
         self.drives = b"\0\0\0"
 
@@ -245,7 +246,7 @@ class FakeDiode(FakeDca75):
             case Command.LEAD_DRIVES:
                 self.drives = frame[2:5]
             case Command.ADCS:
-                anode = min(self.dacs[1], self.dacs[0] + 0.6)
+                anode = min(self.dacs[1], self.dacs[0] + self.drop_v)
                 at = [0.0, self.dacs[0], anode, 0.0]
                 self.volts = [0.0] * 8 + [self.dacs[1], anode]
                 self.volts += [at[drive] for drive in self.drives]

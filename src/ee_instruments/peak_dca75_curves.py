@@ -11,6 +11,7 @@
     ic-ib       transistor  VCE, V                   IB, A
     ic-vbe      transistor  VCE, V                   VBE, V
     diode       diode       none                     supply, V
+    zener       Zener diode none                     supply, V
     id-vds      MOSFET,     VGS, V                   drain supply, V
                 JFET
     id-vgs      MOSFET,     VDS, V                   VGS, V
@@ -45,10 +46,10 @@ A regulator's load is about 1 kohm.
 hFE is (IC - IC with the base held to the emitter through 470 kohm) / IB.
 
 The sequences, limits and default ranges are those of Peak's PC software
-V1.1.25.147 (the classes named Graph_*), but that VDS, and an IGBT's VCE, is
-held as a transistor's VCE is, and a regulator's points are at equal steps of
-the supply.  They are on PeakDca75.analog(), which makes the leads safe
-however a curve ends, Ctrl-C and SIGTERM included.
+V1.1.25.147 (the classes named Graph_*), but that it has no `zener`; VDS, and
+an IGBT's VCE, is held as a transistor's VCE is; and a regulator's points are
+at equal steps of the supply.  They are on PeakDca75.analog(), which makes
+the leads safe however a curve ends, Ctrl-C and SIGTERM included.
 
 # Testing
 
@@ -669,13 +670,21 @@ def ic_vbe(
     return points
 
 
-def diode(unit: PeakDca75, config: Config, *, supply_v: Sequence[float]) -> list[Point]:
-    """A diode's forward current against its voltage; `config` as
-    Diode's: terminal 1 the cathode, the gate the anode, 2 open."""
+def diode(
+    unit: PeakDca75,
+    config: Config,
+    *,
+    supply_v: Sequence[float],
+    reverse: bool = False,
+) -> list[Point]:
+    """A diode's forward current against its voltage, or for `reverse` its
+    reverse current against its reverse voltage; `config` as Diode's:
+    terminal 1 the cathode, the gate the anode, 2 open."""
     _check("supply", supply_v, SUPPLY_LIMITS_V, "V")
-    drives = {"K": Drive.MT1, "A": Drive.MT2, "open": Drive.NONE}
+    low, high = ("A", "K") if reverse else ("K", "A")
+    drives = {low: Drive.MT1, high: Drive.MT2, "open": Drive.NONE}
     leads = config.leads(one="K", two="open", gate="A")
-    anode, cathode = (Leads._fields[leads.index(name)] for name in ("A", "K"))
+    high_lead, low_lead = (Leads._fields[leads.index(name)] for name in (high, low))
     mt2_ohm = unit.state().mt2_ohm
     with unit.analog():
         unit.set_supply(OFFSET_V + max(supply_v))
@@ -694,7 +703,7 @@ def diode(unit: PeakDca75, config: Config, *, supply_v: Sequence[float]) -> list
                 Point(
                     step=0.0,
                     sweep=volts,
-                    v21=getattr(found, anode) - getattr(found, cathode),
+                    v21=getattr(found, high_lead) - getattr(found, low_lead),
                     i2_ma=(found.set_mt2 - found.mt2) * MA_PER_A / mt2_ohm,
                 )
             )
@@ -854,6 +863,10 @@ DIODE_COLUMNS = {
     "v21": Axis("vf_v", "VF", "V"),
     "i2_ma": Axis("if_ma", "IF", "mA"),
 }
+ZENER_COLUMNS = {
+    "v21": Axis("vr_v", "VR", "V"),
+    "i2_ma": Axis("ir_ma", "IR", "mA"),
+}
 CHANNEL_COLUMNS = {
     "v21": Axis("vds_v", "VDS", "V"),
     "i2_ma": Axis("id_ma", "ID", "mA"),
@@ -899,6 +912,8 @@ class Curve:
     measure: Callable[[PeakDca75, Config, list[float], list[float]], list[Point]]
     # A trace's points, by default.
     points: int = DEFAULT_POINTS
+    # Of Diodes, the types it takes.
+    diodes: frozenset[DiodeType] = frozenset(DiodeType) - {DiodeType.NONE}
 
 
 def _transistor(result: Result) -> Bjt | DigitalBjt:
@@ -1132,6 +1147,21 @@ CURVES = (
         measure=lambda unit, config, steps, sweep: diode(unit, config, supply_v=sweep),
     ),
     Curve(
+        name="zener",
+        title="IR against VR",
+        parts=(Diodes,),
+        step=None,
+        sweep=Axis("supply_set_v", "supply", "V"),
+        columns=ZENER_COLUMNS,
+        x="v21",
+        y="i2_ma",
+        ranges=lambda result: ((0.0, 0.0), SUPPLY_LIMITS_V),
+        measure=lambda unit, config, steps, sweep: diode(
+            unit, config, supply_v=sweep, reverse=True
+        ),
+        diodes=frozenset({DiodeType.ZENER}),
+    ),
+    Curve(
         name="id-vds",
         title="ID against VDS",
         parts=CHANNELS,
@@ -1211,6 +1241,8 @@ def config_of(result: Result, curve: Curve) -> Config:
             raise ValueError(
                 f"{curve.name}: for a single diode: {result.description()}"
             )
+        if result.diodes[0].type not in curve.diodes:
+            raise ValueError(f"{curve.name}: not for this part: {result.description()}")
         return result.diodes[0].config
     config: Config = getattr(result, "config")  # noqa: B009
     return config
