@@ -1,0 +1,950 @@
+"""A part's curves on a Peak Atlas DCA Pro (DCA75), as CSV and a plot.
+
+    peak_dca75_curves [--config FILE] [--serial SN] CURVE [CSV]
+        [--steps FIRST,LAST] [--traces N] [--sweep FIRST,LAST] [--points N]
+        [--plot FILE]
+
+    CURVE       part        steps, a trace each      sweep
+    ic-vce      transistor  IB, A                    collector supply, V
+    hfe-vce     transistor  IB, A                    collector supply, V
+    hfe-ic      transistor  VCE, V                   IB, A
+    ic-ib       transistor  VCE, V                   IB, A
+    ic-vbe      transistor  VCE, V                   VBE, V
+    diode       diode       none                     supply, V
+
+Each tests the part first, for its leads and polarity, and refuses another
+class of part.  Left out, `--steps` and `--sweep` are chosen from the test:
+IB up to what gives 10 mA at the hFE measured, VBE up to the one measured at
+5 mA of IB.  CSV is by default standard output; neither file is written over.
+`hfe-ic` and `ic-ib` measure the same, and differ in their plot and in how
+closely VCE is held.
+
+The unit drives the collector through a resistor of about 560 ohm, so VCE is
+less than the supply's voltage by 0.56 V a mA, and IC is at most about 20 mA
+at any setting.  A trace ends before a point above 12 mA, or where the base
+or VCE cannot be had as set; why is logged to standard error.  The CSV has
+what was measured of every point, with the values set: a PNP part's voltages
+and currents are given with their signs reversed, so that they read as an
+NPN's.  IC near 0 is left as read, with the ADC's step of about 2 uA.
+
+hFE is (IC - IC with the base held to the emitter through 470 kohm) / IB.
+
+The sequences, limits and default ranges are those of Peak's PC software
+V1.1.25.147 (Graph_BJT_* and Graph_PN_IV), on PeakDca75.analog(), which makes
+the leads safe however a curve ends, Ctrl-C and SIGTERM included.
+
+# Testing
+
+.. include:: ../../docs/testing/peak_dca75_curves.md
+   :start-line: 2
+"""
+
+import argparse
+import contextlib
+import csv
+import dataclasses
+import io
+import logging
+import signal
+import sys
+import time
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import NamedTuple
+
+from ee_instruments import cli, csv_comments, output_files, plots
+from ee_instruments.config import Config as Settings
+from ee_instruments.peak_dca75 import (
+    SUPPLY_TIMEOUT_S,
+    Adc,
+    Channel,
+    Drive,
+    GateMode,
+    GateReading,
+    GateResistor,
+    GateStatus,
+    PeakDca75,
+    Voltages,
+    add_serial_argument,
+    from_settings,
+)
+from ee_instruments.peak_dca75_results import (
+    Bjt,
+    Config,
+    DigitalBjt,
+    Diodes,
+    DiodeType,
+    Leads,
+    Result,
+)
+from ee_instruments.units import check_range, si_numbers
+
+logger = logging.getLogger(__name__)
+
+MA_PER_A = 1000.0
+# Peak's MAX_CURRENT at main terminal 2: the most a point is kept at.
+MAX_MA = 12.0
+# Peak's TRN_VOFFSET: the low terminal is held this far above the unit's
+# ground, and the supply this far above the high one.
+OFFSET_V = 0.5
+# The span of the DACs, and IC against VBE's.
+SPAN_V = 12.0
+VBE_SPAN_V = 12.5
+TRACES_RANGE = (1, 100)
+POINTS_RANGE = (1, 10000)
+DEFAULT_TRACES = 5
+DEFAULT_POINTS = 51
+
+# What a part is given and reads at.
+SUPPLY_LIMITS_V = (0.0, 12.0)
+IB_LIMITS_MA = (0.0, 10.0)
+# The least IB hFE is taken at.
+HFE_IB_LIMITS_MA = (0.004, 10.0)
+HELD_VCE_LIMITS_V = (0.0, 10.0)
+VBE_LIMITS_V = (0.0, 12.0)
+# The IC the default IBs reach at the hFE measured.
+DEFAULT_IC_MA = 10.0
+DEFAULT_HELD_VCE_V = (2.0, 10.0)
+
+# The gate resistor is the largest with no more than this across it at the
+# IB set, V: at a set supply, and with VCE held.
+RESISTOR_DROP_V = 10.2
+HELD_RESISTOR_DROP_V = 8.2
+# How long after the gate is first set, and after it is let go, the part is
+# left to settle.
+SETTLE_S = 0.024
+RELEASE_S = 0.020
+# How long a gate drive may take to hold a point, and how often it is asked.
+SHOT_TIMEOUT_MS = 200
+HELD_SHOT_TIMEOUT_MS = 500
+SHOT_POLL_S = 0.003
+SHOT_MARGIN_S = 0.010
+# The servo of VCE: its tries and gain, and what of VCE it ends within, the
+# larger of a fraction and an absolute error, V.
+HELD_TRIES = 20
+HELD_GAIN = 0.9
+HELD_FRACTION = 0.001
+HFE_HELD_WITHIN_V = 0.003
+IC_HELD_WITHIN_V = 0.007
+# IC against VBE's, whose gain is 1, 1/2, 1/3, ... by try.
+VBE_TRIES = 10
+# An IC below this at a VBE ends the trace, as Peak's does: the collector
+# junction conducts, VCE being too low.
+LEAST_IC_MA = -0.0163
+
+CURRENT = Adc.SET_MT2 | Adc.MT2
+LEADS = Adc.RED | Adc.GREEN | Adc.BLUE
+
+
+class Axis(NamedTuple):
+    """A column of a curve: its name in the CSV, and its label and unit in
+    a plot."""
+
+    column: str
+    label: str
+    unit: str
+
+
+@dataclass(frozen=True)
+class Point:
+    """What was measured at a point, by terminal: 1 the emitter or cathode,
+    2 the collector or anode, and the base.  Signs as the module's
+    docstring."""
+
+    # The trace's value and the sweep's, as set.
+    step: float
+    sweep: float
+    v21: float
+    i2_ma: float
+    vg1: float | None = None
+    ig_ma: float | None = None
+    hfe: float | None = None
+
+
+class _Stage:
+    """A three-terminal part on the unit, main terminal 1 common: voltages
+    are from it, a P part's with their signs reversed."""
+
+    def __init__(self, unit: PeakDca75, config: Config, *, span_v: float) -> None:
+        self.unit = unit
+        self.config = config
+        self.span_v = span_v
+        self._sign = -1.0 if config.is_p else 1.0
+        self._leads = config.leads(one="1", two="2", gate="G")
+        self._mt2_ohm = unit.state().mt2_ohm
+        self._gate_ohm = 0.0
+
+    def _dac(self, volts: float) -> float:
+        """A DAC's setting for a voltage from main terminal 1."""
+        return OFFSET_V + (self.span_v - volts if self.config.is_p else volts)
+
+    def _signed(self, value: float) -> float:
+        return self._sign * value
+
+    def power(self) -> None:
+        """Supply on, every terminal at main terminal 1's voltage but 2, at
+        the span, and the part connected."""
+        self.unit.set_supply(self.span_v + OFFSET_V)
+        self.unit.set_all_volts(
+            mt1=self._dac(0), mt2=self._dac(self.span_v), gate=self._dac(0)
+        )
+        self.unit.connect_terminals(self.config.as_n)
+
+    def set_supply(self, volts: float) -> None:
+        """Main terminal 2's voltage, before its resistor."""
+        self.unit.set_volts(Channel.MT2, self._dac(volts))
+        self.unit.wait_supply(timeout_s=SUPPLY_TIMEOUT_S)
+
+    def set_gate_resistor(self, resistor: GateResistor) -> None:
+        self._gate_ohm = self.unit.set_gate_resistor(resistor)
+
+    def set_gate_resistor_for(self, ma: float, *, drop_v: float) -> GateResistor:
+        """The largest resistor with at most `drop_v` at a current, or the
+        smallest there is."""
+        for resistor in reversed(GateResistor):
+            self.set_gate_resistor(resistor)
+            if self._gate_ohm * ma < drop_v * MA_PER_A:
+                break
+        return resistor
+
+    def set_gate_current(self, ma: float) -> None:
+        self.unit.set_gate_current(self._signed(ma))
+
+    def set_gate_voltage(self, volts: float, *, mode: GateMode) -> None:
+        self.unit.set_gate_voltage(self._signed(volts), config=self.config, mode=mode)
+
+    def _shot(
+        self,
+        start: Callable[..., None],
+        ask: Callable[[], GateReading],
+        stop: Callable[[], None],
+        *,
+        timeout_ms: int,
+    ) -> Voltages | None:
+        """The voltages once the gate is as set, averaged; None, the gate
+        off, if it is not in time."""
+        start(timeout_ms=timeout_ms, burst=True)
+        deadline = time.monotonic() + timeout_ms / 1000 + SHOT_MARGIN_S
+        ended = GateStatus.ACQUIRED | GateStatus.FAILED | GateStatus.TIMED_OUT
+        while True:
+            time.sleep(SHOT_POLL_S)
+            status = ask().status
+            if status & ended or time.monotonic() > deadline:
+                break
+        if status & ended != GateStatus.ACQUIRED:
+            stop()
+            return None
+        return self.unit.read_voltages()
+
+    def current_shot(self, *, timeout_ms: int) -> Voltages | None:
+        return self._shot(
+            self.unit.start_gate_current_shot,
+            self.unit.gate_current,
+            self.unit.gate_current_off,
+            timeout_ms=timeout_ms,
+        )
+
+    def voltage_shot(self, *, timeout_ms: int) -> Voltages | None:
+        return self._shot(
+            self.unit.start_gate_voltage_shot,
+            self.unit.gate_voltage,
+            self.unit.gate_voltage_off,
+            timeout_ms=timeout_ms,
+        )
+
+    def _at(self, volts: Voltages, terminal: str) -> float:
+        """A terminal's voltage, read at its lead."""
+        value: float = getattr(volts, Leads._fields[self._leads.index(terminal)])
+        return value
+
+    def v21(self, volts: Voltages) -> float:
+        return self._signed(self._at(volts, "2") - self._at(volts, "1"))
+
+    def i2_ma(self, volts: Voltages) -> float:
+        return self._signed(volts.set_mt2 - volts.mt2) * MA_PER_A / self._mt2_ohm
+
+    def released_ma(self) -> float:
+        """Main terminal 2's current with the gate held to main terminal 1
+        through the largest resistor."""
+        self.set_gate_resistor(GateResistor.R_470K)
+        self.unit.set_volts(Channel.GATE, self._dac(0))
+        time.sleep(RELEASE_S)
+        return self.i2_ma(self.unit.read_voltages(burst=CURRENT))
+
+    def point(self, volts: Voltages, *, step: float, sweep: float) -> Point:
+        return Point(
+            step=step,
+            sweep=sweep,
+            v21=self.v21(volts),
+            i2_ma=self.i2_ma(volts),
+            vg1=self._signed(self._at(volts, "G") - self._at(volts, "1")),
+            ig_ma=self._signed(volts.set_gate - volts.gate) * MA_PER_A / self._gate_ohm,
+        )
+
+
+def _ends(why: str, *, step: float, sweep: float) -> None:
+    logger.warning("the trace at %.4g ends at %.4g: %s", step, sweep, why)
+
+
+def _gain(point: Point, *, ib_ma: float, released_ma: float) -> Point:
+    """The point with its hFE, unless it was given no base current."""
+    if not ib_ma or not point.ig_ma:
+        return point
+    return dataclasses.replace(point, hfe=(point.i2_ma - released_ma) / point.ig_ma)
+
+
+def _check(
+    what: str, values: Sequence[float], limits: tuple[float, float], unit: str
+) -> None:
+    for value in values:
+        check_range(what, value, limits, unit=unit)
+
+
+def _base_trace(
+    unit: PeakDca75,
+    config: Config,
+    *,
+    ib_ma: float,
+    supply_v: Sequence[float],
+    gain: bool,
+) -> Iterator[Point]:
+    """A trace at a base current against the collector's supply; with each
+    point's hFE for `gain`."""
+    stage = _Stage(unit, config, span_v=SPAN_V)
+    resistor = stage.set_gate_resistor_for(ib_ma, drop_v=RESISTOR_DROP_V)
+    stage.power()
+    stage.set_supply(supply_v[0])
+    stage.set_gate_current(ib_ma)
+    time.sleep(SETTLE_S)
+    for volts in supply_v:
+        stage.set_supply(volts)
+        if gain:
+            stage.set_gate_current(ib_ma)
+        found = stage.current_shot(timeout_ms=SHOT_TIMEOUT_MS)
+        if found is None:
+            _ends("IB is not reached", step=ib_ma, sweep=volts)
+            return
+        point = stage.point(found, step=ib_ma, sweep=volts)
+        if point.i2_ma > MAX_MA:
+            _ends(f"IC is above {MAX_MA:g} mA", step=ib_ma, sweep=volts)
+            return
+        if gain:
+            point = _gain(point, ib_ma=ib_ma, released_ma=stage.released_ma())
+            stage.set_gate_resistor(resistor)
+        yield point
+
+
+def ic_vce(
+    unit: PeakDca75,
+    config: Config,
+    *,
+    ib_ma: Sequence[float],
+    supply_v: Sequence[float],
+) -> list[Point]:
+    """IC against VCE, a trace for each IB."""
+    _check("IB", ib_ma, IB_LIMITS_MA, "mA")
+    _check("collector supply", supply_v, SUPPLY_LIMITS_V, "V")
+    return _base_traces(unit, config, ib_ma=ib_ma, supply_v=supply_v, gain=False)
+
+
+def hfe_vce(
+    unit: PeakDca75,
+    config: Config,
+    *,
+    ib_ma: Sequence[float],
+    supply_v: Sequence[float],
+) -> list[Point]:
+    """hFE against VCE, a trace for each IB."""
+    _check("IB", ib_ma, HFE_IB_LIMITS_MA, "mA")
+    _check("collector supply", supply_v, SUPPLY_LIMITS_V, "V")
+    return _base_traces(unit, config, ib_ma=ib_ma, supply_v=supply_v, gain=True)
+
+
+def _base_traces(
+    unit: PeakDca75,
+    config: Config,
+    *,
+    ib_ma: Sequence[float],
+    supply_v: Sequence[float],
+    gain: bool,
+) -> list[Point]:
+    points: list[Point] = []
+    with unit.analog():
+        for current in ib_ma:
+            points += _base_trace(
+                unit, config, ib_ma=current, supply_v=supply_v, gain=gain
+            )
+            unit.leads_safe()
+    return points
+
+
+def _held(
+    stage: _Stage, *, vce_v: float, ib_ma: float, supply_v: float, within_v: float
+) -> tuple[Point, float] | None:
+    """The point with VCE held at an IB, and the collector's supply it took,
+    which is first tried at `supply_v`; None, logged, if it cannot be had."""
+    within = max(within_v, HELD_FRACTION * vce_v)
+    for _ in range(HELD_TRIES):
+        stage.set_supply(supply_v)
+        stage.set_gate_current(ib_ma)
+        found = stage.current_shot(timeout_ms=HELD_SHOT_TIMEOUT_MS)
+        if found is None:
+            _ends("IB is not reached", step=vce_v, sweep=ib_ma)
+            return None
+        point = stage.point(found, step=vce_v, sweep=ib_ma)
+        if point.i2_ma > MAX_MA:
+            _ends(f"IC is above {MAX_MA:g} mA", step=vce_v, sweep=ib_ma)
+            return None
+        error = vce_v - point.v21
+        if abs(error) < within:
+            return point, supply_v
+        supply_v = max(supply_v + HELD_GAIN * error, 0.0)
+        if supply_v > SPAN_V:
+            _ends(f"VCE needs more than {SPAN_V:g} V", step=vce_v, sweep=ib_ma)
+            return None
+    _ends("VCE does not settle", step=vce_v, sweep=ib_ma)
+    return None
+
+
+def _held_traces(
+    unit: PeakDca75,
+    config: Config,
+    *,
+    vce_v: Sequence[float],
+    ib_ma: Sequence[float],
+    within_v: float,
+) -> list[Point]:
+    """A trace for each VCE, held, against IB."""
+    _check("VCE", vce_v, HELD_VCE_LIMITS_V, "V")
+    points: list[Point] = []
+    stage = _Stage(unit, config, span_v=SPAN_V)
+    with unit.analog():
+        for volts in vce_v:
+            # The last point's supply is where the next one's is looked for.
+            supply_v = volts
+            for current in ib_ma:
+                resistor = stage.set_gate_resistor_for(
+                    current, drop_v=HELD_RESISTOR_DROP_V
+                )
+                stage.power()
+                held = _held(
+                    stage,
+                    vce_v=volts,
+                    ib_ma=current,
+                    supply_v=supply_v,
+                    within_v=within_v,
+                )
+                if held is None:
+                    break
+                point, supply_v = held
+                points.append(
+                    _gain(point, ib_ma=current, released_ma=stage.released_ma())
+                )
+                stage.set_gate_resistor(resistor)
+            unit.leads_safe()
+    return points
+
+
+def hfe_ic(
+    unit: PeakDca75,
+    config: Config,
+    *,
+    vce_v: Sequence[float],
+    ib_ma: Sequence[float],
+) -> list[Point]:
+    """hFE against IC, a trace for each VCE, by the IBs."""
+    _check("IB", ib_ma, HFE_IB_LIMITS_MA, "mA")
+    return _held_traces(
+        unit, config, vce_v=vce_v, ib_ma=ib_ma, within_v=HFE_HELD_WITHIN_V
+    )
+
+
+def ic_ib(
+    unit: PeakDca75,
+    config: Config,
+    *,
+    vce_v: Sequence[float],
+    ib_ma: Sequence[float],
+) -> list[Point]:
+    """IC against IB, a trace for each VCE."""
+    _check("IB", ib_ma, IB_LIMITS_MA, "mA")
+    return _held_traces(
+        unit, config, vce_v=vce_v, ib_ma=ib_ma, within_v=IC_HELD_WITHIN_V
+    )
+
+
+def _vbe_trace(
+    unit: PeakDca75, config: Config, *, vce_v: float, vbe_v: Sequence[float]
+) -> Iterator[Point]:
+    """IC at a VCE, held, against VBE; the current read with the leads safe
+    is taken off it."""
+    stage = _Stage(unit, config, span_v=VBE_SPAN_V)
+    offset_ma = stage.released_ma()
+    supply_v = vce_v
+    within = max(HFE_HELD_WITHIN_V, HELD_FRACTION * vce_v)
+    mode = GateMode.ON_TARGET
+    for volts in vbe_v:
+        stage.power()
+        stage.set_gate_resistor(GateResistor.R_1K)
+        for tried in range(VBE_TRIES):
+            stage.set_supply(supply_v)
+            stage.set_gate_voltage(volts, mode=mode)
+            mode = GateMode.ON_STEP
+            found = stage.voltage_shot(timeout_ms=HELD_SHOT_TIMEOUT_MS)
+            if found is None:
+                _ends("VBE is not reached", step=vce_v, sweep=volts)
+                return
+            read = stage.point(found, step=vce_v, sweep=volts)
+            point = dataclasses.replace(read, i2_ma=read.i2_ma - offset_ma)
+            if point.i2_ma <= LEAST_IC_MA:
+                _ends("IC is reversed", step=vce_v, sweep=volts)
+                return
+            if point.i2_ma > MAX_MA:
+                _ends(f"IC is above {MAX_MA:g} mA", step=vce_v, sweep=volts)
+                return
+            error = vce_v - point.v21
+            if abs(error) < within:
+                break
+            supply_v = max(supply_v + error / (tried + 1), 0.0)
+            if supply_v > VBE_SPAN_V:
+                _ends(f"VCE needs more than {VBE_SPAN_V:g} V", step=vce_v, sweep=volts)
+                return
+        yield point
+
+
+def ic_vbe(
+    unit: PeakDca75,
+    config: Config,
+    *,
+    vce_v: Sequence[float],
+    vbe_v: Sequence[float],
+) -> list[Point]:
+    """IC against VBE, a trace for each VCE.  VCE is held as well as
+    VBE_TRIES allow: each point has the one measured."""
+    _check("VCE", vce_v, SUPPLY_LIMITS_V, "V")
+    _check("VBE", vbe_v, VBE_LIMITS_V, "V")
+    points: list[Point] = []
+    with unit.analog():
+        for volts in vce_v:
+            points += _vbe_trace(unit, config, vce_v=volts, vbe_v=vbe_v)
+            unit.leads_safe()
+    return points
+
+
+def diode(unit: PeakDca75, config: Config, *, supply_v: Sequence[float]) -> list[Point]:
+    """A diode's forward current against its voltage; `config` as
+    Diode's: terminal 1 the cathode, the gate the anode, 2 open."""
+    _check("supply", supply_v, SUPPLY_LIMITS_V, "V")
+    drives = {"K": Drive.MT1, "A": Drive.MT2, "open": Drive.NONE}
+    leads = config.leads(one="K", two="open", gate="A")
+    anode, cathode = (Leads._fields[leads.index(name)] for name in ("A", "K"))
+    mt2_ohm = unit.state().mt2_ohm
+    points: list[Point] = []
+    with unit.analog():
+        unit.set_supply(OFFSET_V + max(supply_v))
+        unit.set_all_volts(mt1=OFFSET_V, mt2=OFFSET_V, gate=OFFSET_V)
+        unit.set_gate_resistor(GateResistor.R_470K)
+        unit.connect_leads(
+            red=drives[leads.red], green=drives[leads.green], blue=drives[leads.blue]
+        )
+        for volts in supply_v:
+            unit.set_volts(Channel.MT2, OFFSET_V + volts)
+            time.sleep(RELEASE_S)
+            unit.wait_supply()
+            found = unit.read_voltages(burst=CURRENT | LEADS)
+            current = (found.set_mt2 - found.mt2) * MA_PER_A / mt2_ohm
+            if current > MAX_MA:
+                _ends(f"IF is above {MAX_MA:g} mA", step=0, sweep=volts)
+                break
+            points.append(
+                Point(
+                    step=0.0,
+                    sweep=volts,
+                    v21=getattr(found, anode) - getattr(found, cathode),
+                    i2_ma=current,
+                )
+            )
+    return points
+
+
+# The columns of a transistor's points, by Point's fields.
+VCE = Axis("vce_v", "VCE", "V")
+IC = Axis("ic_ma", "IC", "mA")
+VBE = Axis("vbe_v", "VBE", "V")
+IB = Axis("ib_ma", "IB", "mA")
+HFE = Axis("hfe", "hFE", "")
+TRANSISTOR_COLUMNS = {"v21": VCE, "i2_ma": IC, "vg1": VBE, "ig_ma": IB}
+GAIN_COLUMNS = {**TRANSISTOR_COLUMNS, "hfe": HFE}
+DIODE_COLUMNS = {
+    "v21": Axis("vf_v", "VF", "V"),
+    "i2_ma": Axis("if_ma", "IF", "mA"),
+}
+
+Range = tuple[float, float]
+
+
+@dataclass(frozen=True)
+class Curve:
+    """One of the command's curves."""
+
+    # Its verb, and the plot's title.
+    name: str
+    title: str
+    # The classes of part it takes.
+    parts: tuple[type, ...]
+    # The value set for each trace, None for a single one, and for each
+    # point.
+    step: Axis | None
+    sweep: Axis
+    # A point's fields that are measured, each with its column.
+    columns: dict[str, Axis]
+    # The fields plotted.
+    x: str
+    y: str
+    # The steps' and the sweep's range for a part, and the curve.
+    ranges: Callable[[Result], tuple[Range, Range]]
+    measure: Callable[[PeakDca75, Config, list[float], list[float]], list[Point]]
+    # The least of the sweep's points wanted by default.
+    points: int = DEFAULT_POINTS
+
+
+def _transistor(result: Result) -> Bjt | DigitalBjt:
+    if not isinstance(result, Bjt | DigitalBjt):
+        raise TypeError(f"not a transistor: {result.description()}")
+    return result
+
+
+def _base_currents(result: Result, limits: Range) -> Range:
+    """The least IB and that of DEFAULT_IC_MA at the hFE measured."""
+    hfe = _transistor(result).hfe
+    most = DEFAULT_IC_MA / hfe if hfe > 0 else limits[0]
+    return limits[0], min(max(most, limits[0]), limits[1])
+
+
+def _stepped_base(result: Result, limits: Range) -> tuple[Range, Range]:
+    """Equal steps of IB from one step to the most, each at least the least
+    allowed."""
+    least, most = _base_currents(result, limits)
+    return (max(most / DEFAULT_TRACES, least), most), SUPPLY_LIMITS_V
+
+
+def _vbe_range(result: Result) -> tuple[Range, Range]:
+    part = _transistor(result)
+    most = part.vi_on_v if isinstance(part, DigitalBjt) else part.vbe_5_v
+    return DEFAULT_HELD_VCE_V, (0.0, min(max(most, 0.0), VBE_LIMITS_V[1]))
+
+
+IB_SET = Axis("ib_set_ma", "IB", "mA")
+VCE_SET = Axis("vce_set_v", "VCE", "V")
+SUPPLY_SET = Axis("supply_set_v", "collector supply", "V")
+TRANSISTORS = (Bjt, DigitalBjt)
+
+CURVES = (
+    Curve(
+        name="ic-vce",
+        title="IC against VCE",
+        parts=TRANSISTORS,
+        step=IB_SET,
+        sweep=SUPPLY_SET,
+        columns=TRANSISTOR_COLUMNS,
+        x="v21",
+        y="i2_ma",
+        ranges=lambda result: _stepped_base(result, IB_LIMITS_MA),
+        measure=lambda unit, config, steps, sweep: ic_vce(
+            unit, config, ib_ma=steps, supply_v=sweep
+        ),
+    ),
+    Curve(
+        name="hfe-vce",
+        title="hFE against VCE",
+        parts=TRANSISTORS,
+        step=IB_SET,
+        sweep=SUPPLY_SET,
+        columns=GAIN_COLUMNS,
+        x="v21",
+        y="hfe",
+        ranges=lambda result: _stepped_base(result, HFE_IB_LIMITS_MA),
+        measure=lambda unit, config, steps, sweep: hfe_vce(
+            unit, config, ib_ma=steps, supply_v=sweep
+        ),
+    ),
+    Curve(
+        name="hfe-ic",
+        title="hFE against IC",
+        parts=TRANSISTORS,
+        step=VCE_SET,
+        sweep=IB_SET,
+        columns=GAIN_COLUMNS,
+        x="i2_ma",
+        y="hfe",
+        ranges=lambda result: (
+            DEFAULT_HELD_VCE_V,
+            _base_currents(result, HFE_IB_LIMITS_MA),
+        ),
+        measure=lambda unit, config, steps, sweep: hfe_ic(
+            unit, config, vce_v=steps, ib_ma=sweep
+        ),
+        points=21,
+    ),
+    Curve(
+        name="ic-ib",
+        title="IC against IB",
+        parts=TRANSISTORS,
+        step=VCE_SET,
+        sweep=IB_SET,
+        columns=GAIN_COLUMNS,
+        x="ig_ma",
+        y="i2_ma",
+        ranges=lambda result: (
+            DEFAULT_HELD_VCE_V,
+            _base_currents(result, IB_LIMITS_MA),
+        ),
+        measure=lambda unit, config, steps, sweep: ic_ib(
+            unit, config, vce_v=steps, ib_ma=sweep
+        ),
+        points=21,
+    ),
+    Curve(
+        name="ic-vbe",
+        title="IC against VBE",
+        parts=TRANSISTORS,
+        step=VCE_SET,
+        sweep=Axis("vbe_set_v", "VBE", "V"),
+        columns=TRANSISTOR_COLUMNS,
+        x="vg1",
+        y="i2_ma",
+        ranges=_vbe_range,
+        measure=lambda unit, config, steps, sweep: ic_vbe(
+            unit, config, vce_v=steps, vbe_v=sweep
+        ),
+    ),
+    Curve(
+        name="diode",
+        title="IF against VF",
+        parts=(Diodes,),
+        step=None,
+        sweep=Axis("supply_set_v", "supply", "V"),
+        columns=DIODE_COLUMNS,
+        x="v21",
+        y="i2_ma",
+        ranges=lambda result: ((0.0, 0.0), SUPPLY_LIMITS_V),
+        measure=lambda unit, config, steps, sweep: diode(unit, config, supply_v=sweep),
+    ),
+)
+
+
+def spread(between: Range, count: int) -> list[float]:
+    """`count` values from the first to the last, equally spaced; one, if
+    they are the same."""
+    first, last = between
+    if first == last or count == 1:
+        return [first]
+    return [first + (last - first) * at / (count - 1) for at in range(count)]
+
+
+def config_of(result: Result, curve: Curve) -> Config:
+    """The part's leads and polarity.  Raises ValueError for a part that
+    the curve is not for."""
+    if not isinstance(result, curve.parts):
+        raise ValueError(f"{curve.name}: not for this part: {result.description()}")
+    if isinstance(result, Diodes):
+        if len(result.diodes) != 1 or result.diodes[0].type is DiodeType.NONE:
+            raise ValueError(
+                f"{curve.name}: for a single diode: {result.description()}"
+            )
+        return result.diodes[0].config
+    config: Config = getattr(result, "config")  # noqa: B009
+    return config
+
+
+def write_csv(
+    curve: Curve, points: Sequence[Point], *, identity: str, part: str
+) -> str:
+    """The points as CSV, after comment lines of what was measured by
+    what."""
+    text = io.StringIO()
+    text.write(csv_comments.revision())
+    text.write(csv_comments.line(f"curve: {curve.title}"))
+    text.write(csv_comments.line(f"instrument: {identity}"))
+    text.write(csv_comments.line(f"part: {part}"))
+    out = csv.writer(text, lineterminator="\n")
+    steps = [] if curve.step is None else [curve.step]
+    axes = [*steps, curve.sweep, *curve.columns.values()]
+    out.writerow(axis.column for axis in axes)
+    for point in points:
+        values = [point.step][: len(steps)] + [point.sweep]
+        values += [getattr(point, field) for field in curve.columns]
+        out.writerow("" if value is None else f"{value:z.6g}" for value in values)
+    return text.getvalue()
+
+
+def _axis_label(axis: Axis, *, reversed_sign: bool) -> str:
+    sign = "-" if reversed_sign and axis.unit else ""
+    return f"{sign}{axis.label} ({axis.unit})" if axis.unit else axis.label
+
+
+def plot(
+    curve: Curve, points: Sequence[Point], path: Path, *, part: str, is_p: bool
+) -> None:
+    """Draw the traces, each labeled with its step."""
+    from matplotlib.figure import Figure  # noqa: PLC0415
+
+    figure = Figure(figsize=plots.SIZE_INCHES, layout="constrained")
+    axes = figure.add_subplot()
+    traces: dict[float, list[Point]] = {}
+    for point in points:
+        if getattr(point, curve.x) is not None and getattr(point, curve.y) is not None:
+            traces.setdefault(point.step, []).append(point)
+    for at, (step, trace) in enumerate(traces.items()):
+        label = None
+        if curve.step is not None:
+            sign = "-" if is_p else ""
+            label = f"{sign}{curve.step.label} {step:.3g} {curve.step.unit}"
+        axes.plot(
+            [getattr(point, curve.x) for point in trace],
+            [getattr(point, curve.y) for point in trace],
+            color=plots.COLORS[at % len(plots.COLORS)],
+            marker=plots.MARKERS[at // len(plots.COLORS) % len(plots.MARKERS)],
+            markersize=plots.MARKER_SIZE,
+            linewidth=plots.LINE_WIDTH,
+            label=label,
+        )
+    axes.set_title(f"{curve.title}\n{part}", loc="left", fontsize="medium")
+    axes.set_xlabel(_axis_label(curve.columns[curve.x], reversed_sign=is_p))
+    axes.set_ylabel(_axis_label(curve.columns[curve.y], reversed_sign=is_p))
+    axes.set_ylim(bottom=0)
+    axes.grid(color=plots.GRID_COLOR)
+    axes.set_axisbelow(True)
+    if curve.step is not None and traces:
+        axes.legend(
+            loc="upper left", bbox_to_anchor=(1, 1), frameon=False, fontsize="small"
+        )
+    plots.save(figure, path, dpi=plots.DPI)
+
+
+def _given(text: str) -> Range:
+    """`--steps` and `--sweep`: two numbers."""
+    try:
+        first, last = si_numbers(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(
+            f"{text!r}: want FIRST,LAST, two numbers"
+        ) from error
+    return first, last
+
+
+def _scaled(given: Range, axis: Axis) -> Range:
+    """A range as typed, in A or V, in the axis's unit."""
+    scale = MA_PER_A if axis.unit == "mA" else 1.0
+    return given[0] * scale, given[1] * scale
+
+
+def _measure(unit: PeakDca75, args: argparse.Namespace) -> None:
+    curve: Curve = args.curve
+    result = unit.test()
+    config = config_of(result, curve)
+    steps, sweep = curve.ranges(result)
+    if curve.step is not None and args.steps is not None:
+        steps = _scaled(args.steps, curve.step)
+    if args.sweep is not None:
+        sweep = _scaled(args.sweep, curve.sweep)
+    points = curve.measure(
+        unit, config, spread(steps, args.traces), spread(sweep, args.points)
+    )
+    if not points:
+        raise RuntimeError(f"{curve.name}: no point was measured")
+    part = result.description()
+    written = write_csv(curve, points, identity=unit.identity(), part=part)
+    if args.csv is None:
+        print(written, end="")
+    else:
+        output_files.write_new(args.csv, written.encode("ascii"))
+    if args.plot is not None:
+        plot(curve, points, args.plot, part=part, is_p=config.is_p)
+
+
+@contextlib.contextmanager
+def _terminated_as_interrupted() -> Iterator[None]:
+    """SIGTERM as Ctrl-C, so that it too leaves the leads safe."""
+    previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def _check_arguments(args: argparse.Namespace) -> None:
+    """What is refused before the unit is opened."""
+    check_range("--traces", args.traces, TRACES_RANGE)
+    check_range("--points", args.points, POINTS_RANGE)
+    output_files.check_apart([args.csv, args.plot], [])
+    for path in filter(None, (args.csv, args.plot)):
+        if path.exists():
+            raise FileExistsError(f"{path}: there already, not written over")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="A part's curves on a Peak Atlas DCA Pro (DCA75)."
+    )
+    cli.add_config_argument(parser)
+    add_serial_argument(parser)
+    verbs = parser.add_subparsers(metavar="CURVE", required=True)
+    for curve in CURVES:
+        verb = verbs.add_parser(curve.name, help=curve.title)
+        verb.add_argument(
+            "csv",
+            nargs="?",
+            type=Path,
+            metavar="CSV",
+            help="the file written (default: standard output)",
+        )
+        if curve.step is not None:
+            verb.add_argument(
+                "--steps",
+                type=_given,
+                metavar="FIRST,LAST",
+                help=f"{curve.step.label} of the first trace and the last,"
+                f" {curve.step.unit[-1]} (default: by the test)",
+            )
+            verb.add_argument(
+                "--traces",
+                type=int,
+                default=DEFAULT_TRACES,
+                metavar="N",
+                help="default %(default)d",
+            )
+        verb.add_argument(
+            "--sweep",
+            type=_given,
+            metavar="FIRST,LAST",
+            help=f"{curve.sweep.label} of the first point and the last,"
+            f" {curve.sweep.unit[-1]} (default: by the test)",
+        )
+        verb.add_argument(
+            "--points",
+            type=int,
+            default=curve.points,
+            metavar="N",
+            help="of each trace, default %(default)d",
+        )
+        verb.add_argument(
+            "--plot",
+            type=Path,
+            metavar="FILE",
+            help="draw it too, a .png or .svg (needs the plot extra)",
+        )
+        verb.set_defaults(curve=curve, traces=DEFAULT_TRACES)
+    args = parser.parse_args(argv)
+    _check_arguments(args)
+    with (
+        _terminated_as_interrupted(),
+        from_settings(settings=Settings.load(args.config), serial=args.serial) as unit,
+    ):
+        _measure(unit, args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))
