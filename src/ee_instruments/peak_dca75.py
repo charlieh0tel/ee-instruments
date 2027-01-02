@@ -106,13 +106,13 @@ SUPPLY_TIMEOUT_S = 0.3
 
 class Command(IntEnum):
     """The first byte of a frame.  Peak's software has others, which write
-    the serial number, the contrast or the firmware, or make its self
-    test."""
+    the serial number or the contrast, or make its self test."""
 
     ADCS = 0x83
     CALIBRATION = 0x84
     TEST = 0x85
     STATE = 0x86
+    BOOTLOADER = 0x88
     SUPPLY = 0x8A
     SUPPLY_UP = 0x8B
     SUPPLY_OFF = 0x8C
@@ -337,6 +337,10 @@ class Transport(Protocol):
         """The reply to a frame.  Raises TimeoutError for none."""
         ...
 
+    def send(self, frame: bytes, *, timeout_s: float) -> None:
+        """Sends a frame that has no reply.  Raises TimeoutError."""
+        ...
+
     def close(self) -> None: ...
 
 
@@ -367,14 +371,24 @@ class UsbTransport:
         self._stale = False
         return reply
 
+    def send(self, frame: bytes, *, timeout_s: float) -> None:
+        try:
+            self._device.write(ENDPOINT_OUT, frame, _ms(timeout_s))
+        except usb.core.USBTimeoutError as error:
+            raise TimeoutError(f"not sent in {timeout_s} s") from error
+
     def _drop_stale(self) -> None:
         with contextlib.suppress(usb.core.USBTimeoutError):
             while True:
                 self._device.read(ENDPOINT_IN, FRAME_BYTES, _ms(STALE_TIMEOUT_S))
 
     def close(self) -> None:
+        """Nothing is raised for a unit that has left the bus."""
         try:
             usb.util.release_interface(self._device, INTERFACE)
+        except usb.core.USBError as error:
+            if error.errno != errno.ENODEV:
+                raise
         finally:
             usb.util.dispose_resources(self._device)
 
@@ -495,6 +509,12 @@ class PeakDca75:
         """The calibration constants as the unit has them."""
         reply = self._exchange(Command.CALIBRATION)
         return reply[_BODY : _BODY + CALIBRATION.size]
+
+    def enter_bootloader(self) -> None:
+        """Leave the firmware for the bootloader, another USB device
+        (peak_dca75_flash): all that is left to do here is close()."""
+        frame = bytes([Command.BOOTLOADER]).ljust(FRAME_BYTES, b"\0")
+        self._transport.send(frame, timeout_s=REPLY_TIMEOUT_S)
 
     def calibration(self) -> Calibration:
         """The calibration constants."""
@@ -696,8 +716,8 @@ def denied(error: OSError) -> OSError:
     if error.errno != errno.EACCES:
         return error
     return PermissionError(
-        f"{NAME}: no permission for its USB device; its udev rule is in"
-        " peak_dca75's documentation"
+        f"{NAME}: no permission for its USB device; the udev rule is in"
+        " peak_dca75's documentation, its bootloader's in peak_dca75_flash's"
     )
 
 

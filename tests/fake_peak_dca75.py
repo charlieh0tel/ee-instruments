@@ -55,6 +55,10 @@ class FakeDca75:
             raise TimeoutError("no answer")
         return self.reply(command, frame).ljust(FRAME, b"\0")
 
+    def send(self, frame: bytes, *, timeout_s: float) -> None:
+        assert len(frame) == FRAME and not self.closed
+        self.sent.append(frame)
+
     def reply(self, command: Command, frame: bytes) -> bytes:
         match command:
             case Command.STATE:
