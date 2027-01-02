@@ -990,6 +990,8 @@ def _output_ranges(result: Result) -> tuple[Range, Range]:
     figures = _gate_figures(result)
     if isinstance(result, Mosfet):
         gate = _enhanced(figures, ma=DEFAULT_CHANNEL_MA)
+    elif isinstance(result, Jfet):
+        gate = _enhanced(figures, ma=figures.on_ma)
     else:
         gate = _gate_range(figures.gate_at(figures.on_2_ma), figures.on_v)
     return gate, (0.0, _most_supply(gate[0]))
