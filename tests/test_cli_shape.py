@@ -110,6 +110,7 @@ UNCHECKED = {
     "hp_e4418b_flash": "a meter's boot ROM, which answers nothing; a verb takes a"
     " file alone",
     "keysight_mso_serial": "no instrument: a CSV the scope saved",
+    "peak_dca75_curves": "peak_dca75's unit: its verbs are curves alone",
     "report_sensors": "no instrument: the sensors' files and runs",
     "tic_setup": "a scope and a counter, --scope and --counter",
 }

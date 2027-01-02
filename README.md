@@ -230,6 +230,8 @@ to check is in `docs/testing/<module>.md`.
 - **peak_dca75** -- Peak Atlas DCA Pro (DCA75) semiconductor analyzer, by
   USB: its test, its calibration constants, and its supply, DACs, gate
   drive and ADCs; command `peak_dca75`
+- **peak_dca75_curves** -- a transistor's and a diode's curves on a DCA75, as
+  CSV and a plot; command `peak_dca75_curves`
 - **peak_dca75_results** -- a DCA75's test result decoded: each class of
   part, its leads and what was measured
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
@@ -1411,6 +1413,14 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   which it does by itself, it is not on the bus.  The udev rule a user other
   than root needs is in the module's docstring:
   `uv run peak_dca75 test`
+- **peak_dca75_curves** -- the curves of the part on a DCA75, which it tests
+  first for its leads, polarity and ranges: a transistor's `ic-vce`,
+  `hfe-vce`, `hfe-ic`, `ic-ib` and `ic-vbe`, and a `diode`'s, up to 12 mA and
+  12 V.  CSV to a file or standard output, and `--plot FILE` (needs the plot
+  extra).  `--steps FIRST,LAST` and `--traces N` set the traces, `--sweep
+  FIRST,LAST` and `--points N` the points, in A and V.  A P part's voltages
+  and currents are given with their signs reversed:
+  `uv run peak_dca75_curves ic-vce curve.csv --plot curve.png --steps 20u,100u`
 - **bjt/devices.toml** -- the parts: polarity, ratings, and the data sheet's
   hFE and VCE(sat).  `vebo_v`, taken as 5 V if left out, limits the reversed
   base of `bjt storage`.  The limits are by default half the rated IC, a tenth of

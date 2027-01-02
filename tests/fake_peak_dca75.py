@@ -1,8 +1,11 @@
-"""A DCA75 as peak_dca75.Transport has it: its frames, no part's physics."""
+"""A DCA75 as peak_dca75.Transport has it: its frames, and a part on its
+leads simulated by what current it draws."""
 
 import struct
+from collections.abc import Callable
 
-from ee_instruments.peak_dca75 import Command
+from ee_instruments.peak_dca75 import Command, GateStatus
+from ee_instruments.peak_dca75_results import Config
 
 FRAME = 64
 SERIAL = "097139"
@@ -86,3 +89,130 @@ class FakeDca75:
     def commands(self) -> list[Command]:
         """The commands sent, in order."""
         return [Command(frame[0]) for frame in self.sent]
+
+
+# The current into main terminal 2, mA, by its voltage and the gate's, V,
+# and the gate's current, mA; a P part's with their signs reversed.
+Law = Callable[[float, float, float], float]
+STEPS = 60
+
+
+def transistor(*, hfe: float = 50.0, leak_ma: float = 0.0) -> Law:
+    """A transistor that saturates below 0.2 V, and takes a VBE of 0.6 V as
+    1 mA at any IB there is, a decade for each 60 mV."""
+
+    def law(v21: float, vg1: float, ig_ma: float) -> float:
+        on = hfe * ig_ma if ig_ma else 10 ** ((vg1 - 0.6) / 0.06)
+        return (on + leak_ma) * min(max(v21, 0.0) / 0.2, 1.0)
+
+    return law
+
+
+class FakePart(FakeDca75):
+    """A DCA75 that drives a part of `config` which draws what `law` says,
+    from the DACs as they are set."""
+
+    def __init__(
+        self, law: Law, *, config: Config = Config.P_21G, result: bytes = TRANSISTOR
+    ) -> None:
+        super().__init__(result=result)
+        self.law = law
+        self.config = config
+        self.sign = -1 if config.is_p else 1
+        self.dacs = [0.0, 0.0, 0.0]
+        self.gate_ohm = ON_RESISTORS[1]
+        # The gate drive in use: its command, and what it holds.
+        self.drive: Command | None = None
+        self.held = 0.0
+        # What a shot answers, and the shots until one fails.
+        self.status = GateStatus.ACQUIRED
+        self.shots_left = 1000000
+
+    def reply(self, command: Command, frame: bytes) -> bytes:
+        match command:
+            case Command.VOLTS:
+                volts, channel = struct.unpack_from("<fB", frame, 2)
+                self.dacs[channel] = volts
+                if channel == 2:
+                    self.drive = None
+            case Command.ALL_VOLTS:
+                self.dacs = list(struct.unpack_from("<3f", frame, 2))
+                self.drive = None
+            case Command.LEADS_SAFE:
+                self.drive = None
+            case Command.GATE_RESISTOR:
+                self.gate_ohm = ON_RESISTORS[frame[2]]
+            case Command.GATE_CURRENT | Command.GATE_VOLTAGE:
+                return self.gate(command, frame)
+            case Command.ADCS:
+                self.convert()
+            case _:
+                pass
+        return super().reply(command, frame)
+
+    def gate(self, command: Command, frame: bytes) -> bytes:
+        mode = frame[2]
+        at, size = (3, 8) if command is Command.GATE_CURRENT else (4, 9)
+        if mode in (1, 7, 8):
+            self.drive = command
+            (self.held,) = struct.unpack_from("<f", frame, at)
+        elif mode == 0:
+            self.drive = None
+        elif mode in (5, 6):
+            self.shots_left -= 1
+        status = self.status if self.shots_left >= 0 else GateStatus.TIMED_OUT
+        return frame[: size + 1] + bytes([status])
+
+    def convert(self) -> None:
+        """The voltages of the part's operating point, by bisection."""
+        common, high, base = self.dacs
+        supply = self.sign * (high - common)
+        gate = self.sign * self.held
+        held = self.drive is not None
+        ig_ma = gate if self.drive is Command.GATE_CURRENT else 0.0
+        vg1 = gate if self.drive is Command.GATE_VOLTAGE else 0.0
+        if not held:
+            vg1 = self.sign * (base - common)
+        least, most = 0.0, max(supply, 0.0)
+        for _ in range(STEPS):
+            v21 = (least + most) / 2
+            if self.law(v21, vg1, ig_ma) * MT2_OHM / 1000 > supply - v21:
+                most = v21
+            else:
+                least = v21
+        v21 = (least + most) / 2
+        mt2 = common + self.sign * v21
+        gate_v = common + self.sign * (vg1 or (0.65 if ig_ma else 0.0))
+        set_gate = gate_v + self.sign * ig_ma * self.gate_ohm / 1000
+        at = {"1": common, "2": mt2, "G": gate_v}
+        leads = self.config.leads(one="1", two="2", gate="G")
+        self.volts = [0.0] * 5 + [set_gate, gate_v, common, high, mt2]
+        self.volts += [at[lead] for lead in leads]
+
+
+class FakeDiode(FakeDca75):
+    """A diode of 0.6 V and no resistance, its cathode on main terminal 1's
+    lead and its anode on 2's."""
+
+    def __init__(self, *, result: bytes) -> None:
+        super().__init__(result=result)
+        self.dacs = [0.0, 0.0, 0.0]
+        self.drives = b"\0\0\0"
+
+    def reply(self, command: Command, frame: bytes) -> bytes:
+        match command:
+            case Command.VOLTS:
+                volts, channel = struct.unpack_from("<fB", frame, 2)
+                self.dacs[channel] = volts
+            case Command.ALL_VOLTS:
+                self.dacs = list(struct.unpack_from("<3f", frame, 2))
+            case Command.LEAD_DRIVES:
+                self.drives = frame[2:5]
+            case Command.ADCS:
+                anode = min(self.dacs[1], self.dacs[0] + 0.6)
+                at = [0.0, self.dacs[0], anode, 0.0]
+                self.volts = [0.0] * 8 + [self.dacs[1], anode]
+                self.volts += [at[drive] for drive in self.drives]
+            case _:
+                pass
+        return super().reply(command, frame)

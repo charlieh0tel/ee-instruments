@@ -143,6 +143,8 @@ clears the CMOS RAM.
 - labjack_t7: DAC1; the external clock.
 - peak_dca75: the "Not tried" lists of docs/testing/peak_dca75.md and
   peak_dca75_results.md: a part of every class but a PNP transistor.
+- peak_dca75_curves: the "Not tried" list of
+  docs/testing/peak_dca75_curves.md: an NPN and a digital transistor, a diode.
 - tiny_gtc: `readings()` with no signal, for the timeout fix.
 - hp_8753a: the "Still to check" list of docs/testing/hp_8753a.md.
 - hp_33120a: whether the device clear on opening ends a burst holding
