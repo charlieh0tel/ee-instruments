@@ -11,29 +11,20 @@ from ee_instruments import plots
 from ee_instruments.bjt_bench import Reading
 from ee_instruments.bjt_data import Run
 from ee_instruments.bjt_profile import Device, HfeReference, Kind
+from ee_instruments.plots import (
+    COLORS,
+    DPI,
+    GRID_COLOR,
+    LINE_WIDTH,
+    MARKER_SIZE,
+    MARKERS,
+    SIZE_INCHES,
+)
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-# The devices' colors in order, told apart with a color vision deficiency;
-# past the last, again with the next marker.
-COLORS = (
-    "#257de0",
-    "#f47230",
-    "#00b894",
-    "#f2a600",
-    "#ee7fac",
-    "#008a17",
-    "#6a4ce2",
-    "#ec4647",
-)
-MARKERS = ("o", "s", "^", "D", "v")
-SIZE_INCHES = (8.0, 5.0)
-DPI = 150
-LINE_WIDTH = 1.5
-MARKER_SIZE = 4.0
 REFERENCE_COLOR = "0.3"
-GRID_COLOR = "0.88"
 IC_AXIS = "IC (A)"
 SUFFIX = ".png"
 
