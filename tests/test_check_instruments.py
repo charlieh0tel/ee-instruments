@@ -1263,7 +1263,7 @@ def test_a_dca75_of_any_firmware_is_identified(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     fake = FakeDca75(firmware=0x0014)
-    monkeypatch.setattr(peak_dca75, "_chosen", lambda *, serial: serial)
+    monkeypatch.setattr(peak_dca75, "find_device", lambda *, serial: serial)
     monkeypatch.setattr(peak_dca75, "UsbTransport", lambda device: fake)
     text = table(peak_dca75.CONFIG_SECTION, "serial", DCA75_SERIAL)
     assert check_instruments.main(settings(tmp_path, text)) == 0

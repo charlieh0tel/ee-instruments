@@ -353,7 +353,7 @@ class UsbTransport:
             usb.util.claim_interface(device, INTERFACE)
         except usb.core.USBError as error:
             usb.util.dispose_resources(device)
-            raise _denied(error) from error
+            raise denied(error) from error
 
     def exchange(self, frame: bytes, *, timeout_s: float) -> bytes:
         if self._stale:
@@ -690,7 +690,7 @@ class PeakDca75:
         return Voltages(*_ADC_VOLTS.unpack_from(reply, _BODY + _ADC_MASKS.size))
 
 
-def _denied(error: OSError) -> OSError:
+def denied(error: OSError) -> OSError:
     """The error to raise for one of pyusb's: one that names the udev rule,
     for no permission."""
     if error.errno != errno.EACCES:
@@ -701,7 +701,7 @@ def _denied(error: OSError) -> OSError:
     )
 
 
-def _serial(device: Any) -> str:
+def usb_serial(device: Any) -> str:
     """A USB device's serial number.  The unit stalls about half of the
     requests for it, so each is made up to STRING_TRIES times."""
     for left in reversed(range(STRING_TRIES)):
@@ -709,24 +709,25 @@ def _serial(device: Any) -> str:
             return str(usb.util.get_string(device, device.iSerialNumber, LANGUAGE))
         except usb.core.USBError as error:
             if error.errno != errno.EPIPE or not left:
-                raise _denied(error) from error
+                raise denied(error) from error
     raise AssertionError("no tries")
 
 
-def _chosen(*, serial: str | None) -> Any:
-    """The USB device of `serial`, or the only one."""
+def find_device(*, serial: str | None, product: int = USB_PRODUCT) -> Any:
+    """The USB device of `serial`, or the only one.  Raises NotFound for
+    none, and ValueError for more than one."""
     devices = list(
-        usb.core.find(find_all=True, idVendor=USB_VENDOR, idProduct=USB_PRODUCT) or ()
+        usb.core.find(find_all=True, idVendor=USB_VENDOR, idProduct=product) or ()
     )
     if serial is not None:
-        devices = [device for device in devices if _serial(device) == serial]
+        devices = [device for device in devices if usb_serial(device) == serial]
     if not devices:
         which = "" if serial is None else f" of serial {serial}"
         raise NotFound(
             f"no DCA75{which} is connected: turned off, it is not on the bus"
         )
     if len(devices) > 1:
-        serials = ", ".join(_serial(device) for device in devices)
+        serials = ", ".join(usb_serial(device) for device in devices)
         raise ValueError(f"DCA75s {serials}: give --serial")
     return devices[0]
 
@@ -734,7 +735,7 @@ def _chosen(*, serial: str | None) -> Any:
 def connect(*, serial: str | None, any_firmware: bool = False) -> PeakDca75:
     """The DCA75 of `serial`, or the only one.  Raises NotFound for none,
     ValueError for more than one, and as PeakDca75 does."""
-    transport = UsbTransport(_chosen(serial=serial))
+    transport = UsbTransport(find_device(serial=serial))
     with contextlib.ExitStack() as closing:
         closing.callback(transport.close)
         unit = PeakDca75(transport, any_firmware=any_firmware)

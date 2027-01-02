@@ -373,22 +373,22 @@ def test_no_permission_names_the_udev_rule(
     assert usb_calls == ["dispose"]
 
 
-def test_the_unit_is_chosen_by_serial_number(
+def test_the_unit_isfind_device_by_serial_number(
     usb_calls: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     one, other = FakeUsb(), FakeUsb(serial="100000")
     other.errors = [errno.EPIPE] * 5
     connected(monkeypatch, one, other)
-    assert peak_dca75._chosen(serial="100000") is other
+    assert peak_dca75.find_device(serial="100000") is other
     with pytest.raises(ValueError, match="DCA75s 097139, 100000: give --serial"):
-        peak_dca75._chosen(serial=None)
+        peak_dca75.find_device(serial=None)
     with pytest.raises(NotFound, match="no DCA75 of serial 1 is connected"):
-        peak_dca75._chosen(serial="1")
+        peak_dca75.find_device(serial="1")
     connected(monkeypatch, one)
-    assert peak_dca75._chosen(serial=None) is one
+    assert peak_dca75.find_device(serial=None) is one
     connected(monkeypatch)
     with pytest.raises(NotFound, match="no DCA75 is connected"):
-        peak_dca75._chosen(serial=None)
+        peak_dca75.find_device(serial=None)
 
 
 @pytest.mark.parametrize(
@@ -405,12 +405,12 @@ def test_a_serial_number_that_cannot_be_read(
     device.errors = errors
     connected(monkeypatch, device)
     with pytest.raises(raised):
-        peak_dca75._chosen(serial=SERIAL)
+        peak_dca75.find_device(serial=SERIAL)
 
 
 def test_a_unit_that_is_refused_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = FakeDca75(firmware=0x0014)
-    monkeypatch.setattr(peak_dca75, "_chosen", lambda *, serial: None)
+    monkeypatch.setattr(peak_dca75, "find_device", lambda *, serial: None)
     monkeypatch.setattr(peak_dca75, "UsbTransport", lambda device: fake)
     with pytest.raises(WrongFirmware):
         peak_dca75.connect(serial=None)
@@ -421,7 +421,7 @@ def test_a_unit_that_is_refused_is_closed(monkeypatch: pytest.MonkeyPatch) -> No
 def fake(monkeypatch: pytest.MonkeyPatch) -> FakeDca75:
     """The unit the command opens."""
     fake = FakeDca75()
-    monkeypatch.setattr(peak_dca75, "_chosen", lambda *, serial: serial)
+    monkeypatch.setattr(peak_dca75, "find_device", lambda *, serial: serial)
     monkeypatch.setattr(peak_dca75, "UsbTransport", lambda device: fake)
     return fake
 
