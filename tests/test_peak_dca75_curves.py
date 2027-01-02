@@ -152,7 +152,7 @@ def test_a_base_current_not_reached_ends_its_trace(
     fake = FakePart(transistor())
     fake.status = status
     assert ic_vce(PeakDca75(fake), Config.P_21G, ib_ma=[0.1], supply_v=[1]) == []
-    assert "not as set in 200 ms" in caplog.text
+    assert "not as set in 2000 ms" in caplog.text
     # The gate drive off.
     assert bytes([Command.GATE_CURRENT, 0, 0]) in [frame[:3] for frame in fake.sent]
     assert made_safe(fake)
@@ -243,7 +243,7 @@ def test_a_vbe_not_reached(caplog: pytest.LogCaptureFixture) -> None:
     fake.shots_left = 1
     points = ic_vbe(PeakDca75(fake), Config.P_21G, vce_v=[2.0], vbe_v=[0.0, 0.1])
     assert len(points) == 1
-    assert "not as set in 500 ms" in caplog.text
+    assert "not as set in 2000 ms" in caplog.text
 
 
 def test_a_reversed_collector_current_ends_the_trace(
@@ -287,7 +287,7 @@ def test_a_diode(
     [
         (ic_vce, {"ib_ma": [10.1], "supply_v": [1]}),
         (ic_vce, {"ib_ma": [1], "supply_v": [12.1]}),
-        (hfe_vce, {"ib_ma": [0.003], "supply_v": [1]}),
+        (hfe_vce, {"ib_ma": [0.00009], "supply_v": [1]}),
         (hfe_vce, {"ib_ma": [1], "supply_v": [-0.1]}),
         (hfe_ic, {"vce_v": [10.1], "ib_ma": [1]}),
         (hfe_ic, {"vce_v": [1], "ib_ma": [0.0]}),
@@ -437,10 +437,14 @@ def test_the_default_ranges_are_by_the_test() -> None:
         assert sweep == pytest.approx((least, 0.1))
     vbe = CURVE["ic-vbe"].ranges(found)[1]
     assert vbe == pytest.approx((0, 0.67266), abs=1e-5)
-    # So high a gain that the least IB is the most; and none measured.
-    for hfe in (30000, 0):
+    # So high a gain that the least IB is above a fifth of the most; and none
+    # measured.
+    for hfe, most in ((30000, 1 / 3000), (0, 0.0001)):
         steps, _ = CURVE["hfe-vce"].ranges(decode(with_floats(at5=hfe)))
-        assert steps == (0.004, 0.004)
+        assert steps == pytest.approx((0.0001, most))
+    # A tenth of the most IB, below the usual least.
+    _, sweep = CURVE["hfe-ic"].ranges(decode(with_floats(at5=5000)))
+    assert sweep == pytest.approx((0.0002, 0.002))
     # So low a one that 10 mA is the most IB.
     assert CURVE["ic-vce"].ranges(decode(with_floats(at5=0.5)))[0] == (2.0, 10.0)
 
@@ -593,10 +597,6 @@ def test_no_point_measured(monkeypatch: pytest.MonkeyPatch) -> None:
         main(["ic-vce"])
 
 
-def test_sigterm_makes_the_leads_safe(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = FakePart(transistor())
-    opens(monkeypatch, fake)
-    before = signal.getsignal(signal.SIGTERM)
 def test_traces_of_one_point_are_no_curve(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -609,6 +609,10 @@ def test_traces_of_one_point_are_no_curve(
     assert not file.exists()
 
 
+def test_sigterm_makes_the_leads_safe(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakePart(transistor())
+    opens(monkeypatch, fake)
+    before = signal.getsignal(signal.SIGTERM)
     real = fake.convert
 
     def terminated() -> None:

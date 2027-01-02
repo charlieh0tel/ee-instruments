@@ -123,8 +123,8 @@ DEFAULT_POINTS = 51
 # What a part is given and reads at.
 SUPPLY_LIMITS_V = (0.0, 12.0)
 IB_LIMITS_MA = (0.0, 10.0)
-# The least IB hFE is taken at.
-HFE_IB_LIMITS_MA = (0.004, 10.0)
+# The least IB hFE is taken at: IB is read to about 0.004 uA.
+HFE_IB_LIMITS_MA = (0.0001, 10.0)
 HELD_VCE_LIMITS_V = (0.0, 10.0)
 VBE_LIMITS_V = (0.0, 12.0)
 GATE_LIMITS_V = (-10.0, 10.0)
@@ -132,6 +132,9 @@ INPUT_LIMITS_V = (0.0, 12.5)
 # The IC the default IBs reach at the hFE measured.
 DEFAULT_IC_MA = 10.0
 DEFAULT_HELD_VCE_V = (2.0, 10.0)
+# The least IB of hFE against IC: Peak's, or a fraction of the most if less.
+DEFAULT_LEAST_IB_MA = 0.004
+DEFAULT_LEAST_IB_FRACTION = 0.1
 # The same, for a channel's current against its own voltage and the gate's,
 # by the transconductance measured; and the least VDS or VCE held.
 DEFAULT_CHANNEL_MA = 10.0
@@ -150,8 +153,9 @@ SETTLE_S = 0.024
 RELEASE_S = 0.020
 POWER_S = 0.050
 # How long a gate drive may take to hold a point, and how often it is asked.
-SHOT_TIMEOUT_MS = 200
-HELD_SHOT_TIMEOUT_MS = 500
+# A base current of 0.1 to 0.45 uA takes up to 430 ms; Peak's 200 and 500 ms
+# are for more.
+SHOT_TIMEOUT_MS = 2000
 SHOT_POLL_S = 0.003
 SHOT_MARGIN_S = 0.010
 # The servo of VCE: its tries and gain, and what of VCE it ends within, the
@@ -549,7 +553,7 @@ def _held_trace(
             stage.set_supply(volts)
             stage.set_gate_current(current)
             return stage.at_current(
-                step=vce_v, sweep=current, timeout_ms=HELD_SHOT_TIMEOUT_MS
+                step=vce_v, sweep=current, timeout_ms=SHOT_TIMEOUT_MS
             )
 
         point, supply_v = _hold(
@@ -629,9 +633,7 @@ def _vbe_trace(
             stage.set_supply(supply_v)
             stage.set_gate_voltage(volts, mode=mode)
             mode = GateMode.ON_STEP
-            read = stage.at_voltage(
-                step=vce_v, sweep=volts, timeout_ms=HELD_SHOT_TIMEOUT_MS
-            )
+            read = stage.at_voltage(step=vce_v, sweep=volts, timeout_ms=SHOT_TIMEOUT_MS)
             point = dataclasses.replace(read, i2_ma=read.i2_ma - offset_ma)
             if point.i2_ma <= LEAST_IC_MA:
                 raise _Ended("IC is reversed")
@@ -724,9 +726,7 @@ def _output_trace(
         stage.set_channel(gate_v, volts)
         if not gate_once:
             stage.set_gate_voltage(gate_v, mode=GateMode.ON)
-        return stage.at_voltage(
-            step=gate_v, sweep=volts, timeout_ms=HELD_SHOT_TIMEOUT_MS
-        )
+        return stage.at_voltage(step=gate_v, sweep=volts, timeout_ms=SHOT_TIMEOUT_MS)
 
     yield from _trace(measure, step=gate_v, sweep=supply_v)
 
@@ -791,9 +791,7 @@ def _transfer_trace(
         def drive(volts: float) -> Point:
             stage.set_channel(gate, volts)
             stage.set_gate_voltage(gate, mode=GateMode.ON)
-            return stage.at_voltage(
-                step=v21, sweep=gate, timeout_ms=HELD_SHOT_TIMEOUT_MS
-            )
+            return stage.at_voltage(step=v21, sweep=gate, timeout_ms=SHOT_TIMEOUT_MS)
 
         point, supply_v = _hold(
             drive,
@@ -914,6 +912,14 @@ def _base_currents(result: Result, limits: Range) -> Range:
     hfe = _transistor(result).hfe
     most = DEFAULT_IC_MA / hfe if hfe > 0 else limits[0]
     return limits[0], min(max(most, limits[0]), limits[1])
+
+
+def _gain_currents(result: Result) -> Range:
+    """_base_currents() for hFE against IC, from DEFAULT_LEAST_IB_MA or
+    DEFAULT_LEAST_IB_FRACTION of the most."""
+    allowed, most = _base_currents(result, HFE_IB_LIMITS_MA)
+    least = min(DEFAULT_LEAST_IB_MA, DEFAULT_LEAST_IB_FRACTION * most)
+    return max(least, allowed), most
 
 
 def _stepped_base(result: Result, limits: Range) -> tuple[Range, Range]:
@@ -1074,7 +1080,7 @@ CURVES = (
         y="hfe",
         ranges=lambda result: (
             DEFAULT_HELD_VCE_V,
-            _base_currents(result, HFE_IB_LIMITS_MA),
+            _gain_currents(result),
         ),
         measure=lambda unit, config, steps, sweep: hfe_ic(
             unit, config, vce_v=steps, ib_ma=sweep
@@ -1306,15 +1312,15 @@ def _measure(unit: PeakDca75, args: argparse.Namespace) -> None:
     )
     if not points:
         raise RuntimeError(f"{curve.name}: no point was measured")
+    longest = max(Counter(point.step for point in points).values())
+    if longest < min(args.points, 2):
+        raise RuntimeError(f"{curve.name}: no trace has more than one point")
     part = result.description()
     written = write_csv(curve, points, identity=unit.identity(), part=part)
     if args.csv is None:
         print(written, end="")
     else:
         output_files.write_new(args.csv, written.encode("ascii"))
-    longest = max(Counter(point.step for point in points).values())
-    if longest < min(args.points, 2):
-        raise RuntimeError(f"{curve.name}: no trace has more than one point")
     if args.plot is not None:
         # A positive regulator has a P part's config.
         reversed_sign = config.is_p != isinstance(result, Regulator)
