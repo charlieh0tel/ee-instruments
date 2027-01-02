@@ -143,7 +143,7 @@ clears the CMOS RAM.
 - labjack_t7: DAC1; the external clock.
 - peak_dca75: the "Not tried" lists of docs/testing/peak_dca75.md and
   peak_dca75_results.md: an IGBT, a P-channel MOSFET and JFET,
-  an SCR, a triac, an LED and others.
+  an SCR, a triac, two diodes and others.
 - peak_dca75_curves: the "Not tried" list of
   docs/testing/peak_dca75_curves.md: a digital transistor,
   a P-channel MOSFET and JFET, an IGBT, a negative regulator.
