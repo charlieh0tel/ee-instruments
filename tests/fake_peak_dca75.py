@@ -108,6 +108,17 @@ def transistor(*, hfe: float = 50.0, leak_ma: float = 0.0) -> Law:
     return law
 
 
+def channel(*, threshold_v: float, ms_per_v: float = 10.0) -> Law:
+    """A MOSFET or a JFET: a square law, and below it a resistance."""
+
+    def law(v21: float, vg1: float, ig_ma: float) -> float:
+        over = max(vg1 - threshold_v, 0.0)
+        across = min(max(v21, 0.0), over)
+        return ms_per_v * (over - across / 2) * across
+
+    return law
+
+
 class FakePart(FakeDca75):
     """A DCA75 that drives a part of `config` which draws what `law` says,
     from the DACs as they are set."""
@@ -188,6 +199,27 @@ class FakePart(FakeDca75):
         leads = self.config.leads(one="1", two="2", gate="G")
         self.volts = [0.0] * 5 + [set_gate, gate_v, common, high, mt2]
         self.volts += [at[lead] for lead in leads]
+
+
+class FakeRegulator(FakePart):
+    """A regulator of `vout_v` that needs 1 V more than that, and takes 3 mA
+    to its ground once it has any."""
+
+    def __init__(self, *, config: Config, vout_v: float, result: bytes) -> None:
+        super().__init__(lambda *_: 0.0, config=config, result=result)
+        self.vout_v = vout_v
+
+    def convert(self) -> None:
+        given, ground_set, load = self.dacs
+        iq_ma = 3.0 if abs(ground_set - given) > 2 else 0.0
+        ground = ground_set - self.sign * iq_ma * MT2_OHM / 1000
+        vin = self.sign * (ground - given)
+        out = ground - self.sign * min(max(vin - 1, 0.0), self.vout_v)
+        at = {"in": given, "ground": ground, "out": out}
+        self.volts = [0.0] * 5 + [load, out, given, ground_set, ground]
+        self.volts += [
+            at[x] for x in self.config.leads(one="in", two="ground", gate="out")
+        ]
 
 
 class FakeDiode(FakeDca75):

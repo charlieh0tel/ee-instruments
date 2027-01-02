@@ -4,6 +4,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
+import matplotlib
 import pytest
 from fake_peak_dca75 import (
     MT2_OHM,
@@ -11,6 +12,8 @@ from fake_peak_dca75 import (
     FakeDca75,
     FakeDiode,
     FakePart,
+    FakeRegulator,
+    channel,
     transistor,
 )
 
@@ -18,6 +21,7 @@ from ee_instruments import csv_comments, peak_dca75, peak_dca75_curves
 from ee_instruments.peak_dca75 import Command, GateStatus, PeakDca75
 from ee_instruments.peak_dca75_curves import (
     CURVES,
+    Curve,
     config_of,
     diode,
     hfe_ic,
@@ -25,10 +29,23 @@ from ee_instruments.peak_dca75_curves import (
     ic_ib,
     ic_vbe,
     ic_vce,
+    id_vds,
+    id_vgs,
+    igbt_ic_vce,
     main,
+    regulator,
     spread,
 )
-from ee_instruments.peak_dca75_results import Config, DeviceClass, DiodeType, decode
+from ee_instruments.peak_dca75_results import (
+    Config,
+    DeviceClass,
+    Diodes,
+    DiodeType,
+    Igbt,
+    Mosfet,
+    Regulator,
+    decode,
+)
 
 CURVE = {curve.name: curve for curve in CURVES}
 # A silicon diode, its anode red and its cathode blue.
@@ -36,6 +53,20 @@ DIODE = (
     bytes([0x85, 2, DeviceClass.DIODE, 1, 1 << 4, DiodeType.JUNCTION, 6])
     + struct.pack("<7f", 0.6, 5, 0, 0, 0, 0, 0)
 ).ljust(64, b"\0")
+
+
+def gated(found: DeviceClass, config: Config, *floats: float) -> bytes:
+    """The result of a MOSFET, JFET, IGBT or regulator."""
+    head = bytes([0x85, 2, found, config, 1])
+    return (head + struct.pack(f"<{len(floats)}f", *floats)).ljust(64, b"\0")
+
+
+# On at 2 V and 5 mA, 2.5 mA and 10 mA/V between, off at 1 V.
+MOSFET = gated(DeviceClass.MOSFET, Config.N_12G, 2, 5, 0, 2.5, 1, 0.005, 10)
+IGBT = gated(DeviceClass.IGBT, Config.N_12G, 4, 5, 0, 2.5, 3, 0.005, 5)
+# Off at -2 V, on at -0.3 V.
+JFET = gated(DeviceClass.JFET, Config.N_12G, -2, 0.001, -0.3, 5, 2.5, 5)
+REGULATOR = gated(DeviceClass.REGULATOR, Config.P_12G, 5, 5, 3, 1, 0)
 CONFIGS = [Config.N_12G, Config.N_2G1, Config.P_21G, Config.P_G12]
 
 
@@ -194,11 +225,7 @@ def test_ic_against_vbe(config: Config) -> None:
     # The servo's tries run out first: the point is kept, with its VCE.
     assert points[2].v21 == pytest.approx(2.0, abs=0.03)
     assert points[2].vg1 == pytest.approx(0.64, abs=1e-5)
-    modes = [
-        frame[2]
-        for frame in fake.sent
-        if frame[0] == Command.GATE_VOLTAGE and frame[2] in (1, 7, 8)
-    ]
+    modes = gate_modes(fake)
     assert modes[0] == 7 and set(modes[1:]) == {8}
     assert made_safe(fake)
 
@@ -260,6 +287,12 @@ def test_a_diode(
         (ic_vbe, {"vce_v": [12.1], "vbe_v": [1]}),
         (ic_vbe, {"vce_v": [1], "vbe_v": [-0.1]}),
         (diode, {"supply_v": [12.1]}),
+        (id_vds, {"vgs_v": [10.1], "supply_v": [1]}),
+        (id_vds, {"vgs_v": [1], "supply_v": [12.1]}),
+        (igbt_ic_vce, {"vge_v": [-10.1], "supply_v": [1]}),
+        (id_vgs, {"vds_v": [-0.1], "vgs_v": [1]}),
+        (id_vgs, {"vds_v": [1], "vgs_v": [10.1]}),
+        (regulator, {"vin_v": [12.6]}),
     ],
 )
 def test_out_of_range_is_refused_with_nothing_driven(
@@ -269,6 +302,97 @@ def test_out_of_range_is_refused_with_nothing_driven(
     with pytest.raises(ValueError, match="not from"):
         measure(PeakDca75(fake), Config.P_21G, **values)
     assert Command.MODE not in fake.commands()
+
+
+@pytest.mark.parametrize("config", CONFIGS)
+def test_id_against_vds_with_the_gate_on_either_side(config: Config) -> None:
+    for threshold, gates in ((1.0, [1.5, 2.0]), (-2.0, [-1.0, -0.5])):
+        fake = FakePart(channel(threshold_v=threshold), config=config)
+        points = id_vds(PeakDca75(fake), config, vgs_v=gates, supply_v=[0, 5, 10])
+        assert [(point.step, point.sweep) for point in points] == [
+            (gate, volts) for gate in gates for volts in (0, 5, 10)
+        ]
+        for point in points:
+            assert point.vg1 == pytest.approx(point.step, abs=1e-5)
+            dropped = point.i2_ma * MT2_OHM / 1000
+            assert point.v21 + dropped == pytest.approx(point.sweep, abs=1e-4)
+        over = gates[0] - threshold
+        assert points[2].i2_ma == pytest.approx(5 * over**2, rel=1e-4)
+        assert made_safe(fake)
+        assert {frame[2] for frame in fake.sent if frame[0] == Command.CONNECT} == {
+            config
+        }
+
+
+def test_a_gate_below_the_source_limits_the_drain(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fake = FakePart(channel(threshold_v=-5.0, ms_per_v=0.5), config=Config.N_12G)
+    points = id_vds(PeakDca75(fake), Config.N_12G, vgs_v=[-4.0], supply_v=[1, 8.5, 8.6])
+    assert [point.sweep for point in points] == [1, 8.5]
+    assert "the gate cannot be -4 V below 8.6 V" in caplog.text
+    assert made_safe(fake)
+
+
+def gate_modes(fake: FakeDca75) -> list[int]:
+    """The modes the gate's voltage was set in."""
+    return [
+        frame[2]
+        for frame in fake.sent
+        if frame[0] == Command.GATE_VOLTAGE and frame[2] in (1, 7, 8)
+    ]
+
+
+def test_an_igbts_gate_is_set_once_a_trace() -> None:
+    fake = FakePart(channel(threshold_v=3.0), config=Config.N_12G)
+    unit = PeakDca75(fake)
+    points = igbt_ic_vce(unit, Config.N_12G, vge_v=[3.5, 4], supply_v=[1, 2, 3])
+    assert len(points) == 6
+    assert gate_modes(fake) == [7, 7]
+    fake.sent.clear()
+    id_vds(unit, Config.N_12G, vgs_v=[3.5], supply_v=[1, 2])
+    assert gate_modes(fake) == [1, 1, 1]
+
+
+@pytest.mark.parametrize("config", CONFIGS)
+def test_vds_is_held_for_id_against_vgs(config: Config) -> None:
+    fake = FakePart(channel(threshold_v=-1.5), config=config)
+    points = id_vgs(PeakDca75(fake), config, vds_v=[3.0, 6.0], vgs_v=[-2, -1, -0.5, 0])
+    # At 0 V, 11.25 mA takes 6.3 V of the 12 V.
+    assert [point.sweep for point in points] == [-2, -1, -0.5, 0, -2, -1, -0.5]
+    for point in points:
+        assert point.v21 == pytest.approx(point.step, abs=0.007)
+        assert point.vg1 == pytest.approx(point.sweep, abs=1e-5)
+        assert point.i2_ma == pytest.approx(
+            5 * max(point.sweep + 1.5, 0) ** 2, abs=1e-3
+        )
+    assert made_safe(fake)
+
+
+@pytest.mark.parametrize("config", [Config.P_12G, Config.P_2G1, Config.N_12G])
+def test_a_regulator(config: Config) -> None:
+    fake = FakeRegulator(config=config, vout_v=5.0, result=REGULATOR)
+    points = regulator(PeakDca75(fake), config, vin_v=[0.0, 5.0, 12.5])
+    assert [point.sweep for point in points] == [0.0, 5.0, 12.5]
+    drop = 3.0 * MT2_OHM / 1000
+    for point, vin, vout, iq in zip(
+        points,
+        (0, 5 - drop, 12.5 - drop),
+        (0, 4 - drop, 5),
+        (0, 3, 3),
+        strict=True,
+    ):
+        assert point.v21 == pytest.approx(vin, abs=1e-5)
+        assert point.v2g == pytest.approx(vout, abs=1e-5)
+        assert point.i2_ma == pytest.approx(iq, abs=1e-4)
+    assert points[2].ig_ma is not None
+    assert points[2].ig_ma > 0
+    assert made_safe(fake)
+
+
+def test_no_gate_is_read_of_a_diode() -> None:
+    with pytest.raises(ValueError, match="the gate is not read"):
+        _ = peak_dca75_curves.Point(step=0, sweep=0, v21=0, i2_ma=0).v2g
 
 
 def test_ctrl_c_makes_the_leads_safe() -> None:
@@ -313,6 +437,47 @@ def test_the_default_ranges_are_by_the_test() -> None:
     assert CURVE["ic-vce"].ranges(decode(with_floats(at5=0.5)))[0] == (2.0, 10.0)
 
 
+@pytest.mark.parametrize(
+    "name, result, steps, sweep",
+    [
+        # 10 mA is at 2.5 V: a fifth of the way there from 1 V.
+        ("id-vds", MOSFET, (1.3, 2.5), (0, 12)),
+        # 12 mA is at 2.7 V.
+        ("id-vgs", MOSFET, (2.4, 12), (1.3, 2.7)),
+        # 2.5 mA is at 3.5 V; 12 mA at 5.4 V.
+        ("igbt-ic-vce", IGBT, (3.5, 4.0), (0, 12)),
+        ("igbt-ic-vge", IGBT, (2.4, 12), (3.5, 5.4)),
+        # 2.5 mA is at -0.8 V.
+        ("id-vds", JFET, (-0.8, -0.3), (0, 11.7)),
+        ("id-vgs", JFET, (2.4, 10.5), (-2.0, -0.3)),
+        ("vout-vin", REGULATOR, (0, 0), (0, 12.5)),
+    ],
+)
+def test_the_default_ranges_of_gated_parts(
+    name: str, result: bytes, steps: tuple[float, float], sweep: tuple[float, float]
+) -> None:
+    found_steps, found_sweep = CURVE[name].ranges(decode(result))
+    assert found_steps == pytest.approx(steps)
+    assert found_sweep == pytest.approx(sweep)
+
+
+def test_default_gate_voltages_stay_apart_and_in_range() -> None:
+    # No transconductance; and an on voltage at the limit.
+    for on, expected in ((2, (2.0, 2.1)), (10.2, (9.9, 10.0))):
+        flat = gated(DeviceClass.IGBT, Config.N_12G, on, 5, 0, 5, on, 0.005, 0)
+        for name in ("igbt-ic-vce", "igbt-ic-vge"):
+            ranges = CURVE[name].ranges(decode(flat))
+            gate = ranges[0] if name == "igbt-ic-vce" else ranges[1]
+            assert gate == pytest.approx(expected)
+
+
+def test_a_part_with_no_gate_has_no_gate_ranges() -> None:
+    with pytest.raises(TypeError, match="no gate: PNP"):
+        CURVE["id-vds"].ranges(decode(TRANSISTOR))
+    with pytest.raises(TypeError, match="not a transistor: N-channel"):
+        CURVE["ic-vce"].ranges(decode(MOSFET))
+
+
 def test_a_part_a_curve_is_not_for() -> None:
     with pytest.raises(ValueError, match="diode: not for this part: PNP silicon"):
         config_of(decode(TRANSISTOR), CURVE["diode"])
@@ -333,6 +498,20 @@ def table(text: str) -> list[dict[str, str]]:
     return list(csv.DictReader(csv_comments.uncommented(text.splitlines())))
 
 
+def part_for(curve: Curve) -> FakeDca75:
+    """A fake with a part that a curve is for."""
+    at = Config.N_12G
+    if Diodes in curve.parts:
+        return FakeDiode(result=DIODE)
+    if Regulator in curve.parts:
+        return FakeRegulator(config=Config.P_12G, vout_v=5, result=REGULATOR)
+    if Igbt in curve.parts:
+        return FakePart(channel(threshold_v=3), config=at, result=IGBT)
+    if Mosfet in curve.parts:
+        return FakePart(channel(threshold_v=1), config=at, result=MOSFET)
+    return FakePart(transistor())
+
+
 @pytest.mark.parametrize("name", [curve.name for curve in CURVES])
 def test_each_curves_csv_and_plot(
     name: str,
@@ -340,17 +519,17 @@ def test_each_curves_csv_and_plot(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    fake = FakeDiode(result=DIODE) if name == "diode" else FakePart(transistor())
+    curve = CURVE[name]
+    fake = part_for(curve)
     opens(monkeypatch, fake)
     file, drawn = tmp_path / "curve.csv", tmp_path / "curve.png"
     arguments = [name, str(file), "--points", "4", "--plot", str(drawn)]
-    if name != "diode":
+    if curve.step is not None:
         arguments += ["--traces", "2"]
     assert main(arguments) == 0
     text = file.read_text()
     assert "# instrument: Peak Atlas DCA Pro DCA75, serial 097139" in text
     rows = table(text)
-    curve = CURVE[name]
     assert list(rows[0])[-len(curve.columns) :] == [
         axis.column for axis in curve.columns.values()
     ]
@@ -422,3 +601,21 @@ def test_sigterm_makes_the_leads_safe(monkeypatch: pytest.MonkeyPatch) -> None:
     assert made_safe(fake)
     assert fake.closed
     assert signal.getsignal(signal.SIGTERM) is before
+
+
+@pytest.mark.parametrize(
+    "config, label", [(Config.P_12G, "VIN (V)"), (Config.N_12G, "-VIN (V)")]
+)
+def test_a_negative_regulators_plot_has_its_signs_reversed(
+    config: Config,
+    label: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    result = gated(DeviceClass.REGULATOR, config, 5, 5, 3, 1, 0)
+    opens(monkeypatch, FakeRegulator(config=config, vout_v=5, result=result))
+    drawn = tmp_path / "out.svg"
+    monkeypatch.setitem(matplotlib.rcParams, "svg.fonttype", "none")
+    arguments = ["vout-vin", str(tmp_path / "out.csv"), "--points", "3"]
+    assert main([*arguments, "--plot", str(drawn)]) == 0
+    assert f">{label}<" in drawn.read_text()
