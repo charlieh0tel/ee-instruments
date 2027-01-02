@@ -142,11 +142,11 @@ clears the CMOS RAM.
   14.
 - labjack_t7: DAC1; the external clock.
 - peak_dca75: the "Not tried" lists of docs/testing/peak_dca75.md and
-  peak_dca75_results.md: a part of every class but a transistor,
-  an NPN Darlington, a Zener diode and an N-channel JFET.
+  peak_dca75_results.md: an IGBT, a P-channel MOSFET and JFET,
+  an SCR, a triac, an LED and others.
 - peak_dca75_curves: the "Not tried" list of
   docs/testing/peak_dca75_curves.md: a digital transistor,
-  a MOSFET, a P-channel JFET, an IGBT, a regulator.
+  a P-channel MOSFET and JFET, an IGBT, a negative regulator.
 - peak_dca75_flash: the "Not tried" list of docs/testing/peak_dca75_flash.md.
 - tiny_gtc: `readings()` with no signal, for the timeout fix.
 - hp_8753a: the "Still to check" list of docs/testing/hp_8753a.md.

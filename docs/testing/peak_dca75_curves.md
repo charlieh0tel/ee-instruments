@@ -34,6 +34,15 @@ to the emitter, blue to the base.  The unit's test has its hFE as 58.9 at
 - A 5.6 V Zener diode: `diode`, IF 0.745 mA at VF 0.713 V and 11.85 mA at
   0.789 V; `zener`, IR 0.006 mA at VR 5.035 V, 0.35 mA at 5.526 V and 9.83 mA
   at 5.560 V.
+- A 1N914, a silicon diode: `diode`, IF 0.899 mA at VF 0.616 V and 11.56 mA
+  at 0.744 V.  `zener` refuses it.
+- An STF7LN80K5, an N-channel MOSFET, VGS(on) 4.84 V at 5 mA by the test:
+  `id-vgs`, ID 0.261 mA at VGS 4.252 V and 8.48 mA at 5.001 V, VDS 2.4 V;
+  `id-vds`, 2.52 mA at VDS 0.736 V and 4.81 mA at 8.23 V, VGS 4.775 V.
+- An MCP1703T-3302E, a positive 3.3 V regulator, without its output
+  capacitor: `vout-vin` and `iq-vin`, VOUT 3.291 V at VIN 3.34 V and 3.14 to
+  3.24 V, unsteady, from 3.86 to 12.35 V; dropout 0.010 V at 2.56 mA; IQ up
+  to 0.079 mA in dropout and 0.004 to 0.013 mA above it.
 - Ctrl-C and SIGTERM 9 s into `ic-vce`: exit status 130, no file, and the
   unit answers and tests after.
 
@@ -55,7 +64,6 @@ to the emitter, blue to the base.  The unit's test has its hFE as 58.9 at
 
 ## Not tried
 
-- On a fake only: a digital transistor;
-  `id-vds` and `id-vgs` of a MOSFET, N and P, and a P JFET; `igbt-ic-vce` and
-  `igbt-ic-vge` of an N IGBT; `vout-vin` and `iq-vin` of a positive and a
-  negative regulator.
+- On a fake only: a digital transistor; `id-vds` and `id-vgs` of a P-channel
+  MOSFET and a P-channel JFET; `igbt-ic-vce` and `igbt-ic-vge` of an IGBT;
+  `vout-vin` and `iq-vin` of a negative regulator.
