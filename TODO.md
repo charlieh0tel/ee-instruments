@@ -141,13 +141,6 @@ clears the CMOS RAM.
   `POWER_RANGE_DBM` from it; it refused +6 dBm where the driver allows
   14.
 - labjack_t7: DAC1; the external clock.
-- peak_dca75: the "Not tried" lists of docs/testing/peak_dca75.md and
-  peak_dca75_results.md: an IGBT, a P-channel MOSFET and JFET,
-  an SCR, a triac, two diodes and others.
-- peak_dca75_curves: the "Not tried" list of
-  docs/testing/peak_dca75_curves.md: a digital transistor,
-  a P-channel MOSFET and JFET, an IGBT, a negative regulator.
-- peak_dca75_flash: the "Not tried" list of docs/testing/peak_dca75_flash.md.
 - tiny_gtc: `readings()` with no signal, for the timeout fix.
 - hp_8753a: the "Still to check" list of docs/testing/hp_8753a.md.
 - hp_33120a: whether the device clear on opening ends a burst holding

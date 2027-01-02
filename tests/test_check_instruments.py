@@ -24,8 +24,6 @@ from fake_hp_8560e import Fake8560E
 from fake_labjack_t7 import SERIAL as T7_SERIAL
 from fake_labjack_t7 import FakeT7
 from fake_modbus import LOOPBACK
-from fake_peak_dca75 import SERIAL as DCA75_SERIAL
-from fake_peak_dca75 import FakeDca75
 from fake_scpi import UNDEFINED_HEADER, FakeResource
 from pyvisa.constants import StatusCode
 from pyvisa_py.protocols import rpc, vxi11
@@ -46,7 +44,6 @@ from ee_instruments import (
     keysight_53230a,
     keysight_mso,
     labjack_t7,
-    peak_dca75,
     scpi,
     serial_port,
     tiny_gtc,
@@ -611,7 +608,6 @@ def test_a_gateway_that_times_out_when_asked_is_a_timeout_and_waited_for(
         (table("keysight_mso", "resource", "USB0::1::2::3::INSTR"), MACHINE),
         (table("tiny_pfa", "port", "/dev/ttyACM1"), MACHINE),
         ("[analog_discovery_3]\n", MACHINE),
-        ("[peak_dca75]\n", MACHINE),
         ("[hp_34401a]\n", NO_ADDRESS),
         (table("hp_8650e", "resource", METER), NO_ADDRESS),
     ],
@@ -1255,22 +1251,6 @@ def test_a_t7_by_its_serial_number_alone_is_skipped_with_no_broadcast(
     ((name, shown, said),) = lines(capsys)
     assert (name, shown) == ("labjack_t7", NO_ADDRESS)
     assert said.startswith("skipped: no host")
-
-
-def test_a_dca75_of_any_firmware_is_identified(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    fake = FakeDca75(firmware=0x0014)
-    monkeypatch.setattr(peak_dca75, "find_device", lambda *, serial: serial)
-    monkeypatch.setattr(peak_dca75, "UsbTransport", lambda device: fake)
-    text = table(peak_dca75.CONFIG_SECTION, "serial", DCA75_SERIAL)
-    assert check_instruments.main(settings(tmp_path, text)) == 0
-    ((_, shown, said),) = lines(capsys)
-    assert shown == DCA75_SERIAL
-    assert said.endswith(f"serial {DCA75_SERIAL}, firmware 0014, hardware 0001")
-    assert fake.closed
 
 
 def test_an_analog_discovery_is_skipped_and_its_library_not_loaded(
