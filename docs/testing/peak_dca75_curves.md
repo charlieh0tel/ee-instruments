@@ -31,6 +31,9 @@ to the emitter, blue to the base.  The unit's test has its hFE as 58.9 at
 - An MPSA13, an NPN Darlington, hFE 22,080 at 5 mA by the test: each transistor
   curve, from 0.09 uA of IB.  IC 10.90 mA at VCE 2 V, IB 0.457 uA; hFE 18,600
   at 1.90 mA and 23,800 at 10.90 mA, VCE 2 V.
+- A 5.6 V Zener diode: `diode`, IF 0.745 mA at VF 0.713 V and 11.85 mA at
+  0.789 V; `zener`, IR 0.006 mA at VR 5.035 V, 0.35 mA at 5.526 V and 9.83 mA
+  at 5.560 V.
 - Ctrl-C and SIGTERM 9 s into `ic-vce`: exit status 130, no file, and the
   unit answers and tests after.
 
@@ -52,7 +55,7 @@ to the emitter, blue to the base.  The unit's test has its hFE as 58.9 at
 
 ## Not tried
 
-- On a fake only: a digital transistor, a diode;
+- On a fake only: a digital transistor;
   `id-vds` and `id-vgs` of a MOSFET, N and P, and a P JFET; `igbt-ic-vce` and
   `igbt-ic-vge` of an N IGBT; `vout-vin` and `iq-vin` of a positive and a
   negative regulator.

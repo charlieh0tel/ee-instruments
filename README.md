@@ -1417,10 +1417,10 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   `uv run peak_dca75 test`
 - **peak_dca75_curves** -- the curves of the part on a DCA75, which it tests
   first for its leads, polarity and ranges: a transistor's `ic-vce`,
-  `hfe-vce`, `hfe-ic`, `ic-ib` and `ic-vbe`; a `diode`'s; a MOSFET's or a
-  JFET's `id-vds` and `id-vgs`; an IGBT's `igbt-ic-vce` and `igbt-ic-vge`; and
-  a regulator's `vout-vin` and `iq-vin`, up to 12 mA and 12 V.  CSV to a
-  file or standard output, and `--plot FILE` (needs the plot extra).
+  `hfe-vce`, `hfe-ic`, `ic-ib` and `ic-vbe`; a `diode`'s, and a Zener diode's
+  reverse one, `zener`; a MOSFET's or a JFET's `id-vds` and `id-vgs`; an
+  IGBT's `igbt-ic-vce` and `igbt-ic-vge`; and a regulator's `vout-vin` and
+  `iq-vin`, up to 12 mA and 12 V.  CSV to a file or standard output, and `--plot FILE` (needs the plot extra).
   `--steps FIRST,LAST` and `--traces N` set the traces, `--sweep FIRST,LAST`
   and `--points N` the points, in A and V.  A P part's voltages and currents
   are given with their signs reversed:

@@ -54,6 +54,12 @@ DIODE = (
     + struct.pack("<7f", 0.6, 5, 0, 0, 0, 0, 0)
 ).ljust(64, b"\0")
 
+# The same leads, a Zener diode of 5.6 V.
+ZENER = (
+    bytes([0x85, 2, DeviceClass.DIODE, 1, 1 << 4, DiodeType.ZENER, 6])
+    + struct.pack("<7f", 0.7, 5, 5.6, 5, 0, 0, 0)
+).ljust(64, b"\0")
+
 
 def gated(found: DeviceClass, config: Config, *floats: float) -> bytes:
     """The result of a MOSFET, JFET, IGBT or regulator."""
@@ -282,6 +288,20 @@ def test_a_diode(
     assert made_safe(fake)
 
 
+def test_a_diode_in_reverse() -> None:
+    fake = FakeDiode(result=ZENER, drop_v=5.6)
+    points = diode(
+        PeakDca75(fake), Config.N_1G2, supply_v=[0.0, 5.0, 12.0], reverse=True
+    )
+    # The cathode red, the anode green: the other way about from test_a_diode.
+    assert list(fake.drives) == [2, 1, 0]
+    assert points[1].v21 == pytest.approx(5.0, abs=1e-5)
+    assert points[1].i2_ma == pytest.approx(0, abs=1e-3)
+    assert points[2].v21 == pytest.approx(5.6, abs=1e-5)
+    assert points[2].i2_ma == pytest.approx(6.4 * 1000 / MT2_OHM, rel=1e-4)
+    assert made_safe(fake)
+
+
 @pytest.mark.parametrize(
     "measure, values",
     [
@@ -499,6 +519,10 @@ def test_a_part_a_curve_is_not_for() -> None:
     with pytest.raises(ValueError, match="for a single diode: 2 diode junctions"):
         config_of(decode(bytes(pair)), CURVE["diode"])
     assert config_of(decode(DIODE), CURVE["diode"]) is Config.N_G21
+    with pytest.raises(ValueError, match="zener: not for this part: diode junction"):
+        config_of(decode(DIODE), CURVE["zener"])
+    for name in ("diode", "zener"):
+        assert config_of(decode(ZENER), CURVE[name]) is Config.N_G21
 
 
 def opens(monkeypatch: pytest.MonkeyPatch, fake: FakeDca75) -> None:
@@ -513,6 +537,8 @@ def table(text: str) -> list[dict[str, str]]:
 def part_for(curve: Curve) -> FakeDca75:
     """A fake with a part that a curve is for."""
     at = Config.N_12G
+    if curve.name == "zener":
+        return FakeDiode(result=ZENER, drop_v=5.6)
     if Diodes in curve.parts:
         return FakeDiode(result=DIODE)
     if Regulator in curve.parts:
