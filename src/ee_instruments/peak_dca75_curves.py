@@ -27,6 +27,8 @@ IB up to what gives 10 mA at the hFE measured, VBE up to the one measured at
 5 mA of IB, and a gate's voltage between the ones it is off and on at, or up
 to what gives 10 or 12 mA at the transconductance measured.  CSV is by
 default standard output; neither file is written over.
+A regulator's input is swept to 12.5 V unless `--sweep` says less: some are
+rated for 6 V.
 `hfe-ic` and `ic-ib` measure the same, and differ in their plot and in how
 closely VCE is held; `vout-vin` and `iq-vin` in their plot alone.
 
@@ -137,7 +139,8 @@ DEFAULT_HELD_VCE_V = (2.0, 10.0)
 DEFAULT_LEAST_IB_MA = 0.004
 DEFAULT_LEAST_IB_FRACTION = 0.1
 # The same, for a channel's current against its own voltage and the gate's,
-# by the transconductance measured; and the least VDS or VCE held.
+# by the transconductance measured; and the least VDS or VCE held, the most
+# being DEFAULT_HELD_VCE_V's.
 DEFAULT_CHANNEL_MA = 10.0
 DEFAULT_TRANSFER_MA = 12.0
 DEFAULT_LEAST_HELD_V = 2.4
@@ -1029,7 +1032,7 @@ def _transfer_ranges(result: Result) -> tuple[Range, Range]:
         gate = _gate_range(figures.off_v, figures.on_v)
     else:
         gate = _enhanced(figures, ma=DEFAULT_TRANSFER_MA)
-    most = _most_supply(gate[0])
+    most = min(_most_supply(gate[0]), DEFAULT_HELD_VCE_V[1])
     return (min(DEFAULT_LEAST_HELD_V, most), most), gate
 
 

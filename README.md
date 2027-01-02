@@ -1420,7 +1420,8 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   `hfe-vce`, `hfe-ic`, `ic-ib` and `ic-vbe`; a `diode`'s, and a Zener diode's
   reverse one, `zener`; a MOSFET's or a JFET's `id-vds` and `id-vgs`; an
   IGBT's `igbt-ic-vce` and `igbt-ic-vge`; and a regulator's `vout-vin` and
-  `iq-vin`, up to 12 mA and 12 V.  CSV to a file or standard output, and `--plot FILE` (needs the plot extra).
+  `iq-vin`, up to 12 mA and 12 V (a regulator's input to 12.5 V: `--sweep`
+  for one rated less).  CSV to a file or standard output, and `--plot FILE` (needs the plot extra).
   `--steps FIRST,LAST` and `--traces N` set the traces, `--sweep FIRST,LAST`
   and `--points N` the points, in A and V.  A P part's voltages and currents
   are given with their signs reversed:
