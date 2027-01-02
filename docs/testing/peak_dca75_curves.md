@@ -34,4 +34,7 @@ to the emitter, blue to the base.  The unit's test has its hFE as 58.9 at
 
 ## Not tried
 
-- On a fake only: an NPN transistor, a digital transistor, a diode.
+- On a fake only: an NPN transistor, a digital transistor, a diode;
+  `id-vds` and `id-vgs` of a MOSFET and a JFET, N and P; `igbt-ic-vce` and
+  `igbt-ic-vge` of an N IGBT; `vout-vin` and `iq-vin` of a positive and a
+  negative regulator.
