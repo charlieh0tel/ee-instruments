@@ -227,6 +227,11 @@ to check is in `docs/testing/<module>.md`.
 - **output_files** -- a command's files written, none over another or over
   what it read
 - **pdf_report** -- the pages of a report as a PDF: titles, charts and tables
+- **peak_dca75** -- Peak Atlas DCA Pro (DCA75) semiconductor analyzer, by
+  USB: its test, its calibration constants, and its supply, DACs, gate
+  drive and ADCs; command `peak_dca75`
+- **peak_dca75_results** -- a DCA75's test result decoded: each class of
+  part, its leads and what was measured
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
   `SpectrumAnalyzer`: HP's direct spectrum method
 - **phase_noise_file** -- a phase noise measurement as a JSON file
@@ -393,8 +398,8 @@ rest.  A command takes its instrument as a VISA resource,
 except e5810a, which takes a host (by
 default the settings'), labjack_t7, which takes a host, a serial number or
 both (by default the settings'), tiny_pfa, which takes a serial
-port (by default the settings'), and analog_discovery_3, which takes a
-serial number (by default the settings', else the only one connected),
+port (by default the settings'), analog_discovery_3 and peak_dca75, which
+take a serial number (by default the settings', else the only one connected),
 and scpi and firmware_update, which have no default.  canfd_eye_test and
 canfd_frame_gen have no default either: left out, they do without the
 scope.  tic_setup takes an option for each instrument's role
@@ -1397,6 +1402,15 @@ With normalization on, `peak`, `marker` and `trace` give dB.
     2 V; it writes a CSV file, which `report` passes over, and a `.npz` of
     each record.  `--load OHM` gives the collector's resistance as measured.
     It changes the scope's settings and leaves them so
+- **peak_dca75** -- a Peak Atlas DCA Pro (DCA75) on USB, by `--serial SN`, by
+  default the settings' `[peak_dca75] serial`, else the only one connected
+  (`peak_dca75.from_settings()` for a program).  `test` tests what is on the
+  leads and prints the part, its leads and what was measured; `dump-cal FILE`
+  writes the calibration constants; `status` says whether it tests.  Firmware
+  0029 is needed, but for `identify`, `status` and `dump-cal`.  Turned off,
+  which it does by itself, it is not on the bus.  The udev rule a user other
+  than root needs is in the module's docstring:
+  `uv run peak_dca75 test`
 - **bjt/devices.toml** -- the parts: polarity, ratings, and the data sheet's
   hFE and VCE(sat).  `vebo_v`, taken as 5 V if left out, limits the reversed
   base of `bjt storage`.  The limits are by default half the rated IC, a tenth of

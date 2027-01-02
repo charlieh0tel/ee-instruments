@@ -118,6 +118,7 @@ ADDRESS_OPTIONS = {
     "analog_discovery_3": "--serial",
     "e5810a": "--host",
     "labjack_t7": "--host",
+    "peak_dca75": "--serial",
     "tiny_pfa": "--port",
 }
 # Commands with no settings section: --resource is required.
@@ -152,6 +153,8 @@ LACKING = {
     "e5810a": frozenset({"identify", "errors"}) | MESSAGE_VERBS,
     # Modbus registers: no error queue.
     "labjack_t7": frozenset({"errors"}) | MESSAGE_VERBS,
+    # Frames of its own: no error queue.
+    "peak_dca75": frozenset({"errors"}) | MESSAGE_VERBS,
     # A serial console: no error queue.
     "tiny_pfa": frozenset({"errors"}) | MESSAGE_VERBS,
 }
