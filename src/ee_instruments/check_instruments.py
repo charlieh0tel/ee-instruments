@@ -81,6 +81,7 @@ instrument lets it with a query sent it, and the errors queued stay.
                                          registers, and only with a `host`:
                                          a serial number alone is found by
                                          a broadcast, so it is skipped
+    peak_dca75                           a STATE frame
     analog_discovery_3                   skipped unless named as a TABLE:
                                          libdwf probes every FTDI device of
                                          the machine to list its own
@@ -148,6 +149,7 @@ from ee_instruments import (
     keysight_b2901a,
     keysight_mso,
     labjack_t7,
+    peak_dca75,
     rs_smb100a,
     siglent_spd1000x,
     siglent_ssa3000x,
@@ -385,6 +387,11 @@ def _discovery(settings: Config, table: str, address: str | None) -> str:
         return device.identity()
 
 
+def _semiconductor_analyzer(settings: Config, table: str, address: str | None) -> str:
+    with peak_dca75.connect(serial=address, any_firmware=True) as unit:
+        return unit.identity()
+
+
 # Each table's instrument.
 KINDS: dict[str, Kind] = {
     analog_discovery_3.CONFIG_SECTION: Kind(
@@ -412,6 +419,7 @@ KINDS: dict[str, Kind] = {
     keysight_b2901a.CONFIG_SECTION: _visa(keysight_b2901a.KeysightB2901A),
     keysight_mso.CONFIG_SECTION: _visa(keysight_mso.KeysightMSO),
     labjack_t7.CONFIG_SECTION: Kind(HOST, _labjack),
+    peak_dca75.CONFIG_SECTION: Kind(SERIAL, _semiconductor_analyzer),
     rs_smb100a.CONFIG_SECTION: _visa(rs_smb100a.RhodeSchwarzSMB100A),
     siglent_spd1000x.CONFIG_SECTION: _visa(siglent_spd1000x.SiglentSPD1000X),
     siglent_ssa3000x.CONFIG_SECTION: _visa(siglent_ssa3000x.SiglentSSA3000X),

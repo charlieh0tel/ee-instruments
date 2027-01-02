@@ -141,6 +141,8 @@ clears the CMOS RAM.
   `POWER_RANGE_DBM` from it; it refused +6 dBm where the driver allows
   14.
 - labjack_t7: DAC1; the external clock.
+- peak_dca75: the "Not tried" lists of docs/testing/peak_dca75.md and
+  peak_dca75_results.md: a part of every class but a PNP transistor.
 - tiny_gtc: `readings()` with no signal, for the timeout fix.
 - hp_8753a: the "Still to check" list of docs/testing/hp_8753a.md.
 - hp_33120a: whether the device clear on opening ends a burst holding
