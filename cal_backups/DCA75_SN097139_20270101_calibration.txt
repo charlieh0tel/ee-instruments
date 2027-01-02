@@ -1,0 +1,30 @@
+Peak Atlas DCA Pro (DCA75) calibration constants backup
+
+Instrument:   Peak Atlas DCA Pro, model DCA75, serial 097139, firmware 0014
+Interface:    USB 04d8:f8ca, bulk endpoints 0x01 and 0x81, 64-byte frames
+Read:         2027-01-01, by the frame 84 00 (62 zero bytes after it); the
+              constants are bytes 2 to 41 of the reply.  Read three times; the
+              three reads are identical.
+File:         DCA75_SN097139_20270101_calibration.bin, the 40 bytes: nine
+              little-endian floats and four signed bytes
+sha256:       b2f53f24e979e940ce9c8da6e947d5a7537c9dd5d30a6d2b1bef09958e8367d5
+
+The names and the layout are those of Peak's PC software V1.1.25.147
+(stROMCalDataValues):
+
+    RGate_1k0     1056.7806 ohm
+    RGate_8k2     8122.489 ohm
+    RGate_68k    59174.188 ohm
+    RGate_470k  465013.75 ohm
+    RMT2           559.06567 ohm
+    MT1_Gain         6.684277
+    MT2_Gain         6.657478
+    Gate_Gain        6.6731124
+    VRead_Gain       4.5311193
+    MT1_Offset       0
+    MT2_Offset       2
+    Gate_Offset      9
+    VRead_Offset   -33
+
+To restore, by Peak's software's WriteCal, not tried: the frame 84 5c, the 40
+bytes, then zeros to 64.
