@@ -146,6 +146,7 @@ clears the CMOS RAM.
 - peak_dca75_curves: the "Not tried" list of
   docs/testing/peak_dca75_curves.md: an NPN and a digital transistor, a diode,
   a MOSFET, a JFET, an IGBT, a regulator.
+- peak_dca75_flash: the "Not tried" list of docs/testing/peak_dca75_flash.md.
 - tiny_gtc: `readings()` with no signal, for the timeout fix.
 - hp_8753a: the "Still to check" list of docs/testing/hp_8753a.md.
 - hp_33120a: whether the device clear on opening ends a burst holding

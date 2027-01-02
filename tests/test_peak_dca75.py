@@ -1,3 +1,4 @@
+import contextlib
 import errno
 import struct
 from collections.abc import Callable
@@ -467,3 +468,29 @@ def test_dump_cal(fake: FakeDca75, tmp_path: Path) -> None:
     fake.closed = False
     with pytest.raises(FileExistsError):
         peak_dca75.main(["dump-cal", str(file)])
+
+
+def test_the_bootloader_is_entered_with_no_reply_awaited() -> None:
+    fake = FakeDca75(firmware=0x0014)
+    PeakDca75(fake, any_firmware=True).enter_bootloader()
+    assert fake.sent[-1] == bytes([0x88]).ljust(64, b"\0")
+
+
+def test_a_frame_with_no_reply(usb_calls: list[str]) -> None:
+    device = FakeUsb()
+    UsbTransport(device).send(bytes(64), timeout_s=1.0)
+    assert device.written == [bytes(64)]
+
+
+@pytest.mark.parametrize("error, raised", [(errno.ENODEV, False), (errno.EIO, True)])
+def test_closing_a_unit_that_has_left_the_bus(
+    error: int, raised: bool, usb_calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gone(device: object, interface: int) -> None:
+        raise usb.core.USBError("gone", errno=error)
+
+    transport = UsbTransport(FakeUsb())
+    monkeypatch.setattr(usb.util, "release_interface", gone)
+    with pytest.raises(usb.core.USBError) if raised else contextlib.nullcontext():
+        transport.close()
+    assert usb_calls[-1].startswith("dispose")

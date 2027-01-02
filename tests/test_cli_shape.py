@@ -120,6 +120,7 @@ ADDRESS_OPTIONS = {
     "e5810a": "--host",
     "labjack_t7": "--host",
     "peak_dca75": "--serial",
+    "peak_dca75_flash": "--serial",
     "tiny_pfa": "--port",
 }
 # Commands with no settings section: --resource is required.
@@ -135,6 +136,7 @@ ONE_ACTION = frozenset(
         "canfd_monitor",
         "firmware_update",
         "measure_power",
+        "peak_dca75_flash",
     }
 )
 # The verbs that take messages in the instrument's language: a command with

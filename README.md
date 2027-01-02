@@ -232,6 +232,8 @@ to check is in `docs/testing/<module>.md`.
   drive and ADCs; command `peak_dca75`
 - **peak_dca75_curves** -- a part's curves on a DCA75, as CSV and a plot;
   command `peak_dca75_curves`
+- **peak_dca75_flash** -- a DCA75's firmware written from Peak's file, by its
+  bootloader; command `peak_dca75_flash`
 - **peak_dca75_results** -- a DCA75's test result decoded: each class of
   part, its leads and what was measured
 - **phase_noise** -- a carrier's single-sideband noise against offset, by a
@@ -400,7 +402,7 @@ rest.  A command takes its instrument as a VISA resource,
 except e5810a, which takes a host (by
 default the settings'), labjack_t7, which takes a host, a serial number or
 both (by default the settings'), tiny_pfa, which takes a serial
-port (by default the settings'), analog_discovery_3 and peak_dca75, which
+port (by default the settings'), analog_discovery_3 and the peak_dca75 commands, which
 take a serial number (by default the settings', else the only one connected),
 and scpi and firmware_update, which have no default.  canfd_eye_test and
 canfd_frame_gen have no default either: left out, they do without the
@@ -1423,6 +1425,13 @@ With normalization on, `peak`, `marker` and `trace` give dB.
   and `--points N` the points, in A and V.  A P part's voltages and currents
   are given with their signs reversed:
   `uv run peak_dca75_curves ic-vce curve.csv --plot curve.png --steps 20u,100u`
+- **peak_dca75_flash** -- writes a DCA75's firmware from the Intel HEX file
+  that Peak's updater installs, in about 30 s.  The file and the bootloader's
+  memory map are checked before anything is erased, and the serial number and
+  the calibration constants read before and after.  Stopped halfway, the same
+  command begins again.  The bootloader needs a udev rule of its own, in the
+  module's docstring:
+  `uv run peak_dca75_flash DCAPro0029.hex`
 - **bjt/devices.toml** -- the parts: polarity, ratings, and the data sheet's
   hFE and VCE(sat).  `vebo_v`, taken as 5 V if left out, limits the reversed
   base of `bjt storage`.  The limits are by default half the rated IC, a tenth of
