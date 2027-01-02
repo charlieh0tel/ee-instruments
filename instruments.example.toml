@@ -83,10 +83,6 @@ resource = "ASRL/dev/ttyACM0::INSTR"
 [analog_discovery_3]
 serial = "000000000000"
 
-# A DCA75's serial number, as text; left out, the only one connected.
-[peak_dca75]
-serial = "000000"
-
 # The gateway's web pages.
 [e5810a]
 host = "gateway.example"
