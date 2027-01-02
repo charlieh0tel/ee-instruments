@@ -35,8 +35,8 @@ to the emitter, blue to the base.  The unit's test has its hFE as 58.9 at
   base's current leaves by the collector.  hFE is then below 0.
 - With VCE held, a trace of 6 V or more ends at the 12 V of supply before
   12 mA.
-- `ic-vbe` holds VCE within 0.01 V up to about 0.5 mA, and above that to
-  what 10 tries reach: 3.58 V at 4 V set and 10.7 mA.
+- `ic-vbe` holds VCE within 0.003 V, or 0.1%, where 20 tries reach that: a
+  Darlington's at 9.8 mA was 1.88 V at 2 V set.  The CSV has the VCE measured.
 - With VGS below about -0.5 V, a trace to 12 V of supply ends early: the gate
   cannot go that far below the source.
 - The unit may turn itself off in the middle of a curve: it leaves the bus,
