@@ -36,6 +36,8 @@ to the emitter, blue to the base.  The unit's test has its hFE as 58.9 at
   at 5.560 V.
 - A 1N914, a silicon diode: `diode`, IF 0.899 mA at VF 0.616 V and 11.56 mA
   at 0.744 V.  `zener` refuses it.
+- A red LED: `diode`, IF 0.070 mA at VF 1.556 V and 11.60 mA at 1.897 V.
+  `zener` refuses it.
 - An STF7LN80K5, an N-channel MOSFET, VGS(on) 4.84 V at 5 mA by the test:
   `id-vgs`, ID 0.261 mA at VGS 4.252 V and 8.48 mA at 5.001 V, VDS 2.4 V;
   `id-vds`, 2.52 mA at VDS 0.736 V and 4.81 mA at 8.23 V, VGS 4.775 V.
