@@ -109,7 +109,7 @@ def test_a_trace_ends_before_the_current_limit(
         (0.1, 4.0),
         (0.1, 11.0),
     ]
-    assert "the trace at 0.3 ends at 11: IC is above 12 mA" in caplog.text
+    assert "the trace at 0.3 ends at 11: above 12 mA" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -121,7 +121,7 @@ def test_a_base_current_not_reached_ends_its_trace(
     fake = FakePart(transistor())
     fake.status = status
     assert ic_vce(PeakDca75(fake), Config.P_21G, ib_ma=[0.1], supply_v=[1]) == []
-    assert "IB is not reached" in caplog.text
+    assert "not as set in 200 ms" in caplog.text
     # The gate drive off.
     assert bytes([Command.GATE_CURRENT, 0, 0]) in [frame[:3] for frame in fake.sent]
     assert made_safe(fake)
@@ -159,8 +159,8 @@ def test_ic_against_ib_from_no_base_current() -> None:
 @pytest.mark.parametrize(
     "vce_v, ib_ma, why",
     [
-        (10.0, 0.1, "VCE needs more than 12 V"),
-        (2.0, 0.13, "IC is above 12 mA"),
+        (10.0, 0.1, "it needs a supply above 12 V"),
+        (2.0, 0.13, "above 12 mA"),
     ],
 )
 def test_a_vce_that_cannot_be_held(
@@ -179,7 +179,7 @@ def test_a_vce_that_does_not_settle(
     monkeypatch.setattr(peak_dca75_curves, "HELD_TRIES", 1)
     fake = FakePart(transistor(hfe=100))
     assert ic_ib(PeakDca75(fake), Config.P_21G, vce_v=[2.0], ib_ma=[0.05]) == []
-    assert "VCE does not settle" in caplog.text
+    assert "2 V does not settle" in caplog.text
 
 
 @pytest.mark.parametrize("config", CONFIGS)
@@ -208,7 +208,7 @@ def test_a_vbe_not_reached(caplog: pytest.LogCaptureFixture) -> None:
     fake.shots_left = 1
     points = ic_vbe(PeakDca75(fake), Config.P_21G, vce_v=[2.0], vbe_v=[0.0, 0.1])
     assert len(points) == 1
-    assert "VBE is not reached" in caplog.text
+    assert "not as set in 500 ms" in caplog.text
 
 
 def test_a_reversed_collector_current_ends_the_trace(
@@ -243,7 +243,7 @@ def test_a_diode(
     assert points[1].i2_ma == pytest.approx(0, abs=1e-3)
     assert points[2].v21 == pytest.approx(0.6, abs=1e-5)
     assert points[2].i2_ma == pytest.approx(5.4 * 1000 / MT2_OHM, rel=1e-4)
-    assert "IF is above 12 mA" in caplog.text
+    assert "above 12 mA" in caplog.text
     assert made_safe(fake)
 
 
