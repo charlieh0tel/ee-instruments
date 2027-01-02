@@ -1,6 +1,7 @@
 """Writing a matplotlib figure as a plot, the same way for every command
 that draws one, with the revision that drew it (`provenance.revision()`) at
-its top right.  matplotlib (the plot extra) is imported only to write.
+its top right; and the colors, markers and sizes of a plot of curves.
+matplotlib (the plot extra) is imported only to write.
 """
 
 from pathlib import Path
@@ -10,6 +11,25 @@ from ee_instruments import provenance
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
+
+# The colors of a plot's lines, in order, told apart with a color vision
+# deficiency; past the last, again with the next marker.
+COLORS = (
+    "#257de0",
+    "#f47230",
+    "#00b894",
+    "#f2a600",
+    "#ee7fac",
+    "#008a17",
+    "#6a4ce2",
+    "#ec4647",
+)
+MARKERS = ("o", "s", "^", "D", "v")
+SIZE_INCHES = (8.0, 5.0)
+DPI = 150
+LINE_WIDTH = 1.5
+MARKER_SIZE = 4.0
+GRID_COLOR = "0.88"
 
 # What the plot's corner says: this, then the revision.
 REVISION_PREFIX = "ee-instruments "
