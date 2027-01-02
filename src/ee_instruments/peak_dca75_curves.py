@@ -221,9 +221,9 @@ class _Stage:
         stop: Callable[[], None],
         *,
         timeout_ms: int,
-    ) -> Voltages | None:
-        """The voltages once the gate is as set, averaged; None, the gate
-        off, if it is not in time."""
+    ) -> Voltages:
+        """The voltages once the gate is as set, averaged.  Raises _Ended,
+        the gate off, if it is not in time."""
         start(timeout_ms=timeout_ms, burst=True)
         deadline = time.monotonic() + timeout_ms / 1000 + SHOT_MARGIN_S
         ended = GateStatus.ACQUIRED | GateStatus.FAILED | GateStatus.TIMED_OUT
@@ -234,34 +234,35 @@ class _Stage:
                 break
         if status & ended != GateStatus.ACQUIRED:
             stop()
-            return None
+            raise _Ended(f"the gate or base is not as set in {timeout_ms} ms")
         return self.unit.read_voltages()
 
-    def current_shot(self, *, timeout_ms: int) -> Voltages | None:
-        return self._shot(
+    def at_current(self, *, step: float, sweep: float, timeout_ms: int) -> Point:
+        """The point once the gate's current is as set.  Raises _Ended."""
+        found = self._shot(
             self.unit.start_gate_current_shot,
             self.unit.gate_current,
             self.unit.gate_current_off,
             timeout_ms=timeout_ms,
         )
+        return self._point(found, step=step, sweep=sweep)
 
-    def voltage_shot(self, *, timeout_ms: int) -> Voltages | None:
-        return self._shot(
+    def at_voltage(self, *, step: float, sweep: float, timeout_ms: int) -> Point:
+        """The point once the gate's voltage is as set.  Raises _Ended."""
+        found = self._shot(
             self.unit.start_gate_voltage_shot,
             self.unit.gate_voltage,
             self.unit.gate_voltage_off,
             timeout_ms=timeout_ms,
         )
+        return self._point(found, step=step, sweep=sweep)
 
     def _at(self, volts: Voltages, terminal: str) -> float:
         """A terminal's voltage, read at its lead."""
         value: float = getattr(volts, Leads._fields[self._leads.index(terminal)])
         return value
 
-    def v21(self, volts: Voltages) -> float:
-        return self._signed(self._at(volts, "2") - self._at(volts, "1"))
-
-    def i2_ma(self, volts: Voltages) -> float:
+    def _i2_ma(self, volts: Voltages) -> float:
         return self._signed(volts.set_mt2 - volts.mt2) * MA_PER_A / self._mt2_ohm
 
     def released_ma(self) -> float:
@@ -270,21 +271,67 @@ class _Stage:
         self.set_gate_resistor(GateResistor.R_470K)
         self.unit.set_volts(Channel.GATE, self._dac(0))
         time.sleep(RELEASE_S)
-        return self.i2_ma(self.unit.read_voltages(burst=CURRENT))
+        return self._i2_ma(self.unit.read_voltages(burst=CURRENT))
 
-    def point(self, volts: Voltages, *, step: float, sweep: float) -> Point:
-        return Point(
-            step=step,
-            sweep=sweep,
-            v21=self.v21(volts),
-            i2_ma=self.i2_ma(volts),
-            vg1=self._signed(self._at(volts, "G") - self._at(volts, "1")),
-            ig_ma=self._signed(volts.set_gate - volts.gate) * MA_PER_A / self._gate_ohm,
+    def _point(self, volts: Voltages, *, step: float, sweep: float) -> Point:
+        return _limited(
+            Point(
+                step=step,
+                sweep=sweep,
+                v21=self._signed(self._at(volts, "2") - self._at(volts, "1")),
+                i2_ma=self._i2_ma(volts),
+                vg1=self._signed(self._at(volts, "G") - self._at(volts, "1")),
+                ig_ma=self._signed(volts.set_gate - volts.gate)
+                * MA_PER_A
+                / self._gate_ohm,
+            )
         )
 
 
-def _ends(why: str, *, step: float, sweep: float) -> None:
-    logger.warning("the trace at %.4g ends at %.4g: %s", step, sweep, why)
+def _limited(point: Point) -> Point:
+    """The point.  Raises _Ended for one above MAX_MA."""
+    if point.i2_ma > MAX_MA:
+        raise _Ended(f"above {MAX_MA:g} mA")
+    return point
+
+
+class _Ended(Exception):
+    """Why a trace ends before its last point."""
+
+
+def _trace(
+    measure: Callable[[float], Point], *, step: float, sweep: Sequence[float]
+) -> Iterator[Point]:
+    """A trace's points, by `measure` of each of the sweep's values, until
+    one that cannot be had; why is logged."""
+    for value in sweep:
+        try:
+            yield measure(value)
+        except _Ended as error:
+            logger.warning("the trace at %.4g ends at %.4g: %s", step, value, error)
+            return
+
+
+def _hold(
+    drive: Callable[[float], Point],
+    *,
+    v21: float,
+    supply_v: float,
+    most_v: float,
+    within_v: float,
+) -> tuple[Point, float]:
+    """The point with v21 held, and the supply of main terminal 2 it took;
+    `drive` measures at a supply, first at `supply_v`.  Raises _Ended."""
+    within = max(within_v, HELD_FRACTION * v21)
+    for _ in range(HELD_TRIES):
+        point = drive(supply_v)
+        error = v21 - point.v21
+        if abs(error) < within:
+            return point, supply_v
+        supply_v = max(supply_v + HELD_GAIN * error, 0.0)
+        if supply_v > most_v:
+            raise _Ended(f"it needs a supply above {most_v:g} V")
+    raise _Ended(f"{v21:g} V does not settle")
 
 
 def _gain(point: Point, *, ib_ma: float, released_ma: float) -> Point:
@@ -317,22 +364,18 @@ def _base_trace(
     stage.set_supply(supply_v[0])
     stage.set_gate_current(ib_ma)
     time.sleep(SETTLE_S)
-    for volts in supply_v:
+
+    def measure(volts: float) -> Point:
         stage.set_supply(volts)
         if gain:
             stage.set_gate_current(ib_ma)
-        found = stage.current_shot(timeout_ms=SHOT_TIMEOUT_MS)
-        if found is None:
-            _ends("IB is not reached", step=ib_ma, sweep=volts)
-            return
-        point = stage.point(found, step=ib_ma, sweep=volts)
-        if point.i2_ma > MAX_MA:
-            _ends(f"IC is above {MAX_MA:g} mA", step=ib_ma, sweep=volts)
-            return
+        point = stage.at_current(step=ib_ma, sweep=volts, timeout_ms=SHOT_TIMEOUT_MS)
         if gain:
             point = _gain(point, ib_ma=ib_ma, released_ma=stage.released_ma())
             stage.set_gate_resistor(resistor)
-        yield point
+        return point
+
+    yield from _trace(measure, step=ib_ma, sweep=supply_v)
 
 
 def ic_vce(
@@ -379,32 +422,39 @@ def _base_traces(
     return points
 
 
-def _held(
-    stage: _Stage, *, vce_v: float, ib_ma: float, supply_v: float, within_v: float
-) -> tuple[Point, float] | None:
-    """The point with VCE held at an IB, and the collector's supply it took,
-    which is first tried at `supply_v`; None, logged, if it cannot be had."""
-    within = max(within_v, HELD_FRACTION * vce_v)
-    for _ in range(HELD_TRIES):
-        stage.set_supply(supply_v)
-        stage.set_gate_current(ib_ma)
-        found = stage.current_shot(timeout_ms=HELD_SHOT_TIMEOUT_MS)
-        if found is None:
-            _ends("IB is not reached", step=vce_v, sweep=ib_ma)
-            return None
-        point = stage.point(found, step=vce_v, sweep=ib_ma)
-        if point.i2_ma > MAX_MA:
-            _ends(f"IC is above {MAX_MA:g} mA", step=vce_v, sweep=ib_ma)
-            return None
-        error = vce_v - point.v21
-        if abs(error) < within:
-            return point, supply_v
-        supply_v = max(supply_v + HELD_GAIN * error, 0.0)
-        if supply_v > SPAN_V:
-            _ends(f"VCE needs more than {SPAN_V:g} V", step=vce_v, sweep=ib_ma)
-            return None
-    _ends("VCE does not settle", step=vce_v, sweep=ib_ma)
-    return None
+def _held_trace(
+    unit: PeakDca75,
+    config: Config,
+    *,
+    vce_v: float,
+    ib_ma: Sequence[float],
+    within_v: float,
+) -> Iterator[Point]:
+    """A trace at a VCE, held, against IB."""
+    stage = _Stage(unit, config, span_v=SPAN_V)
+    # The last point's supply is where the next one's is looked for.
+    supply_v = vce_v
+
+    def measure(current: float) -> Point:
+        nonlocal supply_v
+        resistor = stage.set_gate_resistor_for(current, drop_v=HELD_RESISTOR_DROP_V)
+        stage.power()
+
+        def drive(volts: float) -> Point:
+            stage.set_supply(volts)
+            stage.set_gate_current(current)
+            return stage.at_current(
+                step=vce_v, sweep=current, timeout_ms=HELD_SHOT_TIMEOUT_MS
+            )
+
+        point, supply_v = _hold(
+            drive, v21=vce_v, supply_v=supply_v, most_v=SPAN_V, within_v=within_v
+        )
+        point = _gain(point, ib_ma=current, released_ma=stage.released_ma())
+        stage.set_gate_resistor(resistor)
+        return point
+
+    yield from _trace(measure, step=vce_v, sweep=ib_ma)
 
 
 def _held_traces(
@@ -415,33 +465,13 @@ def _held_traces(
     ib_ma: Sequence[float],
     within_v: float,
 ) -> list[Point]:
-    """A trace for each VCE, held, against IB."""
     _check("VCE", vce_v, HELD_VCE_LIMITS_V, "V")
     points: list[Point] = []
-    stage = _Stage(unit, config, span_v=SPAN_V)
     with unit.analog():
         for volts in vce_v:
-            # The last point's supply is where the next one's is looked for.
-            supply_v = volts
-            for current in ib_ma:
-                resistor = stage.set_gate_resistor_for(
-                    current, drop_v=HELD_RESISTOR_DROP_V
-                )
-                stage.power()
-                held = _held(
-                    stage,
-                    vce_v=volts,
-                    ib_ma=current,
-                    supply_v=supply_v,
-                    within_v=within_v,
-                )
-                if held is None:
-                    break
-                point, supply_v = held
-                points.append(
-                    _gain(point, ib_ma=current, released_ma=stage.released_ma())
-                )
-                stage.set_gate_resistor(resistor)
+            points += _held_trace(
+                unit, config, vce_v=volts, ib_ma=ib_ma, within_v=within_v
+            )
             unit.leads_safe()
     return points
 
@@ -484,33 +514,30 @@ def _vbe_trace(
     supply_v = vce_v
     within = max(HFE_HELD_WITHIN_V, HELD_FRACTION * vce_v)
     mode = GateMode.ON_TARGET
-    for volts in vbe_v:
+
+    def measure(volts: float) -> Point:
+        nonlocal supply_v, mode
         stage.power()
         stage.set_gate_resistor(GateResistor.R_1K)
         for tried in range(VBE_TRIES):
             stage.set_supply(supply_v)
             stage.set_gate_voltage(volts, mode=mode)
             mode = GateMode.ON_STEP
-            found = stage.voltage_shot(timeout_ms=HELD_SHOT_TIMEOUT_MS)
-            if found is None:
-                _ends("VBE is not reached", step=vce_v, sweep=volts)
-                return
-            read = stage.point(found, step=vce_v, sweep=volts)
+            read = stage.at_voltage(
+                step=vce_v, sweep=volts, timeout_ms=HELD_SHOT_TIMEOUT_MS
+            )
             point = dataclasses.replace(read, i2_ma=read.i2_ma - offset_ma)
             if point.i2_ma <= LEAST_IC_MA:
-                _ends("IC is reversed", step=vce_v, sweep=volts)
-                return
-            if point.i2_ma > MAX_MA:
-                _ends(f"IC is above {MAX_MA:g} mA", step=vce_v, sweep=volts)
-                return
+                raise _Ended("IC is reversed")
             error = vce_v - point.v21
             if abs(error) < within:
                 break
             supply_v = max(supply_v + error / (tried + 1), 0.0)
             if supply_v > VBE_SPAN_V:
-                _ends(f"VCE needs more than {VBE_SPAN_V:g} V", step=vce_v, sweep=volts)
-                return
-        yield point
+                raise _Ended(f"it needs a supply above {VBE_SPAN_V:g} V")
+        return point
+
+    yield from _trace(measure, step=vce_v, sweep=vbe_v)
 
 
 def ic_vbe(
@@ -540,7 +567,6 @@ def diode(unit: PeakDca75, config: Config, *, supply_v: Sequence[float]) -> list
     leads = config.leads(one="K", two="open", gate="A")
     anode, cathode = (Leads._fields[leads.index(name)] for name in ("A", "K"))
     mt2_ohm = unit.state().mt2_ohm
-    points: list[Point] = []
     with unit.analog():
         unit.set_supply(OFFSET_V + max(supply_v))
         unit.set_all_volts(mt1=OFFSET_V, mt2=OFFSET_V, gate=OFFSET_V)
@@ -548,24 +574,22 @@ def diode(unit: PeakDca75, config: Config, *, supply_v: Sequence[float]) -> list
         unit.connect_leads(
             red=drives[leads.red], green=drives[leads.green], blue=drives[leads.blue]
         )
-        for volts in supply_v:
+
+        def measure(volts: float) -> Point:
             unit.set_volts(Channel.MT2, OFFSET_V + volts)
             time.sleep(RELEASE_S)
             unit.wait_supply()
             found = unit.read_voltages(burst=CURRENT | LEADS)
-            current = (found.set_mt2 - found.mt2) * MA_PER_A / mt2_ohm
-            if current > MAX_MA:
-                _ends(f"IF is above {MAX_MA:g} mA", step=0, sweep=volts)
-                break
-            points.append(
+            return _limited(
                 Point(
                     step=0.0,
                     sweep=volts,
                     v21=getattr(found, anode) - getattr(found, cathode),
-                    i2_ma=current,
+                    i2_ma=(found.set_mt2 - found.mt2) * MA_PER_A / mt2_ohm,
                 )
             )
-    return points
+
+        return list(_trace(measure, step=0.0, sweep=supply_v))
 
 
 # The columns of a transistor's points, by Point's fields.
