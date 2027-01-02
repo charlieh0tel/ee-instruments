@@ -490,7 +490,7 @@ def test_a_part_a_curve_is_not_for() -> None:
 
 
 def opens(monkeypatch: pytest.MonkeyPatch, fake: FakeDca75) -> None:
-    monkeypatch.setattr(peak_dca75, "_chosen", lambda *, serial: serial)
+    monkeypatch.setattr(peak_dca75, "find_device", lambda *, serial: serial)
     monkeypatch.setattr(peak_dca75, "UsbTransport", lambda device: fake)
 
 
