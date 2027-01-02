@@ -18,6 +18,14 @@ to the emitter, blue to the base.  The unit's test has its hFE as 58.9 at
   | `ic-ib` | 77 | 50 s | IC 8.38 mA at VCE 2 V, IB 143.8 uA; 4.60 mA at 6 V, 76.1 uA |
   | `ic-vbe` | 234 | 64 s | IC 0.100 mA at VBE 0.507 V, 1.34 mA at 0.576 V, 10.22 mA at 0.633 V, VCE 2 V |
 
+- A 2N5457, an N-channel JFET: VGS(off) -1.24 V by the test.  `id-vds` and
+  `id-vgs` with 25 points, default ranges otherwise:
+
+  | Curve | Result |
+  |---|---|
+  | `id-vds` | ID 0.244 mA at VDS 11.44 V, VGS -0.9 V; 3.34 mA at 9.38 V, 0.2 V |
+  | `id-vgs` | ID 0.0114 mA at VGS -1.2 V, 3.30 mA at 0.2 V, VDS 6.85 V |
+
 - Ctrl-C and SIGTERM 9 s into `ic-vce`: exit status 130, no file, and the
   unit answers and tests after.
 
@@ -29,12 +37,14 @@ to the emitter, blue to the base.  The unit's test has its hFE as 58.9 at
   12 mA.
 - `ic-vbe` holds VCE within 0.01 V up to about 0.5 mA, and above that to
   what 10 tries reach: 3.58 V at 4 V set and 10.7 mA.
+- With VGS below about -0.5 V, a trace to 12 V of supply ends early: the gate
+  cannot go that far below the source.
 - The unit may turn itself off in the middle of a curve: it leaves the bus,
   the command fails with `Input/Output Error`, and writes no file.
 
 ## Not tried
 
 - On a fake only: an NPN transistor, a digital transistor, a diode;
-  `id-vds` and `id-vgs` of a MOSFET and a JFET, N and P; `igbt-ic-vce` and
+  `id-vds` and `id-vgs` of a MOSFET, N and P, and a P JFET; `igbt-ic-vce` and
   `igbt-ic-vge` of an N IGBT; `vout-vin` and `iq-vin` of a positive and a
   negative regulator.

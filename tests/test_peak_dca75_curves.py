@@ -447,8 +447,8 @@ def test_the_default_ranges_are_by_the_test() -> None:
         # 2.5 mA is at 3.5 V; 12 mA at 5.4 V.
         ("igbt-ic-vce", IGBT, (3.5, 4.0), (0, 12)),
         ("igbt-ic-vge", IGBT, (2.4, 12), (3.5, 5.4)),
-        # 2.5 mA is at -0.8 V.
-        ("id-vds", JFET, (-0.8, -0.3), (0, 11.7)),
+        # On at -0.3 V: a fifth of the way there from -2 V.
+        ("id-vds", JFET, (-1.7, -0.3), (0, 10.8)),
         ("id-vgs", JFET, (2.4, 10.5), (-2.0, -0.3)),
         ("vout-vin", REGULATOR, (0, 0), (0, 12.5)),
     ],
