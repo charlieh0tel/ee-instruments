@@ -26,6 +26,11 @@ to the emitter, blue to the base.  The unit's test has its hFE as 58.9 at
   | `id-vds` | ID 0.244 mA at VDS 11.44 V, VGS -0.9 V; 3.34 mA at 9.38 V, 0.2 V |
   | `id-vgs` | ID 0.0114 mA at VGS -1.2 V, 3.30 mA at 0.2 V, VDS 6.85 V |
 
+- A 2N5088, a silicon NPN transistor, hFE 421 at 5 mA by the test: each
+  transistor curve.  hFE 417 at 1.67 mA and 402 at 9.60 mA, VCE 2 V.
+- An MPSA13, an NPN Darlington, hFE 22,080 at 5 mA by the test: each transistor
+  curve, from 0.09 uA of IB.  IC 10.90 mA at VCE 2 V, IB 0.457 uA; hFE 18,600
+  at 1.90 mA and 23,800 at 10.90 mA, VCE 2 V.
 - Ctrl-C and SIGTERM 9 s into `ic-vce`: exit status 130, no file, and the
   unit answers and tests after.
 
@@ -33,6 +38,9 @@ to the emitter, blue to the base.  The unit's test has its hFE as 58.9 at
 
 - With the collector's supply at 0 V, IC is about -0.02 to -0.03 mA: the
   base's current leaves by the collector.  hFE is then below 0.
+- A base current of 0.1 to 0.45 uA takes up to 0.43 s to settle, the longest
+  with the part saturated.  IB is read with a standard deviation of about
+  0.004 uA.
 - With VCE held, a trace of 6 V or more ends at the 12 V of supply before
   12 mA.
 - `ic-vbe` holds VCE within 0.003 V, or 0.1%, where 20 tries reach that: a
@@ -44,7 +52,7 @@ to the emitter, blue to the base.  The unit's test has its hFE as 58.9 at
 
 ## Not tried
 
-- On a fake only: an NPN transistor, a digital transistor, a diode;
+- On a fake only: a digital transistor, a diode;
   `id-vds` and `id-vgs` of a MOSFET, N and P, and a P JFET; `igbt-ic-vce` and
   `igbt-ic-vge` of an N IGBT; `vout-vin` and `iq-vin` of a positive and a
   negative regulator.

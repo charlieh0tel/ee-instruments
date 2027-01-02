@@ -6,6 +6,9 @@ Tried on frames of a DCA75 with firmware 0029.
 
 - A silicon PNP transistor (2N3867S), its leads and values: see
   docs/testing/peak_dca75.md.
+- A silicon NPN transistor (2N5088): hFE 421 at 5.00 mA, VCE(sat) 23 mV.
+- An NPN Darlington (MPSA13): hFE 22,080 at 4.99 mA, VBE 1.468 V at 5 mA of
+  IB, VCE(sat) 0.673 V, no base-emitter shunt.
 - An N-channel JFET (2N5457): VGS(off) -1.242 V at 0.005 mA, VGS(on) 0.199 V
   at 3.169 mA, gfs 3.60 mA/V, RDS(on) 270 ohm.  Source and drain are reported
   as alike.
@@ -13,7 +16,7 @@ Tried on frames of a DCA75 with firmware 0029.
 ## Not tried
 
 Decoded by the structures of Peak's PC software, and tested on frames made
-from them, not on a part: an NPN transistor, a Darlington, a germanium and a
-digital transistor; MOSFETs, IGBTs and P-channel JFETs; SCRs and triacs; diodes, LEDs
+from them, not on a part: a PNP Darlington, a germanium and a digital
+transistor; MOSFETs, IGBTs and P-channel JFETs; SCRs and triacs; diodes, LEDs
 and Zener diodes, one and two; a voltage regulator; shorted leads; no part;
 a low battery.
