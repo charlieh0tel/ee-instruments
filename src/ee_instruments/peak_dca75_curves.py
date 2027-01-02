@@ -65,6 +65,7 @@ import logging
 import signal
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -1311,6 +1312,9 @@ def _measure(unit: PeakDca75, args: argparse.Namespace) -> None:
         print(written, end="")
     else:
         output_files.write_new(args.csv, written.encode("ascii"))
+    longest = max(Counter(point.step for point in points).values())
+    if longest < min(args.points, 2):
+        raise RuntimeError(f"{curve.name}: no trace has more than one point")
     if args.plot is not None:
         # A positive regulator has a P part's config.
         reversed_sign = config.is_p != isinstance(result, Regulator)
